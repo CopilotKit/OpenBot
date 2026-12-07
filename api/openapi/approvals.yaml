@@ -14,8 +14,8 @@ paths:
       summary: List a person's approvals
       description: >-
         Return one page of the actions a person's Bots asked them about before
-        running: the ones still waiting, and the recent ones already decided,
-        newest first, up to the last hundred. What an action was called with is
+        running, newest first: every one still waiting, however old, and the
+        last hundred besides, decided or not. What an action was called with is
         cut short for showing, with values that look like secrets masked. Only
         the person themselves may read them. A missing cursor starts at the
         first page and nextCursor null ends the list.
@@ -130,9 +130,9 @@ paths:
       summary: List the questions a person's Bots asked
       description: >-
         Return one page of the questions a person's Bots asked them and still
-        wait on, newest first, up to the last hundred. Only the person
-        themselves may read them. A missing cursor starts at the first page and
-        nextCursor null ends the list.
+        wait on, newest first: every one, however many there are, a page at a
+        time. Only the person themselves may read them. A missing cursor starts
+        at the first page and nextCursor null ends the list.
       security:
         - webSession: []
         - appOAuth: [approvals:read]
@@ -598,15 +598,17 @@ paths:
       summary: List what a person allowed for a conversation
       description: >-
         Return one page of the person's "Allow for this conversation" answers
-        still in force, in every conversation, newest first, up to the last
-        hundred. One ends when the person turns it off or deletes its
-        conversation. Only the person themselves may read them. A missing cursor
-        starts at the first page and nextCursor null ends the list.
+        still in force, newest first: every one, however many there are, in
+        every conversation, or with conversationId in that one conversation. One
+        ends when the person turns it off or deletes its conversation. Only the
+        person themselves may read them. A missing cursor starts at the first
+        page and nextCursor null ends the list.
       security:
         - webSession: []
         - appOAuth: [approvals:read]
         - apiKey: []
       parameters:
+        - $ref: '#/components/parameters/ConversationGrantConversation'
         - $ref: './common.yaml#/components/parameters/Limit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
@@ -741,7 +743,8 @@ paths:
         Return one page of the actions a person's Bots asked them about in one
         of their conversations, however long ago: the ones still waiting and
         every one already decided, newest first. Unlike the person's whole list,
-        which keeps only the last hundred, this reaches every approval the
+        which keeps what still waits and the last hundred, this reaches every
+        approval the
         conversation has, so an old conversation can still show what the person
         answered. What an action was called with is cut short for showing, with
         values that look like secrets masked. Only the person themselves may
@@ -2007,12 +2010,18 @@ paths:
         Return what an action can name in this organization: its Bots and
         their owners, its people, its directory groups, and its apps with
         their tools. These are the only values an action may hold. Only an
-        administrator may read it.
+        administrator may read it. With omit, the lists it names come back
+        empty without being read: an organization with tens of thousands of
+        Bots and people pages and searches those with listWhatIfVocabularyBots
+        and listOrganizationMembers instead. Without it, the answer is what it
+        has always been: every Bot, and people up to 1,000.
       x-openbot-singleton: true
       security:
         - webSession: []
         - appOAuth: [audit-events:read]
         - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/WhatIfVocabularyOmit'
       responses:
         '200':
           description: What an action can name.
@@ -2028,6 +2037,64 @@ paths:
               examples:
                 vocabulary:
                   $ref: '#/components/examples/WhatIfVocabularyExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/what-if/vocabulary/bots:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [What-if]
+      operationId: listWhatIfVocabularyBots
+      summary: List the Bots an action can name
+      description: >-
+        Return one page of the Bots an action can name: the same Bots the
+        what-if vocabulary lists, each with whose it is, ordered by name and
+        then id. Every person has their own copy of the Bots OpenBot starts
+        with, under one name, so the owner tells them apart, and an action
+        runs on its Bot's owner's account unless somebody says otherwise.
+        search narrows them to the Bots whose name, or whose owner's name or
+        address, holds what was typed, ignoring case; what is typed is
+        matched as itself. A missing cursor starts at the first Bot and
+        nextCursor null ends the list. A cursor belongs to the search that
+        made it. Only an administrator may read it.
+      security:
+        - webSession: []
+        - appOAuth: [audit-events:read]
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/WhatIfVocabularyBotSearch'
+        - $ref: '#/components/parameters/WhatIfVocabularyBotId'
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of Bots.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WhatIfVocabularyBotPage'
+              examples:
+                firstPage:
+                  $ref: '#/components/examples/WhatIfVocabularyBotPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '403':
@@ -2746,6 +2813,21 @@ components:
         maxLength: 200
         pattern: \S
       example: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+    ConversationGrantConversation:
+      name: conversationId
+      in: query
+      required: false
+      description: >-
+        Only the answers given in this one conversation, by the thread its
+        messages are in: the threadId each answer names. Left out, every
+        conversation's. A cursor belongs to the conversation it was given for,
+        so changing it starts again without one.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+      example: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
     ReviewerGuidanceReplaySize:
       name: limit
       in: query
@@ -2784,6 +2866,40 @@ components:
         minLength: 1
         maxLength: 200
         pattern: \S
+    WhatIfVocabularyOmit:
+      name: omit
+      in: query
+      description: >-
+        Lists to leave out, separated by commas: bots, people. Each comes back
+        as an empty list and is not read. A value outside those is ignored.
+        Leaving it out lists both, as before.
+      schema:
+        type: string
+        maxLength: 256
+        pattern: ^[^\x00]*$
+    WhatIfVocabularyBotId:
+      name: id
+      in: query
+      description: >-
+        Only the Bot with this id: how a page names a Bot it hasn't met, that
+        an action, a filter or a link already holds. With search, both must
+        hold. A Bot the list doesn't have answers an empty page.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+    WhatIfVocabularyBotSearch:
+      name: search
+      in: query
+      description: >-
+        Part of a Bot's name, or of its owner's name or address, matched
+        without regard to case. Leading and trailing spaces are ignored;
+        empty lists every Bot.
+      schema:
+        type: string
+        maxLength: 200
+        pattern: ^[^\x00]*$
   schemas:
     ApprovalDecision:
       type: string
@@ -4929,6 +5045,51 @@ components:
                     destructive:
                       type: boolean
                       description: The app marks the tool destructive.
+    WhatIfVocabularyBotOwner:
+      type: object
+      description: The person a Bot belongs to, whose account it runs on unless somebody says otherwise.
+      required: [id, name, email]
+      properties:
+        id:
+          type: string
+          description: Their user id, as an action's person names them.
+        name:
+          type: [string, 'null']
+        email:
+          type: string
+    WhatIfVocabularyBot:
+      type: object
+      description: One Bot an action can name, with whose it is.
+      required: [id, name, owner]
+      properties:
+        id:
+          type: string
+          description: The Bot's id, as an action's bot names it.
+        name:
+          type: string
+        owner:
+          description: >-
+            Whose it is. Null when nobody owns it, or when its owner's account
+            is gone.
+          oneOf:
+            - $ref: '#/components/schemas/WhatIfVocabularyBotOwner'
+            - type: 'null'
+    WhatIfVocabularyBotPage:
+      type: object
+      required: [bots, nextCursor]
+      properties:
+        bots:
+          type: array
+          description: By name, then by id.
+          items:
+            $ref: '#/components/schemas/WhatIfVocabularyBot'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
     SharedUseAudience:
       type: string
       enum: [owner, people, team]
@@ -6302,6 +6463,26 @@ components:
               - name: send_email
                 effect: write
                 destructive: false
+    WhatIfVocabularyBotPageExample:
+      summary: Two copies of one Bot, told apart by whose each is, and a Bot for everyone.
+      value:
+        bots:
+          - id: general-assistant-2b7c
+            name: General Assistant
+            owner:
+              id: user_2b7c
+              name: Dana Reyes
+              email: dana@example.com
+          - id: general-assistant-8d2f
+            name: General Assistant
+            owner:
+              id: user_8d2f
+              name: Sam Lee
+              email: sam@example.com
+          - id: knowledge
+            name: Knowledge
+            owner: null
+        nextCursor: eyJ2IjoxLCJvIjoiZGVmYXVsdCJ9
     WhatIfReadingExample:
       summary: A question read as a routine sending email.
       value:

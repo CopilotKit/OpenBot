@@ -27,11 +27,11 @@ import {
   appAccessKeys,
   botAppQueryOptions,
 } from "@/lib/app-access/queries";
-import { addDirectoryAppMutationOptions } from "@/lib/apps/mutations";
 import {
   SHARED_BOT_APPS,
   YOUR_OWN_BOT_INSTEAD,
 } from "@/lib/app-access/restriction";
+import { addDirectoryAppMutationOptions } from "@/lib/apps/mutations";
 import {
   appSetupQueryOptions,
   directoryAppsQueryOptions,
@@ -41,6 +41,7 @@ import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { appPageReads, useOpenAppPage } from "@/lib/connections/open-app-page";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
+import { inBackground } from "@/lib/in-background";
 import { useManagePaths } from "@/lib/manage-paths";
 import {
   type AdminName,
@@ -588,8 +589,11 @@ function useConnectOnceOn(agentId: string, tab: ConnectInNewTab) {
       now.connectedAt === null
     )
       return { next: () => toKeyForm(now.key) };
+    // Nothing left: the card already reads the app as it now is, and the rest follows behind it.
     if (now.state !== "not_connected")
-      return { next: () => invalidateAppConnection(queryClient) };
+      return {
+        next: async () => inBackground(invalidateAppConnection(queryClient)),
+      };
     if (now.connect === "key") return { next: () => toKeyForm(now.key) };
     return { signIn: now.key };
   };
@@ -638,7 +642,7 @@ function useConnectOnceOn(agentId: string, tab: ConnectInNewTab) {
             tab.stopWaiting();
             tab.open(left.signIn);
           })
-          .catch(() => invalidateAppConnection(queryClient)),
+          .catch(() => inBackground(invalidateAppConnection(queryClient))),
       );
     },
   };
@@ -846,11 +850,13 @@ function AdminAction({
     if (!pending.current || !signedIn || access.state !== "not_granted") return;
     pending.current = false;
     stopWaiting();
-    // Its tools are listed now, so this press gives them. A refusal is drawn from `approve.error`.
+    /*
+     * Its tools are listed now, so this press gives them. A refusal is drawn from `approve.error`;
+     * either way the write reads again what it moved (`approveBotAppMutationOptions`).
+     */
     approve
       .mutateAsync({ agentId, app: access.key, actions })
-      .then(() => invalidateAppConnection(queryClient))
-      .catch(() => invalidateAppConnection(queryClient));
+      .catch(() => undefined);
   }, [signedIn, access.state]);
 
   const oneClick =
@@ -1012,11 +1018,8 @@ function OwnerGiveAction({
   /** Pressed while the account still had to be connected: give it as soon as it is. */
   const pending = useRef(false);
 
-  const giveNow = () =>
-    give.mutate(
-      { agentId, app: access.key, actions },
-      { onSuccess: () => void invalidateAppConnection(queryClient) },
-    );
+  // What the give moved is read again by the write itself (`giveBotAppMutationOptions`).
+  const giveNow = () => give.mutate({ agentId, app: access.key, actions });
 
   useEffect(() => {
     if (!waiting) return;

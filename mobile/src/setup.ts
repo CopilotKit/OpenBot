@@ -352,6 +352,14 @@ export function isEndpointAddress(address: string): boolean {
 export type KeyForm = { apiKey: string; baseUrl: string; model: string };
 
 /**
+ * Whether the form asks for a model by name: only for an endpoint of the person's own. A named provider's key asks for
+ * none, since the picker offers every model the provider lists once it's connected; it sends the preset's.
+ */
+export function asksForModel(provider: PhoneProvider): boolean {
+  return provider.login === "endpoint" && !provider.preset;
+}
+
+/**
  * The request a filled form sends, or null while it is missing something. A key for every provider with a key page,
  * an address and a model for an endpoint of the person's own, where the key is theirs to leave out.
  */

@@ -22,6 +22,7 @@ import type {
   BotAssignedResponse,
   BotAttentionPage,
   BotCallbackToken,
+  BotCompletedActivityPage,
   BotConnectionTest,
   BotConnectionTestRequest,
   BotDeclineReport,
@@ -34,6 +35,8 @@ import type {
   BotReset,
   BotResetRequest,
   BotResponse,
+  BotsRead,
+  BotsReadResult,
   CreateBotHeaders,
   CreateBotRequest,
   DeleteBotHeaders,
@@ -46,11 +49,13 @@ import type {
   InvalidRequestResponse,
   IssueBotCallbackTokenHeaders,
   ListBotAttentionParams,
+  ListBotCompletedActivityParams,
   ListBotsParams,
   OrganizationNotFoundResponse,
   OwnOnlyResponse,
   PauseBotHeaders,
   PinBotHeaders,
+  ReadBotsHeaders,
   RemoveBotKeyHeaders,
   ReportBotDeclineHeaders,
   ResetBotHeaders,
@@ -116,7 +121,7 @@ export const getListBotsUrl = (
 };
 
 /**
- * Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment. Somebody else's private Bot is never among them, an admin's list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people's private Bots included, for an admin's screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else's private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot's withheld). Every Bot a person owns comes with its owner there (see the Bot's owner). A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment (orderBy=name orders them by name instead). search and group narrow the list, and leaving them out lists every Bot as before. To read some Bots by id, use readBots. Somebody else's private Bot is never among them, an admin's list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people's private Bots included, for an admin's screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else's private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot's withheld). Every Bot a person owns comes with its owner there (see the Bot's owner). A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List Bots
  */
 export const listBots = async (
@@ -1099,6 +1104,153 @@ export const useTestBotConnection = <
   TContext
 > => {
   return useMutation(getTestBotConnectionMutationOptions(options), queryClient);
+};
+export const getReadBotsUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/read`;
+};
+
+/**
+ * Return the Bots named in the body that the caller can see, shown or hidden, as listBots returns each, for a screen that has ids and needs their names, avatars or owners without reading every Bot. A Bot the caller can't see, or that doesn't exist, is left out rather than refused, and the answer is in no particular order. The ids ride in the body because a hundred of them would make an address longer than proxies carry. scope=organization reads them as Admin's list of every Bot does, for an admin of the organization only. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the Bots again.
+ * @summary Read some Bots by id
+ */
+export const readBots = async (
+  organizationId: string,
+  botsRead: BotsRead,
+  headers: ReadBotsHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotsReadResult> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<BotsReadResult>(getReadBotsUrl(organizationId), {
+    ...options,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(botsRead),
+  });
+};
+
+export const getReadBotsMutationKey = () => ["readBots"] as const;
+
+export const getReadBotsMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof readBots>>,
+    TError,
+    ReadBotsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof readBots>>,
+  TError,
+  ReadBotsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReadBotsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof readBots>>,
+    ReadBotsMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return readBots(organizationId, data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReadBotsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof readBots>>
+>;
+export type ReadBotsMutationBody = BotsRead;
+export type ReadBotsMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type ReadBotsMutationVariables = {
+  organizationId: string;
+  data: BotsRead;
+  headers: ReadBotsHeaders;
+};
+
+/**
+ * @summary Read some Bots by id
+ */
+export const useReadBots = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof readBots>>,
+      TError,
+      ReadBotsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof readBots>>,
+  TError,
+  ReadBotsMutationVariables,
+  TContext
+> => {
+  return useMutation(getReadBotsMutationOptions(options), queryClient);
 };
 export const getDuplicateBotUrl = (organizationId: string, botId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/duplicate`;
@@ -3311,7 +3463,7 @@ export const getGetBotActivityUrl = (organizationId: string, botId: string) => {
 };
 
 /**
- * Return what a Bot is doing for the caller, in four sections: in progress, scheduled, goals that run only when asked, and recently completed. Each section holds at most its newest items, so this is one view rather than a list to page through. Only the caller's own work with the Bot is in it.
+ * Return what a Bot is doing for the caller, in four sections: in progress, scheduled, goals that run only when asked, and recently completed. In progress, scheduled and on demand hold everything that is under way, lined up or waiting on the caller. Completed holds the newest finished work; completedNextCursor, when it is a string, reads the rest with listBotCompletedActivity. Only the caller's own work with the Bot is in it.
  * @summary Read what a Bot is doing for the caller
  */
 export const getBotActivity = async (
@@ -3506,6 +3658,270 @@ export function useGetBotActivity<
   const queryOptions = getGetBotActivityQueryOptions(
     organizationId,
     botId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getListBotCompletedActivityUrl = (
+  organizationId: string,
+  botId: string,
+  params?: ListBotCompletedActivityParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/activity/completed?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/activity/completed`;
+};
+
+/**
+ * Return one page of the work a Bot finished for the caller: its routine and goal runs, the tasks it handed to another Bot or was handed, and its follow-ups, newest first by when each ended, then by id. The first page is the completed section of getBotActivity, and its completedNextCursor is this list's cursor for the page after it. Only the caller's own work with the Bot is in it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the work a Bot finished for the caller
+ */
+export const listBotCompletedActivity = async (
+  organizationId: string,
+  botId: string,
+  params?: ListBotCompletedActivityParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotCompletedActivityPage> => {
+  return apiRequest<BotCompletedActivityPage>(
+    getListBotCompletedActivityUrl(organizationId, botId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListBotCompletedActivityQueryKey = (
+  organizationId: string,
+  botId: string,
+  params?: ListBotCompletedActivityParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/bots/${botId}/activity/completed`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListBotCompletedActivityQueryOptions = <
+  TData = Awaited<ReturnType<typeof listBotCompletedActivity>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotCompletedActivityParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotCompletedActivity>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListBotCompletedActivityQueryKey(organizationId, botId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listBotCompletedActivity>>
+  > = ({ signal }) =>
+    listBotCompletedActivity(organizationId, botId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      botId !== null &&
+      botId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listBotCompletedActivity>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListBotCompletedActivityQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listBotCompletedActivity>>
+>;
+export type ListBotCompletedActivityQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | BotNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useListBotCompletedActivity<
+  TData = Awaited<ReturnType<typeof listBotCompletedActivity>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params: undefined | ListBotCompletedActivityParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotCompletedActivity>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBotCompletedActivity>>,
+          TError,
+          Awaited<ReturnType<typeof listBotCompletedActivity>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListBotCompletedActivity<
+  TData = Awaited<ReturnType<typeof listBotCompletedActivity>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotCompletedActivityParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotCompletedActivity>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBotCompletedActivity>>,
+          TError,
+          Awaited<ReturnType<typeof listBotCompletedActivity>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListBotCompletedActivity<
+  TData = Awaited<ReturnType<typeof listBotCompletedActivity>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotCompletedActivityParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotCompletedActivity>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List the work a Bot finished for the caller
+ */
+
+export function useListBotCompletedActivity<
+  TData = Awaited<ReturnType<typeof listBotCompletedActivity>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotCompletedActivityParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotCompletedActivity>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListBotCompletedActivityQueryOptions(
+    organizationId,
+    botId,
+    params,
     options,
   );
 

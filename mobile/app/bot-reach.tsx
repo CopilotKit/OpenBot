@@ -1,3 +1,4 @@
+import { useQueries } from "@tanstack/react-query";
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
 import { Input } from "heroui-native/input";
@@ -6,7 +7,6 @@ import { TextField } from "heroui-native/text-field";
 import { useEffect, useState } from "react";
 import { AppState, Share, View } from "react-native";
 import { ApiError, everyPage, ME, ORGANIZATION_ID } from "../src/api";
-import { listConversations } from "../src/api/generated/conversations/conversations";
 import {
   confirmPhoneDestination,
   deleteDestination,
@@ -19,6 +19,7 @@ import { authClient } from "../src/auth";
 import { isPhoneNumber, isVerificationCode } from "../src/bot-settings";
 import {
   ChoiceList,
+  LoadMore,
   Notice,
   Row,
   Rows,
@@ -35,6 +36,7 @@ import {
 import { queries } from "../src/queries";
 import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
+import { useNewestPages } from "../src/use-newest-pages";
 import { usePull } from "../src/use-pull";
 
 type Transport = "slack" | "teams" | "sms";
@@ -106,18 +108,20 @@ export default function BotReachScreen() {
     },
     signedIn,
   );
-  // Every one of this Bot's conversations, read again as their activity comes in.
-  const conversations = useLoad(
-    {
-      queryKey: ["conversations", "all", botId],
-      queryFn: () =>
-        everyPage(
-          (page) => listConversations(ORGANIZATION_ID, { ...page, botId }),
-          (page) => page.conversations,
-        ),
-    },
+  /*
+   * What the screen shows of this Bot's conversations, and no more: the newest 50 to pick from, older ones 50 at a
+   * time as the person asks, read again only for a chat they don't have yet (src/queries.ts); and each connected
+   * destination's conversation by itself, for its name.
+   */
+  const conversations = useNewestPages(
+    queries.reachConversations(botId),
     signedIn,
   );
+  const named = useQueries({
+    queries: [
+      ...new Set((connected.data ?? []).map((each) => each.conversationId)),
+    ].map((id) => ({ ...queries.conversation(id), enabled: signedIn })),
+  });
   const pull = usePull(
     connected.refresh,
     transports.refresh,
@@ -166,6 +170,8 @@ export default function BotReachScreen() {
       conversation.active && conversation.botIds.includes(botId),
   );
   const chatName = (id: string) =>
+    named.find((each) => each.data?.conversation.id === id)?.data?.conversation
+      .name ??
     conversations.data?.find((conversation) => conversation.id === id)?.name;
   const open = (transport: Transport) => {
     setConnecting(transport);
@@ -314,7 +320,7 @@ export default function BotReachScreen() {
             Each account or phone number works with one conversation at a time.
             Linking it here moves it from the one it's linked to now.
           </Text>
-          {chats.length === 0 ? (
+          {chats.length === 0 && !conversations.more ? (
             <Text tone="muted" className="px-1 text-sm">
               Start a chat with this Bot first, then connect it here.
             </Text>
@@ -329,6 +335,12 @@ export default function BotReachScreen() {
               onChange={setConversationId}
             />
           )}
+          {/* The newest 50 first; older ones as the person asks. */}
+          <LoadMore
+            more={conversations.more}
+            loading={conversations.loadingMore}
+            onPress={() => void conversations.loadMore()}
+          />
           {connecting === "sms" ? (
             <View className="gap-3">
               <TextField>

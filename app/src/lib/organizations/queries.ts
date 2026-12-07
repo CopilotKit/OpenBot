@@ -17,7 +17,9 @@ import {
   listOrganizationInvitations,
   listOrganizationMembers,
   listOrganizations,
+  readOrganizationMembers,
 } from "@/lib/api/generated/organizations/organizations";
+import { idempotencyKey } from "@/lib/api/request";
 import { knownRole } from "@/lib/auth/roles";
 import { signInRefused } from "@/lib/auth/signed-out";
 import { ClientError, client } from "@/lib/client";
@@ -76,6 +78,9 @@ export const organizationKeys = {
   /** Its owners and admins, who a member is told to go to: under `members`, so a role change refreshes it. */
   admins: (organizationId: string) =>
     ["organizations", "members", organizationId, "admins"] as const,
+  /** The members among some people, by id: under `members`, so what refreshes them refreshes it. */
+  named: (organizationId: string, ids: readonly string[]) =>
+    ["organizations", "members", organizationId, "named", ids] as const,
   sentInvitations: (organizationId: string) =>
     ["organizations", "sent-invitations", organizationId] as const,
   /** One search of the sent invitations, a page at a time, under `sentInvitations`. */
@@ -392,26 +397,82 @@ const INVITATIONS_FALLBACK =
 const INVITATION_FALLBACK =
   "Couldn't load that invitation. Try again in a moment.";
 
-/** Every member of an organization, in the order they joined. Any member can read it. */
-export function organizationMembersQueryOptions(organizationId: string) {
+/** How many people one readOrganizationMembers names: the API's most. */
+const NAMED_AT_ONCE = 100;
+
+/** An OpenBot from before readOrganizationMembers: the address is another operation's, or none. */
+function beforeMembersRead(error: unknown): boolean {
+  return (
+    error instanceof ClientError &&
+    (error.status === 405 ||
+      (error.status === 404 &&
+        (error.code === undefined || error.code === "NOT_FOUND")))
+  );
+}
+
+/**
+ * The members among these people, by id, in the order they joined: what Admin, Audit names the
+ * people on the rows it shows by. Read by their ids, a hundred at a time (readOrganizationMembers),
+ * never the whole organization. Somebody who isn't a member now is left out. An OpenBot from before
+ * that operation is read the old way, a page at a time, until everybody asked for is found.
+ */
+export function organizationMembersNamedQueryOptions(
+  organizationId: string,
+  ids: readonly string[],
+) {
+  const wanted = [...new Set(ids)].sort();
   return queryOptions({
-    queryKey: organizationKeys.members(organizationId),
-    queryFn: ({ signal }): Promise<OrganizationMemberSummary[]> =>
-      everyPage(async (cursor) => {
-        const page = await listOrganizationMembers(
-          organizationId,
-          { limit: 100, ...(cursor ? { cursor } : {}) },
-          { signal, fallback: MEMBERS_FALLBACK },
-        );
-        return { items: page.members, nextCursor: page.nextCursor };
-      }),
+    queryKey: organizationKeys.named(organizationId, wanted),
+    queryFn: async ({ signal }): Promise<OrganizationMemberSummary[]> => {
+      const found: OrganizationMemberSummary[] = [];
+      for (let start = 0; start < wanted.length; start += NAMED_AT_ONCE) {
+        try {
+          const page = await readOrganizationMembers(
+            organizationId,
+            { ids: wanted.slice(start, start + NAMED_AT_ONCE) },
+            { "Idempotency-Key": idempotencyKey() },
+            { signal, fallback: MEMBERS_FALLBACK },
+          );
+          found.push(...page.members);
+        } catch (error) {
+          if (!beforeMembersRead(error)) throw error;
+          return membersAmongEveryPage(organizationId, wanted, signal);
+        }
+      }
+      return found;
+    },
+    staleTime: 60_000,
   });
+}
+
+/** The members among `ids`, read from the whole list a page at a time, as an older OpenBot answers. */
+async function membersAmongEveryPage(
+  organizationId: string,
+  ids: readonly string[],
+  signal: AbortSignal,
+): Promise<OrganizationMemberSummary[]> {
+  const wanted = new Set(ids);
+  const found: OrganizationMemberSummary[] = [];
+  let cursor: string | null = null;
+  do {
+    const page = await listOrganizationMembers(
+      organizationId,
+      { limit: 100, ...(cursor ? { cursor } : {}) },
+      { signal, fallback: MEMBERS_FALLBACK },
+    );
+    for (const member of page.members)
+      if (wanted.delete(member.id)) found.push(member);
+    cursor = page.nextCursor;
+  } while (cursor && wanted.size > 0);
+  return found;
 }
 
 /**
  * An organization's owners, then its admins, each in the order they joined: who a member is told to
- * go to when only an admin can take a step. Any member can read the members. A role the app doesn't
- * know is read as a member's (`knownRole`), so it is never named as an admin.
+ * go to when only an admin can take a step. Any member can read the members. Asked of the server by
+ * role, so an organization of thousands is one request; an OpenBot from before the role filter
+ * answers everybody, and the filter here narrows it as it always did. A role the app doesn't know is
+ * read as a member's (`knownRole`), so it is never named as an admin.
  */
 export function organizationAdminsQueryOptions(organizationId: string) {
   return queryOptions({
@@ -420,7 +481,11 @@ export function organizationAdminsQueryOptions(organizationId: string) {
       const members = await everyPage(async (cursor) => {
         const page = await listOrganizationMembers(
           organizationId,
-          { limit: 100, ...(cursor ? { cursor } : {}) },
+          {
+            limit: 100,
+            role: ["owner", "admin"],
+            ...(cursor ? { cursor } : {}),
+          },
           { signal, fallback: MEMBERS_FALLBACK },
         );
         return { items: page.members, nextCursor: page.nextCursor };

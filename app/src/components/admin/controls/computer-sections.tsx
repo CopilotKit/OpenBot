@@ -1,8 +1,10 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useEdition } from "@/components/edition/for-a-team";
 import { IconChevronRight } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
+import { TeamCombobox } from "@/components/teams/team-combobox";
+import { useTeamsNamed } from "@/components/teams/use-teams";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -59,7 +61,10 @@ import {
 } from "@/lib/enterprise/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { MISSING_TEAM, teamName } from "@/lib/teams/names";
-import { type TeamSummary, teamListQueryOptions } from "@/lib/teams/queries";
+import {
+  type TeamSummary,
+  teamPickerPagesQueryOptions,
+} from "@/lib/teams/queries";
 import {
   createWindowsMachineMutationOptions,
   forgetWindowsMachineMutationOptions,
@@ -271,7 +276,11 @@ export function WindowsAllowlistSection() {
                       type="button"
                       variant="ghost"
                     >
-                      Remove
+                      {/* Still on the list until the server has taken it off. */}
+                      {saving &&
+                      save.variables?.apps.includes(program) === false
+                        ? "Removing…"
+                        : "Remove"}
                     </Button>
                   </ItemActions>
                 </Item>
@@ -598,8 +607,20 @@ export function NetworkSection() {
  */
 function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
   const [networkScope, setNetworkScope] = useState<NetworkScope | undefined>();
-  const teams = useQuery(teamListQueryOptions());
-  const known = teams.data?.teams ?? [];
+  // The teams with a policy, each read on its own to name its row: never the whole organization.
+  const teams = useTeamsNamed(
+    data.network
+      .filter((row) => row.scopeKind === "team")
+      .map((row) => row.scopeId),
+  );
+  const known = teams.teams ?? [];
+  const hasPolicy = (team: TeamSummary) =>
+    data.network.some(
+      (row) => row.scopeKind === "team" && row.scopeId === team.id,
+    );
+  // The first short page of teams says whether one is left without a policy; the picker finds the rest.
+  const first = useInfiniteQuery(teamPickerPagesQueryOptions()).data?.pages[0];
+  const firstWithout = first?.teams.find((team) => !hasPolicy(team));
   const organizationPolicy = data.network.find(
     (row) => row.scopeKind === "organization",
   );
@@ -612,7 +633,7 @@ function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
     .filter(
       (row) =>
         row.scopeKind === "group" ||
-        (row.scopeKind === "team" && teams.data !== undefined),
+        (row.scopeKind === "team" && teams.teams !== undefined),
     );
   const titleOf = (policy: NetworkPolicy) => {
     if (policy.scopeKind === "group") return `Group: ${policy.scopeId}`;
@@ -680,12 +701,7 @@ function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
           )}
         </p>
       ) : null}
-      {known.some(
-        (team) =>
-          !data.network.some(
-            (row) => row.scopeKind === "team" && row.scopeId === team.id,
-          ),
-      ) ? (
+      {firstWithout || first?.nextCursor ? (
         <Button
           className="mt-4"
           onClick={() => setNetworkScope({ scopeKind: "team", scopeId: "" })}
@@ -699,6 +715,8 @@ function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
         <NetworkDialog
           data={data}
           initial={networkScope}
+          firstWithout={firstWithout}
+          hasPolicy={hasPolicy}
           onClose={() => setNetworkScope(undefined)}
           teams={known}
         />
@@ -737,26 +755,24 @@ function NetworkDialog({
   data,
   initial,
   teams,
+  firstWithout,
+  hasPolicy,
   onClose,
 }: {
   data: EnterpriseOverview;
   initial: NetworkScope;
-  /** The organization's teams, to pick a new policy's team from. */
+  /** The teams with a policy, to name the one this dialog opened. */
   teams: TeamSummary[];
+  /** The first team without a policy, chosen to start with when a new team policy is made. */
+  firstWithout: TeamSummary | undefined;
+  hasPolicy: (team: TeamSummary) => boolean;
   onClose: () => void;
 }) {
   const existing = data.network.find(
     (row) =>
       row.scopeKind === initial.scopeKind && row.scopeId === initial.scopeId,
   );
-  /* A new team policy is for a team that has none yet: one that has is opened from its row. */
-  const without = teams.filter(
-    (team) =>
-      !data.network.some(
-        (row) => row.scopeKind === "team" && row.scopeId === team.id,
-      ),
-  );
-  const [team, setTeam] = useState(initial.scopeId || without[0]?.id || "");
+  const [team, setTeam] = useState(initial.scopeId || firstWithout?.id || "");
   const [mode, setMode] = useState<NetworkMode>(
     existing?.mode ?? "defaults_plus_allowlist",
   );
@@ -852,23 +868,13 @@ function NetworkDialog({
                     The policy covers the Bots of the people in this team, and
                     in the teams beneath it.
                   </FieldDescription>
-                  <Select
-                    onValueChange={(value) => setTeam(String(value))}
-                    value={team}
-                  >
-                    <SelectTrigger aria-label="Team">
-                      <SelectValue>{teamName(teams, team)}</SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {without.map((candidate) => (
-                          <SelectItem key={candidate.id} value={candidate.id}>
-                            {candidate.name}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
+                  {/* A new team policy is for a team that has none yet: one that has is opened from its row. */}
+                  <TeamCombobox
+                    label="Team"
+                    offer={(candidate) => !hasPolicy(candidate)}
+                    onChange={(chosen) => setTeam(chosen?.id ?? "")}
+                    value={team || null}
+                  />
                 </Field>
               ) : scoped ? (
                 <p className="text-muted-foreground text-sm">

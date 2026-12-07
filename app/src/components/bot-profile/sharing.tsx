@@ -13,8 +13,10 @@ import {
 } from "@/components/layout/page-shell";
 import { SharedAppNotice } from "@/components/plugins/shared-app-notice";
 import { PeopleTypeahead } from "@/components/teams/people-typeahead";
+import { noTeamsAtAll, TeamChecklist } from "@/components/teams/team-checklist";
+import { TeamCombobox } from "@/components/teams/team-combobox";
+import { useTeamSearch, useTeamsNamed } from "@/components/teams/use-teams";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogBody,
@@ -60,12 +62,7 @@ import {
   teamBotsQueryOptions,
   unpublishTeamBotMutationOptions,
 } from "@/lib/team-bots";
-import {
-  type TeamSummary,
-  teamListQueryOptions,
-  teamOfValue,
-  teamValue,
-} from "@/lib/teams/queries";
+import { type TeamSummary, teamOfValue, teamValue } from "@/lib/teams/queries";
 import { queryClient } from "@/query-client";
 
 /** Everybody in the organization, as an assignment carries it. */
@@ -79,17 +76,37 @@ const EVERYONE_WORDS = "Everyone in the organization";
  *
  * A Bot published to directory groups before there were teams keeps them: they are shown, sent
  * back unchanged, and no new one is typed. New grants go to teams.
+ *
+ * NEVER THE WHOLE ORGANIZATION'S TEAMS. The teams it is published and assigned to are named by
+ * reading those teams alone (`useTeamsNamed`), and a team to add is found by searching the server, a
+ * short page at a time (`TeamChecklist`, `TeamCombobox`). The page once read every team, 100 at a
+ * time to the end, before it said a name.
  */
 export function SharingSections({ agent }: { agent: AgentProfile }) {
   const data = useQuery(teamBotsQueryOptions());
-  const teams = useQuery(teamListQueryOptions()).data?.teams;
   const me = useQuery(currentUserQueryOptions()).data;
   const unpublish = useMutation(unpublishTeamBotMutationOptions(queryClient));
   const audience = useOrganizationAudience();
   const [copied, setCopied] = useState(false);
   const [publishing, setPublishing] = useState(false);
-  // Who a public Bot reaches waits for whether the person is the organization's only member.
-  if (data.isPending || (agent.visibility === "public" && audience.pending))
+  const published = data.data?.find((bot) => bot.botId === agent.id);
+  const named = useTeamsNamed([
+    ...(published?.teams ?? []),
+    ...(published?.assignedGroups ?? []).flatMap((value) => {
+      const teamId = teamOfValue(value);
+      return teamId === null ? [] : [teamId];
+    }),
+  ]);
+  const teams = named.byId;
+  /*
+   * Who a public Bot reaches waits for whether the person is the organization's only member, and who
+   * it is published to for its teams' names: never "1 other team" for a moment before the name.
+   */
+  if (
+    data.isPending ||
+    (agent.visibility === "public" && audience.pending) ||
+    named.isPending
+  )
     return null;
   if (data.error) {
     return (
@@ -98,7 +115,6 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
       </p>
     );
   }
-  const published = data.data.find((bot) => bot.botId === agent.id);
   // A Bot is its owner's to publish, and one missing from the published list isn't published yet.
   const publishable = agent.mine && published === undefined;
   const publicWords = publicSharingWords(audience);
@@ -227,12 +243,12 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
   );
 }
 
-/** A team's name, by its id. One the list doesn't hold (deleted since, or not read yet) has none. */
-function teamName(
-  teams: readonly TeamSummary[] | undefined,
-  teamId: string,
-): string | undefined {
-  return teams?.find((team) => team.id === teamId)?.name;
+/** The teams a page has named, by id: the team, null for one deleted since, nothing if not read. */
+type NamedTeams = ReadonlyMap<string, TeamSummary | null>;
+
+/** A team's name, by its id. One deleted since, or not read, has none. */
+function teamName(teams: NamedTeams, teamId: string): string | undefined {
+  return teams.get(teamId)?.name;
 }
 
 /**
@@ -240,10 +256,7 @@ function teamName(
  * directory groups it was published to before there were teams. Teams whose names aren't known are
  * counted, never shown by id.
  */
-function publishedTo(
-  published: TeamBot,
-  teams: readonly TeamSummary[] | undefined,
-): string {
+function publishedTo(published: TeamBot, teams: NamedTeams): string {
   if (published.audience === "team")
     return `To ${EVERYONE_WORDS.toLowerCase()}`;
   const named: string[] = [];
@@ -301,10 +314,11 @@ function PublishDialog({
 }) {
   const formId = useId();
   const publish = useMutation(publishTeamBotMutationOptions(queryClient));
-  const teams = useQuery(teamListQueryOptions());
   const [audience, setAudience] = useState<"team" | "people">(
     current?.audience ?? "team",
   );
+  // The organization's teams, searched a short page at a time, read once there are teams to tick.
+  const search = useTeamSearch({ enabled: audience === "people" });
   // The people it is published to, by address, each chosen from the organization's members.
   const [emails, setEmails] = useState<readonly string[]>(
     () => current?.people ?? [],
@@ -384,51 +398,31 @@ function PublishDialog({
               {audience === "people" ? (
                 <>
                   {/*
-                   * A `fieldset` because that is what a group of tickboxes is, named by the heading
-                   * above it. `min-w-0` undoes the min-content floor a fieldset brings, which a long
-                   * team name would push the dialog out to.
+                   * The teams to tick are a group of tickboxes named "Teams" (TeamChecklist's own
+                   * fieldset), under the heading. Past one page of teams a search box sits above
+                   * them, and a team already ticked is listed first, so none is out of sight.
+                   * `min-w-0` keeps a long team name from pushing the dialog out.
                    */}
-                  <fieldset
-                    aria-labelledby={`${formId}-teams`}
-                    className="flex min-w-0 flex-col gap-2"
-                  >
-                    <p
-                      className="font-medium text-xs leading-none"
-                      id={`${formId}-teams`}
-                    >
+                  <div className="flex min-w-0 flex-col gap-2">
+                    <p aria-hidden className="font-medium text-xs leading-none">
                       Teams
                     </p>
-                    {teams.isPending ? null : teams.error ? (
-                      <p className="text-destructive text-sm" role="alert">
-                        {failureSaid(teams.error)}
-                      </p>
-                    ) : teams.data.teams.length === 0 ? (
+                    {noTeamsAtAll(search) && chosen.size === 0 ? (
                       <p className="text-muted-foreground text-sm">
                         There are no teams yet. An admin creates them on the
                         Teams page.
                       </p>
                     ) : (
-                      <div className="max-h-48 space-y-2 overflow-y-auto">
-                        {teams.data.teams.map((team) => (
-                          // A long name wraps under itself: cut short, two teams could read alike.
-                          <div className="flex items-start gap-2" key={team.id}>
-                            <Checkbox
-                              checked={chosen.has(team.id)}
-                              className="mt-0.5"
-                              id={`${formId}-team-${team.id}`}
-                              onCheckedChange={() => toggle(team.id)}
-                            />
-                            <label
-                              className="min-w-0 break-words text-sm"
-                              htmlFor={`${formId}-team-${team.id}`}
-                            >
-                              {team.name}
-                            </label>
-                          </div>
-                        ))}
-                      </div>
+                      <TeamChecklist
+                        chosen={[...chosen]}
+                        label="Teams"
+                        listGone
+                        onToggle={toggle}
+                        search={search}
+                        variant="compact"
+                      />
                     )}
-                  </fieldset>
+                  </div>
                   {/*
                     People are found among the organization's members as their name or address is
                     typed, never typed in whole: nobody outside it can be chosen.
@@ -534,10 +528,7 @@ function PublishDialog({
 }
 
 /** What an assignment is called: everyone, a team by its name, or a directory group by its own. */
-function assignmentName(
-  value: string,
-  teams: readonly TeamSummary[] | undefined,
-): string {
+function assignmentName(value: string, teams: NamedTeams): string {
   if (value === EVERYONE) return EVERYONE_WORDS;
   const teamId = teamOfValue(value);
   if (teamId === null) return `Group ${value}`;
@@ -548,13 +539,7 @@ function assignmentName(
  * Who an admin has pinned this Bot for: one row each with a Remove, and a row that opens a dialog
  * to add one.
  */
-function Assignments({
-  bot,
-  teams,
-}: {
-  bot: TeamBot;
-  teams: readonly TeamSummary[] | undefined;
-}) {
+function Assignments({ bot, teams }: { bot: TeamBot; teams: NamedTeams }) {
   const remove = useMutation(assignTeamBotMutationOptions(queryClient));
   const [assigning, setAssigning] = useState(false);
   const assigned = bot.assignedGroups ?? [];
@@ -612,36 +597,40 @@ function Assignments({
         </Item>
       </PageRows>
       {assigning ? (
-        <AssignDialog
-          bot={bot}
-          onClose={() => setAssigning(false)}
-          teams={teams ?? []}
-        />
+        <AssignDialog bot={bot} onClose={() => setAssigning(false)} />
       ) : null}
     </>
   );
 }
 
-/** One team to pin this Bot for, or everyone in the organization. What it already has is left out. */
-function AssignDialog({
-  bot,
-  teams,
-  onClose,
-}: {
-  bot: TeamBot;
-  teams: readonly TeamSummary[];
-  onClose: () => void;
-}) {
+const ASSIGN_TO = {
+  everyone: EVERYONE_WORDS,
+  team: "A team",
+} as const;
+
+/**
+ * One team to pin this Bot for, or everyone in the organization. What it already has is left out.
+ *
+ * Everyone, or a team: a team is then found by searching the organization's teams, a short page at a
+ * time (`TeamCombobox`), so any team can be chosen however many there are. The dialog once listed
+ * every team in one menu, read whole before it opened.
+ */
+function AssignDialog({ bot, onClose }: { bot: TeamBot; onClose: () => void }) {
   const formId = useId();
   const assign = useMutation(assignTeamBotMutationOptions(queryClient));
   const taken = new Set(bot.assignedGroups ?? []);
-  const choices: Record<string, string> = Object.fromEntries(
-    [
-      [EVERYONE, EVERYONE_WORDS] as const,
-      ...teams.map((team) => [teamValue(team.id), team.name] as const),
-    ].filter(([value]) => !taken.has(value)),
+  // Assigned to everyone already: only a team is left to choose.
+  const kinds = taken.has(EVERYONE) ? { team: ASSIGN_TO.team } : ASSIGN_TO;
+  const [kind, setKind] = useState<keyof typeof ASSIGN_TO | null>(
+    taken.has(EVERYONE) ? "team" : null,
   );
-  const [group, setGroup] = useState<string | null>(null);
+  const [teamId, setTeamId] = useState<string | null>(null);
+  const group =
+    kind === "everyone"
+      ? EVERYONE
+      : kind === "team" && teamId !== null
+        ? teamValue(teamId)
+        : null;
   return (
     <Dialog onOpenChange={(next) => !next && onClose()} open>
       <DialogContent>
@@ -663,25 +652,47 @@ function AssignDialog({
               );
             }}
           >
-            <Field>
-              <FieldLabel htmlFor={`${formId}-group`}>Assign to</FieldLabel>
-              <Select
-                items={choices}
-                onValueChange={(value) => setGroup(String(value))}
-                value={group}
-              >
-                <SelectTrigger className="w-full" id={`${formId}-group`}>
-                  <SelectValue placeholder="Choose a team or everyone" />
-                </SelectTrigger>
-                <SelectContent>
-                  {Object.entries(choices).map(([value, name]) => (
-                    <SelectItem key={value} value={value}>
-                      {name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
+            <FieldGroup>
+              {taken.has(EVERYONE) ? null : (
+                <Field>
+                  <FieldLabel htmlFor={`${formId}-group`}>Assign to</FieldLabel>
+                  <Select
+                    items={kinds}
+                    onValueChange={(value) => {
+                      if (value === "everyone" || value === "team")
+                        setKind(value);
+                    }}
+                    value={kind}
+                  >
+                    <SelectTrigger className="w-full" id={`${formId}-group`}>
+                      <SelectValue placeholder="Choose a team or everyone" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(Object.keys(kinds) as (keyof typeof kinds)[]).map(
+                        (value) => (
+                          <SelectItem key={value} value={value}>
+                            {kinds[value]}
+                          </SelectItem>
+                        ),
+                      )}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+              {kind === "team" ? (
+                <Field>
+                  <FieldLabel htmlFor={`${formId}-team`}>Team</FieldLabel>
+                  <TeamCombobox
+                    className="w-full"
+                    id={`${formId}-team`}
+                    // A team it is already assigned to is not offered again.
+                    offer={(team) => !taken.has(teamValue(team.id))}
+                    onChange={(team) => setTeamId(team?.id ?? null)}
+                    value={teamId}
+                  />
+                </Field>
+              ) : null}
+            </FieldGroup>
           </form>
           {assign.error ? (
             <p className="mt-4 text-destructive text-sm" role="alert">

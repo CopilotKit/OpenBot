@@ -22,6 +22,7 @@ import {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { channelKeys } from "@/lib/channels/queries";
 import { ClientError } from "@/lib/client";
+import { inBackground } from "@/lib/in-background";
 import { unavailableSaid } from "@/lib/load-failure";
 import {
   createProactiveSetting,
@@ -38,7 +39,7 @@ import {
 import { NEW_CONVERSATION } from "./form";
 import { intervalLabel } from "./merged";
 import { type RoutinePlan, runGoalInstruction } from "./plan";
-import { routineKeys } from "./queries";
+import { type RoutineRecord, type RoutinesPage, routineKeys } from "./queries";
 import { scheduleWords } from "./words";
 
 /**
@@ -52,6 +53,28 @@ const FALLBACK = "That routine could not be changed.";
 
 function invalidateRoutines(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: routineKeys.all });
+}
+
+/**
+ * The list of routines with one routine as the server just answered it, or without it (`null` for
+ * the id's), so the screen a change or a delete leads to draws it at once.
+ */
+function putRoutine(
+  queryClient: QueryClient,
+  id: string,
+  routine: RoutineRecord | null,
+) {
+  queryClient.setQueryData<RoutinesPage>(
+    routineKeys.list(),
+    (page) =>
+      page && {
+        ...page,
+        routines:
+          routine === null
+            ? page.routines.filter((each) => each.id !== id)
+            : page.routines.map((each) => (each.id === id ? routine : each)),
+      },
+  );
 }
 
 /**
@@ -423,7 +446,20 @@ export function setRoutineEnabledMutationOptions(queryClient: QueryClient) {
         once(),
         { fallback: FALLBACK },
       ),
-    onSuccess: () => invalidateRoutines(queryClient),
+    // The server says whether it is on now; the row shows that at once, and the rest is read again.
+    onSuccess: ({ enabled }, { id }) => {
+      queryClient.setQueryData<RoutinesPage>(
+        routineKeys.list(),
+        (page) =>
+          page && {
+            ...page,
+            routines: page.routines.map((each) =>
+              each.id === id ? { ...each, enabled } : each,
+            ),
+          },
+      );
+      inBackground(invalidateRoutines(queryClient));
+    },
   });
 }
 
@@ -438,7 +474,10 @@ export function updateRoutineMutationOptions(queryClient: QueryClient) {
       updateRoutine(organizationId(), variables.id, variables.changes, once(), {
         fallback: "Couldn't save your changes. Try again.",
       }).then((answer) => answer.routine),
-    onSuccess: () => invalidateRoutines(queryClient),
+    onSuccess: (routine, { id }) => {
+      putRoutine(queryClient, id, routine);
+      inBackground(invalidateRoutines(queryClient));
+    },
   });
 }
 
@@ -459,10 +498,14 @@ export function deleteRoutineMutationOptions(queryClient: QueryClient) {
       // A read of its runs already on its way is dropped too, not left to land in the cache.
       await queryClient.cancelQueries({ queryKey: routineKeys.runs(id) });
       queryClient.removeQueries({ queryKey: routineKeys.runs(id) });
-      return queryClient.invalidateQueries({
-        queryKey: routineKeys.all,
-        predicate: (query) => query.queryKey[1] !== id,
-      });
+      // Off the list a delete leads back to, at once.
+      putRoutine(queryClient, id, null);
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: routineKeys.all,
+          predicate: (query) => query.queryKey[1] !== id,
+        }),
+      );
     },
   });
 }
@@ -470,6 +513,9 @@ export function deleteRoutineMutationOptions(queryClient: QueryClient) {
 /**
  * Run now — the Test button. This DOES REAL WORK: the Bot carries out the instruction in the
  * routine's channel exactly as a scheduled firing would. Refused for a paused routine.
+ *
+ * The page says it started on the server's answer, which names only the run it accepted; the routine
+ * and its runs are read again behind that, so Run now does not wait on every routine being read.
  */
 export function runRoutineNowMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -477,6 +523,6 @@ export function runRoutineNowMutationOptions(queryClient: QueryClient) {
       runRoutine(organizationId(), id, once(), {
         fallback: "That routine could not be started.",
       }),
-    onSuccess: () => invalidateRoutines(queryClient),
+    onSuccess: () => inBackground(invalidateRoutines(queryClient)),
   });
 }
