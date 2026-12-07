@@ -3131,6 +3131,7 @@ export function ChatTranscript({
   const pages = useTranscriptPages(
     items.map((item) => item.id),
     restoring,
+    older !== undefined,
   );
   const { drawEarlier, drawTo, from: pagesFrom } = pages;
   /*

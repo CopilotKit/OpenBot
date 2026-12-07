@@ -63,6 +63,8 @@ export function shouldReadOlder(view: {
 export function useTranscriptPages(
   ids: readonly string[],
   restoring: boolean,
+  /** Older pages are read from the store as the reader reaches the top (`older` in chat-transcript.tsx). */
+  readsOlder = false,
 ): {
   from: number;
   split: number;
@@ -97,8 +99,9 @@ export function useTranscriptPages(
    * with nothing in its place as the end of the conversation moving: it took the reader most of the
    * way back down, away from the top where the page was waiting. Drawn now, the page is the
    * scroller's own "rows were put in above" case, and the reader stays on the row they were reading.
+   * Only where older pages are read: a conversation held whole draws rows put in above as before.
    */
-  if (drawnToStart.current && from > 0 && opening !== null) {
+  if (readsOlder && drawnToStart.current && from > 0 && opening !== null) {
     const next = earlierFrom(from);
     setEarlier({ opening, from: markAt(ids, next) });
     from = next;
