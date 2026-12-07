@@ -92,19 +92,20 @@ const recognitions =
 });
 
 function Thread() {
-  const [sent, setSent] = useState<string[]>([]);
+  // The same words may be sent more than once, so each message is numbered as it is sent.
+  const [sent, setSent] = useState<{ id: number; text: string }[]>([]);
   return (
     <div className="flex h-screen flex-col bg-background">
       <ul
         aria-label="Sent"
         className="flex min-h-0 flex-1 flex-col items-end justify-end gap-2 p-4 text-sm"
       >
-        {sent.map((message, index) => (
+        {sent.map((message) => (
           <li
             className="rounded-2xl bg-muted px-3 py-2 text-foreground"
-            key={index}
+            key={message.id}
           >
-            {message}
+            {message.text}
           </li>
         ))}
       </ul>
@@ -113,7 +114,10 @@ function Thread() {
           className="relative w-full mt-auto"
           compact
           onSubmit={(draft) => {
-            setSent((current) => [...current, draft.text]);
+            setSent((current) => [
+              ...current,
+              { id: current.length, text: draft.text },
+            ]);
           }}
         />
       </div>
