@@ -17,11 +17,12 @@ one of the rules below is not merged.
 
 The scheme is the set of tokens in [`tokens/src/scheme.ts`](../tokens/src/scheme.ts), each with a
 light and a dark value and what it means: `background`, `foreground`, `card`, `popover`, `primary`,
-`secondary`, `muted`, `accent`, `destructive`, `success`, `warning`, `border`, `input` and `ring`,
-and the chart and sidebar sets.
+`secondary`, `muted`, `accent`, `destructive`, `success`, `warning`, `in-progress`, `border`,
+`input` and `ring`, and the chart and sidebar sets.
 
-The grays are Tailwind's slate. In light each gray is slate at its own lightness; in dark, slate's
-hue moves from 265 to 252 with 40% of its tint, since slate's own dark leans indigo and reads purple.
+The grays are quiet blue-grays, the neutrals of the design's UI kit. In light each sits on one of
+Tailwind slate's hues with a fainter tint, and the panel is a near-white with none; in dark every
+gray sits on one hue, 252, with a faint tint, since slate's own dark leans indigo and reads purple.
 CopilotKit's lavender marks only what it means: the `ring`, the selected sidebar row
 (`sidebar-accent`) and the empty pattern. `tokens/tests/slate.test.ts` holds both.
 
@@ -32,8 +33,9 @@ CopilotKit's lavender marks only what it means: the `ring`, the selected sidebar
   colored to decorate it or to make it stand out.
 - **A color means one thing.** `destructive` is for what deletes or what failed. `success` is for
   what worked, or is working. `warning` is for what needs the person: something waits on them, or
-  may not go as they expect. `ring` is for focus. If none of those is what you mean, the answer is
-  no color.
+  may not go as they expect. `in-progress` is for what is under way and has no outcome yet: a run,
+  a task or a step that hasn't finished. `ring` is for focus. If none of those is what you mean,
+  the answer is no color.
 - **The token has the dark value.** Write the class once. No `dark:` override of a color.
 - **Light and dark, both.** A token carries both values, so a screen drawn with tokens has both.
   Check both before you ask for a review.
@@ -369,7 +371,7 @@ changes, for every screen at once, in a change agreed first.
 4. **Surfaces.** The frame (`sidebar`), the panel the page sits in (`background`), cards on it
    (`card`). A card has a hairline border in light and in dark. Every line (`border`, a field's
    `input`, the sidebar's `sidebar-border`) is one opaque gray, the design's `Lines/border`:
-   #E7E7E8 in light and #2B323A in dark, about 1.24:1 against a card in light and 1.36:1 in dark,
+   #E7E7E8 in light and #2B323A in dark, about 1.24:1 against a card in light and 1.38:1 in dark,
    fainter on a gray fill. A line is never the only cue of a control: a checkbox's edge is
    `muted-foreground`.
 5. **Shadows.** A shadow says how far something floats, as Linear draws it, and Tailwind's own

@@ -10,7 +10,7 @@ import { type Mode, scheme, type Token } from "../src/scheme";
  *
  * WCAG 2's relative luminance and contrast ratio (tokens/src/color.ts), on the scheme's sRGB
  * values. A translucent color (the selected sidebar row's tint, an invalid field's
- * `destructive/10`) is laid over the surface it sits on first.
+ * `destructive/10`, a badge's `success/10`) is laid over the surface it sits on first.
  */
 
 const TEXT = 4.5;
@@ -36,6 +36,8 @@ const PAIRS: [Token, Layer[], number][] = [
   ["success", ["card"], TEXT],
   ["warning", ["background"], TEXT],
   ["warning", ["card"], TEXT],
+  ["in-progress", ["background"], TEXT],
+  ["in-progress", ["card"], TEXT],
   ["sidebar-foreground", ["sidebar"], TEXT],
   ["sidebar-primary-foreground", ["sidebar-primary"], TEXT],
   ["sidebar-accent-foreground", ["sidebar-accent", "sidebar"], TEXT],
@@ -47,6 +49,18 @@ const PAIRS: [Token, Layer[], number][] = [
         (tone): [Token, Layer[], number][] => [
           ["foreground", [`${tone}/10`, ground], TEXT],
           [tone, [`${tone}/10`, `${tone}/10`, ground], NON_TEXT],
+        ],
+      ),
+  ),
+  // A status badge's words, in the status's color on its 10% tint, and on the 12% a badge drawn as
+  // a chip (a link or a button) deepens to under the pointer, wherever a badge stands: the page, a
+  // card, a menu, a muted row, the sidebar.
+  ...(["background", "card", "popover", "muted", "sidebar"] as const).flatMap(
+    (ground): [Token, Layer[], number][] =>
+      (["success", "warning", "destructive", "in-progress"] as const).flatMap(
+        (tone): [Token, Layer[], number][] => [
+          [tone, [`${tone}/10`, ground], TEXT],
+          [tone, [`${tone}/12`, ground], TEXT],
         ],
       ),
   ),
