@@ -32,11 +32,12 @@ import { pathOf } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
 /*
- * Delete on a Bot's page reads nothing about that Bot again. The page stays up for a moment after
- * the delete, while the list of Bots is read again, and in that moment it used to ask once more for
- * the Bot and what its rows show (its state with the person, its handoffs, its sharing), each of
- * which could only answer that the Bot is not found. Its computer is left out here: what reads a
- * deleted Bot's computer is held by bot-delete-stops-computer-reads.test.tsx.
+ * Delete on a Bot's page reads nothing about that Bot again. The page used to stay up after the
+ * delete while the list of Bots was read again, and in that moment it asked once more for the Bot
+ * and what its rows show (its state with the person, its handoffs, its sharing), each of which could
+ * only answer that the Bot is not found. It now goes back to Bots as the delete answers, while the
+ * list is read again behind it. Its computer is left out here: what reads a deleted Bot's computer
+ * is held by bot-delete-stops-computer-reads.test.tsx.
  */
 
 const originalFetch = globalThis.fetch;
@@ -210,7 +211,11 @@ test("a deleted Bot is never asked about again", async () => {
 
   // The Bot is gone, so asking about it could only answer that it is not found.
   expect(seen.after).toEqual([]);
-  // Until the page went, it showed the Bot that was deleted, never that the Bot couldn't be opened.
-  expect(seen.pageAsListCameBack).toContain("Expenses");
+  /*
+   * The page went back to Bots as soon as the delete answered, not once the list had been read
+   * again (lib/in-background.ts), and it never said the Bot couldn't be opened.
+   */
+  expect(seen.pageAsListCameBack).toContain("Bots");
+  expect(seen.pageAsListCameBack).not.toContain("Review receipts.");
   expect(seen.pageAsListCameBack).not.toContain("Couldn't open this Bot");
 }, 15_000);

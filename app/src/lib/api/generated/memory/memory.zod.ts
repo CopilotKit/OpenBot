@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return one page of what a person's Bots remember about them in this organization, and in no other they belong to, most recently changed first: the ones they wrote, the ones their Bots formed and are waiting for their review, the ones read in from their sources, and the ones the backend holds for them that OpenBot formed no record of, after OpenBot's own. Paused memories are included; forgotten ones are not. Only the person themselves may list them: an administrator can't either. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of what a person's Bots remember about them in this organization, and in no other they belong to, most recently changed first: the ones they wrote, the ones their Bots formed and are waiting for their review, the ones read in from their sources, and the ones the backend holds for them that OpenBot formed no record of, after OpenBot's own. Paused memories are included; forgotten ones are not. Only the person themselves may list them: an administrator can't either. A missing cursor starts at the first page and nextCursor null ends the list. Every memory is listed, however many there are: follow nextCursor to the end. A page can hold fewer memories than limit, even none, and still have a nextCursor; only nextCursor null ends the list.
  * @summary List a person's memories
  */
 
@@ -29,6 +29,9 @@ export const ListMemoriesParams = zod.object({
     ),
 });
 
+export const listMemoriesQuerySearchMax = 200;
+
+export const listMemoriesQuerySearchRegExp = new RegExp("^[^\\x00]*$");
 export const listMemoriesQueryLimitDefault = 50;
 export const listMemoriesQueryLimitMax = 100;
 
@@ -37,6 +40,14 @@ export const listMemoriesQueryCursorMax = 4096;
 export const listMemoriesQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 
 export const ListMemoriesQueryParams = zod.object({
+  search: zod
+    .string()
+    .max(listMemoriesQuerySearchMax)
+    .regex(listMemoriesQuerySearchRegExp)
+    .optional()
+    .describe(
+      "Part of a memory's words or of where it came from, matched without regard to case. Leading and trailing spaces are ignored; empty lists every memory. A cursor from one search is refused with another.",
+    ),
   limit: zod
     .int()
     .min(1)

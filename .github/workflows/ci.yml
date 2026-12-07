@@ -620,7 +620,9 @@ jobs:
   # Bots panels saying Working for as long as its Bot works, through a read of every query and
   # while a task it handed out works on. And Return in the message box starting a new line on a
   # phone's touch keyboard while a computer's Enter still sends, never on the Enter that confirms
-  # a composed character. And a Bot's instructions at 5000 characters, held whole by its Setup
+  # a composed character. And every key typed in the message box landing where it was typed, the
+  # caret after it, on Home, in a conversation and in a group, idle, while a Bot's answer streams
+  # in, straight after Send, and with a kept draft put back. And a Bot's instructions at 5000 characters, held whole by its Setup
   # page and the New Bot sheet, and a 5001st refused in view. And push notifications in this
   # browser, turned on and off in Settings and saved through the API, a push shown by the service
   # worker and a click on it opening its conversation, and on an iPhone in Safari the Home Screen
@@ -762,16 +764,22 @@ jobs:
             app/tests/admin-notion-one-press-layout.test.tsx
             app/tests/admin-path-layout.test.tsx
             app/tests/admin-request-notify-layout.test.tsx
+            app/tests/admin-switches-at-once-browser.test.tsx
             app/tests/agent-orb-zoom.test.tsx
+            app/tests/ai-connection-at-once-browser.test.tsx
             app/tests/another-account-layout.test.tsx
+            app/tests/app-access-press.test.tsx
+            app/tests/app-account-presses-browser.test.tsx
             app/tests/app-error-reporting-browser.test.ts
             app/tests/app-frame-skeleton-still.test.tsx
+            app/tests/app-grant-switch-browser.test.tsx
             app/tests/approval-answer-carries-on-browser.test.tsx
             app/tests/approval-answered-layout.test.tsx
             app/tests/approval-card-reads-edits.test.tsx
             app/tests/approval-card-says-what-and-where.test.tsx
             app/tests/approval-left-carry-on-browser.test.tsx
             app/tests/approval-rules-layout.test.tsx
+            app/tests/approvals-at-once-browser.test.tsx
             app/tests/artifact-bridge-browser.test.ts
             app/tests/artifact-collab-browser.test.tsx
             app/tests/artifact-error-notice-layout.test.tsx
@@ -806,10 +814,12 @@ jobs:
             app/tests/composer-dictation-caret.test.tsx
             app/tests/composer-dictation-language.test.tsx
             app/tests/composer-keeps-draft-browser.test.tsx
+            app/tests/composer-keeps-every-key-browser.test.tsx
             app/tests/composer-send-while-dictating.test.tsx
             app/tests/composer-touch-return.test.tsx
             app/tests/computer-panel-phone-layout.test.tsx
             app/tests/computer-starting-browser.test.tsx
+            app/tests/computers-press-at-once-browser.test.tsx
             app/tests/connected-bot-mistakes-layout.test.tsx
             app/tests/conversation-access-ended.test.tsx
             app/tests/conversation-allowances-layout.test.tsx
@@ -828,10 +838,12 @@ jobs:
             app/tests/first-message-thinking.test.tsx
             app/tests/free-runs-heads-up-layout.test.tsx
             app/tests/group-conversation-gutter.test.tsx
+            app/tests/group-people-at-once-browser.test.tsx
             app/tests/hand-back-row-layout.test.tsx
             app/tests/home-holds-still.test.tsx
             app/tests/home-no-answer.test.tsx
             app/tests/home-screen-connect-browser.test.tsx
+            app/tests/long-conversation-browser.test.tsx
             app/tests/long-names-layout.test.tsx
             app/tests/long-turn-reopen.test.tsx
             app/tests/make-artifact-browser.test.tsx
@@ -855,8 +867,11 @@ jobs:
             app/tests/organization-unavailable-admin-pages.test.tsx
             app/tests/organization-unavailable-chat.test.tsx
             app/tests/organization-unavailable-pages.test.tsx
+            app/tests/own-row-presses-browser.test.tsx
+            app/tests/people-at-once-browser.test.tsx
             app/tests/people-lists.test.tsx
             app/tests/plan-notices-layout.test.tsx
+            app/tests/presses-at-once-browser.test.tsx
             app/tests/question-answer-prompt-browser.test.tsx
             app/tests/queue-send-now-layout.test.tsx
             app/tests/queued-send-busy-browser.test.tsx
@@ -864,6 +879,7 @@ jobs:
             app/tests/reached-as-the-person-browser.test.tsx
             app/tests/reconnecting-line-layout.test.tsx
             app/tests/recovered-step-issues-browser.test.tsx
+            app/tests/refusals-said-browser.test.tsx
             app/tests/rejoin-fresh-token-browser.test.tsx
             app/tests/reload-keeps-answer-browser.test.tsx
             app/tests/renderer-crash.test.ts
@@ -877,7 +893,9 @@ jobs:
             app/tests/select-long-names-layout.test.tsx
             app/tests/select-scrolls-layout.test.tsx
             app/tests/self-contained-account-menu.test.tsx
+            app/tests/send-paints-at-once-browser.test.tsx
             app/tests/service-terms.test.tsx
+            app/tests/settings-switches-at-once-browser.test.tsx
             app/tests/settings-tool-cards-admin-layout.test.tsx
             app/tests/settings-tool-cards-bots-layout.test.tsx
             app/tests/settings-tool-cards-core.test.tsx
@@ -888,6 +906,7 @@ jobs:
             app/tests/settings-tool-cards-personal.test.tsx
             app/tests/settings-tool-cards-skills-layout.test.tsx
             app/tests/sidebar-current-row.test.tsx
+            app/tests/sidebar-long-roster.test.tsx
             app/tests/sidebar-window-buttons.test.tsx
             app/tests/sidebar-zoom-drag.test.tsx
             app/tests/sign-in-app-disconnect-layout.test.tsx
@@ -904,15 +923,18 @@ jobs:
             app/tests/strip-version-layout.test.tsx
             app/tests/table-export-browser.test.tsx
             app/tests/team-connections-directory-layout.test.tsx
+            app/tests/teams-presses-at-once-browser.test.tsx
             app/tests/too-many-follow-ups.test.tsx
             app/tests/transcript-table-end.test.tsx
             app/tests/trusted-types-build.test.ts
             app/tests/trusted-types.test.ts
             app/tests/upload-in-parts-browser.test.tsx
+            app/tests/vault-delete-at-once-browser.test.tsx
             app/tests/web-push-browser.test.tsx
             app/tests/what-if-handle-browser.test.tsx
             app/tests/work-folded-layout.test.tsx
             app/tests/workspace-snapshots-layout.test.tsx
+            app/tests/writes-answer-at-once-browser.test.tsx
           )
           bun scripts/flaky-tests.ts run -- \
           docker run --rm --ipc=host \

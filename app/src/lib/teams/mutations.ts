@@ -1,4 +1,8 @@
-import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  mutationOptions,
+  type QueryClient,
+} from "@tanstack/react-query";
 import type {
   CreateTeamRequest,
   TeamRole,
@@ -14,10 +18,13 @@ import {
   updateTeam,
 } from "@/lib/api/generated/teams/teams";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { inBackground } from "@/lib/in-background";
 import { modelKeys } from "@/lib/models/queries";
 import { teamBotKeys } from "@/lib/team-bots";
 import {
+  type TeamList,
   type TeamModelList,
+  type TeamPeoplePage,
   type TeamPerson,
   type TeamSummary,
   teamKeys,
@@ -37,6 +44,14 @@ const once = () => ({ "Idempotency-Key": idempotencyKey() });
 const invalidateTeams = (queryClient: QueryClient) =>
   queryClient.invalidateQueries({ queryKey: teamKeys.all });
 
+/**
+ * A team as the server just answered it, on its own page's read, so the page a create or a change
+ * leads to draws it at once. The refetch that follows (`inBackground`) brings the lists in step.
+ */
+function putTeam(queryClient: QueryClient, team: TeamSummary) {
+  queryClient.setQueryData(teamKeys.detail(team.id), team);
+}
+
 export function createTeamMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (input: TeamInput): Promise<TeamSummary> =>
@@ -45,7 +60,10 @@ export function createTeamMutationOptions(queryClient: QueryClient) {
           fallback: FALLBACK,
         })
       ).team,
-    onSuccess: () => invalidateTeams(queryClient),
+    onSuccess: (team) => {
+      putTeam(queryClient, team);
+      inBackground(invalidateTeams(queryClient));
+    },
   });
 }
 
@@ -64,7 +82,10 @@ export function updateTeamMutationOptions(queryClient: QueryClient) {
           { fallback: FALLBACK },
         )
       ).team,
-    onSuccess: () => invalidateTeams(queryClient),
+    onSuccess: (team) => {
+      putTeam(queryClient, team);
+      inBackground(invalidateTeams(queryClient));
+    },
   });
 }
 
@@ -92,15 +113,22 @@ export function deleteTeamMutationOptions(queryClient: QueryClient) {
         fallback: FALLBACK,
       });
     },
-    onSuccess: (_data, teamId) =>
-      Promise.all([
+    onSuccess: (_data, teamId) => {
+      // Off the list a delete leads back to, at once.
+      queryClient.setQueryData<TeamList>(teamKeys.list(), (list) =>
+        list
+          ? { ...list, teams: list.teams.filter((team) => team.id !== teamId) }
+          : list,
+      );
+      inBackground(
         queryClient.invalidateQueries({
           queryKey: teamKeys.all,
           predicate: (query) => !aboutTeam(query.queryKey, teamId),
         }),
         queryClient.invalidateQueries({ queryKey: teamBotKeys.all }),
         queryClient.invalidateQueries({ queryKey: modelKeys.all }),
-      ]),
+      );
+    },
   });
 }
 
@@ -112,9 +140,13 @@ export function forgetTeam(queryClient: QueryClient, teamId: string) {
   });
 }
 
+/** The writes that put a person in a team or change their role, read by each person's row. */
+export const putTeamMemberKey = ["teams", "put-member"] as const;
+
 /** Put a member of the organization in a team with a role, or change the role of somebody in it. */
 export function putTeamMemberMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
+    mutationKey: putTeamMemberKey,
     mutationFn: async (variables: {
       teamId: string;
       memberId: string;
@@ -130,22 +162,58 @@ export function putTeamMemberMutationOptions(queryClient: QueryClient) {
           { fallback: FALLBACK },
         )
       ).member,
-    onSuccess: () => invalidateTeams(queryClient),
+    /*
+     * Waited for: a role is changed in place, and its select shows the chosen role only while this
+     * is pending (`shownRole` in components/teams/team-page.tsx), so the read that carries it lands
+     * first. Only the team's people, though: the rest of the teams' reads are read again behind the
+     * screen, where they used to hold the select for every team's page, people and models.
+     */
+    onSuccess: (_member, { teamId }) => {
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: teamKeys.all,
+          predicate: (query) =>
+            !isUnder(query.queryKey, teamKeys.members(teamId)),
+        }),
+      );
+      return queryClient.invalidateQueries({
+        queryKey: teamKeys.members(teamId),
+      });
+    },
   });
 }
+
+/** Whether `key` is `prefix` or a key under it. */
+const isUnder = (key: readonly unknown[], prefix: readonly unknown[]) =>
+  prefix.every((part, index) => key[index] === part);
 
 const MODELS_FALLBACK = "Couldn't save this team's models. Try again.";
 
 /**
- * A team's models changed: the team's list is read again, and so is the model catalogue, which the
- * server narrows by the reader's teams. An admin in the team sees the composer's picker follow at
- * once, without waiting out the catalogue's five minutes.
+ * A team's models changed: the server's answer is the team's list now, so it is drawn from that, and
+ * the Save closes on it. The teams' reads are read again behind the screen, and so is the model
+ * catalogue, which the server narrows by the reader's teams: an admin in the team sees the
+ * composer's picker follow at once, without waiting out the catalogue's five minutes. The dialog used
+ * to stay on "Saving…" until both had been read again.
  */
-const invalidateTeamModels = (queryClient: QueryClient) =>
-  Promise.all([
+const teamModelsChanged = (
+  queryClient: QueryClient,
+  teamId: string,
+  models: TeamModelList,
+) => {
+  queryClient.setQueryData(teamKeys.models(teamId), models);
+  inBackground(
     invalidateTeams(queryClient),
     queryClient.invalidateQueries({ queryKey: modelKeys.all }),
-  ]);
+  );
+};
+
+/** The models a team sets once they are cleared: none, so its people run what the organization allows. */
+const NO_TEAM_MODELS: TeamModelList = {
+  models: null,
+  updatedBy: null,
+  updatedAt: null,
+};
 
 /** Set the models a team's people may run. Only an owner or an admin of the organization may. */
 export function replaceTeamModelsMutationOptions(queryClient: QueryClient) {
@@ -161,7 +229,8 @@ export function replaceTeamModelsMutationOptions(queryClient: QueryClient) {
         once(),
         { fallback: MODELS_FALLBACK },
       ),
-    onSuccess: () => invalidateTeamModels(queryClient),
+    onSuccess: (models, { teamId }) =>
+      teamModelsChanged(queryClient, teamId, models),
   });
 }
 
@@ -173,13 +242,43 @@ export function deleteTeamModelsMutationOptions(queryClient: QueryClient) {
         fallback: MODELS_FALLBACK,
       });
     },
-    onSuccess: () => invalidateTeamModels(queryClient),
+    onSuccess: (_done, teamId) =>
+      teamModelsChanged(queryClient, teamId, NO_TEAM_MODELS),
   });
 }
 
-/** Take a person out of a team. Anybody may take themselves out. */
+/** A team's people without one person, whichever way the read holds them: all, or a page at a time. */
+function withoutMember(data: unknown, memberId: string): unknown {
+  if (Array.isArray(data))
+    return (data as TeamPerson[]).filter((person) => person.id !== memberId);
+  const paged = data as InfiniteData<TeamPeoplePage> | undefined;
+  if (paged && Array.isArray(paged.pages))
+    return {
+      ...paged,
+      pages: paged.pages.map((page) => ({
+        ...page,
+        members: page.members.filter((person) => person.id !== memberId),
+      })),
+    };
+  // Who of a search is in the team (`memberMatches`) is read again behind the screen.
+  return data;
+}
+
+/** The writes that take a person out of a team, read by its rows. */
+export const removeTeamMemberKey = ["teams", "remove-member"] as const;
+
+/**
+ * Take a person out of a team. Anybody may take themselves out.
+ *
+ * OFF THE TEAM'S LISTS FROM THE PRESS (TanStack Query's optimistic update through the cache), so
+ * Remove and Leave no longer wait on every teams read: they used to keep every Remove, Leave and role
+ * control disabled until the whole teams root had been read again. A refusal puts the person back,
+ * where they were, and the page says why. The teams' reads are read again behind the screen either
+ * way, once the last removal in flight has settled.
+ */
 export function removeTeamMemberMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
+    mutationKey: removeTeamMemberKey,
     mutationFn: async (variables: {
       teamId: string;
       memberId: string;
@@ -192,6 +291,22 @@ export function removeTeamMemberMutationOptions(queryClient: QueryClient) {
         { fallback: FALLBACK },
       );
     },
-    onSuccess: () => invalidateTeams(queryClient),
+    onMutate: async ({ teamId, memberId }) => {
+      const people = { queryKey: teamKeys.members(teamId) };
+      await queryClient.cancelQueries(people);
+      const before = queryClient.getQueriesData(people);
+      queryClient.setQueriesData(people, (data: unknown) =>
+        withoutMember(data, memberId),
+      );
+      return { before };
+    },
+    onError: (_error, _variables, kept) => {
+      for (const [key, data] of kept?.before ?? [])
+        queryClient.setQueryData(key, data);
+    },
+    onSettled: () => {
+      if (queryClient.isMutating({ mutationKey: removeTeamMemberKey }) === 1)
+        inBackground(invalidateTeams(queryClient));
+    },
   });
 }

@@ -504,8 +504,8 @@ paths:
         - Routines
       operationId: listRoutineRuns
       summary: List a routine's runs
-      description: "Return one page of the routine's newest runs, newest first: how
-        each ended and what started it. What a run said is not kept here: it is
+      description: "Return one page of the routine's runs, newest first, every run
+        it ever had a page at a time: how each ended and what started it. What a run said is not kept here: it is
         in the routine's conversation, where the Bot posted it. A missing cursor
         starts at the first page and nextCursor null ends the list."
       security:
@@ -1435,8 +1435,8 @@ paths:
         - Goals
       operationId: listGoalRuns
       summary: List a goal's runs
-      description: Return one page of the goal's newest runs, newest first, each with
-        how it ended and what the Bot said. A missing cursor starts at the first
+      description: Return one page of the goal's runs, newest first, every run it
+        ever had a page at a time, each with how it ended and what the Bot said. A missing cursor starts at the first
         page and nextCursor null ends the list.
       security:
         - webSession: []

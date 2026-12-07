@@ -42,7 +42,7 @@ import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { MISSING_TEAM } from "@/lib/teams/names";
 import { teamListQueryOptions } from "@/lib/teams/queries";
 import { queryClient } from "@/query-client";
-import { ControlsSection } from "./controls-section";
+import { ControlsSection, useEnterpriseWrites } from "./controls-section";
 import { PurgeSavedLogins } from "./purge-saved-logins";
 
 /**
@@ -62,7 +62,7 @@ export function CapabilitiesSection() {
   const cloud = deployment?.hostedSignIn === true;
   return (
     <ControlsSection>
-      {({ data, setCapability, saving }) => {
+      {({ data, setCapability, savingCapability }) => {
         const overrideCount = data.capabilities.reduce(
           (count, capability) =>
             count +
@@ -98,7 +98,10 @@ export function CapabilitiesSection() {
                         <Switch
                           aria-label={capability.title}
                           checked={effective && !unavailable}
-                          disabled={saving || unavailable}
+                          disabled={
+                            savingCapability(capability.capability) ||
+                            unavailable
+                          }
                           onCheckedChange={(checked) =>
                             setCapability(capability.capability, checked)
                           }
@@ -209,6 +212,7 @@ function OverridesDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const setCapability = useMutation(setCapabilityMutationOptions(queryClient));
+  const { savingCapability } = useEnterpriseWrites();
   const teams = useQuery({ ...teamListQueryOptions(), enabled: open });
   const known = teams.data?.teams ?? [];
   const named = (level: "teams" | "groups") => [
@@ -303,6 +307,8 @@ function OverridesDialog({
                   >
                     <Label>{capability.title}</Label>
                     <Select
+                      // Its new value shows at once, and it waits for the server before another.
+                      disabled={savingCapability(capability.capability)}
                       onValueChange={(next) =>
                         setCapability.mutate({
                           scopeKind: scope.kind,

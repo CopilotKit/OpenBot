@@ -115,6 +115,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     most: 1,
     why: "polls what the strip shows until it is what is wanted, for a few seconds at most",
   },
+  "send-paints-at-once-browser.test.tsx": {
+    most: 1,
+    why: "photographs what each send shows a set time after Send, while every answer is still held",
+  },
   "sidebar-current-row.test.tsx": {
     most: 1,
     why: "lets the browser work out what is under a pointer that has not moved, which it does on a timer",

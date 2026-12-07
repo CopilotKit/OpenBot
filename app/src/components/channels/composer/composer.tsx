@@ -96,7 +96,7 @@ import {
 import { type AgentOption, buildTriggers } from "./triggers";
 import { useDictation } from "./use-dictation";
 
-/** One shared empty list, so a box with no commands does not rebuild its triggers per render. */
+/** One shared empty list for a box with no commands. */
 const NO_COMMANDS: readonly CommandOption[] = [];
 
 /** Send was pressed while live dictation listened, it heard nothing, and the box had nothing else. */
@@ -462,7 +462,7 @@ export function Composer({
   voiceCall,
   modelPicker,
   agents = [],
-  lockedAgent,
+  lockedAgent: givenLockedAgent,
   commands = NO_COMMANDS,
   onSubmit,
   onQueue,
@@ -482,6 +482,18 @@ export function Composer({
   queuedAttachmentCount = 0,
   draftKey,
 }: ComposerProps) {
+  /*
+   * THE BOT THE BOX IS LOCKED TO, KEPT THE SAME OBJECT WHILE IT SAYS THE SAME THING.
+   *
+   * Home builds it afresh on every render (`toAgentOptions(...)[0]`), and the box's words are drawn
+   * from it (`shownValue`), so each new one was a new `value` for PromptArea, which then draws the
+   * box again from that `value` after the render that brought it: the race `triggers` below
+   * describes, for the keys typed into Home's box. Kept the same, it changes only when the Bot does.
+   */
+  const lockedAgent = useKeptWhileSame(
+    givenLockedAgent,
+    givenLockedAgent ? JSON.stringify(agentKey(givenLockedAgent)) : "",
+  );
   /*
    * Where this composer keeps its unsent message, and what it had kept, read once as it mounts.
    * Words handed in by the caller (`initialValue`, `initialFiles`) are a message being put back on
@@ -1659,9 +1671,32 @@ export function Composer({
   );
 
   const isBusy = pending || isSubmitting;
-  const triggers = useMemo(
-    () => buildTriggers({ agents, commands }),
-    [agents, commands],
+  /*
+   * THE TRIGGERS ARE BUILT ONCE, AND READ THE ROSTER AND THE SKILLS AS THEY ARE WHEN SOMEBODY
+   * SEARCHES.
+   *
+   * PromptArea writes `value` back into the box from an effect whose dependencies include the
+   * triggers and `onChange`, and it compares `value` with the last words it saw typed, not with the
+   * last `value`. So a new triggers array re-runs that effect with the `value` of the render that
+   * made it. Callers pass `agents` as a new array on every render (`toAgentOptions(...)` inline),
+   * and a group's box and a routine's pass `commands={[]}`, and a conversation renders again for
+   * every word of a Bot's answer as it streams in. A render that is not urgent runs its effects
+   * later. A key pressed in that gap is not in that render's `value`: the effect draws the box
+   * again with the words from before the key, and the key's own render draws the letter back with
+   * the caret in front of it. So the next letters went in front of it ("sectin … directo"), and in
+   * an empty box the whole message went before its first letter ("o with the ledger direction, but
+   * warmerG"). Triggers that do not change never re-run that effect, so only a new `value` writes
+   * the box.
+   */
+  const agentsRef = useRef(agents);
+  agentsRef.current = agents;
+  const commandsRef = useRef(commands);
+  commandsRef.current = commands;
+  const [triggers] = useState(() =>
+    buildTriggers({
+      agents: () => agentsRef.current,
+      commands: () => commandsRef.current,
+    }),
   );
   const draft = useMemo(
     () =>
@@ -1705,7 +1740,7 @@ export function Composer({
       dictation.live.session.release();
       const { segments, actions } = applyCommandChips(
         enforceSingleAgent(next),
-        commands,
+        commandsRef.current,
       );
       setValue(segments);
       // Run after the commit so an action that navigates or opens a panel is not fighting the
@@ -1714,7 +1749,9 @@ export function Composer({
         action();
       }
     },
-    [commands, dictation.live.session],
+    // Not `commands`: this is PromptArea's `onChange`, and a new one re-runs the same effect the
+    // triggers above are kept still for.
+    [dictation.live.session],
   );
 
   /**
@@ -2528,6 +2565,18 @@ function isLockedChip(segment: Segment | undefined, agent: AgentOption) {
     segment.trigger === AGENT_TRIGGER &&
     segment.value === agent.id
   );
+}
+
+/** What a Bot shows in the box: its chip and its line in the `@` menu. */
+function agentKey(agent: AgentOption) {
+  return [agent.id, agent.name, agent.description ?? null, agent.avatarSeed];
+}
+
+/** `value`, or the one kept before it while `key` is the same: a new object only once it says something new. */
+function useKeptWhileSame<T>(value: T, key: string): T {
+  const kept = useRef({ key, value });
+  if (kept.current.key !== key) kept.current = { key, value };
+  return kept.current.value;
 }
 
 /**

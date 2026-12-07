@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { AdminComponentPreview } from "@/components/component-preview";
@@ -38,6 +38,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useBotListScope } from "@/lib/agents/list-scope";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
+  componentWriteKey,
   saveComponentDraftMutationOptions,
   setComponentFunctionMutationOptions,
   setComponentPublishedMutationOptions,
@@ -50,7 +51,7 @@ import {
   PLAYGROUND_KIND,
 } from "@/lib/components/queries";
 import { RENDERABLE_NAMES } from "@/lib/copilot/gallery-registry";
-import { loadFailure, loadFailureText } from "@/lib/load-failure";
+import { failureSaid, loadFailure, loadFailureText } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
 const BOTS_FAILED = "Couldn't load your Bots. Try again in a moment.";
@@ -84,6 +85,17 @@ function RouteComponent() {
     setComponentPublishedMutationOptions(queryClient),
   );
   const saveDraft = useMutation(saveComponentDraftMutationOptions(queryClient));
+  /*
+   * Which data functions of this component have a write out: each switch waits on its own alone,
+   * so turning one on leaves the others free.
+   */
+  const functionWrites = useMutationState({
+    filters: { mutationKey: componentWriteKey, status: "pending" },
+    select: (write) =>
+      write.state.variables as
+        | { name?: string; functionName?: string }
+        | undefined,
+  });
 
   /*
    * Read out of the list rather than held in state, so a change made here is reflected here.
@@ -152,14 +164,29 @@ function RouteComponent() {
       component={component}
       dataFunctions={dataFunctions.data}
       dataFunctionsError={dataFunctions.error}
-      key={component.name}
-      onPublish={(published) => setPublished.mutate({ name, published })}
-      onSaveDraft={(description) =>
-        saveDraft.mutate({ component, description })
+      // The last refusal of Published or the description: pressing one clears what the other said.
+      failure={setPublished.error ?? saveDraft.error}
+      functionFailure={setFunction.error}
+      functionPending={(functionName) =>
+        functionWrites.some(
+          (write) =>
+            write?.name === name && write.functionName === functionName,
+        )
       }
+      key={component.name}
+      onPublish={(published) => {
+        // Only a refusal is cleared: a write still out keeps its control waiting.
+        if (saveDraft.isError) saveDraft.reset();
+        setPublished.mutate({ name, published });
+      }}
+      onSaveDraft={(description) => {
+        if (setPublished.isError) setPublished.reset();
+        saveDraft.mutate({ component, description });
+      }}
       onSetFunction={(functionName, granted) =>
         setFunction.mutate({ functionName, granted, name })
       }
+      publishing={setPublished.isPending}
     />
   );
 }
@@ -236,11 +263,23 @@ function ComponentDetail({
   botsError,
   dataFunctions: dataFunctionsRead,
   dataFunctionsError,
+  failure,
+  functionFailure,
+  functionPending,
   onSetFunction,
   onPublish,
   onSaveDraft,
+  publishing,
 }: {
   component: ComponentRecord;
+  /** Why Published or the description went back, in the server's words: they move from the press. */
+  failure: Error | null;
+  /** Why a data function's switch went back, said in the dialog it is in. */
+  functionFailure: Error | null;
+  /** Whether this data function's switch has a write out. */
+  functionPending: (functionName: string) => boolean;
+  /** Published has a write out: it waits, dimmed, until the server has answered. */
+  publishing: boolean;
   /** Undefined until the read answers, and when it failed (`botsError`). */
   bots: { id: string; name: string }[] | undefined;
   botsError: unknown;
@@ -317,6 +356,11 @@ function ComponentDetail({
         description="Describe this component and choose which Bots can display it."
         title="Configuration"
       >
+        {failure ? (
+          <p className="mt-4 text-destructive text-sm" role="alert">
+            {failureSaid(failure)}
+          </p>
+        ) : null}
         <PageRows>
           {/*
            * First, and only when it applies: a component this build cannot draw is a fact that
@@ -353,6 +397,7 @@ function ComponentDetail({
                 aria-label="Published"
                 checked={component.published}
                 data-testid={`publish-${component.name}`}
+                disabled={publishing}
                 onCheckedChange={onPublish}
               />
             </ItemActions>
@@ -502,6 +547,11 @@ function ComponentDetail({
               </p>
             ) : (
               <div className="flex flex-col">
+                {functionFailure ? (
+                  <p className="mb-2 text-destructive text-sm" role="alert">
+                    {failureSaid(functionFailure)}
+                  </p>
+                ) : null}
                 {dataFunctions.map((fn, index) => {
                   const has = heldFunctions.has(fn.name);
                   return (
@@ -517,6 +567,7 @@ function ComponentDetail({
                             aria-label={fn.name}
                             checked={has}
                             data-testid={`function-${component.name}-${fn.name}`}
+                            disabled={functionPending(fn.name)}
                             onCheckedChange={(next) =>
                               onSetFunction(fn.name, next)
                             }

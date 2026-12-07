@@ -755,10 +755,12 @@ test("the stored copy can't be acted on at all while the replay runs", async () 
 }, 10_000);
 
 /*
- * Only the stored copy waits for the replay. What is typed meanwhile is queued, and the person can
- * take it back during the replay: the queued line is not part of the stored copy.
+ * Only the stored copy waits for the replay. A message sent meanwhile is not queued behind it: a
+ * replay is no turn, and "Queued" under a message with nothing ahead of it, and no "Thinking", read
+ * as OpenBot doing nothing for as long as the replay took. It is sent, drawn at once with "Thinking"
+ * under it, and its run waits for the join as every turn's does.
  */
-test("a message queued while the replay runs can be taken back during it", async () => {
+test("a message sent while the replay runs is drawn at once, with Thinking, and not queued", async () => {
   const turn = turns[0];
   if (!turn) throw new Error("No turn");
   script = replaying(turn.replay());
@@ -774,18 +776,15 @@ test("a message queued while the replay runs can be taken back during it", async
     view.getByRole("textbox", { name: "Message" }),
     "One more thing.",
   );
-  await user.click(view.getByRole("button", { name: "Queue message" }));
-  const remove = await waitFor(() => {
-    const found = view.container.querySelector<HTMLButtonElement>(
-      "[aria-label^='Remove queued message']",
-    );
-    if (!found) throw new Error("Not queued");
-    return found;
+  await user.click(view.getByRole("button", { name: "Send message" }));
+  await waitFor(() => {
+    expect(shown(view.container, "One more thing.")).toBe(1);
+    expect(
+      view
+        .getAllByRole("status")
+        .some((status) => status.textContent?.trim() === "Thinking"),
+    ).toBe(true);
   });
-  expect(replayEnded).toBe(false);
-  expect(remove.closest("[inert]")).toBeNull();
-
-  await user.click(remove);
   expect(replayEnded).toBe(false);
   expect(
     view.container.querySelector("[aria-label^='Remove queued message']"),

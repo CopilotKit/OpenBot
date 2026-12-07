@@ -1,4 +1,4 @@
-import type { WhatIfAction } from "@openbot/shared/what-if";
+import type { WhatIfAction, WhatIfLabels } from "@openbot/shared/what-if";
 
 /**
  * "Try a change" hands an action from an Audit row's "Why did this happen?" to the what-if page.
@@ -37,7 +37,14 @@ export const handoverDeps = {
  * Keeps `action` for the what-if page and answers the search to link there with: the handle, or,
  * where this tab keeps nothing, the action itself in the address as it always went.
  */
-export function handOver(action: WhatIfAction): {
+export function handOver(
+  action: WhatIfAction,
+  /**
+   * The names the explanation gave the action's Bot and person, so the page names them at once: it
+   * no longer holds every Bot and person to look them up in.
+   */
+  labels?: WhatIfLabels,
+): {
   from?: string;
   action?: string;
 } {
@@ -51,13 +58,40 @@ export function handOver(action: WhatIfAction): {
      */
     const handle = `w${handoverDeps.random()}`;
     try {
-      storage.setItem(HANDOVER_KEY, JSON.stringify({ handle, action: json }));
+      storage.setItem(
+        HANDOVER_KEY,
+        JSON.stringify({ handle, action: json, ...(labels ? { labels } : {}) }),
+      );
       return { from: handle };
     } catch {
       // Full or refused: the address carries it instead.
     }
   }
   return { action: json };
+}
+
+/**
+ * The names handed over with the action under `handle`, or undefined: none kept by this tab, or an
+ * action handed over before names were kept with it.
+ */
+export function handedOverLabels(
+  handle: string | undefined,
+): WhatIfLabels | undefined {
+  if (!handle) return undefined;
+  try {
+    const kept = JSON.parse(
+      handoverDeps.storage()?.getItem(HANDOVER_KEY) ?? "null",
+    ) as { handle?: unknown; labels?: unknown } | null;
+    if (kept?.handle !== handle || typeof kept.labels !== "object") return;
+    const labels: WhatIfLabels = {};
+    for (const key of ["bot", "person", "group", "app"] as const) {
+      const value = (kept.labels as Record<string, unknown> | null)?.[key];
+      if (typeof value === "string") labels[key] = value;
+    }
+    return labels;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The action handed over under `handle`, as JSON, or undefined when this tab has none by it. */
