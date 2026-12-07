@@ -892,8 +892,14 @@ There is no consent screen and no shared key.
 It is on where `OPENBOT_EMBED_HOST_TOKEN_KEY` is set: OpenBot signs with that key, and publishes its
 public half. Without the key, `hostToken` is refused with a `400` that names both
 `OPENBOT_EMBED_ISSUER` and `OPENBOT_EMBED_HOST_TOKEN_KEY`. A server that already has it can still be
-replaced: send `"hostToken": null`. An administrator sets it per server, in their own organization,
-with `hostToken` on `replaceApp`. `scope` is optional:
+replaced: send `"hostToken": null`. An administrator sets it per server, in their own organization.
+In the app: on Admin → Apps → **Add custom MCP**, fill in **Token endpoint**; or, on the page of a
+server already added by URL, open **Reach as the person asking** (or **How this is reached**, to
+change or stop it). Both appear only where `getDeployment` answers `hostTokenApps: true`. A server
+that has an access token of its own can't also be reached this way: `replaceApp` keeps its token
+when the request names none, and refuses `hostToken` beside it. Remove the server, which retires
+its token, and add it again with a token endpoint. Through the API, it is `hostToken` on
+`replaceApp`. `scope` is optional:
 
 ```http
 PUT /api/v2/organizations/{organizationId}/apps/orders

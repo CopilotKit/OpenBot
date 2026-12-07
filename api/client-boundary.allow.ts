@@ -157,6 +157,12 @@ export const STAYS: { prefix: string; rule: Rule; why: string }[] = [
 
 /** What stays outside the generated client for good. */
 export const ALLOWED: Allowed[] = [
+  {
+    file: "app/src/components/manage/host-token-page.tsx",
+    what: "/.well-known/jwks.json",
+    rule: "before-sign-in",
+    why: "shown, never requested: where OpenBot publishes the key a host's token endpoint must trust",
+  },
   // The transports every request goes through.
   {
     file: "app/src/lib/client.ts",
