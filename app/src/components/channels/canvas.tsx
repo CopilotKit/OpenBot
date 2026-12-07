@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { readPartsApart } from "@/lib/copilot/surface-lifecycle";
 import { cn } from "@/lib/utils";
-import { surfaceTitle } from "./drawn-answers";
+import { CANVAS_TARGET, surfaceHasRoot, surfaceTitle } from "./drawn-answers";
 
 /**
  * THE CANVAS: A BOT'S RICH ANSWER, BESIDE THE CONVERSATION.
@@ -48,8 +48,7 @@ import { surfaceTitle } from "./drawn-answers";
  * newer one replaced it.
  */
 
-/** The target's id, as the run names it to the model. */
-export const CANVAS_TARGET = "canvas";
+export { CANVAS_TARGET };
 
 /**
  * What the model is told the canvas is, and when to use it, as the target's description in the
@@ -101,13 +100,21 @@ export function isCanvasActivity(message: Message): boolean {
   return surfaceContent(message)?.target === CANVAS_TARGET;
 }
 
-/** The newest canvas surface of a conversation, if it has one. */
+/**
+ * The newest canvas surface of a conversation that has something to show (its root), if it has one.
+ * A surface created with no components draws nothing, so it is not the canvas's answer yet.
+ */
 export function newestCanvasSurface(
   runtime: Runtime | null,
   threadId: string | undefined,
 ): Surface | undefined {
   if (!runtime || !threadId) return undefined;
-  return runtime.manager.getSurfaceForTarget(CANVAS_TARGET, threadId);
+  const surface = runtime.manager.getSurfaceForTarget(CANVAS_TARGET, threadId);
+  return surface && hasRoot(surface) ? surface : undefined;
+}
+
+function hasRoot(surface: Surface): boolean {
+  return surfaceHasRoot({ operations: surface.operations });
 }
 
 /** Every part of a surface that couldn't be shown: the runtime's and the browser's. */
@@ -180,19 +187,19 @@ export function CanvasHost({
   useEffect(() => {
     if (!runtime) return;
     const { manager } = runtime;
-    /** Each canvas surface's status when last seen, so a new round of streaming is told apart. */
-    const seen = new Map<string, unknown>();
+    /**
+     * Whether each canvas surface was last seen streaming with something to show, so a new round of
+     * streaming is told apart. Not before its root: a surface created with no components draws
+     * nothing, and opens the canvas when its root arrives.
+     */
+    const seen = new Map<string, boolean>();
     const watch = () => {
       const surface = manager.getSurfaceForTarget(CANVAS_TARGET, threadId);
       if (!surface) return;
-      const before = seen.get(surface.key);
-      seen.set(surface.key, surface.status);
-      if (
-        surface.status === "streaming" &&
-        before !== "streaming" &&
-        liveRef.current
-      )
-        openRef.current();
+      const drawing = surface.status === "streaming" && hasRoot(surface);
+      const before = seen.get(surface.key) ?? false;
+      seen.set(surface.key, drawing);
+      if (drawing && !before && liveRef.current) openRef.current();
     };
     watch();
     return manager.subscribe(watch);

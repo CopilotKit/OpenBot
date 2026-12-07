@@ -587,6 +587,52 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
       }
     }, 120_000);
 
+    test(`a surface created with nothing in it opens nothing until its root arrives, in ${engine}`, async () => {
+      const page = await open(engine);
+      try {
+        // The runtime accepts a createSurface with no components: nothing to show yet.
+        await play(
+          page,
+          [
+            ...renderUiCall("call-1", "answer-1", "canvas", []),
+            created(SURFACE, "canvas"),
+            GATE,
+            appended(
+              SURFACE,
+              components(SURFACE, [
+                ROOT,
+                heading("Bookings by region, Q3 2026"),
+                CAPTION,
+                table([["EMEA", "$4,100,000"]]),
+              ]),
+            ),
+            ready(SURFACE),
+            rendered("call-1", 2),
+            ...said("reply-1", "EMEA led the rise."),
+          ],
+          "What were bookings by region last quarter?",
+        );
+        // Held at the gate with the empty surface in: no canvas, and no card in the conversation.
+        await page.waitForFunction(() =>
+          (window as unknown as { __messages: () => { id: string }[] })
+            .__messages()
+            .some((message) => message.id === "genui:bookings-by-region"),
+        );
+        await settle(page);
+        expect(await canvas(page).count()).toBe(0);
+        expect(await cards(page).count()).toBe(0);
+        expect(await rows(page).then((found) => found.empty)).toEqual([]);
+
+        // Its root arrives: the canvas opens and the card is there, as for any answer.
+        await go(page);
+        await canvas(page).getByText("Bookings by region, Q3 2026").waitFor();
+        await idle(page);
+        expect(await cards(page).count()).toBe(1);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
     test(`a stock agent that writes its own surface gets the canvas too, in ${engine}`, async () => {
       const page = await open(engine);
       try {

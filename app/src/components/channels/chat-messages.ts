@@ -10,6 +10,7 @@ import {
 import { leftOutOfTranscript } from "@openbot/shared/tool-steps";
 import { classifyAttachment } from "@/lib/channels/attachments";
 import { toolResultFailed, toolResultText } from "@/lib/plugins/tool-result";
+import { isEmptyCanvasSurface } from "./drawn-answers";
 
 /**
  * Transcript projection that pairs assistant tool calls with later tool-result messages.
@@ -543,6 +544,8 @@ export function toVisibleChatItems(
      * bail below meant the turn rendered as silence.
      */
     if (message.role === "activity") {
+      // A canvas surface with nothing in it yet (no root): no card that would open an empty canvas.
+      if (isEmptyCanvasSurface(message)) return [];
       return [{ kind: "activity", id: message.id, message }];
     }
 

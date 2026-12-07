@@ -111,6 +111,37 @@ function surfaceComponents(content: unknown): SurfaceComponent[] {
   return [...byId.values(), ...unnamed];
 }
 
+/** The canvas's target id, as the run names it to the model (canvas.tsx). */
+export const CANVAS_TARGET = "canvas";
+
+/**
+ * Whether an activity is a canvas surface that has nothing to show yet: its `createSurface` arrived
+ * with no components and no root has followed. It has no row in the conversation until its root
+ * arrives (`toVisibleChatItems`); a card for it would open an empty canvas.
+ */
+export function isEmptyCanvasSurface(message: {
+  role?: unknown;
+  activityType?: unknown;
+  content?: unknown;
+}): boolean {
+  if (message.role !== "activity") return false;
+  if (message.activityType !== "generative-ui-surface") return false;
+  const content = message.content as { target?: unknown } | null | undefined;
+  return content?.target === CANVAS_TARGET && !surfaceHasRoot(content);
+}
+
+/**
+ * Whether an A2UI surface has anything to show: a component with id "root", inline in its
+ * `createSurface` or sent by `updateComponents`. The runtime accepts a `createSurface` with no
+ * components, and until its root arrives the surface draws nothing: the canvas neither opens for it
+ * nor gets a card in the conversation.
+ */
+export function surfaceHasRoot(content: unknown): boolean {
+  return surfaceComponents(content).some(
+    (component) => component.id === "root",
+  );
+}
+
 const HEADING_SIZES = new Set(["lg", "xl", "2xl", "3xl", "4xl"]);
 
 /**
