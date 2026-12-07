@@ -25,6 +25,7 @@ import {
   channelListQueryOptions,
   channelSearchInfiniteQueryOptions,
   isChannelSearchable,
+  newestRosterRows,
 } from "@/lib/channels/queries";
 import { formatHotkey, getHotkey, type HotkeyId } from "@/lib/hotkeys/hotkeys";
 import { useHotkey } from "@/lib/hotkeys/use-hotkey";
@@ -183,6 +184,8 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
   const recent = useInfiniteQuery({
     ...channelListQueryOptions(),
     enabled: !searching,
+    // Never the oldest the sidebar holds after a long scroll down, offered as the most recent.
+    select: newestRosterRows,
   });
   const search = useInfiniteQuery({
     ...channelSearchInfiniteQueryOptions(settledText),

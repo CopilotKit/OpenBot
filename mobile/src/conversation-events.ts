@@ -23,7 +23,15 @@ export type ConversationActivity = {
   organizationId?: string;
   deleted?: boolean;
   busy?: boolean;
+  /** Its newest message on one line, or null when it has none; absent when the message didn't say. */
+  lastMessage?: string | null;
+  /** When the newest message was written; absent when the message didn't say. */
+  lastMessageAt?: string | null;
 };
+
+/** A string, or null, as the message carries it; anything else is not said. */
+const stringOrNull = (value: unknown): string | null | undefined =>
+  typeof value === "string" || value === null ? value : undefined;
 
 /** `dataChanged`: what changed, by kind, and the Bot it is about when it is about one. */
 export type DataChanged = { changed: string[]; botId?: string };
@@ -121,7 +129,9 @@ export function readMessage(
       ...(organizationId ? { organizationId } : {}),
     };
   }
-  if (typeof message.channelId === "string" && message.channelId)
+  if (typeof message.channelId === "string" && message.channelId) {
+    const lastMessage = stringOrNull(message.lastMessage);
+    const lastMessageAt = stringOrNull(message.lastMessageAt);
     return {
       kind: "activity",
       activity: {
@@ -129,8 +139,11 @@ export function readMessage(
         ...(organizationId ? { organizationId } : {}),
         ...(message.deleted === true ? { deleted: true } : {}),
         ...(typeof message.busy === "boolean" ? { busy: message.busy } : {}),
+        ...(lastMessage !== undefined ? { lastMessage } : {}),
+        ...(lastMessageAt !== undefined ? { lastMessageAt } : {}),
       },
     };
+  }
   return undefined;
 }
 
