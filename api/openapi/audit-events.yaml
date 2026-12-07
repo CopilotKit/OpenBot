@@ -188,12 +188,22 @@ paths:
         seen, and the boundary rules, both the policy's current ones and any
         that refused something in the trail. These are the only values a
         question asked of the trail can turn into. Only an administrator may
-        read it.
+        read it. With since, the tools' calls and the rules' refusals count
+        only the events after that moment, and only rules that refused
+        something since then are added to the policy's own. With omit, the
+        lists it names come back empty without being read: an organization
+        with tens of thousands of Bots and people pages and searches those
+        with listAuditVocabularyBots and listOrganizationMembers instead.
+        Without either, the answer is what it has always been: every Bot,
+        people up to 1,000, and counts over the whole trail.
       x-openbot-singleton: true
       security:
         - webSession: []
         - appOAuth: [audit-events:read]
         - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/AuditVocabularySince'
+        - $ref: '#/components/parameters/AuditVocabularyOmit'
       responses:
         '200':
           description: What the audit filters can name.
@@ -209,6 +219,63 @@ paths:
               examples:
                 vocabulary:
                   $ref: '#/components/examples/AuditVocabularyExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/audit-events/vocabulary/bots:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Audit events]
+      operationId: listAuditVocabularyBots
+      summary: List the Bots an audit filter can name
+      description: >-
+        Return one page of the Bots the audit trail's Bot filter can name:
+        the same Bots the vocabulary lists, each with whose it is, ordered by
+        name and then id. Every person has their own copy of the Bots OpenBot
+        starts with, under one name, so the owner tells them apart. search
+        narrows them to the Bots whose name, or whose owner's name or
+        address, holds what was typed, ignoring case; what is typed is
+        matched as itself. A missing cursor starts at the first Bot and
+        nextCursor null ends the list. A cursor belongs to the search that
+        made it. Only an administrator may read it.
+      security:
+        - webSession: []
+        - appOAuth: [audit-events:read]
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/AuditVocabularyBotSearch'
+        - $ref: '#/components/parameters/AuditVocabularyBotId'
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of Bots.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditVocabularyBotPage'
+              examples:
+                firstPage:
+                  $ref: '#/components/examples/AuditVocabularyBotPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '403':
@@ -494,6 +561,50 @@ components:
       schema:
         type: string
         format: date-time
+    AuditVocabularySince:
+      name: since
+      in: query
+      description: >-
+        Count the tools' calls and the rules' refusals only from the events
+        after this moment, and add only the rules that refused something
+        since then. Leaving it out counts the whole trail, as before.
+      schema:
+        type: string
+        format: date-time
+    AuditVocabularyOmit:
+      name: omit
+      in: query
+      description: >-
+        Lists to leave out, separated by commas: bots, people. Each comes back
+        as an empty list and is not read. A value outside those is ignored.
+        Leaving it out lists both, as before.
+      schema:
+        type: string
+        maxLength: 256
+        pattern: ^[^\x00]*$
+    AuditVocabularyBotId:
+      name: id
+      in: query
+      description: >-
+        Only the Bot with this id: how a page names a Bot it hasn't met, that
+        an action, a filter or a link already holds. With search, both must
+        hold. A Bot the list doesn't have answers an empty page.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+    AuditVocabularyBotSearch:
+      name: search
+      in: query
+      description: >-
+        Part of a Bot's name, or of its owner's name or address, matched
+        without regard to case. Leading and trailing spaces are ignored;
+        empty lists every Bot.
+      schema:
+        type: string
+        maxLength: 200
+        pattern: ^[^\x00]*$
   schemas:
     AuditFilterText:
       type: string
@@ -613,6 +724,51 @@ components:
                 type: integer
                 minimum: 0
                 description: How many refusals by it the trail holds.
+    AuditVocabularyBotOwner:
+      type: object
+      description: The person a Bot belongs to.
+      required: [id, name, email]
+      properties:
+        id:
+          type: string
+          description: Their user id, as actorUserId names them.
+        name:
+          type: [string, 'null']
+        email:
+          type: string
+    AuditVocabularyBot:
+      type: object
+      description: One Bot an audit filter can name, with whose it is.
+      required: [id, name, owner]
+      properties:
+        id:
+          type: string
+          description: The Bot's id, as the bot filter takes it.
+        name:
+          type: string
+        owner:
+          description: >-
+            Whose it is. Null when nobody owns it, so it is for everyone, or
+            when its owner's account is gone.
+          oneOf:
+            - $ref: '#/components/schemas/AuditVocabularyBotOwner'
+            - type: 'null'
+    AuditVocabularyBotPage:
+      type: object
+      required: [bots, nextCursor]
+      properties:
+        bots:
+          type: array
+          description: By name, then by id.
+          items:
+            $ref: '#/components/schemas/AuditVocabularyBot'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
     AuditQuestion:
       type: object
       additionalProperties: false
@@ -823,6 +979,26 @@ components:
           - rule: network.deny
             name: Keep Bots off the internal network
             refusals: 3
+    AuditVocabularyBotPageExample:
+      summary: Two copies of one Bot, told apart by whose each is, and a Bot for everyone.
+      value:
+        bots:
+          - id: general-assistant-2b7c
+            name: General Assistant
+            owner:
+              id: user_2b7c
+              name: Dana Reyes
+              email: dana@example.com
+          - id: general-assistant-9f1e
+            name: General Assistant
+            owner:
+              id: user_9f1e
+              name: Sam Lee
+              email: sam@example.com
+          - id: research-assistant
+            name: Research Assistant
+            owner: null
+        nextCursor: eyJ2IjoxLCJvIjoiZGVmYXVsdCJ9
     AuditAnswerExample:
       summary: A question the trail answers.
       value:
