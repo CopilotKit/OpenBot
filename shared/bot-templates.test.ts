@@ -46,6 +46,8 @@ test("the Business Intelligence instructions keep every rule the Bot is held to"
     "list the tables, describe the ones you need, and read the metric definitions",
     "Never guess a table or column name",
     "Every number you show must come from a query result",
+    // Text has no variant: a heading is a Title (the browser refused "variant": "h2").
+    'a Title with size "xl"',
     "KpiCard",
     'chartType "bar" and layout "horizontal", rows sorted largest first',
     'chartType "line"',
