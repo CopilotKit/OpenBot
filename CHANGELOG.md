@@ -8,25 +8,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
-**Conversations.**
-
-- **A long conversation opens at its newest messages.** The web app and OpenBot Desktop read the
-  newest 100 messages of a conversation with one Bot, and older ones as you scroll back to the top,
-  keeping your place. They used to read and draw the whole history before you could read the last
-  message. Every Bot is still sent the whole conversation: a message sent carries only what the
-  screen holds, and the server puts the rest back from the conversation's history.
-- **Every message of a group conversation can be reached.** A group showed its newest 200 messages
-  and nothing older; now it opens at its newest 100 and reads older ones as you scroll back. While a
-  Bot replies, the screen reads only what is new, not the conversation again.
-
-**API.**
-
-- **Deployment.** `runHistoryByReference` says whether a run may leave out the older part of its
-  conversation and name its first message, for the server to put the stored messages before it back.
-- **`listConversationMessages` reaches every message of a group conversation** (a server from before
-  this stopped at its newest 200), and a page of a conversation with one Bot reads only that page
-  from the conversation's history. The cursor, `limit` and `after` are unchanged.
-
 ## 1.2.12
 
 **Before upgrading.**
