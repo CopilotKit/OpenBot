@@ -292,7 +292,8 @@ export const CALLS: Call[] = [
     tool: "manage_bot",
     args: { action: "reset" },
     change: RESET,
-    asks: "Resetting a Bot deletes what it has with you and can't be undone, so it asks you every time.",
+    // The server's words since the reason stopped repeating the summary's "You can't undo this.".
+    asks: "Resetting a Bot deletes what it has with you, so it asks you every time.",
     state: "waiting",
   },
   ran({
@@ -326,7 +327,7 @@ export const CALLS: Call[] = [
     tool: "manage_bot",
     args: { action: "delete", botId: "Ledger" },
     change: DELETE,
-    asks: "Deleting a Bot can't be undone, so it asks you every time.",
+    asks: "Deleting a Bot asks you every time.",
     state: "waiting",
   },
   ran({

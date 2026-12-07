@@ -1810,8 +1810,13 @@ const ApprovalHere = memo(function ApprovalHere({
   /** Decides the request with the given id. */
   onDecide: (id: string, decision: PhoneDecision) => Promise<void>;
 }) {
-  const change = approvalChange(request.action.target);
-  const details = change ? [] : approvalDetails(request.action.args);
+  const change = approvalChange(request.action.target, request.action.toolRef);
+  // A routine's Run now says what the run does and where it posts, as values, as the web card does.
+  const details = change
+    ? change.values
+      ? change.rows.map((row) => ({ label: row.label, value: row.after ?? "" }))
+      : []
+    : approvalDetails(request.action.args);
   return (
     <DecisionCard
       title={approvalTitle(request.action, botName)}

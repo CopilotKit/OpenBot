@@ -187,6 +187,89 @@ test("every settings tool reads exactly as the web names it", () => {
     expect(approvalAsk(action)).toBe(webApprovalPhrase(action));
 });
 
+/** A routine's Run now, waiting, as `prepareRoutineOperationCall` on the server works it out. */
+const runNow: ApprovalActionWords = {
+  botId: "scout",
+  toolRef: "routines/run_routine",
+  scope: "routines",
+  args: { id: "routine-brief" },
+  target: {
+    serverId: "routines",
+    toolName: "run_routine",
+    effect: "write",
+    change: {
+      subject: { kind: "routine", name: "Morning brief" },
+      before: { routine: "routine-brief" },
+      after: { routine: "routine-brief", run: "now" },
+      summary:
+        'Run "Morning brief" now, for real. Scout does the work and can post and take actions.',
+      changes: [
+        {
+          label: "What it does",
+          before: null,
+          after:
+            "Summarize my unread mail and the meetings on my calendar today.",
+        },
+        { label: "Where it posts", before: null, after: "Morning briefings" },
+      ],
+    },
+  },
+  policy: { behaviour: "ask", source: "default" },
+};
+
+/*
+ * FOUND AFTER THE COPY FOLLOW-UP (OpenBot #3124): approving a routine's Run now on the phone read
+ * "Scout wants to run routine on routines" over "Not set ↓ Summarize my unread mail…" and "Not set ↓
+ * Morning briefings", as if running the routine made it. The web card says what the run does and
+ * where it posts, as values; the phone now says the same.
+ */
+test("a routine's Run now says what the run does and where it posts, as values, as on the web", () => {
+  expect(approvalTitle(runNow, "Scout")).toBe(
+    "Scout wants to run “Morning brief” now",
+  );
+  expect(approvalChange(runNow.target, runNow.toolRef)).toEqual({
+    summary:
+      'Run "Morning brief" now, for real. Scout does the work and can post and take actions.',
+    rows: [
+      {
+        label: "What it does",
+        before: null,
+        after:
+          "Summarize my unread mail and the meetings on my calendar today.",
+      },
+      { label: "Where it posts", before: null, after: "Morning briefings" },
+    ],
+    values: true,
+  });
+  // A settings change keeps its before and after.
+  expect(
+    approvalChange(organizationChange.target, organizationChange.toolRef)
+      ?.values,
+  ).toBeUndefined();
+});
+
+test("every Routines screen tool reads exactly as the web names it", () => {
+  const routines = (tool: string, target?: unknown) => ({
+    botId: "scout",
+    toolRef: `routines/${tool}`,
+    scope: "routines",
+    target,
+  });
+  const named = (name: string) => ({ change: { subject: { name } } });
+  const cases = [
+    routines("run_routine", runNow.target),
+    routines("run_routine"),
+    routines("delete_goal", named("Ship 1.3")),
+    routines("delete_goal"),
+    routines("update_check_in", named("Vendor renewal")),
+    routines("update_check_in"),
+    routines("delete_check_in", named("Vendor renewal")),
+    routines("delete_check_in"),
+  ];
+  for (const action of cases)
+    expect(approvalAsk(action)).toBe(webApprovalPhrase(action));
+});
+
 test("the standing-answer rule is the web's", () => {
   const policies = [
     undefined,
