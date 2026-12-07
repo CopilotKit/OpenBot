@@ -395,7 +395,8 @@ for (const engine of engines) {
           {
             label: "Win rate",
             period: "Q3 2026",
-            value: "27%",
+            // 312 / 1,150 is 27.13%: one decimal, so it agrees with "+2.6 pts" from 24.5%.
+            value: "27.1%",
             exact: undefined,
             change: "+2.6 pts (good)vs Q2 2026",
           },
@@ -431,13 +432,161 @@ for (const engine of engines) {
       }
     }, 60_000);
 
+    /*
+     * Found in the end-to-end run on staging, 2026-12-07, on the answer to "which pipeline sources
+     * are growing and which are shrinking?" (the `pipeline` surface holds its figures).
+     */
+
+    test("a change and a percent keep one decimal, as the table beside them does", async () => {
+      const { page } = await open(engine, { query: "?only=pipeline" });
+      try {
+        const pipeline = answer(page, "pipeline");
+        // −34.59% read "−35%" on the card while the table under it read "−34.6%".
+        expect(
+          (await pipeline.locator("[data-slot='kpi-change']").textContent())
+            ?.replace(/\s+/g, " ")
+            .trim(),
+        ).toBe("−34.6% (bad)vs Jul–Nov 2025 · −$12.3M");
+        // And a chart of percents read 34% and −35% for the same figures.
+        const shares = await pipeline
+          .locator("[data-slot='a2ui-chart']")
+          .nth(1)
+          .locator("[data-a2ui-chart] ~ table td")
+          .allTextContents();
+        expect(shares).toEqual(["34.2%", "6.5%", "-34.6%"]);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+
+    test("a bar below zero keeps its figure clear of the category labels", async () => {
+      const { page } = await open(engine, { query: "?only=pipeline" });
+      try {
+        const chart = answer(page, "pipeline")
+          .locator("[data-slot='a2ui-chart']")
+          .first();
+        await chart.locator(".recharts-label-list text").first().waitFor();
+        const boxes = await chart.evaluate((figure) => {
+          const box = (element: Element) => {
+            const rect = element.getBoundingClientRect();
+            return {
+              text: element.textContent ?? "",
+              left: rect.left,
+              right: rect.right,
+              top: rect.top,
+              bottom: rect.bottom,
+            };
+          };
+          return {
+            figures: [
+              ...figure.querySelectorAll(".recharts-label-list text"),
+            ].map(box),
+            categories: [
+              ...figure.querySelectorAll("[data-category-tick]"),
+            ].map(box),
+          };
+        });
+        // "-$12.3M" was drawn over "Outbound SDR": the bar ran to the plot's edge and its figure
+        // was drawn past it, into the column of names.
+        expect(boxes.figures.map((figure) => figure.text)).toContain("-$12.3M");
+        const overlaps = boxes.figures.flatMap((figure) =>
+          boxes.categories
+            .filter(
+              (name) =>
+                figure.left < name.right &&
+                name.left < figure.right &&
+                figure.top < name.bottom &&
+                name.top < figure.bottom,
+            )
+            .map((name) => `${figure.text} over ${name.text}`),
+        );
+        expect(overlaps).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+
+    test("a table's raw numbers are written with their thousands grouped", async () => {
+      const { page } = await open(engine, { query: "?only=pipeline" });
+      try {
+        const cells = await answer(page, "pipeline")
+          .locator(".a2ui-std-table tbody td")
+          .allTextContents();
+        // 29625000 read as eight digits in a row; a year stays a year.
+        expect(cells).toEqual([
+          "Partner",
+          "29,625,000",
+          "39,769,000",
+          "10,144,000",
+          "2026",
+          "Outbound SDR",
+          "35,701,500",
+          "23,353,500",
+          "-12,348,000",
+          "2026",
+        ]);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+
+    test("the source line never starts a line with a separator", async () => {
+      const { page } = await open(engine, { query: "?only=pipeline" });
+      try {
+        const starts = await answer(page, "pipeline")
+          .locator("[data-slot='source-note']")
+          .evaluate((note) => {
+            const shown = note.getBoundingClientRect();
+            const separators = [
+              ...note.querySelectorAll("span[aria-hidden='true']"),
+            ].filter((separator) => separator.textContent?.trim() === "·");
+            const lines = new Set<number>();
+            const leading: string[] = [];
+            for (const separator of separators) {
+              const rect = separator.getBoundingClientRect();
+              lines.add(Math.round(rect.top));
+              // Out of sight, left of the line: not drawn.
+              if (rect.right <= shown.left + 0.5) continue;
+              const before = [...note.querySelectorAll("*")].some((other) => {
+                if (other === separator || other.contains(separator))
+                  return false;
+                const box = other.getBoundingClientRect();
+                return (
+                  box.width > 0 &&
+                  box.right > shown.left + 0.5 &&
+                  box.right <= rect.left + 1 &&
+                  box.top < rect.bottom &&
+                  rect.top < box.bottom
+                );
+              });
+              if (!before)
+                leading.push(
+                  (separator.parentElement?.textContent ?? "").trim(),
+                );
+            }
+            return { leading, lines: lines.size };
+          });
+        // The line wraps: its later lines began "· USD …", "· Opportunity status …".
+        expect(starts.lines).toBeGreaterThan(1);
+        expect(starts.leading).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+
     test.skipIf(!shots)(
       "screenshots at a chat's width, beside the gallery's own",
       async () => {
         if (!shots) return;
         mkdirSync(shots, { recursive: true });
         for (const theme of ["light", "dark"] as const) {
-          for (const only of ["bookings", "money", "quarters", "card"]) {
+          for (const only of [
+            "bookings",
+            "money",
+            "quarters",
+            "card",
+            "pipeline",
+          ]) {
             const { page } = await open(engine, {
               query: `?only=${only}${only === "bookings" ? "&gallery=1" : ""}`,
               theme,

@@ -462,38 +462,58 @@ export function A2UISourceNote({
         node: `${filter.label}: ${filter.value}`,
       });
   if (asOf?.trim()) parts.push({ key: "as-of", node: `As of ${asOf.trim()}` });
+  /*
+   * Each item carries the separator before it, and the line is drawn a separator's width to the
+   * left of its box, which clips what lies past its left edge. Whichever item starts a line, the
+   * first or one that wrapped, has its separator out of sight, so no line begins "· USD". Before,
+   * the separators sat between items and a wrapped line began with one (staging, 2026-12-07).
+   */
+  const SPACER = "inline-block w-3 shrink-0 text-center";
   return (
     <p
-      className="flex w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground"
+      className="w-full min-w-0 overflow-hidden text-xs text-muted-foreground"
       data-slot="source-note"
     >
-      <IconDatabase aria-hidden="true" className="size-3.5 shrink-0" />
-      <span>
-        {"Source: "}
-        {named && isWebAddress(url) ? (
-          <a
-            className="underline underline-offset-2 hover:text-foreground"
-            href={url}
-            rel="noreferrer noopener"
-            target="_blank"
-          >
-            {named}
-          </a>
-        ) : (
-          (named ?? "")
-        )}
-      </span>
-      {parts.map((part) => (
-        <span key={part.key}>
-          <span aria-hidden="true">{"· "}</span>
-          {part.node}
+      <span className="-ml-3 flex flex-wrap items-center gap-y-1">
+        <span className="flex min-w-0 items-center">
+          <span aria-hidden="true" className={SPACER} />
+          <IconDatabase
+            aria-hidden="true"
+            className="mr-1.5 size-3.5 shrink-0"
+          />
+          <span>
+            {"Source: "}
+            {named && isWebAddress(url) ? (
+              <a
+                className="underline underline-offset-2 hover:text-foreground"
+                href={url}
+                rel="noreferrer noopener"
+                target="_blank"
+              >
+                {named}
+              </a>
+            ) : (
+              (named ?? "")
+            )}
+          </span>
         </span>
-      ))}
-      {sample ? (
-        <Badge data-slot="sample-data" variant="warning">
-          Sample data
-        </Badge>
-      ) : null}
+        {parts.map((part) => (
+          <span className="flex min-w-0 items-center" key={part.key}>
+            <span aria-hidden="true" className={SPACER}>
+              {"· "}
+            </span>
+            <span>{part.node}</span>
+          </span>
+        ))}
+        {sample ? (
+          <span className="flex items-center">
+            <span aria-hidden="true" className={SPACER} />
+            <Badge data-slot="sample-data" variant="warning">
+              Sample data
+            </Badge>
+          </span>
+        ) : null}
+      </span>
     </p>
   );
 }
