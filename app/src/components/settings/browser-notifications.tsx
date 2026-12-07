@@ -98,9 +98,15 @@ export function BrowserNotifications() {
           </ItemContent>
           {support === "supported" ? (
             <ItemActions>
+              {/*
+               * The pressed value at once, dimmed while the browser and the server answer. The row's
+               * words say what holds now, so it never says on before this browser is subscribed.
+               */}
               <Switch
                 aria-label={TITLE}
-                checked={on}
+                checked={
+                  turnOn.isPending ? true : turnOff.isPending ? false : on
+                }
                 disabled={
                   blocked ||
                   browser.isPending ||

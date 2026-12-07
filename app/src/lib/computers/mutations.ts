@@ -10,10 +10,14 @@ import {
 import type { BoundariesInput } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { inBackground } from "@/lib/in-background";
 import { clearActivity } from "./activity";
 import {
   type ActionPolicy,
+  type ComputerFleet,
+  type ComputerProfile,
   type ComputerRestoreRun,
+  type ComputerSnapshots,
   computerKeys,
 } from "./queries";
 
@@ -31,6 +35,43 @@ const PAST: Record<ComputerAction, string> = {
 
 function invalidateComputers(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: computerKeys.all });
+}
+
+/**
+ * Every computer read again, behind the screen: the list, each Bot's computer, the saved copies and
+ * the boundary. A write here is done when the server answers, and the screen draws that answer.
+ */
+const refreshComputers = (queryClient: QueryClient) =>
+  inBackground(invalidateComputers(queryClient));
+
+/**
+ * The rows of the computers list one stop, reset or update named: the whole computer, or one
+ * Bot's seat on it.
+ */
+const named =
+  (target: { computer: string; botId?: string }) => (row: ComputerProfile) =>
+    row.computer === target.computer &&
+    (target.botId === undefined || row.botId === target.botId);
+
+/** Every stop, reset and update, so each row of the list can tell its own from another's. */
+export const computerStateMutationKey = [...computerKeys.all, "state"] as const;
+
+/** The computers list with what the server said it did to the rows it named. */
+function onTheList(
+  queryClient: QueryClient,
+  target: { computer: string; botId?: string },
+  change: (row: ComputerProfile) => ComputerProfile,
+) {
+  queryClient.setQueryData<ComputerFleet>(
+    computerKeys.fleet(),
+    (fleet) =>
+      fleet && {
+        ...fleet,
+        computers: fleet.computers.map((row) =>
+          named(target)(row) ? change(row) : row,
+        ),
+      },
+  );
 }
 
 /** What a reset names: whose computer, as `person:<id>` or `bot:<id>`, and on a shared one the Bot's seat. */
@@ -81,9 +122,20 @@ export async function botsOnReset(
  *
  * Named by whose computer it is, not by a Bot: the computer on the list is somebody else's, and the
  * Bot routes act on the asker's own. `botId` names one seat on a shared computer.
+ *
+ * DONE WHEN THE SERVER SAYS SO, AND DRAWN FROM WHAT IT SAID. The row says "Working…" from the press
+ * until the server answers, never stopped or updated before. A stop's answer is the computer stopped,
+ * so its row reads as not running at once; an update's is the computer on the new image, so its
+ * row stops offering one. Neither waits for the list to be read again, which still happens behind
+ * the screen: a row used to stay "Working…" a second round trip, for every page of the list.
+ *
+ * A reset's answer says only that the profile went. Whether the computer runs after it is the
+ * server's to say and not in the answer, so a reset waits for the list alone to be read again, and
+ * reads everything else behind the screen.
  */
 export function setComputerStateMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
+    mutationKey: computerStateMutationKey,
     mutationFn: async (variables: {
       computer: string;
       botId?: string;
@@ -106,10 +158,29 @@ export function setComputerStateMutationOptions(queryClient: QueryClient) {
     },
     /** A reset deletes the profile those commands ran on; a stop keeps it, so only reset forgets. */
     onSuccess: async (_result, variables) => {
-      if (variables.action === "reset")
-        for (const bot of await botsOnReset(queryClient, variables))
-          clearActivity(bot);
-      return invalidateComputers(queryClient);
+      // A read of the list already on its way would draw the computer as it was.
+      await queryClient.cancelQueries({ queryKey: computerKeys.fleet() });
+      if (variables.action === "stop")
+        onTheList(queryClient, variables, (row) => ({
+          ...row,
+          running: false,
+          startedAt: null,
+        }));
+      if (variables.action === "update")
+        onTheList(queryClient, variables, (row) => ({
+          ...row,
+          updateAvailable: false,
+        }));
+      if (variables.action !== "reset") return refreshComputers(queryClient);
+      for (const bot of await botsOnReset(queryClient, variables))
+        clearActivity(bot);
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: computerKeys.all,
+          predicate: (query) => query.queryKey[1] !== "fleet",
+        }),
+      );
+      return queryClient.invalidateQueries({ queryKey: computerKeys.fleet() });
     },
   });
 }
@@ -138,7 +209,17 @@ export function restoreComputerMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't restore this computer. Try again in a moment." },
       ),
-    onSuccess: () => invalidateComputers(queryClient),
+    /*
+     * The answer is the restore running: on the copies' read at once, which then follows it until it
+     * ends (`workspaceSnapshotsQueryOptions`), so the dialog closes on the server's answer.
+     */
+    onSuccess: (run, variables) => {
+      queryClient.setQueryData<ComputerSnapshots>(
+        computerKeys.snapshots(variables.botId, variables.computer),
+        (copies) => copies && { ...copies, restore: run },
+      );
+      refreshComputers(queryClient);
+    },
   });
 }
 
@@ -181,6 +262,10 @@ export function saveActionPolicyMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "The boundary could not be saved." },
       ),
-    onSuccess: () => invalidateComputers(queryClient),
+    // The answer is the boundary as saved: drawn at once, everything else read again behind it.
+    onSuccess: (policy) => {
+      queryClient.setQueryData(computerKeys.policy(), policy);
+      refreshComputers(queryClient);
+    },
   });
 }
