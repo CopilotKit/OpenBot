@@ -36,7 +36,10 @@ import {
   linkedAccountsQueryOptions,
 } from "@/lib/identity/queries";
 import { managementQueryOptions } from "@/lib/management/queries";
-import { memoriesQueryOptions, memorySourcesQueryOptions } from "@/lib/memory";
+import {
+  memoryPagesQueryOptions,
+  memorySourcesQueryOptions,
+} from "@/lib/memory";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { organizationHasOthersQueryOptions } from "@/lib/organizations/queries";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
@@ -215,10 +218,10 @@ test("Routines loads the routines, goals, check-ins and Bots", async () => {
   );
 });
 
-test("Memory loads the memories, the Bots and the sources", async () => {
+test("Memory loads the first page of memories, the Bots and the sources", async () => {
   expect(await keysAfterLoading(MemoryRoute)).toEqual(
     keysOf(
-      memoriesQueryOptions(),
+      memoryPagesQueryOptions(),
       agentListQueryOptions(),
       memorySourcesQueryOptions(),
     ),
