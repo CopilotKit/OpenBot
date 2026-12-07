@@ -5,6 +5,7 @@ import {
   DeleteGoalApproval,
   DeleteGoalCard,
   ListCheckInsCard,
+  RunRoutineApproval,
   RunRoutineCard,
   UpdateCheckInCard,
 } from "./routines-tool-cards";
@@ -24,9 +25,11 @@ export const routinesToolCards: SettingsToolCards = {
 
 /**
  * The deletes draw their own body on the approval card: what goes with the goal, or what the
- * check-in was, and that it can't be undone. Run now and a check-in's change use the shared rows.
+ * check-in was, and that it can't be undone. Run now draws what the run does, which changes nothing
+ * about the routine. A check-in's change uses the shared rows.
  */
 export const routinesApprovalBodies: SettingsApprovalBodies = {
+  run_routine: RunRoutineApproval,
   delete_goal: DeleteGoalApproval,
   delete_check_in: DeleteCheckInApproval,
 };

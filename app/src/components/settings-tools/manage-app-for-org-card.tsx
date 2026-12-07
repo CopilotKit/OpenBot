@@ -39,6 +39,7 @@ import {
   previewCodeOf,
 } from "./organization-tool-results";
 import type { SettingsToolCardProps } from "./registry";
+import { openScreen } from "./screen-link";
 import { SettingsReadCard } from "./settings-read-card";
 
 /**
@@ -187,7 +188,7 @@ function AppListCard({
 }) {
   const screen = result?.screens[0];
   const link = screen
-    ? { to: screen.path, label: `Open ${screen.label}` }
+    ? { to: screen.path, label: openScreen(screen.label) }
     : undefined;
   if (action === "components") {
     const components = result?.components ?? [];

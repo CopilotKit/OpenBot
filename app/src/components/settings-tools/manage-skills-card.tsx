@@ -155,7 +155,12 @@ function botOf(
   return named?.name ?? botNamed(roster, args.botId, declared);
 }
 
-/** The body both cards draw: the skill, what can't be undone, the Bots and teams, who it reaches. */
+/**
+ * The body both cards draw: what a deleted skill means, the skill, the Bots and teams, who it reaches.
+ * That a deletion can't be undone is said once, in the server's "who it reaches" sentence, which Slack
+ * and the phone show too. The card used to say it a second time here (found in the end-to-end check,
+ * 7 Dec 2026); a confirmation states it once, as GitHub's Primer and Nielsen Norman Group advise.
+ */
 function ManageSkillsBody({
   action,
   shown,
@@ -181,11 +186,7 @@ function ManageSkillsBody({
       : [];
   return (
     <div className="flex flex-col gap-3" data-skills-card="manage_skills">
-      {action === "delete" ? (
-        <CantUndo>
-          {made ? DELETED : `${DELETED} This can't be undone.`}
-        </CantUndo>
-      ) : null}
+      {action === "delete" ? <CantUndo>{DELETED}</CantUndo> : null}
       {shown.skill ? <SkillLine skill={shown.skill} /> : null}
       {bots.length > 0 ? (
         <Labelled
@@ -238,6 +239,12 @@ export function ManageSkillsCard({
   const link = state === "done" ? screenLinkOf(output?.screens) : undefined;
   const labels = action ? LABELS[action] : undefined;
   const view = changeViewOf(output);
+  const title = manageSkillsTitle(action, shown.skill, bot);
+  // The server's sentence, unless it only says the title again ("Delete /weekly-report").
+  const said =
+    view?.summary && view.summary.replace(/\.$/, "").trim() !== title
+      ? view.summary
+      : null;
   return (
     <SettingsChangeCard
       change={null}
@@ -245,8 +252,8 @@ export function ManageSkillsCard({
       lead={
         state === "running" && !shown.skill ? undefined : (
           <div className="flex flex-col gap-3">
-            {view?.summary && state === "done" ? (
-              <p className="text-sm">{view.summary}</p>
+            {said && state === "done" ? (
+              <p className="text-sm">{said}</p>
             ) : null}
             <ManageSkillsBody
               action={action}
@@ -258,7 +265,7 @@ export function ManageSkillsCard({
         )
       }
       state={state}
-      title={manageSkillsTitle(action, shown.skill, bot)}
+      title={title}
       {...(labels ? { stateLabels: labels } : {})}
       {...(reason ? { reason } : {})}
       {...(link ? { link } : {})}
