@@ -67,6 +67,10 @@ struct Shell {
     /// How a test answers the shell's native dialogs, in place of showing them (`show_prompt`).
     #[cfg(test)]
     prompts_for_test: Mutex<Option<AnswerPrompt>>,
+    /// How often a window was brought forward (`show_in_front`): the mock runtime's windows say
+    /// they are visible whatever was asked of them.
+    #[cfg(test)]
+    shown_for_test: std::sync::atomic::AtomicUsize,
     /// What the status reads know of the engine between them, and whether the Status window shows.
     status_reads: desktop_status::StatusReads,
     /// Session-only local folder authority; shutdown retires it before stopping the API server.
@@ -88,6 +92,9 @@ struct Shell {
     starting: std::sync::atomic::AtomicBool,
     /// An explicit Stop must survive setup navigation; a new app session may resume again.
     stopped_in_session: std::sync::atomic::AtomicBool,
+    /// Stops under way (`StopUnderWay`): the menus say Stopping… and the Status window Stopping
+    /// OpenBot… from the moment one is asked until it ends.
+    stops: std::sync::atomic::AtomicUsize,
     /// Settings asked to change the AI connection, and the Stop it asked for finished: the setup
     /// page opens at its AI screen, once, instead of at Start.
     change_ai_connection: std::sync::atomic::AtomicBool,
@@ -1822,16 +1829,25 @@ fn cleanup_root(shell: &Shell, fallback_root: &Path) -> PathBuf {
         .unwrap_or_else(|| fallback_root.to_path_buf())
 }
 
+/// Which engine answers. Async, with the `podman` and `docker` checks on a blocking thread: run
+/// without `async`, Tauri ran them on the main thread, which froze the window until they answered
+/// (https://v2.tauri.app/develop/calling-rust/#async-commands).
 #[tauri::command]
-fn detect_engine<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> engine::EngineStatus {
-    let root = app
-        .try_state::<Shell>()
-        .and_then(|shell| shell.selected_root.lock().unwrap().clone());
-    let status = engine::detect_saved(preparation::saved_engine(
-        &root.unwrap_or_else(stack::default_root),
-    ));
-    desktop_telemetry::observe_engine(&app, &status);
-    status
+async fn detect_engine<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<engine::EngineStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = app
+            .try_state::<Shell>()
+            .and_then(|shell| shell.selected_root.lock().unwrap().clone());
+        let status = engine::detect_saved(preparation::saved_engine(
+            &root.unwrap_or_else(stack::default_root),
+        ));
+        desktop_telemetry::observe_engine(&app, &status);
+        status
+    })
+    .await
+    .map_err(|error| format!("the engine could not be asked: {error}"))
 }
 
 /**
@@ -2049,10 +2065,19 @@ async fn windows_restart_pending(app: tauri::AppHandle) -> Result<bool, Problem>
 ///
 /// Setup goes on after the restart, so the exit it brings is not an abandonment: that is saved
 /// first, before Windows ends the app.
+///
+/// Async, with `reg.exe` and `shutdown.exe` on a blocking thread: run without `async`, Tauri ran
+/// them on the main thread (https://v2.tauri.app/develop/calling-rust/#async-commands), the
+/// window's own on Windows, which then couldn't draw the Restarting Windows… it had just been
+/// asked to.
 #[tauri::command]
-fn windows_restart<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), Problem> {
-    desktop_telemetry::restart_required(&app);
-    win::restart()
+async fn windows_restart<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), Problem> {
+    tauri::async_runtime::spawn_blocking(move || {
+        desktop_telemetry::restart_required(&app);
+        win::restart()
+    })
+    .await
+    .map_err(|error| Problem::with("OpenBot could not restart Windows.", error.to_string()))?
 }
 
 /// A fix's Windows restart is still owed (`win::record_restart_needed`). Only whether the record is
@@ -3300,9 +3325,17 @@ async fn check_app_update_for_page<R: tauri::Runtime>(
 /// Check for Updates… in the tray or the OpenBot menu. Always answers, in a native dialog: the
 /// offer with Update and restart, up to date, or couldn't check. Not now closes the offer on that
 /// version, as it does in the windows.
-fn check_for_updates_from_menu(app: tauri::AppHandle) {
+///
+/// Until the dialog answers, both menus say Checking for Updates… and the item can't be chosen
+/// again (`check_for_updates_menu_item`). Before, nothing showed while the feed was read.
+fn check_for_updates_from_menu<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
+    let Some(checking) = MenuWork::begin(&CHECKING_FOR_UPDATES, &app) else {
+        return;
+    };
     tauri::async_runtime::spawn(async move {
         let asked = check_app_update_now(app.clone()).await;
+        // Answered: the dialog says what was found.
+        drop(checking);
         if let Err(error) = &asked {
             log::warn!("[app update] could not read the update feed: {error}");
         }
@@ -6194,8 +6227,11 @@ async fn stop_stack<R: tauri::Runtime>(
     // Inventory, held-child cleanup and Compose all block. Keep the complete shutdown off both
     // Tauri's event loop and its async workers, and resolve IPC only when shutdown has finished.
     let status = app.clone();
+    let under_way = StopUnderWay::begin(&app);
     let stopped = tauri::async_runtime::spawn_blocking(move || {
-        stop_everything(&app, &stack::root_from(&root)).into_result()
+        let stopped = stop_everything(&app, &stack::root_from(&root)).into_result();
+        drop(under_way);
+        stopped
     })
     .await
     .map_err(|error| format!("the shutdown did not run: {error}"))
@@ -10396,14 +10432,49 @@ The Status window: what OpenBot is running, what it costs, and Restart and Stop 
 Its own window rather than a page of the main one, so looking at it never takes OpenBot off the
 screen. Closing it hides it, as the main window does; it reads everything again when shown.
 */
-fn show_status_window(app: &tauri::AppHandle) {
+fn show_status_window<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Option<std::thread::JoinHandle<()>> {
     // Status is about OpenBot on this computer; a connected app has none to report on.
     if desktop_connected::is_connected(app) {
-        return;
+        return None;
     }
-    if show_status_in_app(app) {
-        return;
+    // An OpenBot without Settings → This computer, or none at all: the Status window, at once.
+    if !has_computer_settings(app) {
+        open_status_window(app);
+        return None;
     }
+    /*
+     * Whether OpenBot's own Settings → This computer can show it asks OpenBot's server and the
+     * engine (`owned_app`), which can take seconds. Asked on the event-loop thread, the menu froze
+     * every window of the app until they answered. Asked on a thread now; a main window already on
+     * OpenBot comes forward at once, since Settings is where it nearly always goes.
+     */
+    if let Some(window) = app.get_webview_window("main") {
+        let on_openbot = window.url().is_ok_and(|url| {
+            matches!(
+                window_page(app, &url),
+                WindowPage::OwnedApp | WindowPage::LocalApp
+            )
+        });
+        if on_openbot {
+            show_in_front(app, &window, "this computer's settings");
+        }
+    }
+    let app = app.clone();
+    std::thread::Builder::new()
+        .name("openbot-status".into())
+        .spawn(move || {
+            if !show_status_in_app(&app) {
+                open_status_window(&app);
+            }
+        })
+        .map_err(|error| log::warn!("[status] could not open Status: {error}"))
+        .ok()
+}
+
+/// The Status window, shown as it is or built, and asked to read everything afresh.
+fn open_status_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if let Some(window) = app.get_webview_window("status") {
         let _ = window.show();
         let _ = window.unminimize();
@@ -10453,19 +10524,24 @@ fn show_status_window(app: &tauri::AppHandle) {
 /// change have only this page, and `show_status_in_app` looks for its route file to know.
 const COMPUTER_SETTINGS_PATH: &str = "/settings/this-computer";
 
+/// Whether the OpenBot installed here is from a release with Settings → This computer, read from
+/// its files: nothing is asked of it.
+fn has_computer_settings<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    cleanup_root(&app.state::<Shell>(), &stack::default_root())
+        .join("app/src/routes/_authed/settings/this-computer.tsx")
+        .is_file()
+}
+
 /**
 Status in OpenBot itself, Settings → This computer, when the OpenBot running here has that page:
 the main window goes there. True when it did. Otherwise, with OpenBot stopped or from a release
 without the page, the Status window does the job.
 */
-fn show_status_in_app(app: &tauri::AppHandle) -> bool {
-    let root = cleanup_root(&app.state::<Shell>(), &stack::default_root());
-    if !root
-        .join("app/src/routes/_authed/settings/this-computer.tsx")
-        .is_file()
-    {
+fn show_status_in_app<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    if !has_computer_settings(app) {
         return false;
     }
+    let root = cleanup_root(&app.state::<Shell>(), &stack::default_root());
     let shell = app.state::<Shell>();
     let Some((mut url, address)) = ports_for_shell(app)
         .ok()
@@ -10520,6 +10596,9 @@ pub(crate) struct DesktopStatus {
     /// says. It stops and starts again on its own meanwhile, so nothing offers Start for it: the
     /// Status window offered Start while an update had OpenBot stopped.
     updating: bool,
+    /// A Stop is under way (`StopUnderWay`), asked from wherever. The Status window says Stopping
+    /// OpenBot… until it ends: Stop there answers at once, and the row went back to Running.
+    stopping: bool,
 }
 
 impl DesktopStatus {
@@ -10546,6 +10625,7 @@ impl DesktopStatus {
                 .ok()
                 .map(|folder| folder.display().to_string()),
             updating: false,
+            stopping: false,
         }
     }
 }
@@ -10658,6 +10738,7 @@ fn read_desktop_status_as<R: tauri::Runtime>(
             .ok()
             .map(|folder| folder.display().to_string()),
         updating: shell.updating.load(std::sync::atomic::Ordering::SeqCst),
+        stopping: stop_under_way(&shell),
     }
 }
 
@@ -11066,7 +11147,7 @@ fn restart_openbot_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(
 
 /// Stop, as the menu used to offer it: everything, Intelligence included if OpenBot started it.
 #[tauri::command]
-fn stop_openbot_from_status(app: tauri::AppHandle) {
+fn stop_openbot_from_status<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
     stop_from_menu(app, AskedFrom::StatusWindow);
 }
 
@@ -11098,6 +11179,17 @@ fn start_openbot_from_status<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Res
     bring_to_front(&app, "Start was chosen in the Status window");
     app.emit_to("main", START_ASKED_EVENT, ())
         .map_err(|error| format!("could not ask setup to start: {error}"))
+}
+
+/**
+The setup page took a Start asked in the Status window and it ended before OpenBot's own start,
+which says so itself (`status_changed`): the page had something to ask first, or the start stopped
+before it got there. The Status window says Starting OpenBot… from its press until it reads again,
+so it is asked to now. Before, nothing told it, and it would have said so until it was closed.
+*/
+#[tauri::command]
+fn start_from_status_ended<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
+    ask_status_window_to_read(&app);
 }
 
 fn ask_setup_to_start(shell: &Shell) {
@@ -13905,16 +13997,18 @@ fn show_setup_when_stopped<R: tauri::Runtime>(
 
 /// Point the window at OpenBot if it is up, and at the setup screen if it is not.
 ///
-/// Used by the tray and by a second launch, both of which happen at moments when the caller has no
-/// idea which of the two the person should be looking at.
-fn show_whichever_applies(app: &tauri::AppHandle) {
+/// Used by the tray, the Dock, a click on a notification and a second launch, all of which happen
+/// at moments when the caller has no idea which of the two the person should be looking at.
+fn show_whichever_applies<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     // Connected to an OpenBot that runs elsewhere: that one, or setup to sign in to it.
     if desktop_connected::is_connected(app) {
         desktop_connected::show_window(app);
         return;
     }
     match ports_for_shell(app) {
-        Ok(ports) => restore_window_on(app, &ports),
+        Ok(ports) => {
+            reopen_on(app, ports);
+        }
         Err(problem) => {
             *app.state::<Shell>().last_failure.lock().unwrap() = Some(problem);
             if let Err(error) = show_setup_and_focus(app.clone()) {
@@ -13924,15 +14018,71 @@ fn show_whichever_applies(app: &tauri::AppHandle) {
     }
 }
 
+/**
+The window, shown at once as it is, and then put on the page it belongs on (`place_window_on`) on a
+thread of its own, which answers the restore's thread when it has.
+
+Which page that is asks OpenBot's server and the engine: whether the app here answers (two
+seconds), which engine publishes it (`engine::detect`, then Compose with a limit of 20 seconds) and
+whether this app is new enough for it (three seconds). The tray, the menus, the Dock and a click on
+a notification asked on the event-loop thread, before the window showed: nothing appeared, and every
+window and menu of the app froze, until they answered. The window now comes forward on the press,
+on the page it already shows, and moves only if it belongs elsewhere, as before.
+*/
+fn reopen_on<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    ports: openbot_env::Ports,
+) -> Option<std::thread::JoinHandle<()>> {
+    let window = app.get_webview_window("main")?;
+    show_in_front(app, &window, "OpenBot is showing");
+    let placing = app.clone();
+    std::thread::Builder::new()
+        .name("openbot-restore".into())
+        .spawn(move || place_window_on(&placing, &ports))
+        .map_err(|error| log::warn!("[window] could not decide which page to show: {error}"))
+        .ok()
+}
+
+/// The window on the page it belongs on (`place_window_on`), then shown and in front, all on the
+/// caller's thread: what `reopen_on` does, for the tests of where the window goes.
+#[cfg(test)]
 fn restore_window_on<R: tauri::Runtime>(app: &tauri::AppHandle<R>, ports: &openbot_env::Ports) {
+    place_window_on(app, ports);
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    show_in_front(app, &window, "OpenBot is showing");
+}
+
+/// `window` out of the Dock or the tray, unminimized and in front.
+fn show_in_front<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    window: &tauri::WebviewWindow<R>,
+    why: &str,
+) {
+    let _ = window.show();
+    let _ = window.unminimize();
+    focus(window, why);
+    #[cfg(test)]
+    app.state::<Shell>()
+        .shown_for_test
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    #[cfg(not(test))]
+    let _ = app;
+}
+
+/// The page the window belongs on: OpenBot here, when this installation's own is up and this app
+/// is new enough for it, and setup otherwise. Asks OpenBot's server and the engine, so never on the
+/// event-loop thread (`reopen_on`).
+fn place_window_on<R: tauri::Runtime>(app: &tauri::AppHandle<R>, ports: &openbot_env::Ports) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
     let shell = app.state::<Shell>();
-    // Reopen and the menus call this on the event-loop thread, and installation holds startup for
-    // the whole download. Waiting for it there froze the window until the download finished. A
-    // busy lock means setup is at work and the window is already on its screen, so show it as it
-    // is and leave which page it belongs on to the next restore.
+    // Installation holds startup for the whole download. Waiting for it here kept the window on a
+    // page it was leaving until the download finished. A busy lock means setup is at work and the
+    // window is already on its screen, so it stays as it is and which page it belongs on is left
+    // to the next restore.
     let startup = match shell.startup.try_lock() {
         Ok(guard) => Some(guard),
         Err(std::sync::TryLockError::WouldBlock) => None,
@@ -13988,9 +14138,6 @@ fn restore_window_on<R: tauri::Runtime>(app: &tauri::AppHandle<R>, ports: &openb
             let _ = window.navigate(load);
         }
     }
-    let _ = window.show();
-    let _ = window.unminimize();
-    focus(&window, "OpenBot is showing");
 }
 
 /**
@@ -14557,19 +14704,58 @@ fn record_ai_connection_chosen(root: String) -> Result<(), String> {
         .map_err(|error| format!("OpenBot couldn't record that choice: {error}"))
 }
 
+/**
+A Stop under way, from the moment it is asked until it is dropped, however it ends: the menus' first
+line says Stopping… and the Status window Stopping OpenBot… (`DesktopStatus::stopping`). Begun before
+the stop's own thread starts, so whatever asked can read it as soon as it is answered. Before, Stop
+from the Status window or Settings answered at once and nothing said a stop was under way: the
+Status window's row went back to Running with Stop pressable, and the menu said Running, until it
+was over.
+*/
+struct StopUnderWay<R: tauri::Runtime>(tauri::AppHandle<R>);
+
+impl<R: tauri::Runtime> StopUnderWay<R> {
+    fn begin(app: &tauri::AppHandle<R>) -> Self {
+        app.state::<Shell>()
+            .stops
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        // The Status window is not told to read now: its read asks the CLI, whose lock the stop's
+        // own CLI call needs (`status_changed`). It reads this at its next read.
+        refresh_menus(app);
+        Self(app.clone())
+    }
+}
+
+impl<R: tauri::Runtime> Drop for StopUnderWay<R> {
+    fn drop(&mut self) {
+        self.0
+            .state::<Shell>()
+            .stops
+            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        refresh_menus(&self.0);
+    }
+}
+
+/// Whether a Stop is under way (`StopUnderWay`).
+fn stop_under_way(shell: &Shell) -> bool {
+    shell.stops.load(std::sync::atomic::Ordering::SeqCst) > 0
+}
+
 fn stop_then_show_setup<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     from: AskedFrom,
     change_ai_connection: bool,
     choose_connection: bool,
 ) {
+    let under_way = StopUnderWay::begin(&app);
     std::thread::spawn(move || {
         let asked = std::time::Instant::now();
         let root = stack::default_root();
         let shell = app.state::<Shell>();
         log_stop_asked(&shell, &root, from);
         let stopped = stop_everything(&app, &root);
-        refresh_menus(&app);
+        // Over: the menus and the Status window say what it left.
+        drop(under_way);
         let settled = match settle_menu_stop(&shell, &root, stopped) {
             None => Ok(()),
             Some(problem) => Err(problem),
@@ -14634,7 +14820,9 @@ fn chose(app: &tauri::AppHandle, item: &str) {
         // Stop without quitting: the stack is what costs something to leave running, and somebody
         // who wants it stopped does not necessarily want the application gone.
         "stop" => stop_from_menu(app.clone(), AskedFrom::Menu),
-        "status" => show_status_window(app),
+        "status" => {
+            show_status_window(app);
+        }
         // Connected or not: connected, the file says what the app saw of the OpenBot it is
         // connected to (`gather_connected_troubleshooting_logs`).
         "logs" => save_troubleshooting_logs_from_menu(app.clone()),
@@ -14683,24 +14871,56 @@ Until then both menus say Gathering Logs… and the item can't be chosen again. 
 showed for those seconds, and somebody who chose it again started a second gathering.
 */
 fn save_troubleshooting_logs_from_menu<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
-    use std::sync::atomic::Ordering::SeqCst;
-    if GATHERING_LOGS.swap(true, SeqCst) {
+    let Some(gathering) = MenuWork::begin(&GATHERING_LOGS, &app) else {
         return;
-    }
-    refresh_menus(&app);
+    };
     std::thread::spawn(move || {
-        // Cleared however the gathering ends, a panic included, so the item is never stuck.
-        struct Gathered<R: tauri::Runtime>(tauri::AppHandle<R>);
-        impl<R: tauri::Runtime> Drop for Gathered<R> {
-            fn drop(&mut self) {
-                GATHERING_LOGS.store(false, SeqCst);
-                refresh_menus(&self.0);
-            }
-        }
-        let gathered = Gathered(app);
-        let _ = save_troubleshooting_logs_now(&gathered.0, None);
+        let _ = save_troubleshooting_logs_now(&gathering.app, None);
     });
 }
+
+/**
+Work a menu item started, which its item says while it runs and can't be chosen again
+(`troubleshooting_menu_item`, `sign_out_menu_item`, `check_for_updates_menu_item`): `flag` is set and
+the menus rebuilt at once, before any of the work, and both are undone however the work ends, a
+panic included, so the item is never stuck. None when the same work is already running.
+*/
+struct MenuWork<R: tauri::Runtime> {
+    flag: &'static std::sync::atomic::AtomicBool,
+    app: tauri::AppHandle<R>,
+}
+
+impl<R: tauri::Runtime> MenuWork<R> {
+    fn begin(
+        flag: &'static std::sync::atomic::AtomicBool,
+        app: &tauri::AppHandle<R>,
+    ) -> Option<Self> {
+        if flag.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return None;
+        }
+        refresh_menus(app);
+        Some(Self {
+            flag,
+            app: app.clone(),
+        })
+    }
+}
+
+impl<R: tauri::Runtime> Drop for MenuWork<R> {
+    fn drop(&mut self) {
+        self.flag.store(false, std::sync::atomic::Ordering::SeqCst);
+        refresh_menus(&self.app);
+    }
+}
+
+/// Whether Sign Out chosen from a menu is still signing out. See
+/// `desktop_connected::sign_out_from_menu`.
+static SIGNING_OUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether Check for Updates… chosen from a menu is still reading the feed. See
+/// `check_for_updates_from_menu`.
+static CHECKING_FOR_UPDATES: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /**
 Zoom In, Zoom Out or Actual Size, from the View menu or the page's own shortcut (`zoom-shortcut.js`):
@@ -14952,6 +15172,42 @@ fn troubleshooting_menu_item(gathering: bool) -> (&'static str, bool) {
     }
 }
 
+/// Sign Out while the sign-out it asked for waits on the OpenBot it signs out of: can't be chosen.
+const CONNECTED_SIGNING_OUT_MENU_LABEL: &str = "Signing Out…";
+
+/// The Sign Out item's label, and whether it can be chosen.
+fn sign_out_menu_item(signing_out: bool) -> (&'static str, bool) {
+    if signing_out {
+        (CONNECTED_SIGNING_OUT_MENU_LABEL, false)
+    } else {
+        (CONNECTED_SIGN_OUT_MENU_LABEL, true)
+    }
+}
+
+/// Check for Updates… while the feed it asked is read, until the dialog answers: can't be chosen.
+const CHECKING_FOR_UPDATES_MENU_LABEL: &str = "Checking for Updates…";
+
+/// The Check for Updates… item's label, and whether it can be chosen.
+fn check_for_updates_menu_item(checking: bool) -> (&'static str, bool) {
+    if checking {
+        (CHECKING_FOR_UPDATES_MENU_LABEL, false)
+    } else {
+        (app_update::MENU_LABEL, true)
+    }
+}
+
+/// The tray menu's first line, what OpenBot on this computer is doing, and its status dot.
+fn state_menu_item(running: bool, stopping: bool) -> (&'static str, tauri::menu::NativeIcon) {
+    use tauri::menu::NativeIcon;
+    if stopping {
+        ("Stopping…", NativeIcon::StatusPartiallyAvailable)
+    } else if running {
+        ("Running", NativeIcon::StatusAvailable)
+    } else {
+        ("Not running", NativeIcon::StatusNone)
+    }
+}
+
 /**
 The tray menu and the window's menu bar.
 
@@ -14959,11 +15215,12 @@ Built again whenever the state or the appearance changes, because a menu item ca
 in place on every platform.
 */
 fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> {
-    use tauri::menu::{IconMenuItem, Menu, MenuItem, NativeIcon, PredefinedMenuItem, Submenu};
+    use tauri::menu::{IconMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 
     // The menu bar menu follows the system's appearance; its icons are drawn for each.
     let dark = system_is_dark(app);
     let running = app.state::<Shell>().root.lock().unwrap().is_some();
+    let stopping = stop_under_way(&app.state::<Shell>());
     // Connected to an OpenBot that runs elsewhere: Show Window, the app's log folder, the
     // troubleshooting logs, Sign Out and Quit. Nothing here starts, stops or reports on an OpenBot
     // on this computer, because none runs here; the logs say what the app saw of the one it shows.
@@ -14972,12 +15229,16 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
     let updates = app_update_feed(app).is_some();
     let (logs_label, logs_enabled) =
         troubleshooting_menu_item(GATHERING_LOGS.load(std::sync::atomic::Ordering::SeqCst));
+    let (updates_label, updates_enabled) =
+        check_for_updates_menu_item(CHECKING_FOR_UPDATES.load(std::sync::atomic::Ordering::SeqCst));
+    let (sign_out_label, sign_out_enabled) =
+        sign_out_menu_item(SIGNING_OUT.load(std::sync::atomic::Ordering::SeqCst));
     let check_for_updates = || {
         MenuItem::with_id(
             app,
             app_update::MENU_ID,
-            app_update::MENU_LABEL,
-            true,
+            updates_label,
+            updates_enabled,
             None::<&str>,
         )
         .map(MenuEntry::Plain)
@@ -15028,8 +15289,8 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
                 MenuEntry::Plain(MenuItem::with_id(
                     app,
                     CONNECTED_SIGN_OUT_MENU_ID,
-                    CONNECTED_SIGN_OUT_MENU_LABEL,
-                    true,
+                    sign_out_label,
+                    sign_out_enabled,
                     None::<&str>,
                 )?),
                 MenuEntry::Native(PredefinedMenuItem::separator(app)?),
@@ -15053,17 +15314,14 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
             )?));
             return Ok(entries);
         }
+        let (state, dot) = state_menu_item(running, stopping);
         let mut entries = vec![
             MenuEntry::Icon(IconMenuItem::with_id_and_native_icon(
                 app,
                 "state",
-                if running { "Running" } else { "Not running" },
+                state,
                 false,
-                Some(if running {
-                    NativeIcon::StatusAvailable
-                } else {
-                    NativeIcon::StatusNone
-                }),
+                Some(dot),
                 None::<&str>,
             )?),
             MenuEntry::Native(PredefinedMenuItem::separator(app)?),
@@ -15159,8 +15417,8 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
             entries.push(MenuEntry::Plain(MenuItem::with_id(
                 app,
                 CONNECTED_SIGN_OUT_MENU_ID,
-                CONNECTED_SIGN_OUT_MENU_LABEL,
-                true,
+                sign_out_label,
+                sign_out_enabled,
                 None::<&str>,
             )?));
             entries.push(MenuEntry::Plain(MenuItem::with_id(
@@ -15807,6 +16065,7 @@ fn main() {
             stop_openbot_from_status,
             start_openbot_from_status,
             take_start_asked,
+            start_from_status_ended,
             open_log_folder,
             troubleshooting_logs,
             save_troubleshooting_logs,
@@ -17117,6 +17376,85 @@ mod tests {
                 .count(),
             2
         );
+    }
+
+    /**
+    Sign Out waits on the OpenBot it signs out of, Check for Updates… on the update feed, and Stop
+    on the engine. Each item said nothing until that was over: the menu still read Sign Out, Check
+    for Updates… and Running. Now each says what is under way from the moment it is chosen, and
+    can't be chosen again meanwhile, as Gathering Logs… does. Every menu that carries the item
+    builds it from these.
+    */
+    #[test]
+    fn menu_items_say_what_they_are_doing_while_they_wait() {
+        use tauri::menu::NativeIcon;
+        assert_eq!(sign_out_menu_item(false), ("Sign Out", true));
+        assert_eq!(sign_out_menu_item(true), ("Signing Out…", false));
+        assert_eq!(
+            check_for_updates_menu_item(false),
+            ("Check for Updates…", true)
+        );
+        assert_eq!(
+            check_for_updates_menu_item(true),
+            ("Checking for Updates…", false)
+        );
+        let said = |running, stopping| {
+            let (label, dot) = state_menu_item(running, stopping);
+            (label, format!("{dot:?}"))
+        };
+        assert_eq!(
+            said(true, false),
+            ("Running", format!("{:?}", NativeIcon::StatusAvailable))
+        );
+        assert_eq!(
+            said(false, false),
+            ("Not running", format!("{:?}", NativeIcon::StatusNone))
+        );
+        // Still running until the stop is over, but the menu says it is stopping.
+        for running in [true, false] {
+            assert_eq!(
+                said(running, true),
+                (
+                    "Stopping…",
+                    format!("{:?}", NativeIcon::StatusPartiallyAvailable)
+                )
+            );
+        }
+        let main = include_str!("main.rs");
+        let menus = &main[main.find("fn install_menus").unwrap()..];
+        let menus = &menus[..menus.find("app.set_menu(").unwrap()];
+        assert_eq!(
+            menus.matches("CONNECTED_SIGN_OUT_MENU_ID,\n").count(),
+            menus.matches("sign_out_label,\n").count()
+        );
+        assert_eq!(menus.matches("sign_out_label,\n").count(), 2);
+        assert!(menus.contains(
+            "app_update::MENU_ID,\n            updates_label,\n            updates_enabled,"
+        ));
+        assert!(menus.contains("state_menu_item(running, stopping)"));
+    }
+
+    /// The work a menu item starts sets its flag before any of the work, runs once at a time, and
+    /// clears the flag however it ends, a panic included: the item is never left saying it works.
+    #[test]
+    fn menu_work_is_said_at_once_runs_once_and_never_sticks() {
+        static FLAG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        let app = tauri::test::mock_app();
+        let working = MenuWork::begin(&FLAG, app.handle()).expect("nothing running yet");
+        assert!(FLAG.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(
+            MenuWork::begin(&FLAG, app.handle()).is_none(),
+            "chosen again while it works"
+        );
+        let panicked = std::thread::spawn(move || {
+            let _working = working;
+            panic!("synthetic failure in the work");
+        })
+        .join();
+        assert!(panicked.is_err());
+        assert!(!FLAG.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(MenuWork::begin(&FLAG, app.handle()).is_some());
+        assert!(!FLAG.load(std::sync::atomic::Ordering::SeqCst));
     }
 
     /// The window says "Updating OpenBot" and where an update stopped in plain words; the log
@@ -29174,6 +29512,142 @@ fn main() {
         window.navigate(current.parse().unwrap()).unwrap();
         restore_window_on(app.handle(), &f.ports);
         assert_eq!(window.url().unwrap().as_str(), current);
+    }
+
+    /// Until `pause-response` is gone, every answer of the fixture's OpenBot is held; true once a
+    /// request is waiting on it.
+    fn held_until_released(f: &RestoreFixture) -> impl Fn() -> bool + '_ {
+        std::fs::write(f.owned.join("pause-response"), "").unwrap();
+        move || f.owned.join("response-entered").exists()
+    }
+
+    /// Whether `done` comes true within `limit`.
+    fn within(limit: std::time::Duration, done: impl Fn() -> bool) -> bool {
+        let until = std::time::Instant::now() + limit;
+        while !done() {
+            if std::time::Instant::now() >= until {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        true
+    }
+
+    /**
+    Show Window in the tray and the menus, the Dock's reopen and a click on a notification ask
+    OpenBot's server and the engine which page the window belongs on, and asked them on the
+    event-loop thread before the window showed: nothing appeared, and every window and menu froze,
+    until they answered (up to two seconds for the server, twenty for Compose, three for the
+    version). The window shows at once now, while they are asked, and goes where it belongs once
+    they answer, as before.
+    */
+    #[test]
+    fn show_window_shows_at_once_and_goes_where_it_belongs_once_openbot_answers() {
+        let f = RestoreFixture::new();
+        openbot_env::write(
+            &f.owned.join(".env"),
+            &f.ports.settings(),
+            &std::collections::BTreeMap::new(),
+        )
+        .unwrap();
+        let app = f.app(&f.owned, "tauri://localhost/");
+        let window = app.get_webview_window("main").unwrap();
+        window.hide().unwrap();
+        let shell = app.state::<Shell>();
+        let forward = || {
+            shell
+                .shown_for_test
+                .load(std::sync::atomic::Ordering::SeqCst)
+        };
+        let waiting = held_until_released(&f);
+        let asking = app.handle().clone();
+        let chosen = std::thread::spawn(move || {
+            show_whichever_applies(&asking);
+        });
+        // Within the server's own two seconds, so an answer released after them still counts.
+        let shown = within(std::time::Duration::from_millis(1500), || forward() > 0);
+        let was_waiting = within(std::time::Duration::from_millis(200), &waiting);
+        let answered = within(std::time::Duration::from_millis(200), || {
+            chosen.is_finished()
+        });
+        // Released before any assert, so a failure never leaves the fixture's OpenBot held.
+        std::fs::remove_file(f.owned.join("pause-response")).unwrap();
+        chosen.join().unwrap();
+        assert!(
+            shown,
+            "the window waited for OpenBot to answer before it showed"
+        );
+        assert!(answered, "the press waited for OpenBot to answer");
+        assert!(was_waiting, "the page it belongs on is asked of OpenBot");
+        // Then it goes where it belongs: OpenBot here, which answers and is this installation's.
+        let app_origin = format!("http://127.0.0.1:{}/", f.ports.app);
+        assert!(
+            within(std::time::Duration::from_secs(10), || window
+                .url()
+                .unwrap()
+                .as_str()
+                .starts_with(&app_origin)),
+            "{}",
+            window.url().unwrap()
+        );
+        assert_eq!(forward(), 1, "brought forward once, on the press");
+    }
+
+    /**
+    Status… asks the same of OpenBot, to know whether its Settings → This computer can show it, on
+    the event-loop thread: the menu froze every window until OpenBot answered. Asked on a thread
+    now: the press answers at once, and a main window already on OpenBot comes forward at once.
+    */
+    #[test]
+    fn status_answers_the_press_at_once_and_opens_settings_once_openbot_answers() {
+        let f = RestoreFixture::new();
+        openbot_env::write(
+            &f.owned.join(".env"),
+            &f.ports.settings(),
+            &std::collections::BTreeMap::new(),
+        )
+        .unwrap();
+        let route = f.owned.join("app/src/routes/_authed/settings");
+        std::fs::create_dir_all(&route).unwrap();
+        std::fs::write(route.join("this-computer.tsx"), "").unwrap();
+        let app = f.app(&f.owned, "tauri://localhost/");
+        let window = app.get_webview_window("main").unwrap();
+        let on_openbot = format!("http://127.0.0.1:{}/ask", f.ports.app);
+        trust_owned_app(app.handle(), &on_openbot);
+        window.navigate(on_openbot.parse().unwrap()).unwrap();
+        window.hide().unwrap();
+        let waiting = held_until_released(&f);
+        let asking = app.handle().clone();
+        let chosen = std::thread::spawn(move || show_status_window(&asking));
+        // Within the server's own two seconds, so an answer released after them still counts.
+        let answered = within(std::time::Duration::from_millis(1500), || {
+            chosen.is_finished()
+        });
+        let shown = app
+            .state::<Shell>()
+            .shown_for_test
+            .load(std::sync::atomic::Ordering::SeqCst)
+            == 1;
+        let was_waiting = within(std::time::Duration::from_millis(200), &waiting);
+        std::fs::remove_file(f.owned.join("pause-response")).unwrap();
+        let deciding = chosen.join().unwrap();
+        assert!(answered, "the press waited for OpenBot to answer");
+        assert!(
+            shown,
+            "the main window, already on OpenBot, waited to come forward"
+        );
+        assert!(
+            was_waiting,
+            "whether Settings can show it is asked of OpenBot"
+        );
+        deciding.expect("decided on a thread").join().unwrap();
+        assert_eq!(
+            window.url().unwrap().path(),
+            COMPUTER_SETTINGS_PATH,
+            "{}",
+            window.url().unwrap()
+        );
+        assert!(app.get_webview_window("status").is_none());
     }
 
     #[test]

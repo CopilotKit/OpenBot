@@ -19,11 +19,12 @@ import {
   EMBED_SIGNED_OUT,
   markEmbeddedSignedOut,
 } from "@/lib/embed/session";
+import { inBackground } from "@/lib/in-background";
 import { forgetThisBrowser } from "@/lib/web-push/mutations";
 import { clearSkin } from "@/skins/store";
 import { authClient } from "./client";
 import { hostedSignOutAddress } from "./hosted";
-import { authKeys } from "./queries";
+import { type AuthenticatedUser, authKeys } from "./queries";
 import { forgetSignedIn } from "./was-signed-in";
 
 const SIGN_OUT_UNFINISHED = "Signing out did not finish. Try again.";
@@ -221,7 +222,10 @@ export function signOutMutationOptions(queryClient: QueryClient) {
   });
 }
 
-/** Saves the person's display name, then refreshes who they are. */
+/**
+ * Saves the person's display name. Their name as the server answered it is on the current user at
+ * once, and who they are is read again behind the screen.
+ */
 export function updateProfileNameMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: (name: string) =>
@@ -232,10 +236,22 @@ export function updateProfileNameMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Your name could not be saved" },
       ),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: authKeys.currentUser(),
-        refetchType: "all",
-      }),
+    onSuccess: ({ person }) => {
+      queryClient.setQueryData<AuthenticatedUser | null>(
+        authKeys.currentUser(),
+        (user) =>
+          user && {
+            ...user,
+            name: person.name,
+            needsName: person.needsName,
+          },
+      );
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: authKeys.currentUser(),
+          refetchType: "all",
+        }),
+      );
+    },
   });
 }

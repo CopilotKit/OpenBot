@@ -513,6 +513,9 @@ export function deleteRoutineMutationOptions(queryClient: QueryClient) {
 /**
  * Run now — the Test button. This DOES REAL WORK: the Bot carries out the instruction in the
  * routine's channel exactly as a scheduled firing would. Refused for a paused routine.
+ *
+ * The page says it started on the server's answer, which names only the run it accepted; the routine
+ * and its runs are read again behind that, so Run now does not wait on every routine being read.
  */
 export function runRoutineNowMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -520,6 +523,6 @@ export function runRoutineNowMutationOptions(queryClient: QueryClient) {
       runRoutine(organizationId(), id, once(), {
         fallback: "That routine could not be started.",
       }),
-    onSuccess: () => invalidateRoutines(queryClient),
+    onSuccess: () => inBackground(invalidateRoutines(queryClient)),
   });
 }

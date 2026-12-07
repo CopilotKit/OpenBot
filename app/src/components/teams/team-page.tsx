@@ -2,6 +2,7 @@ import {
   keepPreviousData,
   useInfiniteQuery,
   useMutation,
+  useMutationState,
   useQuery,
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -63,6 +64,7 @@ import { NO_PARENT, teamDetailsFrom } from "@/lib/teams/form";
 import {
   deleteTeamMutationOptions,
   forgetTeam,
+  putTeamMemberKey,
   putTeamMemberMutationOptions,
   removeTeamMemberMutationOptions,
   updateTeamMutationOptions,
@@ -260,7 +262,22 @@ function People({ team, canEdit }: { team: TeamSummary; canEdit: boolean }) {
   // The person reading, from their own row (the server marks it), once they press Leave team.
   const [leaving, setLeaving] = useState<TeamPerson | null>(null);
   const fromDirectory = team.source === "directory";
-  const busy = putMember.isPending || removeMember.isPending;
+  /*
+   * Each person's row waits on its own role change alone: one change used to disable every row's
+   * role, Remove and Leave until the server and every teams read had answered. A person being taken
+   * out is off the list from the press (`removeTeamMemberMutationOptions`).
+   */
+  const roleChanges = useMutationState({
+    filters: { mutationKey: putTeamMemberKey, status: "pending" },
+    select: (write) =>
+      write.state.variables as
+        | { teamId: string; memberId: string; role: TeamPerson["role"] }
+        | undefined,
+  });
+  const changing = (person: TeamPerson) =>
+    roleChanges.findLast(
+      (change) => change?.teamId === team.id && change.memberId === person.id,
+    );
   const failure = putMember.error ?? removeMember.error;
   const rows = members.data?.pages.flatMap((page) => page.members) ?? [];
   /*
@@ -268,9 +285,7 @@ function People({ team, canEdit }: { team: TeamSummary; canEdit: boolean }) {
    * refusal ends the write and puts the role back, with the refusal said under the list.
    */
   const shownRole = (person: TeamPerson) =>
-    putMember.isPending && putMember.variables.memberId === person.id
-      ? putMember.variables.role
-      : person.role;
+    changing(person)?.role ?? person.role;
 
   const addPerson = (variant: "ghost" | "outline") => (
     <Button onClick={() => setAdding(true)} size="sm" variant={variant}>
@@ -327,6 +342,7 @@ function People({ team, canEdit }: { team: TeamSummary; canEdit: boolean }) {
         <PageRows>
           {rows.map((person, index) => {
             const isSelf = person.isCaller;
+            const busy = changing(person) !== undefined;
             return (
               <div key={person.id}>
                 <Item size="sm">
