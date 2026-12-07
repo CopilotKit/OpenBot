@@ -71,7 +71,7 @@ function onTheList(
   target: { computer: string; botId?: string },
   change: (row: ComputerProfile) => ComputerProfile,
 ) {
-  const rows = (fleet: ComputerFleet) => ({
+  const rows = <Held extends ComputerFleet>(fleet: Held): Held => ({
     ...fleet,
     computers: fleet.computers.map((row) =>
       named(target)(row) ? change(row) : row,
