@@ -3,7 +3,9 @@
 //! OpenAI and Anthropic offer plan sign-in alongside API keys. Google and xAI use named endpoint
 //! presets with API keys; their official addresses are supplied by the frontend. xAI also offers
 //! sign-in. TrustedRouter and Privatemode are named endpoint presets with an API key and no
-//! sign-in.
+//! sign-in. Cloudflare has one way in, its own sign-in: the session sends model calls
+//! through the account's AI Gateway, which bills them to the account's credits, and an API token
+//! for the same gateway is a compatible endpoint like any other.
 //!
 //! The row that asks for a URL is the last one, and it is the only one that asks. Keeping it there
 //! is what keeps a base URL off the main path, which the audience rule at the top of the build doc
@@ -51,6 +53,23 @@ pub struct Provider {
 pub struct Caution {
     pub says: String,
     pub reads_more_at: String,
+}
+
+/**
+The providers whose sign-in is offered only where the OpenBot that will be sent the model calls says
+it serves that sign-in (its `deployment`'s `desktopSignIns`). This app can be newer than the OpenBot
+it starts, and a sign-in that OpenBot does not serve would end in every model call refused. xAI's is
+not held to it: every OpenBot that takes a sign-in from this app serves xAI's.
+*/
+pub const SERVED_SIGN_INS: [&str; 1] = ["cloudflare"];
+
+/// [`catalogue`] as the model screen offers it on an OpenBot that serves the sign-ins `served`: a
+/// row whose only way in is a sign-in that OpenBot does not serve is left out.
+pub fn offered(served: &[String]) -> Vec<Provider> {
+    catalogue()
+        .into_iter()
+        .filter(|row| !SERVED_SIGN_INS.contains(&row.id.as_str()) || served.contains(&row.id))
+        .collect()
 }
 
 pub fn catalogue() -> Vec<Provider> {
@@ -113,6 +132,30 @@ pub fn catalogue() -> Vec<Provider> {
             caution: None,
         },
         Provider {
+            id: "cloudflare".into(),
+            name: "Cloudflare".into(),
+            summary: "Sign in with Cloudflare to use AI Gateway models on your credits.".into(),
+            /*
+             * Sign-in alone. What it yields is not a key for a provider but a session on the
+             * account's AI Gateway, which serves OpenAI's, Anthropic's, Google's and Workers AI's
+             * models under one address and bills the account's own credits. There is no key tab
+             * because a Cloudflare API token needs an account id beside it, which is the
+             * compatible endpoint row's shape already.
+             */
+            logins: vec![Login::Oauth],
+            mark: Some("cloudflare".into()),
+            // Said before it happens, as the Claude plan's is: a new Cloudflare account has no
+            // credits, and the first message would otherwise fail with nothing to explain it.
+            caution: Some(Caution {
+                says: "Model calls are billed to your Cloudflare account's AI Gateway credits. \
+                       With no credits loaded, Bots cannot answer until you add some."
+                    .into(),
+                reads_more_at:
+                    "https://developers.cloudflare.com/ai-gateway/features/unified-billing/"
+                        .into(),
+            }),
+        },
+        Provider {
             id: "trustedrouter".into(),
             name: "TrustedRouter".into(),
             summary: "Use a TrustedRouter API key for models from many providers.".into(),
@@ -145,6 +188,33 @@ pub fn catalogue() -> Vec<Provider> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Cloudflare's row is offered only where the OpenBot says it serves that sign-in; every other
+    /// row is offered whatever it says, as before the list existed.
+    #[test]
+    fn a_sign_in_the_openbot_does_not_serve_is_not_offered() {
+        let ids = |served: &[&str]| -> Vec<String> {
+            let served: Vec<String> = served.iter().map(|id| (*id).to_string()).collect();
+            offered(&served).into_iter().map(|row| row.id).collect()
+        };
+        let all: Vec<String> = catalogue().into_iter().map(|row| row.id).collect();
+        let without: Vec<String> = all
+            .iter()
+            .filter(|id| *id != "cloudflare")
+            .cloned()
+            .collect();
+        assert!(all.contains(&"cloudflare".to_string()));
+        assert_eq!(ids(&["xai", "cloudflare"]), all);
+        assert_eq!(ids(&["xai"]), without);
+        assert_eq!(ids(&[]), without);
+        // Every row held to the list has a sign-in as its only way in, so leaving it out takes no
+        // key or address away from anybody.
+        for row in catalogue() {
+            if SERVED_SIGN_INS.contains(&row.id.as_str()) {
+                assert_eq!(row.logins, vec![Login::Oauth], "{}", row.id);
+            }
+        }
+    }
 
     /// Named endpoint presets use API keys and never claim support for a subscription sign-in.
     #[test]
@@ -200,6 +270,7 @@ mod tests {
                 "anthropic",
                 "google",
                 "xai",
+                "cloudflare",
                 "trustedrouter",
                 "privatemode",
                 "openai-compatible"

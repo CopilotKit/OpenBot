@@ -12,6 +12,8 @@ import {
   type RefreshControlProps,
   ScrollView,
   type ScrollViewProps,
+  SectionList,
+  type SectionListProps,
   View,
 } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
@@ -165,7 +167,13 @@ export function ScrollScreen({
  * A `Screen`'s long list: a `FlatList` as tall as what the person sees at least ({@link ScreenRoom}), so what
  * it says while it is empty stands in the middle of the screen. It takes what a `FlatList` takes.
  */
-export function ScreenList<Item>(props: FlatListProps<Item>) {
+export function ScreenList<Item>({
+  keyboardAware,
+  ...props
+}: FlatListProps<Item> & {
+  /** Keep a field being typed in one of its rows above the keyboard, as a `ScrollScreen` does. */
+  keyboardAware?: boolean;
+}) {
   const room = useContext(ScreenRoom);
   // A list as wide as its screen keeps clear of the screen's side bars, in a column in the middle on a big screen
   // (readingPadding). One in a column of its own beside another (the Chats list, iPhone Duo open) takes neither.
@@ -176,11 +184,61 @@ export function ScreenList<Item>(props: FlatListProps<Item>) {
   return (
     <FlatList
       {...props}
+      {...(keyboardAware
+        ? {
+            keyboardShouldPersistTaps: "handled" as const,
+            keyboardDismissMode: "interactive" as const,
+            renderScrollComponent: (scroll: ScrollViewProps) => (
+              <KeyboardAwareScrollView
+                {...scroll}
+                bottomOffset={ABOVE_KEYBOARD}
+              />
+            ),
+          }
+        : {})}
       onLayout={(event) => {
         setWidth(event.nativeEvent.layout.width);
         onLayout?.(event);
       }}
       style={[spans ? readingPadding(room) : undefined, props.style]}
+      contentContainerStyle={[
+        { minHeight: room?.height },
+        props.contentContainerStyle,
+      ]}
+    />
+  );
+}
+
+/**
+ * A `Screen`'s long list in groups (a Bot's chats by day, memories, skills, routines by Bot): a `SectionList`, so
+ * only the rows near what the person sees are drawn, as tall as the screen at least, clear of the side bars and in
+ * a column in the middle on a big screen. `keyboardAware` keeps a field being typed in one of its rows above the
+ * keyboard, as a `ScrollScreen` does. Its rows are `CardRow`s and its section headers `SectionHeading`s, so it looks
+ * as the same page drawn with `Section` and `Rows` would.
+ */
+export function ScreenSectionList<Item, Group>({
+  keyboardAware,
+  ...props
+}: SectionListProps<Item, Group> & { keyboardAware?: boolean }) {
+  const room = useContext(ScreenRoom);
+  return (
+    <SectionList
+      stickySectionHeadersEnabled={false}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode={keyboardAware ? "interactive" : "on-drag"}
+      contentInsetAdjustmentBehavior="automatic"
+      {...props}
+      renderScrollComponent={
+        keyboardAware
+          ? (scroll) => (
+              <KeyboardAwareScrollView
+                {...scroll}
+                bottomOffset={ABOVE_KEYBOARD}
+              />
+            )
+          : props.renderScrollComponent
+      }
+      style={[readingPadding(room), props.style]}
       contentContainerStyle={[
         { minHeight: room?.height },
         props.contentContainerStyle,

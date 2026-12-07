@@ -56,6 +56,7 @@ test("Settings lists the setup window's providers, in its order and words", () =
     "anthropic",
     "google",
     "xai",
+    "cloudflare",
     "trustedrouter",
     "privatemode",
     "openai-compatible",

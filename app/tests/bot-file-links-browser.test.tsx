@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType } from "playwright-core";
 import { compile } from "tailwindcss";
 import { ATTACHMENT, FILE_NAME } from "./bot-file-links.data";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * A Bot's link to the file it sent downloads the file, in a real browser, and nothing in its words

@@ -258,7 +258,7 @@ export const getListBugReportsUrl = (
 };
 
 /**
- * The caller's own reports, newest first, each with its status, so a person can see where each one stands. An admin may ask for every report in the organization with scope=organization; anybody else is refused that with 403. A missing cursor starts at the newest, and nextCursor null ends the list.
+ * The caller's own reports, newest first, each with its status, so a person can see where each one stands. An admin may ask for every report in the organization with scope=organization; anybody else is refused that with 403. A missing cursor starts at the newest, and nextCursor null ends the list. With search, only the reports that match, newest first; a cursor is read only with the search it was given with.
  * @summary List bug reports
  */
 export const listBugReports = async (

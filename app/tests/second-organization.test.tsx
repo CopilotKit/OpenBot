@@ -420,10 +420,12 @@ test("Activity names the person a Bot acted for, and the reader as you", async (
     role: "owner",
     onboarding: null,
   });
-  client.setQueryData(organizationKeys.members(HARBOR.id), [
-    { id: INES.id, email: INES.email, name: "Ines Duarte", role: "owner" },
-    { id: MALLORY.id, email: MALLORY.email, name: null, role: "member" },
-  ]);
+  // The people the rows name besides the reader, read by their ids (readOrganizationMembers): Mallory,
+  // and somebody who left, whom Harbor no longer has.
+  client.setQueryData(
+    organizationKeys.named(HARBOR.id, [MALLORY.id, "somebody-who-left"].sort()),
+    [{ id: MALLORY.id, email: MALLORY.email, name: null, role: "member" }],
+  );
   client.setQueryData(agentKeys.list(false), [
     { id: BOT, name: "Harbor Contracts" },
   ]);

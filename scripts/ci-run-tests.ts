@@ -12,6 +12,14 @@
  */
 import { existsSync, lstatSync } from "node:fs";
 import { isBunTest, unusualPath } from "./ci-changes";
+import {
+  judge,
+  parseBunOutput,
+  type Quarantine,
+  readableBunEnv,
+  readQuarantine,
+  report,
+} from "./flaky-tests";
 import { testsRan } from "./test-floor";
 
 /** A path from the changes job, held to being a test file inside this checkout. */
@@ -39,6 +47,9 @@ export function testPaths(json: string | undefined, name: string): string[] {
   });
 }
 
+/** The tests set aside, from the job's list (FLAKY_TESTS_QUARANTINE), read once for every group. */
+let quarantine: Quarantine | undefined;
+
 async function runGroup(
   label: string,
   command: string[],
@@ -47,16 +58,25 @@ async function runGroup(
 ): Promise<boolean> {
   if (files.length === 0) return true;
   console.log(`\n${label}: ${files.join(" ")}`);
-  const proc = Bun.spawn([...command, ...files], {
+  quarantine ??= readQuarantine();
+  // A failed test runs once more; one that then passes is flaky, and named in the run's notes, and
+  // a test set aside does not fail the group (scripts/flaky-tests.ts).
+  const proc = Bun.spawn([...command, "--retry=1", ...files], {
     cwd: options.cwd,
-    env: { ...process.env, ...options.env },
+    env: readableBunEnv({ ...process.env, ...options.env }),
     stdout: "inherit",
     stderr: "pipe",
   });
   const stderr = await new Response(proc.stderr).text();
   process.stderr.write(stderr);
-  const status = await proc.exited;
-  if (status !== 0) return false;
+  const setAside = quarantine;
+  const verdict = judge(
+    parseBunOutput(stderr, options.cwd ?? ""),
+    await proc.exited,
+    setAside.tests,
+  );
+  process.stdout.write(report(verdict, setAside));
+  if (verdict.blocking) return false;
   const count = testsRan(stderr);
   if (!count) {
     console.error(
@@ -102,6 +122,15 @@ if (import.meta.main) {
       ["bun", "test"],
       desktop.map((path) => `./${path.slice("desktop/".length)}`),
       { cwd: "desktop", env: browserEnv },
+    ),
+    // Match the desktop browser job's WebKit coverage for test-only edits too.
+    await runGroup(
+      "Changed desktop setup-window test, in WebKit",
+      ["bun", "test", "-t", "the key field and the tab row"],
+      desktop
+        .filter((path) => path === "desktop/src/setupLayout.browser.test.ts")
+        .map((path) => `./${path.slice("desktop/".length)}`),
+      { cwd: "desktop", env: { ...browserEnv, OPENBOT_APP_ENGINE: "webkit" } },
     ),
   ];
   if (results.some((passed) => !passed)) process.exitCode = 1;

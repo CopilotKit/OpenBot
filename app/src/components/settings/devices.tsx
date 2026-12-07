@@ -1,4 +1,9 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useMutationState,
+  useQuery,
+} from "@tanstack/react-query";
 import { Fragment } from "react";
 import { IconDevices, IconSend } from "@/components/icons";
 import {
@@ -20,6 +25,7 @@ import {
   type Delivery,
   deliveriesQueryOptions,
   devicesQueryOptions,
+  removePushDeviceKey,
   removePushDeviceMutationOptions,
 } from "@/lib/delivery";
 import { failureSaid, isHeld } from "@/lib/load-failure";
@@ -95,6 +101,11 @@ export function deliveryLine(
 export function NativeDevices() {
   const devices = useQuery(devicesQueryOptions());
   const remove = useMutation(removePushDeviceMutationOptions(queryClient));
+  // The phones being removed: each row waits on its own removal alone.
+  const removing = useMutationState({
+    filters: { mutationKey: removePushDeviceKey, status: "pending" },
+    select: (write) => write.state.variables as string,
+  });
   const saidAbove = useHoldSaidAbove() && isHeld(devices.error);
   const error = (saidAbove ? null : devices.error) ?? remove.error;
   return (
@@ -122,12 +133,12 @@ export function NativeDevices() {
                 </ItemContent>
                 <ItemActions>
                   <Button
-                    disabled={remove.isPending}
+                    disabled={removing.includes(device.id)}
                     onClick={() => remove.mutate(device.id)}
                     size="sm"
                     variant="outline"
                   >
-                    Remove
+                    {removing.includes(device.id) ? "Removing…" : "Remove"}
                   </Button>
                 </ItemActions>
               </Item>
@@ -139,13 +150,16 @@ export function NativeDevices() {
   );
 }
 
-/** What was sent to the person outside the web app, most recent first, with any failure. */
+/**
+ * What was sent to the person outside the web app, most recent first, with any failure: the newest
+ * page, and older ones on Show more, so every delivery can be read back however long ago it went.
+ */
 export function RecentDeliveries() {
-  const deliveries = useQuery(deliveriesQueryOptions());
+  const deliveries = useInfiniteQuery(deliveriesQueryOptions());
   const saidAbove = useHoldSaidAbove() && isHeld(deliveries.error);
   return (
     <PageSection title="Recent deliveries">
-      {deliveries.error && !saidAbove ? (
+      {deliveries.error && !saidAbove && !deliveries.isFetchNextPageError ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {failureSaid(deliveries.error)}
         </p>
@@ -175,6 +189,24 @@ export function RecentDeliveries() {
           ))}
         </PageRows>
       )}
+      {deliveries.hasNextPage ? (
+        <div className="mt-3 flex flex-col items-start gap-2">
+          {deliveries.isFetchNextPageError ? (
+            <p className="text-destructive text-sm" role="alert">
+              {failureSaid(deliveries.error)}
+            </p>
+          ) : null}
+          <Button
+            disabled={deliveries.isFetchingNextPage}
+            onClick={() => void deliveries.fetchNextPage()}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            Show more
+          </Button>
+        </div>
+      ) : null}
     </PageSection>
   );
 }

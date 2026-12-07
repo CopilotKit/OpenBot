@@ -22,6 +22,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
+import { parsesAsUrl } from "@/lib/older-browsers";
 import { ControlsSection } from "./controls-section";
 
 /**
@@ -30,7 +31,7 @@ import { ControlsSection } from "./controls-section";
  * id rather than an address.
  */
 export function listedAddress(entry: string): string | null {
-  if (!URL.canParse(entry.trim())) return null;
+  if (!parsesAsUrl(entry.trim())) return null;
   const url = new URL(entry.trim());
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   return `${url.protocol}//${url.host.toLowerCase()}${url.pathname.replace(/\/+$/, "")}`;
@@ -54,13 +55,20 @@ const ALWAYS_ON = new Set([ALWAYS_ON_APP, "openbot-settings"]);
 export function McpAllowlistSection() {
   const [approving, setApproving] = useState(false);
   const [address, setAddress] = useState("");
+  /** The approved address last removed, with the addresses listed when it was. */
+  const [removing, setRemoving] = useState<{
+    entry: string;
+    before: string[];
+  } | null>(null);
   return (
     <ControlsSection
       description="While this is on, Bots can only use the connectors approved here, and a connector can only be added by its address once it's approved. Turning it on approves every connector already added, and each one an admin adds after that."
       title="Connectors"
     >
-      {({ data, setSetting, saving }) => {
+      {({ data, setSetting, savingSetting }) => {
         const { mcpAllowlist } = data.settings;
+        // Every row here writes the one list, so all of them wait while it is out.
+        const saving = savingSetting("mcpAllowlist");
         const limiting = mcpAllowlist.enabled;
         /*
          * Addresses approved before anybody added a server there. One already added is approved by
@@ -71,10 +79,18 @@ export function McpAllowlistSection() {
             .map((server) => listedAddress(server.url))
             .filter((value): value is string => value !== null),
         );
-        const addresses = mcpAllowlist.servers.filter((entry) => {
+        const listed = mcpAllowlist.servers.filter((entry) => {
           const normalized = listedAddress(entry);
           return normalized !== null && !added.has(normalized);
         });
+        /*
+         * An address being removed stays in its place, saying so, until the server has taken it
+         * off: until then it is still approved.
+         */
+        const addresses =
+          saving && removing && !listed.includes(removing.entry)
+            ? removing.before
+            : listed;
         const approvedByAddress = (url: string) => {
           const normalized = listedAddress(url);
           return (
@@ -190,19 +206,22 @@ export function McpAllowlistSection() {
                     <ItemActions>
                       <Button
                         disabled={saving}
-                        onClick={() =>
+                        onClick={() => {
+                          setRemoving({ entry, before: addresses });
                           setSetting("mcpAllowlist", {
                             ...mcpAllowlist,
                             servers: mcpAllowlist.servers.filter(
                               (value) => value !== entry,
                             ),
-                          })
-                        }
+                          });
+                        }}
                         size="sm"
                         type="button"
                         variant="ghost"
                       >
-                        Remove
+                        {saving && removing?.entry === entry
+                          ? "Removing…"
+                          : "Remove"}
                       </Button>
                     </ItemActions>
                   </Item>

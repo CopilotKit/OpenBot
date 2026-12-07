@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 const writes: { request: string; body: unknown }[] = [];
-function serving() {
+function serving(webhookUrl?: string) {
   writes.length = 0;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const method = init?.method ?? "GET";
@@ -54,6 +54,8 @@ function serving() {
           createdAt: "2026-10-09T10:00:00Z",
           // The server's own address for it, which the screen shows rather than builds from the id.
           webhookPath: "/api/events/github/hook-g1",
+          // A server from before `webhookUrl` leaves it out.
+          ...(webhookUrl === undefined ? {} : { webhookUrl }),
         },
       ],
     });
@@ -138,6 +140,38 @@ test("a webhook address that can't be copied is shown, to copy by hand", async (
     );
     expect(address.closest("[data-slot=item-footer]")).toBeTruthy();
     expect(address.className).toContain("select-all");
+  } finally {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: clipboard,
+    });
+  }
+});
+
+test("the webhook address copied is the one the server gives programs, not the app's", async () => {
+  // OpenBot Cloud: the app's address checks for bots, so GitHub is given the programs' address.
+  serving("https://api.openbot.example.com/api/events/github/hook-g1");
+  const copied: string[] = [];
+  const clipboard = navigator.clipboard;
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (text: string) => {
+        copied.push(text);
+      },
+    },
+  });
+  try {
+    const view = draw();
+    await view.findByText("acme/app");
+    fireEvent.click(
+      view.getByRole("button", { name: "Copy webhook address for acme/app" }),
+    );
+    await waitFor(() =>
+      expect(copied).toEqual([
+        "https://api.openbot.example.com/api/events/github/hook-g1",
+      ]),
+    );
   } finally {
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,

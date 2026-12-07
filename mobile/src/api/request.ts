@@ -39,10 +39,13 @@ import {
   getListOrganizationsUrl,
   listOrganizations,
 } from "./generated/organizations/organizations";
+import { createRequestHold } from "./hold";
 
 /**
- * A refusal from the server, with its status and the API's problem code when it gave one, and whether a refusal of
- * this app as too old was for a security problem.
+ * A refusal from the server, with its status and the API's problem code when it gave one, whether a refusal of this
+ * app as too old was for a security problem, and how long the server asked to be left alone (its Retry-After, in
+ * milliseconds) when it said. `body` is the refusal as it came, when it was JSON: the members a problem carries
+ * beside its sentence, such as the receipt id of an account deletion that stopped partway.
  */
 export class ApiError extends Error {
   constructor(
@@ -50,10 +53,24 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code?: string,
     readonly security = false,
+    readonly retryAfterMs?: number,
+    readonly body?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "ApiError";
   }
+}
+
+/** A Retry-After header in milliseconds from now: seconds, or a date (RFC 9110). Undefined when there is none to read. */
+function readRetryAfter(
+  value: string | null,
+  now = Date.now(),
+): number | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
+  const date = Date.parse(trimmed);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - now);
 }
 
 /**
@@ -284,7 +301,19 @@ export const ME = "me";
 const apiWrite = (url: string, method: string) =>
   url.startsWith("/api/v2/") && method !== "GET";
 
-/** The server's sentence for a refusal: the API's problems say it in `detail`, older routes in `error`. */
+/**
+ * The phone's wait after a refusal as too many (./hold.ts): until it is over, no request is sent, and each one asked for
+ * is refused here with the server's sentence and the time left.
+ */
+const hold = createRequestHold();
+
+/** What a request refused here while the phone waits says, when the server's refusal said nothing. */
+const TOO_MANY = "Too many requests. Try again in a minute.";
+
+/**
+ * The server's sentence for a refusal: the API's problems say it in `detail`, older routes in `error`, and a problem
+ * with only a `title` (OpenBot Cloud's edge refusing the phone as too many) in that.
+ */
 function refusal(body: unknown): {
   said?: string;
   code?: string;
@@ -297,7 +326,7 @@ function refusal(body: unknown): {
     return typeof value === "string" ? value : undefined;
   };
   return {
-    said: field("detail") ?? field("error"),
+    said: field("detail") ?? field("error") ?? field("title"),
     code: field("code"),
     minimumVersion: field("minimumVersion"),
     security: (body as Record<string, unknown>).security === true,
@@ -327,6 +356,16 @@ export async function apiRequest<T>(
     ...init
   } = options;
   if (!url.startsWith("/api/")) throw new Error("Use an OpenBot API path.");
+  // Refused as too many a moment ago: nothing is sent until the wait is over, so a loop can't keep the phone shut out.
+  const waitLeft = hold.left();
+  if (waitLeft > 0)
+    throw new ApiError(
+      hold.said() ?? TOO_MANY,
+      429,
+      undefined,
+      false,
+      waitLeft,
+    );
   // The renewals finished before this is sent: one that finishes after it has already replaced the proof it carries.
   const renewalsAtSend = renewals();
   const method = (init.method ?? "GET").toUpperCase();
@@ -349,10 +388,13 @@ export async function apiRequest<T>(
     headers,
     credentials: "omit",
   });
+  if (response.status !== 429) hold.answered();
   if (response.status === 204) return undefined as T;
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const { said, code, minimumVersion, security } = refusal(body);
+    const retryAfterMs = readRetryAfter(response.headers.get("retry-after"));
+    if (response.status === 429) hold.refused(retryAfterMs, said);
     /*
      * Sent as somebody signed in and refused as nobody. The access token may have ended early: replaced once, the
      * request is sent again exactly as it was, its Idempotency-Key and all. Refused again, or with no new token to be
@@ -416,6 +458,11 @@ export async function apiRequest<T>(
       said ?? `Request failed (${response.status}).`,
       response.status,
       code,
+      false,
+      retryAfterMs,
+      body && typeof body === "object" && !Array.isArray(body)
+        ? (body as Record<string, unknown>)
+        : undefined,
     );
   }
   return body as T;

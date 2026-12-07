@@ -1,4 +1,4 @@
-import { ORB_PALETTES, type Rgb } from "./orb-palette";
+import { OPENBOT_ORB, ORB_PALETTES, type Rgb } from "./orb-palette";
 
 /*
  * The orb's field behind Home's message box: a pale gradient in the orb's colours, centred on the
@@ -15,14 +15,14 @@ function rgb(hex: string): [number, number, number] {
 const unit = (color: Rgb): [number, number, number] =>
   color.map((channel) => channel / 255) as [number, number, number];
 
-const PERIWINKLE = ORB_PALETTES[2].mesh;
+const PERIWINKLE = OPENBOT_ORB.mesh;
 const MINT = ORB_PALETTES[0].mesh;
 
 /**
- * The field's five colours, as 0–1 RGB for the shader, from the Bot palettes (orb-palette.ts) so
- * the field is in the orbs' own colours: the periwinkle orb's periwinkle (its bottom), sky (its
- * bottom right) and violet (its ground), AgentOrb's pink (`oklch(68% 0.21 350)`, which no Bot
- * palette has) and the mint orb's green (its middle left).
+ * The field's five colours, as 0–1 RGB for the shader, from the orb palettes (orb-palette.ts) so
+ * the field is in the orbs' own colours: OpenBot's periwinkle orb's periwinkle (its bottom), sky
+ * (its bottom right) and violet (its ground), AgentOrb's pink (`oklch(68% 0.21 350)`) and the mint
+ * orb's green (its middle left).
  */
 export const HOME_FIELD_COLORS: readonly [number, number, number][] = [
   unit(PERIWINKLE[7]),

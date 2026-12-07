@@ -20,7 +20,13 @@ The clouds on Desktop's OpenBot for Business choice come from that set too, as i
 `aws.svg` (`aws-color.svg`), `azure.svg` (`azure-color.svg`) and `google-cloud.svg`
 (`googlecloud-color.svg`), all from `@lobehub/icons-static-svg@1.103.0`, verbatim. Each names a
 cloud OpenBot for Business can run on, beside the words "Your own cloud or on-prem", and nothing
-more: no badge, no claim of partnership.
+more: no badge, no claim of partnership. The web app's OpenBot Cloud sign-in shows the same four
+clouds under Self-hosted in one muted colour, so it draws their single-colour marks inline in
+`currentColor` (`app/src/components/edition/self-hosted-marks.tsx`, from Simple Icons, CC0): an
+`<img>` of these colour files can't take the text colour.
+
+`cloudflare.svg` is that set's single-colour Cloudflare mark (`cloudflare.svg`, same version),
+verbatim. It marks the Cloudflare row and its "Sign in with" button.
 
 Google has two from that set. `google.svg` is the single-colour G the model rows use.
 `google-color.svg` is the standard colour G, and it is the one that goes beside a sign-in: Google's

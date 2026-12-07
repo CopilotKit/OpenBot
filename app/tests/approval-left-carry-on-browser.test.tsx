@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Server } from "bun";
@@ -11,6 +11,7 @@ import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * A turn the server gave up carrying on after the person's decision, in a real browser: the step

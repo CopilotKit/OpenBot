@@ -1,6 +1,7 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { replaceModelChoice } from "@/lib/api/generated/models/models";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { inBackground } from "@/lib/in-background";
 import {
   type ConversationModel,
   type ConversationModelInput,
@@ -31,15 +32,27 @@ export async function saveConversationModel(
   );
 }
 
+/**
+ * The picker shows the pick while it is saved (`save.variables`). The answer is what the
+ * conversation now runs on, so it goes into the cache when the server gives it, and the picker keeps
+ * the pick with no read in between; the read runs again behind the screen, refused or not.
+ */
 export function setConversationModelMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: (variables: {
       channelId: string;
       pick: ConversationModelInput;
     }) => saveConversationModel(variables.channelId, variables.pick),
+    onSuccess: (saved, variables) =>
+      queryClient.setQueryData<ConversationModel>(
+        modelKeys.conversation(variables.channelId),
+        saved,
+      ),
     onSettled: (_data, _error, variables) =>
-      queryClient.invalidateQueries({
-        queryKey: modelKeys.conversation(variables.channelId),
-      }),
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: modelKeys.conversation(variables.channelId),
+        }),
+      ),
   });
 }

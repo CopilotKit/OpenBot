@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
@@ -12,6 +12,7 @@ import {
   taskOf,
 } from "./conversations-api";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 import { answerScheduleLists, pathOf } from "./schedules-api";
 
 /**
@@ -165,32 +166,77 @@ const BOT = {
   canManage: true,
 };
 
+/*
+ * A LONG BOARD, as found on a test stack (161 rows): 120 more questions from the Inbox Bot beside its
+ * four tasks and its one question, and questions from four more Bots: 166 rows in all.
+ */
+const MORE_BOTS = [
+  { id: "ops", name: "Ops Bot", questions: 20 },
+  { id: "research", name: "Research Bot", questions: 9 },
+  { id: "travel", name: "Travel Bot", questions: 5 },
+  { id: "finance", name: "Finance Bot", questions: 7 },
+] as const;
+const INBOX_QUESTIONS = 120;
+const questionsFrom = (botId: string, count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    id: `${botId}-question-${index}`,
+    botId,
+    threadId: `${botId}-t${index}`,
+    channelId: `${botId}-c${index}`,
+    question: `Should I pay invoice ${index + 1} from ${botId === "inbox" ? "Fernhill Garden Supply" : "the March batch"}?`,
+    why: "The vendor asked for it by the end of the month.",
+  }));
+const BIG_INBOX = {
+  ...INBOX,
+  questions: [
+    ...INBOX.questions,
+    ...questionsFrom("inbox", INBOX_QUESTIONS),
+    ...MORE_BOTS.flatMap((bot) => questionsFrom(bot.id, bot.questions)),
+  ],
+};
+const BIG_BOTS = [
+  BOT,
+  ...MORE_BOTS.map((bot) => ({ ...BOT, id: bot.id, name: bot.name })),
+];
+/** Every row the long board holds: the small board's five, and the questions added to it. */
+const BIG_ROWS =
+  5 + INBOX_QUESTIONS + MORE_BOTS.reduce((sum, bot) => sum + bot.questions, 0);
+
 /** The API's answer to one request, as the routes of a real server would give it. */
 async function answer(
   url: string,
   method: string,
+  big = false,
 ): Promise<{ status: number; body: string } | undefined> {
   const path = pathOf(url);
   const json = (value: unknown) => ({
     status: 200,
     body: JSON.stringify(value),
   });
+  // The Bots on the board, read by id (readBots): a read, though a POST.
+  if (method === "POST" && path.endsWith("/bots/read"))
+    return json({ bots: big ? BIG_BOTS : [BOT] });
   if (method !== "GET") return json({});
   if (path === TASKS) return json({ tasks: TASK_LIST, nextCursor: null });
   if (path === CONVERSATIONS_PATH) return json(conversationPage([]));
   const served =
-    approvalInboxResponse(url, INBOX) ??
+    approvalInboxResponse(url, big ? BIG_INBOX : INBOX) ??
     answerScheduleLists(url, { method }) ??
-    answerBotsList(url, { method }, { visible: [BOT] }) ??
+    answerBotsList(url, { method }, { visible: big ? BIG_BOTS : [BOT] }) ??
     answerBotAttention(
       url,
       { method },
       {
         bots: [
           attentionOf("inbox", "Inbox Bot", {
-            questions: 1,
+            questions: big ? 1 + INBOX_QUESTIONS : 1,
             tasks: { needsInput: 2, ready: 0, failed: 1 },
           }),
+          ...(big
+            ? MORE_BOTS.map((bot) =>
+                attentionOf(bot.id, bot.name, { questions: bot.questions }),
+              )
+            : []),
         ],
       },
     );
@@ -293,11 +339,18 @@ async function style(page: Page) {
   });
 }
 
+/** Each "Show N more" on the board pressed, until every row of every Bot is drawn. */
+async function unfold(page: Page) {
+  const more = page.getByRole("button", { name: /^Show \d+ more( Bots?)?$/ });
+  while ((await more.count()) > 0) await more.first().click();
+}
+
 async function open(
   path: string,
   engine: string,
   theme: Theme,
   width: number,
+  { big = false, folded = false } = {},
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -317,7 +370,7 @@ async function open(
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
-      const served = await answer(url, route.request().method());
+      const served = await answer(url, route.request().method(), big);
       return served
         ? route.fulfill({
             status: served.status,
@@ -332,9 +385,22 @@ async function open(
     });
   });
   await page.goto(`${ORIGIN}${path}`);
-  // Every row is drawn: the tasks, and the question outside any of them.
-  for (const words of [DINNER, SEEDS, CATERERS, STOPPED, REPORT])
-    await page.getByText(words, { exact: true }).first().waitFor();
+  if (folded) {
+    // The board as it first opens, once its Bots' names have come: a Bot's first rows.
+    await page.getByText(REPORT, { exact: true }).first().waitFor();
+    await page
+      .locator("[data-needs-you-bot]")
+      .getByText("Inbox Bot", { exact: true })
+      .first()
+      .waitFor();
+  } else {
+    // A Bot's card opens on its first rows; every row is measured, so each is opened.
+    await page.getByText(REPORT, { exact: true }).first().waitFor();
+    await unfold(page);
+    // Every row is drawn: the tasks, and the question outside any of them.
+    for (const words of [DINNER, SEEDS, CATERERS, STOPPED, REPORT])
+      await page.getByText(words, { exact: true }).first().waitFor();
+  }
   await style(page);
   await page.evaluate(() => document.fonts.ready);
   // Styled, the rows lay out again; a row that folds its actions does so once it is measured.
@@ -555,6 +621,121 @@ describe.skipIf(!asked)("a row of the Needs you board", () => {
             }
           }
         }, 120_000);
+});
+
+/** The window made as tall as the page's scrolling column, so a full-page picture holds all of it. */
+async function wholePage(page: Page, width: number) {
+  const height = await page.evaluate(() =>
+    Math.max(
+      document.documentElement.scrollHeight,
+      ...[...document.querySelectorAll<HTMLElement>("body *")]
+        .filter((element) =>
+          ["auto", "scroll"].includes(getComputedStyle(element).overflowY),
+        )
+        .map((element) => element.scrollHeight),
+    ),
+  );
+  await page.setViewportSize({ width, height: Math.min(height + 48, 16_000) });
+  await still(page);
+}
+
+/** The board's rows drawn on the page, its Bots' cards in order, and whether it scrolls sideways. */
+async function boardLook(page: Page) {
+  return page.evaluate(() => {
+    const board = [...document.querySelectorAll("section")].find(
+      (section) =>
+        section.querySelector("[data-slot=page-section-title]")?.textContent ===
+        "Needs you",
+    );
+    if (!board) throw new Error("no Needs you board");
+    return {
+      rows: board.querySelectorAll("[data-needs-you-bot] [data-slot=item]")
+        .length,
+      cards: [...board.querySelectorAll("[data-needs-you-bot]")].map((card) =>
+        card.getAttribute("data-needs-you-bot"),
+      ),
+      sideways:
+        [...document.querySelectorAll<HTMLElement>("body *")].some(
+          (element) =>
+            element.scrollWidth > element.clientWidth + 1 &&
+            ["auto", "scroll"].includes(getComputedStyle(element).overflowX),
+        ) || document.documentElement.scrollWidth > innerWidth + 1,
+    };
+  });
+}
+
+/*
+ * A LONG BOARD STAYS SHORT. Found on a test stack: 161 rows drawn at once, the Bots themselves pages
+ * below them. With 166 rows waiting, the Bots page opens on three Bots' cards of three rows each, and
+ * a Bot's page on its first three; "Show N more" and "Show N more Bots" draw every one of them, read
+ * whole, and the page never scrolls sideways. Drawn at a phone's width and a desktop window's.
+ */
+describe.skipIf(!asked)("a long Needs you board", () => {
+  const cases = [
+    {
+      name: "bots-page",
+      path: "/bots",
+      rows: 9,
+      cards: ["inbox", "ops", "research"],
+      all: BIG_ROWS,
+    },
+    {
+      name: "bot-page",
+      path: "/bots/inbox",
+      rows: 3,
+      cards: ["inbox"],
+      all: 5 + INBOX_QUESTIONS,
+    },
+  ] as const;
+  for (const { name, path, rows: first, cards, all } of cases)
+    for (const engine of engines)
+      for (const width of [400, 1280])
+        test(`opens short and reaches every row on the ${name} in ${engine} at ${width}px`, async () => {
+          // The whole page as it first opens, light and dark, before anything is measured.
+          for (const theme of shots ? THEMES : []) {
+            const page = await open(path, engine, theme, width, {
+              big: true,
+              folded: true,
+            });
+            try {
+              mkdirSync(shots as string, { recursive: true });
+              await wholePage(page, width);
+              await page.screenshot({
+                path: join(
+                  shots as string,
+                  `long-${name}-${engine}-${theme}-${width}.png`,
+                ),
+                fullPage: true,
+              });
+            } finally {
+              await page.close();
+            }
+          }
+          const page = await open(path, engine, "light", width, {
+            big: true,
+            folded: true,
+          });
+          try {
+            expect(await boardLook(page)).toEqual({
+              rows: first,
+              cards: [...cards],
+              sideways: false,
+            });
+            await unfold(page);
+            await style(page);
+            await still(page);
+            const opened = await boardLook(page);
+            expect(opened.rows).toBe(all);
+            expect(opened.sideways).toBe(false);
+            // Opened, each row still reads whole.
+            for (const look of await rows(page)) {
+              expect(look.titleCut).toBe(false);
+              expect(look.outside).toBe(false);
+            }
+          } finally {
+            await page.close();
+          }
+        }, 180_000);
 });
 
 /*

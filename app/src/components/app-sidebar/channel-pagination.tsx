@@ -1,12 +1,11 @@
 import type { UseInfiniteQueryResult } from "@tanstack/react-query";
 import { type RefObject, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
-import type { ChannelSummary } from "@/lib/channels/queries";
 import { loadFailure } from "@/lib/load-failure";
 
 type Props = {
   query: Pick<
-    UseInfiniteQueryResult<ChannelSummary[]>,
+    UseInfiniteQueryResult<unknown>,
     | "hasNextPage"
     | "isFetching"
     | "isFetchingNextPage"

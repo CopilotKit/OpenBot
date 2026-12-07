@@ -36,9 +36,9 @@ impl WindowStand {
 }
 
 /// An OpenBot stand-in on 127.0.0.1: the two public questions (with or without the window's
-/// sign-in), the window sign-in sending the browser back with a code, Better Auth's sign-out, the
-/// token endpoint for a sign-in of the app's own, and the person's organizations and email to the
-/// window's session cookie only.
+/// sign-in), the window sign-in and the authorization of a sign-in of the app's own each sending
+/// the browser back with a code, Better Auth's sign-out, the token endpoint for a sign-in of the
+/// app's own, and the person's organizations and email to the window's session cookie only.
 fn window_stand_in(stand: Arc<Mutex<WindowStand>>) -> String {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
@@ -105,7 +105,7 @@ fn window_stand_in(stand: Arc<Mutex<WindowStand>>) -> String {
                         }
                         (200, None, metadata.to_string())
                     }
-                    ("GET", "/api/auth/window/sign-in") => {
+                    ("GET", "/api/auth/window/sign-in" | "/api/auth/oauth2/authorize") => {
                         let asked: std::collections::HashMap<_, _> =
                             url.query_pairs().into_owned().collect();
                         let mut back = reqwest::Url::parse(&asked["redirect_uri"]).unwrap();
@@ -738,4 +738,300 @@ fn an_older_openbot_and_a_sign_in_from_before_go_on_through_the_relay() {
         choice::read(&shell.config).window_origin(),
         Some(address.as_str())
     );
+}
+
+/**
+Setup ends with a connection through the window's own sign-in too (`connect_window_now` keeps the
+choice), and a first screen the window's sign-in puts back (the page could not trade its code:
+Sign in again, the choice still connected) starts no setup session: no `setup_abandoned` on quit,
+or at the next launch. Connect is asked as the window asks it, with the screen named (then counted
+`started` and `completed` before the trade) and, the defensive case, without
+(`connect_from_the_first_screen`).
+*/
+#[test]
+fn a_window_sign_in_ends_setup_and_its_sign_in_again_is_not_abandoned() {
+    use openbot_desktop_lib::telemetry::{EventData, Step};
+    for named in [true, false] {
+        let data = temp_root("openbot-window-sign-in-not-abandoned");
+        let address = window_stand_in(WindowStand::new(true));
+        let shell = window_shell();
+        let (_browser, _opened) = approving_browser();
+        desktop_telemetry::initialize_for_test(shell.handle(), data.to_path_buf());
+        window_says(
+            &shell,
+            &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
+        );
+        let connected = connect_from_the_first_screen(&shell, &address, named);
+        assert_eq!(
+            choice::read(&shell.config).window_origin(),
+            Some(address.as_str())
+        );
+        shell
+            .ask_with(
+                &format!("{address}/desktop/signed-in"),
+                "plugin:openbot-desktop|window_sign_in_failed",
+                serde_json::json!({ "reason": "invalid_code" }),
+            )
+            .expect("put back");
+        assert_eq!(shell.window.url().unwrap().as_str(), SETUP);
+        assert_eq!(
+            choice::read(&shell.config).connected_to(),
+            Some(address.as_str()),
+            "named {named}: the choice kept"
+        );
+        window_says(
+            &shell,
+            &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
+        );
+        let mut shown = vec![
+            EventData::StepViewed {
+                step: Step::Welcome,
+            },
+            EventData::StepViewed {
+                step: Step::ConnectOpenbot,
+            },
+        ];
+        shown.extend(connected);
+        shown.push(EventData::StepViewed {
+            step: Step::ConnectOpenbot,
+        });
+        quit_and_relaunch_without_abandonment(shell, &data, shown, &format!("named {named}"));
+    }
+}
+
+/**
+A launch whose saved window sign-in that OpenBot no longer publishes (`show_window_saved`) lets
+the window's sign-in go and puts Sign in again up, the choice still connected: that screen starts
+no setup session, so no `setup_abandoned` on quit, or at the next launch.
+*/
+#[test]
+fn a_saved_window_sign_in_no_longer_published_is_not_abandoned() {
+    use openbot_desktop_lib::telemetry::{EventData, Step};
+    let data = temp_root("openbot-window-no-longer-published");
+    let stand = WindowStand::new(false);
+    let address = window_stand_in(stand);
+    let shell = window_shell();
+    choice::write(&shell.config, &choice::window_signed_in_at(&address, &address)).unwrap();
+    desktop_telemetry::initialize_for_test(shell.handle(), data.to_path_buf());
+    let refused = shell.ask(SETUP, "show_connected").unwrap_err();
+    assert_eq!(refused["kind"], "session-ended", "{refused}");
+    let kept = choice::read(&shell.config);
+    assert_eq!(kept.window, None, "the window's sign-in let go");
+    assert_eq!(kept.connected_to(), Some(address.as_str()), "the choice kept");
+    window_says(
+        &shell,
+        &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
+    );
+    let shown = vec![
+        EventData::StepViewed {
+            step: Step::Welcome,
+        },
+        EventData::StepViewed {
+            step: Step::ConnectOpenbot,
+        },
+    ];
+    quit_and_relaunch_without_abandonment(shell, &data, shown, "no longer published");
+}
+
+/// What the relay answers a request it doesn't take to be from the OpenBot window.
+const RELAY_REFUSAL: &str = "This relay is for the OpenBot window.";
+
+/// Shown through the relay, with a sign-in of the app's own from before, as a launch shows it: the
+/// relay's origin, and the entry the window was sent to.
+fn shown_through_the_relay(shell: &Connected, address: &str) -> (String, tauri::Url) {
+    shell.choose(choice::Mode::Connected, address, None);
+    shell
+        .store
+        .set(address, &format!("obr_before{}", "b".repeat(32)))
+        .unwrap();
+    shell
+        .ask(SETUP, "show_connected")
+        .expect("shown through the relay");
+    let origin = desktop_connected::relay_origin(shell.handle()).expect("the relay is up");
+    let entry = shell.window.url().unwrap();
+    assert_eq!(
+        entry.path(),
+        openbot_desktop_lib::connected::relay::ENTER_PATH
+    );
+    (origin, entry)
+}
+
+/// The window's WebKit: it enters at `entry` and keeps the cookie it is given (by name and value).
+fn enter_the_relay(entry: &tauri::Url) -> String {
+    let entered = reqwest::blocking::Client::new()
+        .get(entry.as_str())
+        .send()
+        .unwrap();
+    assert_eq!(entered.status(), 200);
+    let set = entered.headers()["set-cookie"].to_str().unwrap().to_owned();
+    set.split(';').next().unwrap().to_owned()
+}
+
+/// A page load of the window's at `url`, as WebKit sends one (a reload of a page on the relay's own
+/// origin), with the cookie or without it: its status and what the page says.
+fn page_load(url: &str, cookie: Option<&str>) -> (u16, String) {
+    let mut request = reqwest::blocking::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap()
+        .get(url)
+        .header("accept", "text/html,application/xhtml+xml,*/*;q=0.8")
+        .header("sec-fetch-dest", "document")
+        .header("sec-fetch-mode", "navigate")
+        .header("sec-fetch-site", "same-origin");
+    if let Some(cookie) = cookie {
+        request = request.header("cookie", cookie);
+    }
+    let answered = request.send().unwrap();
+    (answered.status().as_u16(), answered.text().unwrap())
+}
+
+/**
+Found in dogfooding, OpenBot Desktop connected to OpenBot Cloud through the relay: every time they
+opened the window it showed only the relay's refusal, "This relay is for the OpenBot window.", with
+no way to chat, until the app quit. The window's page had loaded without the run's cookie, which
+the relay refuses, and Show Window (the Dock, the tray, a second launch) took a window anywhere on
+the relay's origin to be showing OpenBot already, the refusal included, and left it there. The
+refusal page has no script, so nothing on it could get back either.
+
+Opened again, a window the relay refused goes back through the entry at the page it was on, and the
+entry hands it the cookie, so its page loads.
+*/
+#[test]
+fn a_window_the_relay_refused_goes_back_through_the_entry_when_it_is_opened_again() {
+    let stand = WindowStand::new(false);
+    let address = window_stand_in(stand.clone());
+    let shell = window_shell();
+    let (origin, entry) = shown_through_the_relay(&shell, &address);
+    let cookie = enter_the_relay(&entry);
+    let home = format!("{origin}/");
+    assert_ne!(page_load(&home, Some(&cookie)).1, RELAY_REFUSAL);
+
+    // WebKit no longer has the cookie, and the page's next load is refused: the white page.
+    assert_eq!(page_load(&home, None), (403, RELAY_REFUSAL.to_owned()));
+    shell.window.navigate(home.parse().unwrap()).unwrap();
+
+    // Opened again from the Dock.
+    desktop_connected::show_window(shell.handle());
+    let now = shell.window.url().unwrap();
+    assert_eq!(
+        now.path(),
+        openbot_desktop_lib::connected::relay::ENTER_PATH,
+        "left on the relay's refusal at {now}"
+    );
+    assert_eq!(now.origin(), entry.origin());
+    let given = enter_the_relay(&now);
+    assert_eq!(given, cookie, "the relay's own cookie for this run");
+    assert_ne!(page_load(&home, Some(&given)).1, RELAY_REFUSAL);
+}
+
+/**
+The same, on screen: the window's page load is refused, and as it ends the window goes back through
+the entry at that page by itself, nobody opening it again. Not over and over: a second refusal
+straight after is left to the person, and opening the window again still enters.
+*/
+#[test]
+fn a_page_load_the_relay_refused_enters_the_relay_again_by_itself() {
+    let stand = WindowStand::new(false);
+    let address = window_stand_in(stand.clone());
+    let shell = window_shell();
+    let (origin, entry) = shown_through_the_relay(&shell, &address);
+    let cookie = enter_the_relay(&entry);
+    let page: tauri::Url = format!("{origin}/connections").parse().unwrap();
+
+    // A page that loads is left where it is.
+    assert_ne!(page_load(page.as_str(), Some(&cookie)).1, RELAY_REFUSAL);
+    shell.window.navigate(page.clone()).unwrap();
+    desktop_connected::watch_relay_load(shell.handle(), &page, true);
+    assert_eq!(shell.window.url().unwrap(), page);
+
+    // Refused, and the load ends on the refusal: back through the entry, to the same page.
+    assert_eq!(page_load(page.as_str(), None).1, RELAY_REFUSAL);
+    desktop_connected::watch_relay_load(shell.handle(), &page, false);
+    assert_eq!(shell.window.url().unwrap(), page, "not before the load ends");
+    desktop_connected::watch_relay_load(shell.handle(), &page, true);
+    let again = shell.window.url().unwrap();
+    assert_eq!(again.path(), openbot_desktop_lib::connected::relay::ENTER_PATH);
+    assert!(again.query().unwrap().ends_with("&to=/connections"), "{again}");
+    assert_eq!(enter_the_relay(&again), cookie);
+    assert_ne!(page_load(page.as_str(), Some(&cookie)).1, RELAY_REFUSAL);
+
+    // Refused again at once: left to the person, who opens the window again.
+    assert_eq!(page_load(page.as_str(), None).1, RELAY_REFUSAL);
+    shell.window.navigate(page.clone()).unwrap();
+    desktop_connected::watch_relay_load(shell.handle(), &page, true);
+    assert_eq!(shell.window.url().unwrap(), page);
+    desktop_connected::show_window(shell.handle());
+    assert_eq!(
+        shell.window.url().unwrap().path(),
+        openbot_desktop_lib::connected::relay::ENTER_PATH
+    );
+}
+
+/// The page on screen keeps asking, and its requests come without the cookie: the window goes back
+/// through the entry at the page it shows, by itself.
+#[test]
+fn the_windows_page_asking_without_the_cookie_enters_the_relay_again() {
+    let stand = WindowStand::new(false);
+    let address = window_stand_in(stand.clone());
+    let shell = window_shell();
+    let (origin, entry) = shown_through_the_relay(&shell, &address);
+    let cookie = enter_the_relay(&entry);
+    let page: tauri::Url = format!("{origin}/connections").parse().unwrap();
+    shell.window.navigate(page.clone()).unwrap();
+
+    let asked = reqwest::blocking::Client::new()
+        .get(format!("{origin}/api/v2/organizations/default/deployment"))
+        .header("sec-fetch-site", "same-origin")
+        .header("sec-fetch-dest", "empty")
+        .send()
+        .unwrap();
+    assert_eq!(asked.status(), 403);
+    wait_until("the window entered the relay again", || {
+        shell.window.url().unwrap().path() == openbot_desktop_lib::connected::relay::ENTER_PATH
+    });
+    let again = shell.window.url().unwrap();
+    assert!(again.query().unwrap().ends_with("&to=/connections"), "{again}");
+    assert_eq!(enter_the_relay(&again), cookie);
+}
+
+/**
+Quit, and the next launch, connected through the relay: the relay stops with the app, and the
+launch starts one of its own, with a secret of its own, and sends the window through its entry, so
+the window's first page load carries the new cookie and passes. The last run's cookie opens nothing.
+What got the person back, where opening the window again had not.
+*/
+#[test]
+fn a_quit_and_the_next_launch_give_the_window_a_new_relay_it_enters() {
+    let stand = WindowStand::new(false);
+    let address = window_stand_in(stand.clone());
+    let shell = window_shell();
+    let (origin, entry) = shown_through_the_relay(&shell, &address);
+    let before = enter_the_relay(&entry);
+    assert_ne!(page_load(&format!("{origin}/"), Some(&before)).1, RELAY_REFUSAL);
+
+    desktop_connected::quit(shell.handle());
+    assert_eq!(desktop_connected::relay_origin(shell.handle()), None);
+    wait_until("the last run's relay stopped answering", || {
+        reqwest::blocking::Client::new()
+            .get(format!("{origin}/"))
+            .timeout(Duration::from_secs(2))
+            .send()
+            .is_err()
+    });
+
+    // The next launch.
+    shell.ask(SETUP, "show_connected").expect("shown again");
+    let origin = desktop_connected::relay_origin(shell.handle()).expect("a new relay");
+    let entry_now = shell.window.url().unwrap();
+    assert_eq!(
+        entry_now.path(),
+        openbot_desktop_lib::connected::relay::ENTER_PATH
+    );
+    assert_ne!(entry_now, entry);
+    let home = format!("{origin}/");
+    assert_eq!(page_load(&home, Some(&before)).1, RELAY_REFUSAL);
+    let now = enter_the_relay(&entry_now);
+    assert_ne!(now, before);
+    assert_ne!(page_load(&home, Some(&now)).1, RELAY_REFUSAL);
 }

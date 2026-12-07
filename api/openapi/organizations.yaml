@@ -329,10 +329,13 @@ paths:
         holds it, each group in alphabetical order of name, then address. A
         search finds only this organization's current members: never somebody
         it removed, somebody turned away from this OpenBot, or a member of
-        another organization only. A missing cursor starts
+        another organization only. role narrows the list, or the search, to
+        the members with any of the roles named, such as owner,admin for who
+        to ask when only an admin can take a step, so nobody reads the whole
+        organization to find them. A missing cursor starts
         at the first page and nextCursor null ends the list. A cursor belongs
-        to the search that made it, so changing the search starts again
-        without one.
+        to the search and the roles that made it, so changing either starts
+        again without one.
       security:
         - webSession: []
         - appOAuth: [organizations:read]
@@ -348,6 +351,20 @@ paths:
             type: string
             maxLength: 200
             pattern: ^[^\x00]*$
+        - name: role
+          in: query
+          description: >-
+            Only the members with any of these roles, separated by commas,
+            such as owner,admin. Leaving it out lists every member, as
+            before.
+          style: form
+          explode: false
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 3
+            items:
+              $ref: './common.yaml#/components/schemas/PersonRole'
         - $ref: './common.yaml#/components/parameters/Limit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
@@ -373,6 +390,78 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/members/read:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Organizations]
+      operationId: readOrganizationMembers
+      summary: Read the members named, by their ids
+      description: >-
+        Return the members of the organization among the people named, by
+        their ids, in the order they joined: what a screen needs to put a
+        name to the people on the rows it shows, such as an audit trail's,
+        without reading the whole organization. Somebody named who isn't a
+        member now is left out. The ids travel in the body, never the
+        address. Any member can read it, as they can the list. It writes
+        nothing and keeps no answer: sending it again with the same
+        Idempotency-Key reads the members again.
+      security:
+        - webSession: []
+        - appOAuth: [organizations:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationMembersRequest'
+            examples:
+              request:
+                value:
+                  ids: [usr_01HZX5Q8, usr_01HZX7R2]
+      responses:
+        '200':
+          description: The members among those named.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationMembers'
+              examples:
+                named:
+                  value:
+                    members:
+                      - id: usr_01HZX5Q8
+                        email: ada@example.com
+                        name: Ada Lovelace
+                        image: null
+                        role: admin
+                        joinedAt: '2026-11-02T09:14:00.000Z'
+                        removable: true
+                        assignableRoles: []
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
         '429':
           $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
@@ -1013,6 +1102,32 @@ components:
           description: >-
             Pass as cursor for the next page. Null ends the list. Written in
             URL-safe base64, the only form the cursor parameter accepts.
+    OrganizationMembersRequest:
+      type: object
+      additionalProperties: false
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          description: The people, by their ids, at most 100.
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: \S
+    OrganizationMembers:
+      type: object
+      required: [members]
+      properties:
+        members:
+          type: array
+          description: >-
+            The members among those named, in the order they joined. Somebody
+            named who isn't a member now is left out.
+          items:
+            $ref: '#/components/schemas/OrganizationMember'
     OrganizationMemberResponse:
       type: object
       required: [member]

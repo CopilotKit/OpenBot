@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Server } from "bun";
@@ -9,6 +9,7 @@ import { RUN_ENDED_UNHEARD } from "@/lib/copilot/quiet-run";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * A run whose end never reached this browser is shown as it ended on the server, in a real browser.
@@ -690,7 +691,11 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
           scene = { ends: "onStep", stored: [], endings: new Map() };
           const page = await sent(engine, theme, window);
           try {
-            await page.getByText(FINISHED_REPORT).waitFor({ timeout: 30_000 });
+            // The Bot's words on its turn's line while it runs, and among its steps inside it.
+            await page
+              .getByText(FINISHED_REPORT)
+              .first()
+              .waitFor({ timeout: 30_000 });
             await page
               .getByRole("button", { name: "Stop the Bot" })
               .waitFor({ state: "detached", timeout: 15_000 });
@@ -743,7 +748,11 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
           scene = { ends: "carried", stored: [], endings: new Map() };
           const page = await sent(engine, theme, window);
           try {
-            await page.getByText(FINISHED_REPORT).waitFor({ timeout: 30_000 });
+            // The Bot's words on its turn's line while it runs, and among its steps inside it.
+            await page
+              .getByText(FINISHED_REPORT)
+              .first()
+              .waitFor({ timeout: 30_000 });
             await page
               .getByRole("button", { name: "Stop the Bot" })
               .waitFor({ state: "detached", timeout: 15_000 });

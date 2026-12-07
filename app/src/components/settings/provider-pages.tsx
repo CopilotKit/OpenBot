@@ -165,8 +165,17 @@ export function ProviderPage({
   const entry = providers.list.data?.connections.find(
     (connection) => connection.id === id,
   );
-  // Just connected, the list may still be the one read before it: wait for it to be read again.
-  if (providers.pending || (!entry && providers.list.isFetching))
+  /*
+   * Just connected, the list may still be the one read before it: wait for it to be read again.
+   * Coming from a switch of the one in use, too, until that read is in: the switch's answer names
+   * no entry, so the one listed may still say it isn't the default.
+   */
+  if (
+    providers.pending ||
+    (providers.list.isFetching &&
+      (!entry ||
+        (connected === "in-use" && !providers.list.isFetchedAfterMount)))
+  )
     return (
       <PageShell backButton={back} title={nameFromAddress(id)}>
         {null}

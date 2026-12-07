@@ -4,13 +4,14 @@ import {
   describe,
   expect,
   setDefaultTimeout,
-  test,
 } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { selectedEngines } from "./browser-engines";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * A select whose options don't all fit under it scrolls to every option, by its scroll arrow, by
@@ -25,13 +26,23 @@ import { still } from "./page-still";
  * Rendered in a real Chromium, because what is cut and what scrolls is the browser's layout to
  * decide. The select is the real primitive with the app's stylesheet.
  *
- *   OPENBOT_APP_BROWSER=1 bun test app/tests/select-scrolls-layout.test.tsx
+ *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/select-scrolls-layout.test.tsx
  *
- * Chromium, plus WebKit for the arrow and the keyboard, and Chromium under each skin.
+ * Chromium, and Chromium under each skin. OPENBOT_APP_ENGINES=chromium,webkit adds WebKit for the
+ * arrow and the keyboard, as CI's WebKit job has it; without it WebKit is not asked for, so a run
+ * on a machine that installed only Chromium doesn't fail to launch it.
  *
  * With OPENBOT_APP_SHOTS=<dir> each open select is saved as select-scrolls-arrow-<case>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
+// CI's cross-browser list runs this file once per engine (browser-engines.ts): the Chromium cases
+// run where Chromium is selected, the WebKit ones where WebKit is, so none runs twice.
+const engines = asked
+  ? selectedEngines(process.env.OPENBOT_APP_ENGINES)
+  : new Set<string>();
+const chromiumAsked = engines.has("chromium");
+const webkitAsked = engines.has("webkit");
+const inChromium = test.skipIf(!chromiumAsked);
 // A browser opens a page per case, and the arrow scrolls only while it is hovered.
 setDefaultTimeout(20_000);
 const shots = process.env.OPENBOT_APP_SHOTS;
@@ -122,6 +133,7 @@ beforeAll(async () => {
   css = await stylesheet([
     ...new Set(sources.flatMap((source) => source.split(/[\s"'`{}]+/))),
   ]);
+  if (!chromiumAsked) return;
   const { chromium } = await import("playwright-core");
   // The CI job installs full Chromium without the headless shell.
   browser = await chromium.launch({ channel: "chromium" });
@@ -240,14 +252,17 @@ async function shoot(page: Page, name: string) {
 }
 
 describe.skipIf(!asked)("a select with less room than its options", () => {
-  test("is cut off at first, so the case is the one Sam saw", async () => {
-    const page = await opened();
-    expect(await showing(page, "Everything")).toBe(true);
-    expect(await showing(page, "Nothing")).toBe(false);
-    await page.close();
-  });
+  inChromium(
+    "is cut off at first, so the case is the one Sam saw",
+    async () => {
+      const page = await opened();
+      expect(await showing(page, "Everything")).toBe(true);
+      expect(await showing(page, "Nothing")).toBe(false);
+      await page.close();
+    },
+  );
 
-  test("its scroll-down arrow reaches the last option", async () => {
+  inChromium("its scroll-down arrow reaches the last option", async () => {
     const page = await opened();
     const arrow = page.locator('[data-slot="select-scroll-down-button"]');
     await arrow.waitFor({ state: "visible", timeout: 3_000 });
@@ -258,120 +273,145 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
     await page.close();
   });
 
-  test("the wheel or trackpad reaches the last option, and pressing it chooses it", async () => {
-    const page = await opened();
-    await page.getByRole("option", { name: "Everything" }).hover();
-    await page.mouse.wheel(0, 200);
-    await scrolledTo(page, "Nothing");
-    expect(await showing(page, "Nothing")).toBe(true);
-    await page.getByRole("option", { name: "Nothing" }).click();
-    await page.waitForFunction(() => document.body.dataset.chosen);
-    expect(await page.evaluate(() => document.body.dataset.chosen)).toBe(
-      "nothing",
-    );
-    await page.close();
-  });
+  inChromium(
+    "the wheel or trackpad reaches the last option, and pressing it chooses it",
+    async () => {
+      const page = await opened();
+      await page.getByRole("option", { name: "Everything" }).hover();
+      await page.mouse.wheel(0, 200);
+      await scrolledTo(page, "Nothing");
+      expect(await showing(page, "Nothing")).toBe(true);
+      await page.getByRole("option", { name: "Nothing" }).click();
+      await page.waitForFunction(() => document.body.dataset.chosen);
+      expect(await page.evaluate(() => document.body.dataset.chosen)).toBe(
+        "nothing",
+      );
+      await page.close();
+    },
+  );
 
-  test("the keyboard reaches the last option, shows it, and chooses it", async () => {
-    const page = await opened();
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("ArrowDown");
-    await scrolledTo(page, "Nothing");
-    expect(await showing(page, "Nothing")).toBe(true);
-    await page.keyboard.press("Enter");
-    await page.waitForFunction(() => document.body.dataset.chosen);
-    expect(await page.evaluate(() => document.body.dataset.chosen)).toBe(
-      "nothing",
-    );
-    await page.close();
-  });
+  inChromium(
+    "the keyboard reaches the last option, shows it, and chooses it",
+    async () => {
+      const page = await opened();
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("ArrowDown");
+      await scrolledTo(page, "Nothing");
+      expect(await showing(page, "Nothing")).toBe(true);
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => document.body.dataset.chosen);
+      expect(await page.evaluate(() => document.body.dataset.chosen)).toBe(
+        "nothing",
+      );
+      await page.close();
+    },
+  );
 
-  test("drawn over its control, it still scrolls to the last option", async () => {
-    const page = await opened({ align: "trigger" });
-    await page.getByRole("option", { name: "Everything" }).hover();
-    await page.mouse.wheel(0, 200);
-    await scrolledTo(page, "Nothing");
-    expect(await showing(page, "Nothing")).toBe(true);
-    await page.close();
-  });
+  inChromium(
+    "drawn over its control, it still scrolls to the last option",
+    async () => {
+      const page = await opened({ align: "trigger" });
+      await page.getByRole("option", { name: "Everything" }).hover();
+      await page.mouse.wheel(0, 200);
+      await scrolledTo(page, "Nothing");
+      expect(await showing(page, "Nothing")).toBe(true);
+      await page.close();
+    },
+  );
 
-  test("in WebKit, the arrow and the keyboard each reach the last option", async () => {
-    const byArrow = await opened({ engine: "webkit" });
-    const arrow = byArrow.locator('[data-slot="select-scroll-down-button"]');
-    await arrow.waitFor({ state: "visible", timeout: 3_000 });
-    await arrow.hover();
-    // Base UI scrolls only on a move that moved (`movementX`/`movementY`), as a real pointer's
-    // does. Playwright's WebKit reports every synthetic move as 0, 0, so the move is sent as one.
-    await arrow.evaluate((element) =>
-      element.dispatchEvent(
-        new MouseEvent("mousemove", { bubbles: true, movementY: 2 }),
-      ),
-    );
-    await scrolledTo(byArrow, "Nothing");
-    expect(await showing(byArrow, "Nothing")).toBe(true);
-    await shoot(byArrow, "arrow-webkit-light");
-    await byArrow.close();
+  // The arrow and the keyboard are two tests, each with its own page: together, with WebKit's first
+  // launch inside the first, they ran past the per-test time on a busy runner.
+  test.skipIf(!webkitAsked)(
+    "in WebKit, the arrow reaches the last option",
+    async () => {
+      const byArrow = await opened({ engine: "webkit" });
+      const arrow = byArrow.locator('[data-slot="select-scroll-down-button"]');
+      await arrow.waitFor({ state: "visible", timeout: 3_000 });
+      await arrow.hover();
+      // Base UI scrolls only on a move that moved (`movementX`/`movementY`), as a real pointer's
+      // does. Playwright's WebKit reports every synthetic move as 0, 0, so the move is sent as one.
+      await arrow.evaluate((element) =>
+        element.dispatchEvent(
+          new MouseEvent("mousemove", { bubbles: true, movementY: 2 }),
+        ),
+      );
+      await scrolledTo(byArrow, "Nothing");
+      expect(await showing(byArrow, "Nothing")).toBe(true);
+      await shoot(byArrow, "arrow-webkit-light");
+      await byArrow.close();
+    },
+  );
 
-    const byKeys = await opened({ engine: "webkit" });
-    await byKeys.keyboard.press("ArrowDown");
-    await byKeys.keyboard.press("ArrowDown");
-    await scrolledTo(byKeys, "Nothing");
-    expect(await showing(byKeys, "Nothing")).toBe(true);
-    await byKeys.keyboard.press("Enter");
-    await byKeys.waitForFunction(() => document.body.dataset.chosen);
-    expect(await byKeys.evaluate(() => document.body.dataset.chosen)).toBe(
-      "nothing",
-    );
-    await byKeys.close();
-  });
+  test.skipIf(!webkitAsked)(
+    "in WebKit, the keyboard reaches the last option",
+    async () => {
+      const byKeys = await opened({ engine: "webkit" });
+      await byKeys.keyboard.press("ArrowDown");
+      await byKeys.keyboard.press("ArrowDown");
+      await scrolledTo(byKeys, "Nothing");
+      expect(await showing(byKeys, "Nothing")).toBe(true);
+      await byKeys.keyboard.press("Enter");
+      await byKeys.waitForFunction(() => document.body.dataset.chosen);
+      expect(await byKeys.evaluate(() => document.body.dataset.chosen)).toBe(
+        "nothing",
+      );
+      await byKeys.close();
+    },
+  );
 
   for (const skin of SKINS)
     for (const theme of ["light", "dark"] as const)
-      test(`under the ${skin} skin, ${theme}, the arrow reaches the last option on the popup's own color`, async () => {
-        const page = await opened({ skin, theme });
-        expect(
-          await page.evaluate(() => document.documentElement.dataset.skin),
-        ).toBe(skin);
-        const arrow = page.locator('[data-slot="select-scroll-down-button"]');
-        await arrow.waitFor({ state: "visible", timeout: 3_000 });
-        const colors = await page.evaluate(() => {
-          const popup = document.querySelector(
-            '[data-slot="select-content"]',
-          ) as HTMLElement;
-          const down = popup.querySelector(
-            '[data-slot="select-scroll-down-button"]',
-          ) as HTMLElement;
-          return [
-            getComputedStyle(popup).backgroundColor,
-            getComputedStyle(down).backgroundColor,
-          ];
-        });
-        expect(colors[1]).toBe(colors[0]);
-        await arrow.hover();
-        await scrolledTo(page, "Nothing");
-        expect(await showing(page, "Nothing")).toBe(true);
-        await shoot(page, `arrow-${skin}-${theme}`);
-        await page.close();
-      });
+      inChromium(
+        `under the ${skin} skin, ${theme}, the arrow reaches the last option on the popup's own color`,
+        async () => {
+          const page = await opened({ skin, theme });
+          expect(
+            await page.evaluate(() => document.documentElement.dataset.skin),
+          ).toBe(skin);
+          const arrow = page.locator('[data-slot="select-scroll-down-button"]');
+          await arrow.waitFor({ state: "visible", timeout: 3_000 });
+          const colors = await page.evaluate(() => {
+            const popup = document.querySelector(
+              '[data-slot="select-content"]',
+            ) as HTMLElement;
+            const down = popup.querySelector(
+              '[data-slot="select-scroll-down-button"]',
+            ) as HTMLElement;
+            return [
+              getComputedStyle(popup).backgroundColor,
+              getComputedStyle(down).backgroundColor,
+            ];
+          });
+          expect(colors[1]).toBe(colors[0]);
+          await arrow.hover();
+          await scrolledTo(page, "Nothing");
+          expect(await showing(page, "Nothing")).toBe(true);
+          await shoot(page, `arrow-${skin}-${theme}`);
+          await page.close();
+        },
+      );
 
-  test("in dark mode it looks the same, with its arrow on the popup's own color", async () => {
-    const page = await opened({ theme: "dark" });
-    const arrow = page.locator('[data-slot="select-scroll-down-button"]');
-    await arrow.waitFor({ state: "visible", timeout: 3_000 });
-    const colors = await page.evaluate(() => {
-      const popup = document.querySelector(
-        '[data-slot="select-content"]',
-      ) as HTMLElement;
-      const arrow = popup.querySelector(
-        '[data-slot="select-scroll-down-button"]',
-      ) as HTMLElement;
-      return [
-        getComputedStyle(popup).backgroundColor,
-        getComputedStyle(arrow).backgroundColor,
-      ];
-    });
-    expect(colors[1]).toBe(colors[0]);
-    await shoot(page, "arrow-dark");
-    await page.close();
-  });
+  inChromium(
+    "in dark mode it looks the same, with its arrow on the popup's own color",
+    async () => {
+      const page = await opened({ theme: "dark" });
+      const arrow = page.locator('[data-slot="select-scroll-down-button"]');
+      await arrow.waitFor({ state: "visible", timeout: 3_000 });
+      const colors = await page.evaluate(() => {
+        const popup = document.querySelector(
+          '[data-slot="select-content"]',
+        ) as HTMLElement;
+        const arrow = popup.querySelector(
+          '[data-slot="select-scroll-down-button"]',
+        ) as HTMLElement;
+        return [
+          getComputedStyle(popup).backgroundColor,
+          getComputedStyle(arrow).backgroundColor,
+        ];
+      });
+      expect(colors[1]).toBe(colors[0]);
+      await shoot(page, "arrow-dark");
+      await page.close();
+    },
+  );
 });

@@ -9,6 +9,7 @@ import {
 } from "@openbot/shared/orchestration";
 import { leftOutOfTranscript } from "@openbot/shared/tool-steps";
 import { classifyAttachment } from "@/lib/channels/attachments";
+import { toolResultText } from "@/lib/plugins/tool-result";
 
 /**
  * Transcript projection that pairs assistant tool calls with later tool-result messages.
@@ -27,6 +28,11 @@ export type VisibleChatItem =
        * cards are drawn inside that Bot's block, under its words.
        */
       speaker?: string;
+      /**
+       * The Bot's message the call came in. Calls made side by side share one: none of them was
+       * made after seeing how another went (`recoveredSteps`).
+       */
+      messageId?: string;
     }
   /**
    * Something a Bot is drawing rather than saying.
@@ -310,8 +316,18 @@ function isReadableToolCall(toolCall: unknown): toolCall is ToolCall {
   return typeof (called as { name?: unknown }).name === "string";
 }
 
-/** A tool result, as it arrives, its own message, pointing back at the call it answers. */
-type ToolResultMessage = { role: "tool"; toolCallId: string; content?: string };
+/**
+ * A tool result, as it arrives, its own message, pointing back at the call it answers.
+ *
+ * `content` IS UNKNOWN BECAUSE IT IS. AG-UI 1.0 allows a string or a list of parts, and a connected
+ * Bot sends a list for a picture it read (see `toolResultText`). Everything downstream reads
+ * `VisibleChatItem.result` as a string, so it is turned into one here, once, for every reader.
+ */
+type ToolResultMessage = {
+  role: "tool";
+  toolCallId: string;
+  content?: unknown;
+};
 
 /**
  * A MESSAGE THAT IS AN OBJECT AT ALL AND CARRIES AN ID, which is a lower bar than any guard above
@@ -401,10 +417,28 @@ export function toVisibleChatItems(
     // Both passes over this array are guarded, not just this one: a guard on only the first would
     // move the throw into the flatMap below rather than remove it.
     if (!isReadableMessage(message)) continue;
-    if (isToolResult(message)) results.set(message.toolCallId, message.content);
+    if (isToolResult(message))
+      results.set(message.toolCallId, toolResultText(message.content));
   }
 
   const visible = messages.flatMap((message): VisibleChatItem[] => {
+    /*
+     * ONE MESSAGE THAT CANNOT BE DRAWN COSTS THAT MESSAGE ALONE. This runs inside `ChatTranscript`'s
+     * render, outside any row's `ToolRenderBoundary`, so a throw here blanked the whole page: a list
+     * where a string was expected did exactly that to every conversation that held one. Every guard
+     * below is for a shape somebody has seen; this is for the next one.
+     */
+    try {
+      return visibleItemsOf(message);
+    } catch (error) {
+      console.error("[transcript] a message could not be drawn", error);
+      return [];
+    }
+  });
+
+  return asTheBotMeantIt(visible);
+
+  function visibleItemsOf(message: Readonly<Message>): VisibleChatItem[] {
     if (!isReadableMessage(message)) return [];
     // Every row built below is keyed on `message.id`, including the one that keys on it by string
     // interpolation. See `isDrawableMessage` for why an unkeyable row is dropped rather than given
@@ -477,6 +511,7 @@ export function toVisibleChatItems(
             ? { result: results.get(toolCall.id) }
             : {}),
           ...(speaker ? { speaker } : {}),
+          messageId: message.id,
         });
       }
       return items;
@@ -619,9 +654,7 @@ export function toVisibleChatItems(
     if (text) items.push({ kind: "text", id: message.id, role: "user", text });
 
     return items;
-  });
-
-  return asTheBotMeantIt(visible);
+  }
 }
 
 /** A run of nothing but the reactions a Bot may leave, as a reply's whole text. */

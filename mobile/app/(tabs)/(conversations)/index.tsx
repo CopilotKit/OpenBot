@@ -5,7 +5,6 @@ import { useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useCSSVariable, withUniwind } from "uniwind";
 import { type ConversationSummary, ORGANIZATION_ID } from "../../../src/api";
-import { listConversations } from "../../../src/api/generated/conversations/conversations";
 import { getCompanySignIn } from "../../../src/api/generated/people/people";
 import {
   authClient,
@@ -18,16 +17,27 @@ import {
   ConversationRow,
   EmptyState,
   IconButton,
+  LoadMore,
   Notice,
   Refresh,
   Screen,
   ScreenList,
   SearchField,
 } from "../../../src/components";
+import {
+  SEARCH_SETTLE_MS,
+  searchable,
+  searchText,
+} from "../../../src/conversation-search";
 import { TabHeading, tabRoot } from "../../../src/header";
 import { useTopRoom } from "../../../src/hiding-header";
 import { homeView } from "../../../src/home-view";
-import { IconBuilding, IconEdit, IconMessages } from "../../../src/icons";
+import {
+  IconBuilding,
+  IconEdit,
+  IconMessages,
+  IconSearch,
+} from "../../../src/icons";
 import { linkCompanyAccount, onCompanyLinked } from "../../../src/link-company";
 import { shownConversation } from "../../../src/on-screen";
 import { openInPane } from "../../../src/open-conversation";
@@ -40,7 +50,10 @@ import {
   renewOnce,
 } from "../../../src/renewal";
 import { useLoad } from "../../../src/use-load";
+import { useLoadPages } from "../../../src/use-load-pages";
+import { useNewestPages } from "../../../src/use-newest-pages";
 import { usePull } from "../../../src/use-pull";
+import { useSettled } from "../../../src/use-settled";
 import { shortWhen } from "../../../src/when";
 import { WIDE } from "../../../src/wide";
 import { Conversation } from "../../conversation";
@@ -65,8 +78,6 @@ export default function Conversations() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
-  const [older, setOlder] = useState<ConversationSummary[]>([]);
-  const [olderCursor, setOlderCursor] = useState<string | null | undefined>();
   // The conversation picked to read beside the list on a big screen.
   const [picked, setPicked] = useState<string | null>(null);
   // iPhone Duo open: the list and a conversation side by side.
@@ -76,12 +87,10 @@ export default function Conversations() {
   // The person's organizations and the one they work in; picking another reads everything below again.
   const organizations = useLoad(queries.organizations(), Boolean(session));
   const workingIn = organizations.data?.currentId;
-  // The older pages read by hand, and the conversation picked beside the list, are the last person's, or the last
-  // organization's.
+  // The conversation picked beside the list is the last person's, or the last organization's. The older pages read by
+  // hand go with what the phone held for them (./src/newest-pages.ts).
   // biome-ignore lint/correctness/useExhaustiveDependencies: start over for whoever is signed in now, wherever they work now
   useEffect(() => {
-    setOlder([]);
-    setOlderCursor(undefined);
     setPicked(null);
   }, [session?.user.id, workingIn]);
   const inNone =
@@ -103,7 +112,19 @@ export default function Conversations() {
     companySignIn.data,
   );
   const working = Boolean(session) && view === "working";
-  const conversations = useLoad(queries.conversations(), working);
+  // The newest 100, and 100 more with each Older chats. A chat's activity reads the newest 100 again, never the rest.
+  const conversations = useNewestPages(queries.conversationPages(), working);
+  /*
+   * A search asks the server, which searches the whole history (names and recent messages), a page at a time, once
+   * the typing settles. One character isn't searched: it matches nearly everything.
+   */
+  const searching = query.trim().length > 0;
+  const settledQuery = useSettled(query, SEARCH_SETTLE_MS);
+  const settled = searchText(settledQuery) === searchText(query);
+  const search = useLoadPages(
+    queries.conversationSearch(settledQuery),
+    working && searchable(settledQuery),
+  );
   // The Bots, for each conversation's orb and names.
   const bots = useLoad(queries.bots(), working);
   const { refresh: refreshOrganizations } = organizations;
@@ -133,26 +154,27 @@ export default function Conversations() {
   useEffect(
     () =>
       onOrganizationGone(() => {
-        setOlder([]);
-        setOlderCursor(undefined);
         void refreshOrganizations();
       }),
     [refreshOrganizations],
   );
-  const pull = usePull(conversations.refresh, organizations.refresh);
+  const pull = usePull(
+    searching ? search.refresh : conversations.refresh,
+    organizations.refresh,
+  );
   // Beside the list, the conversation picked, or else the newest. New chat starts its conversation there too.
-  const open = picked ?? conversations.data?.conversations[0]?.id ?? null;
-  const { refresh: refreshConversations } = conversations;
+  const open = picked ?? conversations.data?.[0]?.id ?? null;
+  const { readNewest } = conversations;
   useEffect(
     () =>
       wide
         ? openInPane((channelId) => {
             setPicked(channelId);
             // A conversation New chat just started is listed, and marked, at once.
-            void refreshConversations();
+            void readNewest();
           })
         : undefined,
-    [wide, refreshConversations],
+    [wide, readNewest],
   );
   // Folded shut with a conversation picked beside the list: it stays open, on the phone's own screen. Opened
   // again on it, it goes back beside the list.
@@ -184,30 +206,27 @@ export default function Conversations() {
       setBusy(false);
     }
   }
-  const nextCursor =
-    olderCursor === undefined ? conversations.data?.nextCursor : olderCursor;
   const byId = useMemo(
     () => new Map((bots.data ?? []).map((bot) => [bot.id, bot])),
     [bots.data],
   );
-  const listed = useMemo(() => {
-    const all = Array.from(
-      new Map(
-        [...(conversations.data?.conversations ?? []), ...older].map((item) => [
-          item.id,
-          item,
-        ]),
-      ).values(),
-    );
-    const words = query.trim().toLowerCase();
-    if (!words) return all;
-    return all.filter((item) =>
-      [item.name, item.lastMessage ?? "", item.summary ?? ""]
-        .join(" ")
-        .toLowerCase()
-        .includes(words),
-    );
-  }, [conversations.data, older, query]);
+  /*
+   * The chats, or what the server found for the search. The matches answer what is in the box or aren't shown: while
+   * the typing settles, or the first page is on its way, the list says it is searching, never "No matches".
+   */
+  const found = searching && settled ? search.data : undefined;
+  const listed: readonly ConversationSummary[] = searching
+    ? (found ?? [])
+    : (conversations.data ?? []);
+  const searchState = !searching
+    ? undefined
+    : !searchable(query)
+      ? "too-short"
+      : !settled || (!search.data && !search.error)
+        ? "searching"
+        : search.error && !search.data
+          ? "failed"
+          : "answered";
 
   if (view === "held-out" || view === "in-no-organization") {
     return (
@@ -268,7 +287,10 @@ export default function Conversations() {
   }
 
   const problem =
-    error || organizations.error || conversations.error || undefined;
+    error ||
+    organizations.error ||
+    (searching ? search.error : conversations.error) ||
+    undefined;
   const list = (
     <ScreenList
       className="flex-1"
@@ -345,37 +367,54 @@ export default function Conversations() {
           />
         );
       }}
+      // The next page of matches as the person nears the end of those shown.
+      onEndReached={
+        searchState === "answered" && search.more
+          ? () => void search.loadMore()
+          : undefined
+      }
+      onEndReachedThreshold={0.5}
       ListEmptyComponent={
-        conversations.data ? (
+        searchState === "too-short" ? (
+          <EmptyState
+            icon={IconSearch}
+            title="Keep typing"
+            description="Type at least 2 characters to search all your chats."
+          />
+        ) : searchState === "searching" ? (
+          <EmptyState icon={IconSearch} title="Searching…" />
+        ) : searchState === "failed" ? undefined : searchState ===
+          "answered" ? (
+          <EmptyState
+            icon={IconSearch}
+            title="No matches"
+            description={`No chat has “${searchText(query)}” in its name or recent messages.`}
+          />
+        ) : conversations.data ? (
           <EmptyState
             icon={IconMessages}
-            title={query ? "No matches" : "No chats yet"}
-            description={
-              query
-                ? "No chat has those words in it."
-                : "Start one with the + button."
-            }
+            title="No chats yet"
+            description="Start one with the + button."
           />
         ) : undefined
       }
       ListFooterComponent={
-        nextCursor && !query ? (
+        searching ? (
+          searchState === "answered" ? (
+            <LoadMore
+              more={search.more}
+              loading={search.loadingMore}
+              onPress={() => void search.loadMore()}
+            />
+          ) : undefined
+        ) : conversations.more ? (
           <View className="px-4 py-4">
             <Button
               variant="outline"
-              isDisabled={busy}
-              onPress={() => {
-                void act(async () => {
-                  const page = await listConversations(ORGANIZATION_ID, {
-                    limit: 100,
-                    cursor: nextCursor,
-                  });
-                  setOlder((items) => [...items, ...page.conversations]);
-                  setOlderCursor(page.nextCursor);
-                });
-              }}
+              isDisabled={conversations.loadingMore}
+              onPress={() => void conversations.loadMore()}
             >
-              Older chats
+              {conversations.loadingMore ? "Loading…" : "Older chats"}
             </Button>
           </View>
         ) : undefined

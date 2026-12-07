@@ -2439,6 +2439,10 @@ test("asked from Settings to choose where OpenBot runs, the first screen opens o
     "connection",
     "take_connection_notice",
   ]);
+  // The first screen shown again is counted once, as a Sign in again is.
+  expect(setupEvents()).toEqual([
+    { event: { kind: "step_viewed", step: "connect_openbot" } },
+  ]);
   // Picking Self-Contained switches the saved choice, then setup carries on as it does today.
   await userEvent.click(
     view.getByRole("radio", { name: /^OpenBot \(Self-Contained\)/ }),
@@ -2447,6 +2451,40 @@ test("asked from Settings to choose where OpenBot runs, the first screen opens o
   const commands = asked().map((call) => call.command);
   expect(commands.indexOf("use_this_computer")).toBe(2);
   expect(commands).toContain("already_configured");
+  // The window then says the first screen of the setup this computer starts, as the shell's own
+  // IPC test of `use_this_computer` takes it to.
+  expect(setupEvents()).toEqual([
+    { event: { kind: "step_viewed", step: "connect_openbot" } },
+    { event: { kind: "step_viewed", step: "welcome" } },
+  ]);
+});
+
+/**
+ * Going back to this computer signs out of the company's OpenBot first, which waits on that
+ * OpenBot. Before, the screen held still meanwhile, every control greyed out and nothing said.
+ */
+test("going back to this computer from a saved connection says Signing out… until it has", async () => {
+  setupRootConfiguration("/tmp/choose-again-held", async () =>
+    emptyConfiguration(),
+  );
+  let signedOut!: () => void;
+  withLocalCli({
+    connection: { mode: "connected", address: ELSEWHERE, signedIn: false },
+    take_connection_notice: { kind: "choose", message: null },
+    use_this_computer: () =>
+      new Promise<null>((resolve) => {
+        signedOut = () => resolve(null);
+      }),
+    record_setup_event: null,
+  });
+  const view = await renderApp();
+  await userEvent.click(
+    view.getByRole("radio", { name: /^OpenBot \(Self-Contained\)/ }),
+  );
+  expect(await view.findByText("Signing out…")).toBeTruthy();
+  await act(async () => signedOut());
+  await view.findByRole("button", { name: "Install" });
+  expect(view.queryByText("Signing out…")).toBeNull();
 });
 
 /*
@@ -2592,6 +2630,10 @@ test("Stop reconnecting shows the connect screen with why, and Try again opens i
     "connection",
     "show_connected",
     "show_connected",
+  ]);
+  // The connect screen it said why on is counted once, as a Sign in again is.
+  expect(setupEvents()).toEqual([
+    { event: { kind: "step_viewed", step: "connect_openbot" } },
   ]);
   // Opened with the sign-in this computer had: not a go at connecting, so nothing is counted.
   expect(connectEvents()).toEqual([]);
@@ -7007,6 +7049,48 @@ test("Start from the Status window after Stop starts OpenBot as Start OpenBot do
     cleanup();
     invokeCalls = [];
   }
+});
+
+/**
+ * The Status window says Starting OpenBot… from its Start until it hears the start is over. Asked
+ * while this window has something to ask first, here Connect your AI, the ask is spent and nothing
+ * starts: the Status window is told so, and offers Start again. Before, it was never told.
+ */
+test("a Status window Start this window can't run yet is said to be over", async () => {
+  setupRootConfiguration("/tmp/installed-before-signin", async () => ({
+    ...emptyConfiguration(),
+    installation: { harness: { id: "langgraph" } },
+    localEval: {
+      stack: "local-abc123",
+      ownership: "created",
+      phase: "installed",
+    },
+  }));
+  withLocalCli({});
+  let pending = true;
+  const previous = invokeHandler;
+  invokeHandler = async (command, args) => {
+    if (command === "take_start_asked") {
+      const taken = pending;
+      pending = false;
+      return taken;
+    }
+    if (command === "start_from_status_ended") return null;
+    return previous(command, args);
+  };
+  const view = await renderApp();
+  expect(
+    await view.findByRole("heading", { name: "Connect your AI" }),
+  ).toBeTruthy();
+  await waitFor(() =>
+    expect(invokeCalls).toContainEqual({
+      command: "start_from_status_ended",
+      args: undefined,
+    }),
+  );
+  expect(invokeCalls.some((call) => call.command === "start_stack")).toBe(
+    false,
+  );
 });
 
 test("a completed installation with a recorded stack resumes at the AI step when it has never launched", async () => {

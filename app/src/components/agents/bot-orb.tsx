@@ -1,79 +1,142 @@
-import { type ComponentProps, Fragment, useId } from "react";
+import { type ComponentProps, type CSSProperties, useId } from "react";
+import silk24 from "@/assets/orb-silk/24.webp";
+import silk32 from "@/assets/orb-silk/32.webp";
+import silk48 from "@/assets/orb-silk/48.webp";
+import silk64 from "@/assets/orb-silk/64.webp";
+import silk96 from "@/assets/orb-silk/96.webp";
+import silk128 from "@/assets/orb-silk/128.webp";
+import silk192 from "@/assets/orb-silk/192.webp";
+import silk256 from "@/assets/orb-silk/256.webp";
 import { type OrbLook, orbLook } from "@/lib/orb-look";
 import type { Rgb } from "@/lib/orb-palette";
 import { cn } from "@/lib/utils";
 
-/** Larger than this, an orb draws its folds; at this size and under they would be a smudge. */
-const FOLDS_OVER = 40;
+/*
+ * The designers' orb, layer for layer (Figma, OpenBot Redesign: "Orb / Core" and "Orb / Glow", the
+ * Bot Avatar component). Each is a radial gradient whose place Figma gives as a transform from the
+ * layer's box to the gradient's own square, where the gradient fills the circle at its middle; SVG
+ * wants the other way round, so each is inverted below. The numbers are Figma's own, so the orb sits
+ * exactly as drawn.
+ */
+type FigmaTransform = readonly [
+  readonly [number, number, number],
+  readonly [number, number, number],
+];
+
+/** A Figma gradient transform as an SVG `gradientTransform` in the layer's box. */
+function gradientTransform([[a, b, c], [d, e, f]]: FigmaTransform): string {
+  const det = a * e - b * d;
+  const matrix = [
+    e / det,
+    -d / det,
+    -b / det,
+    a / det,
+    (b * f - c * e) / det,
+    (c * d - a * f) / det,
+  ];
+  return `matrix(${matrix.map((value) => Number(value.toFixed(5))).join(" ")})`;
+}
+
+/** The core's sweep, from `from` at the top left to `to` at the foot. */
+const SWEEP = gradientTransform([
+  [-0.13319803774356842, 0.8185624480247498, 0.24803656339645386],
+  [-0.8185624480247498, -0.13319803774356842, 1.0424792766571045],
+]);
+/** The core's bright spot, at the top left. */
+const HOT = gradientTransform([
+  [0.43411630392074585, 0.769320011138916, 0.19211722910404205],
+  [-0.769320011138916, 0.43411630392074585, 0.6405518054962158],
+]);
+/** The core's white light, from the right. */
+const LIGHT = gradientTransform([
+  [-0.8328213095664978, 1.2572393417358398, 0.9166927933692932],
+  [-1.044533610343933, -0.6919206380844116, 1.7735496759414673],
+]);
+/** The glow's pale rim, widest at the bottom left. */
+const RIM = gradientTransform([
+  [-0.24840044975280762, 0.8397014737129211, 0.2713552415370941],
+  [-0.8733195066452026, -0.2583453357219696, 1.0753146409988403],
+]);
+/** The glow's light at the foot, in its own box (below). */
+const FOOT = gradientTransform([
+  [0, 1, 0],
+  [-0.9931785464286804, 0, 0.9965893030166626],
+]);
+/**
+ * The box the foot's light fills: Figma's rectangle on the 28px orb, turned 56.5°, in the drawing's
+ * 100 units.
+ */
+const FOOT_BOX = (() => {
+  const unit = 100 / 28;
+  const [x, y] = [7.1970906257629395 * unit, 26.62848472595215 * unit];
+  return {
+    width: 33.46141815185547 * unit,
+    height: 30.62560272216797 * unit,
+    transform: `matrix(0.55162 -0.8341 0.8341 0.55162 ${x.toFixed(3)} ${y.toFixed(3)})`,
+  };
+})();
 
 /**
- * Where each mesh color sits, in % of the orb: the 3×3 grid it was read off. The middle one is the
- * ground, so it has no blob of its own.
+ * The designers' picture of silk folds (4000px in their Figma), with their exposure (+0.27) worked
+ * into it, at a ladder of sizes. Figma paints an image fill at about the size of its layer, however
+ * far in it is zoomed or exported, which is why the designers' small orbs show soft folds: drawn
+ * from the 4000px picture, a 24px orb shows sharp, streaky ones, a third more contrast than theirs.
+ * So each orb takes the picture nearest its own size, as Figma would, within a color distance of
+ * 1.8 to 2.7 (OKLab ×100) of the designers' renders at 28px and 69px. The ones of 4 KB and under
+ * come inlined, so a sidebar of orbs waits on no request.
  */
-const GRID: readonly (readonly [number, number])[] = [
-  [24, 24],
-  [50, 20],
-  [76, 24],
-  [20, 50],
-  [50, 50],
-  [80, 50],
-  [24, 76],
-  [50, 80],
-  [76, 76],
+const SILK: readonly (readonly [size: number, href: string])[] = [
+  [24, silk24],
+  [32, silk32],
+  [48, silk48],
+  [64, silk64],
+  [96, silk96],
+  [128, silk128],
+  [192, silk192],
+  [256, silk256],
 ];
-/** The blobs' order, bottom first: the sides, then the corners over them. */
-const PAINT_ORDER = [1, 3, 5, 7, 0, 2, 6, 8];
 
-/**
- * The designers' four folds, traced off their orbs (all eight share them): a hook that falls from
- * the top and turns right, the bright main fold stepping down through the middle, and two more under
- * it, the lowest casting the deepest shade. Each is a step in the silk: a sheen, brightest at the
- * fold's edge, fading up the layer above it, and a shade, darkest at the edge, fading down the layer
- * below. `up` closes the region above the fold, `fade` softens the top of the hook, `ridge` draws
- * the main fold's lit edge.
- */
-const FOLDS: readonly {
-  d: string;
-  up?: string;
-  fade?: boolean;
-  sheen: number;
-  shade: number;
-  ridge?: number;
-}[] = [
-  {
-    d: "M41 -4 C44 10, 52 30, 55.5 40 C57.5 46, 61 48.6, 68 48.6 C78 48.6, 90 47, 106 44",
-    up: "L 112 -12 Z",
-    fade: true,
-    sheen: 0.17,
-    shade: 0.07,
-  },
-  {
-    d: "M4 10 C14 18, 28 32, 38 39.5 C44 43.5, 48 47, 51 54 C53.5 59.5, 58 63.8, 66 64.4 C76 65, 90 62, 106 58",
-    sheen: 0.22,
-    shade: 0.09,
-    ridge: 0.34,
-  },
-  {
-    d: "M-4 30 C8 37, 24 48, 33 55 C40 60.5, 43 69, 50 74.5 C55 78, 62 79.5, 70 78.5 C80 77.5, 92 72, 106 65",
-    sheen: 0.18,
-    shade: 0.08,
-  },
-  {
-    d: "M-2 50 C8 64, 22 76, 32 81 C42 85.5, 52 87.5, 62 88 C70 88, 80 82, 106 68",
-    sheen: 0.16,
-    shade: 0.16,
-  },
-];
+/** The silk nearest an orb of `size` px, by ratio. */
+function silkFor(size: number): string {
+  let best = SILK[0];
+  for (const entry of SILK)
+    if (
+      Math.abs(Math.log(entry[0] / size)) < Math.abs(Math.log(best[0] / size))
+    )
+      best = entry;
+  return best[1];
+}
 
 const rgb = ([r, g, b]: Rgb) => `rgb(${r},${g},${b})`;
 
 /**
- * The drawing of a Bot's orb, filling its box: its colors as a soft mesh on a sphere, the
- * designers' folds turned by the Bot's own tilt, a shade at the foot, a shine at the top right, a
- * frosted rim and a faint edge, so it reads on a light page as on a dark one. SVG and gradients
- * only, in the Bot's colors, which are the same in light and in dark.
+ * Stops that fade a color out to transparent white, as Figma fades one: it mixes the color with
+ * white as it goes, where a browser would fade it to its own color, transparent.
+ */
+function fadeToWhite([r, g, b]: Rgb) {
+  return [0, 0.25, 0.5, 0.75, 1].map((at) => {
+    const whiter = (value: number) => Math.round(value + (255 - value) * at);
+    return (
+      <stop
+        key={at}
+        offset={at}
+        stopColor={rgb([whiter(r), whiter(g), whiter(b)])}
+        stopOpacity={1 - at}
+      />
+    );
+  });
+}
+
+/**
+ * The drawing of a Bot's orb, filling its box, as the designers paint theirs: a sweep of the Bot's
+ * two colors with a bright spot at the top left and a white light from the right; over the three,
+ * the designers' own picture of silk folds, in soft light, so the folds take the Bot's colors; a
+ * pale rim and a light at the foot. Gradients and one small picture that every orb of a size
+ * shares (`SILK`), with no blur to redraw, so a list of many orbs costs little.
  *
- * The whole orb breathes while it is live (styles.css); its drawing itself never moves.
+ * Each Bot's folds are turned by its own tilt, so two Bots of one color still differ. The colors
+ * are the Bot's, the same in light and in dark. The whole orb breathes while it is live
+ * (styles.css); its drawing itself never moves.
  */
 export function BotOrbArt({
   look,
@@ -82,198 +145,173 @@ export function BotOrbArt({
   ...svg
 }: {
   look: OrbLook;
-  /** Its size in px, which decides whether it has room for its folds. */
+  /** Its size in px, which picks the silk drawn at about that size (`SILK`). */
   size: number;
 } & Omit<ComponentProps<"svg">, "children">) {
-  // Ids are the document's, so each orb names its own gradients, clips and filters.
+  // Ids are the document's, so each orb names its own gradients and clip.
   const id = `orb${useId().replace(/[^\w-]/g, "")}`;
   const ref = (part: string) => `url(#${id}${part})`;
-  const folds = size > FOLDS_OVER;
-  const deep = rgb(look.deep);
+  const { from, to, hot, rim, glow } = look.silk;
   return (
     <svg
       aria-hidden="true"
       className={cn("block", className)}
       height="100%"
+      // It clips to its box, so the orb draws nothing past it, with a pixel's margin: a browser snaps
+      // an svg's clip to whole device pixels but draws inside it at the exact place, so at a
+      // fractional place (a zoomed window, a row 36.99px tall) the clip shaved the circle's bottom
+      // row flat, its pale rim a hard line. The circle's own clip keeps the drawing inside the box.
+      style={{ overflow: "clip", overflowClipMargin: "1px" }}
       viewBox="0 0 100 100"
       width="100%"
       {...svg}
     >
       <defs>
-        {look.mesh.map((color, index) =>
-          index === 4 ? null : (
-            <radialGradient
-              cx={GRID[index][0] / 100}
-              cy={GRID[index][1] / 100}
-              id={`${id}m${index}`}
-              // biome-ignore lint/suspicious/noArrayIndexKey: the grid is fixed, nine places
-              key={index}
-              r="0.46"
-            >
-              <stop offset="0" stopColor={rgb(color)} />
-              <stop offset="0.18" stopColor={rgb(color)} stopOpacity="0.92" />
-              <stop offset="0.55" stopColor={rgb(color)} stopOpacity="0.38" />
-              <stop offset="1" stopColor={rgb(color)} stopOpacity="0" />
-            </radialGradient>
-          ),
-        )}
         <clipPath id={`${id}c`}>
           <circle cx="50" cy="50" r="50" />
         </clipPath>
-        {folds ? (
-          <>
-            {FOLDS.map(({ d, up = "L 112 -12 L -12 -12 Z" }, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: the folds are fixed, four of them
-              <Fragment key={index}>
-                <clipPath id={`${id}u${index}`}>
-                  <path d={`${d} ${up}`} />
-                </clipPath>
-                <clipPath id={`${id}d${index}`}>
-                  <path d={`${d} L 112 112 L -12 112 L -12 -12 Z`} />
-                </clipPath>
-              </Fragment>
-            ))}
-            <linearGradient id={`${id}tg`} x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0.08" stopColor="#fff" stopOpacity="0" />
-              <stop offset="0.42" stopColor="#fff" />
-            </linearGradient>
-            <mask
-              height="140"
-              id={`${id}t`}
-              maskUnits="userSpaceOnUse"
-              width="140"
-              x="-20"
-              y="-20"
-            >
-              <rect fill={ref("tg")} height="140" width="140" x="-20" y="-20" />
-            </mask>
-            <linearGradient id={`${id}fg`} x1="0" x2="1">
-              <stop offset="0.55" stopColor="#fff" />
-              <stop offset="1" stopColor="#fff" stopOpacity="0.45" />
-            </linearGradient>
-            <mask id={`${id}f`}>
-              <rect fill={ref("fg")} height="100" width="100" />
-            </mask>
-            <filter height="120%" id={`${id}b0`} width="120%" x="-10%" y="-10%">
-              <feGaussianBlur stdDeviation="1.1" />
-            </filter>
-            <filter height="160%" id={`${id}b3`} width="160%" x="-30%" y="-30%">
-              <feGaussianBlur stdDeviation="3" />
-            </filter>
-            <filter height="200%" id={`${id}b1`} width="140%" x="-20%" y="-50%">
-              <feGaussianBlur stdDeviation="0.7" />
-            </filter>
-          </>
-        ) : null}
-        <radialGradient cx="0.76" cy="0.2" id={`${id}h`} r="0.36">
-          <stop offset="0" stopColor="#fff" stopOpacity="0.45" />
+        <radialGradient
+          cx="0.5"
+          cy="0.5"
+          gradientTransform={SWEEP}
+          id={`${id}s`}
+          r="0.5"
+        >
+          <stop offset="0" stopColor={rgb(from)} />
+          <stop offset="1" stopColor={rgb(to)} />
+        </radialGradient>
+        <radialGradient
+          cx="0.5"
+          cy="0.5"
+          gradientTransform={HOT}
+          id={`${id}h`}
+          r="0.5"
+        >
+          {fadeToWhite(hot)}
+        </radialGradient>
+        <radialGradient
+          cx="0.5"
+          cy="0.5"
+          gradientTransform={LIGHT}
+          id={`${id}l`}
+          r="0.5"
+        >
+          <stop offset="0" stopColor="#fff" />
           <stop offset="1" stopColor="#fff" stopOpacity="0" />
         </radialGradient>
-        <radialGradient cx="0.55" cy="0.3" id={`${id}s`} r="0.76">
-          <stop offset="0.66" stopColor="#000" stopOpacity="0" />
-          <stop offset="1" stopColor="#000" stopOpacity="0.2" />
+        <radialGradient
+          cx="0.5"
+          cy="0.5"
+          gradientTransform={RIM}
+          id={`${id}r`}
+          r="0.5"
+        >
+          <stop offset="0.6198" stopColor={rgb(rim)} stopOpacity="0" />
+          <stop offset="0.7969" stopColor={rgb(rim)} stopOpacity="0" />
+          <stop offset="1" stopColor={rgb(rim)} />
         </radialGradient>
-        <radialGradient cx="0.65" cy="0.35" id={`${id}r`} r="0.72">
-          <stop offset="0.72" stopColor="#fff" stopOpacity="0" />
-          <stop offset="0.9" stopColor="#fff" stopOpacity="0.55" />
-          <stop offset="1" stopColor="#fff" stopOpacity="0.95" />
+        <radialGradient
+          cx="0.5"
+          cy="0.5"
+          gradientTransform={FOOT}
+          id={`${id}f`}
+          r="0.5"
+        >
+          <stop offset="0" stopColor={rgb(glow)} />
+          <stop offset="1" stopColor={rgb(glow)} stopOpacity="0" />
         </radialGradient>
       </defs>
       <g clipPath={ref("c")}>
-        <rect
-          className="bot-orb-ground"
-          fill={rgb(look.mesh[4])}
-          height="100"
-          width="100"
-        />
-        {PAINT_ORDER.map((index) => (
-          <rect fill={ref(`m${index}`)} height="100" key={index} width="100" />
-        ))}
-        {folds ? (
-          <g mask={ref("f")}>
-            <g transform={`rotate(${look.tilt} 50 50)`}>
-              <g className="bot-orb-folds" filter={ref("b0")}>
-                {FOLDS.map(({ d, sheen, shade, ridge, fade }, index) => (
-                  <g
-                    // biome-ignore lint/suspicious/noArrayIndexKey: the folds are fixed, four of them
-                    key={index}
-                    mask={fade ? ref("t") : undefined}
-                  >
-                    <g clipPath={ref(`u${index}`)}>
-                      <path
-                        d={d}
-                        fill="none"
-                        filter={ref("b3")}
-                        stroke="#fff"
-                        strokeOpacity={sheen}
-                        strokeWidth="14"
-                      />
-                    </g>
-                    <g clipPath={ref(`d${index}`)}>
-                      <path
-                        d={d}
-                        fill="none"
-                        filter={ref("b3")}
-                        stroke={deep}
-                        strokeOpacity={shade * 3.2}
-                        strokeWidth="10"
-                      />
-                    </g>
-                    {ridge ? (
-                      <path
-                        d={d}
-                        fill="none"
-                        filter={ref("b1")}
-                        stroke="#fff"
-                        strokeOpacity={ridge}
-                        strokeWidth="1.4"
-                      />
-                    ) : null}
-                  </g>
-                ))}
-              </g>
-            </g>
-          </g>
-        ) : null}
-        <rect fill={ref("s")} height="100" width="100" />
-        <rect fill={ref("h")} height="100" width="100" />
+        {/* The core. Isolated, so the silk blends with the core's colors alone, never the page. */}
+        <g style={{ isolation: "isolate" }}>
+          <rect
+            className="bot-orb-ground"
+            fill={ref("s")}
+            height="100"
+            width="100"
+          />
+          <rect fill={ref("h")} height="100" width="100" />
+          <rect fill={ref("l")} height="100" width="100" />
+          <image
+            className="bot-orb-silk"
+            height="100"
+            href={silkFor(size)}
+            preserveAspectRatio="xMidYMid slice"
+            style={{ mixBlendMode: "soft-light" }}
+            transform={`rotate(${look.tilt} 50 50)`}
+            width="100"
+          />
+        </g>
+        {/* The glow: the rim, and the light at the foot. */}
         <rect fill={ref("r")} height="100" width="100" />
+        <rect
+          fill={ref("f")}
+          height={FOOT_BOX.height}
+          transform={FOOT_BOX.transform}
+          width={FOOT_BOX.width}
+        />
       </g>
-      {/* The edge: the frosted rim is near white, and on the light page it would melt into it. Just
-          inside the box, which the svg clips to, so the orb draws nothing past it. */}
-      <circle
-        cx="50"
-        cy="50"
-        fill="none"
-        r="49.5"
-        stroke="#000"
-        strokeOpacity="0.1"
-        strokeWidth="1"
-        vectorEffect="non-scaling-stroke"
-      />
     </svg>
   );
 }
 
 /**
- * A Bot drawn as its orb, in the colors its seed picks (`orbLook`), so renaming a Bot keeps its
- * color. One drawing at every size, so a Bot is the same in the sidebar, at the top of its page and
- * at the top of a conversation; over 40px it has room for its folds.
+ * What a Bot's orb says of it besides who it is. Each is drawn on or around the orb (styles.css,
+ * `.bot-orb[data-state]`), never into its drawing, so a Bot keeps its own colors in every state.
  *
- * Still at rest and while it waits on someone (the next move is theirs, not the Bot's). While the
- * Bot works it is live: it breathes (`.bot-orb[data-variant="live"]` in styles.css). Nothing moves
- * under reduced motion.
+ * - `idle`: still.
+ * - `working`: live, it breathes.
+ * - `waiting`: something from it waits on the person, the next move theirs: still, and bolded, its
+ *   own edge inked in a deeper shade of its color (`orbColor`), heavier toward the lower right, the
+ *   way bold type is the same letter drawn heavier.
+ *
+ * A new state is one more name here and one more rule there.
+ */
+export type BotOrbState = "idle" | "working" | "waiting";
+
+/**
+ * What started what the orb's Bot said last, when that is worth showing, drawn inside the orb
+ * (styles.css, `.bot-orb[data-started-by]`) beside whatever its state draws around it.
+ *
+ * - `routine`: a routine (a schedule, a check-in, a goal) spoke last, and nobody has written since.
+ *   A small clock inside the orb: a pale, soft dial and one slim hand at one o'clock, a shade deeper
+ *   than the orb, so a routine's conversation reads apart from the person's own.
+ *
+ * A trigger's run can be one more name here, or wear the same clock.
+ */
+export type BotOrbStartedBy = "routine";
+
+/**
+ * The one color an orb reads as from a step back: halfway between its ground's two colors, the
+ * sweep from the top left to the foot that the rest of the drawing lights. What a state draws in the
+ * Bot's own color (its bold rim while waiting) is drawn in this.
+ */
+export function orbColor({ silk: { from, to } }: OrbLook): string {
+  const half = (at: 0 | 1 | 2) => Math.round((from[at] + to[at]) / 2);
+  return rgb([half(0), half(1), half(2)]);
+}
+
+/**
+ * A Bot drawn as its orb, in the colors its seed picks (`orbLook`), so renaming a Bot keeps its
+ * color. One drawing at every size, folds and all, so a Bot is the same in the sidebar, at the top
+ * of its page and at the top of a conversation.
+ *
+ * Its `state` is drawn around it (`BotOrbState`), and what started what it said last inside it
+ * (`startedBy`). The orb names the Bot alone: what either means in words is the caller's to say,
+ * where it says the rest. Nothing moves under reduced motion.
  */
 export function BotOrb({
   seed,
   name,
   size = 32,
   state = "idle",
+  startedBy,
 }: {
   seed: string;
   name: string;
   size?: number;
-  state?: "idle" | "working" | "waiting";
+  state?: BotOrbState;
+  startedBy?: BotOrbStartedBy;
 }) {
   const look = orbLook(seed);
   return (
@@ -281,10 +319,19 @@ export function BotOrb({
       aria-label={name}
       className="bot-orb inline-block shrink-0 rounded-full"
       data-palette={look.name}
+      data-started-by={startedBy}
       data-state={state}
       data-variant={state === "working" ? "live" : "static"}
       role="img"
-      style={{ height: size, width: size }}
+      // Its size and color, for what a state draws around it to scale with it and wear its color.
+      style={
+        {
+          height: size,
+          width: size,
+          "--bot-orb-size": `${size}px`,
+          "--bot-orb-color": orbColor(look),
+        } as CSSProperties
+      }
     >
       <BotOrbArt look={look} size={size} />
     </span>

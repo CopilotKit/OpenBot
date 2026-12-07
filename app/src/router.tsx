@@ -1,5 +1,6 @@
 import { createRouter } from "@tanstack/react-router";
 import { restoreParkedReturn } from "./lib/auth/return-address";
+import { reportRoutesOf } from "./lib/error-context";
 import { ReportedErrorComponent } from "./lib/error-reporting";
 import { loadCodeEarly } from "./lib/route-code";
 import { parseSearchText } from "./lib/search-text";
@@ -36,6 +37,9 @@ export const router = createRouter({
  * `beforeLoad`.
  */
 loadCodeEarly(router);
+
+// Each error report says the route's pattern the page was on, never its address (lib/error-context.ts).
+reportRoutesOf(router);
 
 declare module "@tanstack/react-router" {
   interface Register {
