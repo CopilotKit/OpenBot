@@ -241,9 +241,17 @@ export function VirtualRoster({
       );
     measure();
     if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
+    // On the next frame, for the same reason as the rows' own measuring (below).
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
     observer.observe(root);
-    return () => observer.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, [scrollRoot]);
 
   const rangeExtractor = useCallback((range: Range) => {
@@ -259,6 +267,13 @@ export function VirtualRoster({
     estimateSize: (index) => estimateFor(items[index], view),
     getItemKey: (index) => items[index]?.key ?? index,
     overscan: 12,
+    /*
+     * Rows are measured on the next frame, not inside the ResizeObserver's own callback: measured
+     * there, the new height moved the rows below in the same frame, and WebKit (Safari, OpenBot
+     * Desktop on a Mac) raised "ResizeObserver loop completed with undelivered notifications" as a
+     * page error while scrolling.
+     */
+    useAnimationFrameWithResizeObserver: true,
     gap: 1,
     paddingEnd: 8,
     scrollMargin,

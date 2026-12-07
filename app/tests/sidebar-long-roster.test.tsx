@@ -164,7 +164,18 @@ type Server = {
   rows: ReturnType<typeof roster>;
   /** Every read of the roster, by its cursor ("" for the first page). */
   reads: string[];
+  /** Errors the page raised. */
+  errors: string[];
 };
+
+/**
+ * Nothing on the page raised an error. Found in CI: WebKit raised "ResizeObserver loop completed
+ * with undelivered notifications" while the roster was scrolled, from rows measured inside the
+ * observer's own callback; the app's error reporting would have taken each one.
+ */
+function noPageErrors(server: Server) {
+  expect(server.errors).toEqual([]);
+}
 
 type Options = {
   total: number;
@@ -186,12 +197,18 @@ async function open(
 ): Promise<{ page: Page; server: Server }> {
   const page = await browser.newPage({
     viewport: { width, height: width < 768 ? 844 : 800 },
-    deviceScaleFactor: 2,
+    // Sharp for the eye; plain otherwise, to keep the browser's work small beside the other tests.
+    deviceScaleFactor: shots ? 2 : 1,
     colorScheme: theme,
   });
-  page.on("pageerror", (error) => console.error(error));
   const now = Date.now();
-  const server: Server = { rows: roster(total, pinned, now), reads: [] };
+  const server: Server = {
+    rows: roster(total, pinned, now),
+    reads: [],
+    errors: [],
+  };
+  // Every error the page raises: none is allowed (`noPageErrors`).
+  page.on("pageerror", (error) => server.errors.push(error.message));
   await page.routeWebSocket(/conversation-events/, () => {});
   const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
@@ -357,13 +374,14 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
           ]);
           await shot(page, `${name}-10000-top`);
 
-          await scrollDown(page, server, 1_500);
+          // Past the thousand held, so the top is let go of.
+          await scrollDown(page, server, 1_200);
           await page.waitForTimeout(300);
           // What is in sight is the end of what was loaded, in order, with nothing missing.
           const deep = await inSight(page);
           expect(deep.length).toBeGreaterThan(5);
           const numbers = deep.map((id) => Number(id.slice(1)));
-          expect(numbers[0]).toBeGreaterThan(1_300);
+          expect(numbers[0]).toBeGreaterThan(1_100);
           expect(numbers).toEqual(
             numbers.map((_, at) => (numbers[0] ?? 0) + at),
           );
@@ -395,6 +413,7 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
             "c0",
           ]);
           await shot(page, `${name}-10000-back-to-top`);
+          noPageErrors(server);
         } finally {
           await page.close();
         }
@@ -405,7 +424,7 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
     for (const [, browser] of engines) {
       const { page, server } = await open(browser, { total: 10_000 });
       try {
-        await scrollDown(page, server, 1_300);
+        await scrollDown(page, server, 1_150);
         const held = await page.evaluate(() => window.rosterHeld?.());
         const firstHeld = held?.firstOffset ?? 0;
         expect(firstHeld).toBeGreaterThan(0);
@@ -436,6 +455,7 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
         expect(again).not.toContain("");
         const ids = (await inSight(page)).map((id) => Number(id.slice(1)));
         expect(ids).toEqual(ids.map((_, at) => (ids[0] ?? 0) + at));
+        noPageErrors(server);
       } finally {
         await page.close();
       }
@@ -468,6 +488,7 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
           () => document.activeElement?.getAttribute("href") ?? "",
         );
         expect(last).toBe("/channel/c87");
+        noPageErrors(server);
       } finally {
         await page.close();
       }
