@@ -13,7 +13,10 @@ paths:
       description: >-
         Return one page of the Bots the caller can see: theirs, the ones shared
         with them, the ones assigned to them and the ones that come with
-        OpenBot, oldest first, and by id among Bots made at the same moment.
+        OpenBot, oldest first, and by id among Bots made at the same moment
+        (orderBy=name orders them by name instead). search and group narrow
+        the list, and leaving them out lists every Bot as before. To read
+        some Bots by id, use readBots.
         Somebody else's private Bot is never among them, an admin's list
         included. hidden=true lists only the Bots the caller hid from their own
         list instead. scope=organization lists every Bot in the organization,
@@ -44,6 +47,37 @@ paths:
             type: string
             enum: [caller, organization]
             default: caller
+        - name: search
+          in: query
+          description: >-
+            Part of a Bot's name or subtitle, matched without regard to case.
+            A withheld Bot is matched by its name alone. Leading and trailing
+            spaces are ignored; empty lists every Bot.
+          schema:
+            type: string
+            maxLength: 200
+            pattern: ^[^\x00]*$
+        - name: group
+          in: query
+          description: >-
+            Only one section of the caller's list, each Bot in exactly one:
+            pinned, the Bots the caller pinned and the ones an admin assigned to
+            them; mine, the rest of the caller's own; included, the rest of the
+            ones that come with OpenBot; shared, every other one. Every Bot when
+            absent. Not with scope=organization.
+          schema:
+            type: string
+            enum: [pinned, mine, shared, included]
+        - name: orderBy
+          in: query
+          description: >-
+            created, oldest first and by id among Bots made at the same moment;
+            name, by name without regard to case and then by id, so the copies
+            of one Bot each person has come together.
+          schema:
+            type: string
+            enum: [created, name]
+            default: created
         - $ref: './common.yaml#/components/parameters/Limit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
@@ -358,6 +392,71 @@ paths:
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/BotForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/read:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Bots]
+      operationId: readBots
+      summary: Read some Bots by id
+      description: >-
+        Return the Bots named in the body that the caller can see, shown or
+        hidden, as listBots returns each, for a screen that has ids and needs
+        their names, avatars or owners without reading every Bot. A Bot the
+        caller can't see, or that doesn't exist, is left out rather than
+        refused, and the answer is in no particular order. The ids ride in the
+        body because a hundred of them would make an address longer than
+        proxies carry. scope=organization reads them as Admin's list of every
+        Bot does, for an admin of the organization only. It writes nothing and
+        keeps no answer: sending it again with the same Idempotency-Key reads
+        the Bots again.
+      security:
+        - webSession: []
+        - appOAuth: [bots:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotsRead'
+            examples:
+              request:
+                value:
+                  ids: [agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21]
+      responses:
+        '200':
+          description: The Bots named that the caller can see.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotsReadResult'
+              examples:
+                found:
+                  $ref: '#/components/examples/BotsReadFound'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
@@ -1873,6 +1972,36 @@ components:
         image:
           type: [string, 'null']
           description: The picture their identity provider gave, when it gave one.
+    BotsRead:
+      type: object
+      additionalProperties: false
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: The Bots to read, by id, at most 100.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[^\x00]*$
+        scope:
+          type: string
+          enum: [caller, organization]
+          default: caller
+          description: >-
+            caller, as the caller's own list; organization, as Admin's list of
+            every Bot, for an admin of the organization only.
+    BotsReadResult:
+      type: object
+      required: [bots]
+      properties:
+        bots:
+          type: array
+          items:
+            $ref: '#/components/schemas/Bot'
     BotPage:
       type: object
       required: [bots, nextCursor]
@@ -2875,6 +3004,32 @@ components:
             isolationActive: false
             isolationOffReason: null
         nextCursor: null
+    BotsReadFound:
+      summary: The one Bot asked for that the caller can see.
+      value:
+        bots:
+          - id: general-assistant
+            name: General Assistant
+            title: Everyday Work
+            roleDescription: Help with everyday work using clear, concise, and accurate answers.
+            avatarSeed: general-assistant
+            visibility: public
+            hidden: false
+            pinned: false
+            systemOwned: true
+            endpoint: null
+            hasAuth: false
+            hasCallbackToken: false
+            isolated: false
+            framework: OpenBot
+            canManage: false
+            mine: false
+            assignedToMe: false
+            builtIn: false
+            runsOnOpenBotModel: true
+            keyFromOpenBot: false
+            isolationActive: false
+            isolationOffReason: null
     BotPageOrganization:
       summary: >-
         Every Bot in the organization, for an admin: two people's own copies

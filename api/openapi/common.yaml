@@ -443,6 +443,7 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/host-access/grants/{hostAccessGrantId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1host-access~1grants~1{hostAccessGrantId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/host-access/stop: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1host-access~1stop' }
   /api/v2/organizations/{organizationId}/bots/test-connection: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1test-connection' }
+  /api/v2/organizations/{organizationId}/bots/read: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1read' }
   /api/v2/organizations/{organizationId}/bots/{botId}/duplicate: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1duplicate' }
   /api/v2/organizations/{organizationId}/bots/{botId}/hide: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1hide' }
   /api/v2/organizations/{organizationId}/bots/{botId}/unhide: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1unhide' }
