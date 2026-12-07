@@ -702,20 +702,30 @@ function ThreadLink({ thread }: { thread: LinkedThread }) {
 
 /**
  * The Bot's brief at the top of a task's thread: the work it was handed, said by the Bot, so the
- * thread reads as the Bot's and not as something the person typed.
+ * thread reads as the Bot's and not as something the person typed. A subtask's thread starts the
+ * same way, with what the Bot asked the subagent (`SubtaskView`), and names the Bot itself.
  */
 export function SentFromBot({
   threadId,
   brief,
+  from,
 }: {
   /** The task's thread, which names the task and so the Bot that sent it. */
   threadId: string | undefined;
   brief: string;
+  /** The Bot that sent it, when the thread is a subtask's and no task names it. */
+  from?: string;
 }) {
   const { data: bots } = useQuery(agentListQueryOptions());
-  const { data: tasks } = useQuery(taskListQueryOptions());
-  const task = tasks?.find((task) => task.threadId === threadId);
-  const name = bots?.find((bot) => bot.id === task?.agentId)?.name;
+  const { data: tasks } = useQuery({
+    ...taskListQueryOptions(),
+    enabled: from === undefined,
+  });
+  const task =
+    from === undefined
+      ? tasks?.find((task) => task.threadId === threadId)
+      : undefined;
+  const name = from ?? bots?.find((bot) => bot.id === task?.agentId)?.name;
   const label = `Sent from ${name ?? "your Bot"}`;
   // The agent the Bot handed it to, when it handed it to one: said after the link, as plain words.
   const to = task?.agent?.name ? ` to ${task.agent.name}` : "";

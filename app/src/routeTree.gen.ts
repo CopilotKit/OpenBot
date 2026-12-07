@@ -161,6 +161,7 @@ import { Route as AuthedSettingsPersonalVaultNewRouteImport } from './routes/_au
 import { Route as AuthedSettingsProvidersProviderChangeRouteImport } from './routes/_authed/settings/providers_.$provider_.change'
 import { Route as AuthedAppBotsAgentIdSetupFieldRouteImport } from './routes/_authed/_app/bots.$agentId.setup_.$field'
 import { Route as AuthedAppBotsAgentIdSetupKeyRouteImport } from './routes/_authed/_app/bots.$agentId.setup_.key'
+import { Route as AuthedAppChannelChannelIdSubtaskToolCallIdRouteImport } from './routes/_authed/_app/channel/$channelId.subtask.$toolCallId'
 import { Route as AuthedAppConnectionsKeyBotsAgentIdRouteImport } from './routes/_authed/_app/connections.$key_.bots.$agentId'
 import { Route as AuthedAppConnectionsKeyToolsToolRouteImport } from './routes/_authed/_app/connections.$key_.tools.$tool'
 import { Route as AuthedAppRoutinesSchedulesRoutineIdEditRouteImport } from './routes/_authed/_app/routines_.schedules.$routineId_.edit'
@@ -991,6 +992,12 @@ const AuthedAppBotsAgentIdSetupKeyRoute =
     path: '/bots/$agentId/setup/key',
     getParentRoute: () => AuthedAppRoute,
   } as any)
+const AuthedAppChannelChannelIdSubtaskToolCallIdRoute =
+  AuthedAppChannelChannelIdSubtaskToolCallIdRouteImport.update({
+    id: '/subtask/$toolCallId',
+    path: '/subtask/$toolCallId',
+    getParentRoute: () => AuthedAppChannelChannelIdRoute,
+  } as any)
 const AuthedAppConnectionsKeyBotsAgentIdRoute =
   AuthedAppConnectionsKeyBotsAgentIdRouteImport.update({
     id: '/connections/$key_/bots/$agentId',
@@ -1093,7 +1100,7 @@ export interface FileRoutesByFullPath {
   '/bug-reports/$reportId': typeof AuthedAppBugReportsReportIdRoute
   '/capabilities/memory': typeof AuthedAppCapabilitiesMemoryRoute
   '/capabilities/skills': typeof AuthedAppCapabilitiesSkillsRoute
-  '/channel/$channelId': typeof AuthedAppChannelChannelIdRoute
+  '/channel/$channelId': typeof AuthedAppChannelChannelIdRouteWithChildren
   '/channel/new': typeof AuthedAppChannelNewRoute
   '/connections/$key': typeof AuthedAppConnectionsKeyRoute
   '/connections/new': typeof AuthedAppConnectionsNewRoute
@@ -1172,6 +1179,7 @@ export interface FileRoutesByFullPath {
   '/bots/$agentId/': typeof AuthedAppBotsAgentIdIndexRoute
   '/bots/$agentId/setup/$field': typeof AuthedAppBotsAgentIdSetupFieldRoute
   '/bots/$agentId/setup/key': typeof AuthedAppBotsAgentIdSetupKeyRoute
+  '/channel/$channelId/subtask/$toolCallId': typeof AuthedAppChannelChannelIdSubtaskToolCallIdRoute
   '/connections/$key/bots/$agentId': typeof AuthedAppConnectionsKeyBotsAgentIdRoute
   '/connections/$key/tools/$tool': typeof AuthedAppConnectionsKeyToolsToolRoute
   '/routines/schedules/$routineId/edit': typeof AuthedAppRoutinesSchedulesRoutineIdEditRoute
@@ -1247,7 +1255,7 @@ export interface FileRoutesByTo {
   '/bug-reports/$reportId': typeof AuthedAppBugReportsReportIdRoute
   '/capabilities/memory': typeof AuthedAppCapabilitiesMemoryRoute
   '/capabilities/skills': typeof AuthedAppCapabilitiesSkillsRoute
-  '/channel/$channelId': typeof AuthedAppChannelChannelIdRoute
+  '/channel/$channelId': typeof AuthedAppChannelChannelIdRouteWithChildren
   '/channel/new': typeof AuthedAppChannelNewRoute
   '/connections/$key': typeof AuthedAppConnectionsKeyRoute
   '/connections/new': typeof AuthedAppConnectionsNewRoute
@@ -1326,6 +1334,7 @@ export interface FileRoutesByTo {
   '/bots/$agentId': typeof AuthedAppBotsAgentIdIndexRoute
   '/bots/$agentId/setup/$field': typeof AuthedAppBotsAgentIdSetupFieldRoute
   '/bots/$agentId/setup/key': typeof AuthedAppBotsAgentIdSetupKeyRoute
+  '/channel/$channelId/subtask/$toolCallId': typeof AuthedAppChannelChannelIdSubtaskToolCallIdRoute
   '/connections/$key/bots/$agentId': typeof AuthedAppConnectionsKeyBotsAgentIdRoute
   '/connections/$key/tools/$tool': typeof AuthedAppConnectionsKeyToolsToolRoute
   '/routines/schedules/$routineId/edit': typeof AuthedAppRoutinesSchedulesRoutineIdEditRoute
@@ -1407,7 +1416,7 @@ export interface FileRoutesById {
   '/_authed/_app/bug-reports/$reportId': typeof AuthedAppBugReportsReportIdRoute
   '/_authed/_app/capabilities/memory': typeof AuthedAppCapabilitiesMemoryRoute
   '/_authed/_app/capabilities/skills': typeof AuthedAppCapabilitiesSkillsRoute
-  '/_authed/_app/channel/$channelId': typeof AuthedAppChannelChannelIdRoute
+  '/_authed/_app/channel/$channelId': typeof AuthedAppChannelChannelIdRouteWithChildren
   '/_authed/_app/channel/new': typeof AuthedAppChannelNewRoute
   '/_authed/_app/connections/$key': typeof AuthedAppConnectionsKeyRoute
   '/_authed/_app/connections/new': typeof AuthedAppConnectionsNewRoute
@@ -1486,6 +1495,7 @@ export interface FileRoutesById {
   '/_authed/_app/bots/$agentId/': typeof AuthedAppBotsAgentIdIndexRoute
   '/_authed/_app/bots/$agentId/setup_/$field': typeof AuthedAppBotsAgentIdSetupFieldRoute
   '/_authed/_app/bots/$agentId/setup_/key': typeof AuthedAppBotsAgentIdSetupKeyRoute
+  '/_authed/_app/channel/$channelId/subtask/$toolCallId': typeof AuthedAppChannelChannelIdSubtaskToolCallIdRoute
   '/_authed/_app/connections/$key_/bots/$agentId': typeof AuthedAppConnectionsKeyBotsAgentIdRoute
   '/_authed/_app/connections/$key_/tools/$tool': typeof AuthedAppConnectionsKeyToolsToolRoute
   '/_authed/_app/routines_/schedules/$routineId_/edit': typeof AuthedAppRoutinesSchedulesRoutineIdEditRoute
@@ -1644,6 +1654,7 @@ export interface FileRouteTypes {
     | '/bots/$agentId/'
     | '/bots/$agentId/setup/$field'
     | '/bots/$agentId/setup/key'
+    | '/channel/$channelId/subtask/$toolCallId'
     | '/connections/$key/bots/$agentId'
     | '/connections/$key/tools/$tool'
     | '/routines/schedules/$routineId/edit'
@@ -1798,6 +1809,7 @@ export interface FileRouteTypes {
     | '/bots/$agentId'
     | '/bots/$agentId/setup/$field'
     | '/bots/$agentId/setup/key'
+    | '/channel/$channelId/subtask/$toolCallId'
     | '/connections/$key/bots/$agentId'
     | '/connections/$key/tools/$tool'
     | '/routines/schedules/$routineId/edit'
@@ -1957,6 +1969,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/bots/$agentId/'
     | '/_authed/_app/bots/$agentId/setup_/$field'
     | '/_authed/_app/bots/$agentId/setup_/key'
+    | '/_authed/_app/channel/$channelId/subtask/$toolCallId'
     | '/_authed/_app/connections/$key_/bots/$agentId'
     | '/_authed/_app/connections/$key_/tools/$tool'
     | '/_authed/_app/routines_/schedules/$routineId_/edit'
@@ -3041,6 +3054,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAppBotsAgentIdSetupKeyRouteImport
       parentRoute: typeof AuthedAppRoute
     }
+    '/_authed/_app/channel/$channelId/subtask/$toolCallId': {
+      id: '/_authed/_app/channel/$channelId/subtask/$toolCallId'
+      path: '/subtask/$toolCallId'
+      fullPath: '/channel/$channelId/subtask/$toolCallId'
+      preLoaderRoute: typeof AuthedAppChannelChannelIdSubtaskToolCallIdRouteImport
+      parentRoute: typeof AuthedAppChannelChannelIdRoute
+    }
     '/_authed/_app/connections/$key_/bots/$agentId': {
       id: '/_authed/_app/connections/$key_/bots/$agentId'
       path: '/connections/$key/bots/$agentId'
@@ -3275,6 +3295,21 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
 const AuthedSettingsRouteRouteWithChildren =
   AuthedSettingsRouteRoute._addFileChildren(AuthedSettingsRouteRouteChildren)
 
+interface AuthedAppChannelChannelIdRouteChildren {
+  AuthedAppChannelChannelIdSubtaskToolCallIdRoute: typeof AuthedAppChannelChannelIdSubtaskToolCallIdRoute
+}
+
+const AuthedAppChannelChannelIdRouteChildren: AuthedAppChannelChannelIdRouteChildren =
+  {
+    AuthedAppChannelChannelIdSubtaskToolCallIdRoute:
+      AuthedAppChannelChannelIdSubtaskToolCallIdRoute,
+  }
+
+const AuthedAppChannelChannelIdRouteWithChildren =
+  AuthedAppChannelChannelIdRoute._addFileChildren(
+    AuthedAppChannelChannelIdRouteChildren,
+  )
+
 interface AuthedAppRouteChildren {
   AuthedAppApprovalsRoute: typeof AuthedAppApprovalsRoute
   AuthedAppArtifactsRoute: typeof AuthedAppArtifactsRoute
@@ -3295,7 +3330,7 @@ interface AuthedAppRouteChildren {
   AuthedAppBugReportsReportIdRoute: typeof AuthedAppBugReportsReportIdRoute
   AuthedAppCapabilitiesMemoryRoute: typeof AuthedAppCapabilitiesMemoryRoute
   AuthedAppCapabilitiesSkillsRoute: typeof AuthedAppCapabilitiesSkillsRoute
-  AuthedAppChannelChannelIdRoute: typeof AuthedAppChannelChannelIdRoute
+  AuthedAppChannelChannelIdRoute: typeof AuthedAppChannelChannelIdRouteWithChildren
   AuthedAppChannelNewRoute: typeof AuthedAppChannelNewRoute
   AuthedAppConnectionsKeyRoute: typeof AuthedAppConnectionsKeyRoute
   AuthedAppConnectionsNewRoute: typeof AuthedAppConnectionsNewRoute
@@ -3362,7 +3397,7 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppBugReportsReportIdRoute: AuthedAppBugReportsReportIdRoute,
   AuthedAppCapabilitiesMemoryRoute: AuthedAppCapabilitiesMemoryRoute,
   AuthedAppCapabilitiesSkillsRoute: AuthedAppCapabilitiesSkillsRoute,
-  AuthedAppChannelChannelIdRoute: AuthedAppChannelChannelIdRoute,
+  AuthedAppChannelChannelIdRoute: AuthedAppChannelChannelIdRouteWithChildren,
   AuthedAppChannelNewRoute: AuthedAppChannelNewRoute,
   AuthedAppConnectionsKeyRoute: AuthedAppConnectionsKeyRoute,
   AuthedAppConnectionsNewRoute: AuthedAppConnectionsNewRoute,

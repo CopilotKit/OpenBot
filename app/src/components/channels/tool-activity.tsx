@@ -119,6 +119,7 @@ import {
 } from "./browser-activity";
 import type { VisibleChatItem } from "./chat-messages";
 import { codingOutcome, lookStep } from "./coding-tool-cards";
+import { OpenSubtaskContext, useOpenSubtask } from "./open-subtask";
 import { ResearchResults } from "./research-results";
 import { SubtaskLiveLine, SubtaskStep } from "./subtask-step";
 import { ToolLine, useDrawnOnceOpened } from "./tool-line";
@@ -1869,6 +1870,7 @@ export function SubtaskRows({
   const folders = useContext(FolderNamesContext);
   const inFlight = useContext(TurnInFlightContext);
   const appName = useAppName();
+  const opens = useOpenSubtask();
   const [all, setAll] = useState(false);
   const steps = group.steps.map(
     stepDetailsIn(folders, active || inFlight, appName),
@@ -1900,12 +1902,25 @@ export function SubtaskRows({
             <DialogHeader>
               <DialogTitle>{steps.length} subtasks</DialogTitle>
             </DialogHeader>
-            <ol
-              aria-label="All subtasks"
-              className="max-h-[70vh] space-y-2 overflow-y-auto text-sm"
+            {/* A subtask opened from here opens its view, and the list makes way for it. */}
+            <OpenSubtaskContext.Provider
+              value={
+                opens && {
+                  ...opens,
+                  open: (toolCallId) => {
+                    setAll(false);
+                    opens.open(toolCallId);
+                  },
+                }
+              }
             >
-              {rows(steps)}
-            </ol>
+              <ol
+                aria-label="All subtasks"
+                className="max-h-[70vh] space-y-2 overflow-y-auto text-sm"
+              >
+                {rows(steps)}
+              </ol>
+            </OpenSubtaskContext.Provider>
           </DialogContent>
         </Dialog>
       ) : null}
