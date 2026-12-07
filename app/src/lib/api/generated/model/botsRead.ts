@@ -10,6 +10,7 @@ export interface BotsRead {
    * @maxItems 100
    * @items.minLength 1
    * @items.maxLength 200
+   * @items.pattern ^[^\x00]*$
    */
   ids: string[];
   /** caller, as the caller's own list; organization, as Admin's list of every Bot, for an admin of the organization only. */
