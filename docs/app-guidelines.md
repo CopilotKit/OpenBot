@@ -362,8 +362,8 @@ changes, for every screen at once, in a change agreed first.
    line under a row's name (`ItemDescription`) is `text-sm` too, in `muted-foreground`: the name's
    weight and color set it apart. No text size written by hand (`text-[13px]`).
 3. **Corners.** All from `--radius`, 10px, the design's radius base. Controls are `rounded-md`
-   (8px), cards and the page's panel `rounded-lg` (10px), menus, dialogs and the message box
-   `rounded-xl` (14px), round things `rounded-full`. `rounded-none` squares a part off. No other
+   (8px), cards and the page's panel `rounded-lg` (10px), menus, tooltips, dialogs and the message
+   box `rounded-xl` (14px), round things `rounded-full`. `rounded-none` squares a part off. No other
    step and no corner of its own (`rounded-[20px]`).
 4. **Surfaces.** The frame (`sidebar`), the panel the page sits in (`background`), cards on it
    (`card`). A card has a hairline border in light and in dark. Every line (`border`, a field's
@@ -377,7 +377,8 @@ changes, for every screen at once, in a change agreed first.
    - `shadow-xs` for a control pressed on a surface: an outlined button, a switch's knob. A
      checkbox, a radio and the chosen tab are flat;
    - `shadow-lg` and a border for what opens beside the thing that opened it: menus, selects,
-     popovers, tooltips, toasts;
+     popovers, toasts. A tooltip is flat, as the design draws it: its `foreground` fill sets it
+     apart;
    - `shadow-2xl` and a border for what sits over the app: dialogs, the command menu, sheets.
 
    Nothing else has a shadow, and none is written by hand.

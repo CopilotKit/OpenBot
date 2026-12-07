@@ -66,9 +66,15 @@ describe("the primitives keep the look", () => {
     },
   );
 
-  test("a tooltip floats too, with a control's corner", () => {
-    expect(has("tooltip.tsx", "shadow-lg")).toBe(true);
-    expect(has("tooltip.tsx", "rounded-md")).toBe(true);
+  test("a tooltip is the design's: a flat foreground pill with 14px words and no arrow", () => {
+    expect(has("tooltip.tsx", "bg-foreground")).toBe(true);
+    expect(has("tooltip.tsx", "text-background")).toBe(true);
+    expect(has("tooltip.tsx", "text-sm")).toBe(true);
+    expect(has("tooltip.tsx", "text-xs")).toBe(false);
+    expect(has("tooltip.tsx", "rounded-xl")).toBe(true);
+    expect(has("tooltip.tsx", "rounded-md")).toBe(false);
+    expect(has("tooltip.tsx", "shadow-lg")).toBe(false);
+    expect(source("tooltip.tsx")).not.toContain("TooltipPrimitive.Arrow");
   });
 
   test.each(["dialog.tsx", "sheet.tsx"])(
