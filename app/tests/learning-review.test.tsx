@@ -381,6 +381,22 @@ test("with people approving, the latest run shows and Learn now starts one", asy
   expect(view.queryByText(/Learning started/)).toBeNull();
 });
 
+test("where the backend's Learning runs no analysis on request, there is no Learn now and Skills says what Learning does", async () => {
+  review = { ...body(true), runsOffered: false };
+  const view = draw();
+  // What waits is still there to review.
+  await view.findByRole("heading", { name: "Proposed skills" });
+  expect(
+    await view.findByText(
+      "Learning collects your conversations; new Insights arrive with the next Learning engine.",
+    ),
+  ).toBeTruthy();
+  expect(view.queryByRole("button", { name: /^Learn from/ })).toBeNull();
+  expect(view.queryByText(/isn't available in the backend/)).toBeNull();
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(posts).toEqual([]);
+});
+
 test("a failed run says why, not only that it failed", async () => {
   review = body(true);
   const first = review.spaces[0];

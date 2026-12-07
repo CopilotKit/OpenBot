@@ -283,14 +283,37 @@ export function learningProposalQueryOptions(
   });
 }
 
-/** The analysis runs of a Bot's space, or the default, newest first. */
+/**
+ * What an app says where Learn now and analysis runs would be, when the backend's Learning collects conversations but
+ * runs no analysis on request (`runsOffered` false).
+ */
+export const RUNS_NOT_OFFERED =
+  "Learning collects your conversations; new Insights arrive with the next Learning engine.";
+
+/**
+ * Whether the backend's Learning runs an analysis on request, as an answer says it. Absent, as from a server before
+ * `runsOffered`, is yes: that server always offered Learn now.
+ */
+export function runsOffered(answer: { runsOffered?: boolean } | undefined) {
+  return answer?.runsOffered !== false;
+}
+
+/**
+ * The analysis runs of a Bot's space, or the default, newest first, and whether the backend's Learning offers runs at
+ * all (`runsOffered`): where it doesn't, the list is empty and Learn now is not shown.
+ */
 export function learningRunsQueryOptions(agentId?: string) {
   return queryOptions({
     queryKey: learningKeys.runs(agentId),
     retry: false,
     queryFn: async ({
       signal,
-    }): Promise<{ containerId: string | null; runs: LearningRunSummary[] }> => {
+    }): Promise<{
+      containerId: string | null;
+      runs: LearningRunSummary[];
+      runsOffered: boolean;
+    }> => {
+      let offered = true;
       const [containerId, runs] = await Promise.all([
         spaceFor(agentId, signal),
         everyPage(async (params) => {
@@ -299,10 +322,11 @@ export function learningRunsQueryOptions(agentId?: string) {
             { ...forBot(agentId), ...params },
             { signal, fallback: "Couldn't load analysis runs. Try again." },
           );
+          if (!runsOffered(page)) offered = false;
           return { items: page.runs, nextCursor: page.nextCursor };
         }),
       ]);
-      return { containerId, runs };
+      return { containerId, runs, runsOffered: offered };
     },
   });
 }

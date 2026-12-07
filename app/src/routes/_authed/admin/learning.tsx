@@ -72,6 +72,7 @@ import {
   learningProposalsQueryOptions,
   learningRunsQueryOptions,
   learningSettingsQueryOptions,
+  RUNS_NOT_OFFERED,
 } from "@/lib/learning/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { useCurrentOrganizationName } from "@/lib/organizations/queries";
@@ -279,6 +280,10 @@ export function LearningPage() {
     learningOverviewQueryOptions(selected || undefined),
   );
   const delivery = useQuery(learningDeliveryQueryOptions(selected));
+  // Where the backend's Learning runs no analysis on request, there is no run to say anything about.
+  const runsGone =
+    useQuery(learningRunsQueryOptions(selected || undefined)).data
+      ?.runsOffered === false;
   /*
    * The container OpenBot keeps for this organization alone, by the id the server gives it, or null
    * where it keeps none. Nothing that names a container is drawn until this has answered, so an id
@@ -572,11 +577,13 @@ export function LearningPage() {
                 )}
               </dl>
               <p className="text-sm">
-                {snapshot.hasActiveRun
-                  ? "An analysis is running."
-                  : snapshot.latestRunStatus
-                    ? `Latest analysis: ${snapshot.latestRunStatus}.`
-                    : "No analysis has run yet."}
+                {runsGone
+                  ? RUNS_NOT_OFFERED
+                  : snapshot.hasActiveRun
+                    ? "An analysis is running."
+                    : snapshot.latestRunStatus
+                      ? `Latest analysis: ${snapshot.latestRunStatus}.`
+                      : "No analysis has run yet."}
               </p>
               {/* Links into Intelligence's dashboard, where there is one to link to. */}
               {(snapshot.links.learning || snapshot.links.candidates) && (
@@ -659,8 +666,8 @@ export function LearningPage() {
           </Button>
           <p className="text-muted-foreground text-sm">
             OpenBot keeps project credentials on the server. Turning Learning
-            off here keeps settings and conversation assignments. Schedules stay
-            in the backend.
+            off here keeps settings and conversation assignments.
+            {runsGone ? null : " Schedules stay in the backend."}
           </p>
         </div>
       </PageSection>
@@ -693,6 +700,9 @@ export function proposalStatusWord(status: string): string | null {
  */
 function ProposedSkills({ agentId }: { agentId?: string }) {
   const proposals = useQuery(learningProposalsQueryOptions(agentId));
+  // Learn now only where the backend's Learning runs an analysis on request (`runsOffered`).
+  const runs = useQuery(learningRunsQueryOptions(agentId));
+  const runsGone = runs.data?.runsOffered === false;
   const learnNow = useMutation(startLearningRunMutationOptions(appQueryClient));
   const review = useMutation(
     reviewLearningProposalMutationOptions(appQueryClient),
@@ -704,17 +714,24 @@ function ProposedSkills({ agentId }: { agentId?: string }) {
       title="Proposed skills"
       description="Approve a skill to publish it to the Bots that use this container. Each decision is recorded in the audit log."
       action={
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={!containerId || learnNow.isPending}
-          onClick={() => learnNow.mutate(agentId)}
-        >
-          {learnNow.isPending ? "Starting…" : "Learn now"}
-        </Button>
+        runs.isPending || runsGone ? undefined : (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={!containerId || learnNow.isPending}
+            onClick={() => learnNow.mutate(agentId)}
+          >
+            {learnNow.isPending ? "Starting…" : "Learn now"}
+          </Button>
+        )
       }
     >
+      {runsGone && (
+        <p role="status" className="mt-4 text-muted-foreground text-sm">
+          {RUNS_NOT_OFFERED}
+        </p>
+      )}
       {learnNow.isSuccess && (
         <p role="status" className="mt-4 text-sm">
           Learning started. New skills appear here when it finishes.
@@ -737,7 +754,7 @@ function ProposedSkills({ agentId }: { agentId?: string }) {
       ) : proposals.data.proposals.length === 0 ? (
         <PageEmpty icon={IconSparkles} title="No proposed skills yet">
           OpenBot proposes skills once it has learned from finished
-          conversations. Learn now starts it.
+          conversations.{runsGone ? null : " Learn now starts it."}
         </PageEmpty>
       ) : (
         <PageRows>
@@ -874,6 +891,8 @@ function AnalysisRuns({ agentId }: { agentId?: string }) {
     ...learningRunsQueryOptions(agentId),
     refetchInterval: (query) => runPollInterval(query.state.data?.runs),
   });
+  // No runs to list where the backend's Learning runs none on request: Proposed skills says why.
+  if (runs.data?.runsOffered === false) return null;
   return (
     <PageSection
       title="Analysis runs"

@@ -1020,6 +1020,21 @@ test("on OpenBot Desktop a saved recording says what happens next, Learn now sta
   );
 });
 
+test("where the backend's Learning runs no analysis on request, a saved recording says what Learning does, with no Learn now", async () => {
+  state = savedMeeting();
+  review = { ...freshReview(), runsOffered: false };
+  const view = draw(<BrowserPage />);
+  expect(await view.findByText("Saved for Learning")).toBeTruthy();
+  expect(
+    view.getByText(
+      "Learning collects your conversations; new Insights arrive with the next Learning engine.",
+    ),
+  ).toBeTruthy();
+  expect(view.queryByRole("button", { name: "Learn now" })).toBeNull();
+  expect(view.queryByText("Learning is off")).toBeNull();
+  expect(writes).toEqual([]);
+});
+
 test("on OpenBot Desktop a skill learned from the saved recording says so, with Try it opening a new conversation with the task", async () => {
   state = savedMeeting();
   review.spaces[0] = {

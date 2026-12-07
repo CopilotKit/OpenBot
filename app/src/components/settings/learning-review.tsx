@@ -30,6 +30,8 @@ import {
   learningKeys,
   personalProposalQueryOptions,
   personalReviewQueryOptions,
+  RUNS_NOT_OFFERED,
+  runsOffered,
 } from "@/lib/learning/queries";
 import {
   type Failure,
@@ -220,6 +222,8 @@ export function LearningReview({
     (source) => source.proposals === null && !source.unavailable,
   );
   const unavailable = sources.some((source) => source.unavailable);
+  // Where the backend's Learning runs no analysis on request, there is no Learn now to offer, only what it does.
+  const runsGone = !runsOffered(review.data);
   // Sources that share a label are one group: the same words to the person, one Learn now.
   const groups: {
     kind: "recordings" | "conversations";
@@ -288,7 +292,12 @@ export function LearningReview({
   const waiting = groups.flatMap((group) => group.waiting);
   return (
     <>
-      {canReview && groups.length > 0 && (
+      {runsGone && groups.length > 0 && !unavailable && (
+        <p className="mt-4 text-muted-foreground text-sm" role="status">
+          {RUNS_NOT_OFFERED}
+        </p>
+      )}
+      {canReview && groups.length > 0 && !runsGone && (
         <PageRows>
           {groups.map((group, index) => {
             const title =
