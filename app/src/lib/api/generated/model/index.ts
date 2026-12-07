@@ -1546,6 +1546,7 @@ export * from "./recheckConnectionHeaders";
 export * from "./recheckSharedConnectionHeaders";
 export * from "./reconnectApp";
 export * from "./recordAppErrorHeaders";
+export * from "./recordAppOpenHeaders";
 export * from "./recordConversationActivityHeaders";
 export * from "./recordDesktopInstallationHeaders";
 export * from "./recorderActivity";

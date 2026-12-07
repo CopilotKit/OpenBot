@@ -2545,6 +2545,57 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/people/me/app-opens:
+    post:
+      tags:
+        - Product events
+      operationId: recordAppOpen
+      summary: Record that the caller opened the signed-in app
+      description: >-
+        Tell OpenBot that the caller opened the signed-in app: the web app
+        or the OpenBot Desktop window, each time it loads signed in, whether
+        they signed in just now or already had a session. OpenBot reads which
+        app it was from the `OpenBot-Client` header, as it does for a run, so
+        the request has no body. An app open is the person's, not an
+        organization's, so the address names none. It is best effort: a
+        client sends one per load with a new Idempotency-Key and keepalive,
+        waits on nothing, and treats any answer but 204 alike, never
+        retrying, so a server without the operation, which answers 404,
+        changes nothing. Each accepted report goes out with the rest of
+        OpenBot's product telemetry, beside the caller's pseudonym, never
+        their email or account id. Inside OpenBot Desktop, the window sends
+        it only while Desktop's Share usage data is on. Where this OpenBot
+        has product telemetry switched off, it is accepted and dropped.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: >-
+            The report is accepted, including where product telemetry is
+            switched off and it is dropped.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
 components:
   parameters:
     ConversationLimit:
