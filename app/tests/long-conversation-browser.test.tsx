@@ -224,8 +224,14 @@ async function open(
     const font = join(figtree, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
-    const groupRead = groupAnswer(path, new URL(route.request().url()));
-    if (groupRead) return route.fulfill({ json: groupRead });
+    const asked = new URL(route.request().url());
+    const groupRead = groupAnswer(path, asked);
+    if (groupRead) {
+      // An older page takes a moment, as a read does, so the view has stopped moving before it lands.
+      if (asked.searchParams.has("cursor"))
+        await new Promise((resolve) => setTimeout(resolve, 2_500));
+      return route.fulfill({ json: groupRead });
+    }
     if (path.startsWith("/api/"))
       return route.fulfill({ status: 404, json: { detail: "Not found." } });
     return route.fulfill({
@@ -268,6 +274,23 @@ function firstInView(page: Page) {
   }, VIEWPORT);
 }
 
+/**
+ * Once the view has stopped moving: a wheel's scroll can still be going after its last event (WebKit
+ * on Linux carries it on), and a place measured meanwhile is not where the reader ends up.
+ */
+async function settled(page: Page, selector: string) {
+  let last = Number.NaN;
+  for (let still = 0, tries = 0; still < 3 && tries < 50; tries += 1) {
+    await page.waitForTimeout(100);
+    const now = await page.evaluate(
+      (s) => (document.querySelector(s) as HTMLElement).scrollTop,
+      selector,
+    );
+    still = now === last ? still + 1 : 0;
+    last = now;
+  }
+}
+
 /** Where a row sits below the top of the view now. */
 function offsetOf(page: Page, id: string) {
   return page.evaluate(
@@ -308,7 +331,13 @@ describe.skipIf(!asked)("a long conversation", () => {
       for (const width of WIDTHS)
         for (const total of TOTALS)
           test(`opens at its newest message and reads older pages with the reader held in place, in ${engine}, ${theme}, at ${width}px, with ${total.toLocaleString("en")} messages`, async () => {
-            const page = await open(engine, theme, width, `total=${total}`);
+            // The page takes long enough to come that the view has stopped moving before it does.
+            const page = await open(
+              engine,
+              theme,
+              width,
+              `total=${total}&delay=2500`,
+            );
             const name = `long-${total}-${engine}-${theme}-${width}`;
             try {
               // The newest message is in view; the first is nowhere on the page.
@@ -320,6 +349,7 @@ describe.skipIf(!asked)("a long conversation", () => {
 
               // Scrolled to the top of what is held, the older page is asked for, and said so.
               await toTheTop(page);
+              await settled(page, VIEWPORT);
               const before = await firstInView(page);
               await page
                 .locator('[data-older-messages="reading"]')
@@ -405,6 +435,10 @@ describe.skipIf(!asked)("a long conversation", () => {
               )
                 break;
             }
+            await page
+              .locator('[data-older-messages="reading"]')
+              .waitFor({ timeout: 5_000 });
+            await settled(page, "div:has(> [data-transcript-column])");
             const held = `Line ${GROUP_LINES - 100}:`;
             const before = await lineTop(held);
             await shoot(page, `${name}-loading`);
