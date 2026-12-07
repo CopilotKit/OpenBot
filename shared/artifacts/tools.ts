@@ -35,6 +35,12 @@ export const ARTIFACT_VERSIONS_TOOL = "artifact_versions";
 export const ARTIFACT_RESTORE_TOOL = "artifact_restore";
 export const ARTIFACT_EXPORT_TOOL = "artifact_export";
 export const ARTIFACT_SHARE_TOOL = "artifact_share";
+/**
+ * Pin an artifact for the person, or unpin it. Named in OpenBot's own namespace, as every tool added
+ * since the rule is (shared/tests/own-tool-namespace.test.ts): a connected Bot's framework refuses a
+ * tool whose name it already holds, and the artifact tools named before the rule keep theirs.
+ */
+export const ARTIFACT_PIN_TOOL = "openbot_artifact_pin";
 
 /** Every artifact tool, in the order a Bot is offered them. */
 export const ARTIFACT_TOOLS = [
@@ -49,6 +55,7 @@ export const ARTIFACT_TOOLS = [
   ARTIFACT_RESTORE_TOOL,
   ARTIFACT_EXPORT_TOOL,
   ARTIFACT_SHARE_TOOL,
+  ARTIFACT_PIN_TOOL,
 ] as const;
 
 export type ArtifactToolName = (typeof ARTIFACT_TOOLS)[number];
@@ -154,7 +161,7 @@ export const artifactCreateParameters = z.object({
   kind: z
     .enum(ARTIFACT_KIND_NAMES)
     .describe(
-      "What it is. Prefer a typed kind: document for prose, slides for a deck, dashboard for figures and charts, sheet for rows and columns, diagram for a flow or a structure. Use page only for something interactive, or a look the typed kinds can't give.",
+      "What it is. Prefer a typed kind: document for prose, slides for a deck, dashboard for figures and charts, sheet for rows and columns, diagram for a flow or a structure. Use page only for what the typed kinds can't hold or show.",
     ),
   title: z.string().min(1).max(200).describe("What it is called."),
   content: artifactContentParameter,
@@ -237,6 +244,20 @@ export const artifactRenameParameters = z.object({
     .min(1)
     .max(200)
     .describe("Its new name, as the person will see it."),
+});
+
+/**
+ * A pin is the person's own (the API's `updateArtifact` with `pinned`): it puts the artifact on their
+ * Pinned list on Artifacts, changes nothing anybody else sees, and makes no version, so it takes no
+ * `if_version`.
+ */
+export const artifactPinParameters = z.object({
+  id: artifactId,
+  pinned: z
+    .boolean()
+    .describe(
+      "true pins it for the person; false unpins it. Either way only their own Pinned list changes.",
+    ),
 });
 
 export const artifactReadParameters = z.object({
@@ -418,7 +439,7 @@ export function artifactShareAsk(args: unknown, target: unknown): string {
 /** Every tool's description, written for the model. */
 export const ARTIFACT_TOOL_DESCRIPTIONS: Record<ArtifactToolName, string> = {
   [ARTIFACT_CREATE_TOOL]:
-    "Make an artifact: a document, deck, dashboard, sheet, diagram or page the person can open beside the conversation, keep, edit and share, with its own link and version history. Use it for substantial work they will want to keep, reuse or share, not for short answers. Make one artifact per piece of work and change it afterwards rather than making another. It is private to the person you work for until it is shared. Answers with its id, its version (1) and its link.",
+    "Make an artifact: a document, deck, dashboard, sheet, diagram or page the person can open beside the conversation, keep, edit and share, with its own link and version history. Use it when the person asks for a document or a website, mentions sharing, or asks to keep or save something, and for larger or more complex work, such as an answer with several views or an analysis across many figures. Not for a quick answer they take in at a glance: give that in the conversation, in text or drawn. Make one artifact per piece of work and change it afterwards rather than making another. It is private to the person you work for until it is shared. Answers with its id, its version (1) and its link.",
   [ARTIFACT_EDIT_TOOL]:
     "Change part of an artifact by replacing exact pieces of text. Best for small changes: a sentence, a figure, a heading, a few lines. Each old text must appear exactly once; if one matches nothing or more than once, nothing is changed and you are told which one and how many times it matched, so read the artifact again and send a piece that is unique. Answers with the new version and the link.",
   [ARTIFACT_REWRITE_TOOL]:
@@ -439,6 +460,8 @@ export const ARTIFACT_TOOL_DESCRIPTIONS: Record<ArtifactToolName, string> = {
     "Turn an artifact into a real file the person can download, such as a .pptx, .docx, .xlsx or .pdf, and put it in this conversation. Use it only when the person asks for a file; otherwise the artifact itself is the result. Answers with the file.",
   [ARTIFACT_SHARE_TOOL]:
     "Change who can open an artifact: make it visible to the organization or to anyone with its link, or back to private, and share it with people or teams as viewers or editors, or take them off. OpenBot asks the person before anything changes, so don't ask them first. Answers with who can open it now.",
+  [ARTIFACT_PIN_TOOL]:
+    "Pin an artifact for the person you work for, or unpin it with pinned false. A pin is theirs alone: the artifact goes on their Pinned list on the Artifacts page, nobody else sees it pinned, and its content, versions and who can open it stay as they are. Use it only when the person asks to pin or unpin something, never on your own. Answers with the artifact and whether it is pinned now.",
 };
 
 /** The parameters of every tool, by name. */
@@ -454,6 +477,7 @@ export const ARTIFACT_TOOL_PARAMETERS = {
   [ARTIFACT_RESTORE_TOOL]: artifactRestoreParameters,
   [ARTIFACT_EXPORT_TOOL]: artifactExportParameters,
   [ARTIFACT_SHARE_TOOL]: artifactShareParameters,
+  [ARTIFACT_PIN_TOOL]: artifactPinParameters,
 } as const satisfies Record<ArtifactToolName, z.ZodType>;
 
 /* ------------------------------------------------------------------------------------------------
@@ -528,6 +552,8 @@ export type ArtifactAnswer =
     }
   /** rename: the artifact under its new name, at the version it was already at, and the old name. */
   | { ok: true; artifact: ArtifactRef; renamed: { from: string } }
+  /** pin: the artifact, at the version it was already at, and whether it is pinned for the person now. */
+  | { ok: true; artifact: ArtifactRef; pinned: boolean }
   /** read: the artifact, the version read and its content. */
   | {
       ok: true;
@@ -751,6 +777,9 @@ export function readArtifactAnswer(text: unknown): ArtifactAnswer | null {
       currentVersion: answer.currentVersion,
       content: answer.content,
     };
+  // A pin says only whether it is pinned now; read before the plain write it would otherwise look like.
+  if (typeof answer.pinned === "boolean")
+    return { ok: true, artifact, pinned: answer.pinned };
   const renamed = parsedObject(answer.renamed);
   if (renamed) {
     if (typeof renamed.from !== "string") return null;

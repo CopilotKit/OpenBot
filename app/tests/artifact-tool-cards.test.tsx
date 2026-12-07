@@ -216,7 +216,7 @@ test("Open on the card opens the artifact beside the conversation, at the versio
   );
 });
 
-test("an artifact's calls are never folded into the steps line, all eleven of them", async () => {
+test("an artifact's calls are never folded into the steps line, every one of them", async () => {
   // Two calls in a row would fold into "Used 2 tools" if the app drew no card for them.
   const view = draw(
     turn([CASES.read, CASES.edit, CASES.versions, CASES.share]),
@@ -257,6 +257,7 @@ test("an artifact's calls are never folded into the steps line, all eleven of th
     "Restore a version",
     "Make a file",
     "Share an artifact",
+    "Pin an artifact",
   ])
     expect(all.getByText(`${words}, interrupted`)).toBeTruthy();
 });
@@ -495,6 +496,66 @@ test("a rename on its way names the new title, and one that didn't happen says s
   });
 });
 
+test("a pin is the artifact with the Artifacts page's filled pin, and an unpin its crossed-out one", async () => {
+  await bothWays([CASES.pin], async (view) => {
+    const card = await view.findByRole("region", {
+      name: "Pinned Q4 launch plan",
+    });
+    expect(card.getAttribute("data-slot")).toBe("artifact-pin");
+    expect(
+      card.querySelector("[data-pinned]")?.getAttribute("data-pinned"),
+    ).toBe("true");
+    expect(said(card)).toContain("Document · v3");
+    expect(said(card)).toContain("Pinned for you");
+    expect(said(card)).toContain("It's under Pinned on the Artifacts page.");
+    expect(said(view.container)).not.toContain('"ok"');
+  });
+  await bothWays([CASES.unpin], async (view) => {
+    const card = await view.findByRole("region", {
+      name: "Unpinned Board update, November",
+    });
+    expect(
+      card.querySelector("[data-pinned]")?.getAttribute("data-pinned"),
+    ).toBe("false");
+    expect(said(card)).toContain("Slides · v5");
+    expect(said(card)).toContain("Unpinned");
+    expect(said(card)).not.toContain("Pinned for you");
+  });
+
+  // Open opens the artifact beside the conversation.
+  const view = draw(turn([CASES.pin]));
+  fireEvent.click(
+    await view.findByRole("button", { name: "Open Q4 launch plan" }),
+  );
+  await waitFor(() =>
+    expect(view.router.state.location.search).toMatchObject({
+      artifact: PLAN.id,
+    }),
+  );
+});
+
+test("a pin on its way shimmers, and one that didn't happen says so", async () => {
+  const running = draw(turn([CASES.pinRunning]), true);
+  const line = await running.findByText("Pinning an artifact");
+  expect(line.closest(".tool-line-running")).not.toBeNull();
+  cleanup();
+
+  await bothWays([CASES.pinForbidden], async (view) => {
+    const notice = await view.findByText(
+      "Didn't pin the artifact. It isn't allowed here.",
+    );
+    expect(
+      notice.closest("[data-slot=artifact-notice]")?.getAttribute("data-tone"),
+    ).toBe("blocked");
+    expect(view.container.querySelector("[data-slot=artifact-pin]")).toBe(null);
+  });
+  await bothWays([CASES.pinNotFound], async (view) => {
+    expect(await view.findByText("Didn't pin the artifact")).toBeTruthy();
+    expect(view.container.querySelector("[data-slot=artifact-pin]")).toBe(null);
+    expect(said(view.container)).not.toContain('"ok"');
+  });
+});
+
 test("a page that built with warnings shows them in its card, each by its place, never as JSON", async () => {
   await bothWays([CASES.pageWarnings], async (view) => {
     const open = await view.findByRole("button", {
@@ -621,6 +682,8 @@ test("a built-in Bot's answer, stored encoded twice, draws exactly what a connec
     CASES.edit,
     CASES.restore,
     CASES.rename,
+    CASES.pin,
+    CASES.unpin,
     CASES.pageWarnings,
     CASES.read,
     CASES.list,

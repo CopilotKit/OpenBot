@@ -20,13 +20,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { BotTypeahead, useBotPicks } from "@/components/agents/bot-typeahead";
+import { IconSelector } from "@/components/icons";
+import { type AgentProfile, botsByIdQueryOptions } from "@/lib/agents/queries";
 import type {
   ConsentAnswer,
   ConsentInfo,
@@ -76,7 +76,10 @@ export const CAPABILITY_WORDS: Record<
  * page is waiting on the answer right now, and only this person can give it.
  *
  * For apps, the person also picks which of their Bots the page acts through, so whose apps it gets;
- * the Bot that made the artifact first when they may use it.
+ * the Bot that made the artifact first when they may use it. The pick is a search, as every Bot
+ * picker is: the Bot that made it is read by id, the first choice otherwise is the first of the
+ * person's pinned Bots (or of their Bots by name), and any other is found by typing. The list of
+ * every Bot is never downloaded to fill it.
  */
 export function PageConsentDialog({
   request,
@@ -86,28 +89,36 @@ export function PageConsentDialog({
   request: ConsentInfo | null;
   onAnswer: (answer: ConsentAnswer) => void;
 }) {
-  const bots = useQuery({
-    ...agentListQueryOptions(),
-    enabled: request?.capability === "apps",
+  const apps = request?.capability === "apps";
+  const defaultBotId =
+    request?.capability === "apps" ? request.defaultBotId : null;
+  const byId = useQuery(
+    botsByIdQueryOptions(defaultBotId ? [defaultBotId] : []),
+  );
+  // A Bot the person hid is still theirs to use, but it isn't offered first, as their list leaves it out.
+  const madeIt = byId.data?.find(
+    (bot) => bot.id === defaultBotId && !bot.hidden,
+  );
+  const firstPicks = useBotPicks({
+    query: "",
+    untyped: "pinned-or-first",
+    enabled: apps,
   });
-  const [botId, setBotId] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<AgentProfile | null>(null);
+  const [picking, setPicking] = useState(false);
   const pickerId = useId();
+  // A new question starts from its own default, never from the last answer's Bot.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on a new request alone.
   useEffect(() => {
-    if (request?.capability !== "apps") return;
-    const mine = bots.data ?? [];
-    setBotId(
-      mine.find((bot) => bot.id === request.defaultBotId)?.id ??
-        mine[0]?.id ??
-        null,
-    );
-  }, [request, bots.data]);
+    setChosen(null);
+    setPicking(false);
+  }, [request]);
+  const readingDefault =
+    apps && ((defaultBotId !== null && byId.isPending) || !firstPicks.bots);
+  const bot = chosen ?? madeIt ?? firstPicks.bots?.[0] ?? null;
+  const botId = bot?.id ?? null;
 
   const words = request ? CAPABILITY_WORDS[request.capability] : null;
-  const apps = request?.capability === "apps";
-  const items = (bots.data ?? []).map((bot) => ({
-    value: bot.id,
-    label: bot.name,
-  }));
   return (
     <Dialog
       onOpenChange={(open) => {
@@ -128,34 +139,81 @@ export function PageConsentDialog({
                 <label className="font-medium text-sm" htmlFor={pickerId}>
                   Use the apps of
                 </label>
-                {bots.isPending ? null : items.length === 0 ? (
+                {readingDefault && !bot ? null : !bot ? (
                   <p className="text-muted-foreground text-sm">
                     You have no Bots yet, so there are no apps to give it.
                   </p>
                 ) : (
-                  <Select
-                    items={items}
-                    onValueChange={(value) => {
-                      if (typeof value === "string") setBotId(value);
-                    }}
-                    value={botId}
-                  >
-                    <SelectTrigger className="w-full" id={pickerId}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {(bots.data ?? []).map((bot) => (
-                        <SelectItem key={bot.id} value={bot.id}>
-                          <BotOrb
-                            name={bot.name}
-                            seed={bot.avatarSeed}
-                            size={16}
-                          />
-                          {bot.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <Popover onOpenChange={setPicking} open={picking}>
+                    <PopoverTrigger
+                      id={pickerId}
+                      render={
+                        <Button
+                          className="w-full justify-between font-normal"
+                          variant="outline"
+                        />
+                      }
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <BotOrb
+                          name={bot.name}
+                          seed={bot.avatarSeed}
+                          size={16}
+                        />
+                        <span className="truncate">{bot.name}</span>
+                      </span>
+                      <IconSelector className="size-4 shrink-0 text-muted-foreground" />
+                    </PopoverTrigger>
+                    <PopoverContent
+                      align="start"
+                      className="w-(--anchor-width) min-w-72 max-w-[calc(100vw-2rem)]"
+                      collisionPadding={16}
+                    >
+                      {picking ? (
+                        <BotTypeahead
+                          autoFocus
+                          avatar={(one) => (
+                            <BotOrb
+                              name={one.name}
+                              seed={one.avatarSeed}
+                              size={20}
+                            />
+                          )}
+                          chooseWord="Use"
+                          extra={
+                            madeIt
+                              ? [
+                                  {
+                                    key: `bot-${madeIt.id}`,
+                                    botId: madeIt.id,
+                                    label: madeIt.name,
+                                    media: (
+                                      <BotOrb
+                                        name={madeIt.name}
+                                        seed={madeIt.avatarSeed}
+                                        size={20}
+                                      />
+                                    ),
+                                    onChoose: () => {
+                                      setChosen(madeIt);
+                                      setPicking(false);
+                                    },
+                                  },
+                                ]
+                              : []
+                          }
+                          label="Bots whose apps it can use"
+                          name="Search your Bots"
+                          onChoose={(one) => {
+                            setChosen(one);
+                            setPicking(false);
+                          }}
+                          unavailable={() => null}
+                          variant="inline"
+                        />
+                      ) : null}
+                    </PopoverContent>
+                  </Popover>
                 )}
               </DialogBody>
             ) : null}

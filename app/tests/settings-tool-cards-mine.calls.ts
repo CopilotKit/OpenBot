@@ -1,0 +1,385 @@
+import { ranResult } from "./settings-tool-cards-admin.calls";
+
+/**
+ * The person's-own tools' calls (`manage_my_connections`, `manage_my_membership` and the
+ * `update_my_settings` additions) that settings-tool-cards-mine.fixture.tsx and
+ * settings-tool-cards-mine.test.tsx draw in a conversation, each as the server answers it: waiting
+ * on the person (an approval request whose target carries the tool's preview), ran (the tool's
+ * structured output as the server writes it for the model), or refused (the refusal and its words).
+ *
+ * The outputs are shaped as the backend's tools/mine-connections.ts and mine-membership.ts answer.
+ * Labels only: nothing here is, or looks like, a key, a token or a password.
+ */
+
+export type Change = {
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+  summary: string;
+  changes: { label: string; before: string | null; after: string | null }[];
+  affected?: string;
+  bot?: { id: string; name: string };
+};
+
+export type MineCall = {
+  id: string;
+  scene: "connections" | "membership" | "devices";
+  ask: string;
+  tool: "manage_my_connections" | "manage_my_membership" | "update_my_settings";
+  args: Record<string, unknown>;
+  /** The preview while it waits, and the change it made once it ran. */
+  change?: Change;
+  /** The tool's own output fields, once it ran. */
+  output?: Record<string, unknown>;
+  state: "waiting" | "done" | "refused";
+  /** What the transcript holds as the call's result, if it has one yet. */
+  result?: string;
+};
+
+const change = (
+  summary: string,
+  rows: Change["changes"],
+  rest: Partial<Change> = {},
+): Change => ({
+  before: Object.fromEntries(rows.map((row) => [row.label, row.before])),
+  after: Object.fromEntries(rows.map((row) => [row.label, row.after])),
+  summary,
+  changes: rows,
+  ...rest,
+});
+
+const ran = (call: Omit<MineCall, "state" | "result">): MineCall => ({
+  ...call,
+  state: "done",
+  result: ranResult({ ...call.output, ...(call.change ?? {}) }),
+});
+
+const REVOKE_KEY = change(
+  'Revoke your API key "Nightly report". Anything that uses it stops working right away. You can\'t undo this: make a new key on API keys if you need one.',
+  [{ label: 'API key "Nightly report"', before: "Active", after: "Revoked" }],
+  { affected: "Anything that uses this key." },
+);
+
+const DISCONNECT_GMAIL = change(
+  "Disconnect your Gmail account. Your Bots lose access to it everywhere. To use it again, connect it again on Apps.",
+  [
+    { label: "Gmail", before: "Connected", after: "Not connected" },
+    { label: "Google Calendar", before: "Connected", after: "Not connected" },
+  ],
+  {
+    affected:
+      "It's one sign-in with Google Calendar, so those are disconnected too.",
+  },
+);
+
+const JOIN = change(
+  "Join Harbor Legal as a member. This conversation stays where it is. To switch, press your name at the foot of the sidebar and choose it.",
+  [{ label: "Harbor Legal", before: "Invited as member", after: "Member" }],
+);
+
+const REMOVE_PHONE = {
+  before: {
+    notifications: {
+      devices: [{ id: "dev_ios", label: "iOS (added 3 Dec 2026)" }],
+      destinations: [
+        { id: "bind_slack", label: "Slack (Scout)", botId: "bot-scout" },
+      ],
+    },
+  },
+  after: { notifications: { devices: [], destinations: [] } },
+  summary:
+    "Remove iOS (added 3 Dec 2026) from your devices, so it gets no more notifications. Disconnect Slack (Scout), so that Bot stops reaching you there.",
+  changes: [
+    {
+      label: "Your devices: iOS (added 3 Dec 2026)",
+      before: "Gets notifications",
+      after: "Removed",
+    },
+    {
+      label: "Connected destinations: Slack (Scout)",
+      before: "Connected",
+      after: "Disconnected",
+    },
+  ],
+};
+
+export const LIST_OUTPUT = {
+  action: "list",
+  summary:
+    "You have 3 apps, 1 AI of your own, 2 API keys, 1 saved login, 1 Recorder browser and 1 folder connected.",
+  apps: [
+    {
+      id: "gmail",
+      name: "Gmail",
+      connectedAt: "2026-11-02T09:00:00.000Z",
+      needsReconnect: false,
+    },
+    {
+      id: "notion",
+      name: "Notion",
+      connectedAt: "2026-11-10T09:00:00.000Z",
+      needsReconnect: false,
+    },
+    {
+      id: "composio-salesforce",
+      name: "Salesforce",
+      connectedAt: "2026-10-21T09:00:00.000Z",
+      needsReconnect: true,
+    },
+  ],
+  ai: [
+    {
+      id: "ai_anthropic",
+      provider: "Anthropic",
+      providerId: "anthropic",
+      model: "claude-sonnet-4-5",
+      isDefault: true,
+      ready: true,
+    },
+  ],
+  apiKeys: [
+    {
+      id: "key_nightly",
+      name: "Nightly report",
+      createdAt: "2026-11-20T09:00:00.000Z",
+      expiresAt: null,
+      lastUsedAt: "2026-12-05T22:00:00.000Z",
+    },
+    {
+      id: "key_sheets",
+      name: "Sheets sync for the quarterly freight reconciliation workbook",
+      createdAt: "2026-10-01T09:00:00.000Z",
+      expiresAt: "2027-01-01T09:00:00.000Z",
+      lastUsedAt: null,
+    },
+  ],
+  savedLogins: [
+    {
+      id: "login_portal",
+      site: "carrier-portal.northwind-freight.example",
+      username: "dana.whitfield@northwind.example",
+      lastUsedAt: "2026-12-01T10:00:00.000Z",
+    },
+  ],
+  browsers: [
+    {
+      id: "rec_chrome",
+      label: "Chrome on Dana's MacBook",
+      via: "web",
+      connectedAt: "2026-11-12T09:00:00.000Z",
+      recording: false,
+      lastUsedAt: "2026-12-04T10:00:00.000Z",
+    },
+  ],
+  folders: [
+    {
+      id: "grant_invoices",
+      folder: "Invoices 2026",
+      botId: "bot-scout",
+      botName: "Scout",
+    },
+  ],
+  screen: { label: "Apps", path: "/connections" },
+};
+
+export const MINE_CALLS: MineCall[] = [
+  ran({
+    id: "call-list",
+    scene: "connections",
+    ask: "What have I connected?",
+    tool: "manage_my_connections",
+    args: { action: "list" },
+    output: LIST_OUTPUT,
+  }),
+  {
+    id: "call-revoke-waiting",
+    scene: "connections",
+    ask: "Revoke my Nightly report key.",
+    tool: "manage_my_connections",
+    args: { action: "revoke_api_key", id: "Nightly report" },
+    change: REVOKE_KEY,
+    state: "waiting",
+  },
+  ran({
+    id: "call-revoke-done",
+    scene: "connections",
+    ask: "Allowed.",
+    tool: "manage_my_connections",
+    args: { action: "revoke_api_key", id: "Nightly report" },
+    change: REVOKE_KEY,
+    output: {
+      action: "revoke_api_key",
+      done: {
+        kind: "api_key",
+        label: "Nightly report",
+        detail: "Anything that used it stops working right away.",
+      },
+      screen: { label: "API keys", path: "/settings/api-keys" },
+    },
+  }),
+  ran({
+    id: "call-disconnect-done",
+    scene: "connections",
+    ask: "Disconnect Gmail.",
+    tool: "manage_my_connections",
+    args: { action: "disconnect_app", id: "Gmail" },
+    change: DISCONNECT_GMAIL,
+    output: {
+      action: "disconnect_app",
+      done: {
+        kind: "app",
+        label: "Gmail",
+        detail: "Your Bots lose access to it everywhere.",
+      },
+      screen: { label: "Gmail", path: "/connections/gmail" },
+    },
+  }),
+  {
+    id: "call-reset-refused",
+    scene: "connections",
+    ask: "Reset Scout's browser every night.",
+    tool: "manage_my_connections",
+    args: { action: "reset_bot_browser", id: "Scout" },
+    state: "refused",
+    result:
+      "Refused. This cuts off something of yours, so it only happens when you ask for it in a conversation. Nobody asked for it here, so it wasn't done.",
+  },
+  ran({
+    id: "call-orgs",
+    scene: "membership",
+    ask: "Which organizations am I in?",
+    tool: "manage_my_membership",
+    args: { action: "list" },
+    output: {
+      action: "list",
+      summary: "You're in 2 organizations, with 1 invitation waiting.",
+      organizations: [
+        {
+          id: "default",
+          name: "Northwind Freight",
+          role: "owner",
+          current: true,
+        },
+        {
+          id: "org_ops",
+          name: "Northwind Ops",
+          role: "member",
+          current: false,
+        },
+      ],
+      invitations: [
+        {
+          id: "inv_harbor",
+          organization: "Harbor Legal",
+          role: "member",
+          invitedBy: "Sara Lindqvist",
+          expired: false,
+          expiresAt: "2026-12-11T09:00:00.000Z",
+        },
+        {
+          id: "inv_old",
+          organization: "Bayside Logistics Cooperative of the Western Seaboard",
+          role: "admin",
+          invitedBy: "Tom Becker",
+          expired: true,
+          expiresAt: "2026-10-08T09:00:00.000Z",
+        },
+      ],
+      screen: { label: "Invitations", path: "/invitations" },
+    },
+  }),
+  {
+    id: "call-join-waiting",
+    scene: "membership",
+    ask: "Accept the Harbor Legal invitation.",
+    tool: "manage_my_membership",
+    args: { action: "accept_invitation", id: "Harbor Legal" },
+    change: JOIN,
+    state: "waiting",
+  },
+  ran({
+    id: "call-join-done",
+    scene: "membership",
+    ask: "Allowed.",
+    tool: "manage_my_membership",
+    args: { action: "accept_invitation", id: "Harbor Legal" },
+    change: JOIN,
+    output: {
+      action: "accept_invitation",
+      organization: { id: "org_harbor", name: "Harbor Legal", role: "member" },
+      screen: { label: "Invitations", path: "/invitations" },
+    },
+  }),
+  {
+    id: "call-leave-refused",
+    scene: "membership",
+    ask: "Leave Northwind Freight.",
+    tool: "manage_my_membership",
+    args: { action: "leave_organization" },
+    state: "refused",
+    result:
+      "Refused. You're the only owner of Northwind Freight, so you can't leave it. Make someone else an owner first.",
+  },
+  {
+    id: "call-phone-waiting",
+    scene: "devices",
+    ask: "Stop notifications to my old iPhone and stop Scout reaching me in Slack.",
+    tool: "update_my_settings",
+    args: {
+      notifications: {
+        removeDevices: ["iOS"],
+        disconnectDestinations: ["Slack Scout"],
+      },
+    },
+    change: REMOVE_PHONE as unknown as Change,
+    state: "waiting",
+  },
+  ran({
+    id: "call-phone-done",
+    scene: "devices",
+    ask: "Allowed.",
+    tool: "update_my_settings",
+    args: {
+      notifications: {
+        removeDevices: ["iOS"],
+        disconnectDestinations: ["Slack Scout"],
+      },
+    },
+    change: REMOVE_PHONE as unknown as Change,
+    output: {},
+  }),
+];
+
+/** Why each tool's approval asks every time, as the server says it. */
+const ASKS: Record<MineCall["tool"], string> = {
+  manage_my_connections:
+    "This cuts off something of yours, so it asks you every time.",
+  manage_my_membership:
+    "This changes which organizations you're in, so it asks you every time.",
+  update_my_settings:
+    "This stops your Bots reaching you, so it asks you every time.",
+};
+
+/** The approval requests the waiting calls opened, as the approvals API lists them. */
+export function mineWaitingRequests(): unknown[] {
+  return MINE_CALLS.filter((call) => call.state === "waiting").map((call) => ({
+    id: `approval-${call.id}`,
+    status: "pending",
+    createdAt: "2026-12-06T10:00:00.000Z",
+    action: {
+      botId: "scout",
+      toolRef: `openbot-settings/${call.tool}`,
+      effect: "write",
+      scope: "openbot-settings",
+      threadId: `thread-${call.scene}`,
+      toolCallId: call.id,
+      args: call.args,
+      target: { change: call.change },
+      policy: {
+        behaviour: "ask",
+        source: "safety",
+        reason: ASKS[call.tool],
+        closed: true,
+      },
+    },
+  }));
+}

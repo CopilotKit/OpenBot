@@ -242,15 +242,26 @@ factories already hold.
 5. Give `mutationFn` exactly one parameter. For a single value that is the value
    (`agentId: string`); for more than one it is a named `variables` object
    (`{ agentId: string; input: AgentInput }`).
-6. Invalidate on success — never patch the cache by hand:
+6. Put the server's answer in the cache, then invalidate without waiting:
 
    ```ts
-   onSuccess: () => queryClient.invalidateQueries({ queryKey: agentKeys.all })
+   onSuccess: (bot) => {
+     putBot(queryClient, bot); // setQueryData with what the server answered
+     inBackground(queryClient.invalidateQueries({ queryKey: agentKeys.all }));
+   },
    ```
 
-   With several writes in one file, wrap that in a private `invalidate<Entity>(queryClient)` helper.
-   Server-derived fields are the reason: a hand-patched cache entry is a guess at what the server
-   decided, and it is wrong the first time the server adds a rule.
+   TanStack Query waits for a promise a mutation callback returns, so `onSuccess: () =>
+   invalidateQueries(...)` holds the press until every list under the key has been read again: a
+   second round trip before a sheet closes or a page opens. Write only what the server's answer
+   says (the entity it returned, the row it deleted, the `enabled` it reports), never a guess at
+   what it derived; the refetch `inBackground` starts corrects the rest. With several writes in one
+   file, wrap the invalidation in a private `invalidate<Entity>(queryClient)` helper.
+
+   A write whose answer says nothing a screen can draw, edited in place where the screen shows the
+   pressed value from the mutation's `variables` while it is pending, keeps returning its
+   invalidation: that is what keeps the pressed value on screen until the read that carries it
+   lands (TanStack's "via the UI" optimistic update).
 7. `queryClient.removeQueries` instead of `invalidateQueries` when the data should stop existing
    rather than be refetched. Sign-out is the only current case
    (`lib/auth/mutations.ts`).
@@ -373,7 +384,8 @@ factories already hold.
 | `const queryClient = useQueryClient()` | A hook call and a local binding for an object that is one import away, and unavailable outside a component | `import { queryClient } from "@/query-client"` |
 | `new QueryClient()` anywhere outside `app/src/query-client.ts` | A second cache; queries written by one client are invisible to the other | Import the singleton. A test needing isolation constructs its own and passes it explicitly |
 | `useQuery({ queryKey: ["agents"], ... })` at a call site | An inline key drifts from the factory and silently stops matching invalidations | Call the factory: `useQuery(agentListQueryOptions())` |
-| `queryClient.setQueryData(...)` after a mutation | Guesses at server-derived fields; wrong the moment the server adds a rule | `invalidateQueries({ queryKey: <entity>Keys.all })` |
+| `queryClient.setQueryData(...)` after a mutation with something the server did not answer | Guesses at server-derived fields; wrong the moment the server adds a rule | Write only the server's own answer, then `inBackground(invalidateQueries(...))` |
+| `onSuccess: () => queryClient.invalidateQueries(...)` on a write a person moves on from | The press waits a second round trip for every list to be read again | The answer into the cache, the invalidation `inBackground` (Procedure 2, step 6) |
 | A component computing `user.role === "admin" && thing.ownerId === user.id` | Duplicates an authorization rule that the server already decided | Render the server's flag (`canManage`, `mine`) |
 | A read type carrying a token, key, or `plaintext` | Secrets are write-only in OpenBot | Expose `hasAuth: boolean` or a `revokedAt` timestamp |
 | A hand-written `body.error` extraction | `client` already does it, and did it more consistently than the four copies did | Pass `fallback` and let it raise |
@@ -409,7 +421,8 @@ factories already hold.
 - **Two filters of the same list overwrite each other's cache**: the parameter is missing from the
   list key. Add it to the trailing object (`list: (hidden = false) => [..., { hidden }]`).
 - **A mutation succeeds but the screen shows stale server-derived fields**: something patched the
-  cache instead of invalidating it. Remove the patch.
+  cache with more than the server answered, or patched it without also invalidating. Write only the
+  answer, and invalidate `inBackground`.
 - **TypeScript cannot infer the `queryFn` return**: the explicit `Promise<T>` annotation is missing
   from the `queryFn` signature. Add it rather than casting at the call site.
 - **"No X are configured." flashes before the list appears**: the pending branch is missing, or it

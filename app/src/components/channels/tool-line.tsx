@@ -89,6 +89,7 @@ export function ToolLine({
   label,
   attempted,
   detail,
+  lead,
   running,
   refused,
   failed,
@@ -101,8 +102,20 @@ export function ToolLine({
   openKey,
   live,
   drawnWhenOpened,
+  announce,
+  wraps,
   children,
 }: {
+  /**
+   * The label is the Bot's words, not a few of the line's own: it wraps, up to three lines, and the
+   * icon stands at its first line.
+   */
+  wraps?: boolean;
+  /**
+   * The label is said to a screen reader as it changes (`role="status"`): a line that says
+   * "Thinking" while the Bot works out its next move, as the "Thinking" line it stands in for did.
+   */
+  announce?: boolean;
   /**
    * What it opens to is drawn only once it is opened (`useDrawnOnceOpened`), for a line holding
    * nothing that must be on the page while folded: a group's list of steps, which can run to
@@ -128,6 +141,8 @@ export function ToolLine({
    * step, where it is the reason and wraps in full.
    */
   detail?: string;
+  /** What the line is about, said before what was done ("Google Calendar  Worked through 2 steps"). */
+  lead?: string;
   running?: boolean;
   /** A policy or a boundary said no. Final: nothing the Bot does differently will help. */
   refused?: boolean;
@@ -206,7 +221,18 @@ export function ToolLine({
         running ? "tool-line-running tabular-nums" : ""
       } ${saysWhy ? "flex-wrap" : ""}`}
     >
-      {icon ? <span className="shrink-0 self-center">{icon}</span> : null}
+      {icon ? (
+        <span
+          className={
+            wraps
+              ? "flex h-6 shrink-0 items-center self-start"
+              : "shrink-0 self-center"
+          }
+        >
+          {icon}
+        </span>
+      ) : null}
+      {lead ? <span className="shrink-0 whitespace-nowrap">{lead}</span> : null}
       {/*
        * Free to shrink, so a long label (a folded run's "Read 1 file, searched for 2 patterns and
        * listed 1 directory") wraps in a phone-width column instead of running past it. The detail
@@ -216,8 +242,13 @@ export function ToolLine({
        */}
       <span
         className={
-          label.length <= SHORT_LABEL ? "shrink-0 whitespace-nowrap" : "min-w-0"
+          wraps
+            ? "line-clamp-3 min-w-0 leading-6"
+            : label.length <= SHORT_LABEL
+              ? "shrink-0 whitespace-nowrap"
+              : "min-w-0"
         }
+        {...(announce ? { role: "status" } : {})}
       >
         {refused
           ? `Blocked: ${attempted ?? label}`
@@ -241,6 +272,14 @@ export function ToolLine({
         >
           {detail}
         </span>
+      ) : null}
+      {/*
+       * Said to a screen reader, which hears no shimmer: the same "In progress" a step in a list
+       * says beside its label (`StepStatus`), on every line still running, whatever it does. Not on
+       * a line that announces its label ("Thinking"), which already says it.
+       */}
+      {running && !announce ? (
+        <span className="sr-only">In progress</span>
       ) : null}
     </span>
   );
@@ -272,14 +311,18 @@ export function ToolLine({
        * Native <details> owns expansion because SDK tool renderers can be re-invoked independently
        * of this component's React state.
        */}
+      {/*
+       * A label of several lines (`wraps`): the chevron, the icons and the first line of words share
+       * one row, 24 pixels tall, each centred in it, and the rest of the words run on under it.
+       */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a summary is its details' own control; the press only draws what it opens to (`useDrawnOnceOpened`). */}
       <summary
-        className="flex cursor-pointer list-none items-center gap-1.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className={`flex cursor-pointer list-none ${wraps ? "items-start" : "items-center"} gap-1.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`}
         onClick={drawnWhenOpened ? contents.onSummaryClick : undefined}
       >
         <span
           aria-hidden
-          className="tool-line-chevron shrink-0 text-muted-foreground motion-safe:transition-transform"
+          className={`tool-line-chevron shrink-0 text-muted-foreground motion-safe:transition-transform ${wraps ? "flex h-6 items-center" : ""}`}
         >
           <IconChevronRight className="size-3.5" />
         </span>
@@ -303,12 +346,20 @@ export function ToolLine({
       )}
     </details>
   );
-  if (!live) return line;
-  // Only while folded: opened, the line's own rows say the same, and nothing is said twice.
+  /*
+   * ONE TREE, WITH OR WITHOUT WHAT IS UNDER WAY. The line was its <details> alone, and wrapped in a
+   * <div> only while something under way was drawn beneath it, so each time a step began or ended
+   * beside another React drew the line anew: an app's logo under the pointer was replaced before
+   * its name could show, and hovering a running line never named the app. The wrapper is always
+   * there; without anything under way it has no margin of its own, so the line sits where it did.
+   *
+   * What is under way is shown only while folded: opened, the line's own rows say the same, and
+   * nothing is said twice.
+   */
   return (
-    <div className="mb-1.5 min-w-0">
+    <div className={live ? "mb-1.5 min-w-0" : "min-w-0"}>
       {line}
-      {folded ? <div className="mt-1">{live}</div> : null}
+      {live && folded ? <div className="mt-1">{live}</div> : null}
     </div>
   );
 }

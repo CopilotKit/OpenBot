@@ -1,5 +1,9 @@
 import { ruleTitle } from "@openbot/shared/tool-name";
-import { type UseMutationResult, useQuery } from "@tanstack/react-query";
+import {
+  type UseMutationResult,
+  useMutationState,
+  useQuery,
+} from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { IconChevronRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
@@ -32,6 +36,8 @@ import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
 import {
   type ApprovalRuleInput,
   type ApprovalRuleRow,
+  approvalRuleChangeKey,
+  approvalRuleRemoveKey,
   BEHAVIOUR_LABELS,
   type HostCommandPolicy,
   type RuleBehaviour,
@@ -54,6 +60,25 @@ export const HOST_LABELS: Record<HostCommandPolicy, string> = {
   allow: "Always allow",
   never: "Never",
 };
+
+/**
+ * Which rules have a write out, by id: a behaviour being changed, or the rule being removed. Each
+ * row waits on its own write alone, so changing one rule leaves every other row as it was.
+ */
+export function useRuleWrites() {
+  const changing = useMutationState({
+    filters: { mutationKey: approvalRuleChangeKey, status: "pending" },
+    select: (write) =>
+      (write.state.variables as { id: string } | undefined)?.id,
+  });
+  const removing = useMutationState({
+    filters: { mutationKey: approvalRuleRemoveKey, status: "pending" },
+    select: (write) => write.state.variables as string | undefined,
+  });
+  return (id: string) => ({
+    disabled: removing.includes(id) || changing.includes(id),
+  });
+}
 
 /**
  * One value from a fixed set of labelled choices: a rule's behaviour, or how commands on a computer
@@ -108,13 +133,24 @@ const TEAM_BEHAVIOUR_LABELS = Object.fromEntries(
   ]),
 ) as Record<RuleBehaviour, string>;
 
-/** What kind of action a rule covers, in words. Any other kind is left unsaid. */
+/** What kind of action a rule covers, in words. */
 const EFFECT_WORDS: Record<string, string> = {
   read: "reading",
   write: "changes",
   destructive: "deleting",
   delegate: "handing off work",
 };
+
+/**
+ * A rule's kind of action, in words, or as saved where it has none, never left unsaid: a rule of a
+ * kind no action has matches nothing, and left unsaid it read as broader than it was ("Any action").
+ * The server's cards name it the same way (`ruleName`).
+ */
+function kindWords(effect: string): string | null {
+  const kind = effect.trim();
+  if (kind === "*") return null;
+  return EFFECT_WORDS[kind] ?? `kind "${kind}"`;
+}
 
 /** "for Expenses"; nothing until the names arrive, so a Bot is never named by its id. */
 function forBot(name: string): string | null {
@@ -162,6 +198,7 @@ export function RuleRow({
   rule: ApprovalRuleRow;
   team?: boolean;
   locked?: boolean;
+  /** A write on this rule is out: it waits, and still applies, until the server has answered. */
   disabled: boolean;
   onRevoke: () => void;
   onChange: (behaviour: RuleBehaviour) => void;
@@ -179,7 +216,7 @@ export function RuleRow({
     enabled: folderRule,
   });
   const match = [
-    EFFECT_WORDS[rule.effect] ?? null,
+    kindWords(rule.effect),
     rule.scope === "*" || place
       ? null
       : folderRule

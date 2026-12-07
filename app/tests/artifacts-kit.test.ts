@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -15,6 +15,8 @@ import { build } from "esbuild";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { scheme, TOKENS } from "../../tokens/src/scheme";
+import { ownBrowsersAsked } from "./browser-engines";
+import { test } from "./renderer-crash";
 
 /**
  * The artifacts kit: what a Bot's page is compiled against (app/scripts/build-artifacts-kit.ts).
@@ -34,7 +36,8 @@ const APP = join(import.meta.dir, "..");
 const ROOT = join(APP, "..");
 const SCRIPT = join(APP, "scripts", "build-artifacts-kit.ts");
 const RUNTIME_SOURCE = join(APP, "src/lib/artifacts/bridge/page-runtime.ts");
-const browserAsked = process.env.OPENBOT_APP_BROWSER === "1";
+// Opens Chromium itself, so it runs where Chromium is selected (browser-engines.ts).
+const browserAsked = ownBrowsersAsked();
 const shots = process.env.OPENBOT_SHOTS;
 
 let scratch: string;

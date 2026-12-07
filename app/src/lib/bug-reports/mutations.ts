@@ -4,6 +4,7 @@ import type { BugReport, BugReportClient } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
 import { frontEndRelease } from "@/lib/desktop/problems";
 import { desktopShell } from "@/lib/desktop/shell";
+import { inBackground } from "@/lib/in-background";
 import { bugReportKeys } from "./queries";
 import { recentFailures } from "./recent-failures";
 
@@ -61,7 +62,10 @@ export function createBugReportMutationOptions(queryClient: QueryClient) {
         { fallback: FALLBACK },
       );
     },
+    // Sent when the server answers; the reports read again behind the screen.
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: bugReportKeys.all }),
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: bugReportKeys.all }),
+      ),
   });
 }

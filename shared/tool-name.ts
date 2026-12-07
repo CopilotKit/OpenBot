@@ -9,6 +9,7 @@ import {
   ARTIFACT_EXPORT_TOOL,
   ARTIFACT_LIST_TOOL,
   ARTIFACT_PATCH_TOOL,
+  ARTIFACT_PIN_TOOL,
   ARTIFACT_READ_TOOL,
   ARTIFACT_RENAME_TOOL,
   ARTIFACT_RESTORE_TOOL,
@@ -19,6 +20,7 @@ import {
   artifactShareAsk,
 } from "./artifacts/tools";
 import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
+import { CURRENT_TIME_TOOL } from "./clock";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { GENERATE_IMAGE_TOOL } from "./generate-image";
 import {
@@ -29,9 +31,11 @@ import {
   STOP_TOOL,
 } from "./orchestration";
 import { UPDATE_PLAN_TOOL } from "./plan";
+import { READ_ATTACHMENT_TOOL } from "./read-attachment";
 import { READ_RESULT_PART } from "./read-result-part";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
+import { SEND_FILE_CONTENTS_TOOL } from "./send-file";
 import { SUBAGENT_TOOL } from "./subagent";
 import { lowerFirst, nameInWords } from "./tool-name-words";
 import { CALL_FOUND_TOOL, SEARCH_TOOLS } from "./tool-search";
@@ -104,14 +108,41 @@ export function readToolName(given: string, running = false): ToolName {
    * "routines".
    */
   if (rawServer === ROUTINES_APP) {
-    const goal = ownToolLabel(rest.join("__"), running);
+    const tool = rest.join("__");
+    const goal = ownToolLabel(tool, running);
     if (goal) return { label: goal };
+    // The Routines tools that do what its screens do, in the same words: "Started a routine".
+    const words = Object.hasOwn(ROUTINES_SCREEN_TOOLS, tool)
+      ? ROUTINES_SCREEN_TOOLS[tool]
+      : undefined;
+    if (words) return { label: running ? words.running : words.done };
   }
   return appToolName(rawServer ?? "", rest.join("__"));
 }
 
 /** The key of OpenBot's own Routines app (`ALWAYS_ON_APP` on the server). */
 const ROUTINES_APP = "routines";
+
+/**
+ * The Routines app's tools that do what a Routines screen does (Run now, Delete goal, a check-in's
+ * page), named for the moment and for afterwards. Only ever under the app (`mcp__routines__…`), so
+ * they are not OpenBot's own bare tool names.
+ */
+const ROUTINES_SCREEN_TOOLS: Readonly<
+  Record<string, { running: string; done: string }>
+> = {
+  run_routine: { running: "Starting a routine", done: "Started a routine" },
+  delete_goal: { running: "Deleting a goal", done: "Deleted a goal" },
+  list_check_ins: { running: "Checking check-ins", done: "Checked check-ins" },
+  update_check_in: {
+    running: "Changing a check-in",
+    done: "Changed a check-in",
+  },
+  delete_check_in: {
+    running: "Removing a check-in",
+    done: "Removed a check-in",
+  },
+};
 
 /**
  * OpenBot's own apps whose names are not their keys in words: `openbot-settings` would read
@@ -319,6 +350,10 @@ function settingsAsk(
         typeof change?.app?.name === "string" ? change.app.name.trim() : "";
       return app ? `add ${app} as an app` : "add an MCP server as an app";
     }
+    case "manage_bot":
+      return manageBotAsk(asked, botNamed(target));
+    case "share_bot":
+      return shareBotAsk(asked, botNamed(target));
     case "update_organization_settings":
       return "change your organization's settings";
     case "manage_people":
@@ -327,6 +362,7 @@ function settingsAsk(
           invite: "invite someone to your organization",
           change_role: "change someone's role in your organization",
           remove: "remove someone from your organization",
+          cancel_invitation: "cancel an invitation to your organization",
         }[String(asked)] ?? "change people in your organization"
       );
     case "manage_teams":
@@ -337,10 +373,257 @@ function settingsAsk(
           move: "move a team",
           add_member: "add someone to a team",
           remove_member: "take someone out of a team",
+          leave: "leave a team",
+          delete: "delete a team",
         }[String(asked)] ?? "change your organization's teams"
+      );
+    case "manage_skills": {
+      // The Bot a skill goes on or comes off, by the name its preview gives (`change.bot`).
+      const change =
+        target && typeof target === "object"
+          ? (target as { change?: { bot?: { name?: unknown } } }).change
+          : undefined;
+      const bot =
+        typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      return (
+        {
+          give_to_bot: `give ${bot || "a Bot"} a skill`,
+          take_from_bot: `take a skill from ${bot || "a Bot"}`,
+          set_bots: "choose which Bots offer a skill",
+          set_teams: "choose which teams can use a skill",
+          delete: "delete a skill",
+          save_for_everyone: "write a skill for everyone",
+        }[String(asked)] ?? "change skills"
+      );
+    }
+    case "review_learned_skills":
+      return (
+        {
+          approve: "approve and publish a learned skill",
+          reject: "reject a proposed skill",
+          set_sharing: "change who else's Bots use your skills",
+          open_skill: "open a skill to everyone's Bots",
+          close_skill: "keep a skill to your own Bots",
+          ask_to_share: "ask an admin to share a skill",
+          auto_approve: "change how new skills are approved",
+          turn_on_learning: "turn on automatic learning",
+          turn_off_learning: "turn off automatic learning",
+          set_who_approves: "change who approves learned skills",
+          approve_sharing: "share a skill with every Bot",
+          decline_sharing: "decline sharing a skill",
+          learn_now: "look for new skills now",
+        }[String(asked)] ?? "change learned skills"
+      );
+    case "manage_memory": {
+      const change =
+        target && typeof target === "object"
+          ? (target as { change?: { bot?: { name?: unknown } } }).change
+          : undefined;
+      const bot =
+        typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      return (
+        {
+          update: "change a memory",
+          turn_off: "turn off a memory",
+          turn_on: "turn on a memory",
+          add_source: `let ${bot || "a Bot"} learn from an app`,
+          sync_source: "read a memory source now",
+          remove_source: "remove a memory source",
+        }[String(asked)] ?? "change your memory"
+      );
+    }
+    case "manage_approval_rules": {
+      const organization =
+        args && typeof args === "object"
+          ? (args as { scope?: unknown }).scope === "organization"
+          : false;
+      return (
+        {
+          add: organization
+            ? "add organization approval rules"
+            : "add an approval rule",
+          remove: organization
+            ? "remove an organization approval rule"
+            : "remove an approval rule",
+          settings: "change your organization's approval settings",
+          guidance: "change the guidance for auto-review",
+          reset_shared_bot_answers: "make shared Bots ask again",
+        }[String(asked)] ?? "change approval rules"
+      );
+    }
+    case "manage_boundaries": {
+      const mode =
+        args && typeof args === "object"
+          ? (args as { mode?: unknown }).mode
+          : undefined;
+      return (
+        {
+          add: "add a boundary",
+          remove: "remove a boundary",
+          trial_mode:
+            mode === "trial"
+              ? "turn on trial mode for boundaries"
+              : "turn off trial mode for boundaries",
+          network_policy: "change where Bot computers can connect",
+        }[String(asked)] ?? "change your organization's boundaries"
+      );
+    }
+    case "manage_my_connections": {
+      // A Bot's browser by the name its preview gives (`change.bot`).
+      if (asked === "reset_bot_browser") {
+        const change =
+          target && typeof target === "object"
+            ? (target as { change?: { bot?: { name?: unknown } } }).change
+            : undefined;
+        const name =
+          typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+        return name ? `reset ${name}'s browser` : "reset a Bot's browser";
+      }
+      return (
+        {
+          disconnect_app: "disconnect one of your apps",
+          disconnect_account: "disconnect one of your accounts",
+          default_account: "change which account your Bots use",
+          remove_ai: "remove your own AI",
+          default_ai: "change your default AI",
+          revoke_api_key: "revoke an API key",
+          revoke_vault_key: "remove a key from your Vault",
+          delete_saved_login: "delete a saved login",
+          disconnect_browser: "disconnect a browser from the Recorder",
+          revoke_folder: "take a folder back from a Bot",
+          stop_folders: "stop every Bot reading your folders",
+          clear_my_browser: "clear your OpenBot browser",
+        }[String(asked)] ?? "change what you've connected"
+      );
+    }
+    case "manage_my_membership":
+      return (
+        {
+          accept_invitation: "join an organization",
+          decline_invitation: "decline an invitation",
+          leave_organization: "leave this organization",
+          create_organization: "make a new organization",
+        }[String(asked)] ?? "change which organizations you're in"
+      );
+    case "manage_app_for_org":
+      return (
+        {
+          approve_request: "approve a request for an app",
+          dismiss_request: "dismiss a request for an app",
+          withdraw_request: "withdraw your request for an app",
+          owner_grants: "change who can give an app to a Bot",
+          every_bot: "change whether every Bot gets an app",
+          account_mode: "change whose account an app uses",
+          turn_off: "turn an app off for everyone",
+          component_bots: "change which Bots can display a component",
+          save_component: "save a draft of a component",
+          publish_component: "publish or unpublish a component",
+          team_grants: "change which teams get an app",
+        }[String(asked)] ?? "change your organization's apps"
+      );
+    case "manage_organization":
+      return (
+        {
+          rename: "rename your organization",
+          default_ai: "change your organization's default AI",
+          revoke_key: "revoke one of your organization's keys",
+          reset_computer: "reset a computer",
+          update_computer: "update a computer",
+          stop_person_computers: "stop someone's computers",
+        }[String(asked)] ?? "change your organization"
       );
     default:
       return undefined;
+  }
+}
+
+/**
+ * What a Routines tool that acts through a Routines screen asks to do, by what it acts on, named as
+ * its preview names it (`change.subject`): "run “Morning brief” now", "delete the goal “Ship 1.3”",
+ * "remove the check-in “Vendor renewal”". Undefined for the other Routines tools, which are named as
+ * any app's tool is.
+ */
+function routinesAsk(tool: string, target: unknown): string | undefined {
+  const subject =
+    target && typeof target === "object"
+      ? (target as { change?: { subject?: { name?: unknown } } }).change
+          ?.subject
+      : undefined;
+  const name =
+    typeof subject?.name === "string" && subject.name.trim()
+      ? `“${subject.name.trim()}”`
+      : null;
+  switch (tool) {
+    case "run_routine":
+      return name ? `run ${name} now` : "run a routine now";
+    case "delete_goal":
+      return name ? `delete the goal ${name}` : "delete a goal";
+    case "update_check_in":
+      return name ? `change the check-in ${name}` : "change a check-in";
+    case "delete_check_in":
+      return name ? `remove the check-in ${name}` : "remove a check-in";
+    default:
+      return undefined;
+  }
+}
+
+/** The Bot a settings change is to, by the name its preview gives (`change.bot`), or "" for none. */
+function botNamed(target: unknown): string {
+  const change =
+    target && typeof target === "object"
+      ? (target as { change?: { bot?: { name?: unknown } } }).change
+      : undefined;
+  return typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+}
+
+/**
+ * What `manage_bot` asks to do, as the Bot page's Manage section says it: "delete Scout", "pin
+ * Scout to your list". A preview with no Bot's name says "a Bot".
+ */
+function manageBotAsk(action: unknown, name: string): string {
+  const bot = name || "a Bot";
+  switch (action) {
+    case "pause":
+      return `pause ${bot} for you`;
+    case "resume":
+      return `start ${bot} again for you`;
+    case "pin":
+      return `pin ${bot} to your Bots list`;
+    case "unpin":
+      return `unpin ${bot} from your Bots list`;
+    case "hide":
+      return `hide ${bot} from your Bots list`;
+    case "unhide":
+      return `put ${bot} back on your Bots list`;
+    case "duplicate":
+      return `make your own copy of ${bot}`;
+    case "reset":
+      return `reset ${bot}`;
+    case "delete":
+      return `delete ${bot}`;
+    case "allow_handoff":
+      return `let ${bot} hand work to another Bot`;
+    case "stop_handoff":
+      return `stop ${bot} handing work to another Bot`;
+    default:
+      return `change ${bot}`;
+  }
+}
+
+/** What `share_bot` asks to do, as the Bot's Sharing page says it: "publish Scout". */
+function shareBotAsk(action: unknown, name: string): string {
+  const bot = name || "a Bot";
+  switch (action) {
+    case "publish":
+      return `publish ${bot}`;
+    case "unpublish":
+      return `stop sharing ${bot}`;
+    case "assign":
+      return `pin ${bot} on a team's Bots lists`;
+    case "unassign":
+      return `stop pinning ${bot} on a team's Bots lists`;
+    default:
+      return `change who can use ${bot}`;
   }
 }
 
@@ -366,6 +649,14 @@ function approvalParts(action: {
     if (ask)
       return { action: ask, place: connectorName(SETTINGS_APP), joiner: null };
   }
+  // A Routines tool that does what a Routines screen does, by what it acts on: "delete the goal …".
+  if (action.toolRef.startsWith(`${ROUTINES_APP}/`)) {
+    const ask = routinesAsk(
+      action.toolRef.slice(ROUTINES_APP.length + 1),
+      action.target,
+    );
+    if (ask) return { action: ask, place: "", joiner: null };
+  }
   /*
    * Sharing something private with other people, by who it goes to: "share private information with
    * Pipeline Bot". It read "openbot/share private information on handoff:" and a person's id.
@@ -378,14 +669,22 @@ function approvalParts(action: {
     // One card for a hand-off that also shares: "hand this to Pipeline Bot".
     if (typeof handOff === "string" && handOff.trim())
       return { action: "hand this to", place: handOff.trim(), joiner: "" };
+    /*
+     * An app's send names its app and where it goes: "composio-slack: C0CPQKJ2HTN". It read "other
+     * people", so the card hid where the text was going (PX-36 in the parity runs). Now it is the
+     * place, on the app: "share private information with C0CPQKJ2HTN on Slack".
+     */
+    const label = typeof audience === "string" ? audience.trim() : "";
+    const sent = /^([^\s:]+):\s+(.+)$/.exec(label);
+    if (sent?.[1] && sent[2])
+      return {
+        action: `share private information with ${sent[2]}`,
+        place: connectorName(sent[1]),
+        joiner: "on",
+      };
     return {
       action: "share private information with",
-      place:
-        typeof audience === "string" &&
-        audience.trim() &&
-        !audience.includes(":")
-          ? audience.trim()
-          : "other people",
+      place: label && !label.includes(":") ? label : "other people",
       joiner: "",
     };
   }
@@ -460,6 +759,16 @@ const INTERNAL_ARGS = new Set([
   "contentDigest",
 ]);
 
+/**
+ * Whether an argument is OpenBot's or the run's, never the app's. A key that starts with two
+ * underscores is reserved: `__version` is the app version OpenBot pins a call to, which no app
+ * publishes and which is taken off before the call leaves. FOUND IN THE PARITY RUNS (PX-22, PX-28):
+ * a Google Docs card read "Version: 20261125_00".
+ */
+function internalArg(key: string): boolean {
+  return INTERNAL_ARGS.has(key) || key.startsWith("__");
+}
+
 /** How OpenBot asks before a Bot shares something private with other people. */
 export const PRIVATE_SHARE_TOOL_REF = "openbot/share_private_information";
 /** How OpenBot asks before a Bot hands work to another Bot. */
@@ -476,27 +785,411 @@ export function approvalDetails(
 ): { label: string; value: string }[] {
   if (!args || typeof args !== "object" || Array.isArray(args)) return [];
   return Object.entries(args).flatMap(([key, value]) => {
-    if (INTERNAL_ARGS.has(key) || value === undefined || value === null)
-      return [];
-    const text =
-      typeof value === "string"
-        ? value
-        : typeof value === "boolean"
-          ? value
-            ? "Yes"
-            : "No"
-          : typeof value === "number"
-            ? String(value)
-            : Array.isArray(value) &&
-                value.every((entry) => typeof entry === "string")
-              ? value.join(", ")
-              : JSON.stringify(value, null, 2);
-    const words = wordsOf(key)
-      .map((word) => ACRONYMS[word] ?? word)
-      .join(" ");
-    const label = words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
+    if (internalArg(key) || value === undefined || value === null) return [];
+    const text = readableValue(value);
+    if (!text) return [];
+    const words = keyWords(key);
+    const label = words ? upperFirst(words) : key;
     return [{ label, value: text }];
   });
+}
+
+/** An argument's name in words, initialisms in capitals: `sheetId` as "sheet ID". */
+function keyWords(key: string): string {
+  return wordsOf(key)
+    .map((word) => ACRONYMS[word] ?? word)
+    .join(" ");
+}
+
+function upperFirst(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * The parts of a value that say something a structured message carries for its shape, not its
+ * words: a Slack block's `type`, a rich-text run's `style`.
+ */
+const STRUCTURE_KEYS = new Set(["type", "style", "emoji", "verbatim"]);
+
+/**
+ * A value as a person reads it, never as JSON. FOUND IN THE PARITY RUNS (PX-36): a Slack message's
+ * `blocks` reached the card as raw JSON. Text is kept wherever it sits in the structure, a list of
+ * words reads as a list, and a yes or no as one; the structure itself is left out. Any app, any shape.
+ */
+export function readableValue(value: unknown, depth = 0): string {
+  if (value === undefined || value === null || depth > 6) return "";
+  if (typeof value === "string") return value === CUT ? "" : value;
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "number") return String(value);
+  if (Array.isArray(value)) {
+    if (value.length > 0 && value.every(operationOf))
+      return operationLines(value, depth).join("\n");
+    const flat = value.every(
+      (entry) => typeof entry !== "object" || entry === null,
+    );
+    return value
+      .map((entry) => readableValue(entry, depth + 1))
+      .filter(Boolean)
+      .join(flat ? ", " : "\n");
+  }
+  if (typeof value === "object") {
+    if (!carriesWords(value, undefined, depth))
+      return settingLines(value as Record<string, unknown>, depth).join("\n");
+    return Object.entries(value)
+      .filter(([key]) => !STRUCTURE_KEYS.has(key) && !internalArg(key))
+      .map(([, entry]) => readableValue(entry, depth + 1))
+      .filter(Boolean)
+      .join("\n");
+  }
+  return "";
+}
+
+/*
+ * SETTINGS READ BY THEIR NAMES. FOUND IN THE PARITY RUNS (PX-22, PX-28): a Google Docs edit card read
+ * "pageBreakBefore,spaceAbove …" and a Google Sheets one a column of bare numbers. Those arguments
+ * hold no words for a person: they are a list of edits (`{ updateTextStyle: { fields: "fontSize" } }`)
+ * or a structure of settings (a rule's ranges, condition and format), and the numbers, flags and
+ * codes in them, cut short for the card besides, mean nothing without the names they sit under. So
+ * a structure that carries no words is read by its names, "Start row index 9", "Format (text format,
+ * background color)", and a list of edits as one line per kind of edit with what it changes,
+ * "Update text style: font size (8 times)". A structure that carries words (a Slack message's
+ * blocks) still reads as its words. Any app, any shape: nothing here names an app.
+ */
+
+/** What the server shows in place of a value too deep to put on a card (`approvalPreview`). */
+const CUT = "…";
+
+/**
+ * Whether a structure carries words a person wrote: a phrase anywhere in it, or a single word under
+ * a name for text (`text: "Thanks"`). An id, a code, a list of field names or a number is not words.
+ */
+function carriesWords(
+  value: unknown,
+  key: string | undefined,
+  depth: number,
+): boolean {
+  if (depth > 6) return false;
+  if (typeof value === "string")
+    return (
+      /\s/.test(value.trim()) ||
+      (key !== undefined &&
+        value !== CUT &&
+        wordsOf(key).some(
+          (word) => MESSAGE_WORDS.has(word) || TITLE_WORDS.has(word),
+        ))
+    );
+  if (Array.isArray(value))
+    return value.some((entry) => carriesWords(entry, key, depth + 1));
+  if (value && typeof value === "object")
+    return Object.entries(value).some(
+      ([name, entry]) =>
+        !STRUCTURE_KEYS.has(name) &&
+        !internalArg(name) &&
+        carriesWords(entry, name, depth + 1),
+    );
+  return false;
+}
+
+/** Whether a value holds anything the card can show, rather than only what was cut from it. */
+function known(value: unknown, depth = 0): boolean {
+  if (value === undefined || value === null || depth > 6) return false;
+  if (typeof value === "string") return value !== CUT && value !== "";
+  if (Array.isArray(value))
+    return value.some((entry) => known(entry, depth + 1));
+  if (typeof value === "object")
+    return Object.entries(value).some(
+      ([key, entry]) => !internalArg(key) && known(entry, depth + 1),
+    );
+  return true;
+}
+
+/** An app's code as words, `CUSTOM_FORMULA` as "custom formula"; anything else as it is. */
+function codeWords(text: string): string {
+  return /^[A-Z][A-Z\d]*(?:_[A-Z\d]+)+$/.test(text)
+    ? wordsOf(text).join(" ")
+    : text;
+}
+
+/** Whether an argument names which fields an edit changes: Google's `fields`, a REST `updateMask`. */
+function namesFields(key: string): boolean {
+  return wordsOf(key).some((word) => word === "fields" || word === "mask");
+}
+
+/**
+ * A list of field names as words: "pageBreakBefore,spaceAbove" as "page break before, space above",
+ * and "userEnteredFormat(backgroundColor,textFormat.bold)" as "background color, bold". Kept as it
+ * is when it isn't such a list.
+ */
+function fieldNames(text: string): string {
+  let flat = text.replace(/\s+/g, "");
+  for (let pass = 0; pass < 4 && flat.includes("("); pass++)
+    flat = flat.replace(/[\w.]+\(([^()]*)\)/g, "$1");
+  if (!/^[A-Za-z*][\w.*]*(?:,[A-Za-z*][\w.*]*)*$/.test(flat)) return text;
+  const names = flat
+    .split(",")
+    .map((path) => path.split(".").pop() ?? "")
+    .map((leaf) => (leaf === "*" ? "everything" : wordsOf(leaf).join(" ")))
+    .filter(Boolean);
+  return [...new Set(names)].join(", ");
+}
+
+/** One setting: its name in words and what it is set to, if the card was given that. */
+type Setting = { label: string; detail: string; nested: boolean };
+
+function settingOf(
+  key: string,
+  value: unknown,
+  depth: number,
+  keepUnknown: boolean,
+): Setting | undefined {
+  if (internalArg(key) || value === undefined || value === null) return;
+  // A structure's kind, "type: CUSTOM_FORMULA", is said as the kind alone: "custom formula".
+  if (key === "type")
+    return typeof value === "string" && known(value)
+      ? { label: codeWords(value), detail: "", nested: false }
+      : undefined;
+  if (STRUCTURE_KEYS.has(key)) return;
+  const label = keyWords(key);
+  if (!known(value) && !keepUnknown) return;
+  // Cut, or a group of values all cut ("background color" with its red, green and blue cut): its
+  // name says what it sets.
+  const leaves =
+    typeof value !== "object" ||
+    Object.values(value).every(
+      (entry) => typeof entry !== "object" || entry === null,
+    );
+  if (depth > 6 || (leaves && !known(value)))
+    return { label, detail: "", nested: false };
+  if (typeof value === "string")
+    return {
+      label,
+      detail: namesFields(key)
+        ? fieldNames(value)
+        : /\s/.test(value.trim())
+          ? `“${value.trim()}”`
+          : codeWords(value),
+      nested: false,
+    };
+  if (typeof value === "boolean")
+    return { label, detail: value ? "yes" : "no", nested: false };
+  if (typeof value === "number")
+    return { label, detail: String(value), nested: false };
+  return {
+    label,
+    detail: settingsPhrase(value, depth, keepUnknown),
+    nested: true,
+  };
+}
+
+function phraseOf(setting: Setting | undefined): string {
+  if (!setting) return "";
+  if (!setting.detail) return setting.label;
+  if (!setting.label) return setting.detail;
+  return setting.nested
+    ? `${setting.label} (${setting.detail})`
+    : `${setting.label} ${setting.detail}`;
+}
+
+/** A structure's settings as one phrase: "sheet ID 0, start row index 9, end row index 24". */
+function settingsPhrase(
+  value: unknown,
+  depth: number,
+  keepUnknown: boolean,
+): string {
+  if (depth > 6) return "";
+  if (Array.isArray(value))
+    return value
+      .map((entry) => settingsPhrase(entry, depth + 1, keepUnknown))
+      .filter(Boolean)
+      .join("; ");
+  if (value && typeof value === "object")
+    return Object.entries(value)
+      .map(([key, entry]) =>
+        phraseOf(settingOf(key, entry, depth + 1, keepUnknown)),
+      )
+      .filter(Boolean)
+      .join(", ");
+  if (!known(value)) return "";
+  if (typeof value === "string") return codeWords(value);
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  return String(value);
+}
+
+/** A structure of settings as one line per setting: "Ranges: sheet ID 0, start row index 9". */
+function settingLines(value: Record<string, unknown>, depth: number): string[] {
+  return Object.entries(value).flatMap(([key, entry]) => {
+    const setting = settingOf(key, entry, depth + 1, true);
+    if (!setting) return [];
+    const label = upperFirst(setting.label);
+    return [setting.detail ? `${label}: ${setting.detail}` : label];
+  });
+}
+
+/**
+ * An entry of a list of edits, as its name and what it carries: `{ updateTextStyle: {…} }`. Google
+ * Docs, Sheets and Slides take their edits this way, and so do other apps' batch calls. The name is
+ * an action of more than one word, so a structure such as `{ text: { content } }` is not taken for one.
+ */
+function operationOf(
+  entry: unknown,
+): [string, Record<string, unknown>] | undefined {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return;
+  const keys = Object.keys(entry);
+  if (keys.length !== 1) return;
+  const name = keys[0] ?? "";
+  const body = (entry as Record<string, unknown>)[name];
+  if (
+    wordsOf(name).length < 2 ||
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body)
+  )
+    return;
+  return [name, body as Record<string, unknown>];
+}
+
+/**
+ * A list of edits, one line per kind of edit and what it changes: the fields it names where it names
+ * them, its settings otherwise. The same edit made in several places is one line with a count.
+ */
+function operationLines(value: unknown[], depth: number): string[] {
+  const counted = new Map<string, number>();
+  for (const entry of value) {
+    const operation = operationOf(entry);
+    if (!operation) continue;
+    const [name, body] = operation;
+    const fields = Object.entries(body).find(
+      ([key, field]) => namesFields(key) && typeof field === "string",
+    );
+    const detail =
+      typeof fields?.[1] === "string"
+        ? fieldNames(fields[1])
+        : settingsPhrase(body, depth + 2, false);
+    const line = detail ? `${humanise(name)}: ${detail}` : humanise(name);
+    counted.set(line, (counted.get(line) ?? 0) + 1);
+  }
+  return [...counted].map(([line, times]) =>
+    times > 1 ? `${line} (${times} times)` : line,
+  );
+}
+
+/** Argument words that name where an action goes: a person, a channel, a page, a folder. */
+const WHERE_WORDS = new Set([
+  "to",
+  "cc",
+  "bcc",
+  "recipient",
+  "recipients",
+  "attendee",
+  "attendees",
+  "invitee",
+  "invitees",
+  "guest",
+  "guests",
+  "channel",
+  "conversation",
+  "chat",
+  "thread",
+  "user",
+  "users",
+  "email",
+  "emails",
+  "parent",
+  "folder",
+  "calendar",
+  "spreadsheet",
+  "sheet",
+  "document",
+  "doc",
+  "database",
+  "page",
+  "repo",
+  "repository",
+  "project",
+  "board",
+  "list",
+  "team",
+  "workspace",
+  "destination",
+  "path",
+]);
+/** Argument words that name what an action writes: the message, the body, the page's text. */
+const MESSAGE_WORDS = new Set([
+  "text",
+  "message",
+  "body",
+  "content",
+  "markdown",
+  "html",
+  "comment",
+  "blocks",
+]);
+/** Argument words that name what an action is about: a subject line, a title. */
+const TITLE_WORDS = new Set(["subject", "title", "summary", "name"]);
+
+/**
+ * What an action does, as its approval card says it: where it goes (the recipients, the channel,
+ * the page), what it is called (its subject or title), the words it writes, and anything else it
+ * carries, each as a person reads it. Read from the names of its arguments, as any app names them,
+ * so it holds for an app nobody has seen before. A card showed none of this for an email or a Slack
+ * post, and raw JSON for a message update (PX-36, PX-44 in the parity runs).
+ */
+export function actionSummary(args: unknown): {
+  where: { label: string; value: string }[];
+  title: { label: string; value: string }[];
+  message: string | undefined;
+  rest: { label: string; value: string }[];
+} {
+  const where: { label: string; value: string }[] = [];
+  const title: { label: string; value: string }[] = [];
+  const rest: { label: string; value: string }[] = [];
+  const messages: string[] = [];
+  if (!args || typeof args !== "object" || Array.isArray(args))
+    return { where, title, message: undefined, rest };
+  for (const [key, value] of Object.entries(args)) {
+    const [line] = approvalDetails({ [key]: value });
+    if (!line) continue;
+    const words = wordsOf(key);
+    if (words.some((word) => MESSAGE_WORDS.has(word)))
+      messages.push(plainText(line.value));
+    else if (words.some((word) => WHERE_WORDS.has(word))) where.push(line);
+    else if (words.some((word) => TITLE_WORDS.has(word))) title.push(line);
+    else rest.push(line);
+  }
+  return {
+    where,
+    title,
+    message: messages.filter(Boolean).join("\n\n") || undefined,
+    rest,
+  };
+}
+
+/** An HTML body as its words, so a card shows the letter rather than its markup. */
+function plainText(text: string): string {
+  if (!/<\/?[a-z][^>]*>/i.test(text)) return text;
+  return text
+    .replace(/<(br|\/p|\/div|\/li|\/h\d)\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** Whether an approval is about an app's own tool: "send message on Slack", not a browser step. */
+export function isAppToolAction(action: {
+  toolRef: string;
+  scope: string;
+}): boolean {
+  const slash = action.toolRef.indexOf("/");
+  return (
+    slash > 0 &&
+    action.toolRef.slice(0, slash) === action.scope &&
+    action.toolRef !== PRIVATE_SHARE_TOOL_REF &&
+    !action.toolRef.startsWith(`${SETTINGS_APP}/`)
+  );
 }
 
 /** Argument words a person reads in capitals. */
@@ -709,6 +1402,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Checked app access",
     answersTheModel: true,
   },
+  // The time now, which a Bot reads before judging what is due or new on a long run.
+  [CURRENT_TIME_TOOL]: {
+    running: "Checking the time",
+    done: "Checked the time",
+    answersTheModel: true,
+  },
   [SEARCH_TOOLS]: {
     running: "Looking for a tool",
     done: "Looked for a tool",
@@ -725,6 +1424,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   [RECALL_EARLIER_RESULTS]: {
     running: "Rereading an earlier result",
     done: "Reread an earlier result",
+    answersTheModel: true,
+  },
+  // A page of a file attached to the conversation. Its text is the person's own file, already theirs.
+  [READ_ATTACHMENT_TOOL]: {
+    running: "Reading an attached file",
+    done: "Read an attached file",
     answersTheModel: true,
   },
   // The next part of an app's long answer: the app's own text, so its step opens like the app's.
@@ -819,6 +1524,16 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     attempted: "Share an artifact",
     failed: "Didn't share the artifact",
   },
+  /*
+   * Pin and unpin are one tool; the step reads the same either way, and the card says which it was
+   * ("Pinned for you", "Unpinned").
+   */
+  [ARTIFACT_PIN_TOOL]: {
+    running: "Pinning an artifact",
+    done: "Pinned an artifact",
+    attempted: "Pin an artifact",
+    failed: "Didn't pin the artifact",
+  },
   // The comments people leave on an artifact.
   [ARTIFACT_COMMENTS_READ_TOOL]: {
     running: "Reading comments",
@@ -863,6 +1578,16 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Drew an interface",
     attempted: "Draw an interface",
     failed: "Didn't draw an interface",
+  },
+  /*
+   * Reading how to draw an interface before drawing it: the components it names, and how to call
+   * `render_ui`. The server offers it beside `render_ui` and answers it in the run, so it is named
+   * here by hand as `render_ui` is. What it asks and reads is written for the model.
+   */
+  read_ui_guide: {
+    running: "Getting ready to draw",
+    done: "Got ready to draw",
+    answersTheModel: true,
   },
 
   // Making a Bot from a conversation.
@@ -1006,6 +1731,13 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     attempted: "Send a file",
     subject: "path",
   },
+  // A file a Bot sent with its contents, from wherever it made it. Read as the computer's send is.
+  [SEND_FILE_CONTENTS_TOOL]: {
+    running: "Sending a file",
+    done: "Sent a file",
+    attempted: "Send a file",
+    failed: "Didn't send a file",
+  },
   // A Bot's checklist of a long job. The app draws it as one (plan-tool.tsx); where it does not, a
   // line. Its answer is a note for the model.
   [UPDATE_PLAN_TOOL]: {
@@ -1070,6 +1802,13 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Noted a declined request",
   },
 };
+
+/**
+ * Every name the table above has words for: each tool OpenBot offers a Bot, and some names it reads
+ * that others offer. `shared/tests/own-tool-namespace.test.ts` holds a new one to OpenBot's own
+ * namespace.
+ */
+export const OWN_TOOL_NAMES: readonly string[] = Object.keys(OWN_TOOLS);
 
 /** One of OpenBot's own tools in words, or null for any other name. */
 export function ownToolLabel(name: string, running = false): string | null {

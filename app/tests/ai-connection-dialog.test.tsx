@@ -1,7 +1,13 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Browser, BrowserType, Page, Request } from "playwright-core";
+import type {
+  Browser,
+  BrowserType,
+  Locator,
+  Page,
+  Request,
+} from "playwright-core";
 import { compile } from "tailwindcss";
 import { parse } from "yaml";
 import type { AiConnection } from "@/lib/api/generated/model";
@@ -11,6 +17,7 @@ import {
 } from "@/lib/api/generated/models/models.zod";
 import { personBody } from "./accounts-api";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * Settings → General → AI model changes the AI connection in the app, with OpenBot running.
@@ -396,6 +403,17 @@ async function measured(page: Page) {
 
 const FINE = { sideways: false, cut: [], dialogInside: true };
 
+/**
+ * The dialog's last step, connected to `provider`: the row naming it with its Connected check,
+ * whatever the step's title says.
+ */
+function connectedTo(dialog: Locator, provider: string): Locator {
+  return dialog
+    .getByRole("status")
+    .filter({ hasText: provider })
+    .getByRole("img", { name: "Connected" });
+}
+
 describe.skipIf(!asked)("changing the AI connection in Settings", () => {
   for (const engine of engines)
     for (const theme of THEMES)
@@ -473,7 +491,7 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
           // Typing again takes the old sentence away.
           expect(await dialog.getByRole("alert").count()).toBe(0);
           await connect.click();
-          await dialog.getByText("Connected to Anthropic").waitFor();
+          await connectedTo(dialog, "Anthropic").waitFor();
           expect(await dialog.textContent()).not.toContain(GOOD_KEY);
           expect(await measured(page)).toEqual(FINE);
           await shoot(page, "connected", engine, theme, window);
@@ -535,7 +553,7 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
         expect(await saved.getAttribute("aria-checked")).toBe("true");
         expect(await dialog.getByLabel("OpenAI API key").count()).toBe(0);
         await dialog.getByRole("button", { name: "Connect" }).click();
-        await dialog.getByText("Connected to OpenAI").waitFor();
+        await connectedTo(dialog, "OpenAI").waitFor();
         expect(server.replaces.map((replace) => replace.body)).toEqual([
           { provider: "openai", login: "api-key", useSavedKey: true },
         ]);

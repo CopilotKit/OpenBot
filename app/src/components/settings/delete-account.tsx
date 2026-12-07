@@ -37,10 +37,16 @@ import {
   confirmingDeletion,
   deletionResumed,
   deletionToResume,
+  rememberedReceipt,
+  rememberReceipt,
   resumeDeletionAfterSignIn,
   showBeingDeleted,
+  signOutAfterReceipt,
 } from "@/lib/account-deletion/being-deleted";
-import { requestAccountDeletionMutationOptions } from "@/lib/account-deletion/mutations";
+import {
+  deletesWhenSentAgain,
+  requestAccountDeletionMutationOptions,
+} from "@/lib/account-deletion/mutations";
 import {
   ACCOUNT_DELETION_BLOCKED,
   type AccountDeletionBlocker,
@@ -60,16 +66,23 @@ import {
   WINDOWS_COMPUTER_STILL_THERE,
 } from "@/lib/account-deletion/queries";
 import { signInAgainAtProvider } from "@/lib/account-deletion/reauthenticate";
+import { receiptIdOf } from "@/lib/account-deletion/receipt";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { forgetSignedIn } from "@/lib/auth/was-signed-in";
 import { ClientError } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { embedConfig } from "@/lib/embed/config";
+import { markEmbeddedSignedOut } from "@/lib/embed/session";
 import { failureSaid } from "@/lib/load-failure";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { switchOrganizationMutationOptions } from "@/lib/organizations/mutations";
+import { ownOrganizationsQueryOptions } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
 
 const ORGANIZATION_SETTINGS = "/settings/organization";
+const ADMIN_COMPUTERS = "/admin/computers";
 const GENERAL_SETTINGS = "/settings";
 
 /**
@@ -166,6 +179,7 @@ export function DeleteAccountSection() {
 /** One organization that stops the account being deleted, and the one thing to do there. */
 function BlockerRow({ blocker }: { blocker: AccountDeletionBlocker }) {
   const [leaving, setLeaving] = useState(false);
+  const adminThere = useAdminOf(blocker.organizationId);
   const organization = {
     id: blocker.organizationId,
     name: blocker.organizationName,
@@ -181,12 +195,26 @@ function BlockerRow({ blocker }: { blocker: AccountDeletionBlocker }) {
         </ItemDescription>
       </ItemContent>
       {/* Under the words on a phone, as on Organization's members: a button beside them squeezes them.
-          A blocker with nothing to do here (a Windows computer an admin settles) has no actions at all,
-          so its row keeps no empty line under the words. */}
+          A blocker with nothing to do here (a Windows computer, for somebody who isn't an admin there)
+          has no actions at all, so its row keeps no empty line under the words. */}
       {settledInItsSettings(blocker) ? (
         <ItemActions className="max-sm:basis-full">
-          <OpenOrganizationSettings organizationId={blocker.organizationId} />
+          <OpenInOrganization
+            label="Open its settings"
+            organizationId={blocker.organizationId}
+            to={ORGANIZATION_SETTINGS}
+          />
         </ItemActions>
+      ) : blocker.reason === "windows_computer" ? (
+        adminThere ? (
+          <ItemActions className="max-sm:basis-full">
+            <OpenInOrganization
+              label="Open Computers"
+              organizationId={blocker.organizationId}
+              to={ADMIN_COMPUTERS}
+            />
+          </ItemActions>
+        ) : null
       ) : settledByLeaving(blocker) ? (
         <ItemActions className="max-sm:basis-full">
           <Button onClick={() => setLeaving(true)} size="sm" variant="outline">
@@ -210,23 +238,42 @@ function BlockerRow({ blocker }: { blocker: AccountDeletionBlocker }) {
 }
 
 /**
- * An organization's settings, where its owner makes someone else an owner or deletes it. The
- * settings are the one the person works in, so another one is switched to first, as the account
- * menu switches.
+ * Whether the person is an admin (or the owner) of an organization, as the list of their
+ * organizations says: Computers, where a Windows computer is removed or forgotten, is an admin's,
+ * and sends anybody else home. Where OpenBot keeps one organization and lists none, the one they
+ * work in, as they are signed in to it.
  */
-function OpenOrganizationSettings({
+function useAdminOf(organizationId: string): boolean {
+  const mine = useQuery(ownOrganizationsQueryOptions()).data;
+  const user = useQuery(currentUserQueryOptions()).data;
+  const current = useCurrentOrganizationId();
+  const listed = mine?.organizations.find((one) => one.id === organizationId);
+  if (listed) return isOrganizationAdmin(listed.role);
+  return organizationId === current && isOrganizationAdmin(user?.role);
+}
+
+/**
+ * A page of an organization: its settings, where its owner makes someone else an owner or deletes
+ * it, or Computers, where its admin removes or forgets a Windows computer. Both are the one the
+ * person works in, so another one is switched to first, as the account menu switches.
+ *
+ * The page is opened once the switch has finished, never as the switch's `leave`: that runs before
+ * the app changes over, so Admin's gate would read the person as they are in the organization being
+ * left, and send somebody who is only a member there home.
+ */
+function OpenInOrganization({
+  label,
   organizationId,
+  to,
 }: {
+  label: string;
   organizationId: string;
+  to: typeof ORGANIZATION_SETTINGS | typeof ADMIN_COMPUTERS;
 }) {
   const navigate = useNavigate();
   const current = useCurrentOrganizationId();
-  const open = () => navigate({ to: ORGANIZATION_SETTINGS });
-  const switching = useMutation(
-    switchOrganizationMutationOptions(queryClient, async () => {
-      await open();
-    }),
-  );
+  const open = () => navigate({ to });
+  const switching = useMutation(switchOrganizationMutationOptions(queryClient));
   return (
     <div className="flex flex-col items-end gap-1 max-sm:items-start">
       <Button
@@ -234,12 +281,14 @@ function OpenOrganizationSettings({
         onClick={() =>
           organizationId === current
             ? void open()
-            : switching.mutate(organizationId)
+            : void switching.mutateAsync(organizationId).then(open, () => {
+                // Said under the button, from the mutation's error.
+              })
         }
         size="sm"
         variant="outline"
       >
-        {switching.isPending ? "Opening…" : "Open its settings"}
+        {switching.isPending ? "Opening…" : label}
       </Button>
       {switching.error ? (
         <p className="text-destructive text-sm" role="alert">
@@ -320,15 +369,37 @@ export function DeleteAccountDialog({
     request.mutate(
       { confirmEmail: typedEmail, confirmPhrase: typedPhrase },
       {
-        onSuccess: async () => {
+        onSuccess: async (deleted) => {
           onOpenChange(false);
-          // Gone: nothing is left to be signed in to. Whatever the sign-out says, sign-in is next.
+          const receipt = deleted?.receipt;
+          if (receipt) {
+            // The server's own answer for this id, so the page shows it without asking again: the
+            // window's sign-in is gone, and reading it again must not be what showing it turns on.
+            queryClient.setQueryData(
+              accountDeletionKeys.receipt(receipt.id),
+              receipt,
+            );
+            openReceiptOfDeleted(navigate, receipt.id);
+            return;
+          }
+          // An OpenBot from before receipts. Gone: nothing is left to be signed in to. Whatever the
+          // sign-out says, sign-in is next.
           const out = await signOutNow
             .mutateAsync()
             .catch(() => ({ leaving: false }));
           if (!out.leaving) accountDeletionDeps.openSignIn(navigate);
         },
         onError: (error) => {
+          const receiptId = receiptIdOf(error) ?? rememberedReceipt();
+          rememberReceipt(receiptId);
+          // Sent again by itself and still finishing (requestAccountDeletionMutationOptions): the
+          // being-deleted page shows what is done and what is still going, from its receipt, and
+          // reads it again until it is finished. Nothing more to type here.
+          if (receiptId && deletesWhenSentAgain(error)) {
+            onOpenChange(false);
+            showBeingDeleted();
+            return;
+          }
           // An organization, or a Windows computer in one, stops it: the section behind lists it
           // now, with what to do. A server from before it listed Windows computers sends no
           // blockers with that refusal, so the dialog stays open on its sentence instead.
@@ -340,9 +411,17 @@ export function DeleteAccountDialog({
                 error.body.blockers.length > 0))
           )
             onOpenChange(false);
-          // The sign-in ended with the request, as it does once the account is gone: to sign-in.
-          if (error instanceof ClientError && error.status === 401)
-            accountDeletionDeps.openSignIn(navigate);
+          // The sign-in ended with the request, as it does once the account is gone: its receipt
+          // when one is known (another request finished it, or an answer was lost on the way),
+          // else sign-in.
+          if (error instanceof ClientError && error.status === 401) {
+            if (!receiptId) {
+              accountDeletionDeps.openSignIn(navigate);
+              return;
+            }
+            onOpenChange(false);
+            openReceiptOfDeleted(navigate, receiptId);
+          }
         },
       },
     );
@@ -465,6 +544,22 @@ export function DeleteAccountDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * The account is gone: its receipt next, in this window, and the sign-out once the person is done
+ * with it there (Done). Nothing is left to be signed in to, so the next visit draws no app frame, and
+ * embedded, nothing signs them back in from the host's assertion meanwhile.
+ */
+function openReceiptOfDeleted(
+  navigate: ReturnType<typeof useNavigate>,
+  receiptId: string,
+) {
+  if (embedConfig()) markEmbeddedSignedOut();
+  forgetSignedIn();
+  rememberReceipt(receiptId);
+  signOutAfterReceipt();
+  accountDeletionDeps.openReceipt(navigate, receiptId);
 }
 
 /**

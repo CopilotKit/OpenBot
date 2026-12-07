@@ -38,6 +38,11 @@ export type SettingsChange = {
   after?: unknown;
   changes?: SettingsChangeRow[];
   affected?: string | SettingsAffected;
+  /**
+   * Which way a change to a security control moves protection, and why, for the tool's own approval
+   * body to lead with (the governance tools). Carried as the server sent it.
+   */
+  protection?: unknown;
 };
 
 /** How one person is affected by a change. */
@@ -134,6 +139,9 @@ export function settingsChangeOf(value: unknown): SettingsChange | null {
     after: change.after,
     ...(rows ? { changes: rows } : {}),
     ...(affected ? { affected } : {}),
+    ...(change.protection !== undefined
+      ? { protection: change.protection }
+      : {}),
   };
 }
 

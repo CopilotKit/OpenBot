@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  spyOn,
+  test,
+} from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { Composer } from "@/components/channels/composer/composer";
@@ -26,15 +34,65 @@ import { settleReactWork } from "./settle-react-work";
 const MAC =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
 
+/**
+ * THE TWO READS THE COMPOSER MAKES, ANSWERED HERE. Its free-trial line under the box (`TrialNote`)
+ * reads the organization's plan and who is signed in. Unanswered, they went out for real to the
+ * page's address, port 80 on this computer, and every test here logged two ECONNREFUSED. They are
+ * answered as a self-hosted OpenBot answers them: no plan needed, a member signed in. Any other
+ * request is one this file never meant to make, and fails the test that made it.
+ */
+const PLAN_PATH = "/api/v2/organizations/default/plan";
+const ME_PATH = "/api/v2/organizations/default/people/me";
+const originalFetch = globalThis.fetch;
+let unrouted: string[] = [];
+
 beforeAll(() =>
   GlobalRegistrator.register({
     url: "http://127.0.0.1/",
     settings: { navigator: { userAgent: MAC } },
   }),
 );
+beforeEach(() => {
+  unrouted = [];
+  globalThis.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        location.href,
+      );
+      const method = init?.method ?? "GET";
+      if (method === "GET" && url.pathname === PLAN_PATH)
+        return Response.json({
+          required: false,
+          status: "not_required",
+          trialEndsAt: null,
+          renewsAt: null,
+          addCardUrl: null,
+        });
+      if (method === "GET" && url.pathname === ME_PATH)
+        return Response.json({
+          person: {
+            id: "person-1",
+            email: "ada@example.com",
+            name: "Ada",
+            needsName: false,
+            image: null,
+            role: "member",
+            onboarding: null,
+            providers: [],
+          },
+          openbotVersion: "test",
+        });
+      unrouted.push(`${method} ${url.pathname}`);
+      return new Response(null, { status: 500 });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+});
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  globalThis.fetch = originalFetch;
   removeDesktopShell();
   const speech = globalThis as {
     SpeechRecognition?: unknown;
@@ -42,6 +100,7 @@ afterEach(() => {
   };
   delete speech.SpeechRecognition;
   delete speech.webkitSpeechRecognition;
+  expect(unrouted).toEqual([]);
 });
 afterAll(async () => {
   await settleReactWork();
@@ -154,7 +213,14 @@ for (const compact of [true, false]) {
     expect(calls.map((call) => call.command)).toContain(
       "plugin:openbot-desktop|speech_stop",
     );
-    expect(box().textContent).toBe("");
+    /*
+     * Waited for, not read at once. The composer empties its state before it hands the message on,
+     * but the box's text is written by prompt-area's own effect, a few of React's scheduler turns
+     * after `onSubmit` ran. The `waitFor` above can see the message sent while the box still shows
+     * it, and on a busy runner those turns land after both of its drains: CI read the whole message
+     * still in the box (the 1.2.10 release run).
+     */
+    await waitFor(() => expect(box().textContent).toBe(""));
   });
 }
 

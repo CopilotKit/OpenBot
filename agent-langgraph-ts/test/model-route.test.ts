@@ -13,6 +13,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inspect } from "node:util";
+import { chatModel } from "../src/models.ts";
+import { RECONNECTING, RETRIES, useRetryTiming } from "../src/retry.ts";
 import {
   always,
   type FakeProvider,
@@ -27,6 +29,7 @@ import {
   withEngine,
 } from "./helpers.ts";
 import {
+  ENGINE_TOKEN,
   type Gateway,
   liveUpstreams,
   MISMATCH,
@@ -637,3 +640,318 @@ test("Neither the run's token nor its forwardedProps reach the log, whatever fai
     "forwardedProps are never logged",
   );
 });
+
+/*
+ * FOUND ON OPENBOT CLOUD, 2026-12-03. A Bot on GPT-6.1 Terra, on the gateway's /v1/responses, said
+ * "I'll make a short call deck…" and was writing the deck into a Google Slides call's arguments
+ * when OpenAI's stream broke, 44 seconds in. The engine's fetch read `TypeError: terminated` (read
+ * ECONNRESET), and the person read "The Bot stopped before it finished answering. Try again.", with
+ * no way on. The server tells a dropped connection as one, with Carry on, when the engine says so.
+ */
+const SLIDES_TOOL = {
+  name: "GOOGLESLIDES_CREATE_SLIDES_MARKDOWN",
+  description: "Create a Google Slides presentation from Markdown.",
+  parameters: {
+    type: "object",
+    properties: { title: { type: "string" }, markdown: { type: "string" } },
+    required: ["title", "markdown"],
+  },
+};
+
+const DECK = Array.from(
+  { length: 40 },
+  (_, slide) =>
+    `## Slide ${slide + 1}\n\n- Spotify's use case\n- The Java/ADK POC\n- Open question ${slide + 1}`,
+).join("\n\n---\n\n");
+
+/*
+ * A stream that breaks once is asked again by the engine itself (reconnect.test.ts). One that keeps
+ * breaking through every try ends the run saying the connection dropped, as before.
+ */
+test("A model's stream that keeps breaking part way through a call on the gateway's /v1/responses ends the run, after every try, saying the connection dropped, and carrying on answers", async (t) => {
+  if (live) return; // A broken stream is the fake provider's to script.
+  t.after(useRetryTiming({ firstWaitMs: 1, longestWaitMs: 2 }));
+  const cut: Responder = (request, index) =>
+    index <= RETRIES
+      ? {
+          text: "I'll make a short call deck around Spotify's use case and the Java/ADK POC.",
+          calls: [
+            {
+              id: "call_slides",
+              name: SLIDES_TOOL.name,
+              args: { title: "Spotify call", markdown: DECK },
+            },
+          ],
+          cut: true,
+        }
+      : pineapple(request, index);
+  await withGateway(
+    "openai",
+    async (gateway) => {
+      gateway.mint("run-token-cut");
+      const forwardedProps = {
+        openbotModel: { model: RESPONSES_MODEL, reasoningEffort: "low" },
+        openbotModelRoute: { via: "openai", token: "run-token-cut" },
+      };
+      const first = await withEngine({ env: engineEnv(gateway.url) }, (base) =>
+        run(base, ask({ tools: [SLIDES_TOOL], forwardedProps })),
+      );
+      assert.equal(
+        gateway.requests[0]!.path,
+        "/api/model-provider/v1/responses",
+      );
+      assert.equal(gateway.requests.length, RETRIES + 1, "every try was made");
+      // What the person saw before it broke stays: the line and the call it was making.
+      assert.match(words(first.events), /short call deck/);
+      assert.ok(
+        first.events.some(
+          (event) =>
+            event.type === "TOOL_CALL_START" &&
+            (event as { toolCallName?: string }).toolCallName ===
+              SLIDES_TOOL.name,
+        ),
+        "the call it was writing was shown",
+      );
+      const errors = first.events.filter((event) => event.type === "RUN_ERROR");
+      assert.equal(errors.length, 1, inspect(first.events.at(-1)));
+      const error = first.events.at(-1) as unknown as {
+        type: string;
+        message: string;
+        code?: string;
+        metadata?: { errorCategory?: string };
+      };
+      assert.equal(error.type, "RUN_ERROR");
+      assert.equal(error.code, "OPENBOT_MODEL_REFUSED");
+      assert.equal(error.metadata?.errorCategory, "unknown");
+      // Behind the gateway the engine can't tell which OpenAI-compatible provider answers; the
+      // server, which can, names it in the sentence the person reads.
+      assert.equal(
+        error.message,
+        "Connection dropped (ECONNRESET) before your model provider finished answering.",
+      );
+
+      // Carry on: the next run on the same engine is answered.
+      gateway.mint("run-token-on");
+      const next = await withEngine({ env: engineEnv(gateway.url) }, (base) =>
+        run(
+          base,
+          ask({
+            runId: "run-2",
+            forwardedProps: {
+              ...forwardedProps,
+              openbotModelRoute: { via: "openai", token: "run-token-on" },
+            },
+          }),
+        ),
+      );
+      assert.equal(
+        next.events.at(-1)?.type,
+        "RUN_FINISHED",
+        inspect(next.events.at(-1)),
+      );
+      assert.match(words(next.events), /pineapple/i);
+    },
+    cut,
+  );
+});
+
+/*
+ * A PASS THAT RUNS OUT PART WAY. Found on staging: an unattended job ran past its run's ten-minute
+ * pass, its next model call got the gateway's 401, and the run ended. The server now sends the
+ * credential that renews the pass (`openbotModelRoute.refresh`), and the gateway says when it
+ * refused a pass because it ran out (`x-openbot-pass: expired`). The engine renews it once, sends
+ * the call again inside the client's own fetch, and keeps the fresh pass for the rest of the run
+ * (shared/model-pass.ts).
+ */
+const PASS = {
+  run: "run-token-ran-out",
+  refresh: "obgr_refresh-credential",
+  fresh: "obgw_fresh-run-token",
+};
+
+const modelFor = (via: Provider) =>
+  via === "anthropic" ? ANTHROPIC_MODEL : OPENAI_MODEL;
+
+/**
+ * The engine's own model for a run on `via`, as `runAgent` builds it, on the gateway: one model call
+ * of it at a time, streamed, as a run's step makes it. `engine` is its `MANAGED_AGENT_TOKEN`.
+ */
+const passModel = (
+  gateway: Gateway,
+  via: Provider,
+  refresh?: string,
+  engine: string | null = ENGINE_TOKEN,
+) => {
+  const model = chatModel(
+    {
+      model: modelFor(via),
+      effort: "",
+      sendOnce: true,
+      route: { via, token: PASS.run, ...(refresh ? { refresh } : {}) },
+    },
+    {
+      ...engineEnv(gateway.url),
+      ...(engine !== null ? { MANAGED_AGENT_TOKEN: engine } : {}),
+    },
+  );
+  return {
+    async invoke(question: string) {
+      let said = "";
+      for await (const chunk of await model.stream(question))
+        said += typeof chunk.content === "string" ? chunk.content : "";
+      return said;
+    },
+  };
+};
+
+const seen = (gateway: Gateway) =>
+  gateway.requests.map((request) => [request.auth?.token, request.status]);
+
+/** A model call that ended with the gateway's 401 (`EXPIRED_BODIES`), as it came. */
+function refusedAsItCame(error: unknown) {
+  const text = inspect(error, { depth: 6 });
+  assert.match(text, /401/);
+  assert.match(text, /OpenBot couldn't tell who sent this model request/);
+  return true;
+}
+
+for (const via of ["openai", "anthropic"] as const) {
+  test(`On the ${via} route a pass that runs out part way is renewed once, the call sent again, and the run answers`, async () => {
+    await withGateway(via, async (gateway) => {
+      gateway.expire(PASS.run);
+      gateway.renews(PASS.refresh, PASS.fresh);
+      const result = await withEngine({ env: engineEnv(gateway.url) }, (base) =>
+        run(
+          base,
+          ask({
+            forwardedProps: {
+              openbotModel: { model: modelFor(via) },
+              openbotModelRoute: {
+                via,
+                token: PASS.run,
+                refresh: PASS.refresh,
+              },
+            },
+          }),
+        ),
+      );
+      assert.equal(
+        result.events.at(-1)?.type,
+        "RUN_FINISHED",
+        inspect(result.events.at(-1)),
+      );
+      assert.match(words(result.events), /pineapple/i);
+      assert.deepEqual(gateway.passes, [PASS.refresh]);
+      // The renewal carried the engine's own secret (`MANAGED_AGENT_TOKEN`); no model call did.
+      assert.deepEqual(gateway.engines, [ENGINE_TOKEN]);
+      assert.deepEqual(gateway.leaked, []);
+      assert.deepEqual(seen(gateway), [
+        [PASS.run, 401],
+        [PASS.fresh, 200],
+      ]);
+      // One call to the engine's own retries: nothing to reconnect.
+      assert.ok(
+        !result.events.some(
+          (event) =>
+            event.type === "CUSTOM" &&
+            (event as { name?: string }).name === RECONNECTING,
+        ),
+      );
+      const text = inspect(result.events, { depth: 12 });
+      for (const secret of Object.values(PASS))
+        assert.ok(!text.includes(secret), "no pass reaches the run's events");
+    });
+  });
+
+  test(`On the ${via} route the renewed pass is the run's: its next call carries it, and calls that run out together wait on one renewal`, async () => {
+    await withGateway(via, async (gateway) => {
+      gateway.expire(PASS.run);
+      gateway.renews(PASS.refresh, PASS.fresh, { delayMs: 200 });
+      const model = passModel(gateway, via, PASS.refresh);
+      await Promise.all([
+        model.invoke("Say pineapple."),
+        model.invoke("Say pineapple."),
+      ]);
+      assert.deepEqual(
+        gateway.passes,
+        [PASS.refresh],
+        "one renewal, not one a call",
+      );
+      await model.invoke("Say pineapple.");
+      assert.deepEqual(gateway.passes, [PASS.refresh]);
+      assert.deepEqual(seen(gateway), [
+        [PASS.run, 401],
+        [PASS.run, 401],
+        [PASS.fresh, 200],
+        [PASS.fresh, 200],
+        [PASS.fresh, 200],
+      ]);
+    });
+  });
+
+  test(`On the ${via} route a 401 that is not a pass running out, a renewal refused, no refresh credential, and a fresh pass refused too are each handed back as the gateway said`, async () => {
+    // A provider's own refusal of its key: a 401 without the header. Never renewed.
+    await withGateway(via, async (gateway) => {
+      gateway.expire(PASS.run, false);
+      gateway.renews(PASS.refresh, PASS.fresh);
+      await assert.rejects(
+        passModel(gateway, via, PASS.refresh).invoke("Say pineapple."),
+        refusedAsItCame,
+      );
+      assert.deepEqual(gateway.passes, []);
+      assert.deepEqual(seen(gateway), [[PASS.run, 401]]);
+    });
+    // The gateway won't renew it: the original 401.
+    await withGateway(via, async (gateway) => {
+      gateway.expire(PASS.run);
+      gateway.renews(PASS.refresh, PASS.fresh, { refuse: true });
+      await assert.rejects(
+        passModel(gateway, via, PASS.refresh).invoke("Say pineapple."),
+        refusedAsItCame,
+      );
+      assert.deepEqual(gateway.passes, [PASS.refresh]);
+      assert.deepEqual(seen(gateway), [[PASS.run, 401]]);
+    });
+    // An engine with no secret of its own configured, or a blank one: a refresh credential alone
+    // renews nothing (RFC 6749 §6), so the renewal is never asked.
+    for (const engine of [null, "  "]) {
+      await withGateway(via, async (gateway) => {
+        gateway.expire(PASS.run);
+        gateway.renews(PASS.refresh, PASS.fresh);
+        await assert.rejects(
+          passModel(gateway, via, PASS.refresh, engine).invoke(
+            "Say pineapple.",
+          ),
+          refusedAsItCame,
+        );
+        assert.deepEqual(gateway.passes, []);
+        assert.deepEqual(seen(gateway), [[PASS.run, 401]]);
+      });
+    }
+    // No refresh credential, as from a server before it: as before.
+    await withGateway(via, async (gateway) => {
+      gateway.expire(PASS.run);
+      await assert.rejects(
+        passModel(gateway, via).invoke("Say pineapple."),
+        refusedAsItCame,
+      );
+      assert.deepEqual(gateway.passes, []);
+      assert.deepEqual(seen(gateway), [[PASS.run, 401]]);
+    });
+    // The fresh pass refused as run out too: no second renewal, no loop.
+    await withGateway(via, async (gateway) => {
+      gateway.expire(PASS.run);
+      gateway.expire(PASS.fresh);
+      gateway.renews(PASS.refresh, PASS.fresh);
+      await assert.rejects(
+        passModel(gateway, via, PASS.refresh).invoke("Say pineapple."),
+        refusedAsItCame,
+      );
+      assert.deepEqual(gateway.passes, [PASS.refresh]);
+      assert.deepEqual(seen(gateway), [
+        [PASS.run, 401],
+        [PASS.fresh, 401],
+      ]);
+    });
+  });
+}

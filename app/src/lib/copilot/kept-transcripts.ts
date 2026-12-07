@@ -49,6 +49,12 @@ export type KeptTranscript = {
   messages: readonly Message[];
   /** Zero for an ordinary conversation, as in `StoredThread`. */
   unreadable: number;
+  /**
+   * Where the older messages begin, when what was kept is only the newest part of a long
+   * conversation (`olderThan` in `StoredThread`), so the next opening still reads older pages from
+   * there. Absent, what was kept goes back to the first message.
+   */
+  olderThan?: string;
 };
 
 /**
@@ -90,14 +96,20 @@ export function keepTranscript(
   {
     openedIn = era,
     unreadable = 0,
-  }: { openedIn?: number; unreadable?: number } = {},
+    olderThan,
+  }: { openedIn?: number; unreadable?: number; olderThan?: string } = {},
 ): void {
   if (openedIn !== era) return;
   letGo(threadId);
   if (messages.length === 0) return;
   const characters = JSON.stringify(messages).length;
   if (characters > KEPT_TRANSCRIPT_MAX_CHARACTERS) return;
-  kept.set(threadId, { messages: [...messages], unreadable, characters });
+  kept.set(threadId, {
+    messages: [...messages],
+    unreadable,
+    ...(olderThan !== undefined ? { olderThan } : {}),
+    characters,
+  });
   keptCharacters += characters;
   for (const oldest of kept.keys()) {
     if (
@@ -115,7 +127,11 @@ export function keptTranscript(threadId: string): KeptTranscript | null {
   if (entry === undefined) return null;
   kept.delete(threadId);
   kept.set(threadId, entry);
-  return { messages: entry.messages, unreadable: entry.unreadable };
+  return {
+    messages: entry.messages,
+    unreadable: entry.unreadable,
+    ...(entry.olderThan !== undefined ? { olderThan: entry.olderThan } : {}),
+  };
 }
 
 /** Let every kept conversation go, and any still open with them: on signing out. */

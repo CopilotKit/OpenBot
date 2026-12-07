@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { artifactRecord, ME, versionContent } from "./artifact-tool-cards.data";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 import { apiTask } from "./task-report-chip.data";
 
 /**
@@ -209,6 +210,7 @@ async function look(page: Page) {
       "artifact-versions",
       "artifact-share",
       "artifact-export",
+      "artifact-pin",
       "artifact-notice",
     ];
     const counts = Object.fromEntries(
@@ -297,9 +299,11 @@ describe.skipIf(!asked)("a Bot's artifact cards in its conversation", () => {
                 "artifact-versions": 1,
                 "artifact-share": 2,
                 "artifact-export": 1,
-                // The stale write, the two edits, the patch, the two shares not made, and the
-                // rename that wasn't allowed.
-                "artifact-notice": 7,
+                // Pinned, and unpinned.
+                "artifact-pin": 2,
+                // The stale write, the two edits, the patch, the two shares not made, the rename
+                // that wasn't allowed and the pin that wasn't.
+                "artifact-notice": 8,
               },
               outside: 0,
               spilled: [],

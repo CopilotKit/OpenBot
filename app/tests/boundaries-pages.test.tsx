@@ -18,16 +18,21 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { RULE_TEMPLATES } from "@/lib/boundaries/rules";
-import type { ActionPolicy } from "@/lib/computers/queries";
+import type {
+  Boundaries,
+  BoundariesInput,
+  BoundaryRule,
+} from "@/lib/api/generated/model";
+import { PERMIT_EVERYTHING, RULE_TEMPLATES } from "@/lib/boundaries/rules";
 import { Route as BoundariesRoute } from "@/routes/_authed/admin/boundaries";
 import { Route as RuleRoute } from "@/routes/_authed/admin/boundaries_.$index";
 import { Route as NewRuleRoute } from "@/routes/_authed/admin/boundaries_.new";
 import { answerBotsList } from "./bots-api";
 
 /**
- * The Boundaries screens: the list reads rules by name, adding one saves its name beside it, and
- * removing one takes its name with it. The server is a fake that stores what it is sent.
+ * The Boundaries screens: the list reads rules in words, adding one saves it in Cedar with its name,
+ * and removing one sends the rest back as they were. The server is a fake that stores what it is
+ * sent, as records (`rules`), with the deprecated CEL lists beside them.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -66,10 +71,49 @@ afterEach(() => {
 const custom = 'tool.name == "computer_run" && contains(command, "rm")';
 const template = RULE_TEMPLATES[1]!;
 
-let stored: ActionPolicy;
-const saved: ActionPolicy[] = [];
+/** A rule as the server answers it, decided in Cedar unless it has only CEL. */
+function rule(
+  id: string,
+  fields: Partial<BoundaryRule> & { cedar?: string | null },
+): BoundaryRule {
+  const cedar = fields.cedar ?? null;
+  return {
+    id,
+    effect: "forbid",
+    language: cedar ? "cedar" : "cel",
+    cedar,
+    cel: null,
+    name: null,
+    description: null,
+    english: null,
+    englishFrom: null,
+    conversion: null,
+    ...fields,
+  };
+}
+
+const everythingElse = rule("rule_rest", {
+  effect: "permit",
+  cedar: PERMIT_EVERYTHING,
+  cel: "true",
+});
+
+/** The boundaries as the server answers them: the records, and the CEL view beside them. */
+function boundaries(
+  rules: BoundaryRule[],
+  mode: Boundaries["mode"] = "enforce",
+): Boundaries {
+  const cel = (effect: string) =>
+    rules
+      .filter((one) => one.effect === effect && one.cel)
+      .map((one) => one.cel as string);
+  return { mode, rules, deny: cel("forbid"), allow: cel("permit"), labels: {} };
+}
+
+let stored: Boundaries;
+const saved: BoundariesInput[] = [];
 /** Every candidate the screens asked the server to replay. */
-const replayed: ActionPolicy[] = [];
+const replayed: unknown[] = [];
 const NOTHING_REPLAYED = Response.json({
   scanned: 0,
   wouldRefuse: 0,
@@ -77,9 +121,9 @@ const NOTHING_REPLAYED = Response.json({
   unchanged: 0,
   changes: [],
 });
-let replay: (candidate: ActionPolicy) => Response = () =>
+let replay: (candidate: BoundariesInput) => Response = () =>
   NOTHING_REPLAYED.clone();
-function serving(policy: ActionPolicy) {
+function serving(policy: Boundaries) {
   stored = policy;
   saved.length = 0;
   replayed.length = 0;
@@ -90,15 +134,28 @@ function serving(policy: ActionPolicy) {
       path.endsWith("/api/v2/organizations/default/boundaries") &&
       init?.method === "PUT"
     ) {
-      stored = JSON.parse(String(init.body)) as ActionPolicy;
-      saved.push(stored);
+      const body = JSON.parse(String(init.body)) as BoundariesInput;
+      saved.push(body);
+      stored = boundaries(
+        (body.rules ?? []).map((one, index) =>
+          rule(one.id ?? `rule_${index}`, {
+            effect: one.effect,
+            cedar: one.cedar ?? null,
+            cel: one.cel ?? null,
+            name: one.name ?? null,
+            description: one.description ?? null,
+            english: one.english ?? null,
+          }),
+        ),
+        body.mode,
+      );
       return Response.json(stored);
     }
     if (path.endsWith("/api/v2/organizations/default/boundaries"))
       return Response.json(stored);
     if (path.endsWith("/api/v2/organizations/default/boundaries/replay")) {
       const { boundaries: candidate } = JSON.parse(String(init?.body)) as {
-        boundaries: ActionPolicy;
+        boundaries: BoundariesInput;
       };
       replayed.push(candidate);
       return replay(candidate);
@@ -159,10 +216,51 @@ function open(path: string) {
   return { view, router };
 }
 
-test("the list shows each rule by its name, a template's own name, or as a custom rule", async () => {
+test("the list shows each rule by its name, a template's own name, or its English, never its Cedar", async () => {
+  serving(
+    boundaries([
+      rule("rule_named", {
+        cedar:
+          'forbid (principal, action, resource) when { context.key == "f12" };',
+        name: "No developer tools",
+        description: "Stops F12.",
+      }),
+      // Stored in its old CEL, from before templates were written in Cedar: still the template.
+      rule("rule_template", { cel: template.formerRules[0]! }),
+      rule("rule_english", {
+        cedar:
+          'forbid (principal, action == OpenBot::Action::"run_command", resource) when { context.command like "*rm *" };',
+        english: "Bots may not delete files",
+        englishFrom: "authoring",
+      }),
+      everythingElse,
+    ]),
+  );
+  const { view } = open("/admin/boundaries");
+
+  expect(await view.findByText("No developer tools")).toBeTruthy();
+  expect(view.getByText("Stops F12.")).toBeTruthy();
+  expect(view.getByText(template.name)).toBeTruthy();
+  expect(view.getByText("Bots may not delete files")).toBeTruthy();
+  expect(view.container.textContent).not.toContain("forbid");
+  expect(
+    view.getByText(
+      "Allowed. A Bot can do anything no rule above stops, within its own permissions.",
+    ),
+  ).toBeTruthy();
+  // Each opens by its id.
+  expect(
+    view
+      .getByText("Bots may not delete files")
+      .closest("a")
+      ?.getAttribute("href"),
+  ).toBe("/admin/boundaries/rule_english");
+});
+
+test("a server from before Cedar is still read: its CEL rules by their labels, an unlabelled one by its text", async () => {
   serving({
     mode: "enforce",
-    deny: ["true", template.rule, custom],
+    deny: ["true", template.formerRules[0]!, custom],
     allow: ["true"],
     labels: { true: { name: "Stop everything", description: "All of it." } },
   });
@@ -173,10 +271,54 @@ test("the list shows each rule by its name, a template's own name, or as a custo
   expect(view.getByText(template.name)).toBeTruthy();
   expect(view.getByText("Custom rule")).toBeTruthy();
   expect(view.getByText(custom)).toBeTruthy();
+  // Nothing to rewrite to on that server.
+  expect(view.queryByText("Rewrite this")).toBeNull();
 });
 
-test("adding from a template saves the rule with its name and returns to the list", async () => {
-  serving({ mode: "enforce", deny: [], allow: ["true"] });
+test("a rule OpenBot couldn't move is marked on its row, and the list says how many", async () => {
+  serving(
+    boundaries([
+      rule("rule_moved", {
+        cedar: template.rule,
+        cel: template.formerRules[0]!,
+        conversion: {
+          tier: "exact",
+          status: "converted",
+          checked: 10,
+          mismatches: 0,
+          at: "2026-12-02T09:00:00.000Z",
+        },
+      }),
+      rule("rule_kept", {
+        cel: custom,
+        name: "No rm",
+        conversion: {
+          tier: "model",
+          status: "needs_rewrite",
+          checked: 10,
+          mismatches: 1,
+          at: "2026-12-02T09:00:00.000Z",
+        },
+      }),
+      everythingElse,
+    ]),
+  );
+  const { view } = open("/admin/boundaries");
+
+  const marked = await view.findByText("Rewrite this");
+  expect(marked.closest("a")?.textContent).toContain("No rm");
+  expect(view.getAllByText("Rewrite this")).toHaveLength(1);
+  expect(
+    view.getByText("1 rule uses the old rule language. Open it to rewrite it."),
+  ).toBeTruthy();
+});
+
+test("adding from a template saves the rule in Cedar with its name and returns to the list", async () => {
+  const kept = rule("rule_kept", {
+    cedar: PERMIT_EVERYTHING,
+    effect: "permit",
+  });
+  serving(boundaries([kept]));
   const { view, router } = open("/admin/boundaries/new");
 
   fireEvent.click(await view.findByText(template.name));
@@ -185,36 +327,60 @@ test("adding from a template saves the rule with its name and returns to the lis
   await waitFor(() => expect(saved).toHaveLength(1));
   expect(saved[0]).toEqual({
     mode: "enforce",
-    deny: [template.rule],
-    allow: ["true"],
-    labels: {
-      [template.rule]: {
+    rules: [
+      { id: "rule_kept", effect: "permit", cedar: PERMIT_EVERYTHING },
+      {
+        effect: "forbid",
+        cedar: template.rule,
         name: template.name,
         description: template.description,
       },
-    },
+    ],
   });
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/admin/boundaries"),
   );
 });
 
-test("removing a rule is confirmed, and takes its name with it", async () => {
-  serving({
-    mode: "enforce",
-    deny: [template.rule, custom],
-    allow: ["true"],
-    labels: { [custom]: { name: "No rm", description: "" } },
-  });
-  const { view } = open("/admin/boundaries/1");
+test("a template already in place, in either language, can't be added twice", async () => {
+  serving(boundaries([rule("rule_old", { cel: template.formerRules[0]! })]));
+  const { view } = open("/admin/boundaries/new");
+
+  expect(await view.findByText("Already one of your rules.")).toBeTruthy();
+});
+
+test("removing a rule is confirmed, and the others are sent back as they were", async () => {
+  serving(
+    boundaries([
+      rule("rule_template", { cedar: template.rule }),
+      rule("rule_rm", { cel: custom, name: "No rm" }),
+      everythingElse,
+    ]),
+  );
+  const { view } = open("/admin/boundaries/rule_rm");
 
   fireEvent.click(await view.findByRole("button", { name: "Remove rule" }));
   expect(saved).toHaveLength(0);
   fireEvent.click(await view.findByRole("button", { name: "Remove" }));
 
   await waitFor(() => expect(saved).toHaveLength(1));
-  expect(saved[0]?.deny).toEqual([template.rule]);
-  expect(saved[0]?.labels).toEqual({});
+  expect(saved[0]?.rules).toEqual([
+    { id: "rule_template", effect: "forbid", cedar: template.rule },
+    { id: "rule_rest", effect: "permit", cedar: PERMIT_EVERYTHING },
+  ]);
+  expect(saved[0]?.deny).toBeUndefined();
+});
+
+test("a rule is still found by its place in the list, for a link from before rules had ids", async () => {
+  serving(
+    boundaries([
+      rule("rule_template", { cedar: template.rule }),
+      rule("rule_rm", { cel: custom, name: "No rm" }),
+    ]),
+  );
+  const { view } = open("/admin/boundaries/1");
+
+  expect(await view.findByRole("heading", { name: "No rm" })).toBeTruthy();
 });
 
 const salesforceWrites = 'mcp.server == "salesforce" && mcp.effect == "write"';
@@ -237,9 +403,9 @@ function changed(overrides: Record<string, unknown>) {
   };
 }
 
-test("a rule about an app is tested as it is written, and lists the app calls it would stop beside computer actions", async () => {
+test("a rule typed by hand is tested as it is written, and lists the app calls it would stop beside computer actions", async () => {
   // A rule already in force, which this one's answer must not borrow from.
-  serving({ mode: "enforce", deny: [custom], allow: ["true"] });
+  serving(boundaries([rule("rule_rm", { cel: custom }), everythingElse]));
   replay = () =>
     Response.json({
       scanned: 9,
@@ -264,7 +430,8 @@ test("a rule about an app is tested as it is written, and lists the app calls it
   const { view } = open("/admin/boundaries/new");
 
   fireEvent.click(await view.findByText("Write your own"));
-  // Typed a key at a time: replayed once it rests, not once a keystroke.
+  // Typed a key at a time: replayed once it rests, not once a keystroke. Typed in CEL, which is
+  // still taken and moved to Cedar on save.
   await userEvent
     .setup({ document })
     .type(view.getByLabelText("Rule"), salesforceWrites);
@@ -279,7 +446,13 @@ test("a rule about an app is tested as it is written, and lists the app calls it
   // Once, when the rule rested, and the rule on its own: the rule in force stops what it stops
   // whether or not this one is added, so what it would have stopped is no part of this answer.
   expect(replayed).toEqual([
-    { mode: "enforce", deny: [salesforceWrites], allow: ["true"] },
+    {
+      mode: "enforce",
+      rules: [
+        { effect: "forbid", cel: salesforceWrites },
+        { effect: "permit", cedar: PERMIT_EVERYTHING },
+      ],
+    },
   ]);
 
   // The app call reads as Audit reads it: the action in words, the app's tool, who started it.
@@ -294,7 +467,7 @@ test("a rule about an app is tested as it is written, and lists the app calls it
 });
 
 test("a rule that doesn't compile says why under it, and isn't replayed as one that stops everything", async () => {
-  serving({ mode: "enforce", deny: [], allow: ["true"] });
+  serving(boundaries([everythingElse]));
   const why =
     'A rule can\'t check "elemnt". It can check tool, intent, bot, actor, initiator, page, element, key, file, command and mcp.';
   replay = (candidate) =>
@@ -305,7 +478,7 @@ test("a rule that doesn't compile says why under it, and isn't replayed as one t
         status: 400,
         detail: why,
         code: "VALIDATION_ERROR",
-        problems: [{ rule: candidate.deny.at(-1), error: why }],
+        problems: [{ rule: candidate.rules?.[0]?.cel, error: why }],
       },
       { status: 400, headers: { "content-type": "application/problem+json" } },
     );
@@ -321,14 +494,15 @@ test("a rule that doesn't compile says why under it, and isn't replayed as one t
 });
 
 test("a rule's page lists the app calls it stopped", async () => {
-  serving({
-    mode: "enforce",
-    deny: [salesforceWrites],
-    allow: ["true"],
-    labels: {
-      [salesforceWrites]: { name: "Never change Salesforce", description: "" },
-    },
-  });
+  serving(
+    boundaries([
+      rule("rule_sf", {
+        cel: salesforceWrites,
+        name: "Never change Salesforce",
+      }),
+      everythingElse,
+    ]),
+  );
   replay = () =>
     Response.json({
       scanned: 4,
@@ -345,7 +519,7 @@ test("a rule's page lists the app calls it stopped", async () => {
         }),
       ],
     });
-  const { view } = open("/admin/boundaries/0");
+  const { view } = open("/admin/boundaries/rule_sf");
 
   expect(
     await view.findByText("It stopped 1 of the last 4 recorded actions."),
@@ -355,6 +529,9 @@ test("a rule's page lists the app calls it stopped", async () => {
   expect(view.getByText("Stopped")).toBeTruthy();
   // Replayed without the rule: what it stopped is what would have gone through.
   expect(replayed).toEqual([
-    { mode: "enforce", deny: [], allow: ["true"], labels: {} },
+    {
+      mode: "enforce",
+      rules: [{ id: "rule_rest", effect: "permit", cedar: PERMIT_EVERYTHING }],
+    },
   ]);
 });

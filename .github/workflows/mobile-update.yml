@@ -67,10 +67,18 @@ jobs:
           packager: npm
           token: ${{ secrets.EXPO_TOKEN }}
       # The channel names its Expo environment too: preview and production each have one.
+      #
+      # One update for iOS and one for Android, never `--platform all`. With react-dom installed,
+      # Expo counts web as one of the app's platforms, and `all` bundles web too, which fails on
+      # packages that have no web build. Naming `platforms` in app.config.ts instead would change
+      # the runtime version (the fingerprint hashes the resolved config, platforms included), and
+      # the update would then reach none of the apps already installed.
       - name: Publish the update
         working-directory: mobile
         env:
           CHANNEL: ${{ inputs.channel }}
           MESSAGE: ${{ inputs.message }}
         run: |
-          eas update --channel "$CHANNEL" --environment "$CHANNEL" --message "$MESSAGE" --platform all --non-interactive
+          for platform in ios android; do
+            eas update --channel "$CHANNEL" --environment "$CHANNEL" --message "$MESSAGE" --platform "$platform" --non-interactive
+          done

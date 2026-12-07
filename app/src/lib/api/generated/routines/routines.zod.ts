@@ -152,7 +152,7 @@ export const ListRoutinesResponse = zod.object({
 });
 
 /**
- * Create a routine owned by the caller: the Bot carries out the instruction on the schedule and posts in the conversation, which must be one the caller and the Bot share. With goalId it is the routine that runs that goal on a schedule. A person may have 20 routines switched on, and a routine runs at most once an hour. updateRoutine changes one. A repeated request with the same Idempotency-Key and body returns the first result.
+ * Create a routine owned by the caller: the Bot carries out the instruction on the schedule and posts in the conversation, which must be one the caller and the Bot share. With goalId it is the routine that runs that goal on a schedule. A person may have 20 routines switched on, and a routine runs at most every 15 minutes. updateRoutine changes one. A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Create a routine
  */
 
@@ -225,7 +225,7 @@ export const CreateRoutineBody = zod.object({
     .max(createRoutineBodyCronMax)
     .regex(createRoutineBodyCronRegExp)
     .describe(
-      "The schedule, as five cron fields: minute, hour, day of month, month, day of week. At most once an hour.",
+      "The schedule, as five cron fields: minute, hour, day of month, month, day of week. At most every 15 minutes.",
     ),
   timezone: zod
     .string()
@@ -947,7 +947,7 @@ export const RunRoutineResponse = zod.object({
 });
 
 /**
- * Return one page of the routine's newest runs, newest first: how each ended and what started it. What a run said is not kept here: it is in the routine's conversation, where the Bot posted it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the routine's runs, newest first, every run it ever had a page at a time: how each ended and what started it. What a run said is not kept here: it is in the routine's conversation, where the Bot posted it. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a routine's runs
  */
 

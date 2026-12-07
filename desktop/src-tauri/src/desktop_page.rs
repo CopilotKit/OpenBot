@@ -375,7 +375,7 @@ async fn intelligence(
 /// The update banner: a newer OpenBot Desktop, as the shell last read its update feed, unless
 /// this person closed it. Answered from memory; the page never reaches the feed itself.
 #[tauri::command]
-async fn update_offer(app: tauri::AppHandle) -> app_update::Status {
+pub async fn update_offer<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> app_update::Status {
     crate::app_update_status(&app)
 }
 
@@ -393,10 +393,12 @@ async fn dismiss_update(app: tauri::AppHandle, version: String) -> Result<(), St
     crate::dismiss_app_update_for(&app, &version).map_err(|problem| problem.said)
 }
 
-/// The banner's Update and restart. Returns only when it failed: on success the app restarts.
+/// Update and restart in the banner, Settings > This computer and the gate for an OpenBot that needs
+/// a newer app. Returns only when it did not install: on success the app restarts. Open from its
+/// disk image, OpenBot asks to move to Applications first (`update_or_move`).
 #[tauri::command]
-async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
-    crate::install_app_update_now(app)
+pub async fn install_update<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
+    crate::update_or_move(app)
         .await
         .map_err(|problem| problem.said)
 }

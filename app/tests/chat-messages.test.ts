@@ -295,6 +295,7 @@ describe("toVisibleChatItems", () => {
         id: "call-1",
         toolCall,
         result: "42",
+        messageId: "assistant-2",
       },
     ]);
   });
@@ -760,6 +761,7 @@ describe("toVisibleChatItems", () => {
           function: { name: "search", arguments: "{}" },
         },
         result: "the answer",
+        messageId: "assistant-7",
       },
     ]);
   });

@@ -11,6 +11,11 @@
  * The phone's copies are held to the web's originals (shared/tool-name.ts, shared/standing-rule.ts).
  */
 import { expect, test } from "bun:test";
+import {
+  DOCS_LAYOUT,
+  DOCS_PAGE_BREAK,
+  SHEETS_RULE,
+} from "../../app/tests/approval-edit-payloads";
 import { offersStandingRule as webOffersStandingRule } from "../../shared/standing-rule";
 import {
   approvalDetails as webApprovalDetails,
@@ -151,6 +156,32 @@ test("every settings tool reads exactly as the web names it", () => {
     settings("manage_teams", { action: "add_member" }),
     settings("manage_teams", { action: "remove_member" }),
     settings("manage_teams"),
+    settings("manage_people", { action: "cancel_invitation" }),
+    settings("manage_teams", { action: "leave" }),
+    settings("manage_teams", { action: "delete" }),
+    ...[
+      "approve_request",
+      "dismiss_request",
+      "withdraw_request",
+      "owner_grants",
+      "every_bot",
+      "account_mode",
+      "turn_off",
+      "component_bots",
+      "save_component",
+      "publish_component",
+      "team_grants",
+    ].map((action) => settings("manage_app_for_org", { action })),
+    settings("manage_app_for_org"),
+    ...[
+      "rename",
+      "default_ai",
+      "revoke_key",
+      "reset_computer",
+      "update_computer",
+      "stop_person_computers",
+    ].map((action) => settings("manage_organization", { action })),
+    settings("manage_organization"),
   ];
   for (const action of cases)
     expect(approvalAsk(action)).toBe(webApprovalPhrase(action));
@@ -177,6 +208,21 @@ test("another action's arguments read as labelled lines, as on the web", () => {
     { recipientIds: ["a", "b"], url: "https://example.test", nested: { a: 1 } },
     null,
     ["not", "an", "object"],
+    // Google Docs and Sheets edits as the parity runs' cards were given them (PX-22, PX-28).
+    DOCS_LAYOUT,
+    DOCS_PAGE_BREAK,
+    SHEETS_RULE,
+    {
+      blocks: [{ type: "section", text: { type: "mrkdwn", text: "Thanks" } }],
+      requests: [
+        { insertText: { location: { index: 12 }, text: "3. Risks" } },
+        {
+          repeatCell: {
+            fields: "userEnteredFormat(backgroundColor,textFormat.bold)",
+          },
+        },
+      ],
+    },
   ];
   for (const each of args)
     expect(approvalDetails(each)).toEqual(webApprovalDetails(each));

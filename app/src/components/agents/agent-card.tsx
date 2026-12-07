@@ -1,6 +1,6 @@
-import { IconArrowRight } from "@/components/icons";
 import { Link } from "@tanstack/react-router";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { IconArrowRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { AgentProfile } from "@/lib/agents/queries";

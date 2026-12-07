@@ -1,0 +1,3282 @@
+[
+  {
+    "run": {
+      "id": 47473208549,
+      "name": "CI",
+      "workflow_id": 335849101,
+      "run_attempt": 1,
+      "conclusion": "success",
+      "head_sha": "5ddd5296725dde89ac9376b9566ded22222a5013",
+      "head_branch": "gh-readonly-queue/main/pr-2983-bc2fbb9b4d1cecf88870c2ae89d92a6ca27b82a8",
+      "event": "merge_group",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/47473208549",
+      "created_at": "2026-12-05T03:25:57Z"
+    },
+    "jobs": [
+      {
+        "id": 145526458746,
+        "name": "changes",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:00Z",
+        "completed_at": "2026-12-05T03:26:29Z"
+      },
+      {
+        "id": 145526623458,
+        "name": "app (real browser, desktop setup window)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:32Z",
+        "completed_at": "2026-12-05T03:37:11Z"
+      },
+      {
+        "id": 145526623460,
+        "name": "format, lint, types",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:33Z",
+        "completed_at": "2026-12-05T03:27:57Z"
+      },
+      {
+        "id": 145526623482,
+        "name": "app (real browser)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:33Z",
+        "completed_at": "2026-12-05T03:32:25Z"
+      },
+      {
+        "id": 145526623541,
+        "name": "component list",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:33Z",
+        "completed_at": "2026-12-05T03:26:44Z"
+      },
+      {
+        "id": 145526623549,
+        "name": "build",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:32Z",
+        "completed_at": "2026-12-05T03:27:28Z"
+      },
+      {
+        "id": 145526623572,
+        "name": "tests (shard 2 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:32Z",
+        "completed_at": "2026-12-05T03:32:06Z"
+      },
+      {
+        "id": 145526623574,
+        "name": "startup (windows-latest)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:32Z",
+        "completed_at": "2026-12-05T03:28:02Z"
+      },
+      {
+        "id": 145526623575,
+        "name": "app (real browser, WebKit) (shard 3 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:32Z",
+        "completed_at": "2026-12-05T03:37:37Z"
+      },
+      {
+        "id": 145526623582,
+        "name": "tests (shard 3 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:32Z",
+        "completed_at": "2026-12-05T03:32:16Z"
+      },
+      {
+        "id": 145526623588,
+        "name": "app (real browser, WebKit) (shard 1 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:32Z",
+        "completed_at": "2026-12-05T03:40:46Z"
+      },
+      {
+        "id": 145526623597,
+        "name": "tests (shard 1 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:32Z",
+        "completed_at": "2026-12-05T03:31:11Z"
+      },
+      {
+        "id": 145526623620,
+        "name": "typescript langgraph engine",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:32Z",
+        "completed_at": "2026-12-05T03:27:20Z"
+      },
+      {
+        "id": 145526623625,
+        "name": "tests (shard 4 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:33Z",
+        "completed_at": "2026-12-05T03:30:17Z"
+      },
+      {
+        "id": 145526623627,
+        "name": "tests (shard 5 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:32Z",
+        "completed_at": "2026-12-05T03:30:12Z"
+      },
+      {
+        "id": 145526623632,
+        "name": "compose config",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:32Z",
+        "completed_at": "2026-12-05T03:27:00Z"
+      },
+      {
+        "id": 145526623647,
+        "name": "app (real browser, WebKit) (shard 2 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:32Z",
+        "completed_at": "2026-12-05T03:36:42Z"
+      },
+      {
+        "id": 145526623665,
+        "name": "python harness (agent-langgraph-agui)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:32Z",
+        "completed_at": "2026-12-05T03:28:27Z"
+      },
+      {
+        "id": 145526623675,
+        "name": "python harness (agent-agno)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:32Z",
+        "completed_at": "2026-12-05T03:27:45Z"
+      },
+      {
+        "id": 145526623676,
+        "name": "python harness (agent-langroid)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:32Z",
+        "completed_at": "2026-12-05T03:28:06Z"
+      },
+      {
+        "id": 145526623695,
+        "name": "python harness (agent-llamaindex)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:33Z",
+        "completed_at": "2026-12-05T03:27:31Z"
+      },
+      {
+        "id": 145526623699,
+        "name": "python harness (agent-antigravity)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:33Z",
+        "completed_at": "2026-12-05T03:27:16Z"
+      },
+      {
+        "id": 145526623707,
+        "name": "python harness (agent-openai-agents)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:33Z",
+        "completed_at": "2026-12-05T03:27:14Z"
+      },
+      {
+        "id": 145526623715,
+        "name": "API spec",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:33Z",
+        "completed_at": "2026-12-05T03:28:43Z"
+      },
+      {
+        "id": 145526623727,
+        "name": "python harness (agent-ag2)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:33Z",
+        "completed_at": "2026-12-05T03:27:13Z"
+      },
+      {
+        "id": 145526623739,
+        "name": "python harness (agent-strands)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:33Z",
+        "completed_at": "2026-12-05T03:27:33Z"
+      },
+      {
+        "id": 145526623757,
+        "name": "python harness (agent-crewai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:33Z",
+        "completed_at": "2026-12-05T03:28:50Z"
+      },
+      {
+        "id": 145526623764,
+        "name": "python harness (agent-microsoft)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:33Z",
+        "completed_at": "2026-12-05T03:27:10Z"
+      },
+      {
+        "id": 145526623767,
+        "name": "python harness (agent-adk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:33Z",
+        "completed_at": "2026-12-05T03:27:44Z"
+      },
+      {
+        "id": 145526623769,
+        "name": "python harness (agent-claude-sdk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:32Z",
+        "completed_at": "2026-12-05T03:27:45Z"
+      },
+      {
+        "id": 145526623848,
+        "name": "python harness (agent-pydantic-ai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:33Z",
+        "completed_at": "2026-12-05T03:27:12Z"
+      },
+      {
+        "id": 145526625266,
+        "name": "native types",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T03:26:30Z",
+        "completed_at": "2026-12-05T03:26:30Z"
+      },
+      {
+        "id": 145526625291,
+        "name": "tests (changed files)",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T03:26:30Z",
+        "completed_at": "2026-12-05T03:26:30Z"
+      },
+      {
+        "id": 145526696484,
+        "name": "component dockerfile (agent-langgraph-agui)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:48Z",
+        "completed_at": "2026-12-05T03:27:17Z"
+      },
+      {
+        "id": 145526696515,
+        "name": "component dockerfile (agent-adk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:48Z",
+        "completed_at": "2026-12-05T03:27:14Z"
+      },
+      {
+        "id": 145526696516,
+        "name": "component dockerfile (agent-microsoft)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:48Z",
+        "completed_at": "2026-12-05T03:27:07Z"
+      },
+      {
+        "id": 145526696530,
+        "name": "component dockerfile (agent-pydantic-ai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:47Z",
+        "completed_at": "2026-12-05T03:27:04Z"
+      },
+      {
+        "id": 145526696539,
+        "name": "component dockerfile (agent-llamaindex)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:47Z",
+        "completed_at": "2026-12-05T03:27:06Z"
+      },
+      {
+        "id": 145526696540,
+        "name": "component dockerfile (agent-strands)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:47Z",
+        "completed_at": "2026-12-05T03:27:07Z"
+      },
+      {
+        "id": 145526696564,
+        "name": "component dockerfile (agent-langroid)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:48Z",
+        "completed_at": "2026-12-05T03:27:18Z"
+      },
+      {
+        "id": 145526696565,
+        "name": "component dockerfile (agent-claude-sdk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:48Z",
+        "completed_at": "2026-12-05T03:27:14Z"
+      },
+      {
+        "id": 145526696566,
+        "name": "component dockerfile (agent-crewai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:47Z",
+        "completed_at": "2026-12-05T03:27:07Z"
+      },
+      {
+        "id": 145526696568,
+        "name": "component dockerfile (agent-openai-agents)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:48Z",
+        "completed_at": "2026-12-05T03:27:08Z"
+      },
+      {
+        "id": 145526696570,
+        "name": "component dockerfile (agent-agno)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:47Z",
+        "completed_at": "2026-12-05T03:27:04Z"
+      },
+      {
+        "id": 145526696588,
+        "name": "component dockerfile (agent-antigravity)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:47Z",
+        "completed_at": "2026-12-05T03:27:05Z"
+      },
+      {
+        "id": 145526696605,
+        "name": "component dockerfile (agent-ag2)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:47Z",
+        "completed_at": "2026-12-05T03:27:06Z"
+      },
+      {
+        "id": 145526696623,
+        "name": "component dockerfile (agent-langgraph-ts)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:47Z",
+        "completed_at": "2026-12-05T03:27:08Z"
+      },
+      {
+        "id": 145526696739,
+        "name": "component dockerfile (agent-mastra)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:26:48Z",
+        "completed_at": "2026-12-05T03:27:04Z"
+      },
+      {
+        "id": 145528378552,
+        "name": "tests",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:32:19Z",
+        "completed_at": "2026-12-05T03:32:34Z"
+      },
+      {
+        "id": 145530869272,
+        "name": "verify",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:40:50Z",
+        "completed_at": "2026-12-05T03:40:53Z"
+      },
+      {
+        "id": 145530870533,
+        "name": "release note",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T03:40:47Z",
+        "completed_at": "2026-12-05T03:40:47Z"
+      }
+    ]
+  },
+  {
+    "run": {
+      "id": 47470797852,
+      "name": "CI",
+      "workflow_id": 335849101,
+      "run_attempt": 1,
+      "conclusion": "success",
+      "head_sha": "bc2fbb9b4d1cecf88870c2ae89d92a6ca27b82a8",
+      "head_branch": "gh-readonly-queue/main/pr-2980-138924fe1e85933c6ebbd66656761ec42245df94",
+      "event": "merge_group",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/47470797852",
+      "created_at": "2026-12-05T03:00:37Z"
+    },
+    "jobs": [
+      {
+        "id": 145518622555,
+        "name": "changes",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:00:40Z",
+        "completed_at": "2026-12-05T03:01:29Z"
+      },
+      {
+        "id": 145518910855,
+        "name": "app (real browser, desktop setup window)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:12:33Z"
+      },
+      {
+        "id": 145518910877,
+        "name": "format, lint, types",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:02:57Z"
+      },
+      {
+        "id": 145518910900,
+        "name": "app (real browser, WebKit) (shard 2 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:34Z",
+        "completed_at": "2026-12-05T03:10:08Z"
+      },
+      {
+        "id": 145518910901,
+        "name": "app (real browser)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:06:54Z"
+      },
+      {
+        "id": 145518910905,
+        "name": "app (real browser, WebKit) (shard 1 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:14:00Z"
+      },
+      {
+        "id": 145518910920,
+        "name": "compose config",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:02:03Z"
+      },
+      {
+        "id": 145518910921,
+        "name": "tests (shard 1 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:07:02Z"
+      },
+      {
+        "id": 145518910924,
+        "name": "component list",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:01:43Z"
+      },
+      {
+        "id": 145518910927,
+        "name": "app (real browser, WebKit) (shard 3 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:31Z",
+        "completed_at": "2026-12-05T03:12:42Z"
+      },
+      {
+        "id": 145518910929,
+        "name": "build",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:33Z",
+        "completed_at": "2026-12-05T03:02:23Z"
+      },
+      {
+        "id": 145518910930,
+        "name": "native types",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:03:49Z"
+      },
+      {
+        "id": 145518910940,
+        "name": "typescript langgraph engine",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:02:18Z"
+      },
+      {
+        "id": 145518910946,
+        "name": "API spec",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:03:41Z"
+      },
+      {
+        "id": 145518910955,
+        "name": "startup (windows-latest)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:02:33Z"
+      },
+      {
+        "id": 145518910987,
+        "name": "tests (shard 3 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:07:40Z"
+      },
+      {
+        "id": 145518910994,
+        "name": "tests (shard 5 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:05:31Z"
+      },
+      {
+        "id": 145518911014,
+        "name": "tests (shard 4 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:33Z",
+        "completed_at": "2026-12-05T03:05:17Z"
+      },
+      {
+        "id": 145518911042,
+        "name": "python harness (agent-strands)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:02:27Z"
+      },
+      {
+        "id": 145518911072,
+        "name": "python harness (agent-antigravity)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:02:11Z"
+      },
+      {
+        "id": 145518911073,
+        "name": "tests (shard 2 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:34Z",
+        "completed_at": "2026-12-05T03:07:04Z"
+      },
+      {
+        "id": 145518911090,
+        "name": "python harness (agent-crewai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:03:25Z"
+      },
+      {
+        "id": 145518911095,
+        "name": "python harness (agent-ag2)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:02:09Z"
+      },
+      {
+        "id": 145518911098,
+        "name": "python harness (agent-pydantic-ai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:02:14Z"
+      },
+      {
+        "id": 145518911102,
+        "name": "python harness (agent-claude-sdk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:02:41Z"
+      },
+      {
+        "id": 145518911103,
+        "name": "python harness (agent-openai-agents)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:02:09Z"
+      },
+      {
+        "id": 145518911114,
+        "name": "python harness (agent-llamaindex)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:33Z",
+        "completed_at": "2026-12-05T03:02:32Z"
+      },
+      {
+        "id": 145518911120,
+        "name": "python harness (agent-adk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:02:46Z"
+      },
+      {
+        "id": 145518911130,
+        "name": "python harness (agent-langgraph-agui)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:03:43Z"
+      },
+      {
+        "id": 145518911139,
+        "name": "python harness (agent-agno)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:02:44Z"
+      },
+      {
+        "id": 145518911141,
+        "name": "python harness (agent-microsoft)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:33Z",
+        "completed_at": "2026-12-05T03:02:17Z"
+      },
+      {
+        "id": 145518911165,
+        "name": "python harness (agent-langroid)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:32Z",
+        "completed_at": "2026-12-05T03:03:05Z"
+      },
+      {
+        "id": 145518913096,
+        "name": "tests (changed files)",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T03:01:29Z",
+        "completed_at": "2026-12-05T03:01:29Z"
+      },
+      {
+        "id": 145518987730,
+        "name": "component dockerfile (agent-agno)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:45Z",
+        "completed_at": "2026-12-05T03:02:03Z"
+      },
+      {
+        "id": 145518987747,
+        "name": "component dockerfile (agent-antigravity)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:45Z",
+        "completed_at": "2026-12-05T03:02:02Z"
+      },
+      {
+        "id": 145518987748,
+        "name": "component dockerfile (agent-langgraph-agui)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:02:00Z",
+        "completed_at": "2026-12-05T03:02:15Z"
+      },
+      {
+        "id": 145518987752,
+        "name": "component dockerfile (agent-langroid)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:50Z",
+        "completed_at": "2026-12-05T03:02:13Z"
+      },
+      {
+        "id": 145518987762,
+        "name": "component dockerfile (agent-ag2)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:01:46Z",
+        "completed_at": "2026-12-05T03:02:14Z"
+      },
+      {
+        "id": 145518987766,
+        "name": "component dockerfile (agent-openai-agents)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:02:00Z",
+        "completed_at": "2026-12-05T03:02:16Z"
+      },
+      {
+        "id": 145518987770,
+        "name": "component dockerfile (agent-langgraph-ts)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:02:10Z",
+        "completed_at": "2026-12-05T03:02:24Z"
+      },
+      {
+        "id": 145518987780,
+        "name": "component dockerfile (agent-claude-sdk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:02:12Z",
+        "completed_at": "2026-12-05T03:02:33Z"
+      },
+      {
+        "id": 145518987788,
+        "name": "component dockerfile (agent-mastra)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:02:07Z",
+        "completed_at": "2026-12-05T03:02:23Z"
+      },
+      {
+        "id": 145518987789,
+        "name": "component dockerfile (agent-strands)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:02:15Z",
+        "completed_at": "2026-12-05T03:02:31Z"
+      },
+      {
+        "id": 145518987793,
+        "name": "component dockerfile (agent-microsoft)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:02:16Z",
+        "completed_at": "2026-12-05T03:02:39Z"
+      },
+      {
+        "id": 145518987800,
+        "name": "component dockerfile (agent-pydantic-ai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:02:11Z",
+        "completed_at": "2026-12-05T03:02:32Z"
+      },
+      {
+        "id": 145518987815,
+        "name": "component dockerfile (agent-adk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:02:12Z",
+        "completed_at": "2026-12-05T03:02:27Z"
+      },
+      {
+        "id": 145518987834,
+        "name": "component dockerfile (agent-llamaindex)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:02:13Z",
+        "completed_at": "2026-12-05T03:02:33Z"
+      },
+      {
+        "id": 145518987889,
+        "name": "component dockerfile (agent-crewai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:02:15Z",
+        "completed_at": "2026-12-05T03:02:32Z"
+      },
+      {
+        "id": 145520832521,
+        "name": "tests",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:07:43Z",
+        "completed_at": "2026-12-05T03:07:57Z"
+      },
+      {
+        "id": 145522777478,
+        "name": "verify",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:14:03Z",
+        "completed_at": "2026-12-05T03:14:07Z"
+      },
+      {
+        "id": 145522778474,
+        "name": "release note",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T03:14:01Z",
+        "completed_at": "2026-12-05T03:14:00Z"
+      }
+    ]
+  },
+  {
+    "run": {
+      "id": 47469233054,
+      "name": "CI",
+      "workflow_id": 335849101,
+      "run_attempt": 1,
+      "conclusion": "failure",
+      "head_sha": "2c88f7e654a88e61d3bfe23b49a46f5acb388826",
+      "head_branch": "gh-readonly-queue/main/pr-2980-138924fe1e85933c6ebbd66656761ec42245df94",
+      "event": "merge_group",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/47469233054",
+      "created_at": "2026-12-05T02:43:42Z"
+    },
+    "jobs": [
+      {
+        "id": 145513500202,
+        "name": "changes",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:45Z",
+        "completed_at": "2026-12-05T02:44:30Z"
+      },
+      {
+        "id": 145513739491,
+        "name": "app (real browser, desktop setup window)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:32Z",
+        "completed_at": "2026-12-05T02:55:28Z"
+      },
+      {
+        "id": 145513739500,
+        "name": "native types",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:47:07Z"
+      },
+      {
+        "id": 145513739527,
+        "name": "app (real browser, WebKit) (shard 2 of 3)",
+        "run_attempt": 1,
+        "conclusion": "failure",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:54:46Z"
+      },
+      {
+        "id": 145513739531,
+        "name": "app (real browser)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:49:55Z"
+      },
+      {
+        "id": 145513739576,
+        "name": "app (real browser, WebKit) (shard 1 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:56:56Z"
+      },
+      {
+        "id": 145513739586,
+        "name": "format, lint, types",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:45:50Z"
+      },
+      {
+        "id": 145513739599,
+        "name": "component list",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:44:44Z"
+      },
+      {
+        "id": 145513739614,
+        "name": "compose config",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:45:03Z"
+      },
+      {
+        "id": 145513739621,
+        "name": "typescript langgraph engine",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:45:19Z"
+      },
+      {
+        "id": 145513739639,
+        "name": "API spec",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:47:07Z"
+      },
+      {
+        "id": 145513739655,
+        "name": "tests (shard 3 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:50:47Z"
+      },
+      {
+        "id": 145513739673,
+        "name": "build",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:45:24Z"
+      },
+      {
+        "id": 145513739687,
+        "name": "tests (shard 2 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:50:36Z"
+      },
+      {
+        "id": 145513739701,
+        "name": "app (real browser, WebKit) (shard 3 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:53:57Z"
+      },
+      {
+        "id": 145513739704,
+        "name": "startup (windows-latest)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:46:08Z"
+      },
+      {
+        "id": 145513739726,
+        "name": "tests (shard 4 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:48:00Z"
+      },
+      {
+        "id": 145513739731,
+        "name": "tests (shard 1 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:50:04Z"
+      },
+      {
+        "id": 145513739756,
+        "name": "tests (shard 5 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:48:10Z"
+      },
+      {
+        "id": 145513739803,
+        "name": "python harness (agent-openai-agents)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:45:13Z"
+      },
+      {
+        "id": 145513739813,
+        "name": "python harness (agent-llamaindex)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:45:31Z"
+      },
+      {
+        "id": 145513739825,
+        "name": "python harness (agent-antigravity)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:45:11Z"
+      },
+      {
+        "id": 145513739841,
+        "name": "python harness (agent-crewai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:46:56Z"
+      },
+      {
+        "id": 145513739844,
+        "name": "python harness (agent-adk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:45:35Z"
+      },
+      {
+        "id": 145513739865,
+        "name": "python harness (agent-strands)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:45:27Z"
+      },
+      {
+        "id": 145513739871,
+        "name": "python harness (agent-agno)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:45:53Z"
+      },
+      {
+        "id": 145513739874,
+        "name": "python harness (agent-microsoft)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:45:08Z"
+      },
+      {
+        "id": 145513739881,
+        "name": "python harness (agent-ag2)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:45:12Z"
+      },
+      {
+        "id": 145513739884,
+        "name": "python harness (agent-langgraph-agui)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:46:25Z"
+      },
+      {
+        "id": 145513739888,
+        "name": "python harness (agent-claude-sdk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:45:46Z"
+      },
+      {
+        "id": 145513739930,
+        "name": "python harness (agent-langroid)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:45:52Z"
+      },
+      {
+        "id": 145513739937,
+        "name": "python harness (agent-pydantic-ai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:33Z",
+        "completed_at": "2026-12-05T02:45:13Z"
+      },
+      {
+        "id": 145513741342,
+        "name": "tests (changed files)",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T02:44:30Z",
+        "completed_at": "2026-12-05T02:44:30Z"
+      },
+      {
+        "id": 145513810944,
+        "name": "component dockerfile (agent-llamaindex)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:47Z",
+        "completed_at": "2026-12-05T02:45:09Z"
+      },
+      {
+        "id": 145513810956,
+        "name": "component dockerfile (agent-agno)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:48Z",
+        "completed_at": "2026-12-05T02:45:09Z"
+      },
+      {
+        "id": 145513810984,
+        "name": "component dockerfile (agent-langgraph-agui)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:47Z",
+        "completed_at": "2026-12-05T02:45:06Z"
+      },
+      {
+        "id": 145513811004,
+        "name": "component dockerfile (agent-adk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:47Z",
+        "completed_at": "2026-12-05T02:45:01Z"
+      },
+      {
+        "id": 145513811005,
+        "name": "component dockerfile (agent-openai-agents)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:47Z",
+        "completed_at": "2026-12-05T02:45:13Z"
+      },
+      {
+        "id": 145513811007,
+        "name": "component dockerfile (agent-crewai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:48Z",
+        "completed_at": "2026-12-05T02:45:12Z"
+      },
+      {
+        "id": 145513811054,
+        "name": "component dockerfile (agent-microsoft)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:47Z",
+        "completed_at": "2026-12-05T02:45:07Z"
+      },
+      {
+        "id": 145513811057,
+        "name": "component dockerfile (agent-mastra)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:47Z",
+        "completed_at": "2026-12-05T02:45:07Z"
+      },
+      {
+        "id": 145513811059,
+        "name": "component dockerfile (agent-antigravity)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:47Z",
+        "completed_at": "2026-12-05T02:45:20Z"
+      },
+      {
+        "id": 145513811060,
+        "name": "component dockerfile (agent-strands)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:47Z",
+        "completed_at": "2026-12-05T02:45:04Z"
+      },
+      {
+        "id": 145513811063,
+        "name": "component dockerfile (agent-pydantic-ai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:48Z",
+        "completed_at": "2026-12-05T02:45:08Z"
+      },
+      {
+        "id": 145513811066,
+        "name": "component dockerfile (agent-langroid)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:47Z",
+        "completed_at": "2026-12-05T02:45:12Z"
+      },
+      {
+        "id": 145513811088,
+        "name": "component dockerfile (agent-langgraph-ts)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:47Z",
+        "completed_at": "2026-12-05T02:45:05Z"
+      },
+      {
+        "id": 145513811090,
+        "name": "component dockerfile (agent-claude-sdk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:47Z",
+        "completed_at": "2026-12-05T02:45:07Z"
+      },
+      {
+        "id": 145513811185,
+        "name": "component dockerfile (agent-ag2)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:44:48Z",
+        "completed_at": "2026-12-05T02:45:18Z"
+      },
+      {
+        "id": 145515679877,
+        "name": "tests",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:50:51Z",
+        "completed_at": "2026-12-05T02:51:03Z"
+      },
+      {
+        "id": 145517527781,
+        "name": "verify",
+        "run_attempt": 1,
+        "conclusion": "failure",
+        "started_at": "2026-12-05T02:56:58Z",
+        "completed_at": "2026-12-05T02:57:02Z"
+      },
+      {
+        "id": 145517528930,
+        "name": "release note",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T02:56:56Z",
+        "completed_at": "2026-12-05T02:56:56Z"
+      }
+    ]
+  },
+  {
+    "run": {
+      "id": 47469151907,
+      "name": "CI",
+      "workflow_id": 335849101,
+      "run_attempt": 1,
+      "conclusion": "success",
+      "head_sha": "138924fe1e85933c6ebbd66656761ec42245df94",
+      "head_branch": "gh-readonly-queue/main/pr-2981-db7acbe23f2cde997ba2f8149d7c59683d8d6df6",
+      "event": "merge_group",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/47469151907",
+      "created_at": "2026-12-05T02:42:48Z"
+    },
+    "jobs": [
+      {
+        "id": 145513227157,
+        "name": "changes",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:42:51Z",
+        "completed_at": "2026-12-05T02:43:22Z"
+      },
+      {
+        "id": 145513397931,
+        "name": "app (real browser, desktop setup window)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:25Z",
+        "completed_at": "2026-12-05T02:54:23Z"
+      },
+      {
+        "id": 145513397965,
+        "name": "app (real browser, WebKit) (shard 3 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:25Z",
+        "completed_at": "2026-12-05T02:59:11Z"
+      },
+      {
+        "id": 145513397968,
+        "name": "format, lint, types",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:25Z",
+        "completed_at": "2026-12-05T02:44:29Z"
+      },
+      {
+        "id": 145513397999,
+        "name": "component list",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:25Z",
+        "completed_at": "2026-12-05T02:43:36Z"
+      },
+      {
+        "id": 145513398003,
+        "name": "app (real browser, WebKit) (shard 2 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:25Z",
+        "completed_at": "2026-12-05T02:53:23Z"
+      },
+      {
+        "id": 145513398006,
+        "name": "app (real browser)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:25Z",
+        "completed_at": "2026-12-05T02:49:13Z"
+      },
+      {
+        "id": 145513398052,
+        "name": "build",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:25Z",
+        "completed_at": "2026-12-05T02:44:27Z"
+      },
+      {
+        "id": 145513398078,
+        "name": "API spec",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:25Z",
+        "completed_at": "2026-12-05T02:45:38Z"
+      },
+      {
+        "id": 145513398093,
+        "name": "tests (shard 1 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:25Z",
+        "completed_at": "2026-12-05T02:48:23Z"
+      },
+      {
+        "id": 145513398103,
+        "name": "tests (shard 4 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:25Z",
+        "completed_at": "2026-12-05T02:47:01Z"
+      },
+      {
+        "id": 145513398108,
+        "name": "tests (shard 5 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:25Z",
+        "completed_at": "2026-12-05T02:47:34Z"
+      },
+      {
+        "id": 145513398114,
+        "name": "tests (shard 2 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:25Z",
+        "completed_at": "2026-12-05T02:49:17Z"
+      },
+      {
+        "id": 145513398146,
+        "name": "startup (windows-latest)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:25Z",
+        "completed_at": "2026-12-05T02:45:02Z"
+      },
+      {
+        "id": 145513398151,
+        "name": "tests (shard 3 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:25Z",
+        "completed_at": "2026-12-05T02:49:31Z"
+      },
+      {
+        "id": 145513398153,
+        "name": "app (real browser, WebKit) (shard 1 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:26Z",
+        "completed_at": "2026-12-05T02:54:08Z"
+      },
+      {
+        "id": 145513399429,
+        "name": "tests (changed files)",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T02:43:23Z",
+        "completed_at": "2026-12-05T02:43:22Z"
+      },
+      {
+        "id": 145513399589,
+        "name": "python harness (${{ matrix.harness }})",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T02:43:23Z",
+        "completed_at": "2026-12-05T02:43:22Z"
+      },
+      {
+        "id": 145513399704,
+        "name": "typescript langgraph engine",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T02:43:23Z",
+        "completed_at": "2026-12-05T02:43:22Z"
+      },
+      {
+        "id": 145513399824,
+        "name": "native types",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T02:43:23Z",
+        "completed_at": "2026-12-05T02:43:22Z"
+      },
+      {
+        "id": 145513399976,
+        "name": "compose config",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T02:43:23Z",
+        "completed_at": "2026-12-05T02:43:22Z"
+      },
+      {
+        "id": 145513465121,
+        "name": "component dockerfile (agent-llamaindex)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:39Z",
+        "completed_at": "2026-12-05T02:43:59Z"
+      },
+      {
+        "id": 145513465134,
+        "name": "component dockerfile (agent-adk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:38Z",
+        "completed_at": "2026-12-05T02:43:58Z"
+      },
+      {
+        "id": 145513465146,
+        "name": "component dockerfile (agent-pydantic-ai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:38Z",
+        "completed_at": "2026-12-05T02:43:55Z"
+      },
+      {
+        "id": 145513465152,
+        "name": "component dockerfile (agent-mastra)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:38Z",
+        "completed_at": "2026-12-05T02:43:59Z"
+      },
+      {
+        "id": 145513465156,
+        "name": "component dockerfile (agent-microsoft)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:38Z",
+        "completed_at": "2026-12-05T02:43:55Z"
+      },
+      {
+        "id": 145513465157,
+        "name": "component dockerfile (agent-antigravity)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:38Z",
+        "completed_at": "2026-12-05T02:43:57Z"
+      },
+      {
+        "id": 145513465162,
+        "name": "component dockerfile (agent-claude-sdk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:39Z",
+        "completed_at": "2026-12-05T02:44:03Z"
+      },
+      {
+        "id": 145513465165,
+        "name": "component dockerfile (agent-crewai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:38Z",
+        "completed_at": "2026-12-05T02:43:56Z"
+      },
+      {
+        "id": 145513465168,
+        "name": "component dockerfile (agent-openai-agents)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:38Z",
+        "completed_at": "2026-12-05T02:44:00Z"
+      },
+      {
+        "id": 145513465175,
+        "name": "component dockerfile (agent-langgraph-agui)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:38Z",
+        "completed_at": "2026-12-05T02:43:54Z"
+      },
+      {
+        "id": 145513465182,
+        "name": "component dockerfile (agent-ag2)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:39Z",
+        "completed_at": "2026-12-05T02:44:00Z"
+      },
+      {
+        "id": 145513465184,
+        "name": "component dockerfile (agent-langroid)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:38Z",
+        "completed_at": "2026-12-05T02:43:55Z"
+      },
+      {
+        "id": 145513465210,
+        "name": "component dockerfile (agent-agno)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:39Z",
+        "completed_at": "2026-12-05T02:44:00Z"
+      },
+      {
+        "id": 145513465212,
+        "name": "component dockerfile (agent-strands)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:38Z",
+        "completed_at": "2026-12-05T02:43:57Z"
+      },
+      {
+        "id": 145513465228,
+        "name": "component dockerfile (agent-langgraph-ts)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:43:38Z",
+        "completed_at": "2026-12-05T02:43:55Z"
+      },
+      {
+        "id": 145515289971,
+        "name": "tests",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:49:34Z",
+        "completed_at": "2026-12-05T02:49:45Z"
+      },
+      {
+        "id": 145518189359,
+        "name": "verify",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:59:14Z",
+        "completed_at": "2026-12-05T02:59:16Z"
+      },
+      {
+        "id": 145518190161,
+        "name": "release note",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T02:59:12Z",
+        "completed_at": "2026-12-05T02:59:11Z"
+      }
+    ]
+  },
+  {
+    "run": {
+      "id": 47468798560,
+      "name": "CI",
+      "workflow_id": 335849101,
+      "run_attempt": 1,
+      "conclusion": "cancelled",
+      "head_sha": "f2408b78347b845b78fcbd6e7dc573206f1725cc",
+      "head_branch": "gh-readonly-queue/main/pr-2981-f21ac30cf4648223aceb3fa57fafb2a104e0a550",
+      "event": "merge_group",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/47468798560",
+      "created_at": "2026-12-05T02:39:08Z"
+    },
+    "jobs": [
+      {
+        "id": 145512073595,
+        "name": "changes",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:11Z",
+        "completed_at": "2026-12-05T02:39:42Z"
+      },
+      {
+        "id": 145512250773,
+        "name": "app (real browser, desktop setup window)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T02:39:45Z",
+        "completed_at": "2026-12-05T02:47:39Z"
+      },
+      {
+        "id": 145512250801,
+        "name": "API spec",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:46Z",
+        "completed_at": "2026-12-05T02:41:50Z"
+      },
+      {
+        "id": 145512250831,
+        "name": "format, lint, types",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:46Z",
+        "completed_at": "2026-12-05T02:41:23Z"
+      },
+      {
+        "id": 145512250832,
+        "name": "app (real browser)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:46Z",
+        "completed_at": "2026-12-05T02:45:43Z"
+      },
+      {
+        "id": 145512250838,
+        "name": "app (real browser, WebKit) (shard 3 of 3)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T02:39:46Z",
+        "completed_at": "2026-12-05T02:47:39Z"
+      },
+      {
+        "id": 145512250866,
+        "name": "app (real browser, WebKit) (shard 1 of 3)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T02:39:46Z",
+        "completed_at": "2026-12-05T02:47:39Z"
+      },
+      {
+        "id": 145512250897,
+        "name": "app (real browser, WebKit) (shard 2 of 3)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T02:39:46Z",
+        "completed_at": "2026-12-05T02:47:39Z"
+      },
+      {
+        "id": 145512250928,
+        "name": "build",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:46Z",
+        "completed_at": "2026-12-05T02:40:52Z"
+      },
+      {
+        "id": 145512250945,
+        "name": "typescript langgraph engine",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:45Z",
+        "completed_at": "2026-12-05T02:40:40Z"
+      },
+      {
+        "id": 145512250956,
+        "name": "startup (windows-latest)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:46Z",
+        "completed_at": "2026-12-05T02:41:26Z"
+      },
+      {
+        "id": 145512250986,
+        "name": "tests (shard 1 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:46Z",
+        "completed_at": "2026-12-05T02:45:16Z"
+      },
+      {
+        "id": 145512250990,
+        "name": "component list",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:46Z",
+        "completed_at": "2026-12-05T02:39:56Z"
+      },
+      {
+        "id": 145512250995,
+        "name": "tests (shard 2 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:45Z",
+        "completed_at": "2026-12-05T02:45:43Z"
+      },
+      {
+        "id": 145512251010,
+        "name": "tests (shard 3 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:45Z",
+        "completed_at": "2026-12-05T02:45:29Z"
+      },
+      {
+        "id": 145512251058,
+        "name": "compose config",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:45Z",
+        "completed_at": "2026-12-05T02:40:20Z"
+      },
+      {
+        "id": 145512251083,
+        "name": "python harness (agent-claude-sdk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:45Z",
+        "completed_at": "2026-12-05T02:40:54Z"
+      },
+      {
+        "id": 145512251084,
+        "name": "python harness (agent-crewai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:46Z",
+        "completed_at": "2026-12-05T02:42:28Z"
+      },
+      {
+        "id": 145512251117,
+        "name": "python harness (agent-ag2)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:45Z",
+        "completed_at": "2026-12-05T02:40:25Z"
+      },
+      {
+        "id": 145512251129,
+        "name": "python harness (agent-llamaindex)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:46Z",
+        "completed_at": "2026-12-05T02:40:48Z"
+      },
+      {
+        "id": 145512251163,
+        "name": "python harness (agent-openai-agents)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:46Z",
+        "completed_at": "2026-12-05T02:40:17Z"
+      },
+      {
+        "id": 145512251170,
+        "name": "tests (shard 5 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:45Z",
+        "completed_at": "2026-12-05T02:43:36Z"
+      },
+      {
+        "id": 145512251192,
+        "name": "python harness (agent-agno)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:46Z",
+        "completed_at": "2026-12-05T02:41:12Z"
+      },
+      {
+        "id": 145512251198,
+        "name": "python harness (agent-langroid)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:46Z",
+        "completed_at": "2026-12-05T02:41:09Z"
+      },
+      {
+        "id": 145512251208,
+        "name": "tests (shard 4 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:46Z",
+        "completed_at": "2026-12-05T02:43:38Z"
+      },
+      {
+        "id": 145512251210,
+        "name": "python harness (agent-strands)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:45Z",
+        "completed_at": "2026-12-05T02:40:36Z"
+      },
+      {
+        "id": 145512251249,
+        "name": "python harness (agent-pydantic-ai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:45Z",
+        "completed_at": "2026-12-05T02:40:25Z"
+      },
+      {
+        "id": 145512251279,
+        "name": "python harness (agent-langgraph-agui)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:45Z",
+        "completed_at": "2026-12-05T02:41:52Z"
+      },
+      {
+        "id": 145512251285,
+        "name": "python harness (agent-adk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:45Z",
+        "completed_at": "2026-12-05T02:40:42Z"
+      },
+      {
+        "id": 145512251297,
+        "name": "python harness (agent-antigravity)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:46Z",
+        "completed_at": "2026-12-05T02:40:33Z"
+      },
+      {
+        "id": 145512251325,
+        "name": "python harness (agent-microsoft)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:45Z",
+        "completed_at": "2026-12-05T02:40:14Z"
+      },
+      {
+        "id": 145512252341,
+        "name": "tests (changed files)",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T02:39:43Z",
+        "completed_at": "2026-12-05T02:39:43Z"
+      },
+      {
+        "id": 145512252584,
+        "name": "native types",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T02:39:43Z",
+        "completed_at": "2026-12-05T02:39:43Z"
+      },
+      {
+        "id": 145512324357,
+        "name": "component dockerfile (agent-adk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:40:00Z",
+        "completed_at": "2026-12-05T02:40:26Z"
+      },
+      {
+        "id": 145512324377,
+        "name": "component dockerfile (agent-langroid)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:59Z",
+        "completed_at": "2026-12-05T02:40:19Z"
+      },
+      {
+        "id": 145512324399,
+        "name": "component dockerfile (agent-langgraph-ts)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:59Z",
+        "completed_at": "2026-12-05T02:40:17Z"
+      },
+      {
+        "id": 145512324410,
+        "name": "component dockerfile (agent-openai-agents)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:40:00Z",
+        "completed_at": "2026-12-05T02:40:34Z"
+      },
+      {
+        "id": 145512324413,
+        "name": "component dockerfile (agent-pydantic-ai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:59Z",
+        "completed_at": "2026-12-05T02:40:19Z"
+      },
+      {
+        "id": 145512324415,
+        "name": "component dockerfile (agent-llamaindex)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:59Z",
+        "completed_at": "2026-12-05T02:40:16Z"
+      },
+      {
+        "id": 145512324429,
+        "name": "component dockerfile (agent-strands)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:59Z",
+        "completed_at": "2026-12-05T02:40:22Z"
+      },
+      {
+        "id": 145512324440,
+        "name": "component dockerfile (agent-antigravity)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:59Z",
+        "completed_at": "2026-12-05T02:40:21Z"
+      },
+      {
+        "id": 145512324458,
+        "name": "component dockerfile (agent-agno)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:59Z",
+        "completed_at": "2026-12-05T02:40:19Z"
+      },
+      {
+        "id": 145512324463,
+        "name": "component dockerfile (agent-crewai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:59Z",
+        "completed_at": "2026-12-05T02:40:25Z"
+      },
+      {
+        "id": 145512324465,
+        "name": "component dockerfile (agent-mastra)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:59Z",
+        "completed_at": "2026-12-05T02:40:25Z"
+      },
+      {
+        "id": 145512324467,
+        "name": "component dockerfile (agent-claude-sdk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:59Z",
+        "completed_at": "2026-12-05T02:40:17Z"
+      },
+      {
+        "id": 145512324487,
+        "name": "component dockerfile (agent-ag2)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:59Z",
+        "completed_at": "2026-12-05T02:40:15Z"
+      },
+      {
+        "id": 145512324494,
+        "name": "component dockerfile (agent-langgraph-agui)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:59Z",
+        "completed_at": "2026-12-05T02:40:16Z"
+      },
+      {
+        "id": 145512324555,
+        "name": "component dockerfile (agent-microsoft)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:39:59Z",
+        "completed_at": "2026-12-05T02:40:15Z"
+      },
+      {
+        "id": 145514118165,
+        "name": "tests",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:45:46Z",
+        "completed_at": "2026-12-05T02:45:59Z"
+      }
+    ]
+  },
+  {
+    "run": {
+      "id": 47467749923,
+      "name": "CI",
+      "workflow_id": 335849101,
+      "run_attempt": 1,
+      "conclusion": "failure",
+      "head_sha": "f21ac30cf4648223aceb3fa57fafb2a104e0a550",
+      "head_branch": "gh-readonly-queue/main/pr-2980-db7acbe23f2cde997ba2f8149d7c59683d8d6df6",
+      "event": "merge_group",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/47467749923",
+      "created_at": "2026-12-05T02:28:36Z"
+    },
+    "jobs": [
+      {
+        "id": 145508656954,
+        "name": "changes",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:28:40Z",
+        "completed_at": "2026-12-05T02:29:24Z"
+      },
+      {
+        "id": 145508913545,
+        "name": "format, lint, types",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:27Z",
+        "completed_at": "2026-12-05T02:30:53Z"
+      },
+      {
+        "id": 145508913548,
+        "name": "app (real browser)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:30:00Z",
+        "completed_at": "2026-12-05T02:35:48Z"
+      },
+      {
+        "id": 145508913552,
+        "name": "native types",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:28Z",
+        "completed_at": "2026-12-05T02:31:28Z"
+      },
+      {
+        "id": 145508913583,
+        "name": "app (real browser, WebKit) (shard 1 of 3)",
+        "run_attempt": 1,
+        "conclusion": "failure",
+        "started_at": "2026-12-05T02:30:06Z",
+        "completed_at": "2026-12-05T02:42:13Z"
+      },
+      {
+        "id": 145508913602,
+        "name": "component list",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:28Z",
+        "completed_at": "2026-12-05T02:29:39Z"
+      },
+      {
+        "id": 145508913603,
+        "name": "API spec",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:28Z",
+        "completed_at": "2026-12-05T02:32:13Z"
+      },
+      {
+        "id": 145508913604,
+        "name": "app (real browser, WebKit) (shard 2 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:30:00Z",
+        "completed_at": "2026-12-05T02:40:14Z"
+      },
+      {
+        "id": 145508913607,
+        "name": "app (real browser, WebKit) (shard 3 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:30:07Z",
+        "completed_at": "2026-12-05T02:39:45Z"
+      },
+      {
+        "id": 145508913622,
+        "name": "typescript langgraph engine",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:28Z",
+        "completed_at": "2026-12-05T02:30:07Z"
+      },
+      {
+        "id": 145508913642,
+        "name": "startup (windows-latest)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:28Z",
+        "completed_at": "2026-12-05T02:30:53Z"
+      },
+      {
+        "id": 145508913657,
+        "name": "build",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:31:44Z",
+        "completed_at": "2026-12-05T02:32:24Z"
+      },
+      {
+        "id": 145508913663,
+        "name": "app (real browser, desktop setup window)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:31:44Z",
+        "completed_at": "2026-12-05T02:42:31Z"
+      },
+      {
+        "id": 145508913670,
+        "name": "tests (shard 2 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:30:07Z",
+        "completed_at": "2026-12-05T02:35:53Z"
+      },
+      {
+        "id": 145508913695,
+        "name": "tests (shard 4 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:30:07Z",
+        "completed_at": "2026-12-05T02:33:41Z"
+      },
+      {
+        "id": 145508913697,
+        "name": "tests (shard 5 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:30:43Z",
+        "completed_at": "2026-12-05T02:34:30Z"
+      },
+      {
+        "id": 145508913700,
+        "name": "tests (shard 3 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:30:07Z",
+        "completed_at": "2026-12-05T02:36:27Z"
+      },
+      {
+        "id": 145508913710,
+        "name": "tests (shard 1 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:30:06Z",
+        "completed_at": "2026-12-05T02:34:49Z"
+      },
+      {
+        "id": 145508913810,
+        "name": "compose config",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:29Z",
+        "completed_at": "2026-12-05T02:30:01Z"
+      },
+      {
+        "id": 145508913880,
+        "name": "python harness (agent-agno)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:31Z",
+        "completed_at": "2026-12-05T02:30:49Z"
+      },
+      {
+        "id": 145508913882,
+        "name": "python harness (agent-claude-sdk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:32Z",
+        "completed_at": "2026-12-05T02:30:51Z"
+      },
+      {
+        "id": 145508913886,
+        "name": "python harness (agent-openai-agents)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:28Z",
+        "completed_at": "2026-12-05T02:30:02Z"
+      },
+      {
+        "id": 145508913904,
+        "name": "python harness (agent-langgraph-agui)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:28Z",
+        "completed_at": "2026-12-05T02:31:30Z"
+      },
+      {
+        "id": 145508913921,
+        "name": "python harness (agent-llamaindex)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:28Z",
+        "completed_at": "2026-12-05T02:30:23Z"
+      },
+      {
+        "id": 145508913932,
+        "name": "python harness (agent-adk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:29Z",
+        "completed_at": "2026-12-05T02:30:41Z"
+      },
+      {
+        "id": 145508913954,
+        "name": "python harness (agent-crewai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:32Z",
+        "completed_at": "2026-12-05T02:32:22Z"
+      },
+      {
+        "id": 145508913960,
+        "name": "python harness (agent-pydantic-ai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:29Z",
+        "completed_at": "2026-12-05T02:30:10Z"
+      },
+      {
+        "id": 145508913961,
+        "name": "python harness (agent-langroid)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:28Z",
+        "completed_at": "2026-12-05T02:31:06Z"
+      },
+      {
+        "id": 145508913970,
+        "name": "python harness (agent-strands)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:30Z",
+        "completed_at": "2026-12-05T02:30:17Z"
+      },
+      {
+        "id": 145508913992,
+        "name": "python harness (agent-microsoft)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:31Z",
+        "completed_at": "2026-12-05T02:30:05Z"
+      },
+      {
+        "id": 145508914000,
+        "name": "python harness (agent-ag2)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:30Z",
+        "completed_at": "2026-12-05T02:30:17Z"
+      },
+      {
+        "id": 145508914114,
+        "name": "python harness (agent-antigravity)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:32Z",
+        "completed_at": "2026-12-05T02:30:06Z"
+      },
+      {
+        "id": 145508915241,
+        "name": "tests (changed files)",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T02:29:25Z",
+        "completed_at": "2026-12-05T02:29:24Z"
+      },
+      {
+        "id": 145508987892,
+        "name": "component dockerfile (agent-langgraph-agui)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:43Z",
+        "completed_at": "2026-12-05T02:30:02Z"
+      },
+      {
+        "id": 145508987927,
+        "name": "component dockerfile (agent-antigravity)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:43Z",
+        "completed_at": "2026-12-05T02:30:03Z"
+      },
+      {
+        "id": 145508987933,
+        "name": "component dockerfile (agent-langgraph-ts)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:43Z",
+        "completed_at": "2026-12-05T02:30:03Z"
+      },
+      {
+        "id": 145508987938,
+        "name": "component dockerfile (agent-agno)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:43Z",
+        "completed_at": "2026-12-05T02:30:41Z"
+      },
+      {
+        "id": 145508987942,
+        "name": "component dockerfile (agent-llamaindex)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:43Z",
+        "completed_at": "2026-12-05T02:30:00Z"
+      },
+      {
+        "id": 145508987953,
+        "name": "component dockerfile (agent-adk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:43Z",
+        "completed_at": "2026-12-05T02:30:03Z"
+      },
+      {
+        "id": 145508987979,
+        "name": "component dockerfile (agent-strands)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:43Z",
+        "completed_at": "2026-12-05T02:30:05Z"
+      },
+      {
+        "id": 145508987982,
+        "name": "component dockerfile (agent-crewai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:44Z",
+        "completed_at": "2026-12-05T02:30:12Z"
+      },
+      {
+        "id": 145508987984,
+        "name": "component dockerfile (agent-microsoft)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:48Z",
+        "completed_at": "2026-12-05T02:30:06Z"
+      },
+      {
+        "id": 145508987987,
+        "name": "component dockerfile (agent-claude-sdk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:30:03Z",
+        "completed_at": "2026-12-05T02:30:22Z"
+      },
+      {
+        "id": 145508987995,
+        "name": "component dockerfile (agent-langroid)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:43Z",
+        "completed_at": "2026-12-05T02:29:59Z"
+      },
+      {
+        "id": 145508988005,
+        "name": "component dockerfile (agent-ag2)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:43Z",
+        "completed_at": "2026-12-05T02:30:00Z"
+      },
+      {
+        "id": 145508988008,
+        "name": "component dockerfile (agent-mastra)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:29:43Z",
+        "completed_at": "2026-12-05T02:30:06Z"
+      },
+      {
+        "id": 145508988061,
+        "name": "component dockerfile (agent-pydantic-ai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:30:01Z",
+        "completed_at": "2026-12-05T02:30:17Z"
+      },
+      {
+        "id": 145508988069,
+        "name": "component dockerfile (agent-openai-agents)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:30:01Z",
+        "completed_at": "2026-12-05T02:30:16Z"
+      },
+      {
+        "id": 145511229887,
+        "name": "tests",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:36:30Z",
+        "completed_at": "2026-12-05T02:36:44Z"
+      },
+      {
+        "id": 145513134232,
+        "name": "verify",
+        "run_attempt": 1,
+        "conclusion": "failure",
+        "started_at": "2026-12-05T02:42:35Z",
+        "completed_at": "2026-12-05T02:42:39Z"
+      },
+      {
+        "id": 145513135171,
+        "name": "release note",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T02:42:32Z",
+        "completed_at": "2026-12-05T02:42:32Z"
+      }
+    ]
+  },
+  {
+    "run": {
+      "id": 47463534567,
+      "name": "CI",
+      "workflow_id": 335849101,
+      "run_attempt": 1,
+      "conclusion": "success",
+      "head_sha": "db7acbe23f2cde997ba2f8149d7c59683d8d6df6",
+      "head_branch": "gh-readonly-queue/main/pr-2975-78f605d34c3d2ff5a45adcd4373219fddf4020a2",
+      "event": "merge_group",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/47463534567",
+      "created_at": "2026-12-05T01:46:59Z"
+    },
+    "jobs": [
+      {
+        "id": 145494619225,
+        "name": "changes",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:18Z",
+        "completed_at": "2026-12-05T01:47:55Z"
+      },
+      {
+        "id": 145494927830,
+        "name": "format, lint, types",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:58Z",
+        "completed_at": "2026-12-05T01:49:24Z"
+      },
+      {
+        "id": 145494927860,
+        "name": "native types",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:58Z",
+        "completed_at": "2026-12-05T01:50:03Z"
+      },
+      {
+        "id": 145494928032,
+        "name": "app (real browser)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:57Z",
+        "completed_at": "2026-12-05T01:53:52Z"
+      },
+      {
+        "id": 145494928086,
+        "name": "app (real browser, WebKit) (shard 3 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:58Z",
+        "completed_at": "2026-12-05T02:03:43Z"
+      },
+      {
+        "id": 145494928119,
+        "name": "app (real browser, WebKit) (shard 1 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:58Z",
+        "completed_at": "2026-12-05T01:58:36Z"
+      },
+      {
+        "id": 145494928154,
+        "name": "component list",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:59Z",
+        "completed_at": "2026-12-05T01:48:10Z"
+      },
+      {
+        "id": 145494928163,
+        "name": "app (real browser, desktop setup window)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:59Z",
+        "completed_at": "2026-12-05T01:58:58Z"
+      },
+      {
+        "id": 145494928200,
+        "name": "app (real browser, WebKit) (shard 2 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:58Z",
+        "completed_at": "2026-12-05T01:56:51Z"
+      },
+      {
+        "id": 145494928204,
+        "name": "build",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:58Z",
+        "completed_at": "2026-12-05T01:48:52Z"
+      },
+      {
+        "id": 145494928225,
+        "name": "API spec",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:58Z",
+        "completed_at": "2026-12-05T01:50:19Z"
+      },
+      {
+        "id": 145494928264,
+        "name": "compose config",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:58Z",
+        "completed_at": "2026-12-05T01:48:25Z"
+      },
+      {
+        "id": 145494928287,
+        "name": "startup (windows-latest)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:58Z",
+        "completed_at": "2026-12-05T01:49:24Z"
+      },
+      {
+        "id": 145494928318,
+        "name": "tests (shard 5 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:59Z",
+        "completed_at": "2026-12-05T01:52:06Z"
+      },
+      {
+        "id": 145494928343,
+        "name": "tests (shard 1 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:58Z",
+        "completed_at": "2026-12-05T01:52:53Z"
+      },
+      {
+        "id": 145494928348,
+        "name": "tests (shard 4 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:58Z",
+        "completed_at": "2026-12-05T01:51:39Z"
+      },
+      {
+        "id": 145494928355,
+        "name": "tests (shard 2 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:59Z",
+        "completed_at": "2026-12-05T01:53:59Z"
+      },
+      {
+        "id": 145494928359,
+        "name": "tests (shard 3 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:58Z",
+        "completed_at": "2026-12-05T01:54:12Z"
+      },
+      {
+        "id": 145494928375,
+        "name": "python harness (agent-llamaindex)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:59Z",
+        "completed_at": "2026-12-05T01:49:02Z"
+      },
+      {
+        "id": 145494928408,
+        "name": "python harness (agent-crewai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:59Z",
+        "completed_at": "2026-12-05T01:50:31Z"
+      },
+      {
+        "id": 145494928410,
+        "name": "python harness (agent-langgraph-agui)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:59Z",
+        "completed_at": "2026-12-05T01:50:11Z"
+      },
+      {
+        "id": 145494928420,
+        "name": "python harness (agent-openai-agents)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:58Z",
+        "completed_at": "2026-12-05T01:48:27Z"
+      },
+      {
+        "id": 145494928497,
+        "name": "python harness (agent-strands)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:59Z",
+        "completed_at": "2026-12-05T01:48:54Z"
+      },
+      {
+        "id": 145494928500,
+        "name": "python harness (agent-pydantic-ai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:59Z",
+        "completed_at": "2026-12-05T01:48:42Z"
+      },
+      {
+        "id": 145494928508,
+        "name": "python harness (agent-ag2)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:59Z",
+        "completed_at": "2026-12-05T01:48:48Z"
+      },
+      {
+        "id": 145494928522,
+        "name": "python harness (agent-antigravity)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:58Z",
+        "completed_at": "2026-12-05T01:48:33Z"
+      },
+      {
+        "id": 145494928531,
+        "name": "python harness (agent-agno)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:59Z",
+        "completed_at": "2026-12-05T01:49:22Z"
+      },
+      {
+        "id": 145494928592,
+        "name": "python harness (agent-langroid)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:58Z",
+        "completed_at": "2026-12-05T01:49:34Z"
+      },
+      {
+        "id": 145494928594,
+        "name": "python harness (agent-claude-sdk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:58Z",
+        "completed_at": "2026-12-05T01:49:09Z"
+      },
+      {
+        "id": 145494928609,
+        "name": "python harness (agent-adk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:58Z",
+        "completed_at": "2026-12-05T01:49:07Z"
+      },
+      {
+        "id": 145494928650,
+        "name": "python harness (agent-microsoft)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:58Z",
+        "completed_at": "2026-12-05T01:48:32Z"
+      },
+      {
+        "id": 145494929951,
+        "name": "typescript langgraph engine",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T01:47:56Z",
+        "completed_at": "2026-12-05T01:47:55Z"
+      },
+      {
+        "id": 145494930333,
+        "name": "tests (changed files)",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T01:47:56Z",
+        "completed_at": "2026-12-05T01:47:55Z"
+      },
+      {
+        "id": 145495009804,
+        "name": "component dockerfile (agent-ag2)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:48:12Z",
+        "completed_at": "2026-12-05T01:48:29Z"
+      },
+      {
+        "id": 145495009810,
+        "name": "component dockerfile (agent-crewai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:48:12Z",
+        "completed_at": "2026-12-05T01:48:30Z"
+      },
+      {
+        "id": 145495009823,
+        "name": "component dockerfile (agent-langgraph-agui)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:48:12Z",
+        "completed_at": "2026-12-05T01:48:27Z"
+      },
+      {
+        "id": 145495009829,
+        "name": "component dockerfile (agent-strands)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:48:12Z",
+        "completed_at": "2026-12-05T01:48:32Z"
+      },
+      {
+        "id": 145495009836,
+        "name": "component dockerfile (agent-mastra)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:48:13Z",
+        "completed_at": "2026-12-05T01:48:33Z"
+      },
+      {
+        "id": 145495009841,
+        "name": "component dockerfile (agent-langgraph-ts)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:48:12Z",
+        "completed_at": "2026-12-05T01:48:29Z"
+      },
+      {
+        "id": 145495009847,
+        "name": "component dockerfile (agent-agno)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:48:12Z",
+        "completed_at": "2026-12-05T01:48:31Z"
+      },
+      {
+        "id": 145495009850,
+        "name": "component dockerfile (agent-adk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:48:25Z",
+        "completed_at": "2026-12-05T01:48:39Z"
+      },
+      {
+        "id": 145495009856,
+        "name": "component dockerfile (agent-antigravity)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:48:13Z",
+        "completed_at": "2026-12-05T01:48:50Z"
+      },
+      {
+        "id": 145495009860,
+        "name": "component dockerfile (agent-openai-agents)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:48:13Z",
+        "completed_at": "2026-12-05T01:48:32Z"
+      },
+      {
+        "id": 145495009880,
+        "name": "component dockerfile (agent-langroid)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:48:17Z",
+        "completed_at": "2026-12-05T01:48:35Z"
+      },
+      {
+        "id": 145495009881,
+        "name": "component dockerfile (agent-llamaindex)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:48:12Z",
+        "completed_at": "2026-12-05T01:48:31Z"
+      },
+      {
+        "id": 145495009897,
+        "name": "component dockerfile (agent-pydantic-ai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:48:13Z",
+        "completed_at": "2026-12-05T01:48:35Z"
+      },
+      {
+        "id": 145495009912,
+        "name": "component dockerfile (agent-microsoft)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:48:21Z",
+        "completed_at": "2026-12-05T01:48:38Z"
+      },
+      {
+        "id": 145495009940,
+        "name": "component dockerfile (agent-claude-sdk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:48:12Z",
+        "completed_at": "2026-12-05T01:48:38Z"
+      },
+      {
+        "id": 145497035126,
+        "name": "tests",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:54:15Z",
+        "completed_at": "2026-12-05T01:54:29Z"
+      },
+      {
+        "id": 145500241900,
+        "name": "verify",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:03:46Z",
+        "completed_at": "2026-12-05T02:03:49Z"
+      },
+      {
+        "id": 145500246060,
+        "name": "release note",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T02:03:44Z",
+        "completed_at": "2026-12-05T02:03:44Z"
+      }
+    ]
+  },
+  {
+    "run": {
+      "id": 47463418425,
+      "name": "CI",
+      "workflow_id": 335849101,
+      "run_attempt": 1,
+      "conclusion": "success",
+      "head_sha": "78f605d34c3d2ff5a45adcd4373219fddf4020a2",
+      "head_branch": "gh-readonly-queue/main/pr-2982-4a4cd28e08565e034384fdbf401ce43ac4a5d4d9",
+      "event": "merge_group",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/47463418425",
+      "created_at": "2026-12-05T01:45:52Z"
+    },
+    "jobs": [
+      {
+        "id": 145494229631,
+        "name": "changes",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:45:55Z",
+        "completed_at": "2026-12-05T01:46:25Z"
+      },
+      {
+        "id": 145494421084,
+        "name": "app (real browser)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:28Z",
+        "completed_at": "2026-12-05T01:52:12Z"
+      },
+      {
+        "id": 145494421094,
+        "name": "app (real browser, desktop setup window)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:57:24Z"
+      },
+      {
+        "id": 145494421152,
+        "name": "app (real browser, WebKit) (shard 3 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:28Z",
+        "completed_at": "2026-12-05T01:59:59Z"
+      },
+      {
+        "id": 145494421157,
+        "name": "format, lint, types",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:28Z",
+        "completed_at": "2026-12-05T01:47:49Z"
+      },
+      {
+        "id": 145494421159,
+        "name": "app (real browser, WebKit) (shard 2 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:28Z",
+        "completed_at": "2026-12-05T01:58:11Z"
+      },
+      {
+        "id": 145494421173,
+        "name": "tests (shard 1 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:28Z",
+        "completed_at": "2026-12-05T01:51:48Z"
+      },
+      {
+        "id": 145494421196,
+        "name": "tests (shard 3 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:52:51Z"
+      },
+      {
+        "id": 145494421199,
+        "name": "compose config",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:47:03Z"
+      },
+      {
+        "id": 145494421203,
+        "name": "API spec",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:48:35Z"
+      },
+      {
+        "id": 145494421210,
+        "name": "app (real browser, WebKit) (shard 1 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:56:18Z"
+      },
+      {
+        "id": 145494421212,
+        "name": "component list",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:46:39Z"
+      },
+      {
+        "id": 145494421225,
+        "name": "typescript langgraph engine",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:47:16Z"
+      },
+      {
+        "id": 145494421227,
+        "name": "tests (shard 4 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:28Z",
+        "completed_at": "2026-12-05T01:50:12Z"
+      },
+      {
+        "id": 145494421231,
+        "name": "tests (shard 2 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:28Z",
+        "completed_at": "2026-12-05T01:52:25Z"
+      },
+      {
+        "id": 145494421256,
+        "name": "tests (shard 5 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:50:02Z"
+      },
+      {
+        "id": 145494421260,
+        "name": "startup (windows-latest)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:47:53Z"
+      },
+      {
+        "id": 145494421334,
+        "name": "build",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:28Z",
+        "completed_at": "2026-12-05T01:47:29Z"
+      },
+      {
+        "id": 145494421476,
+        "name": "python harness (agent-llamaindex)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:47:22Z"
+      },
+      {
+        "id": 145494421481,
+        "name": "python harness (agent-openai-agents)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:47:05Z"
+      },
+      {
+        "id": 145494421493,
+        "name": "python harness (agent-langgraph-agui)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:48:23Z"
+      },
+      {
+        "id": 145494421504,
+        "name": "python harness (agent-pydantic-ai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:47:18Z"
+      },
+      {
+        "id": 145494421509,
+        "name": "python harness (agent-strands)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:47:24Z"
+      },
+      {
+        "id": 145494421513,
+        "name": "python harness (agent-agno)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:47:52Z"
+      },
+      {
+        "id": 145494421545,
+        "name": "python harness (agent-claude-sdk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:47:41Z"
+      },
+      {
+        "id": 145494421582,
+        "name": "python harness (agent-crewai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:49:18Z"
+      },
+      {
+        "id": 145494421600,
+        "name": "python harness (agent-adk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:47:28Z"
+      },
+      {
+        "id": 145494421625,
+        "name": "python harness (agent-ag2)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:47:13Z"
+      },
+      {
+        "id": 145494421659,
+        "name": "python harness (agent-langroid)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:47:46Z"
+      },
+      {
+        "id": 145494421695,
+        "name": "python harness (agent-microsoft)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:47:03Z"
+      },
+      {
+        "id": 145494421742,
+        "name": "python harness (agent-antigravity)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:46:29Z",
+        "completed_at": "2026-12-05T01:47:12Z"
+      },
+      {
+        "id": 145494423394,
+        "name": "native types",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T01:46:26Z",
+        "completed_at": "2026-12-05T01:46:26Z"
+      },
+      {
+        "id": 145494423666,
+        "name": "tests (changed files)",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T01:46:26Z",
+        "completed_at": "2026-12-05T01:46:26Z"
+      },
+      {
+        "id": 145494500978,
+        "name": "component dockerfile (agent-langgraph-ts)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:08Z",
+        "completed_at": "2026-12-05T01:47:33Z"
+      },
+      {
+        "id": 145494501014,
+        "name": "component dockerfile (agent-langgraph-agui)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:06Z",
+        "completed_at": "2026-12-05T01:47:29Z"
+      },
+      {
+        "id": 145494501026,
+        "name": "component dockerfile (agent-pydantic-ai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:22Z",
+        "completed_at": "2026-12-05T01:48:02Z"
+      },
+      {
+        "id": 145494501043,
+        "name": "component dockerfile (agent-mastra)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:08Z",
+        "completed_at": "2026-12-05T01:47:23Z"
+      },
+      {
+        "id": 145494501050,
+        "name": "component dockerfile (agent-crewai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:15Z",
+        "completed_at": "2026-12-05T01:47:35Z"
+      },
+      {
+        "id": 145494501067,
+        "name": "component dockerfile (agent-agno)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:15Z",
+        "completed_at": "2026-12-05T01:47:32Z"
+      },
+      {
+        "id": 145494501078,
+        "name": "component dockerfile (agent-llamaindex)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:17Z",
+        "completed_at": "2026-12-05T01:47:38Z"
+      },
+      {
+        "id": 145494501083,
+        "name": "component dockerfile (agent-strands)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:15Z",
+        "completed_at": "2026-12-05T01:47:38Z"
+      },
+      {
+        "id": 145494501085,
+        "name": "component dockerfile (agent-adk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:25Z",
+        "completed_at": "2026-12-05T01:47:51Z"
+      },
+      {
+        "id": 145494501089,
+        "name": "component dockerfile (agent-antigravity)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:17Z",
+        "completed_at": "2026-12-05T01:47:38Z"
+      },
+      {
+        "id": 145494501147,
+        "name": "component dockerfile (agent-ag2)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:21Z",
+        "completed_at": "2026-12-05T01:47:45Z"
+      },
+      {
+        "id": 145494501161,
+        "name": "component dockerfile (agent-openai-agents)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:24Z",
+        "completed_at": "2026-12-05T01:47:48Z"
+      },
+      {
+        "id": 145494501235,
+        "name": "component dockerfile (agent-claude-sdk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:25Z",
+        "completed_at": "2026-12-05T01:47:49Z"
+      },
+      {
+        "id": 145494501295,
+        "name": "component dockerfile (agent-langroid)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:27Z",
+        "completed_at": "2026-12-05T01:47:47Z"
+      },
+      {
+        "id": 145494501402,
+        "name": "component dockerfile (agent-microsoft)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:47:27Z",
+        "completed_at": "2026-12-05T01:47:50Z"
+      },
+      {
+        "id": 145496590954,
+        "name": "tests",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T01:52:54Z",
+        "completed_at": "2026-12-05T01:53:05Z"
+      },
+      {
+        "id": 145498908215,
+        "name": "verify",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T02:00:03Z",
+        "completed_at": "2026-12-05T02:00:08Z"
+      },
+      {
+        "id": 145498909012,
+        "name": "release note",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T02:00:00Z",
+        "completed_at": "2026-12-05T02:00:00Z"
+      }
+    ]
+  }
+]

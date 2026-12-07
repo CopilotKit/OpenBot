@@ -34,6 +34,8 @@ const SHOWN: [string, Case][] = [
   ["Updated a deck", CASES.patch],
   ["Restored", CASES.restore],
   ["Renamed", CASES.rename],
+  ["Pinned", CASES.pin],
+  ["Unpinned", CASES.unpin],
   ["A page built with warnings", CASES.pageWarnings],
   ["Read", CASES.read],
   ["Found", CASES.list],
@@ -50,6 +52,7 @@ const SHOWN: [string, Case][] = [
   ["Share blocked", CASES.shareBlocked],
   ["Rename not allowed", CASES.renameForbidden],
   ["Rename found nothing", CASES.renameNotFound],
+  ["Pin not allowed", CASES.pinForbidden],
   ["Not found", CASES.notFound],
   ["Cut off", { ...CASES.running, key: "cut-off" }],
 ];

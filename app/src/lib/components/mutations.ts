@@ -10,23 +10,58 @@ import {
   withholdBotComponent,
 } from "@/lib/api/generated/components/components";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { inBackground } from "@/lib/in-background";
+import { optimistically } from "@/lib/optimistic";
 import { type ComponentRecord, componentKeys } from "./queries";
 
 /**
  * Writes against a component's governance: publication, per-Bot grants, per-function grants, the
  * draft, and a Playground component's source.
  *
- * Every one of these is a decision the server records and may refuse, so none of them patch the
- * cache — the list is invalidated and the screen re-reads whatever was actually decided.
+ * Every one of these is a decision the server records and may refuse. A switch shows the pressed
+ * value from the frame it is pressed in and goes back when the server refuses (`optimistically`);
+ * either way every read of components is read again behind the screen once the last write is
+ * settled, so what the server decided replaces the guess. Nothing waits for that read.
  */
 
 /** The sentence for every write here, for the rare case the server sends none of its own. */
 const FALLBACK = "Component operation failed";
 
-/** Server-derived fields are invalidated instead of patched by hand. */
-function invalidateComponents(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({ queryKey: componentKeys.all });
+/** Server-derived fields are read again behind the screen, never waited for. */
+function refreshComponents(queryClient: QueryClient) {
+  inBackground(queryClient.invalidateQueries({ queryKey: componentKeys.all }));
 }
+
+/**
+ * Every switch on a component's governance, so the refetch after them waits for the last, and a
+ * screen can tell which switch has a write out (`useMutationState`).
+ */
+export const componentWriteKey = [...componentKeys.all, "write"] as const;
+
+/** One component on the list, changed as the press says. */
+const onList = <Variables extends { name: string }>(
+  queryClient: QueryClient,
+  change: (component: ComponentRecord, variables: Variables) => ComponentRecord,
+) =>
+  optimistically<Variables, ComponentRecord[]>(queryClient, {
+    mutationKey: componentWriteKey,
+    queryKey: componentKeys.list(),
+    apply: (components, variables) =>
+      components.map((component) =>
+        component.name === variables.name
+          ? change(component, variables)
+          : component,
+      ),
+    refresh: [componentKeys.all],
+  });
+
+/** A list with `item` in it or out of it. */
+const withOrWithout = (list: string[], item: string, present: boolean) =>
+  present
+    ? list.includes(item)
+      ? list
+      : [...list, item]
+    : list.filter((one) => one !== item);
 
 const key = () => ({ "Idempotency-Key": idempotencyKey() });
 
@@ -50,7 +85,20 @@ export function setComponentGrantMutationOptions(queryClient: QueryClient) {
         { fallback: FALLBACK },
       );
     },
-    onSuccess: () => invalidateComponents(queryClient),
+    ...onList(
+      queryClient,
+      (
+        component,
+        variables: { name: string; agentId: string; granted: boolean },
+      ) => ({
+        ...component,
+        withheldFrom: withOrWithout(
+          component.withheldFrom,
+          variables.agentId,
+          !variables.granted,
+        ),
+      }),
+    ),
   });
 }
 
@@ -72,7 +120,20 @@ export function setComponentFunctionMutationOptions(queryClient: QueryClient) {
         { fallback: FALLBACK },
       );
     },
-    onSuccess: () => invalidateComponents(queryClient),
+    ...onList(
+      queryClient,
+      (
+        component,
+        variables: { name: string; functionName: string; granted: boolean },
+      ) => ({
+        ...component,
+        functions: withOrWithout(
+          component.functions,
+          variables.functionName,
+          variables.granted,
+        ),
+      }),
+    ),
   });
 }
 
@@ -87,7 +148,13 @@ export function setComponentPublishedMutationOptions(queryClient: QueryClient) {
         { fallback: FALLBACK },
       );
     },
-    onSuccess: () => invalidateComponents(queryClient),
+    ...onList(
+      queryClient,
+      (component, variables: { name: string; published: boolean }) => ({
+        ...component,
+        published: variables.published,
+      }),
+    ),
   });
 }
 
@@ -119,7 +186,24 @@ export function saveComponentDraftMutationOptions(queryClient: QueryClient) {
         { fallback: FALLBACK },
       );
     },
-    onSuccess: () => invalidateComponents(queryClient),
+    // The row says the saved description at once, and goes back to the stored one on a refusal.
+    ...optimistically<
+      {
+        component: Pick<ComponentRecord, "name">;
+        description: string;
+      },
+      ComponentRecord[]
+    >(queryClient, {
+      mutationKey: componentWriteKey,
+      queryKey: componentKeys.list(),
+      apply: (components, { component, description }) =>
+        components.map((one) =>
+          one.name === component.name
+            ? { ...one, draftDescription: description }
+            : one,
+        ),
+      refresh: [componentKeys.all],
+    }),
   });
 }
 
@@ -172,7 +256,7 @@ async function savePlaygroundDraft(input: PlaygroundDraftInput) {
 export function savePlaygroundDraftMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: savePlaygroundDraft,
-    onSuccess: () => invalidateComponents(queryClient),
+    onSuccess: () => refreshComponents(queryClient),
   });
 }
 
@@ -194,7 +278,7 @@ export function publishPlaygroundMutationOptions(queryClient: QueryClient) {
         { fallback: PLAYGROUND_FALLBACK },
       );
     },
-    onSuccess: () => invalidateComponents(queryClient),
+    onSuccess: () => refreshComponents(queryClient),
   });
 }
 
@@ -207,6 +291,6 @@ export function deletePlaygroundComponentMutationOptions(
         fallback: PLAYGROUND_FALLBACK,
       });
     },
-    onSuccess: () => invalidateComponents(queryClient),
+    onSuccess: () => refreshComponents(queryClient),
   });
 }
