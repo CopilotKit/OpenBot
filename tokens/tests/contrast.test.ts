@@ -9,8 +9,8 @@ import { type Mode, scheme, type Token } from "../src/scheme";
  * second token for "the same color, as text".
  *
  * WCAG 2's relative luminance and contrast ratio (tokens/src/color.ts), on the scheme's sRGB
- * values. A translucent color (the selected sidebar row's tint, a badge's `success/10`) is laid
- * over the surface it sits on first.
+ * values. A translucent color (the selected sidebar row's tint, an invalid field's
+ * `destructive/10`, a badge's `success/10`) is laid over the surface it sits on first.
  */
 
 const TEXT = 4.5;
@@ -41,6 +41,17 @@ const PAIRS: [Token, Layer[], number][] = [
   ["sidebar-foreground", ["sidebar"], TEXT],
   ["sidebar-primary-foreground", ["sidebar-primary"], TEXT],
   ["sidebar-accent-foreground", ["sidebar-accent", "sidebar"], TEXT],
+  // An alert's words on its tint, and its icon on its tile (the tint again, over the tint), wherever
+  // an alert stands: the page, a card, a menu, a muted row.
+  ...(["background", "card", "popover", "muted"] as const).flatMap(
+    (ground): [Token, Layer[], number][] =>
+      (["destructive", "success", "warning"] as const).flatMap(
+        (tone): [Token, Layer[], number][] => [
+          ["foreground", [`${tone}/10`, ground], TEXT],
+          [tone, [`${tone}/10`, `${tone}/10`, ground], NON_TEXT],
+        ],
+      ),
+  ),
   // A status badge's words, in the status's color on its 10% tint, and on the 12% a badge drawn as
   // a chip (a link or a button) deepens to under the pointer, wherever a badge stands: the page, a
   // card, a menu, a muted row, the sidebar.
@@ -55,7 +66,7 @@ const PAIRS: [Token, Layer[], number][] = [
   ),
   ["ring", ["background"], NON_TEXT],
   ["ring", ["card"], NON_TEXT],
-  // A button's ring is drawn outside it, on whatever it stands on: a dialog, a muted row.
+  // A control's ring is drawn outside it, on whatever it stands on: a dialog, a muted row.
   ["ring", ["popover"], NON_TEXT],
   ["ring", ["muted"], NON_TEXT],
   ["sidebar-ring", ["sidebar"], NON_TEXT],

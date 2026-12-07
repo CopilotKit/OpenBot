@@ -92,13 +92,14 @@ const light: Palette = {
   warning: "oklch(0.492 0.143 44)",
   "in-progress": "oklch(0.448 0.189 261.7)",
   /*
-   * Every line (`border`, `input`, `sidebar-border`) is the text color at one strength: 10% here,
-   * 12% in dark. That is about 1.25:1 against a card in light and 1.38:1 in dark, as light as the
-   * lines in ChatGPT, Claude and Grok. A line is never the only cue of a control: a checkbox's or a
-   * radio's edge is `muted-foreground` (docs/design-system.md).
+   * Every line (`border`, `input`, `sidebar-border`) is one opaque gray, the design's `Lines/border`:
+   * #E7E7E8 here, #2B323A in dark. That is about 1.24:1 against a card in light and 1.38:1 in dark;
+   * on a gray fill it is fainter: 1.11:1 on `secondary` in light, and 1.03:1 on `muted` and the
+   * sidebar, which are nearly its own gray. A line is never the only cue of a control: a
+   * checkbox's or a radio's edge is `muted-foreground` (docs/design-system.md).
    */
-  border: "oklch(0.179 0.02 252.2 / 10%)",
-  input: "oklch(0.179 0.02 252.2 / 10%)",
+  border: "oklch(0.928 0.001 252)",
+  input: "oklch(0.928 0.001 252)",
   ring: "oklch(0.607 0.09 271.7)",
   /*
    * The chart series are OpenBot's own hues: the brand blue, warning's amber, success's teal,
@@ -118,7 +119,7 @@ const light: Palette = {
   "sidebar-primary-foreground": "oklch(1 0 0)",
   "sidebar-accent": "oklch(0.832 0.085 281.4 / 30%)",
   "sidebar-accent-foreground": "oklch(0.179 0.02 252.2)",
-  "sidebar-border": "oklch(0.179 0.02 252.2 / 10%)",
+  "sidebar-border": "oklch(0.928 0.001 252)",
   "sidebar-ring": "oklch(0.607 0.09 271.7)",
 };
 
@@ -152,8 +153,8 @@ const dark: Palette = {
   success: "oklch(0.782 0.1307 173)",
   warning: "oklch(0.783 0.156 60.7)",
   "in-progress": "oklch(0.821 0.089 262.1)",
-  border: "oklch(0.962 0.011 252.1 / 12%)",
-  input: "oklch(0.962 0.011 252.1 / 12%)",
+  border: "oklch(0.314 0.017 251.8)",
+  input: "oklch(0.314 0.017 251.8)",
   ring: "oklch(0.607 0.09 271.7)",
   "chart-1": "oklch(0.58 0.2 264)",
   "chart-2": "oklch(0.76 0.168 66)",
@@ -167,7 +168,7 @@ const dark: Palette = {
   "sidebar-primary-foreground": "oklch(0.179 0.02 252.2)",
   "sidebar-accent": "oklch(0.832 0.085 281.4 / 12%)",
   "sidebar-accent-foreground": "oklch(0.962 0.011 252.1)",
-  "sidebar-border": "oklch(0.962 0.011 252.1 / 12%)",
+  "sidebar-border": "oklch(0.314 0.017 251.8)",
   "sidebar-ring": "oklch(0.607 0.09 271.7)",
 };
 
