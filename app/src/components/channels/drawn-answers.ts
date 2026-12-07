@@ -83,24 +83,42 @@ function parsedArgs(call: ToolCall): Record<string, unknown> {
 
 type SurfaceComponent = Record<string, unknown> & { component?: unknown };
 
-/** The components an A2UI surface was given, in the order the Bot wrote them. */
+/**
+ * The components an A2UI surface shows now, in the order the Bot first wrote them: those a
+ * `createSurface` carried inline and those `updateComponents` sent, each as its latest version, so a
+ * follow-up that renamed the heading is read by its new name.
+ */
 function surfaceComponents(content: unknown): SurfaceComponent[] {
   const operations = (content as { operations?: unknown } | null)?.operations;
   if (!Array.isArray(operations)) return [];
-  return operations.flatMap((operation) => {
-    const update = (
-      operation as { updateComponents?: { components?: unknown } }
-    )?.updateComponents;
-    return Array.isArray(update?.components)
-      ? (update.components as SurfaceComponent[])
-      : [];
-  });
+  const byId = new Map<unknown, SurfaceComponent>();
+  const unnamed: SurfaceComponent[] = [];
+  for (const operation of operations) {
+    const part = operation as {
+      createSurface?: { components?: unknown };
+      updateComponents?: { components?: unknown };
+    } | null;
+    const components =
+      part?.updateComponents?.components ?? part?.createSurface?.components;
+    if (!Array.isArray(components)) continue;
+    for (const component of components as SurfaceComponent[]) {
+      if (!component || typeof component !== "object") continue;
+      if (typeof component.id !== "string") unnamed.push(component);
+      // A Map keeps the place a key was first set; setting it again only changes its value.
+      else byId.set(component.id, component);
+    }
+  }
+  return [...byId.values(), ...unnamed];
 }
 
 const HEADING_SIZES = new Set(["lg", "xl", "2xl", "3xl", "4xl"]);
 
-/** An A2UI surface's heading: a Card's title, or its first strong or large line of text. */
-function surfaceTitle(content: unknown): string | undefined {
+/**
+ * An A2UI surface's heading: a Card's title, or its first heading line of text (a Title, a heading
+ * variant, a strong or large line, or a Markdown heading). Exported for the canvas, whose card in the
+ * conversation and whose header are named by it.
+ */
+export function surfaceTitle(content: unknown): string | undefined {
   const components = surfaceComponents(content);
   for (const component of components)
     if (component.component === "Card") {
@@ -108,15 +126,30 @@ function surfaceTitle(content: unknown): string | undefined {
       if (title) return title;
     }
   for (const component of components) {
+    if (component.component === "Title") {
+      const title = tidy(component.text);
+      if (title) return title;
+    }
     if (component.component !== "Text") continue;
+    const markdownHeading =
+      typeof component.text === "string" && /^\s*#{1,3}\s/.test(component.text);
     const heading =
+      markdownHeading ||
       component.strong === true ||
       (typeof component.size === "string" &&
         HEADING_SIZES.has(component.size)) ||
       (typeof component.variant === "string" &&
         /^h[1-3]$/.test(component.variant));
     if (!heading) continue;
-    const title = tidy(component.text);
+    const title = tidy(
+      markdownHeading
+        ? String(component.text)
+            .trim()
+            .split("\n")[0]
+            ?.replace(/^#{1,3}\s+/, "")
+            .replace(/\*\*/g, "")
+        : component.text,
+    );
     if (title) return title;
   }
   return undefined;
