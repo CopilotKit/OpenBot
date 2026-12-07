@@ -378,6 +378,8 @@ export function ConnectToOpenBot({
           {phase === "checking" && (
             <StatusLine>Checking the address…</StatusLine>
           )}
+          {/* Back to this computer signs out of that OpenBot first, which waits on it. */}
+          {phase === "leaving" && <StatusLine>Signing out…</StatusLine>}
           <button
             type="button"
             className="text-link"

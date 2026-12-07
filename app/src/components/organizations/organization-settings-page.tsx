@@ -1,4 +1,9 @@
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useMutationState,
+  useQuery,
+} from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Fragment, useEffect, useId, useState } from "react";
 import {
@@ -49,9 +54,11 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin, type KnownRole } from "@/lib/auth/roles";
 import { failureSaid } from "@/lib/load-failure";
 import {
+  changeMemberRoleMutationKey,
   changeMemberRoleMutationOptions,
   deleteOrganizationMutationOptions,
   leaveOrganizationMutationOptions,
+  removeOrganizationMemberMutationKey,
   removeOrganizationMemberMutationOptions,
   renameOrganizationMutationOptions,
 } from "@/lib/organizations/mutations";
@@ -422,6 +429,28 @@ type RoleChange = {
 };
 
 /**
+ * Which members have a write out on their row, by id: their role being changed (from the menu or
+ * its dialog), or their membership being ended. Each row waits on its own write alone, so changing
+ * one member leaves every other row as it was.
+ */
+function useMemberWrites() {
+  const select = (write: { state: { variables: unknown } }) =>
+    (write.state.variables as { personId: string } | undefined)?.personId;
+  const changing = useMutationState({
+    filters: { mutationKey: changeMemberRoleMutationKey, status: "pending" },
+    select,
+  });
+  const removing = useMutationState({
+    filters: {
+      mutationKey: removeOrganizationMemberMutationKey,
+      status: "pending",
+    },
+    select,
+  });
+  return (id: string) => changing.includes(id) || removing.includes(id);
+}
+
+/**
  * Who is in the organization, with each person's role, and what their row offers: a Role menu
  * listing the roles the server says the person looking may give them (`assignableRoles`), and
  * Remove or Leave where the membership can end (`removable`). A page at a time, with a search above
@@ -445,6 +474,7 @@ function MembersSection({
   const rows = members.data?.pages.flatMap((page) => page.members) ?? [];
   const me = useQuery(currentUserQueryOptions()).data;
   const changeRole = useMutation(changeMemberRoleMutationOptions(queryClient));
+  const writing = useMemberWrites();
   // Kept while its dialog closes, so the question does not lose its name on the way out.
   const [removing, setRemoving] = useState<OrganizationMemberSummary | null>(
     null,
@@ -499,6 +529,8 @@ function MembersSection({
             const control = memberControl(member, viewer);
             const name = personName(member);
             const roles = givableRoles(member);
+            // Only this member's own write holds their row.
+            const busy = writing(member.id);
             return (
               <Fragment key={member.id}>
                 <Item size="sm">
@@ -543,7 +575,7 @@ function MembersSection({
                             render={
                               <Button
                                 aria-label={`Change role for ${name}`}
-                                disabled={changeRole.isPending}
+                                disabled={busy}
                                 size="sm"
                                 variant="outline"
                               />
@@ -578,6 +610,7 @@ function MembersSection({
                       ) : (
                         <Button
                           aria-label={`Remove ${name}`}
+                          disabled={busy}
                           onClick={() => {
                             setRemoving(member);
                             setRemoveOpen(true);

@@ -4,12 +4,21 @@ import {
   replaceReviewerGuidance,
 } from "@/lib/api/generated/reviewer-guidance/reviewer-guidance";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { inBackground } from "@/lib/in-background";
 import { reviewerGuidanceKeys } from "./queries";
 
 const FALLBACK = "The guidance for auto-review couldn't be saved.";
 
-const invalidateGuidance = (queryClient: QueryClient) =>
-  queryClient.invalidateQueries({ queryKey: reviewerGuidanceKeys.all });
+/**
+ * The guidance in force as the server answered it, at once, so the screen says what is saved when
+ * the server has saved it; then everything about guidance is read again behind the screen.
+ */
+const savedGuidance = (queryClient: QueryClient, guidance: string | null) => {
+  queryClient.setQueryData<string | null>(reviewerGuidanceKeys.saved, guidance);
+  inBackground(
+    queryClient.invalidateQueries({ queryKey: reviewerGuidanceKeys.all }),
+  );
+};
 
 /**
  * Save the guidance. The server reads the words again and refuses them, saying why, unless they still
@@ -24,7 +33,7 @@ export const saveReviewerGuidanceMutationOptions = (queryClient: QueryClient) =>
         { "Idempotency-Key": idempotencyKey() },
         { fallback: FALLBACK },
       ),
-    onSuccess: () => invalidateGuidance(queryClient),
+    onSuccess: (saved) => savedGuidance(queryClient, saved.guidance),
   });
 
 /** Remove the guidance, so the reviewer reads only its own instructions again. Recorded on the trail. */
@@ -38,5 +47,5 @@ export const removeReviewerGuidanceMutationOptions = (
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "The guidance for auto-review couldn't be removed." },
       ),
-    onSuccess: () => invalidateGuidance(queryClient),
+    onSuccess: () => savedGuidance(queryClient, null),
   });

@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
 import {
   IconDeviceDesktopOff,
   IconKey,
@@ -17,7 +17,10 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { useNoBotComputers } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
-import { deleteSavedLoginMutationOptions } from "@/lib/passwords/mutations";
+import {
+  deleteSavedLoginMutationKey,
+  deleteSavedLoginMutationOptions,
+} from "@/lib/passwords/mutations";
 import { savedLoginsQueryOptions } from "@/lib/passwords/queries";
 import { queryClient } from "@/query-client";
 
@@ -31,6 +34,14 @@ export function SavedLogins() {
   const logins = useQuery(savedLoginsQueryOptions());
   const noComputers = useNoBotComputers();
   const remove = useMutation(deleteSavedLoginMutationOptions(queryClient));
+  /*
+   * The logins whose delete is out, each on its own row: one row's delete used to switch every
+   * row's off until it was done.
+   */
+  const deleting = useMutationState({
+    filters: { mutationKey: deleteSavedLoginMutationKey, status: "pending" },
+    select: (write) => write.state.variables as string | undefined,
+  });
   return (
     <>
       {logins.isPending ? null : logins.error ? (
@@ -103,7 +114,7 @@ export function SavedLogins() {
                     aria-label={`Delete login for ${login.origin}`}
                     size="sm"
                     variant="ghost"
-                    disabled={remove.isPending}
+                    disabled={deleting.includes(login.id)}
                     onClick={() => remove.mutate(login.id)}
                   >
                     <IconTrash />
