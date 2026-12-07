@@ -89,6 +89,12 @@ export const GetDeploymentResponse = zod
     authProviders: zod
       .array(zod.enum(["google", "microsoft", "okta", "apple"]))
       .describe("The social sign-ins offered, by id."),
+    tokenUsage: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this OpenBot keeps how many tokens its model calls used, and answers getTokenUsage and exportTokenUsage. Absent or false, it keeps no token counts.",
+      ),
     hostedSignIn: zod
       .boolean()
       .optional()
