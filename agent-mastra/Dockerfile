@@ -7,6 +7,7 @@ COPY agent-mastra/package.json agent-mastra/bun.lock ./
 RUN bun install --frozen-lockfile
 
 COPY shared/listen-port.ts /shared/listen-port.ts
+COPY shared/model-pass.ts /shared/model-pass.ts
 COPY shared/model-providers.ts /shared/model-providers.ts
 COPY shared/model-providers.json /shared/model-providers.json
 COPY agent-mastra/src ./src

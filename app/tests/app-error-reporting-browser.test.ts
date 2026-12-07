@@ -1,0 +1,307 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { readFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import type { Browser, BrowserType, Page } from "playwright-core";
+import { test } from "./renderer-crash";
+
+/**
+ * AN ERROR FROM ANOTHER FRAME IS REPORTED AS ITSELF, AND CLOUDFLARE'S OWN ARE NOT REPORTED.
+ *
+ * FOUND ON OPENBOT CLOUD, 3 December 2026. Cloudflare's bot detection writes a script into every
+ * page it serves: it makes a hidden frame on the page's own address and writes its loader into the
+ * frame with `innerHTML`. The frame keeps the page's Trusted Types rule but none of OpenBot's
+ * policies, so the browser refuses the write, and the refusal reaches OpenBot's window as an error
+ * nobody caught. That error was made in the frame, so it is not this window's `Error`, and the
+ * reporter, which only knew this window's, sent "A object was thrown" from nearly every page load:
+ * 575 reports in a day, none of them OpenBot's and none it could act on, hiding the real ones.
+ *
+ * In a real browser, with the app's own Trusted Types `<meta>` and Cloudflare's script as Cloudflare
+ * writes it (read from OpenBot Cloud's page in Chrome and in WebKit, which both refuse it):
+ *
+ * 1. An error made in a same-origin frame is reported with its own name, message and stack.
+ * 2. Cloudflare's refusal, and an error thrown in a script of Cloudflare's under /cdn-cgi/, are not
+ *    reported.
+ * 3. OpenBot's own Trusted Types refusals on that same page still are, in its window and in a frame.
+ *
+ * AND A REPORT SAYS WHERE IT HAPPENED, WITHOUT THE ADDRESS. React's `NotFoundError` from
+ * `insertBefore` and `removeChild` reached PostHog from Cloud and from Desktop installs in China,
+ * Brazil and Japan from 3 December 2026, with nothing to say whether a page translator had rewritten
+ * the page or which screen it was. So, on a Bot's page with an ID, a query and a fragment in its
+ * address, a screen that throws is reported with:
+ *
+ * 4. the route's pattern, the page's language, whether it was translated (as Google Translate marks
+ *    `<html>`), the browser's language, and the browser and operating system; and none of the
+ *    address.
+ *
+ *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/app-error-reporting-browser.test.ts
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
+  .split(",")
+  .map((engine) => engine.trim())
+  .filter((engine) => engine === "chromium" || engine === "webkit") as (
+  | "chromium"
+  | "webkit"
+)[];
+
+const APP = join(import.meta.dir, "..");
+const ORIGIN = "https://openbot.test";
+/** Where a report goes before the person's organization is known, as on this page. */
+const SIGNED_OUT_APP_ERRORS = "/api/v2/app-errors";
+
+/** The Content-Security-Policy `<meta>` in the app's `index.html`, as written. */
+function cspMeta(): string {
+  const html = readFileSync(join(APP, "index.html"), "utf8");
+  const meta = /<meta\s+http-equiv="Content-Security-Policy"[^>]*>/i.exec(
+    html,
+  )?.[0];
+  if (!meta) throw new Error("index.html has no Content-Security-Policy");
+  return meta;
+}
+
+/**
+ * Cloudflare's JavaScript detections, as Cloudflare writes them at the end of a page's body: a
+ * hidden frame, and once the page has been read its loader written into the frame with
+ * `innerHTML`. The parameters are made up; the rest is as OpenBot Cloud's page carried it.
+ */
+const CLOUDFLARE_SCRIPT = `<script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'0000000000000000',t:'MTc2NDgwMDAwMA=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=null,c())}}}})();</script>`;
+
+/** One of Cloudflare's own scripts on the page's address, throwing as it runs. */
+const CLOUDFLARE_FILE =
+  "/cdn-cgi/challenge-platform/h/g/scripts/jsd/orchestrate.js";
+
+function html(which: string): string {
+  if (which === "translated" || which === "untranslated")
+    // As Google Translate leaves a page it translated into Japanese: `lang` and a class on `<html>`.
+    return `<!doctype html><html ${which === "translated" ? 'lang="ja" class="translated-ltr"' : 'lang="en"'}><head><meta charset="utf-8">${cspMeta()}</head><body><div id="root"></div><script type="module" src="/context.js"></script></body></html>`;
+  const cloudflare =
+    which === "cloudflare"
+      ? `<script defer src="${CLOUDFLARE_FILE}"></script>${CLOUDFLARE_SCRIPT}`
+      : "";
+  // The app's code first, as the app's page has it; Cloudflare's after, at the end of the body.
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${cspMeta()}</head><body><div id="root"></div><script type="module" src="/fixture.js"></script>${cloudflare}</body></html>`;
+}
+
+let files: Map<string, string>;
+const browsers = new Map<string, Browser>();
+
+/** A fixture bundled as the app's page loads it, served as `/<name>.js`. */
+async function bundle(fixture: string, name: string) {
+  const built = await Bun.build({
+    entrypoints: [join(import.meta.dir, fixture)],
+    target: "browser",
+    naming: { entry: `${name}.[ext]`, asset: "[name].[ext]" },
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    plugins: [
+      {
+        name: "no-marks",
+        setup(build) {
+          build.onResolve({ filter: /^@\/lib\/marks$/ }, () => ({
+            path: "marks",
+            namespace: "no-marks",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "no-marks" }, () => ({
+            contents: "export const markFor = () => null;",
+            loader: "js",
+          }));
+        },
+      },
+    ],
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  return built.outputs;
+}
+
+beforeAll(async () => {
+  if (!asked) return;
+  files = new Map();
+  for (const output of [
+    ...(await bundle("app-error-reporting-browser.fixture.ts", "fixture")),
+    ...(await bundle("app-error-context-browser.fixture.tsx", "context")),
+  ])
+    files.set(`/${basename(output.path)}`, await output.text());
+  const playwright = await import("playwright-core");
+  for (const engine of engines) {
+    const type: BrowserType = playwright[engine];
+    browsers.set(
+      engine,
+      // The CI job installs full Chromium without the headless shell.
+      await type.launch(engine === "chromium" ? { channel: "chromium" } : {}),
+    );
+  }
+}, 120_000);
+
+afterAll(async () => {
+  for (const browser of browsers.values()) await browser.close();
+}, 30_000);
+
+type Report = {
+  source: string;
+  type: string;
+  message: string;
+  stack?: string;
+} & Record<string, unknown>;
+
+/** The page for `which`, and every report it sends, in the order it sends them. */
+async function open(
+  engine: string,
+  which: string,
+  address = `/sign?case=${which}`,
+): Promise<{ page: Page; reports: Report[] }> {
+  const browser = browsers.get(engine);
+  if (!browser) throw new Error(`no ${engine}`);
+  // A person in Brazil, whose browser prefers Brazilian Portuguese.
+  const page = await browser.newPage({ locale: "pt-BR" });
+  const reports: Report[] = [];
+  await page.route(`${ORIGIN}/**`, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === SIGNED_OUT_APP_ERRORS) {
+      reports.push(request.postDataJSON() as Report);
+      return route.fulfill({ status: 204 });
+    }
+    if (path.startsWith("/api/"))
+      return route.fulfill({ status: 404, body: "" });
+    if (path === CLOUDFLARE_FILE)
+      return route.fulfill({
+        contentType: "text/javascript",
+        body: 'throw new TypeError("Cloudflare\'s own script failed");',
+      });
+    const file = files.get(path);
+    if (file)
+      return route.fulfill({ contentType: "text/javascript", body: file });
+    if (path.includes(".")) return route.fulfill({ status: 404, body: "" });
+    return route.fulfill({ contentType: "text/html", body: html(which) });
+  });
+  await page.goto(`${ORIGIN}${address}`);
+  return { page, reports };
+}
+
+/** A Bot's address, with what may never reach a report: its ID, a query and a fragment. */
+const BOT_ID = "bot_8f3a9c2e";
+const BOT_ADDRESS = `/bots/${BOT_ID}?q=private-search#section-2`;
+
+/** Wait for a report whose message is `message`, then every report sent before it. */
+async function reportsUpTo(
+  reports: Report[],
+  message: string,
+): Promise<Report[]> {
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    const at = reports.findIndex((report) => report.message === message);
+    if (at >= 0) return reports.slice(0, at + 1);
+    if (Date.now() > deadline)
+      throw new Error(
+        `no report of "${message}"; sent: ${JSON.stringify(reports)}`,
+      );
+    await Bun.sleep(25);
+  }
+}
+
+const TRUSTED_TYPES_REFUSAL = /Trusted(HTML|Script)/;
+
+describe.skipIf(!asked)("Errors the page did not handle", () => {
+  for (const engine of engines) {
+    test(`${engine}: an error made in a same-origin frame is reported as itself`, async () => {
+      const { page, reports } = await open(engine, "frame");
+      try {
+        const sent = await reportsUpTo(
+          reports,
+          "a frame's error nobody handled",
+        );
+        expect(sent).toHaveLength(2);
+        const [thrown, rejected] = sent;
+        expect(thrown).toMatchObject({
+          source: "window_error",
+          type: "TypeError",
+          message: "a frame's error thrown at the window",
+        });
+        expect(thrown?.stack).toContain("/fixture.js");
+        expect(rejected).toMatchObject({
+          source: "unhandled_rejection",
+          type: "RangeError",
+          message: "a frame's error nobody handled",
+        });
+        expect(rejected?.stack).toContain("/fixture.js");
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test(`${engine}: Cloudflare's errors are not reported, and OpenBot's own Trusted Types refusals are`, async () => {
+      const { page, reports } = await open(engine, "cloudflare");
+      try {
+        const sent = await reportsUpTo(reports, "the page is done");
+        // Cloudflare's refusal in its frame and its own script's error: neither was sent.
+        expect(
+          sent.some((report) => report.message.includes("Cloudflare")),
+        ).toBe(false);
+        expect(sent.map((report) => report.type)).toEqual([
+          "TypeError",
+          "TypeError",
+          "Error",
+        ]);
+        // OpenBot's own: refused in its window, and refused in a frame of its own.
+        const [inWindow, inFrame] = sent;
+        for (const own of [inWindow, inFrame]) {
+          expect(own?.source).toBe("window_error");
+          expect(own?.message).toMatch(TRUSTED_TYPES_REFUSAL);
+          expect(own?.stack).toContain("/fixture.js");
+        }
+        expect(inWindow?.message).toMatch(/TrustedScript/);
+        expect(inFrame?.message).toMatch(/TrustedHTML/);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test(`${engine}: a report says the route's pattern, the languages, a translated page and the browser, and never the address`, async () => {
+      const { page, reports } = await open(engine, "translated", BOT_ADDRESS);
+      try {
+        const [report] = await reportsUpTo(
+          reports,
+          "Failed to draw the Bot's page",
+        );
+        expect(report).toMatchObject({
+          source: "error_boundary",
+          type: "TypeError",
+          route: "/bots/$botId",
+          pageLanguage: "ja",
+          pageTranslated: true,
+          browserLanguage: "pt-BR",
+        });
+        // The engine as Bowser reads it, from client hints in Chromium and the string in WebKit.
+        expect(String(report?.browserName)).toMatch(
+          engine === "chromium" ? /^Chrom/ : /^Safari$/,
+        );
+        expect(String(report?.browserVersion)).toMatch(/^\d+$/);
+        expect(String(report?.osName)).toMatch(/^(Linux|macOS|Windows)$/);
+        // Nothing of the address: not the ID, the query, the fragment or the host. The stack names
+        // the script it ran in, which the server cuts to its path.
+        const { stack: _stack, ...said } = report ?? {};
+        const text = JSON.stringify(said);
+        for (const never of [BOT_ID, "private-search", "section-2", ORIGIN])
+          expect(text).not.toContain(never);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test(`${engine}: a page nobody translated is reported as not translated`, async () => {
+      const { page, reports } = await open(engine, "untranslated", BOT_ADDRESS);
+      try {
+        const [report] = await reportsUpTo(
+          reports,
+          "Failed to draw the Bot's page",
+        );
+        expect(report).toMatchObject({
+          route: "/bots/$botId",
+          pageLanguage: "en",
+          pageTranslated: false,
+        });
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+  }
+});

@@ -1,12 +1,15 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { AuditEvent } from "@/components/audit/audit-cells";
+import { olderOpenBot } from "@/lib/account-deletion/queries";
 import {
   exportAuditEvents,
   getAuditEventVocabulary,
   listAuditEvents,
+  listAuditVocabularyBots,
 } from "@/lib/api/generated/audit-events/audit-events";
 import type {
   AuditVocabulary as ApiAuditVocabulary,
+  AuditVocabularyBot,
   ExportAuditEventsParams,
   ListAuditEventsParams,
 } from "@/lib/api/generated/model";
@@ -16,6 +19,8 @@ export const auditKeys = {
   all: ["audit-events"] as const,
   list: (search = "") => ["audit-events", "list", { search }] as const,
   vocabulary: ["audit-events", "vocabulary"] as const,
+  vocabularyBots: (search = "") =>
+    ["audit-events", "vocabulary", "bots", { search }] as const,
 };
 
 /**
@@ -25,14 +30,70 @@ export const auditKeys = {
  */
 export type AuditVocabulary = ApiAuditVocabulary;
 
+/** How far back the chips' tool and rule menus count calls and refusals. */
+export const VOCABULARY_WINDOW_DAYS = 90;
+
+/**
+ * The vocabulary the chips' menus read: its apps, tools and rules, with calls and refusals counted
+ * over the last {@link VOCABULARY_WINDOW_DAYS} days, and without its Bots and people, which the Bot
+ * and Person pickers page and search instead (`auditVocabularyBotPagesQueryOptions`, the members
+ * list). In an organization of tens of thousands, the whole list was every Bot and the counts were
+ * the whole trail, read every time a menu opened.
+ *
+ * An OpenBot older than these options ignores them and answers the whole vocabulary, Bots and people
+ * included, which is what the chips fall back to there (`olderOpenBot` on the Bot picker's read).
+ */
 export function auditVocabularyQueryOptions() {
   return queryOptions({
     queryKey: auditKeys.vocabulary,
     queryFn: ({ signal }) =>
-      getAuditEventVocabulary(organizationId(), {
-        signal,
-        fallback: "Couldn't load the filters",
-      }),
+      getAuditEventVocabulary(
+        organizationId(),
+        {
+          omit: "bots,people",
+          since: new Date(
+            Date.now() - VOCABULARY_WINDOW_DAYS * 86_400_000,
+          ).toISOString(),
+        },
+        { signal, fallback: "Couldn't load the filters" },
+      ),
+  });
+}
+
+/** One page of the Bots an audit filter can name, each with whose it is. */
+export type AuditVocabularyBotPage = {
+  bots: AuditVocabularyBot[];
+  nextCursor: string | null;
+};
+export type { AuditVocabularyBot };
+
+/**
+ * The Bots the Bot filter can name, a page at a time, searched by the server by the Bot's name and
+ * by its owner's name or address (listAuditVocabularyBots). A cursor belongs to the search that made
+ * it, which is why each search is its own entry. An OpenBot older than this answers 404, and the
+ * chips then read the whole vocabulary as before.
+ */
+export function auditVocabularyBotPagesQueryOptions(search = "") {
+  return infiniteQueryOptions({
+    queryKey: auditKeys.vocabularyBots(search),
+    initialPageParam: "",
+    queryFn: async ({ pageParam, signal }): Promise<AuditVocabularyBotPage> => {
+      const page = await listAuditVocabularyBots(
+        organizationId(),
+        {
+          ...(search ? { search } : {}),
+          ...(pageParam ? { cursor: pageParam } : {}),
+        },
+        { signal, fallback: "Couldn't load the Bots. Try again in a moment." },
+      );
+      return { bots: page.bots, nextCursor: page.nextCursor };
+    },
+    getNextPageParam: (page: AuditVocabularyBotPage) =>
+      page.nextCursor ?? undefined,
+    // A picker opened again a moment later, or the same words typed again, is answered from what came.
+    staleTime: 30_000,
+    // A 404 is the answer from an older OpenBot, not a failure to try again.
+    retry: (count, error) => !olderOpenBot(error) && count < 2,
   });
 }
 

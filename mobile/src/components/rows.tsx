@@ -44,6 +44,38 @@ export function Rows({
 }
 
 /**
+ * One row of a card of rows ({@link Rows}) drawn as an item of a virtualized list (`ScreenSectionList`), where the card
+ * can't wrap rows it never mounts: each item draws its own part of the card, the top's corners on the first, the
+ * bottom's on the last, and the hairline above every other. Side by side with `Rows`, it looks the same.
+ */
+export function CardRow({
+  first,
+  last,
+  iconless,
+  children,
+}: {
+  first: boolean;
+  last: boolean;
+  iconless?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <View
+      className={cn(
+        "overflow-hidden border-border border-x bg-surface",
+        first && "rounded-t-lg border-t",
+        last && "rounded-b-lg border-b",
+      )}
+    >
+      {first ? null : (
+        <Separator className={cn(iconless ? "ml-3" : "ml-14", "bg-border")} />
+      )}
+      {children}
+    </View>
+  );
+}
+
+/**
  * A row: a 16px glyph on a 32px tile with a hairline ring, a title, a line under it, and what it
  * opens. Pressable when it opens something, with a chevron unless it brings its own control. A row
  * that does something where it is (Sign out, Run now) rather than opening a page has no chevron.
@@ -59,7 +91,10 @@ export function Row({
   alert,
   chevron = true,
   accessibilityLabel,
+  wrap = false,
 }: {
+  /** Title and description in full, however many lines: where the words are the point (a receipt's lines). */
+  wrap?: boolean;
   icon?: TablerIcon;
   /** What leads the row when it isn't one of the app's glyphs: a provider's own mark. */
   leading?: ReactNode;
@@ -91,12 +126,16 @@ export function Row({
         <Text
           variant="label"
           tone={tone === "danger" ? "danger" : "default"}
-          numberOfLines={2}
+          numberOfLines={wrap ? undefined : 2}
         >
           {title}
         </Text>
         {description ? (
-          <Text variant="caption" tone="muted" numberOfLines={2}>
+          <Text
+            variant="caption"
+            tone="muted"
+            numberOfLines={wrap ? undefined : 2}
+          >
             {description}
           </Text>
         ) : null}

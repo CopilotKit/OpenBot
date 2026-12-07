@@ -1,4 +1,8 @@
-import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  mutationOptions,
+  type QueryClient,
+} from "@tanstack/react-query";
 import {
   createBot,
   deleteBot,
@@ -19,8 +23,15 @@ import type {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botAgentKeys } from "@/lib/bot-agents/queries";
 import { channelKeys } from "@/lib/channels/queries";
+import { inBackground } from "@/lib/in-background";
+import { optimistically } from "@/lib/optimistic";
 import { grantPlugin, revokePlugin } from "@/lib/plugins/mutations";
-import { type AgentProfile, agentKeys } from "./queries";
+import {
+  type AgentProfile,
+  agentKeys,
+  type BotPage,
+  type HandoffGrants,
+} from "./queries";
 
 /**
  * What a Bot is created or changed with: api/openapi.yaml's `CreateBotRequest`, generated from the
@@ -37,9 +48,82 @@ const once = () => ({ "Idempotency-Key": idempotencyKey() });
 /** The sentence for every write here, since they all fail the same way to a reader. */
 const FALLBACK = "Couldn't save that change to the Bot.";
 
-/** Server-derived fields are invalidated instead of patched by hand. */
+/** Every Bot read again, for what the server derived that its answer to a write did not say. */
 function invalidateAgents(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: agentKeys.all });
+}
+
+/**
+ * One Bot as the server just answered it, put where its page and every list of Bots read it, so the
+ * screen a write leads to draws it at once. The refetch that follows (`inBackground`) corrects
+ * whatever else the server decided.
+ */
+function putBot(queryClient: QueryClient, bot: AgentProfile) {
+  queryClient.setQueryData(agentKeys.detail(bot.id), bot);
+  changeEveryList(queryClient, (list) =>
+    list.map((each) => (each.id === bot.id ? bot : each)),
+  );
+}
+
+/**
+ * `change` applied to every list of Bots held: the whole lists (an array) and the ones read a page
+ * at a time (`botPagesQueryOptions`, each page's Bots), so a write shows at once on either.
+ */
+function changeEveryList(
+  queryClient: QueryClient,
+  change: (list: AgentProfile[]) => AgentProfile[],
+) {
+  queryClient.setQueriesData<AgentProfile[] | InfiniteData<BotPage>>(
+    { queryKey: agentKeys.lists() },
+    (data) => {
+      if (data === undefined) return data;
+      if (Array.isArray(data)) return change(data);
+      if ("pages" in data)
+        return {
+          ...data,
+          pages: data.pages.map((page) => ({
+            ...page,
+            bots: change(page.bots),
+          })),
+        };
+      return data;
+    },
+  );
+}
+
+/** A Bot that did not exist a moment ago, on the person's own list too. */
+function putNewBot(queryClient: QueryClient, bot: AgentProfile) {
+  putBot(queryClient, bot);
+  queryClient.setQueryData<AgentProfile[]>(
+    agentKeys.list(bot.hidden),
+    (list) =>
+      list && !list.some((each) => each.id === bot.id) ? [...list, bot] : list,
+  );
+}
+
+/** One Bot changed in place: `change` applied to it wherever it is read. */
+function patchBot(
+  queryClient: QueryClient,
+  agentId: string,
+  change: Partial<AgentProfile>,
+) {
+  queryClient.setQueryData<AgentProfile>(agentKeys.detail(agentId), (bot) =>
+    bot ? { ...bot, ...change } : bot,
+  );
+  changeEveryList(queryClient, (list) =>
+    list.map((each) => (each.id === agentId ? { ...each, ...change } : each)),
+  );
+}
+
+/** One Bot taken off the person's list of the given kind (hidden or not). */
+function dropFromList(
+  queryClient: QueryClient,
+  agentId: string,
+  hidden: boolean,
+) {
+  queryClient.setQueryData<AgentProfile[]>(agentKeys.list(hidden), (list) =>
+    list?.filter((each) => each.id !== agentId),
+  );
 }
 
 export function createAgentMutationOptions(queryClient: QueryClient) {
@@ -50,7 +134,10 @@ export function createAgentMutationOptions(queryClient: QueryClient) {
           fallback: FALLBACK,
         })
       ).bot,
-    onSuccess: () => invalidateAgents(queryClient),
+    onSuccess: (bot) => {
+      putNewBot(queryClient, bot);
+      inBackground(invalidateAgents(queryClient));
+    },
   });
 }
 
@@ -70,11 +157,13 @@ export function updateAgentMutationOptions(queryClient: QueryClient) {
         )
       ).bot,
     // A conversation is called by its Bot's name, so a rename shows in the sidebar and the header.
-    onSuccess: () =>
-      Promise.all([
+    onSuccess: (bot) => {
+      putBot(queryClient, bot);
+      inBackground(
         invalidateAgents(queryClient),
         queryClient.invalidateQueries({ queryKey: channelKeys.all }),
-      ]),
+      );
+    },
   });
 }
 
@@ -86,7 +175,10 @@ export function duplicateAgentMutationOptions(queryClient: QueryClient) {
           fallback: FALLBACK,
         })
       ).bot,
-    onSuccess: () => invalidateAgents(queryClient),
+    onSuccess: (bot) => {
+      putNewBot(queryClient, bot);
+      inBackground(invalidateAgents(queryClient));
+    },
   });
 }
 
@@ -98,7 +190,12 @@ export function setAgentHiddenMutationOptions(queryClient: QueryClient) {
         fallback: FALLBACK,
       });
     },
-    onSuccess: () => invalidateAgents(queryClient),
+    // Off the list it was on: hiding a Bot leads back to the roster, which must not still show it.
+    onSuccess: (_done, { agentId, hidden }) => {
+      patchBot(queryClient, agentId, { hidden });
+      dropFromList(queryClient, agentId, !hidden);
+      inBackground(invalidateAgents(queryClient));
+    },
   });
 }
 
@@ -110,7 +207,10 @@ export function setAgentPinnedMutationOptions(queryClient: QueryClient) {
         fallback: FALLBACK,
       });
     },
-    onSuccess: () => invalidateAgents(queryClient),
+    onSuccess: (_done, { agentId, pinned }) => {
+      patchBot(queryClient, agentId, { pinned });
+      inBackground(invalidateAgents(queryClient));
+    },
   });
 }
 
@@ -145,11 +245,17 @@ export function deleteAgentMutationOptions(queryClient: QueryClient) {
       const itsDelegation = { queryKey: botAgentKeys.delegation(agentId) };
       await queryClient.cancelQueries(itsDelegation);
       queryClient.removeQueries(itsDelegation);
-      void queryClient.invalidateQueries({ queryKey: botAgentKeys.list() });
-      return queryClient.invalidateQueries({
-        queryKey: agentKeys.all,
-        predicate: (query) => query.queryKey[2] !== agentId,
-      });
+      // Off every list at once, so the roster a delete leads back to no longer shows it.
+      changeEveryList(queryClient, (list) =>
+        list.filter((each) => each.id !== agentId),
+      );
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: botAgentKeys.list() }),
+        queryClient.invalidateQueries({
+          queryKey: agentKeys.all,
+          predicate: (query) => query.queryKey[2] !== agentId,
+        }),
+      );
     },
   });
 }
@@ -160,6 +266,9 @@ export function deleteAgentMutationOptions(queryClient: QueryClient) {
  * The token is in this response and nowhere else, ever again, so the caller has to show it to the
  * person immediately. Calling this on a Bot that already has one rotates it, which is how a leaked
  * token is retired.
+ *
+ * The key is shown on the server's answer, which also says the Bot now has one; the Bot is read
+ * again behind it, so the press does not wait on a second round trip.
  */
 export function issueCallbackTokenMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -169,19 +278,29 @@ export function issueCallbackTokenMutationOptions(queryClient: QueryClient) {
           fallback: FALLBACK,
         })
       ).token,
-    onSuccess: () => invalidateAgents(queryClient),
+    onSuccess: (_token, agentId) => {
+      patchBot(queryClient, agentId, { hasCallbackToken: true });
+      inBackground(invalidateAgents(queryClient));
+    },
   });
 }
 
-/** Take the credential away. The Bot may still talk; it may not reach anything outside a chat. */
+/**
+ * Take the credential away. The Bot may still talk; it may not reach anything outside a chat. The
+ * server answers with the Bot as it now is, without one, which the screen draws at once.
+ */
 export function revokeCallbackTokenMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (agentId: string) => {
-      await revokeBotCallbackToken(organizationId(), agentId, once(), {
-        fallback: FALLBACK,
-      });
+    mutationFn: async (agentId: string): Promise<AgentProfile> =>
+      (
+        await revokeBotCallbackToken(organizationId(), agentId, once(), {
+          fallback: FALLBACK,
+        })
+      ).bot,
+    onSuccess: (bot) => {
+      putBot(queryClient, bot);
+      inBackground(invalidateAgents(queryClient));
     },
-    onSuccess: () => invalidateAgents(queryClient),
   });
 }
 
@@ -198,7 +317,10 @@ export function removeAgentKeyMutationOptions(queryClient: QueryClient) {
           fallback: FALLBACK,
         })
       ).bot,
-    onSuccess: () => invalidateAgents(queryClient),
+    onSuccess: (bot) => {
+      putBot(queryClient, bot);
+      inBackground(invalidateAgents(queryClient));
+    },
   });
 }
 
@@ -211,16 +333,29 @@ export function removeAgentKeyMutationOptions(queryClient: QueryClient) {
  *
  * DIRECTIONAL, and the two ids are easy to swap: `agentId` is the Bot doing the asking and `ref` is
  * the Bot it may reach. Granted the other way round it reads as working and hands over nothing.
+ *
+ * The switch moves in the frame it is pressed in (`optimistically`) and is dimmed until the server
+ * answers: what a Bot may reach is never shown settled before the server says so. A refusal puts it
+ * back. Each write is keyed by the asking Bot ({@link handoffGrantWriteKey}), so a row can tell its
+ * own write is out without the others waiting on it.
  */
-export function setHandoffGrantMutationOptions(queryClient: QueryClient) {
+export function setHandoffGrantMutationOptions(
+  queryClient: QueryClient,
+  agentId: string,
+) {
   return mutationOptions({
-    mutationFn: async (variables: {
-      /** The Bot doing the asking. */
-      agentId: string;
-      /** The Bot it may reach. */
-      ref: string;
-      granted: boolean;
-    }) => {
+    ...optimistically<HandoffGrantChange, HandoffGrants>(queryClient, {
+      mutationKey: handoffGrantWriteKey(agentId),
+      queryKey: agentKeys.handoff(agentId),
+      apply: (handoff, { ref, granted }) => ({
+        ...handoff,
+        reachable: granted
+          ? [...handoff.reachable.filter((id) => id !== ref), ref]
+          : handoff.reachable.filter((id) => id !== ref),
+      }),
+      refresh: [agentKeys.all],
+    }),
+    mutationFn: async (variables: HandoffGrantChange) => {
       const grant = {
         kind: "bot" as const,
         ref: variables.ref,
@@ -232,6 +367,18 @@ export function setHandoffGrantMutationOptions(queryClient: QueryClient) {
       }
       await revokePlugin(grant);
     },
-    onSuccess: () => invalidateAgents(queryClient),
   });
 }
+
+/** One handoff switch pressed. */
+export type HandoffGrantChange = {
+  /** The Bot doing the asking. */
+  agentId: string;
+  /** The Bot it may reach. */
+  ref: string;
+  granted: boolean;
+};
+
+/** Every handoff write for one asking Bot, so its rows can tell which of them is out. */
+export const handoffGrantWriteKey = (agentId: string) =>
+  [...agentKeys.handoff(agentId), "write"] as const;

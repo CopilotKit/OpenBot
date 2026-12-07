@@ -6,12 +6,6 @@ import {
   WEB_HARNESSES,
 } from "@openbot/shared/harnesses";
 import {
-  IconCheck,
-  IconInfoCircle,
-  IconLock,
-  IconUsers,
-} from "@/components/icons";
-import {
   type UseQueryResult,
   useMutation,
   useQuery,
@@ -23,6 +17,12 @@ import { HarnessMark } from "@/components/agents/harness-mark";
 import AgentOrb from "@/components/agents/orb/agent-orb";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
+import {
+  IconCheck,
+  IconInfoCircle,
+  IconLock,
+  IconUsers,
+} from "@/components/icons";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { RoutinesAppHint } from "@/components/routines/routines-app-hint";
 import { Button } from "@/components/ui/button";
@@ -83,9 +83,9 @@ import {
 import { canChoose } from "@/lib/models/connections";
 import { botDefaultFor, type ModelPick, shownPick } from "@/lib/models/effort";
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
+import { EASE_OUT } from "@/lib/motion";
 import { useOrganizationAudience } from "@/lib/organizations/queries";
 import { type PluginServer, pluginKeys } from "@/lib/plugins/queries";
-import { EASE_OUT } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
@@ -291,13 +291,26 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
   useEffect(() => {
     onCreatedRef.current = onCreated;
   });
+  /*
+   * The ticked apps being given, which start once the Bot exists and run while the created view
+   * shows. The hand-over waits for them too, so the Bot's page opens with its apps on it.
+   */
+  const giving = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
     if (!createdId) return;
-    const timer = window.setTimeout(
-      () => onCreatedRef.current(createdId),
-      reduceMotion ? CREATED_BEAT_REDUCED_MS : CREATED_BEAT_MS,
+    let cancelled = false;
+    const beat = new Promise((resolve) =>
+      window.setTimeout(
+        resolve,
+        reduceMotion ? CREATED_BEAT_REDUCED_MS : CREATED_BEAT_MS,
+      ),
     );
-    return () => window.clearTimeout(timer);
+    void Promise.all([beat, giving.current]).then(() => {
+      if (!cancelled) onCreatedRef.current(createdId);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [createdId, reduceMotion]);
 
   const named = name.trim() !== "";
@@ -356,16 +369,16 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
         : {}),
     });
     /*
-     * The ticked apps, given once the Bot exists. A refusal is not a failed create: the Bot is made,
-     * and its page lists every app it could be given with a switch each. So each is tried, none
-     * holds up the others, and none stops the hand-over.
+     * The ticked apps, given once the Bot exists, while the created view says it is ready: the Bot
+     * is made, and that is what the view says. A refusal is not a failed create: its page lists every
+     * app it could be given with a switch each. So each is tried, none holds up the others, and none
+     * stops the hand-over.
      */
-    await Promise.allSettled(
+    giving.current = Promise.allSettled(
       giveable
         .filter((app) => !leftOut.has(app.key))
         .map((app) => giveBotApp({ agentId: agent.id, app: app.key })),
-    );
-    void queryClient.invalidateQueries({ queryKey: pluginKeys.all });
+    ).then(() => queryClient.invalidateQueries({ queryKey: pluginKeys.all }));
     setCreatedId(agent.id);
   };
 

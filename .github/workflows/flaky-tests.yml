@@ -1,0 +1,75 @@
+name: Flaky tests
+
+# After each run of CI from the merge queue or on main: reads the "Flaky tests" notes that one run's
+# test steps left (scripts/flaky-tests.ts), and keeps one `flaky-test` issue per flaky test
+# (scripts/flaky-tests-watch.ts). A test that failed and then passed on its retry opens its issue,
+# with an owner and a review date, and is set aside while the issue is open: it still runs, and its
+# failures do not fail CI. A test set aside that passes 60 runs in a row first time is released, and
+# its issue closed.
+#
+# It reads only the run that woke it, in at most 25 requests (two when the run left no note), and
+# stops when the token's hour runs low: the repository's token is shared by every workflow. A rate
+# limit or an API error is a warning; this never fails. Pull requests' runs are left to the queue's:
+# a pull request's own change may be what fails, and the queue tests the same tests on main.
+# It reads runs and their notes through the API only; nothing here checks out or runs a pull
+# request's code, and runs from forks are left alone.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The id of a run to read.
+        required: true
+        type: string
+      dry_run:
+        description: Say what would change, and change nothing.
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    name: flaky tests
+    # A run of the merge queue or of main, or one asked for by hand; a pull request's needs nothing.
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'merge_group' || github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # One at a time, so two never write one issue at once, and none piles up behind another.
+    concurrency:
+      group: flaky-tests
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      # To read the notes the test steps left on their jobs.
+      checks: read
+      # To open, update, reopen and close the flaky-test issues.
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/flaky-tests.ts
+            scripts/flaky-tests-watch.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+          no-cache: true
+      - name: Flaky tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # The jobs that run tests: only their notes are read.
+          JOBS: ^(tests \(|app \(real browser)
+          RUN_ID: ${{ inputs.run }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          set -uo pipefail
+          args=()
+          if [ -n "$RUN_ID" ]; then args+=(--run "$RUN_ID"); fi
+          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+          bun scripts/flaky-tests-watch.ts "${args[@]}"

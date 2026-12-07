@@ -1,10 +1,15 @@
 name: CI watch
 
 # After every run of CI and Desktop: a job that failed and then passed on the same commit opens or
-# updates a `flaky-test` issue naming each test that failed, and a job or a run over its budget in
-# .github/ci-budgets.json opens or updates a `ci-budget` issue (scripts/ci-watch.ts). It reads runs,
-# jobs and logs through the API only; nothing here checks out or runs a pull request's code, and
-# runs from forks are left alone.
+# updates a `flaky-test` issue naming each test that failed. After a run on main or in the merge
+# queue, a job or a run whose median over its last runs there is over its budget in
+# .github/ci-budgets.json opens or keeps current a `ci-budget` issue and a warning, and stays green
+# so main is not marked red for Staging; after a run on a pull request, starting more jobs than its
+# workflow files allow opens one and fails this job (scripts/ci-watch.ts, scripts/ci-budget.ts). A
+# branch cut before the budget's limits is not counted. It reads runs, jobs and logs through the
+# API, and a pull request's own
+# .github folder as data to count its jobs; nothing here runs a pull request's code, and runs from
+# forks are left alone.
 on:
   workflow_run:
     workflows: [CI, Desktop]
@@ -31,7 +36,7 @@ jobs:
   watch:
     name: flakes and budgets
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       # To read the run's jobs and logs.
@@ -42,10 +47,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The pull request's own workflow files and budgets, to count the jobs a push to it may start:
+      # read as data by main's script above, never run. Not a fork's: its runs are left alone.
+      - name: The pull request's workflow files
+        if: >-
+          github.event.workflow_run.event == 'pull_request' &&
+          github.event.workflow_run.head_repository.full_name == github.repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          path: run-tree
+          sparse-checkout: .github
+          persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.3
           no-cache: true
+      # For GitHub's expression parser (@actions/expressions), which reads the jobs' conditions. Main's
+      # lockfile, and no package's install scripts.
+      - run: bun install --frozen-lockfile --ignore-scripts
       - name: Flakes and budgets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -56,4 +76,5 @@ jobs:
           args=()
           if [ -n "$RUN_ID" ]; then args+=(--run "$RUN_ID"); fi
           if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+          if [ -d run-tree/.github ]; then args+=(--tree run-tree); fi
           bun scripts/ci-watch.ts "${args[@]}"

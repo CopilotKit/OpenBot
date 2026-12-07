@@ -180,12 +180,22 @@ export function approvalInboxResponse(
         ...(rule as object),
       })),
     );
-  if (path === CONVERSATION_GRANTS_PATH)
+  if (path === CONVERSATION_GRANTS_PATH) {
+    // With `conversationId`, only that conversation's answers, as the server answers it.
+    const conversation = new URL(
+      String(input instanceof Request ? input.url : input),
+      "http://openbot.test",
+    ).searchParams.get("conversationId");
     return page(
       contract.ListConversationGrantsResponse,
       "conversationGrants",
-      inbox.conversationGrants ?? [],
+      (inbox.conversationGrants ?? []).filter(
+        (grant) =>
+          conversation === null ||
+          (grant as { threadId?: string }).threadId === conversation,
+      ),
     );
+  }
   if (path === APPROVAL_SETTINGS_PATH)
     return served(
       ruleContract.GetApprovalSettingsResponse,

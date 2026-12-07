@@ -1,0 +1,19 @@
+name: Build
+
+# Called by over.yml: its two legs count as over.yml's. Read by scripts/ci-budget.test.ts only.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: app (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - run: "true"

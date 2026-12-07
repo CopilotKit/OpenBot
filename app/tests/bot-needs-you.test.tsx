@@ -97,6 +97,14 @@ function serving() {
   sent.length = 0;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    // The Bots on the board, read by id: a read, though it is a POST (readBots).
+    const bots = answerBotsList(input, init, {
+      visible: [
+        { id: "expenses", name: "Expenses" },
+        { id: "knowledge", name: "Knowledge" },
+      ],
+    });
+    if (bots) return bots;
     if (init?.method && init.method !== "GET") {
       sent.push({
         path: url,

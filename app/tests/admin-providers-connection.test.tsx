@@ -1,7 +1,13 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Browser, BrowserType, Page, Request } from "playwright-core";
+import type {
+  Browser,
+  BrowserType,
+  Locator,
+  Page,
+  Request,
+} from "playwright-core";
 import { compile } from "tailwindcss";
 import { parse } from "yaml";
 import type {
@@ -28,6 +34,7 @@ import {
   overviewResponse,
 } from "./admin-settings-api";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * Admin → AI providers: an admin changes the organization's AI, disconnects it and connects another,
@@ -667,6 +674,17 @@ async function measured(page: Page) {
 
 const FINE = { sideways: false, cut: [], dialogInside: true };
 
+/**
+ * The dialog's last step, connected to `provider`: the row naming it with its Connected check,
+ * whatever the step's title says.
+ */
+function connectedTo(dialog: Locator, provider: string): Locator {
+  return dialog
+    .getByRole("status")
+    .filter({ hasText: provider })
+    .getByRole("img", { name: "Connected" });
+}
+
 /** A section of the page, by its heading. */
 function section(page: Page, title: string) {
   return page.locator("section").filter({
@@ -866,7 +884,7 @@ describe.skipIf(!asked)("Admin → AI providers: the organization's AI", () => {
           await dialog.getByLabel("Anthropic API key").fill(GOOD_KEY);
           await shoot(page, "dialog-change", engine, theme, window);
           await dialog.getByRole("button", { name: "Connect" }).click();
-          await dialog.getByText("Connected to Anthropic").waitFor();
+          await connectedTo(dialog, "Anthropic").waitFor();
           await dialog.getByRole("button", { name: "Done" }).click();
           await organization
             .getByRole("button", {
@@ -906,7 +924,7 @@ describe.skipIf(!asked)("Admin → AI providers: the organization's AI", () => {
           await saved.waitFor();
           expect(await saved.getAttribute("aria-checked")).toBe("true");
           await dialog.getByRole("button", { name: "Connect" }).click();
-          await dialog.getByText("Connected to OpenAI").waitFor();
+          await connectedTo(dialog, "OpenAI").waitFor();
           await dialog.getByRole("button", { name: "Done" }).click();
           await organization
             .getByRole("button", {
@@ -1200,7 +1218,7 @@ describe.skipIf(!asked)(
               expect(await measured(page)).toEqual(FINE);
               await shoot(page, "share-signed-in", engine, theme, window);
               await share.click();
-              await dialog.getByText("Connected to Anthropic").waitFor();
+              await connectedTo(dialog, "Anthropic").waitFor();
               await dialog
                 .getByRole("status")
                 .getByText("Shared from your Claude plan.")
@@ -1269,7 +1287,7 @@ describe.skipIf(!asked)(
               expect(await measured(page)).toEqual(FINE);
               await shoot(page, "share-mine", engine, theme, window);
               await share.click();
-              await dialog.getByText("Connected to OpenAI").waitFor();
+              await connectedTo(dialog, "OpenAI").waitFor();
               await dialog.getByRole("button", { name: "Done" }).click();
               await organization
                 .getByRole("button", {

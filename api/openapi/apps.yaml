@@ -171,8 +171,9 @@ paths:
       operationId: getApp
       summary: Read one app
       description: >-
-        Return one app added here, as listApps answers it. Anybody signed in
-        may read it.
+        Return one app added here, as listApps answers it, with every action
+        it offers. To read an app's actions a page at a time, or search them,
+        use listAppTools. Anybody signed in may read it.
       security:
         - webSession: []
         - appOAuth: [apps:read]
@@ -400,6 +401,71 @@ paths:
           $ref: '#/components/responses/AppServiceFailed'
         '503':
           $ref: '#/components/responses/AppDirectoryUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/apps/{appId}/tools:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AppId'
+    get:
+      tags: [Apps]
+      operationId: listAppTools
+      summary: List one app's actions
+      description: >-
+        Return one page of the actions an app added here offers, each as
+        getApp's tools hold it, with the Bots that may use it. An app can offer
+        hundreds of actions, so this reads them a page at a time where getApp
+        answers every one. Actions come by name, compared character by
+        character, so capitals come before small letters. search narrows the
+        list to actions whose name or description holds it, ignoring case.
+        total says how many actions match across every page. Anybody signed in
+        may read it. A missing cursor starts at the first page and nextCursor
+        null ends the list. A cursor belongs to the search that made it, so
+        changing the search starts again without one.
+      security:
+        - webSession: []
+        - appOAuth: [apps:read]
+        - apiKey: []
+      parameters:
+        - name: search
+          in: query
+          description: >-
+            Part of an action's name or description, matched without regard to
+            case. Leading and trailing spaces are ignored; empty lists every
+            action.
+          schema:
+            type: string
+            maxLength: 200
+            pattern: ^[^\x00]*$
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the app's actions.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppToolPage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/AppToolPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/AppNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/apps/{appId}/refresh:
@@ -1093,6 +1159,28 @@ components:
           description: >-
             Pass as cursor for the next page. Null ends the list. Written in
             URL-safe base64, the only form the cursor parameter accepts.
+    AppToolPage:
+      type: object
+      required: [tools, nextCursor, total]
+      properties:
+        tools:
+          type: array
+          description: By name, compared character by character.
+          items:
+            $ref: '#/components/schemas/AppTool'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
+        total:
+          type: integer
+          minimum: 0
+          description: >-
+            How many actions match this search across every page, so a screen
+            can say how many there are while it reads only the first page.
     AddAppFromDirectory:
       type: object
       additionalProperties: false
@@ -2102,6 +2190,18 @@ components:
                 grantedTo: []
             withdrawn: []
         nextCursor: null
+    AppToolPageExample:
+      summary: One app's actions, on one page.
+      value:
+        tools:
+          - name: web_search_exa
+            ref: exa-authenticated/web_search_exa
+            description: Search the web and return the most relevant pages.
+            effect: read
+            destructive: false
+            grantedTo: [bot_7f3a]
+        nextCursor: null
+        total: 1
     AppDirectoryPageExample:
       summary: A catalogue entry already added, and an app from the directory.
       value:

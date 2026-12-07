@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test";
-import { connectionRows } from "@/lib/connections/rows";
+import type { Connection } from "@/lib/api/generated/model/connection";
+import { connectionRows, needsReconnecting } from "@/lib/connections/rows";
 import type { LinkedAccount } from "@/lib/identity/queries";
-import type { CatalogueItem } from "@/lib/plugins/queries";
+import {
+  type CatalogueItem,
+  personalConnections,
+  personalRow,
+} from "@/lib/plugins/queries";
 import { appBody, type TodayServer } from "./apps-api";
 
 /**
@@ -146,6 +151,61 @@ test("and the same for Arcade's GitHub app, which is the same vendor through the
       providers: { github: true, slack: false },
     }).map((row) => row.key),
   ).toEqual(["arcade-gmail", "github"]);
+});
+
+/**
+ * AN APP ACCOUNT THE VENDOR CALLS EXPIRED READS RECONNECT, NOT CONNECTED. Reported in dogfooding:
+ * a Bot's Google Sheets call found the account expired, and Apps said Connected. The server says so
+ * on the person's connection (`revoked: true` on a brokered row, beside what its last check found);
+ * read here exactly as the Apps page reads it, the server's own answer through `personalRow`,
+ * `personalConnections` and `needsReconnecting`, the tile says Reconnect.
+ */
+test("a brokered app whose account the vendor lost asks to be reconnected", () => {
+  // The connections API's answer, as the server sent it for the expired Google Sheets account.
+  const answered: Connection[] = [
+    {
+      appId: "composio-googlesheets",
+      connectedAt: "2026-12-03T20:08:56.178Z",
+      revoked: true,
+      scope: null,
+      check: {
+        verified: true,
+        verifiedAt: "2026-12-03T20:08:56.177Z",
+        checkedAction: null,
+        checkable: true,
+      },
+      canAddAccount: true,
+    },
+    {
+      appId: "composio-gmail",
+      connectedAt: "2026-12-01T09:00:00.000Z",
+      revoked: false,
+      scope: null,
+      check: {
+        verified: true,
+        verifiedAt: "2026-12-01T09:00:00.000Z",
+        checkedAction: null,
+        checkable: true,
+      },
+      canAddAccount: true,
+    },
+  ];
+  const mine = personalConnections(answered.map(personalRow));
+  const rows = connectionRows({
+    ...none,
+    brokered: [
+      app("composio-googlesheets", "Google Sheets"),
+      app("composio-gmail", "Gmail"),
+    ],
+    connected: new Set(mine.map((row) => row.serverId)),
+    reconnect: new Set(
+      mine.filter(needsReconnecting).map((row) => row.serverId),
+    ),
+  });
+  expect(rows.map((row) => [row.key, row.state])).toEqual([
+    ["composio-googlesheets", "needs_reconnect"],
+    ["composio-gmail", "connected"],
+  ]);
 });
 
 /**

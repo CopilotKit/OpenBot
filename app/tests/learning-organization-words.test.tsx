@@ -164,6 +164,13 @@ function serve(server: Server) {
           ),
         );
       }
+      // readBots: the Bots with a setting of their own, by id, shown and hidden alike.
+      if (path === `${ORGANIZATION}/bots/read` && request.method === "POST") {
+        const wanted = new Set((request.body as { ids?: string[] })?.ids ?? []);
+        return Response.json({
+          bots: server.bots.filter((one) => wanted.has(one.id)),
+        });
+      }
       if (path === `${ORGANIZATION}/bots`)
         return Response.json({
           bots: request.query.get("hidden") === "true" ? [] : server.bots,

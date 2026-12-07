@@ -1,4 +1,8 @@
-import { mutationOptions, queryOptions } from "@tanstack/react-query";
+import {
+  type MutationFunctionContext,
+  mutationOptions,
+  queryOptions,
+} from "@tanstack/react-query";
 import {
   authorizeConnectionAction,
   authorizeSharedConnectionAction,
@@ -8,6 +12,7 @@ import {
 import type { ActionAuthorizations } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { desktopShell } from "@/lib/desktop/shell";
+import { connectsInWindow } from "./consent-tab";
 import type { ConsentAction } from "./enablement-notes";
 
 /**
@@ -86,17 +91,24 @@ export function authorizeActionMutationOptions(
   shared = false,
 ) {
   return mutationOptions({
-    mutationFn: async (variables: {
-      serverId: string;
-      action: string;
-    }): Promise<string | null> => {
+    mutationFn: async (
+      variables: {
+        serverId: string;
+        action: string;
+      },
+      context: MutationFunctionContext,
+    ): Promise<string | null> => {
+      // Embedded, the consent opens in a window of its own and comes back to a page that closes it.
+      const inWindow = await connectsInWindow(context.client);
       const body = {
         action: variables.action,
         returnTo: desktopShell()
           ? ("desktop" as const)
-          : returnTo === "admin"
-            ? ("apps" as const)
-            : ("connections" as const),
+          : inWindow
+            ? ("window" as const)
+            : returnTo === "admin"
+              ? ("apps" as const)
+              : ("connections" as const),
       };
       const headers = { "Idempotency-Key": idempotencyKey() };
       const options = { fallback: "Couldn't authorize that action." };

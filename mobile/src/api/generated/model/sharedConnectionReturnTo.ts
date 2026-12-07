@@ -3,7 +3,7 @@
  */
 
 /**
- * Which of OpenBot's own pages the app sends the administrator back to: apps, the app's page for administrators; desktop, back to OpenBot Desktop. Never an address.
+ * Which of OpenBot's own pages the app sends the administrator back to: apps, the app's page for administrators; desktop, back to OpenBot Desktop; window, a page that needs no sign-in and closes the window the sign-in ran in (see ConnectionReturnTo). Never an address. A client sends window only where getDeployment says windowConnections.
  */
 export type SharedConnectionReturnTo =
   (typeof SharedConnectionReturnTo)[keyof typeof SharedConnectionReturnTo];
@@ -11,4 +11,5 @@ export type SharedConnectionReturnTo =
 export const SharedConnectionReturnTo = {
   apps: "apps",
   desktop: "desktop",
+  window: "window",
 } as const;

@@ -486,7 +486,7 @@ export const ExportAuditEventsQueryParams = zod.object({
 export const ExportAuditEventsResponse = zod.unknown();
 
 /**
- * Return what a filter on the audit trail can name in this organization: its Bots, its people, the apps and tools the trail has seen, and the boundary rules, both the policy's current ones and any that refused something in the trail. These are the only values a question asked of the trail can turn into. Only an administrator may read it.
+ * Return what a filter on the audit trail can name in this organization: its Bots, its people, the apps and tools the trail has seen, and the boundary rules, both the policy's current ones and any that refused something in the trail. These are the only values a question asked of the trail can turn into. Only an administrator may read it. With since, the tools' calls and the rules' refusals count only the events after that moment, and only rules that refused something since then are added to the policy's own. With omit, the lists it names come back empty without being read: an organization with tens of thousands of Bots and people pages and searches those with listAuditVocabularyBots and listOrganizationMembers instead. Without either, the answer is what it has always been: every Bot, people up to 1,000, and counts over the whole trail.
  * @summary Read what the audit filters can name
  */
 
@@ -496,6 +496,27 @@ export const GetAuditEventVocabularyParams = zod.object({
     .min(1)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const getAuditEventVocabularyQueryOmitMax = 256;
+
+export const getAuditEventVocabularyQueryOmitRegExp = new RegExp("^[^\\x00]*$");
+
+export const GetAuditEventVocabularyQueryParams = zod.object({
+  since: zod.iso
+    .datetime({ offset: true })
+    .optional()
+    .describe(
+      "Count the tools' calls and the rules' refusals only from the events after this moment, and add only the rules that refused something since then. Leaving it out counts the whole trail, as before.",
+    ),
+  omit: zod
+    .string()
+    .max(getAuditEventVocabularyQueryOmitMax)
+    .regex(getAuditEventVocabularyQueryOmitRegExp)
+    .optional()
+    .describe(
+      "Lists to leave out, separated by commas: bots, people. Each comes back as an empty list and is not read. A value outside those is ignored. Leaving it out lists both, as before.",
     ),
 });
 
@@ -565,6 +586,117 @@ export const GetAuditEventVocabularyResponse = zod
       ),
   })
   .describe("What a filter on the audit trail can name in this organization.");
+
+/**
+ * Return one page of the Bots the audit trail's Bot filter can name: the same Bots the vocabulary lists, each with whose it is, ordered by name and then id. Every person has their own copy of the Bots OpenBot starts with, under one name, so the owner tells them apart. search narrows them to the Bots whose name, or whose owner's name or address, holds what was typed, ignoring case; what is typed is matched as itself. A missing cursor starts at the first Bot and nextCursor null ends the list. A cursor belongs to the search that made it. Only an administrator may read it.
+ * @summary List the Bots an audit filter can name
+ */
+
+export const ListAuditVocabularyBotsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const listAuditVocabularyBotsQuerySearchMax = 200;
+
+export const listAuditVocabularyBotsQuerySearchRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
+export const listAuditVocabularyBotsQueryIdMax = 200;
+
+export const listAuditVocabularyBotsQueryIdRegExp = new RegExp("\\S");
+export const listAuditVocabularyBotsQueryLimitDefault = 50;
+export const listAuditVocabularyBotsQueryLimitMax = 100;
+
+export const listAuditVocabularyBotsQueryCursorMax = 4096;
+
+export const listAuditVocabularyBotsQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListAuditVocabularyBotsQueryParams = zod.object({
+  search: zod
+    .string()
+    .max(listAuditVocabularyBotsQuerySearchMax)
+    .regex(listAuditVocabularyBotsQuerySearchRegExp)
+    .optional()
+    .describe(
+      "Part of a Bot's name, or of its owner's name or address, matched without regard to case. Leading and trailing spaces are ignored; empty lists every Bot.",
+    ),
+  id: zod
+    .string()
+    .min(1)
+    .max(listAuditVocabularyBotsQueryIdMax)
+    .regex(listAuditVocabularyBotsQueryIdRegExp)
+    .optional()
+    .describe(
+      "Only the Bot with this id: how a page names a Bot it hasn't met, that an action, a filter or a link already holds. With search, both must hold. A Bot the list doesn't have answers an empty page.",
+    ),
+  limit: zod
+    .int()
+    .min(1)
+    .max(listAuditVocabularyBotsQueryLimitMax)
+    .default(listAuditVocabularyBotsQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(1)
+    .max(listAuditVocabularyBotsQueryCursorMax)
+    .regex(listAuditVocabularyBotsQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const listAuditVocabularyBotsResponseNextCursorMax = 4096;
+
+export const listAuditVocabularyBotsResponseNextCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListAuditVocabularyBotsResponse = zod.object({
+  bots: zod
+    .array(
+      zod
+        .object({
+          id: zod
+            .string()
+            .describe("The Bot's id, as the bot filter takes it."),
+          name: zod.string(),
+          owner: zod
+            .union([
+              zod
+                .object({
+                  id: zod
+                    .string()
+                    .describe("Their user id, as actorUserId names them."),
+                  name: zod.string().nullable(),
+                  email: zod.string(),
+                })
+                .describe("The person a Bot belongs to."),
+              zod.null(),
+            ])
+            .describe(
+              "Whose it is. Null when nobody owns it, so it is for everyone, or when its owner's account is gone.",
+            ),
+        })
+        .describe("One Bot an audit filter can name, with whose it is."),
+    )
+    .describe("By name, then by id."),
+  nextCursor: zod
+    .string()
+    .max(listAuditVocabularyBotsResponseNextCursorMax)
+    .regex(listAuditVocabularyBotsResponseNextCursorRegExp)
+    .nullable()
+    .describe(
+      "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+    ),
+});
 
 /**
  * Turn a question in English into filters on the audit trail. The deployment's model chooses the filters and never answers the question itself: the events the filters list are the answer. Every filter is checked against what the trail can name (getAuditEventVocabulary), and filters that still fail on the model's second try are refused, never guessed at. A second call that never sees the question reads the filters back in one line. Nothing changes but the trail, which records each question with the filters it became. Only an administrator may ask. A repeated request with the same Idempotency-Key and body returns the first answer without asking the model again.

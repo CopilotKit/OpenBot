@@ -17,18 +17,26 @@ import type {
   ConversationMessage,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
 import {
   type AgentChannel,
   channelKeys,
   channelOf,
 } from "@/lib/channels/queries";
 import type { SentFile } from "@/lib/computers/sent-file";
+import { inBackground } from "@/lib/in-background";
 
 /** A key for one write, so a retry of it is recognised as the same write. */
 const once = () => ({ "Idempotency-Key": idempotencyKey() });
 
-/** The most the transcript shows: the newest lines, as the page always has. */
-const TRANSCRIPT_LINES = 200;
+/**
+ * How many lines a group conversation opens with, and how many more each older page brings as the
+ * person scrolls back. It used to open with its newest 200 and nothing older could be reached.
+ */
+export const GROUP_PAGE = 100;
+
+/** How long the members read with the transcript are used before they are read again. */
+const MEMBERS_FRESH_MS = 60_000;
 
 /** Every page of a list, in order. A group's people and Bots are few; this reads them all. */
 async function everyMember(channelId: string): Promise<ConversationMember[]> {
@@ -104,6 +112,8 @@ export type GroupMessage = {
   consent?: { botId: string; serverId: string };
   /** The files a Bot sent from its computer with this reply, each drawn as its card. */
   files?: SentFile[];
+  /** Written here as it was sent, and not read back from the server yet. */
+  sending?: true;
 };
 export type GroupPerson = {
   userId: string;
@@ -116,7 +126,12 @@ export type GroupBot = { id: string; name: string };
 export type GroupConversation = {
   bots: GroupBot[];
   people: GroupPerson[];
+  /** The lines held, oldest first: the newest page, and the older pages the person scrolled back to. */
   messages: GroupMessage[];
+  /** Where the next older page starts (the list's `nextCursor`), or null when the first line is held. */
+  olderCursor: string | null;
+  /** When the members were read; read again past {@link MEMBERS_FRESH_MS}, or when 0. */
+  membersReadAt: number;
 };
 
 export const groupKeys = {
@@ -124,44 +139,202 @@ export const groupKeys = {
 };
 
 /**
+ * The line a read of what is new asks after (`after`): the newest one before the first line still
+ * able to change (a reply queued, running or waiting), or the newest when none can. One written here
+ * and not read back yet is never it: the server doesn't hold it. Undefined when nothing held is
+ * settled, so the newest page is read.
+ */
+export function settledAnchor(
+  messages: readonly GroupMessage[],
+): GroupMessage | undefined {
+  const read = messages.filter((message) => !message.sending);
+  const open = read.findIndex(
+    (message) => message.status !== "completed" && message.status !== "failed",
+  );
+  return open === -1 ? read.at(-1) : read[open - 1];
+}
+
+/**
+ * What is new put onto the lines held: every line up to the anchor as it was, then what the server
+ * said follows it, then a line written here that the server hasn't sent back yet.
+ */
+export function withNewLines(
+  held: readonly GroupMessage[],
+  anchorId: string,
+  newer: readonly GroupMessage[],
+): GroupMessage[] | undefined {
+  const at = held.findIndex((message) => message.id === anchorId);
+  if (at === -1) return undefined;
+  const kept = held.slice(0, at + 1);
+  /*
+   * Only what really follows: a server from before `after` answers its newest page whatever is
+   * asked, and a line held already up to the anchor is never drawn twice.
+   */
+  const keptIds = new Set(kept.map((message) => message.id));
+  const following = newer.filter((message) => !keptIds.has(message.id));
+  const ids = new Set(following.map((message) => message.id));
+  return [
+    ...kept,
+    ...following,
+    ...held
+      .slice(at + 1)
+      .filter((message) => message.sending && !ids.has(message.id)),
+  ];
+}
+
+/** The group's Bots and people, as the transcript names them, read now. */
+function membersOf(members: ConversationMember[]) {
+  return {
+    bots: members
+      .filter((member) => member.kind === "bot")
+      .map((member) => ({ id: member.id, name: member.name ?? "" })),
+    people: members
+      .filter((member) => member.kind === "person")
+      .map((member) => ({
+        userId: member.id,
+        email: member.email ?? "",
+        name: member.name,
+        creator: member.creator ?? false,
+      })),
+    membersReadAt: Date.now(),
+  };
+}
+
+/** One page of lines as the API answers it, newest first, made oldest first. */
+async function readLines(
+  channelId: string,
+  query: { limit: number; after?: string; cursor?: string },
+  signal?: AbortSignal,
+) {
+  const page = await listConversationMessages(
+    organizationId(),
+    channelId,
+    query,
+    {
+      fallback: "This group conversation could not be loaded.",
+      ...(signal ? { signal } : {}),
+    },
+  );
+  return {
+    // The API answers newest first. The transcript reads oldest first.
+    messages: page.messages
+      .map((message) => groupMessageOf(channelId, message))
+      .reverse(),
+    nextCursor: page.nextCursor ?? null,
+  };
+}
+
+/**
  * The shared transcript. Bot turns run on the server with nobody's browser attached, so while a turn
  * is owed an answer the page reads it every second and a half, up to a deadline
  * ({@link streamingReply}), and stops once every Bot has spoken. Otherwise the conversation's own
  * events read it again (`useChannelEvents`).
+ *
+ * A PAGE AT A TIME, AND ONLY WHAT IS NEW AFTER THAT. It opens with the newest {@link GROUP_PAGE}
+ * lines, and older pages come as the person scrolls back ({@link loadOlderGroupLinesMutationOptions}).
+ * Every read after the first asks only for what follows the newest line that can no longer change
+ * (`after`, {@link settledAnchor}), so a reply streaming in is read on its own every second and a half,
+ * not the transcript again. The members, which seldom change, are read with it once a minute, and
+ * again at once after somebody is added or taken out. Where more is new than one page holds, the
+ * newest page is read again from the start, so nothing in between is left out unsaid.
  */
 export function groupQueryOptions(channelId: string) {
+  const key = groupKeys.detail(channelId);
   return queryOptions({
-    queryKey: groupKeys.detail(channelId),
-    queryFn: async (): Promise<GroupConversation> => {
-      const [members, newestFirst] = await Promise.all([
-        everyMember(channelId),
-        listConversationMessages(
-          organizationId(),
-          channelId,
-          { limit: TRANSCRIPT_LINES },
-          { fallback: "This group conversation could not be loaded." },
-        ),
+    queryKey: key,
+    queryFn: async ({ client, signal }): Promise<GroupConversation> => {
+      const held = client.getQueryData<GroupConversation>(key);
+      const anchor = held ? settledAnchor(held.messages) : undefined;
+      /*
+       * Read with every read but the ones a streaming reply makes every second and a half, and with
+       * those too once a minute, or as soon as a line comes from somebody the members don't name.
+       */
+      const membersStale =
+        !held ||
+        !streamingReply(held) ||
+        Date.now() - held.membersReadAt > MEMBERS_FRESH_MS;
+      const [members, newer] = await Promise.all([
+        membersStale ? everyMember(channelId) : undefined,
+        anchor
+          ? readLines(
+              channelId,
+              { limit: GROUP_PAGE, after: anchor.id },
+              signal,
+            ).catch(() => undefined)
+          : undefined,
       ]);
+      // Older pages may have come in while this was read: what is new goes onto what is held now.
+      const now = client.getQueryData<GroupConversation>(key) ?? held;
+      const people = members
+        ? membersOf(members)
+        : {
+            bots: now?.bots ?? [],
+            people: now?.people ?? [],
+            membersReadAt: now?.membersReadAt ?? 0,
+          };
+      if (now && anchor && newer && newer.nextCursor === null) {
+        const messages = withNewLines(now.messages, anchor.id, newer.messages);
+        if (messages) {
+          const named = new Set(people.people.map((person) => person.userId));
+          const stranger = newer.messages.some(
+            (line) =>
+              line.agentId === null &&
+              line.ownerUserId !== "" &&
+              !named.has(line.ownerUserId),
+          );
+          if (!members && stranger) {
+            const everyone = await everyMember(channelId);
+            return {
+              ...membersOf(everyone),
+              messages,
+              olderCursor: now.olderCursor,
+            };
+          }
+          return { ...people, messages, olderCursor: now.olderCursor };
+        }
+      }
+      // The newest page, from the start: the first read, or one whose new lines don't meet what is held.
+      const newest = await readLines(channelId, { limit: GROUP_PAGE }, signal);
       return {
-        bots: members
-          .filter((member) => member.kind === "bot")
-          .map((member) => ({ id: member.id, name: member.name ?? "" })),
-        people: members
-          .filter((member) => member.kind === "person")
-          .map((member) => ({
-            userId: member.id,
-            email: member.email ?? "",
-            name: member.name,
-            creator: member.creator ?? false,
-          })),
-        // The API answers newest first. The transcript reads oldest first.
-        messages: newestFirst.messages
-          .map((message) => groupMessageOf(channelId, message))
-          .reverse(),
+        ...people,
+        messages: newest.messages,
+        olderCursor: newest.nextCursor,
       };
     },
     refetchInterval: (query) =>
       streamingReply(query.state.data) ? 1_500 : false,
+  });
+}
+
+/**
+ * The page of lines before the oldest held, put in front of them as the person scrolls back to the
+ * top. Nothing when the first line is held already. A line held already is not added twice.
+ */
+export function loadOlderGroupLinesMutationOptions(
+  queryClient: QueryClient,
+  channelId: string,
+) {
+  const key = groupKeys.detail(channelId);
+  return mutationOptions({
+    mutationFn: async () => {
+      const cursor =
+        queryClient.getQueryData<GroupConversation>(key)?.olderCursor;
+      if (!cursor) return;
+      const older = await readLines(channelId, { limit: GROUP_PAGE, cursor });
+      queryClient.setQueryData<GroupConversation>(key, (now) => {
+        // The window was read again from its newest page meanwhile: this page no longer meets it.
+        if (!now || now.olderCursor !== cursor) return now;
+        const ids = new Set(now.messages.map((message) => message.id));
+        return {
+          ...now,
+          messages: [
+            ...older.messages.filter((message) => !ids.has(message.id)),
+            ...now.messages,
+          ],
+          olderCursor: older.nextCursor,
+        };
+      });
+    },
   });
 }
 
@@ -228,9 +401,69 @@ export function sendGroupMessageMutationOptions(
         { fallback: "Your message could not be sent to the group." },
       );
     },
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: groupKeys.detail(channelId) }),
+    /*
+     * THE MESSAGE IS IN THE TRANSCRIPT FROM THE MOMENT IT IS SENT, as Claude and ChatGPT draw a sent
+     * message, and "Thinking" with it (`awaitingFirstReply`). It used to appear only once the server
+     * had taken it and the transcript had been read again: two round trips after Send, with the box
+     * already empty. Written here under the id the server stores it under, so the line read back
+     * takes its place without a move (TanStack Query's optimistic update through the cache).
+     */
+    onMutate: async (input) => {
+      const key = groupKeys.detail(channelId);
+      await queryClient.cancelQueries({ queryKey: key });
+      const before = queryClient.getQueryData<GroupConversation>(key);
+      if (before)
+        queryClient.setQueryData<GroupConversation>(key, {
+          ...before,
+          messages: [
+            ...before.messages,
+            {
+              id: input.id,
+              channelId,
+              ownerUserId:
+                queryClient.getQueryData<AuthenticatedUser>(
+                  authKeys.currentUser(),
+                )?.id ?? "",
+              agentId: null,
+              text: input.text,
+              status: "completed",
+              createdAt: new Date().toISOString(),
+              sending: true,
+            },
+          ],
+        });
+    },
+    /*
+     * Not sent: taken off again, and only it, so a read that landed meanwhile keeps what it brought.
+     * Its words go back in the box, with why above it.
+     */
+    onError: (_error, input) => {
+      queryClient.setQueryData<GroupConversation>(
+        groupKeys.detail(channelId),
+        (now) =>
+          now && {
+            ...now,
+            messages: now.messages.filter((line) => line.id !== input.id),
+          },
+      );
+    },
+    // Read again behind the screen, which already shows the message (`in-background.ts`).
+    onSettled: () => {
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: groupKeys.detail(channelId),
+        }),
+      );
+    },
   });
+}
+
+/** The group's members changed here: its next read reads them again, not only what is new. */
+function membersChanged(queryClient: QueryClient, channelId: string) {
+  queryClient.setQueryData<GroupConversation>(
+    groupKeys.detail(channelId),
+    (now) => now && { ...now, membersReadAt: 0 },
+  );
 }
 
 /** Start a group; the Bots answer in the order given. */
@@ -245,38 +478,113 @@ export function createGroupMutationOptions(queryClient: QueryClient) {
       );
       return channelOf(made.conversation);
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+    /*
+     * Not waited for. A returned invalidation holds the mutation until every conversation list is
+     * read again (TanStack Query waits on what `onSuccess` returns), and the group's first message
+     * was sent only after that: a round trip, or a long list's every page, between Send and the Bots
+     * starting. The lists catch up beside the send.
+     */
+    onSuccess: (made) => {
+      queryClient.setQueryData(channelKeys.detail(made.id), made);
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+      );
+    },
   });
 }
 
-/** Add a person who has signed in here to a group this person is in. */
+/** The writes that add a person to one group, and those that take one out, read by its list. */
+export const groupMemberWriteKeys = {
+  add: (channelId: string) => ["groups", channelId, "add"] as const,
+  remove: (channelId: string) => ["groups", channelId, "remove"] as const,
+};
+
+/** A person being added, as the typeahead found them. */
+export type GroupPersonToAdd = {
+  userId: string;
+  email: string;
+  name: string | null;
+};
+
+/**
+ * Add a person who has signed in here to a group this person is in.
+ *
+ * IN THE LIST FROM THE PRESS, AND SAID TO BE ON THE WAY until the server has added them: the row is
+ * drawn at once (TanStack Query's optimistic update through the cache) and its line says "Adding…"
+ * while the write is out (`groupMemberWriteKeys.add`), so nobody reads them as in the group before
+ * the server says so. A refusal takes that row out again, and only it, and the dialog says why. The
+ * group is read again behind the screen either way.
+ */
 export function addGroupMemberMutationOptions(
   queryClient: QueryClient,
   channelId: string,
 ) {
+  const key = groupKeys.detail(channelId);
   return mutationOptions({
-    mutationFn: async (email: string) => {
+    mutationKey: groupMemberWriteKeys.add(channelId),
+    mutationFn: async (person: GroupPersonToAdd) => {
       await addConversationMember(
         organizationId(),
         channelId,
-        { email },
+        { email: person.email },
         once(),
         { fallback: "That person could not be added." },
       );
     },
-    // So the list of people shows them straight away.
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: groupKeys.detail(channelId) }),
+    onMutate: async (person) => {
+      await queryClient.cancelQueries({ queryKey: key });
+      queryClient.setQueryData<GroupConversation>(
+        key,
+        (now) =>
+          now &&
+          (now.people.some((one) => one.userId === person.userId)
+            ? now
+            : {
+                ...now,
+                people: [...now.people, { ...person, creator: false }],
+              }),
+      );
+    },
+    onError: (_error, person) => {
+      queryClient.setQueryData<GroupConversation>(
+        key,
+        (now) =>
+          now && {
+            ...now,
+            people: now.people.filter((one) => one.userId !== person.userId),
+          },
+      );
+    },
+    // Read again once the last add in flight is settled, so a read can't take a later one's row away.
+    onSettled: () => {
+      if (
+        queryClient.isMutating({
+          mutationKey: groupMemberWriteKeys.add(channelId),
+        }) === 1
+      ) {
+        // The members are read again with it, not only what is new.
+        membersChanged(queryClient, channelId);
+        inBackground(queryClient.invalidateQueries({ queryKey: key }));
+      }
+    },
   });
 }
 
-/** Leave a group, or (its creator) take someone else out of it. */
+/**
+ * Leave a group, or (its creator) take someone else out of it.
+ *
+ * STILL IN THE LIST UNTIL THE SERVER HAS TAKEN THEM OUT: until then they still read the whole
+ * conversation, so their row stays, its button waiting (`groupMemberWriteKeys.remove`). They leave
+ * the list on the server's answer, and the group and the conversation lists are read again behind
+ * the screen. A refusal leaves the row as it was, and the dialog says why.
+ */
 export function removeGroupMemberMutationOptions(
   queryClient: QueryClient,
   channelId: string,
 ) {
+  const key = groupKeys.detail(channelId);
   return mutationOptions({
+    mutationKey: groupMemberWriteKeys.remove(channelId),
     mutationFn: async (userId: string) => {
       await removeConversationMember(
         organizationId(),
@@ -286,12 +594,22 @@ export function removeGroupMemberMutationOptions(
         { fallback: "That person could not be removed." },
       );
     },
-    onSettled: () =>
-      Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: groupKeys.detail(channelId),
-        }),
+    onSuccess: (_done, userId) => {
+      queryClient.setQueryData<GroupConversation>(
+        key,
+        (now) =>
+          now && {
+            ...now,
+            people: now.people.filter((one) => one.userId !== userId),
+          },
+      );
+    },
+    onSettled: () => {
+      membersChanged(queryClient, channelId);
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: key }),
         queryClient.invalidateQueries({ queryKey: channelKeys.all }),
-      ]),
+      );
+    },
   });
 }

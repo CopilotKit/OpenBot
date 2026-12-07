@@ -17,7 +17,13 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { cloudSignInDeps } from "@/components/auth/cloud-sign-in";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
@@ -34,10 +40,13 @@ import { settleReactWork } from "./settle-react-work";
  * The signed-out screen on OpenBot Cloud, and on every other OpenBot.
  *
  * OpenBot Cloud is the OpenBot whose people sign in through OpenBot Cloud's own sign-in
- * (`Deployment.hostedSignIn`, api/openapi/admin-settings.yaml). Its screen offers exactly two
- * things: signing in to OpenBot Cloud, as a link to /api/auth/hosted/sign-in that brings the person
- * back where sign-in would have, and OpenBot for Business, with the booking calendar. It never offers
- * to install OpenBot on this computer. Every other OpenBot keeps the sign-in screen it had.
+ * (`Deployment.hostedSignIn`, api/openapi/admin-settings.yaml). Its screen offers exactly three
+ * choices: signing in to OpenBot Cloud, as a link to /api/auth/hosted/sign-in that brings the person
+ * back where sign-in would have; Self-hosted, which opens the OpenBot for Business dialog as
+ * Self-hosted OpenBot, with the install guide on open.bot beside its booking calendar; and the way
+ * to the OpenBot a person's company already runs. Under them, set apart, OpenBot for Business's
+ * Book a demo opens that dialog as OpenBot for Business. It never offers to install OpenBot on this
+ * computer. Every other OpenBot keeps the sign-in screen it had.
  *
  * The OpenBot is a real HTTP server on this computer answering `deployment` with an answer checked
  * against the schema generated from the spec, and refusing everything else as nobody is signed in.
@@ -141,49 +150,124 @@ function openApp(start: string) {
 
 const origin = () => `http://127.0.0.1:${openbot.port}`;
 
-const SIGN_IN = "Sign in or create an account";
+const SIGN_IN = "Sign in or start a free trial";
 
 /** Anything that offers OpenBot on this computer, which OpenBot Cloud's screen never does. */
 const SELF_CONTAINED = /self-contained|install|this computer/i;
 
-test("OpenBot Cloud's signed-out screen offers signing in and OpenBot for Business, and nothing to install", async () => {
+test("OpenBot Cloud's signed-out screen offers three choices: sign in, Self-hosted, and the company's own OpenBot, then OpenBot for Business, and nothing to install", async () => {
   const view = openApp("/");
 
-  await view.findByRole("heading", { name: "Sign in to OpenBot Cloud" });
+  await view.findByRole("heading", { name: "Sign in to OpenBot" });
   const signIn = view.getByRole("link", { name: SIGN_IN });
   expect(signIn.getAttribute("href")).toBe(
     `/api/auth/hosted/sign-in?returnTo=${encodeURIComponent(origin())}`,
   );
-  const business = view.getByRole("button", { name: /OpenBot for Business/ });
-  // Signing in comes first, OpenBot for Business after it.
+  const selfHosted = view.getByRole("button", { name: /^Self-hosted/ });
+  const goToIt = view.getByRole("button", { name: "Go to it" });
+  // Signing in comes first, Self-hosted after it, and the company's own OpenBot last.
+  const after = (first: Element, second: Element) =>
+    first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING;
+  expect(after(signIn, selfHosted)).toBeTruthy();
+  expect(after(selfHosted, goToIt)).toBeTruthy();
+  // Under them, set apart, OpenBot for Business, where it runs, and its one action.
+  const business = view.getByRole("region", { name: "OpenBot for Business" });
+  expect(after(goToIt, business)).toBeTruthy();
+  expect(business.textContent).toContain("On our cloud or self-hosted.");
   expect(
-    signIn.compareDocumentPosition(business) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
+    within(business)
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  ).toEqual(["Book a demo"]);
 
-  // Exactly those two, and the way to a company's own OpenBot: no social sign-in, no company account.
+  // Exactly those, and Self-hosted is only its name and its marks: no social sign-in, no company
+  // account, and setting it up and booking a session are in its dialog, not on the screen.
   expect(view.getAllByRole("link").map((link) => link.textContent)).toEqual([
     SIGN_IN,
   ]);
   expect(
     view.getAllByRole("button").map((button) => button.textContent),
-  ).toEqual([
-    "OpenBot for Business™Your own cloud or on-prem. Book a demo.",
-    "Go to it",
-  ]);
+  ).toEqual(["Self-hosted", "Go to it", "Book a demo"]);
+  // Self-hosted says where it runs by the four marks, each named.
+  expect(
+    within(selfHosted)
+      .getAllByRole("img")
+      .map((mark) => mark.getAttribute("aria-label")),
+  ).toEqual(["AWS", "Azure", "Google Cloud", "Kubernetes"]);
+  // OpenBot Cloud is for business too, so Self-hosted is never labelled as Business.
+  expect(selfHosted.textContent).not.toContain("Business");
+  // The screen never names OpenBot Cloud: Self-hosted under the button says the difference. The trial
+  // is in the button's own words, never a line of its own.
+  expect(document.body.textContent).not.toContain("OpenBot Cloud");
+  expect(document.body.textContent?.match(/trial/gi)).toEqual(["trial"]);
   expect(view.queryByText(/Sign-in isn't set up yet/)).toBeNull();
   expect(document.body.textContent).not.toMatch(SELF_CONTAINED);
+  // Every OpenBot on the screen carries the trademark sign, the business row's too, except the
+  // plain question under Self-hosted.
+  expect(
+    document.body.textContent?.replace("Already have OpenBot at work?", ""),
+  ).not.toMatch(/OpenBot(?!™)/);
+  expect(document.body.textContent).toContain("Already have OpenBot at work?");
+  expect(business.textContent).toContain("OpenBot™ for Business");
 
-  // OpenBot for Business opens the app's OpenBot for Business view, with its booking calendar.
-  fireEvent.click(business);
+  // Self-hosted opens the dialog as Self-hosted OpenBot: where it runs, the guide to
+  // set it up yourself in a new tab, and beside them the calendar, for a demo or an onboarding
+  // session.
+  fireEvent.click(selfHosted);
+  const dialog = await view.findByRole("dialog", {
+    name: "Self-hosted OpenBot",
+  });
+  expect(dialog.textContent).toContain(
+    "Run it in your own cloud or on-prem, on AWS, Azure, Google Cloud or Kubernetes.",
+  );
+  const setUp = within(dialog).getByRole("link", {
+    name: "Set it up yourself",
+  });
+  expect(setUp.getAttribute("href")).toBe(
+    "https://open.bot/resources/enterprise-agent-guide",
+  );
+  expect(setUp.getAttribute("target")).toBe("_blank");
+  expect(setUp.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(
+    within(dialog).getByRole("heading", {
+      name: "Book a demo or an onboarding session",
+    }),
+  ).toBeTruthy();
+  expect(dialog.querySelector('iframe[title="Booking calendar"]')).toBeTruthy();
+  // Nothing in it names OpenBot Cloud, the screen's other choice, and every OpenBot in it carries
+  // the sign.
+  expect(dialog.textContent).not.toMatch(/OpenBot™? Cloud/);
+  expect(dialog.textContent).not.toMatch(/OpenBot(?!™)/);
+  expect(document.body.textContent).not.toMatch(SELF_CONTAINED);
+});
+
+test("OpenBot for Business's Book a demo opens the OpenBot for Business dialog beside its calendar, booked from the sign-in screen", async () => {
+  const view = openApp("/");
+  const business = await view.findByRole("region", {
+    name: "OpenBot for Business",
+  });
+  fireEvent.click(
+    within(business).getByRole("button", { name: "Book a demo" }),
+  );
   const dialog = await view.findByRole("dialog", {
     name: "OpenBot for Business",
   });
-  expect(dialog.textContent).toContain(
-    "Deploy in your own VPC on AWS, Azure or GCP, on-prem, or on OpenBot Cloud",
-  );
-  expect(dialog.textContent).toContain("Book a demo");
-  expect(dialog.querySelector('iframe[title="Booking calendar"]')).toBeTruthy();
-  expect(document.body.textContent).not.toMatch(SELF_CONTAINED);
+  expect(
+    within(dialog).getByRole("heading", { name: "Book a demo" }),
+  ).toBeTruthy();
+  const calendar = dialog.querySelector('iframe[title="Booking calendar"]');
+  expect(
+    new URL(calendar?.getAttribute("src") as string).searchParams.get(
+      "utm_content",
+    ),
+  ).toBe("sign_in");
+  // Not Self-hosted OpenBot's page: no guide to set it up from here.
+  expect(
+    within(dialog).queryByRole("link", { name: "Set it up yourself" }),
+  ).toBeNull();
+  // Every OpenBot in it carries the sign, after OpenBot as on the screen.
+  expect(dialog.textContent).toContain("OpenBot™ for Business");
+  expect(dialog.textContent).not.toMatch(/OpenBot(?!™)/);
 });
 
 test("sent to sign in while finishing an app's account, OpenBot Cloud's sign-in brings the person back to finish it", async () => {
@@ -213,7 +297,7 @@ test("somebody with OpenBot at work types its address and the browser goes there
     field.getAttribute("aria-describedby") as string,
   );
   expect(help?.textContent).toBe(
-    "Ask your IT team or whoever set up OpenBot at your company for this address.",
+    "Ask your IT team or whoever set up OpenBot™ at your company for this address.",
   );
   expect(document.body.textContent).not.toMatch(/\b(instance|URL|backend)\b/i);
   const go = () =>
@@ -225,14 +309,14 @@ test("somebody with OpenBot at work types its address and the browser goes there
   await user.type(field, "not an address");
   await go();
   expect(view.getByRole("alert").textContent).toBe(
-    "Enter your company's OpenBot address, such as openbot.example.com.",
+    "Enter your company's OpenBot™ address, such as openbot.example.com.",
   );
   // OpenBot Cloud's own address: they are already here.
   await user.clear(field);
   await user.type(field, origin());
   await go();
   expect(view.getByRole("alert").textContent).toBe(
-    "That's OpenBot Cloud. Sign in above.",
+    "That's OpenBot™ Cloud. Sign in above.",
   );
   expect(opened).toEqual([]);
 
@@ -257,7 +341,9 @@ test("an OpenBot that isn't OpenBot Cloud keeps its own sign-in screen", async (
       view.getAllByRole("button").map((button) => button.textContent),
     ).toEqual(["Continue with Google"]);
     expect(view.queryAllByRole("link")).toEqual([]);
-    expect(view.queryByText(/OpenBot Cloud|OpenBot for Business/)).toBeNull();
+    expect(
+      view.queryByText(/OpenBot Cloud|OpenBot for Business|Self-hosted/),
+    ).toBeNull();
     expect(view.queryByText(/Already have OpenBot at work/)).toBeNull();
     cleanup();
   }

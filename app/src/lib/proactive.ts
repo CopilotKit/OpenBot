@@ -25,6 +25,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
 import { everyPage } from "@/lib/routines/queries";
 import { taskKeys } from "@/lib/tasks/queries";
@@ -218,9 +219,11 @@ const settleProactive = (queryClient: QueryClient) => () =>
   ]);
 
 /**
- * Work on an item, or Hide it. Either takes it off every list at once: the Bots page, the Bot's page
- * and the skins all read the one suggestions query. Work on it may open a task, and both move the
- * counts on the sidebar's badge, so the tasks and the attention counts are read again too.
+ * Work on an item, or Hide it. Either takes it off every list once the server has answered: the Bots
+ * page, the Bot's page and the skins all read the one suggestions query, and the item leaves it then.
+ * It used to stay, "Starting…", until the suggestions, the settings, every task and the badge's
+ * counts had all been read again. Those are read again behind the screen now: Work on it may open a
+ * task, and both move the counts on the sidebar's badge.
  *
  * Where the server answers with the person's conversation instead of a task, `openConversation` is
  * handed it, to take them there and send its message. Here rather than on the button's own
@@ -235,15 +238,19 @@ export const resolveSuggestionMutationOptions = (
   mutationOptions({
     mutationFn: ({ id, action }: { id: string; action: "start" | "dismiss" }) =>
       resolveSuggestion(id, action),
-    onSuccess: (work) => {
+    onSuccess: (work, { id }) => {
       if (work?.conversation) openConversation?.(work.conversation);
-      return Promise.all([
+      queryClient.setQueryData<ProactiveSuggestion[]>(
+        proactiveKeys.suggestions,
+        (items) => items?.filter((item) => item.id !== id),
+      );
+      inBackground(
         settleProactive(queryClient)(),
         queryClient.invalidateQueries({ queryKey: taskKeys.all }),
         queryClient.invalidateQueries({
           queryKey: botLifecycleKeys.attention,
         }),
-      ]);
+      );
     },
   });
 

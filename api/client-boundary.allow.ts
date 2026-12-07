@@ -165,6 +165,12 @@ export const ALLOWED: Allowed[] = [
     why: "the app's one request function, which the generated client's mutator calls",
   },
   {
+    file: "app/src/lib/client.ts",
+    what: "new XMLHttpRequest()",
+    rule: "transport",
+    why: "the app's one request function, sending a request whose caller follows its upload's progress, which fetch reports in no browser",
+  },
+  {
     file: "app/serve.ts",
     what: /^\/api(\/|\/v2\/organizations\/\[\^\/\]\+)?$/,
     rule: "transport",
@@ -312,8 +318,9 @@ export const ALLOWED: Allowed[] = [
   },
   {
     file: "app/src/lib/copilot/thread-messages.ts",
-    // The last slot is `&after=<id>` when the screen already has the history up to that message.
-    what: "/api/copilotkit/threads/{}/messages?agentId={}{}",
+    // `agentId`, then `after=<id>` when the screen already has the history up to that message, or
+    // `before=<id>` for an older page, and `limit` for a page of a long conversation.
+    what: "/api/copilotkit/threads/{}/messages?{}",
     rule: "runtime",
     why: "a conversation's stored runs, read back from the runtime to replay them",
   },
@@ -413,6 +420,12 @@ export const ALLOWED: Allowed[] = [
     why: "the model gateway Desktop gives every engine, which presents the gateway token",
   },
   {
+    file: "shared/model-pass.ts",
+    what: "/api/model-provider/",
+    rule: "machine-credential",
+    why: "the model gateway's root, where a TypeScript engine trades a run's refresh credential for a new pass (`/pass`)",
+  },
+  {
     file: "desktop/src-tauri/src/learning_model.rs",
     what: "/api/learning-model/v1",
     rule: "machine-credential",
@@ -426,9 +439,9 @@ export const ALLOWED: Allowed[] = [
   },
   {
     file: "desktop/src-tauri/src/move_to_cloud.rs",
-    what: /^\/api\/v2\/(people\/me\/organizations|organizations\/\{\}\{path\})$/,
+    what: /^\/api\/v2\/(people\/me\/(organizations|desktop-installations)|organizations\/\{\}\{path\})$/,
     rule: "hand-built-v2",
-    why: "the move to OpenBot Cloud, from Rust, which has no generated client: the export from the OpenBot on this computer and the import into OpenBot Cloud, in the organization each answers for the person",
+    why: "the move to OpenBot Cloud, from Rust, which has no generated client: the export from the OpenBot on this computer and the import into OpenBot Cloud, in the organization each answers for the person, and the installation told to OpenBot Cloud after the move's sign-in (recordDesktopInstallation, held to the spec by api/openapi-desktop-installations.test.ts)",
   },
   {
     file: "desktop/src-tauri/src/move_to_cloud/tests.rs",
@@ -542,6 +555,18 @@ export const ALLOWED: Allowed[] = [
     what: "fetch()",
     rule: "third-party",
     why: "GitHub's API, for a CI job's log, never OpenBot's server",
+  },
+  {
+    file: "scripts/flaky-tests.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "GitHub's API, for the open flaky-test issues that set a test aside, never OpenBot's server",
+  },
+  {
+    file: "scripts/flaky-tests-watch.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "GitHub's API, for the notes CI's test jobs left on a run, never OpenBot's server",
   },
   {
     file: "scripts/model-compat.ts",
