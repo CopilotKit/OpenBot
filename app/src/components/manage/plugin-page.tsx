@@ -31,6 +31,7 @@ import {
   NotConnected,
   useBrokeredAccount,
 } from "@/components/plugins/brokered-account-row";
+import { HostTokenDialog } from "@/components/plugins/host-token-dialog";
 import { KeyVersionOffer } from "@/components/plugins/key-version";
 import { SkippedToolsNotice } from "@/components/plugins/skipped-tools-notice";
 import { AppTeamGrantsRow } from "@/components/team-grants/team-grants-row";
@@ -327,8 +328,8 @@ export function PluginPage({
 }) {
   const paths = useManagePaths();
   // One person: adding and connecting are one step, and nothing here is about other people.
-  const personal =
-    useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
+  const personal = capabilities?.edition === "personal";
   // Whether this person may add apps, for the offer of an app's key version below.
   const role = useQuery(currentUserQueryOptions()).data?.role;
   // Whose vault a secret saved here goes into: each organization has its own.
@@ -398,6 +399,8 @@ export function PluginPage({
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
   const [error, setError] = useState<Failure | null>(null);
   const [dialog, setDialog] = useState<OpenDialog>(startAdd ?? null);
+  /** The token endpoint dialog (`HostTokenDialog`), opened from How this is reached. */
+  const [hostTokenOpen, setHostTokenOpen] = useState(false);
   /** Which way the mode-switch confirmation is asking, or null while it is closed. */
   const [modeTarget, setModeTarget] = useState<"personal" | "shared" | null>(
     null,
@@ -578,6 +581,21 @@ export function PluginPage({
     !server.hostTokenEndpoint &&
     !server.hasCredential;
   const title = entry?.title ?? server?.title ?? key;
+  /*
+   * WHO MAY MARK IT REACHED AS THE PERSON, through the app OpenBot is part of: an admin, on a server
+   * added by its address, where the deployment can (`hostTokenApps`). Not on one marked with an
+   * Entra scope, which replaceApp refuses beside it. One already marked can always be stopped, even
+   * where the deployment no longer has the key, since replaceApp still takes the mark away there.
+   */
+  const mayMark =
+    server?.source === "address" &&
+    !server.entraScope &&
+    (personal || isOrganizationAdmin(role));
+  const offerHostToken =
+    mayMark &&
+    capabilities?.hostTokenApps === true &&
+    auth === "deployment-bearer";
+  const changeHostToken = mayMark && auth === "person-host";
 
   /* Bound once because the brokered row below is told it twice — once inside the whole
      disconnected sentence and once on its own — and two copies of it would drift. */
@@ -1228,11 +1246,22 @@ export function PluginPage({
 
             {auth === "person-host" ? (
               /*
-               * Nothing to click, as with Entra above. The token endpoint is set when the server is
-               * added by URL, and each call swaps a signed statement about the asking person for a
-               * token there.
+               * Each call swaps a signed statement about the asking person for a token at the token
+               * endpoint. An admin changes the endpoint or stops it here (`HostTokenDialog`).
                */
-              <Item size="sm">
+              <Item
+                {...(changeHostToken
+                  ? {
+                      render: (
+                        <button
+                          onClick={() => setHostTokenOpen(true)}
+                          type="button"
+                        />
+                      ),
+                    }
+                  : {})}
+                size="sm"
+              >
                 <ItemContent>
                   <ItemTitle>How this is reached</ItemTitle>
                   <ItemDescription>
@@ -1247,6 +1276,9 @@ export function PluginPage({
                   <span className="text-muted-foreground text-xs">
                     {endpointHost(server?.hostTokenEndpoint)}
                   </span>
+                  {changeHostToken ? (
+                    <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                  ) : null}
                 </ItemActions>
               </Item>
             ) : null}
@@ -1274,6 +1306,34 @@ export function PluginPage({
                         ? "None needed"
                         : "Not set"}
                   </span>
+                  <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                </ItemActions>
+              </Item>
+            ) : null}
+
+            {offerHostToken ? (
+              /*
+               * The other way to reach a server added by its address, where OpenBot is part of
+               * another app that signs people in: as each person, on a token that app issues.
+               */
+              <Item
+                render={
+                  <button
+                    onClick={() => setHostTokenOpen(true)}
+                    type="button"
+                  />
+                }
+                size="sm"
+              >
+                <ItemContent>
+                  <ItemTitle>Reach as the person asking</ItemTitle>
+                  <ItemDescription>
+                    Use a token the app OpenBot is part of issues for each
+                    person, instead of one for everybody.
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <span className="text-muted-foreground text-xs">Off</span>
                   <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
                 </ItemActions>
               </Item>
@@ -1837,6 +1897,14 @@ export function PluginPage({
             ))}
           </PageRows>
         </PageSection>
+      ) : null}
+
+      {server && (offerHostToken || changeHostToken) ? (
+        <HostTokenDialog
+          onOpenChange={setHostTokenOpen}
+          open={hostTokenOpen}
+          server={server}
+        />
       ) : null}
 
       <Dialog

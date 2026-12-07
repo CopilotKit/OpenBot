@@ -36,8 +36,21 @@ export const addServerFormSchema = z
      * says so.
      */
     tokenHeader: z.string(),
+    /**
+     * The token endpoint of the app OpenBot is part of, for a server reached as the person asking
+     * through it (hostToken on replaceApp). Offered only to an admin where getDeployment says
+     * hostTokenApps; empty adds the server the usual way. The server checks the rest.
+     */
+    hostTokenEndpoint: z.string(),
   })
   .superRefine((value, context) => {
+    const endpoint = value.hostTokenEndpoint.trim();
+    if (endpoint && !parsesAsUrl(endpoint))
+      context.addIssue({
+        code: "custom",
+        path: ["hostTokenEndpoint"],
+        message: "Enter the full address, starting with https://.",
+      });
     const header = value.tokenHeader.trim();
     if (!value.token.trim() || !header) return;
     if (header.length > 100)

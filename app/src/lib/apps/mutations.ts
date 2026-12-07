@@ -7,6 +7,7 @@ import {
   createApp,
   deleteApp,
   refreshApp,
+  replaceApp,
   setAppAccountMode,
   setAppOAuthClient,
   updateApp,
@@ -23,7 +24,7 @@ import {
   settledOn,
 } from "@/lib/plugins/mutations";
 import type { SharedUseApproval } from "@/lib/plugins/shared-use";
-import { appKeys, type DirectoryApp } from "./queries";
+import { appKeys, appsQueryOptions, type DirectoryApp } from "./queries";
 
 /**
  * Writes to the apps this OpenBot has added, through the API's generated client: adding one (from
@@ -150,6 +151,90 @@ export function addServerByUrlMutationOptions(queryClient: QueryClient) {
     },
     onSettled: (outcome) => {
       if (outcome?.added) putApp(queryClient, outcome.server);
+      refreshPluginsInBackground(queryClient);
+    },
+  });
+}
+
+/**
+ * A server reached as the signed-in person through the app OpenBot is part of (replaceApp with
+ * hostToken): its token endpoint, and the scope OpenBot asks it for, if any.
+ */
+export type HostTokenInput = { tokenEndpoint: string; scope?: string };
+
+/**
+ * An id for a server added at an id of its own (replaceApp), from its name: lower-case letters,
+ * numbers and hyphens, 2 to 40 of them, and none an app here already has, since replaceApp at a
+ * taken id replaces that app. The server still refuses one kept for a catalogue entry or a screen.
+ */
+export function appIdFor(title: string, taken: ReadonlySet<string>): string {
+  const base =
+    title
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 36)
+      .replace(/-+$/, "") || "mcp";
+  const stem = base.length < 2 ? `${base}-mcp` : base;
+  if (!taken.has(stem)) return stem;
+  for (let n = 2; ; n++) {
+    const candidate = `${stem}-${n}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
+/**
+ * Reach a server added by its address as the signed-in person through the app OpenBot is part of,
+ * change its token endpoint, or stop (`hostToken: null`): replaceApp at the server's own id, with
+ * its name and address as they are. An admin's, and only where getDeployment says hostTokenApps.
+ *
+ * replaceApp keeps only what it is sent, so a key the server was reached with is dropped: the
+ * server is then reached as each person, or, stopped, with nothing until an admin gives it a key.
+ * `id` absent adds a new server, at an id made from its name that no app here has.
+ */
+export function setHostTokenMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (input: {
+      id?: string;
+      title: string;
+      url: string;
+      hostToken: HostTokenInput | null;
+    }): Promise<App> => {
+      const id =
+        input.id ??
+        appIdFor(
+          input.title,
+          new Set(
+            (
+              await queryClient.fetchQuery({
+                ...appsQueryOptions(),
+                staleTime: 0,
+              })
+            ).map((app) => app.id),
+          ),
+        );
+      return replaceApp(
+        organizationId(),
+        id,
+        {
+          title: input.title,
+          url: input.url,
+          hostToken: input.hostToken
+            ? {
+                tokenEndpoint: input.hostToken.tokenEndpoint,
+                ...(input.hostToken.scope
+                  ? { scope: input.hostToken.scope }
+                  : {}),
+              }
+            : null,
+        },
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: "Couldn't save how this server is reached. Try again." },
+      );
+    },
+    onSettled: (app) => {
+      if (app) putApp(queryClient, app);
       refreshPluginsInBackground(queryClient);
     },
   });

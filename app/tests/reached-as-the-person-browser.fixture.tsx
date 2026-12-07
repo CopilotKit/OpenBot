@@ -32,6 +32,8 @@ import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
  * reached-as-the-person-browser.test.tsx to bundle and load in a browser, in the team edition as an
  * admin. `?app=orders` is a server reached through the app OpenBot is part of (a token endpoint
  * on the host), and `?app=sharepoint` one reached through Microsoft Entra, for comparison.
+ * `?app=wiki` is one reached on a shared key, where the deployment offers to reach it as the person
+ * instead (`hostTokenApps`).
  * `?theme=dark` draws it dark.
  */
 setCurrentOrganization("default");
@@ -77,6 +79,14 @@ const FIXTURE: AppsFixture = {
       url: "https://sharepoint.example.com/mcp",
       entraScope: "api://sharepoint-mcp/.default",
     },
+    {
+      ...added,
+      id: "wiki",
+      title: "Wiki",
+      vendor: "Wiki",
+      url: "https://wiki.example.com/mcp",
+      hasCredential: true,
+    },
   ],
   catalogue: [],
   composioConfigured: true,
@@ -114,6 +124,7 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
   selfHostBanner: false,
   localEvaluation: false,
   edition: "team",
+  hostTokenApps: true,
 });
 seedAppReads(queryClient, FIXTURE);
 queryClient.setQueryData(pluginKeys.connections(), { connections: [] });
