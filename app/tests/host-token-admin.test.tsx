@@ -203,7 +203,7 @@ const ADMIN = {
 } as never;
 
 /** The `$key` of whichever route is drawn, read without the app's route tree. */
-function keyParam(): string {
+function useKeyParam(): string {
   return (useParams({ strict: false }) as { key?: string }).key ?? "";
 }
 
@@ -224,14 +224,14 @@ function drawAdmin(hostTokenApps: boolean, start = "/admin/plugins/wiki") {
     getParentRoute: () => root,
     path: "/admin/plugins/$key",
     component: function Page() {
-      return <PluginPage pluginKey={keyParam()} />;
+      return <PluginPage pluginKey={useKeyParam()} />;
     },
   });
   const screen = createRoute({
     getParentRoute: () => root,
     path: "/admin/plugins/$key/host-token",
     component: function Screen() {
-      return <HostTokenPage pluginKey={keyParam()} />;
+      return <HostTokenPage pluginKey={useKeyParam()} />;
     },
   });
   const history = createMemoryHistory({ initialEntries: [start] });

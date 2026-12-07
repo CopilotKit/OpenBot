@@ -136,7 +136,7 @@ queryClient.setQueryData(agentKeys.list(false), []);
 queryClient.setQueryData(agentKeys.list(true), []);
 
 /** The `$key` of whichever route is drawn, read without the app's route tree. */
-function keyParam(): string {
+function useKeyParam(): string {
   return (useParams({ strict: false }) as { key?: string }).key ?? "";
 }
 
@@ -156,14 +156,14 @@ const appPage = createRoute({
   getParentRoute: () => root,
   path: "/admin/plugins/$key",
   component: function AppPage() {
-    return <PluginPage pluginKey={keyParam()} />;
+    return <PluginPage pluginKey={useKeyParam()} />;
   },
 });
 const hostToken = createRoute({
   getParentRoute: () => root,
   path: "/admin/plugins/$key/host-token",
   component: function HostToken() {
-    return <HostTokenPage pluginKey={keyParam()} />;
+    return <HostTokenPage pluginKey={useKeyParam()} />;
   },
 });
 const router = createRouter({
