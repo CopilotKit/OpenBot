@@ -102,6 +102,7 @@ import {
   type DrawnSetting,
   drawable,
 } from "../src/gallery";
+import { attachingOffered, sendWaitsOn } from "../src/held-files";
 import {
   HidingHeader,
   useHeaderHeight,
@@ -732,9 +733,11 @@ export function Conversation({
       };
     }, [channelId, history.refresh]),
   );
+  const deployment = useLoad(queries.deployment(), Boolean(person)).data;
   // Whether this OpenBot lets a person stop a Bot's run (runStop): Stop is offered only then.
-  const runStop =
-    useLoad(queries.deployment(), Boolean(person)).data?.runStop === true;
+  const runStop = deployment?.runStop === true;
+  // Whether a file held for the next message goes with it (held-files.ts): attaching is offered only then.
+  const attaching = attachingOffered(deployment);
   const newestId = newest?.[0]?.id;
   useEffect(() => {
     if (inFront && channelId && newestId)
@@ -1129,6 +1132,12 @@ export function Conversation({
   async function send(given?: string) {
     const pendingText = given ?? text;
     if (!pendingText.trim() || (!agentId && !isGroup) || sending) return;
+    // A file still uploading would miss this message and ride on the next one: it waits, and says so.
+    const waiting = sendWaitsOn(chatFiles.files);
+    if (waiting) {
+      setError(waiting);
+      return;
+    }
     // The first message: the Bot's orb leaves the middle of the page and settles into the header.
     if (empty && current && !revealed) {
       const [from, to] = await Promise.all([
@@ -1329,7 +1338,9 @@ export function Conversation({
                 disabled={!conversation?.active || (!agentId && !isGroup)}
                 sending={Boolean(sending)}
                 autoFocus={Boolean(draft)}
-                onAttach={(from) => void chatFiles.attach(from)}
+                onAttach={
+                  attaching ? (from) => void chatFiles.attach(from) : undefined
+                }
                 files={chatFiles.files}
                 onRemoveFile={chatFiles.remove}
                 models={chatModel}
