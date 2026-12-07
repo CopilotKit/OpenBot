@@ -143,7 +143,8 @@ const long = new Intl.DateTimeFormat(undefined, {
 });
 const monthShort = new Intl.DateTimeFormat(undefined, {
   month: "short",
-  year: "2-digit",
+  // The whole year: "Dec 26" under a bar reads as the 26th of December.
+  year: "numeric",
   timeZone: "UTC",
 });
 const monthLong = new Intl.DateTimeFormat(undefined, {
@@ -154,7 +155,7 @@ const monthLong = new Intl.DateTimeFormat(undefined, {
 
 const at = (day: string) => new Date(`${day}T00:00:00Z`);
 
-/** A period's start under its bar: "Dec 1", or "Dec 26" for a month. */
+/** A period's start under its bar: "Dec 1", or "Dec 2026" for a month. */
 export function periodTick(start: string, interval: TokenUsageInterval) {
   return interval === "month"
     ? monthShort.format(at(start))

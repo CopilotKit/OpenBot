@@ -379,8 +379,10 @@ function Overview({
         Days are UTC.
         {totals.unreportedRequests > 0
           ? ` ${exact(totals.unreportedRequests)} ${
-              totals.unreportedRequests === 1 ? "request" : "requests"
-            } didn't report how many tokens they used.`
+              totals.unreportedRequests === 1
+                ? "request didn't say how many tokens it used."
+                : "requests didn't say how many tokens they used."
+            }`
           : null}
       </p>
     </>
@@ -445,8 +447,14 @@ function UsageChart({
     ),
     other: period.otherTokens,
   }));
+  /*
+   * A group with no tokens over the range (a Bot run that reported none) draws no bar, so it has
+   * no place in the legend or the tooltip either; its row below still says what it is.
+   */
   const series = [
-    ...charted.map((_, index) => `g${index}`),
+    ...charted.flatMap((group, index) =>
+      group.totals.totalTokens > 0 ? [`g${index}`] : [],
+    ),
     ...(hasOther ? ["other"] : []),
   ];
   return (
@@ -522,10 +530,22 @@ function GroupRows({
           group.totals.inputTokens +
           group.totals.cacheReadTokens +
           group.totals.cacheWriteTokens;
+        // A group none of whose requests said how many tokens they used says that, not "0 input".
+        const unreported =
+          group.totals.requests > 0 &&
+          group.totals.unreportedRequests === group.totals.requests;
         const about = [
           group.email ?? (groupBy === "model" ? group.provider : null),
-          `${compact(input)} input`,
-          `${compact(group.totals.outputTokens)} output`,
+          ...(unreported
+            ? [
+                group.totals.requests === 1
+                  ? "1 request didn't say how many tokens it used"
+                  : `${exact(group.totals.requests)} requests didn't say how many tokens they used`,
+              ]
+            : [
+                `${compact(input)} input`,
+                `${compact(group.totals.outputTokens)} output`,
+              ]),
         ]
           .filter(Boolean)
           .join(" · ");
@@ -535,7 +555,7 @@ function GroupRows({
             <Item data-usage-group={group.key ?? ""} size="sm">
               <ItemContent>
                 <ItemTitle>
-                  {SWATCHES[index] ? (
+                  {SWATCHES[index] && group.totals.totalTokens > 0 ? (
                     <span
                       aria-hidden
                       className={`size-2 shrink-0 ${SWATCHES[index]}`}

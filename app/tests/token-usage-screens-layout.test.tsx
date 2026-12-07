@@ -649,7 +649,7 @@ describe.skipIf(!asked)("token usage", () => {
             );
             expect((await tile(page, "People")).shown).toBe("7");
             await page
-              .getByText("1 request didn't report how many tokens they used.")
+              .getByText("1 request didn't say how many tokens it used.")
               .waitFor();
 
             // A bar for each day the people used, stacked by five people and Other.
@@ -727,6 +727,52 @@ describe.skipIf(!asked)("token usage", () => {
             await page
               .getByText("The file has the first 50,000 rows", { exact: false })
               .waitFor();
+          } finally {
+            await page.context().close();
+          }
+        }, 90_000);
+
+        test(`by model over a year, months name their year and a group with no tokens draws no bar, in ${tag}`, async () => {
+          const world = new World("admin");
+          const page = await open(
+            world,
+            "/admin/usage?range=12m&groupBy=model",
+            engine,
+            theme,
+            window,
+            (one) => one.getByText("Total tokens").waitFor(),
+          );
+          try {
+            const unnamed = usageRows(page).filter({
+              hasText: "Model not reported",
+            });
+            await unnamed.waitFor();
+            expect(world.reports.at(-1)?.get("interval")).toBe("month");
+            // The run that reported nothing says so, rather than "0 input · 0 output".
+            expect(await unnamed.textContent()).toContain(
+              "1 request didn't say how many tokens it used",
+            );
+            expect(await unnamed.textContent()).not.toContain("0 input");
+            // It drew no bar, so the legend doesn't name it.
+            const legend = page.locator("[data-slot=chart-legend]");
+            await legend
+              .getByText("Claude Sonnet 4.5", { exact: true })
+              .waitFor();
+            expect(await legend.getByText("Model not reported").count()).toBe(
+              0,
+            );
+            // "Dec 26" under a month's bar read as the 26th of December: a month names its year.
+            // The axis' ticks that are not figures: the bottom axis, the side one being counts.
+            const ticks = (
+              await page
+                .locator("[data-slot=usage-chart] svg text")
+                .allTextContents()
+            )
+              .map((tick) => tick.trim())
+              .filter((tick) => /[A-Za-z]{3}/.test(tick));
+            expect(ticks.length).toBeGreaterThan(0);
+            for (const tick of ticks)
+              expect(tick).toMatch(/^[A-Z][a-z]{2} \d{4}$/);
           } finally {
             await page.context().close();
           }
