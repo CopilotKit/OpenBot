@@ -209,13 +209,12 @@ function WhatIfPage() {
         }
       : {},
     people: Object.fromEntries(
-      [
-        ...(unmetRead.data ?? []),
-        ...(metBot?.owner ? [metBot.owner] : []),
-      ].map((person) => [
-        person.id,
-        { id: person.id, name: person.name, email: person.email },
-      ]),
+      [...(unmetRead.data ?? []), ...(metBot?.owner ? [metBot.owner] : [])].map(
+        (person) => [
+          person.id,
+          { id: person.id, name: person.name, email: person.email },
+        ],
+      ),
     ),
   });
   const names = withKnown(

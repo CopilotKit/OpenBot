@@ -389,20 +389,14 @@ const WHAT_IF = `/admin/what-if?action=${encodeURIComponent(
 const json = (body: unknown) => Response.json(body);
 
 /** What the API answers for one request, or undefined for an address these screens never ask. */
-function answer(
-  method: string,
-  url: URL,
-  body?: string,
-): Response | undefined {
+function answer(method: string, url: URL, body?: string): Response | undefined {
   const path = url.pathname;
   if (method === "POST") {
     if (path === TRANSLATE_CAPABILITIES_PATH) return json(TRANSLATION);
     if (path === PREVIEW_CAPABILITIES_PATH) return json(PREVIEW);
     // The members among the ids in the body (readOrganizationMembers): how Runs as names a person.
     if (path === `${ORGANIZATION}/members/read`) {
-      const ids = new Set(
-        JSON.parse(body ?? "{}").ids as string[] | undefined,
-      );
+      const ids = new Set(JSON.parse(body ?? "{}").ids as string[] | undefined);
       return json({
         members: VOCABULARY.people
           .filter((person) => ids.has(person.id))
