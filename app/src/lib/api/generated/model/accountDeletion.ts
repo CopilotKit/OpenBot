@@ -11,4 +11,6 @@ export interface AccountDeletion {
   status: AccountDeletionStatus;
   /** The organizations that stop the account being deleted now. Empty when nothing does. */
   blockers: AccountDeletionBlocker[];
+  /** While status is deleting: the deletion's receipt, read with getAccountDeletionReceipt. Absent otherwise, and from a server from before receipts. */
+  receiptId?: string;
 }

@@ -10,6 +10,7 @@ import {
 import { useBotLook } from "@/components/agents/bot-look";
 import {
   ChatTranscript,
+  type OlderMessages,
   skillLabels,
 } from "@/components/channels/chat-transcript";
 import {
@@ -72,6 +73,7 @@ export function ConversationView({
   restoring = false,
   readOnly = false,
   kept = false,
+  older,
   intro,
   starterSuggestions,
   onSubmit,
@@ -187,6 +189,8 @@ export function ConversationView({
    * is read again (`lib/copilot/kept-transcripts.ts`). They do not slide in; see `ChatTranscript`.
    */
   kept?: boolean;
+  /** Older messages of a long conversation still to read as the person scrolls back; see `ChatTranscript`. */
+  older?: OlderMessages;
   /**
    * The top of the conversation, drawn above the first message and scrolled away with it. Only
    * where Bots are orbs (`useBotLook`); elsewhere the transcript starts at its first message.
@@ -786,6 +790,7 @@ export function ConversationView({
           restoring={restoring}
           readOnly={readOnly}
           kept={kept}
+          older={older}
           {...(stopped ? { stopped } : {})}
           {...(refusals ? { refusals } : {})}
           {...((stopped || refusals) && stoppedNotice ? { stoppedNotice } : {})}

@@ -197,7 +197,8 @@ const BOT_MOTION = { duration: ENTRANCE_SECONDS, ease: EASE_OUT } as const;
 /**
  * One Bot: its orb and name; while it is open, a gear to its page; and its caret, pointing down while
  * it is open and on, light, while it is closed. While something waits on the person from it, open or
- * closed, its orb wears the waiting arcs (`BotOrb`'s state), and the row says what in words to a
+ * closed, its orb is bolded (`BotOrb`'s state `waiting`) and so is its name, as an unread
+ * conversation's title is, and the row says what in words to a
  * screen reader. The caret keeps its place, open or closed.
  *
  * PRESSING A BOT OPENS OR CLOSES IT, anywhere on its row but the gear, and the page stays where it
@@ -245,8 +246,8 @@ function BotRow({
               type="button"
             >
               {/*
-               * The arcs stay while the Bot is open: they say the Bot is waiting on the person, which
-               * opening it does not answer. Its conversations under it carry their own unread dots.
+               * The bold rim stays while the Bot is open: it says the Bot is waiting on the person,
+               * which opening it does not answer. Its unread conversations under it say so themselves.
                */}
               <BotOrb
                 name={bot.name}
@@ -254,7 +255,15 @@ function BotRow({
                 size={24}
                 state={waiting ? "waiting" : "idle"}
               />
-              <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+              {/* Bold while something waits, as an unread conversation's title is. */}
+              <span
+                className={cn(
+                  "min-w-0 flex-1 truncate",
+                  waiting && "font-semibold",
+                )}
+              >
+                {bot.name}
+              </span>
             </button>
           </ContextMenuTrigger>
           <ContextMenuContent>
@@ -315,8 +324,8 @@ function BotRow({
           />
         </span>
         {/*
-         * What the arcs mean, in words, for a screen reader, last in the row where the dot that said
-         * it was, open or closed like the arcs.
+         * What the bold rim means, in words, for a screen reader, last in the row where the dot that
+         * said it was, open or closed like the rim.
          */}
         {waiting ? (
           <span className="sr-only" data-slot="bot-waiting">

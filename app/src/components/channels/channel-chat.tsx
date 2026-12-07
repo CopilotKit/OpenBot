@@ -177,13 +177,22 @@ import {
   TURN_INTERRUPTED,
   threadBusy,
 } from "@/lib/copilot/stopped-turn";
+import { holdPartOfHistory } from "@/lib/copilot/run-parts";
 import {
+  HISTORY_PAGE,
   HISTORY_READ_CEILING_MS,
+  meetingNewestPage,
+  readOlderThreadMessages,
   readShare,
   readThreadMessages,
+  type StoredThread,
   withCurrentA2uiVersions,
+  withOlderPage,
 } from "@/lib/copilot/thread-messages";
-import { useAttachmentLimits } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useAttachmentLimits,
+} from "@/lib/deployment/queries";
 import {
   useConnectionLost,
   useReconnected,
@@ -209,7 +218,7 @@ import {
   withVoiceChats,
 } from "@/lib/voice/archive";
 import { useVoiceCall } from "@/lib/voice/use-voice-call";
-import { queryClient } from "@/query-client";
+import { busyWaitMs, queryClient } from "@/query-client";
 import { newId } from "../../lib/new-id";
 
 /**
@@ -620,6 +629,12 @@ function rewritesReply(local: Message[], stored: Message[]): boolean {
 const READ_BACK_DELAYS_MS = [250, 750, 1500, 3000];
 
 /**
+ * The most a read-back of a paged conversation asks for at once: the store's own most (1,000), so a
+ * turn of many steps is read back whole in one answer however long the conversation before it.
+ */
+const READ_BACK_PAGE = 1000;
+
+/**
  * How long a read-back waits before each read again, for a run the server says finished whose
  * stored copy was still behind what was drawn: as an ending the server has not written yet is asked
  * about again (`askRunEnding`). The store writes a run's messages as it takes in the run's events,
@@ -964,6 +979,67 @@ export function ChannelChat({
     () => watchSnapshotRemovals(agent, snapshotRemoved.current),
     [agent],
   );
+  /*
+   * A LONG CONVERSATION OPENS AT ITS NEWEST MESSAGES. Where the server puts a run's left-out history
+   * back (`runHistoryByReference`), the history is read a page at a time: the newest
+   * {@link HISTORY_PAGE} messages as it opens, and each older page as the person scrolls back to it
+   * (`loadOlder`). Read at the moment of each read, so a server that hasn't said yet is read whole,
+   * as before.
+   */
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
+  const pageSizeRef = useRef<number | undefined>(undefined);
+  pageSizeRef.current =
+    capabilities?.runHistoryByReference === true ? HISTORY_PAGE : undefined;
+  /**
+   * Where the older messages begin when the agent holds only the newest part of the conversation
+   * (`olderThan` of the read that brought it): what the next older page is read before. Undefined
+   * once the agent holds the conversation from its first message.
+   */
+  const [olderThan, setOlderThanState] = useState<string | undefined>(
+    undefined,
+  );
+  const olderThanRef = useRef<string | undefined>(undefined);
+  /** This screen, as the one holding part of the conversation's history (`holdPartOfHistory`). */
+  const [historyHolder] = useState(() => ({}));
+  const setOlderThan = useCallback(
+    (next: string | undefined) => {
+      olderThanRef.current = next;
+      setOlderThanState(next);
+      // Its runs carry only what it holds, and the server puts the rest back (`run-parts.ts`).
+      holdPartOfHistory(channel.threadId, next !== undefined, historyHolder);
+    },
+    [channel.threadId, historyHolder],
+  );
+  useEffect(
+    () => () => holdPartOfHistory(channel.threadId, false, historyHolder),
+    [channel.threadId, historyHolder],
+  );
+  /** How many messages of the older pages read so far could not be read: said with the newest's. */
+  const olderUnreadable = useRef(0);
+  /*
+   * A paged read merged onto the agent: the stored page put in with what the agent holds, as every
+   * read is, and where the older messages begin now. A page that reached the first message leaves
+   * nothing older. One that meets what the agent holds leaves the agent's own beginning as it was.
+   * One that doesn't meet it (the agent held nothing, or only the start of a join's replay) is where
+   * the conversation on screen begins, and nothing older than it stays (`meetingNewestPage`).
+   */
+  const mergeRead = useCallback(
+    (held: Message[], stored: StoredThread, merged: Message[]): Message[] => {
+      if (stored.availability !== "ready") return merged;
+      if (stored.olderThan === undefined) {
+        if (olderThanRef.current !== undefined) setOlderThan(undefined);
+        return merged;
+      }
+      const first = stored.messages[0];
+      const meets =
+        first !== undefined && held.some((message) => message.id === first.id);
+      if (meets && held.length > 0) return merged;
+      olderUnreadable.current = 0;
+      setOlderThan(stored.olderThan);
+      return meetingNewestPage(merged, held, stored.messages);
+    },
+    [setOlderThan],
+  );
   const voiceArchive = useVoiceArchive(channel.id);
   const [voiceContextNotice, setVoiceContextNotice] = useState<string | null>(
     null,
@@ -1139,11 +1215,14 @@ export function ChannelChat({
     let earlyUp = false;
     // Shared, so every read of this opening is this one request: see `HISTORY_READ_CEILING_MS`.
     // Only what is newer than what was kept, when anything was (`historyAnchor`).
-    const early = readThreadMessages(channel.threadId, runtimeAgentId, {
+    const opening = {
       share: historyShare,
       known: kept?.messages,
       knownUnreadable: kept?.unreadable,
-    });
+      knownOlderThan: kept?.olderThan,
+      pageSize: pageSizeRef.current,
+    };
+    const early = readThreadMessages(channel.threadId, runtimeAgentId, opening);
     void early.then((stored) => {
       if (
         current &&
@@ -1379,11 +1458,11 @@ export function ChannelChat({
             ? usable
             : // The opening's read, if it is still on its way: asked again, a long history is
               // built again from the start.
-              await readThreadMessages(channel.threadId, runtimeAgentId, {
-                share: historyShare,
-                known: kept?.messages,
-                knownUnreadable: kept?.unreadable,
-              });
+              await readThreadMessages(
+                channel.threadId,
+                runtimeAgentId,
+                opening,
+              );
         // A read that worked counts: one failing after it does not say the history is lost.
         const stored =
           fresh.availability === "unavailable" && usable !== null
@@ -1395,10 +1474,13 @@ export function ChannelChat({
           // corresponding stored row is unreadable, while restoring other readable additions.
           // The snapshot's interfaces are read in the A2UI version CopilotKit reads now, as the
           // store's are (thread-messages.ts), or the local copy kept here would not draw.
-          const messages = mergeStoredMessages(
-            withCurrentA2uiVersions(agent.messages),
-            stored.messages,
-            { removed: snapshotRemoved.current },
+          const held = withCurrentA2uiVersions(agent.messages);
+          const messages = mergeRead(
+            held,
+            stored,
+            mergeStoredMessages(held, stored.messages, {
+              removed: snapshotRemoved.current,
+            }),
           );
           if (messages !== agent.messages) agent.setMessages(messages);
         }
@@ -1568,6 +1650,8 @@ export function ChannelChat({
     kept,
     // Stable: made once.
     setReplaying,
+    // Stable for the thread.
+    mergeRead,
   ]);
 
   /*
@@ -1694,11 +1778,25 @@ export function ChannelChat({
            * asked again: nothing here holds a message back, so a read that is only slow is not a
            * failure. "Unavailable" is now the store refusing, or not answering in all that time.
            */
+          /*
+           * Paged, only what follows what the agent holds already: the newest turn and on, read
+           * after the message before it (`historyAnchor`), which is what news is. Read whole where
+           * the server doesn't page, as before.
+           */
+          const paged = pageSizeRef.current;
           const read = () =>
             readThreadMessages(channel.threadId, runtimeAgentId, {
               share: historyShare,
               fresh: !opening,
               deadlineMs: HISTORY_READ_CEILING_MS,
+              ...(paged !== undefined
+                ? {
+                    pageSize: paged,
+                    known: agentRef.current.messages,
+                    knownUnreadable: unreadableRef.current,
+                    knownOlderThan: olderThanRef.current,
+                  }
+                : {}),
             });
           let stored = await read();
           /*
@@ -1728,14 +1826,17 @@ export function ChannelChat({
           }
           sawReady = true;
           // A ready read owns the notice even when every readable id is already on screen.
-          setUnreadable(stored.unreadable);
+          setUnreadable(stored.unreadable + olderUnreadable.current);
           setHistoryAvailability("ready");
           setHistoryReadFailed(false);
           const current = agentRef.current;
-          const messages = mergeStoredMessages(
-            withCurrentA2uiVersions(current.messages),
-            stored.messages,
-            { removed: snapshotRemoved.current },
+          const held = withCurrentA2uiVersions(current.messages);
+          const messages = mergeRead(
+            held,
+            stored,
+            mergeStoredMessages(held, stored.messages, {
+              removed: snapshotRemoved.current,
+            }),
           );
           if (messages !== current.messages) {
             current.setMessages(messages);
@@ -1818,6 +1919,7 @@ export function ChannelChat({
     joinSettled,
     runtimeAgentId,
     historyShare,
+    mergeRead,
   ]);
 
   /*
@@ -1924,7 +2026,13 @@ export function ChannelChat({
       keepTranscript(
         threadId,
         workingRef.current ? [] : agentRef.current.messages,
-        { openedIn, unreadable: unreadableRef.current },
+        {
+          openedIn,
+          unreadable: unreadableRef.current,
+          ...(olderThanRef.current !== undefined
+            ? { olderThan: olderThanRef.current }
+            : {}),
+        },
       );
     };
   }, [channel.threadId]);
@@ -2044,6 +2152,77 @@ export function ChannelChat({
   const turnsRef = useRef(0);
   /** Whether this chat is still on screen, for a turn that finishes after it closed. */
   const onScreen = useRef(true);
+  /**
+   * The older page being read as the person scrolls back, or why the last one wasn't: shown at the
+   * top of the transcript, a failed one with a way to try again.
+   */
+  const [olderRead, setOlderRead] = useState<"idle" | "reading" | "failed">(
+    "idle",
+  );
+  const olderReading = useRef(false);
+  /*
+   * THE PAGE BEFORE WHAT THE AGENT HOLDS, PUT IN FRONT OF IT, WHEN THE PERSON SCROLLS BACK TO THE TOP
+   * OF WHAT IS DRAWN. Not while a turn is going: a run hands the thread back as it saw it, and a page
+   * put in under it would go again when it ends. It is asked for again once the turn is over, since
+   * the transcript asks for it whenever the person is at the top with older messages still to come.
+   */
+  const loadOlder = useCallback(async () => {
+    const before = olderThanRef.current;
+    const target = agentRef.current;
+    if (
+      before === undefined ||
+      olderReading.current ||
+      turnsRef.current > 0 ||
+      target.isRunning
+    )
+      return;
+    olderReading.current = true;
+    setOlderRead("reading");
+    try {
+      let page = await readOlderThreadMessages(
+        channel.threadId,
+        runtimeAgentId,
+        before,
+      );
+      // Refused for too many requests: asked again once the wait it gave is over, as a read is.
+      for (
+        let times = 1;
+        page.outcome === "failed" && page.tooManyRequests;
+        times++
+      ) {
+        await afterMs(busyWaitMs(page.tooManyRequests.retryAfterMs, times));
+        if (!onScreen.current) return;
+        page = await readOlderThreadMessages(
+          channel.threadId,
+          runtimeAgentId,
+          before,
+        );
+      }
+      // The conversation changed under the read (another opened, or the window reset): not this one's.
+      if (
+        !onScreen.current ||
+        agentRef.current !== target ||
+        olderThanRef.current !== before
+      )
+        return;
+      if (page.outcome !== "read") {
+        setOlderRead("failed");
+        return;
+      }
+      if (turnsRef.current > 0 || target.isRunning) {
+        setOlderRead("idle");
+        return;
+      }
+      target.setMessages(withOlderPage(target.messages, page.messages));
+      olderUnreadable.current += page.unreadable;
+      if (page.unreadable > 0)
+        setUnreadable((count) => count + page.unreadable);
+      setOlderThan(page.olderThan);
+      setOlderRead("idle");
+    } finally {
+      olderReading.current = false;
+    }
+  }, [channel.threadId, runtimeAgentId, setOlderThan]);
   /** This chat's turns still going, each its own token, for the chat open next (`turns-finished-away.ts`). */
   const turnTokens = useRef(new Set<object>());
   useEffect(() => {
@@ -2317,8 +2496,21 @@ export function ChannelChat({
     target: typeof agent,
     before: ReadonlySet<string>,
   ): Promise<{ copy: string } | null> => {
+    /*
+     * Paged, what follows the message before this turn, and as much of it as the store will send in
+     * one answer: the turn's own messages, however many steps it took, without the conversation
+     * before it.
+     */
     const stored = await readThreadMessages(channel.threadId, runtimeAgentId, {
       deadlineMs: askTimes.answerMs,
+      ...(pageSizeRef.current !== undefined
+        ? {
+            pageSize: READ_BACK_PAGE,
+            known: target.messages,
+            knownUnreadable: unreadableRef.current,
+            knownOlderThan: olderThanRef.current,
+          }
+        : {}),
     });
     if (stored.availability !== "ready") return null;
     const drawn = target.messages.filter(
@@ -2482,6 +2674,15 @@ export function ChannelChat({
       const stored = await readThreadMessages(
         channel.threadId,
         runtimeAgentId,
+        // Paged, only from the newest turn on, which is where a call left unanswered is.
+        pageSizeRef.current !== undefined
+          ? {
+              pageSize: READ_BACK_PAGE,
+              known: target.messages,
+              knownUnreadable: unreadableRef.current,
+              knownOlderThan: olderThanRef.current,
+            }
+          : {},
       ).catch(() => null);
       if (stored?.availability === "ready") {
         const answered = withStoredAnswers(target.messages, stored.messages);
@@ -3839,6 +4040,19 @@ export function ChannelChat({
             // Not while what was kept from last time is up: that is a transcript, drawn as one.
             restoring={historyLoading && !shown.fromKept}
             kept={shown.fromKept}
+            /*
+             * Older messages still to read, while what is drawn is the agent's own: never over the
+             * stored copy or a kept picture, whose presses go nowhere.
+             */
+            older={
+              copyShown || olderThan === undefined
+                ? undefined
+                : {
+                    reading: olderRead === "reading",
+                    failed: olderRead === "failed",
+                    load: loadOlder,
+                  }
+            }
             /*
              * Read-only, because one place that stops every renderer from acting on the stored copy
              * is safer than guarding each one: an A2UI surface's button sends its press straight to

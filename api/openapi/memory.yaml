@@ -31,12 +31,26 @@ paths:
         no record of, after OpenBot's own. Paused memories are included;
         forgotten ones are not. Only the person themselves may list them: an
         administrator can't either. A missing cursor starts at the first page
-        and nextCursor null ends the list.
+        and nextCursor null ends the list. Every memory is listed, however
+        many there are: follow nextCursor to the end. A page can hold fewer
+        memories than limit, even none, and still have a nextCursor; only
+        nextCursor null ends the list.
       security:
         - webSession: []
         - appOAuth: [memories:read]
         - apiKey: []
       parameters:
+        - name: search
+          in: query
+          description: >-
+            Part of a memory's words or of where it came from, matched without
+            regard to case. Leading and trailing spaces are ignored; empty
+            lists every memory. A cursor from one search is refused with
+            another.
+          schema:
+            type: string
+            maxLength: 200
+            pattern: ^[^\x00]*$
         - $ref: './common.yaml#/components/parameters/Limit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
@@ -66,6 +80,8 @@ paths:
           $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MemoryListUnavailable'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
     post:
@@ -953,6 +969,30 @@ components:
                 title: Memory is unavailable.
                 status: 503
                 detail: This memory is kept in OpenBot's backend, which cannot be reached right now. Try again.
+                code: MEMORY_UNAVAILABLE
+                category: dependency
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+    MemoryListUnavailable:
+      description: >-
+        The list had reached the memories only the backend holds, and the
+        backend can't be reached right now, so the page can't go on from the
+        cursor. Asking again with the same cursor may work.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            unreachable:
+              value:
+                type: https://open.bot/errors/memory-unavailable
+                title: Memory is unavailable.
+                status: 503
+                detail: The rest of your memories are kept in OpenBot's backend, which can't be reached right now. Try again.
                 code: MEMORY_UNAVAILABLE
                 category: dependency
                 retryable: true

@@ -2,10 +2,14 @@ import { describe, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import {
   historyAnchor,
+  meetingNewestPage,
   readableTurns,
+  readOlderThreadMessages,
   readShare,
   readThreadMessages,
+  withOlderPage,
 } from "../src/lib/copilot/thread-messages";
+import { storedPage } from "./stored-thread";
 
 /**
  * Reading back a conversation that used a tool.
@@ -601,5 +605,121 @@ describe("reading only what is new", () => {
 
       expect(asked[0]?.searchParams.has("after")).toBe(false);
     });
+  });
+});
+
+/**
+ * A long conversation read a page at a time. The store pages as Intelligence does (`storedPage`):
+ * the newest `limit`, those `before` a message, and what it says of the page.
+ */
+describe("a long conversation, a page at a time", () => {
+  const stored = Array.from({ length: 350 }, (_, index) => ({
+    id: `m${index}`,
+    role: index % 2 === 0 ? "user" : "assistant",
+    content: `Message ${index}`,
+  }));
+
+  const pagedStore = async (
+    run: (asked: URLSearchParams[]) => Promise<void>,
+  ) => {
+    const asked: URLSearchParams[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (input: Parameters<typeof fetch>[0]) => {
+        const url = new URL(String(input), "http://localhost");
+        asked.push(url.searchParams);
+        return Response.json(storedPage(stored, url.searchParams));
+      },
+      { preconnect: original.preconnect },
+    );
+    try {
+      await run(asked);
+    } finally {
+      globalThis.fetch = original;
+    }
+  };
+
+  test("the opening read asks for the newest page and says where the older messages begin", async () => {
+    await pagedStore(async (asked) => {
+      const read = await readThreadMessages("thread-1", "agent-1", {
+        pageSize: 100,
+      });
+
+      expect(asked[0]?.get("limit")).toBe("100");
+      expect(read.messages.map((message) => message.id)).toEqual(
+        stored.slice(250).map((message) => message.id),
+      );
+      expect(read.olderThan).toBe("m250");
+    });
+  });
+
+  test("each older page is read before the oldest held, until the first message", async () => {
+    await pagedStore(async (asked) => {
+      let held = (
+        await readThreadMessages("thread-1", "agent-1", { pageSize: 100 })
+      ).messages;
+      let before: string | undefined = "m250";
+      while (before !== undefined) {
+        const page = await readOlderThreadMessages(
+          "thread-1",
+          "agent-1",
+          before,
+        );
+        expect(page.outcome).toBe("read");
+        if (page.outcome !== "read") return;
+        held = withOlderPage(held, page.messages);
+        before = page.olderThan;
+      }
+
+      expect(held.map((message) => message.id)).toEqual(
+        stored.map((message) => message.id),
+      );
+      expect(asked.slice(1).map((params) => params.get("before"))).toEqual([
+        "m250",
+        "m150",
+        "m50",
+      ]);
+    });
+  });
+
+  test("a message the store no longer holds is said so, not read as an older page", async () => {
+    await pagedStore(async () => {
+      expect(
+        await readOlderThreadMessages("thread-1", "agent-1", "gone"),
+      ).toEqual({ outcome: "not-found" });
+    });
+  });
+
+  test("a store that doesn't page answers everything, which is the whole conversation", async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async () => Response.json({ messages: stored }),
+      { preconnect: original.preconnect },
+    );
+    try {
+      const read = await readThreadMessages("thread-1", "agent-1", {
+        pageSize: 100,
+      });
+      expect(read.messages).toHaveLength(350);
+      expect(read.olderThan).toBeUndefined();
+      // And an older page it can't read is not found, never its newest page again.
+      expect(
+        await readOlderThreadMessages("thread-1", "agent-1", "m250"),
+      ).toEqual({ outcome: "not-found" });
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  test("a join that held only the start of its replay is let go where the newest page doesn't meet it", () => {
+    const replay = stored.slice(0, 40) as Message[];
+    const page = stored.slice(250) as Message[];
+    const merged = [...replay, ...page];
+    expect(meetingNewestPage(merged, replay, page).map((m) => m.id)).toEqual(
+      page.map((message) => message.id),
+    );
+    // A replay that reaches the page is one stretch, and stays.
+    const reaching = stored.slice(200) as Message[];
+    expect(meetingNewestPage(reaching, reaching, page)).toBe(reaching);
   });
 });

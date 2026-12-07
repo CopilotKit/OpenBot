@@ -18,11 +18,36 @@ paths:
         computer it is, then by Bot. Only an administrator of the organization
         may read them. A missing
         cursor starts at the first page and nextCursor null ends the list.
+        With search or botId, only the computers that match, in the same
+        order; a cursor is read only with the search and botId it was given
+        with.
       security:
         - webSession: []
         - appOAuth: [computers:read]
         - apiKey: []
       parameters:
+        - name: search
+          in: query
+          description: >-
+            Part of the name or address of the person a computer is for, of the
+            name of its Bot, or of the computer itself (person:<id> or
+            bot:<id>), matched without regard to case. Leading and trailing
+            spaces are ignored; empty lists every computer.
+          schema:
+            type: string
+            maxLength: 200
+            pattern: ^[^\x00]*$
+        - name: botId
+          in: query
+          description: >-
+            Only the computers of this Bot: an isolated Bot's own computer, and
+            on a shared computer each person's seat on this Bot. A Bot with
+            none answers an empty page.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[^\x00]*$
         - $ref: './common.yaml#/components/parameters/Limit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
