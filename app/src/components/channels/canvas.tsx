@@ -1,9 +1,11 @@
 import type { ActivityMessage, Message } from "@ag-ui/core";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
-import {
-  GenerativeUISurface,
-  useGenerativeUIRuntime,
-} from "@copilotkit/react-core/v2/generative-ui";
+/*
+ * The `native` entry, not `generative-ui`: the transcript imports this file, and the full entry
+ * brings CopilotKit's DOM catalog with it (its Map loads maplibre-gl, which OpenBot does not ship).
+ * What draws the surface is canvas-panel.tsx.
+ */
+import { useGenerativeUIRuntime } from "@copilotkit/react-core/v2/generative-ui/native";
 import {
   createContext,
   type ReactNode,
@@ -13,7 +15,7 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
-import { IconAlertTriangle, IconLayoutDashboard } from "@/components/icons";
+import { IconLayoutDashboard } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { readPartsApart } from "@/lib/copilot/surface-lifecycle";
@@ -40,9 +42,10 @@ import { surfaceTitle } from "./drawn-answers";
  * `render_ui` with `"target": "canvas"`, and a stock agent that writes its own activities sets
  * `target: "canvas"` on the surface. Built-in or connected, the same.
  *
- * THE NEWEST CANVAS SURFACE OF THE CONVERSATION. CopilotKit draws a named target's newest surface
- * (`GenerativeUISurface`), and a follow-up updates that surface by its id, so the canvas is the
- * answer being worked on. An earlier canvas answer's card says a newer one replaced it.
+ * THE NEWEST CANVAS SURFACE OF THE CONVERSATION. The canvas draws the target's newest surface
+ * (`getSurfaceForTarget`), as CopilotKit draws a named target, and a follow-up updates that surface
+ * by its id, so the canvas is the answer being worked on. An earlier canvas answer's card says a
+ * newer one replaced it.
  */
 
 /** The target's id, as the run names it to the model. */
@@ -71,7 +74,7 @@ type Runtime = NonNullable<ReturnType<typeof useGenerativeUIRuntime>>;
 type Surface = NonNullable<ReturnType<Runtime["manager"]["getSurface"]>>;
 
 /** Redraw on every change of the surfaces, as CopilotKit's own surfaces do. */
-function useSurfacesVersion(runtime: Runtime | null): number {
+export function useSurfacesVersion(runtime: Runtime | null): number {
   return useSyncExternalStore(
     runtime ? runtime.manager.subscribe : noSubscription,
     runtime ? runtime.manager.getVersion : zero,
@@ -99,7 +102,7 @@ export function isCanvasActivity(message: Message): boolean {
 }
 
 /** The newest canvas surface of a conversation, if it has one. */
-function newestCanvasSurface(
+export function newestCanvasSurface(
   runtime: Runtime | null,
   threadId: string | undefined,
 ): Surface | undefined {
@@ -108,7 +111,7 @@ function newestCanvasSurface(
 }
 
 /** Every part of a surface that couldn't be shown: the runtime's and the browser's. */
-function rejectedParts(surface: Surface | undefined) {
+export function rejectedParts(surface: Surface | undefined) {
   return surface ? [...surface.serverRejected, ...surface.clientRejected] : [];
 }
 
@@ -210,66 +213,6 @@ export function CanvasTitle({ threadId }: { threadId: string }) {
     <span className="min-w-0 truncate px-2 font-medium text-sm" title={title}>
       {title ?? "Canvas"}
     </span>
-  );
-}
-
-/**
- * What the canvas holds: the conversation's newest canvas answer, drawn as it streams, and what of it
- * couldn't be shown. No frame of its own: the panel is the frame.
- */
-export function CanvasPanel({ threadId }: { threadId: string }) {
-  const runtime = useGenerativeUIRuntime();
-  useSurfacesVersion(runtime);
-  const surface = newestCanvasSurface(runtime, threadId);
-  const rejected = rejectedParts(surface);
-  return (
-    <div
-      className="flex min-h-full flex-col gap-4 bg-background p-4 sm:p-5"
-      data-slot="canvas"
-      data-state={surface?.status === "streaming" ? "streaming" : "ready"}
-    >
-      <GenerativeUISurface
-        autoScroll={false}
-        className="flex min-w-0 flex-col"
-        fallback={
-          <p className="py-8 text-center text-muted-foreground text-sm">
-            Nothing in the canvas yet. When a Bot draws an analysis, it opens
-            here.
-          </p>
-        }
-        id={CANVAS_TARGET}
-      />
-      {rejected.length > 0 ? <CouldNotShow reasons={rejected} /> : null}
-    </div>
-  );
-}
-
-/** One line that part of the answer is missing, with the reasons one press away. */
-function CouldNotShow({ reasons }: { reasons: readonly { reason: string }[] }) {
-  return (
-    <div
-      className="flex items-start gap-2 rounded-lg border border-border border-dashed p-3 text-muted-foreground text-sm"
-      data-slot="canvas-rejected"
-      role="note"
-    >
-      <IconAlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
-      <div className="min-w-0 flex-1">
-        <p>
-          {reasons.length === 1
-            ? "One part of this answer couldn't be shown. The Bot is told what went wrong and can fix it."
-            : `${reasons.length} parts of this answer couldn't be shown. The Bot is told what went wrong and can fix them.`}
-        </p>
-        <details className="mt-1 text-xs">
-          <summary className="cursor-pointer select-none">Details</summary>
-          <ul className="mt-1 list-disc space-y-0.5 pl-4 break-words">
-            {reasons.map((each, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: the list is rebuilt whole, in order.
-              <li key={index}>{each.reason}</li>
-            ))}
-          </ul>
-        </details>
-      </div>
-    </div>
   );
 }
 

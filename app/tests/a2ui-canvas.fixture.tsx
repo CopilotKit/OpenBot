@@ -15,9 +15,9 @@ import { Observable } from "rxjs";
 import {
   CanvasContext,
   CanvasHost,
-  CanvasPanel,
   CanvasTitle,
 } from "@/components/channels/canvas";
+import { CanvasPanel } from "@/components/channels/canvas-panel";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import { TooltipProvider } from "@/components/ui/tooltip";

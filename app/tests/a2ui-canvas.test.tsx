@@ -562,6 +562,9 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         );
         const told = JSON.stringify(inputs[1]);
         expect(told).toContain(`"${SURFACE}":{"target":"canvas"}`);
+        // And, with the canvas closed, it was still offered the canvas, in OpenBot's words.
+        expect(told).toContain('"id":"canvas"');
+        expect(told).toContain(JSON.stringify(CANVAS_DESCRIPTION).slice(1, 80));
 
         // Reloaded: the conversation's stored messages draw the same card, and Open the same canvas.
         const stored = await page.evaluate(() =>

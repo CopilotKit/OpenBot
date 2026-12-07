@@ -1,4 +1,4 @@
-import { useGenerativeUIRuntime } from "@copilotkit/react-core/v2/generative-ui";
+import { useGenerativeUIRuntime } from "@copilotkit/react-core/v2/generative-ui/native";
 
 /**
  * A SURFACE THE RUNTIME DREW EXISTS, EVEN WHEN ONE OF ITS PARTS COULD NOT BE SHOWN.

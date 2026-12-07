@@ -14,11 +14,8 @@ import {
 import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { ChannelAvatar } from "@/components/channels/avatar";
-import {
-  CanvasContext,
-  CanvasPanel,
-  CanvasTitle,
-} from "@/components/channels/canvas";
+import { CanvasContext, CanvasTitle } from "@/components/channels/canvas";
+import { CanvasPanel } from "@/components/channels/canvas-panel";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { ConversationActions } from "@/components/channels/conversation-actions";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
