@@ -1,3 +1,4 @@
+import { BOT_TEMPLATES, type BotTemplate } from "@openbot/shared/bot-templates";
 import {
   DEFAULT_BOT_ENGINE,
   OPENBOT_HARNESS_NAME,
@@ -18,6 +19,7 @@ import AgentOrb from "@/components/agents/orb/agent-orb";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
 import {
+  IconChartBar,
   IconCheck,
   IconInfoCircle,
   IconLock,
@@ -86,6 +88,7 @@ import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { EASE_OUT } from "@/lib/motion";
 import { useOrganizationAudience } from "@/lib/organizations/queries";
 import { type PluginServer, pluginKeys } from "@/lib/plugins/queries";
+import { offerTemplateSkills } from "@/lib/skills/mutations";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
@@ -274,7 +277,25 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
     enabled: personal,
   });
   const [leftOut, setLeftOut] = useState<Set<string>>(() => new Set());
+  /** The template the form was filled from, if any (`shared/bot-templates.ts`). */
+  const [template, setTemplate] = useState<BotTemplate>();
   const reduceMotion = useReducedMotion();
+
+  /*
+   * A template fills in what the person hasn't written, and takes back only what it wrote: a name or
+   * instructions the person typed or changed stay as they are, whichever way it is pressed.
+   */
+  const chooseTemplate = (next: BotTemplate | undefined) => {
+    const written = (value: string, from: string | undefined) =>
+      value.trim() === "" || value === from;
+    if (written(name, template?.name)) {
+      setName(next?.name ?? "");
+      setNameError(undefined);
+    }
+    if (written(instructions, template?.instructions))
+      setInstructions(next?.instructions ?? "");
+    setTemplate(next);
+  };
 
   // A deployment with no Bot of its own cannot run one here, so nothing is chosen for the person.
   useEffect(() => {
@@ -374,11 +395,13 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
      * app it could be given with a switch each. So each is tried, none holds up the others, and none
      * stops the hand-over.
      */
-    giving.current = Promise.allSettled(
-      giveable
+    giving.current = Promise.allSettled([
+      ...giveable
         .filter((app) => !leftOut.has(app.key))
         .map((app) => giveBotApp({ agentId: agent.id, app: app.key })),
-    ).then(() => queryClient.invalidateQueries({ queryKey: pluginKeys.all }));
+      // The template's skills, offered on the new Bot as a person would on its Skills page.
+      offerTemplateSkills(queryClient, agent.id, template?.skills ?? []),
+    ]).then(() => queryClient.invalidateQueries({ queryKey: pluginKeys.all }));
     setCreatedId(agent.id);
   };
 
@@ -511,6 +534,13 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
             {step === "about" ? (
               <>
                 <AboutStep
+                  templatePicker={
+                    <TemplatePicker
+                      chosen={template}
+                      disabled={busy}
+                      onChoose={chooseTemplate}
+                    />
+                  }
                   personal={personal}
                   apps={giveable}
                   turnedOn={turnedOn}
@@ -772,9 +802,12 @@ function AboutStep({
   onInstructions,
   onVisibility,
   modelField,
+  templatePicker,
 }: {
   /** The Default model field, for a Bot that runs here and has models to choose from. */
   modelField?: ReactNode;
+  /** The templates to start from, above the name. */
+  templatePicker?: ReactNode;
   name: string;
   nameError?: string;
   instructions: string;
@@ -793,6 +826,7 @@ function AboutStep({
   const everyone = publicVisibilityWords(useOrganizationAudience());
   return (
     <FieldGroup>
+      {templatePicker}
       <Field>
         <FieldLabel htmlFor="new-bot-name">Name</FieldLabel>
         <Input
@@ -908,6 +942,82 @@ function AboutStep({
         </FieldSet>
       ) : null}
     </FieldGroup>
+  );
+}
+
+/** The mark each template is drawn with in the picker, by its id. */
+const TEMPLATE_ICONS: Record<string, typeof IconChartBar> = {
+  "business-intelligence": IconChartBar,
+};
+
+/**
+ * The templates a new Bot can start from, as Microsoft's Agent Builder offers "Start with a
+ * template" on its New agent screen: one press fills in the name and the instructions below, which
+ * stay the person's to change, and a second press takes back what it filled in. Nothing is made until
+ * Create Bot. What the template still needs from the person, such as an app with their data, and the
+ * skills it brings, are said once it is chosen.
+ */
+function TemplatePicker({
+  chosen,
+  disabled,
+  onChoose,
+}: {
+  chosen: BotTemplate | undefined;
+  disabled: boolean;
+  onChoose: (template: BotTemplate | undefined) => void;
+}) {
+  if (BOT_TEMPLATES.length === 0) return null;
+  return (
+    <FieldSet>
+      <FieldLegend variant="label">
+        Start from a template
+        <span className="ml-2 font-normal text-muted-foreground">Optional</span>
+      </FieldLegend>
+      <div className="grid gap-2">
+        {BOT_TEMPLATES.map((template) => {
+          const Icon = TEMPLATE_ICONS[template.id] ?? IconChartBar;
+          const pressed = chosen?.id === template.id;
+          return (
+            <button
+              aria-pressed={pressed}
+              className={OPTION_CLASSES}
+              disabled={disabled}
+              key={template.id}
+              onClick={() => onChoose(pressed ? undefined : template)}
+              type="button"
+            >
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-background text-muted-foreground">
+                <Icon aria-hidden className="size-5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium text-sm">
+                  {template.name}
+                </span>
+                <span className="block text-pretty text-muted-foreground text-xs">
+                  {template.summary}
+                </span>
+              </span>
+              {pressed ? (
+                <IconCheck
+                  aria-hidden
+                  className="size-4 shrink-0 text-primary"
+                />
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+      {chosen ? (
+        <FieldDescription className="text-pretty">
+          {chosen.needs}
+          {chosen.skills.length > 0
+            ? ` It comes with ${chosen.skills.length === 1 ? "the skill" : "the skills"} ${chosen.skills
+                .map((skill) => `/${skill.slug}`)
+                .join(", ")}.`
+            : null}
+        </FieldDescription>
+      ) : null}
+    </FieldSet>
   );
 }
 

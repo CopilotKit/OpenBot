@@ -8,6 +8,7 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { botTemplate } from "@openbot/shared/bot-templates";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -32,6 +33,7 @@ import {
   ISOLATION_NOT_ALLOWED,
   ISOLATION_UNAVAILABLE,
 } from "@/lib/agents/isolation";
+import type { Skill } from "@/lib/api/generated/model";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type { ModelCatalogue } from "@/lib/models/queries";
@@ -123,6 +125,55 @@ let models: ModelCatalogue | undefined;
 /** Whether this person may connect an AI provider themselves (OpenBot Cloud's own AI). */
 let mayConnect = false;
 
+/**
+ * The skills the person can see (listSkills), every skill saved under its slug (replaceSkill) and
+ * every grant put on a Bot (replaceBotGrant), as the API answers them.
+ */
+let skillsThere: Skill[] = [];
+let skillsSaved: { slug: string; body: Record<string, unknown> }[] = [];
+let grantsSent: string[] = [];
+
+const SKILLS_PATH = "/api/v2/organizations/default/skills";
+
+function answerSkillsApi(
+  path: string,
+  init: RequestInit | undefined,
+  body: Record<string, unknown> | undefined,
+): Response | undefined {
+  if (path.split("?")[0] === SKILLS_PATH && (init?.method ?? "GET") === "GET")
+    return Response.json({ skills: skillsThere, nextCursor: null });
+  if (path.startsWith(`${SKILLS_PATH}/`) && init?.method === "PUT" && body) {
+    const slug = decodeURIComponent(path.slice(SKILLS_PATH.length + 1));
+    skillsSaved.push({ slug, body });
+    const skill: Skill = {
+      slug,
+      title: String(body.title),
+      summary: String(body.summary ?? ""),
+      instructions: String(body.instructions),
+      tools: (body.tools as string[]) ?? [],
+      ownerId: "usr_me",
+      botIds: [],
+      usableOnYourBots: true,
+    };
+    skillsThere.push(skill);
+    return Response.json(skill);
+  }
+  const grant = /\/bots\/([^/]+)\/grants\/([^/?]+)$/.exec(path);
+  if (grant && init?.method === "PUT") {
+    const id = decodeURIComponent(grant[2] ?? "");
+    grantsSent.push(`${decodeURIComponent(grant[1] ?? "")} ${id}`);
+    const slug = id.replace(/^skill:/, "");
+    return Response.json({
+      id,
+      kind: "skill",
+      ref: slug,
+      action: null,
+      skill: { slug, title: slug, summary: "" },
+    });
+  }
+  return undefined;
+}
+
 const CATALOGUE: ModelCatalogue = {
   provider: "openai",
   source: "openai",
@@ -157,6 +208,9 @@ beforeEach(() => {
   given = [];
   servers = [];
   requested = [];
+  skillsThere = [];
+  skillsSaved = [];
+  grantsSent = [];
   global.fetch = Object.assign(
     async (path: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
@@ -225,6 +279,8 @@ beforeEach(() => {
         given.push(String(path));
         return Response.json({ given: [] });
       }
+      const skills = answerSkillsApi(String(path), init, body);
+      if (skills) return skills;
       return new Response(null, { status: 404 });
     },
     { preconnect: originalFetch.preconnect },
@@ -982,4 +1038,180 @@ test("the Default model field offers no Connect more providers, so the half-made
   expect(
     requested.some((path) => path.endsWith("/people/me/ai-connection")),
   ).toBe(false);
+});
+
+/*
+ * Templates. A template fills in the form, and Create makes an ordinary Bot through the ordinary
+ * writes: createBot with the template's name and instructions as its role, the template's skill saved
+ * as the person's own and granted to the Bot, and the person's own data app given to it.
+ */
+const BI = (() => {
+  const template = botTemplate("business-intelligence");
+  if (!template) throw new Error("No Business Intelligence template.");
+  return template;
+})();
+
+test("a Bot started from the Business Intelligence template is made with its name, instructions and skill, and the person's data app", async () => {
+  giveable = [
+    {
+      key: "sales-data",
+      displayName: "Sales data",
+      logo: null,
+      account: "personal",
+    },
+  ];
+  const handedOver: string[] = [];
+  const { view, user } = await opened((id) => handedOver.push(id));
+  const picked = view.getByRole("button", { name: /^Business Intelligence/ });
+  expect(picked.getAttribute("aria-pressed")).toBe("false");
+  await user.click(picked);
+  expect(picked.getAttribute("aria-pressed")).toBe("true");
+
+  // The form is filled in, and stays the person's to change.
+  expect((view.getByLabelText("Name") as HTMLInputElement).value).toBe(
+    "Business Intelligence",
+  );
+  expect(
+    (view.getByLabelText(/^Instructions/) as HTMLTextAreaElement).value,
+  ).toBe(BI.instructions);
+  // What it still needs from the person, and the skill it brings.
+  expect(
+    view.getByText(
+      "Give it the app that holds your data. It comes with the skill /explain-figure.",
+    ),
+  ).toBeTruthy();
+  // Their data app is on the form, ticked, as for any new Bot.
+  expect(
+    (await view.findByRole("checkbox", { name: "Sales data" })).getAttribute(
+      "aria-checked",
+    ),
+  ).toBe("true");
+
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  expect(await view.findByText("Business Intelligence is ready")).toBeTruthy();
+  expect(creates).toHaveLength(1);
+  expect(creates[0]).toMatchObject({
+    name: "Business Intelligence",
+    title: "Powered by OpenBot",
+    roleDescription: BI.instructions,
+    visibility: "private",
+    endpoint: "",
+    harness: "langgraph-ts",
+  });
+  // Nothing about the template itself is sent: the server makes an ordinary Bot.
+  expect(Object.keys(creates[0] ?? {}).sort()).toEqual(
+    [
+      "endpoint",
+      "harness",
+      "isolated",
+      "name",
+      "roleDescription",
+      "title",
+      "visibility",
+    ].sort(),
+  );
+
+  await waitFor(() =>
+    expect(grantsSent).toEqual(["agent_new skill:explain-figure"]),
+  );
+  expect(skillsSaved).toEqual([
+    {
+      slug: "explain-figure",
+      body: {
+        title: "Explain a figure",
+        summary: BI.skills[0]?.summary,
+        instructions: BI.skills[0]?.instructions,
+        tools: [],
+        forEveryone: false,
+      },
+    },
+  ]);
+  expect(given).toEqual([`${botAppPath("agent_new", "sales-data")}/give`]);
+
+  // The hand-over waits for the skill and the app, so the Bot's page opens with them on it.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1800));
+  });
+  expect(handedOver).toEqual(["agent_new"]);
+});
+
+test("a template fills in only what the person hasn't written, and a second press takes back only what it wrote", async () => {
+  const { view, user } = await opened();
+  const name = view.getByLabelText("Name") as HTMLInputElement;
+  const instructions = view.getByLabelText(
+    /^Instructions/,
+  ) as HTMLTextAreaElement;
+  await user.type(name, "Sales answers");
+  const picked = view.getByRole("button", { name: /^Business Intelligence/ });
+  await user.click(picked);
+  expect(name.value).toBe("Sales answers");
+  expect(instructions.value).toBe(BI.instructions);
+
+  await user.click(picked);
+  expect(picked.getAttribute("aria-pressed")).toBe("false");
+  expect(name.value).toBe("Sales answers");
+  expect(instructions.value).toBe("");
+  expect(view.queryByText(/It comes with the skill/)).toBeNull();
+
+  // Unpressed, Create makes a Bot with no skill.
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() => expect(creates).toHaveLength(1));
+  await settle();
+  expect(skillsSaved).toEqual([]);
+  expect(grantsSent).toEqual([]);
+});
+
+test.each([
+  ["the person may use is offered as it is, never rewritten", true],
+  ["the person may not use is left out", false],
+] as const)("a skill already there that %s", async (_, usable) => {
+  skillsThere = [
+    {
+      slug: "explain-figure",
+      title: "Explain a figure (my own words)",
+      summary: "",
+      instructions: "Explain it my way.",
+      tools: [],
+      ownerId: usable ? "usr_me" : null,
+      botIds: [],
+      usableOnYourBots: usable,
+    },
+  ];
+  const { view, user } = await opened();
+  await user.click(
+    view.getByRole("button", { name: /^Business Intelligence/ }),
+  );
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() => expect(creates).toHaveLength(1));
+  await settle();
+  expect(skillsSaved).toEqual([]);
+  expect(grantsSent).toEqual(usable ? ["agent_new skill:explain-figure"] : []);
+});
+
+/*
+ * Templates work for any Bot. One somebody runs themselves gets the template's instructions as its
+ * role, which OpenBot sends on every run (docs/agent-frameworks.md), exactly as a built-in Bot does.
+ */
+test("a Bot somebody runs themselves, started from the template, is made with the template's instructions as its role", async () => {
+  const { view, user } = await opened();
+  await user.click(
+    view.getByRole("button", { name: /^Business Intelligence/ }),
+  );
+  await user.click(view.getByRole("button", { name: /^Bring your own agent/ }));
+  await user.click(view.getByRole("button", { name: /^LangChain/ }));
+  await user.type(
+    await view.findByLabelText("Agent address"),
+    "https://agent.example.com/ag-ui",
+  );
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() => expect(creates).toHaveLength(1));
+  expect(creates[0]).toMatchObject({
+    name: "Business Intelligence",
+    roleDescription: BI.instructions,
+    endpoint: "https://agent.example.com/ag-ui",
+    harness: "langgraph",
+  });
+  await waitFor(() =>
+    expect(grantsSent).toEqual(["agent_new skill:explain-figure"]),
+  );
 });
