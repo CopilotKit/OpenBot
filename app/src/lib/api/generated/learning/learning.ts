@@ -5684,7 +5684,7 @@ export const getListOrganizationLearningRunsUrl = (
 };
 
 /**
- * Return one page of the runs over the space every Bot learns into, or over one Bot's own, newest first, each with why it stopped if it failed. The list is empty where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the runs over the space every Bot learns into, or over one Bot's own, newest first, each with why it stopped if it failed. The list is empty where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list. Where the backend's Learning collects conversations but runs no analysis on request, the list is empty and runsOffered is false.
  * @summary List Learning's runs over a space
  */
 export const listOrganizationLearningRuns = async (
