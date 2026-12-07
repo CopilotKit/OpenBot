@@ -21,7 +21,7 @@ export function AgentCard({
        */
       <Card className="flex min-h-28 min-w-0 items-center gap-3 p-5 transition-colors hover:bg-muted">
         <div aria-hidden="true" className="flex shrink-0">
-          <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={40} />
+          <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={48} />
         </div>
         <div className="flex min-w-0 flex-col gap-2">
           <span className="truncate text-base font-semibold" title={agent.name}>

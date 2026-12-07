@@ -372,13 +372,14 @@ function RouteComponent() {
        * both sides from the first paint: where a scrollbar takes width (Windows, OpenBot Desktop's
        * WebView2), one that appears once a list arrives would otherwise nudge the centred heading
        * and box sideways. The top padding is the bar's 48px, the 32px gap that was under it and
-       * the 16px the other sides have. The bottom padding is the room two rows of Explore Bots
-       * take under the box, so the heading, the box and Explore sit in the middle together, and
-       * still nothing that arrives in Explore can move the heading or the box.
+       * the 16px the other sides have. The bottom padding is the top's plus what stands above the
+       * box, the heading's line and the hint's with the gaps around them (32 + 8 + 20 + 48px), so
+       * the box itself sits in the middle of the page. Explore Bots hangs in that room below it, so
+       * nothing that arrives there can move the heading or the box.
        */}
       <div
         className={cn(
-          "relative isolate flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable_both-edges] flex flex-col items-center w-full px-4 pb-80 pt-24",
+          "relative isolate flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable_both-edges] flex flex-col items-center w-full px-4 pb-51 pt-24",
           intro && "home-intro",
         )}
       >
@@ -527,8 +528,8 @@ function RouteComponent() {
              * for two, measured on the column itself, since a skin's column can be a phone's width on
              * a wide window. A teaser under the composer, not the place to browse: the rest are one
              * "All Bots" away. Explore hangs below the centred heading and box, so none of its states
-             * can move them. Each state takes at least h-56, the room two rows of cards need, so a
-             * skeleton gives way to a list no shorter than it.
+             * can move them. The skeleton and the list take at least h-56, the room two rows of cards
+             * need, so a skeleton gives way to a list no shorter than it.
              */}
             <div
               className="@container mt-12 w-full max-w-3xl"
@@ -623,17 +624,11 @@ function RouteComponent() {
               ) : (
                 // Reached both when the query never failed and `explore` is genuinely empty, and
                 // when it failed but `agents` is defined — a loaded, empty slice either way. Same
-                // plain copy for both: an empty roster is a fact, not an error.
-                <>
-                  <h2 className="font-semibold text-xl">Explore Bots</h2>
-                  <Empty className="mt-5 h-56 border border-dashed">
-                    <EmptyHeader>
-                      <EmptyTitle className="text-muted-foreground">
-                        Nobody has shared a Bot with you yet.
-                      </EmptyTitle>
-                    </EmptyHeader>
-                  </Empty>
-                </>
+                // plain copy for both: an empty roster is a fact, not an error. One line under the
+                // box, with no heading and no frame: there is nothing to explore yet.
+                <p className="text-center text-sm text-muted-foreground">
+                  Nobody has shared a Bot with you yet.
+                </p>
               )}
             </div>
           </div>
