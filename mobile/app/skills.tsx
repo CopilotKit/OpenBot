@@ -1,15 +1,18 @@
 import { Redirect, router, Stack } from "expo-router";
+import { View } from "react-native";
 import { ORGANIZATION_ID } from "../src/api";
 import { listSkills } from "../src/api/generated/skills/skills";
 import { authClient } from "../src/auth";
 import {
+  CardRow,
   EmptyState,
-  Notice,
-  Row,
-  Rows,
-  ScrollScreen,
-  Section,
   LoadMore,
+  Notice,
+  Refresh,
+  Row,
+  Screen,
+  ScreenSectionList,
+  SectionHeading,
 } from "../src/components";
 import { headerActions } from "../src/header";
 import { IconBook, IconPlus } from "../src/icons";
@@ -62,8 +65,14 @@ export default function Skills() {
   );
   const open = (slug: string) =>
     router.push({ pathname: "/skill", params: { slug } });
+  // Two groups in one virtualized list: only the rows near the screen are drawn.
+  const sections = [
+    { title: "Your skills", data: yours },
+    { title: "Organization skills", data: organization },
+  ].filter((section) => section.data.length > 0);
+  const problem = skills.error ?? whoChanges.error;
   return (
-    <ScrollScreen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
+    <Screen>
       <Stack.Screen
         options={headerActions([
           {
@@ -74,49 +83,58 @@ export default function Skills() {
           },
         ])}
       />
-      <Notice message={skills.error ?? whoChanges.error} />
-      {yours.length ? (
-        <Section title="Your skills">
-          <Rows>
-            {yours.map((skill) => (
-              <Row
-                key={skill.slug}
-                icon={IconBook}
-                title={skill.title}
-                description={skill.summary || `/${skill.slug}`}
-                onPress={() => open(skill.slug)}
+      <ScreenSectionList
+        className="flex-1"
+        contentContainerClassName="px-4 pt-6 pb-12"
+        refreshControl={
+          <Refresh refreshing={pull.refreshing} onRefresh={pull.onRefresh} />
+        }
+        sections={sections}
+        keyExtractor={(skill) => skill.slug}
+        ListHeaderComponent={
+          problem ? (
+            <View className="pb-6">
+              <Notice message={problem} />
+            </View>
+          ) : undefined
+        }
+        renderSectionHeader={({ section }) => (
+          <SectionHeading
+            title={section.title}
+            first={section === sections[0]}
+          />
+        )}
+        renderItem={({ item: skill, index, section }) => (
+          <CardRow first={index === 0} last={index === section.data.length - 1}>
+            <Row
+              icon={IconBook}
+              title={skill.title}
+              description={skill.summary || `/${skill.slug}`}
+              onPress={() => open(skill.slug)}
+            />
+          </CardRow>
+        )}
+        ListFooterComponent={
+          skills.more ? (
+            <View className="pt-6">
+              <LoadMore
+                more={skills.more}
+                loading={skills.loadingMore}
+                onPress={() => void skills.loadMore()}
               />
-            ))}
-          </Rows>
-        </Section>
-      ) : null}
-      {organization.length ? (
-        <Section title="Organization skills">
-          <Rows>
-            {organization.map((skill) => (
-              <Row
-                key={skill.slug}
-                icon={IconBook}
-                title={skill.title}
-                description={skill.summary || `/${skill.slug}`}
-                onPress={() => open(skill.slug)}
-              />
-            ))}
-          </Rows>
-        </Section>
-      ) : null}
-      <LoadMore
-        more={skills.more}
-        loading={skills.loadingMore}
-        onPress={() => void skills.loadMore()}
+            </View>
+          ) : undefined
+        }
+        ListEmptyComponent={
+          skills.data && !skills.more ? (
+            <EmptyState
+              icon={IconBook}
+              title="No skills yet"
+              description="Write one with New skill, and your Bots can use it."
+            />
+          ) : undefined
+        }
       />
-      {skills.data && !yours.length && !organization.length ? (
-        <EmptyState
-          icon={IconBook}
-          title="No skills yet"
-          description="Write one with New skill, and your Bots can use it."
-        />
-      ) : null}
-    </ScrollScreen>
+    </Screen>
   );
 }

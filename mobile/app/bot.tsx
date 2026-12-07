@@ -34,14 +34,16 @@ import {
 import { hideItem, ItemRow, startItem } from "../src/check-ins";
 import {
   BotOrb,
+  CardRow,
   EmptyState,
   Notice,
   Refresh,
   Row,
   Rows,
   Screen,
-  ScreenScrollView,
+  ScreenSectionList,
   Section,
+  SectionHeading,
   Segmented,
   Text,
   Toggle,
@@ -77,6 +79,7 @@ import { useAction } from "../src/use-action";
 import { useBotActivity } from "../src/use-bot-activity";
 import { useBotContext } from "../src/use-bot-context";
 import { useLoad } from "../src/use-load";
+import { useNewestPages } from "../src/use-newest-pages";
 import { usePull } from "../src/use-pull";
 import { dayHeading, timeOfDay } from "../src/when";
 
@@ -95,8 +98,12 @@ export default function BotScreen() {
   const signedIn = Boolean(session && botId);
   const bot = useLoad(queries.bot(botId), signedIn);
   const lifecycle = useLoad(queries.botLifecycle(botId), signedIn);
-  // This Bot's newest conversations, asked of the server; kept to this Bot below too, for an OpenBot older than the filter.
-  const conversations = useLoad(queries.conversations(botId), signedIn);
+  // This Bot's conversations, 50 at a time, asked of the server; kept to this Bot below too, for an OpenBot older than
+  // the filter.
+  const conversations = useNewestPages(
+    queries.conversationPages(botId),
+    signedIn,
+  );
   // This Bot's routines and check-in items, asked of the server by Bot.
   const routines = useLoad(queries.botRoutines(botId), signedIn);
   const items = useLoad(queries.botCheckIns(botId), signedIn);
@@ -123,7 +130,7 @@ export default function BotScreen() {
   );
   // This Bot's conversations, newest first, under the day each last moved.
   const days = useMemo(() => {
-    const withBot = (conversations.data?.conversations ?? []).filter((item) =>
+    const withBot = (conversations.data ?? []).filter((item) =>
       item.botIds.includes(botId),
     );
     const grouped = new Map<string, typeof withBot>();
@@ -131,7 +138,7 @@ export default function BotScreen() {
       const day = dayHeading(item.lastMessageAt ?? item.createdAt);
       grouped.set(day, [...(grouped.get(day) ?? []), item]);
     }
-    return [...grouped.entries()];
+    return [...grouped.entries()].map(([title, data]) => ({ title, data }));
   }, [conversations.data, botId]);
   if (!session && !isPending) return <Redirect href="/" />;
   const mine = routines.data;
@@ -289,70 +296,79 @@ export default function BotScreen() {
             : [],
         )}
       />
-      {/* Clear of the side bars, a column in the middle on a big screen (iPhone Duo open). */}
-      <ScreenScrollView
+      {/*
+       * One virtualized list, clear of the side bars and a column in the middle on a big screen (iPhone Duo open): the
+       * Bot's chats a day at a time, only those near the screen drawn, older ones 50 at a time; or its settings, under
+       * the same heading.
+       */}
+      <ScreenSectionList
         className="flex-1"
-        contentContainerClassName="gap-6 px-4 pb-12"
-        contentInsetAdjustmentBehavior="automatic"
+        contentContainerClassName="px-4 pb-12"
         refreshControl={
           <Refresh refreshing={pull.refreshing} onRefresh={pull.onRefresh} />
         }
-      >
-        <View className="items-center gap-3 pt-2">
-          <BotOrb
-            seed={bot.data?.bot.avatarSeed || botId}
-            name={name || "Bot"}
-            size={72}
-          />
-          <View className="items-center gap-0.5">
-            <Text variant="title">{name || " "}</Text>
-            {bot.data?.bot.title ? (
-              <Text tone="muted" className="text-center">
-                {bot.data.bot.title}
-              </Text>
-            ) : null}
+        sections={view === "conversations" ? days : []}
+        keyExtractor={(item) => item.id}
+        ListHeaderComponent={
+          <View className="gap-6 pt-2 pb-6">
+            <View className="items-center gap-3">
+              <BotOrb
+                seed={bot.data?.bot.avatarSeed || botId}
+                name={name || "Bot"}
+                size={72}
+              />
+              <View className="items-center gap-0.5">
+                <Text variant="title">{name || " "}</Text>
+                {bot.data?.bot.title ? (
+                  <Text tone="muted" className="text-center">
+                    {bot.data.bot.title}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+            <Segmented
+              label={`${name || "Bot"}: what to show`}
+              options={[
+                { value: "conversations", label: "Chats" },
+                { value: "settings", label: "Settings" },
+              ]}
+              value={view}
+              onChange={setView}
+            />
+            <Notice message={problem} />
           </View>
-        </View>
-        <Segmented
-          label={`${name || "Bot"}: what to show`}
-          options={[
-            { value: "conversations", label: "Chats" },
-            { value: "settings", label: "Settings" },
-          ]}
-          value={view}
-          onChange={setView}
-        />
-        <Notice message={problem} />
-        {view === "conversations" ? (
-          days.length ? (
-            days.map(([day, list]) => (
-              <Section key={day} title={day}>
-                <Rows iconless>
-                  {list.map((item) => (
-                    <Row
-                      key={item.id}
-                      title={item.name}
-                      description={
-                        item.lastMessage ?? item.summary ?? undefined
-                      }
-                      trailing={
-                        // Under its day's heading, only the time: "Yesterday" twice says nothing.
-                        <Text variant="caption" tone="muted">
-                          {timeOfDay(item.lastMessageAt ?? item.createdAt)}
-                        </Text>
-                      }
-                      onPress={() =>
-                        router.push({
-                          pathname: "/conversation",
-                          params: { channelId: item.id, agentId: botId },
-                        })
-                      }
-                    />
-                  ))}
-                </Rows>
-              </Section>
-            ))
-          ) : conversations.data ? (
+        }
+        renderSectionHeader={({ section }) => (
+          <SectionHeading title={section.title} first={section === days[0]} />
+        )}
+        renderItem={({ item, index, section }) => (
+          <CardRow
+            iconless
+            first={index === 0}
+            last={index === section.data.length - 1}
+          >
+            <Row
+              title={item.name}
+              description={item.lastMessage ?? item.summary ?? undefined}
+              trailing={
+                // Under its day's heading, only the time: "Yesterday" twice says nothing.
+                <Text variant="caption" tone="muted">
+                  {timeOfDay(item.lastMessageAt ?? item.createdAt)}
+                </Text>
+              }
+              onPress={() =>
+                router.push({
+                  pathname: "/conversation",
+                  params: { channelId: item.id, agentId: botId },
+                })
+              }
+            />
+          </CardRow>
+        )}
+        ListEmptyComponent={
+          view === "conversations" &&
+          conversations.data &&
+          !conversations.more ? (
             <EmptyState
               icon={IconMessages}
               title="No chats yet"
@@ -368,308 +384,324 @@ export default function BotScreen() {
                 </Button>
               }
             />
-          ) : null
-        ) : (
-          <>
-            {found?.length ? (
-              <Section title="Needs you">
-                <Rows iconless>
-                  {found.map((item) => (
-                    <ItemRow
-                      key={item.id}
-                      item={item}
-                      botName={name}
-                      busy={action.busy}
-                      className="px-3"
-                      onStart={() => {
-                        void action.run(`start:${item.id}`, async () => {
-                          await startItem(item);
-                          void items.refresh();
-                        });
-                      }}
-                      onHide={() => {
-                        void action.run(`hide:${item.id}`, async () => {
-                          await hideItem(item);
-                          await items.refresh();
-                        });
-                      }}
-                    />
-                  ))}
-                </Rows>
-              </Section>
-            ) : null}
-            <Section title="Settings for you">
-              <Rows>
-                <Row
-                  icon={IconPlayerPause}
-                  title={
-                    paused === undefined
-                      ? "Checking…"
-                      : paused
-                        ? "Paused"
-                        : "Active"
-                  }
-                  description={
-                    paused
-                      ? "It does no work for you, including routines, until you resume it."
-                      : "It works on its routines and follow-ups for you."
-                  }
-                  trailing={
-                    <Toggle
-                      label={`${name} is active`}
-                      value={paused === false}
-                      disabled={paused === undefined || Boolean(action.busy)}
-                      onValueChange={(active) => void setPaused(!active)}
-                    />
-                  }
-                />
-                <MenuRow
-                  icon={IconBell}
-                  title="Notifications"
-                  description={
-                    notify === undefined
-                      ? undefined
-                      : [notifyLabel(notify), "Badges always show."]
-                          .filter(Boolean)
-                          .join(". ")
-                  }
-                  disabled={notify === undefined || Boolean(action.busy)}
-                  groups={[
-                    {
-                      choices: NOTIFY_CHOICES.map((choice) => ({
-                        id: choice.value,
-                        title: choice.label,
-                        on: choice.value === notify,
-                      })),
-                    },
-                  ]}
-                  onPick={(level) => void setNotify(level)}
-                />
-                <Row
-                  icon={IconHistory}
-                  title="Activity"
-                  description={doing}
-                  onPress={() =>
-                    router.push({
-                      pathname: "/bot-activity",
-                      params: { botId },
-                    })
-                  }
-                />
-              </Rows>
-            </Section>
-            <Section title="Routines">
-              <Rows>
-                {(mine ?? []).map((routine) => (
+          ) : undefined
+        }
+        ListFooterComponent={
+          view === "conversations" ? (
+            conversations.more ? (
+              <View className="items-center pt-6">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  isDisabled={conversations.loadingMore}
+                  onPress={() => void conversations.loadMore()}
+                >
+                  {conversations.loadingMore ? "Loading…" : "Older chats"}
+                </Button>
+              </View>
+            ) : undefined
+          ) : (
+            <View className="gap-6">
+              {found?.length ? (
+                <Section title="Needs you">
+                  <Rows iconless>
+                    {found.map((item) => (
+                      <ItemRow
+                        key={item.id}
+                        item={item}
+                        botName={name}
+                        busy={action.busy}
+                        className="px-3"
+                        onStart={() => {
+                          void action.run(`start:${item.id}`, async () => {
+                            await startItem(item);
+                            void items.refresh();
+                          });
+                        }}
+                        onHide={() => {
+                          void action.run(`hide:${item.id}`, async () => {
+                            await hideItem(item);
+                            await items.refresh();
+                          });
+                        }}
+                      />
+                    ))}
+                  </Rows>
+                </Section>
+              ) : null}
+              <Section title="Settings for you">
+                <Rows>
                   <Row
-                    key={routine.id}
-                    icon={IconClock}
-                    title={routine.title || routine.instruction}
-                    {...routineLines(routine)}
+                    icon={IconPlayerPause}
+                    title={
+                      paused === undefined
+                        ? "Checking…"
+                        : paused
+                          ? "Paused"
+                          : "Active"
+                    }
+                    description={
+                      paused
+                        ? "It does no work for you, including routines, until you resume it."
+                        : "It works on its routines and follow-ups for you."
+                    }
                     trailing={
                       <Toggle
-                        label={`${routine.title || routine.instruction} is active`}
-                        value={routine.enabled}
-                        disabled={Boolean(action.busy)}
-                        onValueChange={(enabled) =>
-                          void setActive(routine, enabled)
-                        }
+                        label={`${name} is active`}
+                        value={paused === false}
+                        disabled={paused === undefined || Boolean(action.busy)}
+                        onValueChange={(active) => void setPaused(!active)}
                       />
                     }
-                    onPress={() =>
-                      router.push({
-                        pathname: "/routine",
-                        params: { routineId: routine.id },
-                      })
-                    }
                   />
-                ))}
-                <Row
-                  icon={IconPlus}
-                  title="Add routine"
-                  description={
-                    mine?.length === 0
-                      ? "Have it do something for you on a schedule."
-                      : undefined
-                  }
-                  onPress={() =>
-                    router.push({
-                      pathname: "/routine-form",
-                      params: { botId },
-                    })
-                  }
-                />
-              </Rows>
-            </Section>
-            <Section title="Settings for this Bot">
-              <Rows>
-                <Row
-                  icon={IconDeviceDesktop}
-                  title="Computer"
-                  description="Watch its screen, or take over."
-                  onPress={() =>
-                    router.push({ pathname: "/computer", params: { botId } })
-                  }
-                />
-                <Row
-                  icon={IconBrain}
-                  title="Memory"
-                  description="What it knows about you and your work."
-                  onPress={() => router.push("/memory")}
-                />
-                <Row
-                  icon={IconBook}
-                  title="Skills"
-                  description="What it knows how to do."
-                  onPress={() => router.push("/skills")}
-                />
-                <Row
-                  icon={IconPlug}
-                  title="Apps"
-                  description="The services it can reach."
-                  onPress={() =>
-                    router.push({ pathname: "/plugins", params: { botId } })
-                  }
-                />
-                <Row
-                  icon={IconChecks}
-                  title="Approvals"
-                  description="When it stops and asks you."
-                  onPress={() =>
-                    router.push({ pathname: "/rules", params: { botId } })
-                  }
-                />
-                <Row
-                  icon={IconSettings}
-                  title="Setup"
-                  description="Its name, instructions and model."
-                  onPress={() =>
-                    router.push({ pathname: "/bot-setup", params: { botId } })
-                  }
-                />
-                {profile &&
-                mayOpenSharing(profile, {
-                  ...context,
-                  published: Boolean(published.data),
-                }) ? (
-                  <Row
-                    icon={IconUsersGroup}
-                    title="Sharing"
+                  <MenuRow
+                    icon={IconBell}
+                    title="Notifications"
                     description={
-                      published.data === undefined
+                      notify === undefined
                         ? undefined
-                        : sharingSummary(
-                            published.data ?? undefined,
-                            profile.visibility,
-                            context.organizationName,
-                          )
+                        : [notifyLabel(notify), "Badges always show."]
+                            .filter(Boolean)
+                            .join(". ")
                     }
+                    disabled={notify === undefined || Boolean(action.busy)}
+                    groups={[
+                      {
+                        choices: NOTIFY_CHOICES.map((choice) => ({
+                          id: choice.value,
+                          title: choice.label,
+                          on: choice.value === notify,
+                        })),
+                      },
+                    ]}
+                    onPick={(level) => void setNotify(level)}
+                  />
+                  <Row
+                    icon={IconHistory}
+                    title="Activity"
+                    description={doing}
                     onPress={() =>
                       router.push({
-                        pathname: "/bot-sharing",
+                        pathname: "/bot-activity",
                         params: { botId },
                       })
                     }
                   />
-                ) : null}
-                {context.personal ? null : (
+                </Rows>
+              </Section>
+              <Section title="Routines">
+                <Rows>
+                  {(mine ?? []).map((routine) => (
+                    <Row
+                      key={routine.id}
+                      icon={IconClock}
+                      title={routine.title || routine.instruction}
+                      {...routineLines(routine)}
+                      trailing={
+                        <Toggle
+                          label={`${routine.title || routine.instruction} is active`}
+                          value={routine.enabled}
+                          disabled={Boolean(action.busy)}
+                          onValueChange={(enabled) =>
+                            void setActive(routine, enabled)
+                          }
+                        />
+                      }
+                      onPress={() =>
+                        router.push({
+                          pathname: "/routine",
+                          params: { routineId: routine.id },
+                        })
+                      }
+                    />
+                  ))}
                   <Row
-                    icon={IconDeviceMobile}
-                    title="Reaching you"
+                    icon={IconPlus}
+                    title="Add routine"
                     description={
-                      reach.data
-                        ? reachSummary(
-                            reach.data.map(
-                              (destination) => destination.transport,
-                            ),
-                          )
+                      mine?.length === 0
+                        ? "Have it do something for you on a schedule."
                         : undefined
                     }
                     onPress={() =>
                       router.push({
-                        pathname: "/bot-reach",
+                        pathname: "/routine-form",
                         params: { botId },
                       })
                     }
                   />
-                )}
-              </Rows>
-            </Section>
-            {profile && offer ? (
-              <Section title="Manage">
-                <Rows>
-                  <Row
-                    icon={IconPin}
-                    title="Pinned"
-                    description={
-                      offer.assigned
-                        ? "An admin assigned it to you. It stays at the top of your Bots list."
-                        : profile.pinned
-                          ? `At the top of your Bots list.${onlyYours}`
-                          : `Keep it at the top of your Bots list.${onlyYours}`
-                    }
-                    trailing={
-                      <Toggle
-                        label="Pinned"
-                        value={profile.pinned || offer.assigned}
-                        disabled={offer.assigned || Boolean(action.busy)}
-                        onValueChange={setPinned}
-                      />
-                    }
-                  />
-                  <Row
-                    icon={IconEyeOff}
-                    title="Hidden"
-                    description={
-                      offer.assigned
-                        ? "An admin assigned it to you. You can't hide it."
-                        : profile.hidden
-                          ? `Under Hidden on your Bots list.${onlyYours}`
-                          : `Take it off your Bots list.${onlyYours}`
-                    }
-                    trailing={
-                      <Toggle
-                        label="Hidden"
-                        value={profile.hidden}
-                        disabled={offer.assigned || Boolean(action.busy)}
-                        onValueChange={setHidden}
-                      />
-                    }
-                  />
-                  <Row
-                    icon={IconCopy}
-                    title="Duplicate"
-                    description="Make your own copy. Its conversations and keys aren't copied."
-                    chevron={false}
-                    onPress={duplicate}
-                  />
-                  <Row
-                    icon={IconRefresh}
-                    title="Reset"
-                    description="Delete your conversations with it, what it remembers for you, and its scheduled work. You'll see the list first."
-                    chevron={false}
-                    onPress={reset}
-                  />
-                  {offer.canDelete ? (
-                    <Row
-                      icon={IconTrash}
-                      tone="danger"
-                      title="Delete"
-                      description={
-                        context.personal
-                          ? "Deletes it. You can still read your conversations with it. You can't undo this."
-                          : "Deletes it for everyone. You can't undo this."
-                      }
-                      chevron={false}
-                      onPress={remove}
-                    />
-                  ) : null}
                 </Rows>
               </Section>
-            ) : null}
-          </>
-        )}
-      </ScreenScrollView>
+              <Section title="Settings for this Bot">
+                <Rows>
+                  <Row
+                    icon={IconDeviceDesktop}
+                    title="Computer"
+                    description="Watch its screen, or take over."
+                    onPress={() =>
+                      router.push({ pathname: "/computer", params: { botId } })
+                    }
+                  />
+                  <Row
+                    icon={IconBrain}
+                    title="Memory"
+                    description="What it knows about you and your work."
+                    onPress={() => router.push("/memory")}
+                  />
+                  <Row
+                    icon={IconBook}
+                    title="Skills"
+                    description="What it knows how to do."
+                    onPress={() => router.push("/skills")}
+                  />
+                  <Row
+                    icon={IconPlug}
+                    title="Apps"
+                    description="The services it can reach."
+                    onPress={() =>
+                      router.push({ pathname: "/plugins", params: { botId } })
+                    }
+                  />
+                  <Row
+                    icon={IconChecks}
+                    title="Approvals"
+                    description="When it stops and asks you."
+                    onPress={() =>
+                      router.push({ pathname: "/rules", params: { botId } })
+                    }
+                  />
+                  <Row
+                    icon={IconSettings}
+                    title="Setup"
+                    description="Its name, instructions and model."
+                    onPress={() =>
+                      router.push({ pathname: "/bot-setup", params: { botId } })
+                    }
+                  />
+                  {profile &&
+                  mayOpenSharing(profile, {
+                    ...context,
+                    published: Boolean(published.data),
+                  }) ? (
+                    <Row
+                      icon={IconUsersGroup}
+                      title="Sharing"
+                      description={
+                        published.data === undefined
+                          ? undefined
+                          : sharingSummary(
+                              published.data ?? undefined,
+                              profile.visibility,
+                              context.organizationName,
+                            )
+                      }
+                      onPress={() =>
+                        router.push({
+                          pathname: "/bot-sharing",
+                          params: { botId },
+                        })
+                      }
+                    />
+                  ) : null}
+                  {context.personal ? null : (
+                    <Row
+                      icon={IconDeviceMobile}
+                      title="Reaching you"
+                      description={
+                        reach.data
+                          ? reachSummary(
+                              reach.data.map(
+                                (destination) => destination.transport,
+                              ),
+                            )
+                          : undefined
+                      }
+                      onPress={() =>
+                        router.push({
+                          pathname: "/bot-reach",
+                          params: { botId },
+                        })
+                      }
+                    />
+                  )}
+                </Rows>
+              </Section>
+              {profile && offer ? (
+                <Section title="Manage">
+                  <Rows>
+                    <Row
+                      icon={IconPin}
+                      title="Pinned"
+                      description={
+                        offer.assigned
+                          ? "An admin assigned it to you. It stays at the top of your Bots list."
+                          : profile.pinned
+                            ? `At the top of your Bots list.${onlyYours}`
+                            : `Keep it at the top of your Bots list.${onlyYours}`
+                      }
+                      trailing={
+                        <Toggle
+                          label="Pinned"
+                          value={profile.pinned || offer.assigned}
+                          disabled={offer.assigned || Boolean(action.busy)}
+                          onValueChange={setPinned}
+                        />
+                      }
+                    />
+                    <Row
+                      icon={IconEyeOff}
+                      title="Hidden"
+                      description={
+                        offer.assigned
+                          ? "An admin assigned it to you. You can't hide it."
+                          : profile.hidden
+                            ? `Under Hidden on your Bots list.${onlyYours}`
+                            : `Take it off your Bots list.${onlyYours}`
+                      }
+                      trailing={
+                        <Toggle
+                          label="Hidden"
+                          value={profile.hidden}
+                          disabled={offer.assigned || Boolean(action.busy)}
+                          onValueChange={setHidden}
+                        />
+                      }
+                    />
+                    <Row
+                      icon={IconCopy}
+                      title="Duplicate"
+                      description="Make your own copy. Its conversations and keys aren't copied."
+                      chevron={false}
+                      onPress={duplicate}
+                    />
+                    <Row
+                      icon={IconRefresh}
+                      title="Reset"
+                      description="Delete your conversations with it, what it remembers for you, and its scheduled work. You'll see the list first."
+                      chevron={false}
+                      onPress={reset}
+                    />
+                    {offer.canDelete ? (
+                      <Row
+                        icon={IconTrash}
+                        tone="danger"
+                        title="Delete"
+                        description={
+                          context.personal
+                            ? "Deletes it. You can still read your conversations with it. You can't undo this."
+                            : "Deletes it for everyone. You can't undo this."
+                        }
+                        chevron={false}
+                        onPress={remove}
+                      />
+                    ) : null}
+                  </Rows>
+                </Section>
+              ) : null}
+            </View>
+          )
+        }
+      />
     </Screen>
   );
 }

@@ -58,8 +58,34 @@ describe("reading a message", () => {
       ),
     ).toEqual({
       kind: "activity",
-      activity: { channelId: "c1", organizationId: "org-a", busy: true },
+      // Its newest message too, which a search's matches take as said (src/query-client.ts writeNewestMessage).
+      activity: {
+        channelId: "c1",
+        organizationId: "org-a",
+        busy: true,
+        lastMessage: "Hi",
+      },
     });
+    expect(
+      readMessage(
+        JSON.stringify({
+          channelId: "c1",
+          lastMessage: null,
+          lastMessageAt: "2026-12-06T09:00:00.000Z",
+        }),
+      ),
+    ).toEqual({
+      kind: "activity",
+      activity: {
+        channelId: "c1",
+        lastMessage: null,
+        lastMessageAt: "2026-12-06T09:00:00.000Z",
+      },
+    });
+    // Anything but a string or null isn't said.
+    expect(
+      readMessage(JSON.stringify({ channelId: "c1", lastMessage: 5 })),
+    ).toEqual({ kind: "activity", activity: { channelId: "c1" } });
     expect(
       readMessage(JSON.stringify({ channelId: "c1", deleted: true })),
     ).toEqual({

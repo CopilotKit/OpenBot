@@ -212,7 +212,7 @@ paths:
         - Bots
       operationId: listBots
       summary: List Bots
-      description: 'Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment. Somebody else''s private Bot is never among them, an admin''s list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people''s private Bots included, for an admin''s screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else''s private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot''s withheld). Every Bot a person owns comes with its owner there (see the Bot''s owner). A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment (orderBy=name orders them by name instead). search and group narrow the list, and leaving them out lists every Bot as before. To read some Bots by id, use readBots. Somebody else''s private Bot is never among them, an admin''s list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people''s private Bots included, for an admin''s screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else''s private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot''s withheld). Every Bot a person owns comes with its owner there (see the Bot''s owner). A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -234,6 +234,32 @@ paths:
               - caller
               - organization
             default: caller
+        - name: search
+          in: query
+          description: Part of a Bot's name or subtitle, matched without regard to case. A withheld Bot is matched by its name alone. Leading and trailing spaces are ignored; empty lists every Bot.
+          schema:
+            type: string
+            maxLength: 200
+            pattern: ^[^\x00]*$
+        - name: group
+          in: query
+          description: 'Only one section of the caller''s list, each Bot in exactly one: pinned, the Bots the caller pinned and the ones an admin assigned to them; mine, the rest of the caller''s own; included, the rest of the ones that come with OpenBot; shared, every other one. Every Bot when absent. Not with scope=organization.'
+          schema:
+            type: string
+            enum:
+              - pinned
+              - mine
+              - shared
+              - included
+        - name: orderBy
+          in: query
+          description: created, oldest first and by id among Bots made at the same moment; name, by name without regard to case and then by id, so the copies of one Bot each person has come together.
+          schema:
+            type: string
+            enum:
+              - created
+              - name
+            default: created
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -624,13 +650,16 @@ paths:
         - Audit events
       operationId: getAuditEventVocabulary
       summary: Read what the audit filters can name
-      description: 'Return what a filter on the audit trail can name in this organization: its Bots, its people, the apps and tools the trail has seen, and the boundary rules, both the policy''s current ones and any that refused something in the trail. These are the only values a question asked of the trail can turn into. Only an administrator may read it.'
+      description: 'Return what a filter on the audit trail can name in this organization: its Bots, its people, the apps and tools the trail has seen, and the boundary rules, both the policy''s current ones and any that refused something in the trail. These are the only values a question asked of the trail can turn into. Only an administrator may read it. With since, the tools'' calls and the rules'' refusals count only the events after that moment, and only rules that refused something since then are added to the policy''s own. With omit, the lists it names come back empty without being read: an organization with tens of thousands of Bots and people pages and searches those with listAuditVocabularyBots and listOrganizationMembers instead. Without either, the answer is what it has always been: every Bot, people up to 1,000, and counts over the whole trail.'
       x-openbot-singleton: true
       security:
         - webSession: []
         - appOAuth:
             - audit-events:read
         - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/AuditVocabularySince'
+        - $ref: '#/components/parameters/AuditVocabularyOmit'
       responses:
         '200':
           description: What the audit filters can name.
@@ -646,6 +675,56 @@ paths:
               examples:
                 vocabulary:
                   $ref: '#/components/examples/AuditVocabularyExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/audit-events/vocabulary/bots:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Audit events
+      operationId: listAuditVocabularyBots
+      summary: List the Bots an audit filter can name
+      description: 'Return one page of the Bots the audit trail''s Bot filter can name: the same Bots the vocabulary lists, each with whose it is, ordered by name and then id. Every person has their own copy of the Bots OpenBot starts with, under one name, so the owner tells them apart. search narrows them to the Bots whose name, or whose owner''s name or address, holds what was typed, ignoring case; what is typed is matched as itself. A missing cursor starts at the first Bot and nextCursor null ends the list. A cursor belongs to the search that made it. Only an administrator may read it.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - audit-events:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/AuditVocabularyBotSearch'
+        - $ref: '#/components/parameters/AuditVocabularyBotId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of Bots.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditVocabularyBotPage'
+              examples:
+                firstPage:
+                  $ref: '#/components/examples/AuditVocabularyBotPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -3957,7 +4036,7 @@ paths:
         - Conversations
       operationId: listConversationMessages
       summary: List the messages in a conversation
-      description: Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
+      description: Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
       security:
         - webSession: []
         - appOAuth:
@@ -4577,7 +4656,7 @@ paths:
         - Tasks
       operationId: listTasks
       summary: List tasks
-      description: 'Return one page of the caller''s tasks: the open ones, and the ones marked done in the last 7 days, newest first. Each says where it stands and what it needs from the person. With status, only the tasks that stand at one of those, so a screen of what waits on the person reads those and not every task. A server from before status reads every task, so a client keeps its own check on each task''s status. A missing cursor starts at the first page and nextCursor null ends the list. How many tasks of each Bot''s wait on the person, with no list, is listBotAttention.'
+      description: 'Return one page of the caller''s tasks: the open ones, and the ones marked done in the last 7 days, newest first, every one a page at a time however many there are. Each says where it stands and what it needs from the person. With status, only the tasks that stand at one of those, so a screen of what waits on the person reads those and not every task. A server from before status reads every task, so a client keeps its own check on each task''s status. A missing cursor starts at the first page and nextCursor null ends the list. How many tasks of each Bot''s wait on the person, with no list, is listBotAttention.'
       security:
         - webSession: []
         - appOAuth:
@@ -6583,7 +6662,7 @@ paths:
         - Apps
       operationId: getApp
       summary: Read one app
-      description: Return one app added here, as listApps answers it. Anybody signed in may read it.
+      description: Return one app added here, as listApps answers it, with every action it offers. To read an app's actions a page at a time, or search them, use listAppTools. Anybody signed in may read it.
       security:
         - webSession: []
         - appOAuth:
@@ -6786,6 +6865,60 @@ paths:
           $ref: '#/components/responses/AppServiceFailed'
         '503':
           $ref: '#/components/responses/AppDirectoryUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/apps/{appId}/tools:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AppId'
+    get:
+      tags:
+        - Apps
+      operationId: listAppTools
+      summary: List one app's actions
+      description: Return one page of the actions an app added here offers, each as getApp's tools hold it, with the Bots that may use it. An app can offer hundreds of actions, so this reads them a page at a time where getApp answers every one. Actions come by name, compared character by character, so capitals come before small letters. search narrows the list to actions whose name or description holds it, ignoring case. total says how many actions match across every page. Anybody signed in may read it. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search that made it, so changing the search starts again without one.
+      security:
+        - webSession: []
+        - appOAuth:
+            - apps:read
+        - apiKey: []
+      parameters:
+        - name: search
+          in: query
+          description: Part of an action's name or description, matched without regard to case. Leading and trailing spaces are ignored; empty lists every action.
+          schema:
+            type: string
+            maxLength: 200
+            pattern: ^[^\x00]*$
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the app's actions.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppToolPage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/AppToolPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/AppNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/apps/{appId}/refresh:
@@ -11510,7 +11643,7 @@ paths:
         - Routines
       operationId: listRoutineRuns
       summary: List a routine's runs
-      description: 'Return one page of the routine''s newest runs, newest first: how each ended and what started it. What a run said is not kept here: it is in the routine''s conversation, where the Bot posted it. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the routine''s runs, newest first, every run it ever had a page at a time: how each ended and what started it. What a run said is not kept here: it is in the routine''s conversation, where the Bot posted it. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -12454,7 +12587,7 @@ paths:
         - Goals
       operationId: listGoalRuns
       summary: List a goal's runs
-      description: Return one page of the goal's newest runs, newest first, each with how it ended and what the Bot said. A missing cursor starts at the first page and nextCursor null ends the list.
+      description: Return one page of the goal's runs, newest first, every run it ever had a page at a time, each with how it ended and what the Bot said. A missing cursor starts at the first page and nextCursor null ends the list.
       security:
         - webSession: []
         - appOAuth:
@@ -13200,7 +13333,7 @@ paths:
         - Organizations
       operationId: listOrganizationMembers
       summary: List an organization's members
-      description: 'Return one page of the organization''s members, in the order they joined. Any member can read it. search narrows the list to the members whose name or address matches it, ignoring case, best matches first: those whose name, a word of their name (a first or a last name) or their address starts with it, then those whose name or address holds it, each group in alphabetical order of name, then address. A search finds only this organization''s current members: never somebody it removed, somebody turned away from this OpenBot, or a member of another organization only. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search that made it, so changing the search starts again without one.'
+      description: 'Return one page of the organization''s members, in the order they joined. Any member can read it. search narrows the list to the members whose name or address matches it, ignoring case, best matches first: those whose name, a word of their name (a first or a last name) or their address starts with it, then those whose name or address holds it, each group in alphabetical order of name, then address. A search finds only this organization''s current members: never somebody it removed, somebody turned away from this OpenBot, or a member of another organization only. role narrows the list, or the search, to the members with any of the roles named, such as owner,admin for who to ask when only an admin can take a step, so nobody reads the whole organization to find them. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search and the roles that made it, so changing either starts again without one.'
       security:
         - webSession: []
         - appOAuth:
@@ -13214,6 +13347,17 @@ paths:
             type: string
             maxLength: 200
             pattern: ^[^\x00]*$
+        - name: role
+          in: query
+          description: Only the members with any of these roles, separated by commas, such as owner,admin. Leaving it out lists every member, as before.
+          style: form
+          explode: false
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 3
+            items:
+              $ref: '#/components/schemas/PersonRole'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -13339,6 +13483,74 @@ paths:
           $ref: '#/components/responses/ServerError'
         '503':
           $ref: '#/components/responses/OrganizationNotDeleted'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/members/read:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Organizations
+      operationId: readOrganizationMembers
+      summary: Read the members named, by their ids
+      description: 'Return the members of the organization among the people named, by their ids, in the order they joined: what a screen needs to put a name to the people on the rows it shows, such as an audit trail''s, without reading the whole organization. Somebody named who isn''t a member now is left out. The ids travel in the body, never the address. Any member can read it, as they can the list. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the members again.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - organizations:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationMembersRequest'
+            examples:
+              request:
+                value:
+                  ids:
+                    - usr_01HZX5Q8
+                    - usr_01HZX7R2
+      responses:
+        '200':
+          description: The members among those named.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationMembers'
+              examples:
+                named:
+                  value:
+                    members:
+                      - id: usr_01HZX5Q8
+                        email: ada@example.com
+                        name: Ada Lovelace
+                        image: null
+                        role: admin
+                        joinedAt: '2026-11-02T09:14:00.000Z'
+                        removable: true
+                        assignableRoles: []
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/members/{personId}:
@@ -14572,7 +14784,7 @@ paths:
         - Approvals
       operationId: listApprovals
       summary: List a person's approvals
-      description: 'Return one page of the actions a person''s Bots asked them about before running: the ones still waiting, and the recent ones already decided, newest first, up to the last hundred. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the actions a person''s Bots asked them about before running, newest first: every one still waiting, however old, and the last hundred besides, decided or not. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -14678,7 +14890,7 @@ paths:
         - Approvals
       operationId: listQuestions
       summary: List the questions a person's Bots asked
-      description: Return one page of the questions a person's Bots asked them and still wait on, newest first, up to the last hundred. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+      description: 'Return one page of the questions a person''s Bots asked them and still wait on, newest first: every one, however many there are, a page at a time. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -15124,13 +15336,14 @@ paths:
         - Approvals
       operationId: listConversationGrants
       summary: List what a person allowed for a conversation
-      description: Return one page of the person's "Allow for this conversation" answers still in force, in every conversation, newest first, up to the last hundred. One ends when the person turns it off or deletes its conversation. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+      description: 'Return one page of the person''s "Allow for this conversation" answers still in force, newest first: every one, however many there are, in every conversation, or with conversationId in that one conversation. One ends when the person turns it off or deletes its conversation. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
             - approvals:read
         - apiKey: []
       parameters:
+        - $ref: '#/components/parameters/ConversationGrantConversation'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -16391,13 +16604,15 @@ paths:
         - What-if
       operationId: getWhatIfVocabulary
       summary: Read what an action can name
-      description: 'Return what an action can name in this organization: its Bots and their owners, its people, its directory groups, and its apps with their tools. These are the only values an action may hold. Only an administrator may read it.'
+      description: 'Return what an action can name in this organization: its Bots and their owners, its people, its directory groups, and its apps with their tools. These are the only values an action may hold. Only an administrator may read it. With omit, the lists it names come back empty without being read: an organization with tens of thousands of Bots and people pages and searches those with listWhatIfVocabularyBots and listOrganizationMembers instead. Without it, the answer is what it has always been: every Bot, and people up to 1,000.'
       x-openbot-singleton: true
       security:
         - webSession: []
         - appOAuth:
             - audit-events:read
         - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/WhatIfVocabularyOmit'
       responses:
         '200':
           description: What an action can name.
@@ -16413,6 +16628,56 @@ paths:
               examples:
                 vocabulary:
                   $ref: '#/components/examples/WhatIfVocabularyExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/what-if/vocabulary/bots:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - What-if
+      operationId: listWhatIfVocabularyBots
+      summary: List the Bots an action can name
+      description: 'Return one page of the Bots an action can name: the same Bots the what-if vocabulary lists, each with whose it is, ordered by name and then id. Every person has their own copy of the Bots OpenBot starts with, under one name, so the owner tells them apart, and an action runs on its Bot''s owner''s account unless somebody says otherwise. search narrows them to the Bots whose name, or whose owner''s name or address, holds what was typed, ignoring case; what is typed is matched as itself. A missing cursor starts at the first Bot and nextCursor null ends the list. A cursor belongs to the search that made it. Only an administrator may read it.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - audit-events:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/WhatIfVocabularyBotSearch'
+        - $ref: '#/components/parameters/WhatIfVocabularyBotId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of Bots.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WhatIfVocabularyBotPage'
+              examples:
+                firstPage:
+                  $ref: '#/components/examples/WhatIfVocabularyBotPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -17079,6 +17344,64 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/BotForbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/read:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Bots
+      operationId: readBots
+      summary: Read some Bots by id
+      description: 'Return the Bots named in the body that the caller can see, shown or hidden, as listBots returns each, for a screen that has ids and needs their names, avatars or owners without reading every Bot. A Bot the caller can''t see, or that doesn''t exist, is left out rather than refused, and the answer is in no particular order. The ids ride in the body because a hundred of them would make an address longer than proxies carry. scope=organization reads them as Admin''s list of every Bot does, for an admin of the organization only. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the Bots again.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotsRead'
+            examples:
+              request:
+                value:
+                  ids:
+                    - agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+      responses:
+        '200':
+          description: The Bots named that the caller can see.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotsReadResult'
+              examples:
+                found:
+                  $ref: '#/components/examples/BotsReadFound'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
@@ -17786,7 +18109,7 @@ paths:
         - Bots
       operationId: getBotActivity
       summary: Read what a Bot is doing for the caller
-      description: 'Return what a Bot is doing for the caller, in four sections: in progress, scheduled, goals that run only when asked, and recently completed. Each section holds at most its newest items, so this is one view rather than a list to page through. Only the caller''s own work with the Bot is in it.'
+      description: 'Return what a Bot is doing for the caller, in four sections: in progress, scheduled, goals that run only when asked, and recently completed. In progress, scheduled and on demand hold everything that is under way, lined up or waiting on the caller. Completed holds the newest finished work; completedNextCursor, when it is a string, reads the rest with listBotCompletedActivity. Only the caller''s own work with the Bot is in it.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -17808,6 +18131,53 @@ paths:
               examples:
                 working:
                   $ref: '#/components/examples/BotActivityExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/activity/completed:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Bots
+      operationId: listBotCompletedActivity
+      summary: List the work a Bot finished for the caller
+      description: 'Return one page of the work a Bot finished for the caller: its routine and goal runs, the tasks it handed to another Bot or was handed, and its follow-ups, newest first by when each ended, then by id. The first page is the completed section of getBotActivity, and its completedNextCursor is this list''s cursor for the page after it. Only the caller''s own work with the Bot is in it. A missing cursor starts at the first page and nextCursor null ends the list.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the Bot's finished work for the caller.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotCompletedActivityPage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/BotCompletedActivityPageLast'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -24383,13 +24753,20 @@ paths:
         - Memory
       operationId: listMemories
       summary: List a person's memories
-      description: 'Return one page of what a person''s Bots remember about them in this organization, and in no other they belong to, most recently changed first: the ones they wrote, the ones their Bots formed and are waiting for their review, the ones read in from their sources, and the ones the backend holds for them that OpenBot formed no record of, after OpenBot''s own. Paused memories are included; forgotten ones are not. Only the person themselves may list them: an administrator can''t either. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of what a person''s Bots remember about them in this organization, and in no other they belong to, most recently changed first: the ones they wrote, the ones their Bots formed and are waiting for their review, the ones read in from their sources, and the ones the backend holds for them that OpenBot formed no record of, after OpenBot''s own. Paused memories are included; forgotten ones are not. Only the person themselves may list them: an administrator can''t either. A missing cursor starts at the first page and nextCursor null ends the list. Every memory is listed, however many there are: follow nextCursor to the end. A page can hold fewer memories than limit, even none, and still have a nextCursor; only nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
             - memories:read
         - apiKey: []
       parameters:
+        - name: search
+          in: query
+          description: Part of a memory's words or of where it came from, matched without regard to case. Leading and trailing spaces are ignored; empty lists every memory. A cursor from one search is refused with another.
+          schema:
+            type: string
+            maxLength: 200
+            pattern: ^[^\x00]*$
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -24419,6 +24796,8 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MemoryListUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
     post:
@@ -26138,7 +26517,7 @@ paths:
         - Approvals
       operationId: listConversationApprovals
       summary: List a person's approvals in one conversation
-      description: 'Return one page of the actions a person''s Bots asked them about in one of their conversations, however long ago: the ones still waiting and every one already decided, newest first. Unlike the person''s whole list, which keeps only the last hundred, this reaches every approval the conversation has, so an old conversation can still show what the person answered. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them, and only the approvals they were asked: anybody else''s conversation, and one that does not exist, reads as an empty list. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the actions a person''s Bots asked them about in one of their conversations, however long ago: the ones still waiting and every one already decided, newest first. Unlike the person''s whole list, which keeps what still waits and the last hundred, this reaches every approval the conversation has, so an old conversation can still show what the person answered. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them, and only the approvals they were asked: anybody else''s conversation, and one that does not exist, reads as an empty list. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -30255,6 +30634,38 @@ components:
       description: 'Events whose call was signed in in any of these ways, separated by commas: session, api-key or app-token. Events with none recorded match none of them.'
       schema:
         $ref: '#/components/schemas/AuditFilterText'
+    AuditVocabularySince:
+      name: since
+      in: query
+      description: Count the tools' calls and the rules' refusals only from the events after this moment, and add only the rules that refused something since then. Leaving it out counts the whole trail, as before.
+      schema:
+        type: string
+        format: date-time
+    AuditVocabularyOmit:
+      name: omit
+      in: query
+      description: 'Lists to leave out, separated by commas: bots, people. Each comes back as an empty list and is not read. A value outside those is ignored. Leaving it out lists both, as before.'
+      schema:
+        type: string
+        maxLength: 256
+        pattern: ^[^\x00]*$
+    AuditVocabularyBotSearch:
+      name: search
+      in: query
+      description: Part of a Bot's name, or of its owner's name or address, matched without regard to case. Leading and trailing spaces are ignored; empty lists every Bot.
+      schema:
+        type: string
+        maxLength: 200
+        pattern: ^[^\x00]*$
+    AuditVocabularyBotId:
+      name: id
+      in: query
+      description: 'Only the Bot with this id: how a page names a Bot it hasn''t met, that an action, a filter or a link already holds. With search, both must hold. A Bot the list doesn''t have answers an empty page.'
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
     ConversationLimit:
       name: limit
       in: query
@@ -30551,6 +30962,17 @@ components:
         maxLength: 200
         pattern: \S
       example: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f
+    ConversationGrantConversation:
+      name: conversationId
+      in: query
+      required: false
+      description: 'Only the answers given in this one conversation, by the thread its messages are in: the threadId each answer names. Left out, every conversation''s. A cursor belongs to the conversation it was given for, so changing it starts again without one.'
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+      example: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
     ConversationGrantId:
       name: conversationGrantId
       in: path
@@ -30581,6 +31003,31 @@ components:
         minimum: 1
         maximum: 50
         default: 25
+    WhatIfVocabularyOmit:
+      name: omit
+      in: query
+      description: 'Lists to leave out, separated by commas: bots, people. Each comes back as an empty list and is not read. A value outside those is ignored. Leaving it out lists both, as before.'
+      schema:
+        type: string
+        maxLength: 256
+        pattern: ^[^\x00]*$
+    WhatIfVocabularyBotSearch:
+      name: search
+      in: query
+      description: Part of a Bot's name, or of its owner's name or address, matched without regard to case. Leading and trailing spaces are ignored; empty lists every Bot.
+      schema:
+        type: string
+        maxLength: 200
+        pattern: ^[^\x00]*$
+    WhatIfVocabularyBotId:
+      name: id
+      in: query
+      description: 'Only the Bot with this id: how a page names a Bot it hasn''t met, that an action, a filter or a link already holds. With search, both must hold. A Bot the list doesn''t have answers an empty page.'
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
     AuditEventId:
       name: auditEventId
       in: path
@@ -32605,6 +33052,9 @@ components:
         runStateByReference:
           type: boolean
           description: 'Whether, where `runPartsByReference` is true, a run or a join of a conversation may also send the large pieces of its `state` by reference: each one under `openbotRunParts.state`, a list of `{ "path", "hash", "value"? }` where `path` is the keys that lead to the piece from the top of `state` (none for the whole state) and `hash` is the SHA-256, in hex, of the piece''s JSON, with `null` sent in `state` where each piece sits. Which pieces go is the shared rule in `shared/run-parts.ts` (`stateParts`). The server keeps the state every run ends on, so the pieces of a state the server''s own runs left may be named by hash from the next run on; it puts each piece back where it sat before the run goes anywhere, so the state each Bot is sent is the state as it would have been sent whole. A piece it doesn''t hold is refused like any part, 409 RUN_PARTS_NEEDED, and nothing runs: send the run again with every value. Absent or false, send `state` whole, as an OpenBot from before this refuses a run that names its state''s pieces (400).'
+        runHistoryByReference:
+          type: boolean
+          description: 'Whether, where `runPartsByReference` is true, a run may leave out the older part of its conversation, so a client that holds only the newest messages of a long conversation (the newest page of the thread''s messages, and the older pages the person scrolled back to) need not read and send the rest. The run then sends `openbotRunParts.history`, `{ "before": "<id>" }`, where the id is its first message''s, and that message is one the conversation''s stored history holds. The server puts every stored message before it back in front of the run''s messages before the run goes anywhere, so the conversation each Bot is sent is the one the client would have sent whole. A message the stored history doesn''t hold is refused like a part the server doesn''t hold, 409 RUN_PARTS_NEEDED, and nothing runs: read the whole history and send the run again with every message. Absent or false, send every message, as an OpenBot from before this refuses a run that names its history (400).'
         managedWindowsComputers:
           type: boolean
           description: 'Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can''t make one right now, which the list''s creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn''t ask.'
@@ -34384,6 +34834,59 @@ components:
         - browser
         - windows
       description: The computer it works on. browser unless set; windows, the Windows computer of the person it works for, wherever Windows computers are on. Absent leaves it as it is. Experimental.
+    AuditVocabularyBotOwner:
+      type: object
+      description: The person a Bot belongs to.
+      required:
+        - id
+        - name
+        - email
+      properties:
+        id:
+          type: string
+          description: Their user id, as actorUserId names them.
+        name:
+          type:
+            - string
+            - 'null'
+        email:
+          type: string
+    AuditVocabularyBot:
+      type: object
+      description: One Bot an audit filter can name, with whose it is.
+      required:
+        - id
+        - name
+        - owner
+      properties:
+        id:
+          type: string
+          description: The Bot's id, as the bot filter takes it.
+        name:
+          type: string
+        owner:
+          description: Whose it is. Null when nobody owns it, so it is for everyone, or when its owner's account is gone.
+          oneOf:
+            - $ref: '#/components/schemas/AuditVocabularyBotOwner'
+            - type: 'null'
+    AuditVocabularyBotPage:
+      type: object
+      required:
+        - bots
+        - nextCursor
+      properties:
+        bots:
+          type: array
+          description: By name, then by id.
+          items:
+            $ref: '#/components/schemas/AuditVocabularyBot'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
     ServiceTermsVersionId:
       type: string
       minLength: 1
@@ -36715,6 +37218,29 @@ components:
         everyBot:
           type: boolean
           description: 'True gives the app to every Bot in the organization, and to every Bot made later. False takes back what giving it to every Bot gave. What a Bot was given any other way stays. Routines and OpenBot settings are every Bot''s already: true changes nothing, and false is refused.'
+    AppToolPage:
+      type: object
+      required:
+        - tools
+        - nextCursor
+        - total
+      properties:
+        tools:
+          type: array
+          description: By name, compared character by character.
+          items:
+            $ref: '#/components/schemas/AppTool'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+        total:
+          type: integer
+          minimum: 0
+          description: How many actions match this search across every page, so a screen can say how many there are while it reads only the first page.
     AppAccountModeRequest:
       type: object
       additionalProperties: false
@@ -41302,6 +41828,32 @@ components:
           maxLength: 100
           pattern: ^[^\x00]*[^\s\x00][^\x00]*$
           description: What people call it.
+    OrganizationMembersRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - ids
+      properties:
+        ids:
+          type: array
+          description: The people, by their ids, at most 100.
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: \S
+    OrganizationMembers:
+      type: object
+      required:
+        - members
+      properties:
+        members:
+          type: array
+          description: The members among those named, in the order they joined. Somebody named who isn't a member now is left out.
+          items:
+            $ref: '#/components/schemas/OrganizationMember'
     UpdateOrganizationMemberRequest:
       type: object
       additionalProperties: false
@@ -44019,6 +44571,59 @@ components:
                     destructive:
                       type: boolean
                       description: The app marks the tool destructive.
+    WhatIfVocabularyBotOwner:
+      type: object
+      description: The person a Bot belongs to, whose account it runs on unless somebody says otherwise.
+      required:
+        - id
+        - name
+        - email
+      properties:
+        id:
+          type: string
+          description: Their user id, as an action's person names them.
+        name:
+          type:
+            - string
+            - 'null'
+        email:
+          type: string
+    WhatIfVocabularyBot:
+      type: object
+      description: One Bot an action can name, with whose it is.
+      required:
+        - id
+        - name
+        - owner
+      properties:
+        id:
+          type: string
+          description: The Bot's id, as an action's bot names it.
+        name:
+          type: string
+        owner:
+          description: Whose it is. Null when nobody owns it, or when its owner's account is gone.
+          oneOf:
+            - $ref: '#/components/schemas/WhatIfVocabularyBotOwner'
+            - type: 'null'
+    WhatIfVocabularyBotPage:
+      type: object
+      required:
+        - bots
+        - nextCursor
+      properties:
+        bots:
+          type: array
+          description: By name, then by id.
+          items:
+            $ref: '#/components/schemas/WhatIfVocabularyBot'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
     WhatIfQuestion:
       type: object
       additionalProperties: false
@@ -44708,6 +45313,38 @@ components:
             - string
             - 'null'
           description: Why the test failed, in words a person can act on. Null when ok is true.
+    BotsRead:
+      type: object
+      additionalProperties: false
+      required:
+        - ids
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: The Bots to read, by id, at most 100.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[^\x00]*$
+        scope:
+          type: string
+          enum:
+            - caller
+            - organization
+          default: caller
+          description: caller, as the caller's own list; organization, as Admin's list of every Bot, for an admin of the organization only.
+    BotsReadResult:
+      type: object
+      required:
+        - bots
+      properties:
+        bots:
+          type: array
+          items:
+            $ref: '#/components/schemas/Bot'
     BotCallbackToken:
       type: object
       required:
@@ -44953,6 +45590,27 @@ components:
           description: The most recently finished, newest first.
           items:
             $ref: '#/components/schemas/BotActivityItem'
+        completedNextCursor:
+          type:
+            - string
+            - 'null'
+          description: The cursor for listBotCompletedActivity that reads the finished work after the last item of completed. Null when completed holds all of it. Absent from a server older than it, which offers no more than completed.
+    BotCompletedActivityPage:
+      type: object
+      required:
+        - completed
+        - nextCursor
+      properties:
+        completed:
+          type: array
+          description: Finished work, newest first by when it ended, then by id.
+          items:
+            $ref: '#/components/schemas/BotActivityItem'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: The cursor for the next page, or null at the end.
     StopBotHandoffRequest:
       type: object
       additionalProperties: false
@@ -59467,6 +60125,27 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    MemoryListUnavailable:
+      description: The list had reached the memories only the backend holds, and the backend can't be reached right now, so the page can't go on from the cursor. Asking again with the same cursor may work.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            unreachable:
+              value:
+                type: https://open.bot/errors/memory-unavailable
+                title: Memory is unavailable.
+                status: 503
+                detail: The rest of your memories are kept in OpenBot's backend, which can't be reached right now. Try again.
+                code: MEMORY_UNAVAILABLE
+                category: dependency
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
     InvalidMemory:
       description: A field is missing, blank once trimmed or too long, the change is empty, or it pauses or reviews a memory only the backend holds.
       headers:
@@ -61453,6 +62132,7 @@ components:
         computerStepsByReference: true
         runPartsByReference: true
         runStateByReference: true
+        runHistoryByReference: true
         managedWindowsComputers: false
         attachmentLimits:
           imageBytes: 104857600
@@ -61904,6 +62584,26 @@ components:
             isolationActive: false
             isolationOffReason: null
         nextCursor: null
+    AuditVocabularyBotPageExample:
+      summary: Two copies of one Bot, told apart by whose each is, and a Bot for everyone.
+      value:
+        bots:
+          - id: general-assistant-2b7c
+            name: General Assistant
+            owner:
+              id: user_2b7c
+              name: Dana Reyes
+              email: dana@example.com
+          - id: general-assistant-9f1e
+            name: General Assistant
+            owner:
+              id: user_9f1e
+              name: Sam Lee
+              email: sam@example.com
+          - id: research-assistant
+            name: Research Assistant
+            owner: null
+        nextCursor: eyJ2IjoxLCJvIjoiZGVmYXVsdCJ9
     ServiceTermsToAgreeExample:
       summary: OpenBot Cloud, for somebody who hasn't agreed yet.
       value:
@@ -62739,6 +63439,19 @@ components:
             grantedTo:
               - agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
         withdrawn: []
+    AppToolPageExample:
+      summary: One app's actions, on one page.
+      value:
+        tools:
+          - name: web_search_exa
+            ref: exa-authenticated/web_search_exa
+            description: Search the web and return the most relevant pages.
+            effect: read
+            destructive: false
+            grantedTo:
+              - bot_7f3a
+        nextCursor: null
+        total: 1
     AppAccountModePreviewExample:
       summary: What switching to shared would do.
       value:
@@ -64767,6 +65480,26 @@ components:
               - name: send_email
                 effect: write
                 destructive: false
+    WhatIfVocabularyBotPageExample:
+      summary: Two copies of one Bot, told apart by whose each is, and a Bot for everyone.
+      value:
+        bots:
+          - id: general-assistant-2b7c
+            name: General Assistant
+            owner:
+              id: user_2b7c
+              name: Dana Reyes
+              email: dana@example.com
+          - id: general-assistant-8d2f
+            name: General Assistant
+            owner:
+              id: user_8d2f
+              name: Sam Lee
+              email: sam@example.com
+          - id: knowledge
+            name: Knowledge
+            owner: null
+        nextCursor: eyJ2IjoxLCJvIjoiZGVmYXVsdCJ9
     WhatIfReadingExample:
       summary: A question read as a routine sending email.
       value:
@@ -65001,6 +65734,32 @@ components:
         ok: false
         events: []
         reason: The agent refused this request. If it needs a key, add it as a header.
+    BotsReadFound:
+      summary: The one Bot asked for that the caller can see.
+      value:
+        bots:
+          - id: general-assistant
+            name: General Assistant
+            title: Everyday Work
+            roleDescription: Help with everyday work using clear, concise, and accurate answers.
+            avatarSeed: general-assistant
+            visibility: public
+            hidden: false
+            pinned: false
+            systemOwned: true
+            endpoint: null
+            hasAuth: false
+            hasCallbackToken: false
+            isolated: false
+            framework: OpenBot
+            canManage: false
+            mine: false
+            assignedToMe: false
+            builtIn: false
+            runsOnOpenBotModel: true
+            keyFromOpenBot: false
+            isolationActive: false
+            isolationOffReason: null
     BotCallbackTokenExample:
       summary: A new token.
       value:
@@ -65071,6 +65830,22 @@ components:
             cancellable: true
         onDemand: []
         completed: []
+        completedNextCursor: null
+    BotCompletedActivityPageLast:
+      summary: The last page of a Bot's finished work.
+      value:
+        completed:
+          - id: routine-run:run_3f9a
+            kind: routine
+            title: Morning inbox summary
+            detail: null
+            status: succeeded
+            at: '2026-11-13T09:01:12.000Z'
+            channelId: chn_2b7d
+            needsYou: false
+            stoppable: false
+            cancellable: false
+        nextCursor: null
     BotAttentionPageLast:
       summary: One Bot waiting on the person.
       value:
