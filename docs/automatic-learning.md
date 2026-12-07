@@ -78,6 +78,7 @@ Skills learned from a person's recordings are reviewed in OpenBot, so nobody has
 - **Reading a skill.** Opening a waiting skill shows its SKILL.md, why it was proposed, and the conversations and recordings it came from. Read it before approving or rejecting it.
 - **Learn now.** Where people approve their own skills, and in the personal edition, **Learn now** on Skills starts an analysis at once. In the personal edition, **Approve new skills automatically** is on by default. It approves what is waiting when Skills opens, every 15 minutes, and when it is switched on.
 - **Analysis runs and published skills.** **Analysis runs** and **Published skills** on the Automatic learning page show what Intelligence has analysed and what Bots can now use.
+- **Where Intelligence runs no analysis on request.** An Intelligence whose Learning collects conversations, but has no runs to start or list, answers OpenBot that runs aren't offered (`runsOffered: false`). OpenBot then shows no **Learn now** and no **Analysis runs**, and says instead: "Learning collects your conversations; new Insights arrive with the next Learning engine." Proposed skills, published skills and conversation collection keep working. OpenBot tells this apart from Learning switched off by asking the same space's proposals: when they answer, Learning is on.
 - **Still in the dashboard.** Schedules and insights stay in the Intelligence dashboard.
 
 ## Credentials and permissions
