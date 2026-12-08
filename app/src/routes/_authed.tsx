@@ -1,6 +1,15 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { MutationObserver, type QueryClient } from "@tanstack/react-query";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { approvalPreferencesMutationOptions } from "@/lib/approvals";
+import { desktopLacksCommand, invokeDesktop } from "@/lib/desktop/queries";
+import { desktopShell } from "@/lib/desktop/shell";
+import { completeOnboardingMutationOptions } from "@/lib/onboarding/mutations";
+import {
+  authorizeStarterLaunch,
+  starterLaunchId,
+} from "@/lib/onboarding/starter-launch";
+import { firstTaskFromDestination } from "../../../shared/first-task";
 import { BotLookProvider } from "../components/agents/bot-look";
 import { AppOpenedReport } from "../components/auth/app-opened";
 import { BeingDeletedGate } from "../components/auth/being-deleted-page";
@@ -249,7 +258,44 @@ async function guard({ context, location, preload }: GuardArgs) {
    * (lib/onboarding/destination.ts).
    */
   const next = onboardingDestination(location.href);
-  if (needsOnboarding(user) && location.pathname !== "/onboarding") {
+  const launch = starterLaunchId(
+    new URL(location.href, window.location.origin).searchParams.get("launch"),
+  );
+  let finishedNativeSetup = false;
+  const starter = firstTaskFromDestination(next);
+  if (!preload && launch?.startsWith("desktop-") && starter && desktopShell()) {
+    const setup = await invokeDesktop<{
+      askFirst: boolean | null;
+      local: boolean;
+    } | null>("first_task_setup", { launch }).catch((error: unknown) => {
+      if (desktopLacksCommand(error)) return null;
+      throw error;
+    });
+    if (setup) authorizeStarterLaunch(starter, launch);
+    if (setup && !setup.local)
+      await invokeDesktop("first_task_setup", { launch, applied: true });
+    if (setup?.local && !(await aiConnectionRequired(context.queryClient))) {
+      if (typeof setup.askFirst === "boolean") {
+        await new MutationObserver(
+          context.queryClient,
+          approvalPreferencesMutationOptions(context.queryClient),
+        ).mutate({ enabled: setup.askFirst });
+      }
+      if (needsOnboarding(user)) {
+        await new MutationObserver(
+          context.queryClient,
+          completeOnboardingMutationOptions(context.queryClient),
+        ).mutate(undefined);
+      }
+      await invokeDesktop("first_task_setup", { launch, applied: true });
+      finishedNativeSetup = true;
+    }
+  }
+  if (
+    !finishedNativeSetup &&
+    needsOnboarding(user) &&
+    location.pathname !== "/onboarding"
+  ) {
     if (!preload) forgetSignedIn();
     throw redirect({ to: "/onboarding", search: next ? { next } : {} });
   }

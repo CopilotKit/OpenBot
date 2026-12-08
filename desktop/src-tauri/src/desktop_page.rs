@@ -73,7 +73,7 @@ pub const PLUGIN: &str = "openbot-desktop";
 pub const QUIT_SHORTCUT_PAGE: &str = include_str!("quit-shortcut.js");
 
 /// The permissions a page needs for every command here.
-pub const PERMISSIONS: [&str; 47] = [
+pub const PERMISSIONS: [&str; 48] = [
     "openbot-desktop:allow-connection",
     "openbot-desktop:allow-sign-out",
     "openbot-desktop:allow-sign-in-refused",
@@ -115,6 +115,7 @@ pub const PERMISSIONS: [&str; 47] = [
     "openbot-desktop:allow-settle-ai-connection",
     "openbot-desktop:allow-usage-data",
     "openbot-desktop:allow-set-usage-data",
+    "openbot-desktop:allow-first-task-setup",
     "openbot-desktop:allow-quit",
     "openbot-desktop:allow-zoom",
     "openbot-desktop:allow-move-to-cloud",
@@ -182,6 +183,30 @@ pub async fn stop<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), Str
     crate::desktop_connected::nothing_here(&app)?;
     crate::stop_from_menu(app, crate::AskedFrom::Settings);
     Ok(())
+}
+
+/// Read or acknowledge the pending local setup choice for this exact launch.
+#[tauri::command]
+async fn first_task_setup<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    launch: String,
+    applied: Option<bool>,
+) -> Result<Option<serde_json::Value>, String> {
+    let shell = app.state::<crate::Shell>();
+    let mut pending = shell.first_task.lock().unwrap();
+    let Some((expected, ask_first, local)) = pending.as_ref() else {
+        return Ok(None);
+    };
+    if *expected != launch {
+        return Ok(None);
+    }
+    if applied == Some(true) {
+        *pending = None;
+        return Ok(None);
+    }
+    Ok(Some(
+        serde_json::json!({ "askFirst": ask_first, "local": local }),
+    ))
 }
 
 /// Where OpenBot runs: on this computer, or at an address this app is connected to, with the
@@ -769,6 +794,7 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             settle_ai_connection,
             usage_data,
             set_usage_data,
+            first_task_setup,
             quit,
             zoom,
             connection,
@@ -819,7 +845,7 @@ mod tests {
     /// The two 1Password commands are the page's own, each with its permission, listed once.
     #[test]
     fn the_page_may_ask_the_two_1password_commands() {
-        assert_eq!(super::PERMISSIONS.len(), 47);
+        assert_eq!(super::PERMISSIONS.len(), 48);
         for permission in [
             "openbot-desktop:allow-onepassword-available",
             "openbot-desktop:allow-onepassword-fill",

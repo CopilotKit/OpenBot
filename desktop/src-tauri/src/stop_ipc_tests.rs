@@ -298,7 +298,7 @@ mod stop_ipc {
         // Nothing running, so both end at once, and say why.
         tauri::async_runtime::block_on(desktop_page::restart(app.handle().clone()))
             .expect_err("nothing to restart");
-        tauri::async_runtime::block_on(show_openbot(app.handle().clone()))
+        tauri::async_runtime::block_on(show_openbot(app.handle().clone(), None, None, None))
             .expect_err("nothing to show");
 
         let entries = entries(&log);

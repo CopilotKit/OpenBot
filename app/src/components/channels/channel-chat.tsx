@@ -3920,7 +3920,10 @@ export function ChannelChat({
       agentId={localAgentId}
       threadId={channel.threadId}
     >
-      <ConversationProvider ask={copyShown ? null : askFromComponent}>
+      <ConversationProvider
+        ask={copyShown ? null : askFromComponent}
+        channelId={channel.id}
+      >
         <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
           <VoiceCallWidget
             call={call}

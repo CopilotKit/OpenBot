@@ -11,6 +11,7 @@
     "openbot-desktop:allow-zoom",
     "openbot-desktop:allow-usage-data",
     "openbot-desktop:allow-set-usage-data",
+    "openbot-desktop:allow-first-task-setup",
     {
       "identifier": "opener:allow-open-url",
       "allow": [{ "url": "https://*" }, { "url": "http://*" }]

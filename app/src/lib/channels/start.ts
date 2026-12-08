@@ -176,6 +176,7 @@ export function useStartChannel(
    * the message while the conversation is being made, and lets it go once the conversation has it.
    */
   sentFrom?: string,
+  onConversationOpened?: (channelId: string) => void,
 ) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -228,6 +229,7 @@ export function useStartChannel(
         stashFirstMessage(channelId, text, attachments);
         // Its row in the lists says these words until the server's own line for it arrives.
         noteStartedOpening(channelId, text);
+        onConversationOpened?.(channelId);
         if (sentFrom) forgetSavedDraft(sentFrom);
         if (pendingId !== undefined) {
           // Remembered whether or not they are looking, so coming back to the placeholder opens it.

@@ -1245,7 +1245,7 @@ mod connected_ipc {
             tauri::async_runtime::block_on(desktop_page::stop(shell.handle().clone())),
             Err(refused.to_owned())
         );
-        let shown = tauri::async_runtime::block_on(show_openbot(shell.handle().clone()))
+        let shown = tauri::async_runtime::block_on(show_openbot(shell.handle().clone(), None, None, None))
             .expect_err("there is no OpenBot here to show");
         assert_eq!(shown.said, refused);
         assert_eq!(

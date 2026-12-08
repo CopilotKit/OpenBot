@@ -54,6 +54,7 @@ type AnswerPrompt = Box<dyn FnMut(&app_update::Prompt) -> bool + Send>;
 
 #[derive(Default)]
 struct Shell {
+    first_task: Mutex<Option<(String, Option<bool>, bool)>>,
     /// An upgrade, or the app updating itself, excludes ordinary Start/Repair without replacing
     /// the supervisor.
     updating: std::sync::atomic::AtomicBool,
@@ -8186,7 +8187,13 @@ where
 /// and naming one guesses wrong half the time. Never the word `localhost`: it does not resolve the
 /// same way on every operating system, which is the whole reason both are asked.
 #[tauri::command]
-async fn show_openbot<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), Problem> {
+async fn show_openbot<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    starter: Option<String>,
+    launch: Option<String>,
+    ask_first: Option<bool>,
+) -> Result<(), Problem> {
+    let next = desktop_connected::starter_destination(starter.as_deref(), launch.as_deref())?;
     let asked = std::time::Instant::now();
     log::info!("[show] asked");
     // Connected to an OpenBot that runs elsewhere, this computer's own is not looked for.
@@ -8196,7 +8203,10 @@ async fn show_openbot<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(),
     }
     let shown = tauri::async_runtime::spawn_blocking(move || {
         let ports = ports_for_shell(&app)?;
-        show_openbot_on(app, &ports)
+        *app.state::<Shell>().first_task.lock().unwrap() = launch
+            .filter(|_| starter.is_some())
+            .map(|launch| (format!("desktop-{launch}"), ask_first, true));
+        show_openbot_on_page(app, &ports, &next)
     })
     .await
     .map_err(|error| Problem::with("OpenBot could not open its window.", error.to_string()))
@@ -8214,9 +8224,18 @@ fn ports_for_shell<R: tauri::Runtime>(
     })
 }
 
+#[cfg(test)]
 fn show_openbot_on<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     ports: &openbot_env::Ports,
+) -> Result<(), Problem> {
+    show_openbot_on_page(app, ports, "/")
+}
+
+fn show_openbot_on_page<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    ports: &openbot_env::Ports,
+    next: &str,
 ) -> Result<(), Problem> {
     let port = ports.app;
     // Where it answered, not where it was asked to listen. A dev server binds whichever loopback
@@ -8263,6 +8282,13 @@ fn show_openbot_on<R: tauri::Runtime>(
     let destination: tauri::Url = destination
         .parse()
         .map_err(|_| "OpenBot returned an invalid app destination.".to_string())?;
+    let destination = if next == "/" {
+        destination
+    } else {
+        destination
+            .join(next)
+            .map_err(|_| Problem::plain("OpenBot could not open that starter task."))?
+    };
     let destination = opened_by_setup(destination);
     // Through the entry address, so the window has the install's cookie (`owned_app_entry`).
     let destination = owned_app_entry(&shell, &root, &address, &destination);
@@ -14698,6 +14724,123 @@ pub(crate) async fn settle_ai_connection_now(
     .map_err(|error| error.to_string())?
 }
 
+/// Save another provider beside the one imported at Start. Only the installation that
+/// Desktop started receives the credentials, through its existing connections API.
+#[tauri::command]
+async fn save_setup_ai_provider<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    choice: ChosenModel,
+    connection_provider: Option<String>,
+    idempotency_key: String,
+) -> Result<(), Problem> {
+    desktop_connected::local_only(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        use openbot_env::ModelCredential;
+        use serde_json::json;
+
+        let shell = app.state::<Shell>();
+        let _startup = shell.startup.lock().unwrap();
+        let (root, address) = running_installation(&app).map_err(Problem::plain)?;
+        let unavailable =
+            || Problem::plain("OpenBot couldn't reach the installation on this computer.");
+        let ports = openbot_env::Ports::read(&root).map_err(|_| unavailable())?;
+        if owned_app(&shell, &root, &ports).is_none() {
+            return Err(unavailable());
+        }
+
+        let provider = choice.provider.clone();
+        let credential = choice.into_credential(&root)?;
+        let input = match &credential {
+            ModelCredential::OpenAi { api_key } | ModelCredential::Anthropic { api_key } => {
+                if api_key.is_empty() {
+                    json!({ "provider": provider, "login": "api-key", "useSavedKey": true })
+                } else {
+                    json!({ "provider": provider, "login": "api-key", "apiKey": api_key })
+                }
+            }
+            ModelCredential::ClaudePlan { token } => {
+                openbot_desktop_lib::vault::remember(&root, "CLAUDE_CODE_OAUTH_TOKEN", token)?;
+                openbot_desktop_lib::ai_connection::prepare(&address, &root, "anthropic", "plan")?;
+                json!({ "provider": "anthropic", "login": "plan" })
+            }
+            ModelCredential::ChatGptPlan { .. } => {
+                openbot_env::write_plan_store(&root, &credential)
+                    .map_err(|_| Problem::plain("OpenBot couldn't keep your ChatGPT sign-in."))?;
+                openbot_desktop_lib::ai_connection::prepare(&address, &root, "openai", "plan")?;
+                json!({ "provider": "openai", "login": "plan" })
+            }
+            ModelCredential::ProviderOAuth {
+                provider, model, ..
+            } => {
+                json!({ "provider": provider, "login": "oauth", "model": model })
+            }
+            ModelCredential::Compatible {
+                base_url,
+                container_base_url,
+                api_key,
+                model,
+            } => {
+                let provider = connection_provider.as_deref().unwrap_or(&provider);
+                if !matches!(
+                    provider,
+                    "google" | "xai" | "trustedrouter" | "privatemode" | "openai-compatible"
+                ) {
+                    return Err(Problem::plain(
+                        "OpenBot doesn't offer that endpoint provider.",
+                    ));
+                }
+                let mut input = json!({
+                    "provider": provider,
+                    "login": "endpoint",
+                    "baseUrl": container_base_url.as_ref().unwrap_or(base_url),
+                    "model": model
+                });
+                if !api_key.is_empty() {
+                    input["apiKey"] = json!(api_key);
+                }
+                if base_url.is_empty() {
+                    return Err(Problem::plain(
+                        "Enter the address and key for this connection again.",
+                    ));
+                }
+                input
+            }
+            ModelCredential::None => return Err(Problem::plain("Choose a provider first.")),
+        };
+
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(45))
+            .default_headers(openbot_desktop_lib::client_version::headers())
+            .build()
+            .map_err(|_| unavailable())?;
+        let mut request = client
+            .post(format!(
+                "http://127.0.0.1:{}/api/v2/organizations/default/ai-connections",
+                ports.server
+            ))
+            .header("Idempotency-Key", idempotency_key)
+            .json(&input);
+        if let Some(token) = install_token_for(&shell, &root, &address) {
+            request = request.header(openbot_desktop_lib::install_token::HEADER, token);
+        }
+        let response = request.send().map_err(|_| unavailable())?;
+        if !response.status().is_success() {
+            return Err(Problem::with(
+                "OpenBot couldn't save an additional AI provider.",
+                format!(
+                    "The connection API returned HTTP {}.",
+                    response.status().as_u16()
+                ),
+            ));
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| Problem::plain("OpenBot couldn't save an additional AI provider."))?
+}
+
 /// The setup window's AI screen saved a choice: the server imports it at its next start, over the
 /// connection last changed in the app. See `ai_connection::CHOSEN_AT_ENV`.
 #[tauri::command]
@@ -16032,6 +16175,7 @@ fn main() {
             last_failure,
             take_ai_connection_change,
             record_ai_connection_chosen,
+            save_setup_ai_provider,
             default_root,
             selected_root,
             providers,
@@ -29952,7 +30096,8 @@ fn main() {
             app.handle().clone(),
             f.owned.to_string_lossy().into_owned()
         )));
-        tauri::async_runtime::block_on(show_openbot(app.handle().clone())).unwrap();
+        tauri::async_runtime::block_on(show_openbot(app.handle().clone(), None, None, None))
+            .unwrap();
         assert_eq!(
             app.get_webview_window("main")
                 .unwrap()
@@ -29966,7 +30111,13 @@ fn main() {
             other.handle().clone(),
             f.selected.to_string_lossy().into_owned()
         )));
-        assert!(tauri::async_runtime::block_on(show_openbot(other.handle().clone())).is_err());
+        assert!(tauri::async_runtime::block_on(show_openbot(
+            other.handle().clone(),
+            None,
+            None,
+            None
+        ))
+        .is_err());
     }
 
     #[test]

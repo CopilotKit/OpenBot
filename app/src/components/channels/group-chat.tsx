@@ -41,7 +41,11 @@ import { cn } from "@/lib/utils";
 import { ChannelAvatar } from "./avatar";
 import { RestoringTranscript } from "./chat-transcript";
 import { Composer, toAgentOptions } from "./composer";
-import { ComposerColumn, transcriptColumn } from "./conversation-columns";
+import {
+  ComposerAttachment,
+  ComposerColumn,
+  transcriptColumn,
+} from "./conversation-columns";
 import { PictureFileCard } from "./generated-image-card";
 import { SentFileCard } from "./sent-file-card";
 import { TeamBotConsentCard } from "./team-bot-consent";
@@ -382,12 +386,8 @@ export function GroupChat({ channelId }: { channelId: string }) {
             {failureSaid(answer.error)}
           </p>
         ) : null}
-        {/* The same drawer a conversation with one Bot draws its question in. */}
         {question ? (
-          <div
-            className="mx-5 -mb-4 rounded-t-2xl border border-border border-b-0 bg-muted pb-4"
-            data-slot="composer-drawer"
-          >
+          <ComposerAttachment>
             <QuestionNotice
               avatarSeed={asker?.avatarSeed || (askerId ?? question.id)}
               botName={
@@ -396,7 +396,7 @@ export function GroupChat({ channelId }: { channelId: string }) {
               onAnswered={(text) => answerTo(text, question)}
               question={question}
             />
-          </div>
+          </ComposerAttachment>
         ) : null}
         <Composer
           agents={toAgentOptions(bots)}

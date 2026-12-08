@@ -1,6 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ALWAYS_ASKS_SHORT,
+  ASK_FIRST_DESCRIPTION,
+  ASK_FIRST_TITLE,
+} from "../../shared/ask-first-copy";
+import { PRIMARY_FIRST_TASK, type SetupStarter } from "../../shared/first-task";
 import { CheckForUpdates } from "./CheckForUpdates";
 import { cloudEnabled } from "./CloudSignIn";
 import { CopilotKitAccount } from "./CopilotKitAccount";
@@ -10,6 +16,7 @@ import {
   earlyDownloadsMeasured,
   useEarlyDownloads,
 } from "./EarlyDownloads";
+import { FirstTaskChoices, firstTaskPreviewEnabled } from "./FirstTaskChoices";
 import { handover, leaveFor } from "./handover";
 import { currentChoice, DEFAULT_HARNESS, type HarnessChoice } from "./harness";
 import { isHttpEndpointUrl } from "./http-endpoint-url";
@@ -423,6 +430,10 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     id: DEFAULT_HARNESS,
   });
   const [model, setModel] = useState<ModelChoice | null>(null);
+  const [setupProviders, setSetupProviders] = useState<ModelChoice[]>([]);
+  const pendingSetupProviders = useRef<
+    { choice: ModelChoice; idempotencyKey: string }[]
+  >([]);
   /*
    * The model as of the latest choice, without waiting for a render.
    *
@@ -463,6 +474,8 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   // The back end is ready on the release it had, and its update did not finish.
   const [backEndNotice, setBackEndNotice] = useState<string | null>(null);
   const [step, setStep] = useState<SetupStep>("welcome");
+  const [askFirst, setAskFirst] = useState<boolean>();
+  const [starter, setStarter] = useState<SetupStarter["id"]>();
   const [checkingResume, setCheckingResume] = useState(true);
   // With nothing set up yet, setup opens at the first screen anyway: it is the choice.
   useEffect(() => {
@@ -507,6 +520,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     local.prepare();
   }, [engineReady, installationReady]);
   const returningToInstallation = savedLaunch.current === installationKey;
+  const taskSetup = firstTaskPreviewEnabled() && !returningToInstallation;
   const [running, setRunning] = useState(false);
   /*
    * A Start that sent the window to OpenBot (`handover.ts`): Starting stays on screen, as it was,
@@ -1070,6 +1084,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     // The person was waiting on the install, and what comes next is theirs: the AI screen, or
     // Start carrying on. In front, wherever they went while it installed.
     comeForward("the installation is complete");
+    if (taskSetup && !again) return;
     setSteps([]);
     if (
       again &&
@@ -1350,6 +1365,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    */
   async function openWhenReady() {
     setReadyToOpen(false);
+    setRecoveryFailure(null);
     setShowing(true);
     try {
       await handOverStarted(false);
@@ -1390,7 +1406,23 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
       setMoveShown(offer);
       return false;
     }
-    await leaveFor(() => invoke("show_openbot"));
+    while (pendingSetupProviders.current.length) {
+      const { choice, idempotencyKey } = pendingSetupProviders.current[0];
+      await invoke("save_setup_ai_provider", {
+        choice,
+        idempotencyKey,
+        connectionProvider: choice.connectionProvider,
+      });
+      pendingSetupProviders.current.shift();
+    }
+    await leaveFor(() =>
+      invoke(
+        "show_openbot",
+        starter
+          ? { starter, launch: crypto.randomUUID(), askFirst }
+          : undefined,
+      ),
+    );
     return true;
   }
 
@@ -1719,6 +1751,13 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
               {/* Intelligence sets itself up alongside, once the install has Docker answering. Its
               download is the list's third step, once the second is done. */}
               <SetupProgress steps={installRows} presentation="focus" />
+              {taskSetup ? (
+                <FirstTaskChoices
+                  selected={starter ?? PRIMARY_FIRST_TASK.id}
+                  onChoose={setStarter}
+                  duringInstall
+                />
+              ) : null}
               {/* macOS's password prompt: Continue before it comes up, Try again once closed. */}
               {goAhead && <PodmanGoAhead goAhead={goAhead} />}
               {pauseCard}
@@ -1745,11 +1784,13 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
                   <button
                     type="button"
                     onClick={() => {
+                      if (taskSetup)
+                        setStarter(starter ?? PRIMARY_FIRST_TASK.id);
                       setSteps([]);
                       setStep("model");
                     }}
                   >
-                    Continue to sign in
+                    {taskSetup ? "Continue to AI setup" : "Continue to sign in"}
                   </button>
                 ) : (
                   <button
@@ -1809,10 +1850,12 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
             // install may have got there during sign-in, and that change has already been seen.
             if (engineReady || installationReady) local.prepare();
             else intelligenceQueued.current = true;
-            if (installationReady) {
+            if (installationReady && !taskSetup) {
               setSteps([]);
               setStep("model");
-            } else void installLocally();
+            } else {
+              void installLocally();
+            }
           }}
           failure={
             displayedFailure && (
@@ -1837,10 +1880,47 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     );
   }
 
+  function continueWithModel(choice: ModelChoice) {
+    recordSetupEvent(modelChoiceEvent(choice));
+    // The server imports a newer Desktop choice at its next start.
+    invoke("record_ai_connection_chosen", { root: root.trim() }).catch(
+      (error) => console.warn("record_ai_connection_chosen", error),
+    );
+    chosenModel.current = choice;
+    setModel(choice);
+    setSteps([]);
+    setStep("connect");
+    local.start();
+    if (local.stopped && local.at === "start") local.retry();
+  }
+
   if (!running && step === "model") {
     return (
       <main>
         <ProviderPicker
+          approvalChoice={
+            taskSetup && starter ? (
+              <fieldset className="setup-panel">
+                <legend>Choose when Bots ask</legend>
+                <p>{ALWAYS_ASKS_SHORT}</p>
+                <label className="usage-choice">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    aria-checked={askFirst ?? false}
+                    checked={askFirst ?? false}
+                    onChange={(event) =>
+                      setAskFirst(event.currentTarget.checked)
+                    }
+                  />
+                  <span>
+                    <strong>{ASK_FIRST_TITLE}</strong>
+                    <span> {ASK_FIRST_DESCRIPTION}</span>
+                  </span>
+                </label>
+              </fieldset>
+            ) : undefined
+          }
           held={alreadyHeld}
           root={root}
           chosen={model}
@@ -1857,7 +1937,9 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
             returningToInstallation ? undefined : (
               <BehindRow
                 row={behind({
-                  done: "OpenBot starts as soon as you connect your AI.",
+                  done: taskSetup
+                    ? "OpenBot starts after you continue."
+                    : "OpenBot starts as soon as you connect your AI.",
                 })}
               />
             )
@@ -1871,22 +1953,39 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
             setRecoveryFailure(problem);
             setStep("install");
           }}
-          onChoose={(choice) => {
-            recordSetupEvent(modelChoiceEvent(choice));
-            // A choice made here wins over one made in the app since: OpenBot's server imports it
-            // at its next start. Recording it changes nothing about this Start, so a failure is
-            // only logged.
-            invoke("record_ai_connection_chosen", { root: root.trim() }).catch(
-              (error) => console.warn("record_ai_connection_chosen", error),
+          setupProviders={taskSetup ? setupProviders : undefined}
+          onRemoveSetupProvider={(id) => {
+            setSetupProviders((current) =>
+              current.filter(
+                (entry) => (entry.connectionProvider ?? entry.provider) !== id,
+              ),
             );
-            chosenModel.current = choice;
-            setModel(choice);
-            // The go-ahead: OpenBot starts once Intelligence is ready, wherever it has got to.
-            setSteps([]);
-            setStep("connect");
-            local.start();
-            // A Start the previous model was refused at stopped there: try it again with this one.
-            if (local.stopped && local.at === "start") local.retry();
+          }}
+          onContinueSetup={() => {
+            const [primary, ...additional] = setupProviders;
+            if (!primary) return;
+            pendingSetupProviders.current = additional.map((choice) => ({
+              choice,
+              idempotencyKey: crypto.randomUUID(),
+            }));
+            continueWithModel(primary);
+          }}
+          onChoose={(choice) => {
+            if (!taskSetup) {
+              continueWithModel(choice);
+              return;
+            }
+            const key = choice.connectionProvider ?? choice.provider;
+            setSetupProviders((current) => {
+              const index = current.findIndex(
+                (entry) => (entry.connectionProvider ?? entry.provider) === key,
+              );
+              return index === -1
+                ? [...current, choice]
+                : current.map((entry, position) =>
+                    position === index ? choice : entry,
+                  );
+            });
           }}
           // A first run has nothing behind this screen to go back to.
           onBack={

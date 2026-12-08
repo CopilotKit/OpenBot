@@ -126,13 +126,21 @@ function dropFromList(
   );
 }
 
-export function createAgentMutationOptions(queryClient: QueryClient) {
+export function createAgentMutationOptions(
+  queryClient: QueryClient,
+  creationKey?: string,
+) {
   return mutationOptions({
     mutationFn: async (input: AgentInput): Promise<AgentProfile> =>
       (
-        await createBot(organizationId(), input, once(), {
-          fallback: FALLBACK,
-        })
+        await createBot(
+          organizationId(),
+          input,
+          creationKey ? { "Idempotency-Key": creationKey } : once(),
+          {
+            fallback: FALLBACK,
+          },
+        )
       ).bot,
     onSuccess: (bot) => {
       putNewBot(queryClient, bot);

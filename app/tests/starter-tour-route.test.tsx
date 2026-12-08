@@ -33,9 +33,11 @@ import { STARTER_SUGGESTIONS } from "@/components/starter-tour/suggestions";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
+import { authorizeStarterLaunch } from "@/lib/onboarding/starter-launch";
 import { queryClient } from "@/query-client";
 import { Route as ChannelNewRoute } from "@/routes/_authed/_app/channel/new";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
+import { firstTask } from "../../shared/first-task";
 import { ME_PATH, meResponse, PREFERENCES_PATH } from "./accounts-api";
 import {
   DEPLOYMENT_PATH,
@@ -556,4 +558,41 @@ test("a failed in-conversation starter turn reports its error only in the transc
       "alert",
     ),
   ).toBeNull();
+});
+
+test("an authorized first-task link starts its request once and claims the tour", async () => {
+  const task = firstTask("handoff")!;
+  const launch = crypto.randomUUID();
+  authorizeStarterLaunch(task, launch);
+  const view = draw(
+    `/channel/new?agent=${BOT}&starter=handoff&launch=${launch}`,
+  );
+  await waitFor(() => expect(runs).toHaveLength(1), { timeout: 5000 });
+  expect(
+    runs[0]?.messages.find((message) => message.role === "user")?.content,
+  ).toBe(task.message);
+  expect(preferences.starterTourChannelId).toBe("tour-channel-1");
+  await act(async () => {
+    await view.router.navigate({
+      to: "/channel/new",
+      search: { agent: BOT, starter: "handoff", launch },
+    });
+  });
+  await waitFor(() =>
+    expect(view.router.state.location.pathname).toBe("/channel/tour-channel-1"),
+  );
+  expect(creates).toHaveLength(1);
+});
+
+test("an unclaimed starter URL waits for the person to start it", async () => {
+  const view = draw(`/channel/new?agent=${BOT}&starter=handoff`);
+  const start = await view.findByRole("button", {
+    name: "Find a job I can hand off",
+  });
+  expect(creates).toHaveLength(0);
+  fireEvent.click(start);
+  await waitFor(() => expect(runs).toHaveLength(1), { timeout: 5000 });
+  expect(
+    runs[0]?.messages.find((message) => message.role === "user")?.content,
+  ).toBe(firstTask("handoff")?.message);
 });

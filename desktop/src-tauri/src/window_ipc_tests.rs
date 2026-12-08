@@ -699,7 +699,7 @@ fn an_older_openbot_and_a_sign_in_from_before_go_on_through_the_relay() {
         let address = address.clone();
         std::thread::spawn(move || {
             tauri::async_runtime::block_on(desktop_connected::connect_to_openbot(
-                app, address, None, None,
+                app, address, None, None, None, None,
             ))
         })
     };

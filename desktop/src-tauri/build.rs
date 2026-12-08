@@ -93,6 +93,7 @@ fn main() {
                     // Settings' Share usage data. See `src/usage_data.rs`.
                     "usage_data",
                     "set_usage_data",
+                    "first_task_setup",
                     // Ctrl+Q in the window on Windows. See `src/quit-shortcut.js`.
                     "quit",
                     // The zoom keys no menu carries. See `src/zoom-shortcut.js`.

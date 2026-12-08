@@ -116,8 +116,11 @@ test("while the Bot waits on an answer, nothing is drawn between its question an
       'section[aria-label="Personal Assistant is waiting on your answer"]',
     ),
   ).not.toBeNull();
-  // Tucked under the composer, so the composer must be the very next thing.
+  // The question stays immediately above the composer that answers it.
   expect(drawer?.nextElementSibling).toBe(composer(view));
+  // happy-dom cannot measure layout. Keep the gap a positive margin on the card.
+  expect(drawer?.classList.contains("mb-2")).toBe(true);
+  expect(drawer?.classList.contains("-mb-4")).toBe(false);
   // The starter tasks step aside while the question is out.
   expect(view.queryByRole("region", { name: "Starter tasks" })).toBeNull();
   // The notifications offer is still made, above the question rather than over its edge.

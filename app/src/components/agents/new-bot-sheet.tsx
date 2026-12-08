@@ -16,7 +16,14 @@ import {
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { MotionConfig, motion, useReducedMotion } from "motion/react";
-import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import { CustomAgentCta } from "@/components/agents/custom-agent-cta";
 import { HarnessMark } from "@/components/agents/harness-mark";
 import AgentOrb from "@/components/agents/orb/agent-orb";
@@ -125,6 +132,7 @@ export function NewBotSheet({
   onClose,
   onCreated,
   template,
+  autoCreateKey,
 }: {
   open: boolean;
   onClose: () => void;
@@ -132,6 +140,8 @@ export function NewBotSheet({
   onCreated: (agentId: string) => void;
   /** The template to fill the form in from (`shared/bot-templates.ts`). */
   template?: BotTemplate;
+  /** Idempotency key for a template the person picked during onboarding. */
+  autoCreateKey?: string;
 }) {
   return (
     <Sheet
@@ -147,7 +157,11 @@ export function NewBotSheet({
         variant="inset"
       >
         {/* Inside the popup, so it unmounts on close and a reopened sheet starts empty. */}
-        <NewBotFlow onCreated={onCreated} startFrom={template} />
+        <NewBotFlow
+          autoCreateKey={open ? autoCreateKey : undefined}
+          onCreated={onCreated}
+          startFrom={template}
+        />
       </SheetContent>
     </Sheet>
   );
@@ -239,13 +253,18 @@ function defaultInstructions(name: string, runtime: Runtime): string {
 function NewBotFlow({
   onCreated,
   startFrom,
+  autoCreateKey,
 }: {
   onCreated: (agentId: string) => void;
   startFrom?: BotTemplate;
+  autoCreateKey?: string;
 }) {
-  const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
+  const capabilityQuery = useQuery(deploymentCapabilitiesQueryOptions());
+  const { data: capabilities } = capabilityQuery;
   const personal = capabilities?.edition === "personal";
-  const createAgent = useMutation(createAgentMutationOptions(queryClient));
+  const createAgent = useMutation(
+    createAgentMutationOptions(queryClient, autoCreateKey),
+  );
   /*
    * Assumed available while the answer loads, so the common deployment never sees the option flash
    * from disabled to enabled; the server refuses the create either way.
@@ -298,7 +317,8 @@ function NewBotFlow({
    * connected is one they already use, and a new Bot that cannot reach any of it is no use until
    * somebody finds the Bot page. Kept as what was UNticked so an app that loads late arrives ticked.
    */
-  const giveable = useQuery(giveableAppsQueryOptions()).data ?? [];
+  const giveableQuery = useQuery(giveableAppsQueryOptions());
+  const giveable = giveableQuery.data ?? [];
   /*
    * In the personal edition there is nothing to pick: every Bot gets every tool of every app that is
    * turned on, at its first run (`withPersonalDefaults` in server/src/plugins/personal-defaults.ts),
@@ -382,7 +402,10 @@ function NewBotFlow({
       ? "Enter your agent's address."
       : agentFormSchema.shape.endpoint.safeParse(endpoint).error?.issues[0]
           ?.message;
-  const busy = checking || createAgent.isPending;
+  const preparing =
+    Boolean(autoCreateKey && startFrom) &&
+    (capabilityQuery.isPending || giveableQuery.isPending);
+  const busy = checking || createAgent.isPending || preparing;
   const canContinue =
     !busy &&
     (step === "about"
@@ -457,6 +480,30 @@ function NewBotFlow({
     ]).then(() => queryClient.invalidateQueries({ queryKey: pluginKeys.all }));
     setCreatedId(agent.id);
   };
+
+  const autoStarted = useRef(false);
+  const createWithDefaults = useEffectEvent(() => create({ kind: "builtin" }));
+  useEffect(() => {
+    if (
+      !autoCreateKey ||
+      !startFrom ||
+      autoStarted.current ||
+      !capabilities ||
+      !builtInAvailable ||
+      giveableQuery.isPending
+    )
+      return;
+    autoStarted.current = true;
+    void createWithDefaults().catch(() => {
+      // The ordinary creation form shows the mutation failure and lets the person retry.
+    });
+  }, [
+    autoCreateKey,
+    startFrom,
+    capabilities,
+    builtInAvailable,
+    giveableQuery.isPending,
+  ]);
 
   const advance = () => {
     if (step === "runtime" && runtime) {
@@ -755,7 +802,7 @@ function NewBotFlow({
             >
               {checking
                 ? "Checking…"
-                : createAgent.isPending
+                : createAgent.isPending || preparing
                   ? "Creating…"
                   : step === "endpoint" || (step === "about" && !custom)
                     ? "Create Bot"

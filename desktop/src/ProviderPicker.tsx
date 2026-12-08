@@ -31,6 +31,7 @@ export const INSTALL_REQUIRED =
 
 export type ModelChoice = {
   provider: string;
+  connectionProvider?: string;
   login: Login;
   apiKey?: string;
   /** Minted by signing in, never typed. Only a plan has one. */
@@ -220,6 +221,10 @@ export function ProviderPicker({
   background,
   failure: setupFailure,
   onProviderChange,
+  approvalChoice,
+  setupProviders,
+  onContinueSetup,
+  onRemoveSetupProvider,
 }: {
   chosen: ModelChoice | null;
   /**
@@ -242,6 +247,10 @@ export function ProviderPicker({
   busy?: boolean;
   /** One line about work running behind this screen. */
   status?: ReactNode;
+  approvalChoice?: ReactNode;
+  setupProviders?: readonly ModelChoice[];
+  onContinueSetup?: () => void;
+  onRemoveSetupProvider?: (provider: string) => void;
   /** What runs behind this step, at the sidebar's foot: the background install. */
   background?: ReactNode;
   /** A failure from setup itself (a Start that sent the window back here), shown in this card. */
@@ -591,8 +600,11 @@ export function ProviderPicker({
     const trimmedBaseUrl = baseUrl.trim();
     const trimmedModel = login === "endpoint" ? endpointModel : model.trim();
     const trimmedContainerBaseUrl = containerBaseUrl.trim();
-    onChoose({
+    const choice: ModelChoice = {
       provider: login === "endpoint" ? "openai-compatible" : row.id,
+      ...(setupProviders && login === "endpoint"
+        ? { connectionProvider: row.id }
+        : {}),
       login,
       ...((login === "api-key" || login === "endpoint") && trimmedApiKey
         ? { apiKey: trimmedApiKey }
@@ -611,7 +623,9 @@ export function ProviderPicker({
         ? { containerBaseUrl: trimmedContainerBaseUrl }
         : {}),
       ...(trimmedModel ? { model: trimmedModel } : {}),
-    });
+    };
+    onChoose(choice);
+    if (setupProviders) chooseAnother();
   }
   /*
    * Signed in, so on to the next step: the sign-in was the thing this screen was waiting for, and
@@ -723,34 +737,51 @@ export function ProviderPicker({
     }
   }
 
+  const selectedProviderIds = setupProviders?.map(
+    ({ connectionProvider, provider }) => connectionProvider ?? provider,
+  );
+  const editingSavedChoice = Boolean(
+    row && selectedProviderIds?.includes(row.id),
+  );
+
   const providerPicker = (
     <fieldset ref={providerPickerRef} className="picker providers">
       <legend className="sr-only">Model provider</legend>
       {/* Once one is chosen it stands alone, with Change to see them all again. */}
-      {(row ? [row] : rows).map((r) => (
-        <label
-          key={r.id}
-          className={`tile wide${open === r.id ? " chosen" : ""}${row ? " beside-change" : ""}`}
-        >
-          <input
-            type="radio"
-            name="provider"
-            className="tile-input"
-            value={r.id}
-            checked={open === r.id}
-            onChange={(event) =>
-              openRow(r, document.activeElement === event.currentTarget)
-            }
-          />
-          {r.id === "openai-compatible" ? (
-            <EndpointMark />
-          ) : (
-            <Mark id={r.mark} name={r.name} />
-          )}
-          <span className="tile-name">{r.name}</span>
-          <span className="tile-summary">{r.summary}</span>
-        </label>
-      ))}
+      {(row ? [row] : rows).map((r) => {
+        const selection = selectedProviderIds?.indexOf(r.id) ?? -1;
+        return (
+          <label
+            key={r.id}
+            className={`tile wide${open === r.id ? " chosen" : ""}${row ? " beside-change" : ""}`}
+          >
+            <input
+              type="radio"
+              name="provider"
+              className="tile-input"
+              value={r.id}
+              checked={open === r.id}
+              onChange={(event) =>
+                openRow(r, document.activeElement === event.currentTarget)
+              }
+            />
+            {r.id === "openai-compatible" ? (
+              <EndpointMark />
+            ) : (
+              <Mark id={r.mark} name={r.name} />
+            )}
+            <span className="tile-name">
+              {r.name}
+              {selection >= 0 ? (
+                <small className="tile-summary">
+                  {selection === 0 ? " · Default" : " · Added"}
+                </small>
+              ) : null}
+            </span>
+            <span className="tile-summary">{r.summary}</span>
+          </label>
+        );
+      })}
       {row && (
         <button
           type="button"
@@ -801,6 +832,7 @@ export function ProviderPicker({
             </div>
           )}
           {!row && providerPicker}
+          {approvalChoice}
 
           {row && (
             <div className="setup-content setup-panel chosen-provider">
@@ -1148,13 +1180,41 @@ export function ProviderPicker({
                 Back
               </button>
             )}
-            <button
-              type="button"
-              disabled={starting || !row || !login || !ready}
-              onClick={continueWithChoice}
-            >
-              Continue
-            </button>
+            {row && editingSavedChoice && onRemoveSetupProvider ? (
+              <button
+                type="button"
+                className="quiet"
+                disabled={starting}
+                onClick={() => {
+                  onRemoveSetupProvider(row.id);
+                  chooseAnother();
+                }}
+              >
+                Remove provider
+              </button>
+            ) : null}
+            {!setupProviders || row ? (
+              <button
+                type="button"
+                disabled={starting || !row || !login || !ready}
+                onClick={continueWithChoice}
+              >
+                {editingSavedChoice
+                  ? "Update provider"
+                  : setupProviders
+                    ? "Add provider"
+                    : "Continue"}
+              </button>
+            ) : null}
+            {setupProviders && !row ? (
+              <button
+                type="button"
+                disabled={starting || busy || setupProviders.length === 0}
+                onClick={onContinueSetup}
+              >
+                Continue
+              </button>
+            ) : null}
           </div>
           {/* Under the form, never above it: what runs behind this step comes and goes while the
           person types here, and nothing above the fields may move. See `BehindSlot`. */}

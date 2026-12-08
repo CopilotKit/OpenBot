@@ -174,7 +174,7 @@ const ENTRY_PAGE: &str = concat!(
 
 /// The entry page, sending the window on to `to`, which `app_page` has passed.
 fn entry_page(to: &str) -> String {
-    ENTRY_PAGE.replace("url=/\"", &format!("url={to}\""))
+    ENTRY_PAGE.replace("url=/\"", &format!("url={}\"", to.replace('&', "&amp;")))
 }
 
 /**
@@ -189,6 +189,53 @@ pub fn app_page(to: &str) -> bool {
         && to
             .bytes()
             .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'/'))
+}
+
+/// An allowlisted starter path that can be embedded in a relay destination.
+pub fn starter_destination(starter: &str, launch: &str) -> Option<String> {
+    let template = starter.strip_prefix("template-").is_some_and(|slug| {
+        !slug.is_empty()
+            && slug.len() <= 64
+            && slug
+                .bytes()
+                .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+    });
+    ((starter == "handoff" || template)
+        && launch.len() == 36
+        && uuid::Uuid::try_parse(launch).is_ok())
+    .then(|| format!("/channel/new?starter={starter}&launch=desktop-{launch}"))
+}
+
+// Relay entry accepts query parameters only for the starter and template destinations emitted by setup.
+fn starter_entry(query: &str) -> Option<String> {
+    let mut pairs = query.split('&');
+    let starter = pairs.next()?.strip_prefix("starter=")?;
+    let launch = pairs.next()?.strip_prefix("launch=desktop-")?;
+    if pairs.next().is_some() {
+        return None;
+    }
+    starter_destination(starter, launch)
+}
+
+#[cfg(test)]
+mod starter_entry_tests {
+    use super::{starter_destination, starter_entry};
+
+    #[test]
+    fn accepts_only_setup_starters_and_their_launch_id() {
+        let id = "032656b4-b4b0-4628-bd5e-32717f35cd35";
+        let query = format!("starter=handoff&launch=desktop-{id}");
+        assert_eq!(starter_entry(&query), starter_destination("handoff", id));
+        let template = format!("starter=template-plan-my-day&launch=desktop-{id}");
+        assert_eq!(
+            starter_entry(&template).as_deref(),
+            Some(format!("/channel/new?{template}").as_str())
+        );
+        assert!(starter_destination("template-../sign", id).is_none());
+        assert!(starter_entry(&format!("{query}&next=//example.com")).is_none());
+        assert!(starter_destination("https://example.com", id).is_none());
+        assert!(starter_destination("handoff", "------------------------------------").is_none());
+    }
 }
 
 /// The request header that names the organisation the person is working in. A token carries no
@@ -438,6 +485,11 @@ impl Relay {
     /// The entry, sending the window on to the app's page `to` (such as `/connections`) in place
     /// of its home. A `to` that isn't plainly one of the app's own pages (`app_page`) is home.
     pub fn entry_to(&self, to: &str) -> String {
+        if let Some(query) = to.strip_prefix("/channel/new?") {
+            if starter_entry(query).is_some() {
+                return format!("{}&to=/channel/new&{}", self.entry(), query);
+            }
+        }
         if to == "/" || !app_page(to) {
             return self.entry();
         }
@@ -675,6 +727,16 @@ async fn answer(mut request: Request<Incoming>, shared: Arc<Shared>) -> Response
             .and_then(|query| query.split('&').find_map(|pair| pair.strip_prefix("to=")))
             .filter(|to| app_page(to))
             .unwrap_or("/");
+        let starter = (to == "/channel/new")
+            .then(|| {
+                request
+                    .uri()
+                    .query()
+                    .and_then(|query| query.split_once("&starter="))
+            })
+            .flatten()
+            .and_then(|(_, query)| starter_entry(&format!("starter={query}")));
+        let to = starter.as_deref().unwrap_or(to);
         // The window is entering again: whatever page it was refused before, it is let in now.
         *shared.refused_page.lock().unwrap() = None;
         // A page, not a redirect: see the module's documentation.

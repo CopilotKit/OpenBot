@@ -1,7 +1,7 @@
 import type { Message } from "@ag-ui/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
 import AgentOrb from "@/components/agents/orb/agent-orb";
 import { ChannelAvatar } from "@/components/channels/avatar";
@@ -24,7 +24,10 @@ import {
 import { ConversationView } from "@/components/channels/conversation-view";
 import { seedMessage } from "@/components/channels/transcript-messages";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
-import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
+import {
+  StarterSuggestionChoices,
+  StarterSuggestions,
+} from "@/components/starter-tour/starter-suggestions";
 import {
   Combobox,
   ComboboxChip,
@@ -53,10 +56,21 @@ import {
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { useDraftModel, usePickedBotModel } from "@/lib/models/run-model";
 import {
+  completeStarterLaunch,
+  rememberHandoffConversation,
+  starterLaunchId,
+  starterLaunchState,
+} from "@/lib/onboarding/starter-launch";
+import {
   useAnyBotSkillCommands,
   useSkillCommands,
 } from "@/lib/plugins/skill-commands";
 import { searchTextEntry } from "@/lib/search-text";
+import {
+  firstTask,
+  type SetupStarter,
+  setupStarter,
+} from "../../../../../../shared/first-task";
 import { newId } from "../../../../lib/new-id";
 
 /**
@@ -81,8 +95,17 @@ export const Route = createFileRoute("/_authed/_app/channel/new")({
    * search values are JSON-parsed, so a Bot id made of digits would otherwise arrive as a number
    * and the link would open an empty composer instead of the one it names.
    */
-  validateSearch: (search: Record<string, unknown>): { agent?: string } =>
-    searchTextEntry("agent", search.agent),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {
+    agent?: string;
+    starter?: SetupStarter["id"];
+    launch?: string;
+  } => ({
+    ...searchTextEntry("agent", search.agent),
+    starter: setupStarter(search.starter)?.id,
+    launch: starterLaunchId(search.launch),
+  }),
   /*
    * Which new conversation this is. Every arrival here that this page did not make itself is a
    * fresh one: the + button (pressed once or many times), a Bot's profile link, Back to an earlier
@@ -105,7 +128,16 @@ export const Route = createFileRoute("/_authed/_app/channel/new")({
    * catches up, so a page keyed on the location remounted once with the new key and the old
    * `?agent=`, and handed the caret to the composer. Context commits with the search.
    */
-  beforeLoad: ({ location }) => {
+  beforeLoad: ({ location, search }) => {
+    const starter = setupStarter(search.starter);
+    if (starter && "template" in starter) {
+      throw redirect({
+        replace: true,
+        to: "/bots/templates/$templateId",
+        params: { templateId: starter.template.id },
+        search: { new: true, launch: search.launch },
+      });
+    }
     const composition = location.state.newConversation;
     if (!composition) {
       throw redirect({
@@ -138,7 +170,13 @@ function RouteComponent() {
 }
 
 function NewConversation({ composition }: { composition: string }) {
-  const { agent } = Route.useSearch();
+  const { agent, starter, launch } = Route.useSearch();
+  const task = firstTask(starter);
+  const launchState = starterLaunchState(
+    task,
+    task || agent ? launch : undefined,
+  );
+  const starterText = launchState.message ?? task?.message;
   const queryClient = useQueryClient();
   const [creatingBot, setCreatingBot] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -151,8 +189,16 @@ function NewConversation({ composition }: { composition: string }) {
   const [draftKey] = useState(
     () => sendingDraftLeftBehind(SENDING_FROM) ?? `new:${composition}`,
   );
-  const { startChosen, startGroup, startPicked, pending } =
-    useStartChannel(draftKey);
+  const { startChosen, startGroup, startPicked, pending } = useStartChannel(
+    draftKey,
+    starterText
+      ? (channelId) => {
+          if (task) rememberHandoffConversation(channelId);
+          if (launch) completeStarterLaunch(launch, channelId);
+        }
+      : undefined,
+  );
+  const starterInFlight = useRef(false);
   const {
     data: profiles,
     isError: rosterError,
@@ -365,6 +411,47 @@ function NewConversation({ composition }: { composition: string }) {
     }
   };
 
+  const submitSuggestion = (text: string) =>
+    submit({
+      text,
+      commandIds: [],
+      attachments: [],
+      agentId: recipients[0]?.id ?? null,
+      isEmpty: false,
+    });
+
+  const startStarter = async (text: string) => {
+    if (starterInFlight.current || pending || sent) return;
+    starterInFlight.current = true;
+    try {
+      await submitSuggestion(text);
+    } catch {
+      // The composer shows the error and keeps the suggestion available for retry.
+    } finally {
+      starterInFlight.current = false;
+    }
+  };
+  const sendStarter = useEffectEvent(startStarter);
+  const autoStarted = useRef(false);
+  const starterReady = Boolean(
+    (chosen || (!agent && fallback)) && !loadError && !waitingForUrlAgent,
+  );
+  const { channelId: launchedChannelId, message: launchMessage } = launchState;
+  useEffect(() => {
+    if (autoStarted.current) return;
+    if (launchedChannelId) {
+      autoStarted.current = true;
+      void navigate({
+        to: "/channel/$channelId",
+        params: { channelId: launchedChannelId },
+        replace: true,
+      });
+    } else if (launchMessage && starterReady) {
+      autoStarted.current = true;
+      void sendStarter(launchMessage);
+    }
+  }, [launchedChannelId, launchMessage, navigate, starterReady]);
+
   if (profiles === undefined && !rosterError) return null;
 
   return (
@@ -555,19 +642,23 @@ function NewConversation({ composition }: { composition: string }) {
          */
         busy={sent !== null}
         starterSuggestions={
-          !group && !sent ? (
+          !group && !sent && starterText ? (
+            <StarterSuggestionChoices
+              disabled={!starterReady || pending}
+              onSelect={startStarter}
+              suggestions={[
+                {
+                  title: task?.title ?? "Start first task",
+                  message: starterText,
+                  isLoading: false,
+                },
+              ]}
+            />
+          ) : !group && !sent ? (
             <StarterSuggestions
               bot={selected[0]}
               disabled={pending || Boolean(loadError) || waitingForUrlAgent}
-              onSelect={(text) =>
-                submit({
-                  text,
-                  commandIds: [],
-                  attachments: [],
-                  agentId: recipients[0]?.id ?? null,
-                  isEmpty: false,
-                })
-              }
+              onSelect={submitSuggestion}
             />
           ) : undefined
         }

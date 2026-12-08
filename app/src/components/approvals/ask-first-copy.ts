@@ -22,16 +22,15 @@ export const ALWAYS_ASKS =
  * conversation, or always. "In your apps or on websites" stays, because a Bot deleting a file in its
  * own workspace does not ask.
  */
-export const ALWAYS_ASKS_SHORT =
-  "Bots ask before they delete, send, share, post, or pay in your apps or on websites.";
+export { ALWAYS_ASKS_SHORT } from "../../../../shared/ask-first-copy";
 
 export const HANDED_TO_YOU =
   "Bots leave changing a password on a website for you to do yourself.";
 
-export const ASK_FIRST_TITLE = "Extra vigilant";
-
-export const ASK_FIRST_DESCRIPTION =
-  "Require your approval for every change to your apps, websites, and files, including routine edits and updates.";
+export {
+  ASK_FIRST_DESCRIPTION,
+  ASK_FIRST_TITLE,
+} from "../../../../shared/ask-first-copy";
 
 /*
  * The same setting on Settings → Approvals, asked as the question it answers: which changes a Bot

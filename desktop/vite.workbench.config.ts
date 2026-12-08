@@ -387,6 +387,9 @@ async function startAppServer(server: ViteDevServer): Promise<void> {
 }
 
 export default defineConfig(({ mode }) => ({
+  define: {
+    "import.meta.env.VITE_OPENBOT_FIRST_TASK_PREVIEW": JSON.stringify("1"),
+  },
   plugins: [
     react(),
     // The workbench page uses the app's components and theme (app/workbench/page.css).

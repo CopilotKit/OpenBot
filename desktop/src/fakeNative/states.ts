@@ -366,6 +366,15 @@ function createStates(where: Where): States {
         return new Promise((resolve) => {
           approve = resolve;
         });
+      case "begin_chatgpt_sign_in":
+        return "https://chatgpt.test/authorize";
+      case "begin_claude_sign_in":
+        return "https://claude.test/authorize";
+      case "finish_chatgpt_sign_in":
+      case "finish_claude_sign_in":
+        return new Promise((resolve) =>
+          setTimeout(() => resolve("workbench-subscription"), 1250),
+        );
       case "copilotkit_sign_in_page":
         return firstRunSignedIn ? null : SIGN_IN_PAGE;
       case "plugin:opener|open_url":
@@ -386,6 +395,8 @@ function createStates(where: Where): States {
           url: "https://copilotkit.ai/legal/developer-edition",
           organizationName: "Acme",
         };
+      case "start_stack":
+        return new Promise((resolve) => setTimeout(() => resolve(null), 1500));
       case "set_up_local_eval":
         if (typeof args?.acceptedEulaVersion === "string")
           firstRunAccepted = true;
@@ -399,6 +410,13 @@ function createStates(where: Where): States {
 
   const answer: FallbackAnswer = (command, args) => {
     const fake = globalThis.__fake;
+    if (firstRun && command === "check_openbot_address") {
+      const address = (args as { address?: string } | null)?.address;
+      if (address) return { address };
+    }
+    if (firstRun && command === "connect_to_openbot") {
+      return new Promise((resolve) => setTimeout(() => resolve(null), 450));
+    }
     if (firstRun) {
       const found = firstRunAnswer(command, args);
       if (found !== undefined) return found;
@@ -733,6 +751,8 @@ function createStates(where: Where): States {
       // `__fake.finishStart`.
       // Running, when the window is about to find it needs a newer app. Refused, when the release
       // laid out needs a newer launcher contract than this app speaks.
+      case "save_setup_ai_provider":
+        return null;
       case "start_stack":
         if (imageListGone)
           throw {

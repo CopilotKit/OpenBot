@@ -450,6 +450,12 @@ export const ALLOWED: Allowed[] = [
     why: "the Recorder host's handoff, from Rust, which has no generated client",
   },
   {
+    file: "desktop/src-tauri/src/main.rs",
+    what: "/api/v2/organizations/default/ai-connections",
+    rule: "hand-built-v2",
+    why: "Desktop's self-contained setup adds an AI provider with the specified connectAiConnection operation from Rust, which has no generated client",
+  },
+  {
     file: "desktop/src-tauri/src/move_to_cloud.rs",
     what: /^\/api\/v2\/(people\/me\/(organizations|desktop-installations)|organizations\/\{\}\{path\})$/,
     rule: "hand-built-v2",

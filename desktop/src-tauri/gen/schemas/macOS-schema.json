@@ -2835,6 +2835,12 @@
           "markdownDescription": "Enables the finish_provider_sign_in command without any pre-configured scope."
         },
         {
+          "description": "Enables the first_task_setup command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-first-task-setup",
+          "markdownDescription": "Enables the first_task_setup command without any pre-configured scope."
+        },
+        {
           "description": "Enables the install_update command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:allow-install-update",
@@ -3115,6 +3121,12 @@
           "type": "string",
           "const": "openbot-desktop:deny-finish-provider-sign-in",
           "markdownDescription": "Denies the finish_provider_sign_in command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the first_task_setup command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-first-task-setup",
+          "markdownDescription": "Denies the first_task_setup command without any pre-configured scope."
         },
         {
           "description": "Denies the install_update command without any pre-configured scope.",

@@ -14,6 +14,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
+import { STATUS_UPDATE_TEMPLATE } from "../../shared/bot-templates/status-update";
 import { DOESNT_UPDATE_ITSELF } from "../../shared/desktop-updates";
 import {
   BOOK_A_DEMO_LINE,
@@ -2102,6 +2103,57 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     ).toBeTruthy();
     // Nothing about this computer was set up or downloaded.
     expect(localCliCalls()).toEqual([]);
+  });
+
+  test("the first-task preview retries a selected Cloud template through ordinary sign-in", async () => {
+    const preview = process.env.VITE_OPENBOT_FIRST_TASK_PREVIEW;
+    process.env.VITE_OPENBOT_FIRST_TASK_PREVIEW = "1";
+    try {
+      setupRootConfiguration("/tmp/cloud-template-retry", async () =>
+        emptyConfiguration(),
+      );
+      let attempts = 0;
+      withLocalCli({
+        connection: THIS_COMPUTER,
+        record_setup_event: null,
+        check_openbot_address: () => ({ address: CLOUD }),
+        connect_to_openbot: () => {
+          if (++attempts === 1)
+            throw { said: "Sign-in didn't finish.", kind: "sign-in-failed" };
+          return null;
+        },
+      });
+      const view = await renderApp();
+      await userEvent.click(
+        await view.findByRole("radio", { name: /^OpenBot Cloud/ }),
+      );
+      await userEvent.click(
+        view.getByRole("button", {
+          name: "Status Update",
+          description: STATUS_UPDATE_TEMPLATE.summary,
+        }),
+      );
+      await userEvent.click(
+        await view.findByRole("button", { name: "Sign in again" }),
+      );
+      await view.findByText("Opening OpenBot…");
+      const starts = invokeCalls
+        .filter(({ command }) => command === "connect_to_openbot")
+        .map(({ args }) => args);
+      expect(starts).toEqual(
+        Array.from({ length: 2 }, () => ({
+          address: CLOUD,
+          screen: "cloud",
+          waitedMs: expect.any(Number),
+          starter: "template-status-update",
+          launch: expect.any(String),
+        })),
+      );
+    } finally {
+      if (preview === undefined)
+        delete process.env.VITE_OPENBOT_FIRST_TASK_PREVIEW;
+      else process.env.VITE_OPENBOT_FIRST_TASK_PREVIEW = preview;
+    }
   });
 
   test("OpenBot Cloud that can't be reached says so, and Try again signs in again", async () => {
