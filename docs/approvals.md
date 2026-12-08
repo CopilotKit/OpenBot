@@ -12,7 +12,7 @@ A Bot asks you before some actions. What asks is decided in this order, and the 
 4. **Extra vigilant**, your own switch in Settings → Approvals. It is off unless you turn
    it on, in both editions.
 
-A task started from a check-in asks before every change, whatever the above says.
+A task started from something proactivity found asks before every change, whatever the above says.
 
 ## Answering a card
 

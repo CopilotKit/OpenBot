@@ -120,7 +120,7 @@ export function SuggestionRow({
                 >
                   {setting.subject
                     ? `Stop checking ${setting.subject}`
-                    : "Stop these check-ins"}
+                    : "Stop this proactive check"}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>

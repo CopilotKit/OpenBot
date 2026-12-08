@@ -320,7 +320,7 @@ describe.skipIf(!asked)("the Routines cards", () => {
             const list = cards["check-ins-done"];
             expect(list).toMatchObject({
               state: "done",
-              title: "Your check-ins",
+              title: "Your proactivity",
             });
             expect(list?.links.map((link) => link.href)).toEqual([
               "/routines/check-ins/check-in-vendor",
@@ -329,11 +329,11 @@ describe.skipIf(!asked)("the Routines cards", () => {
             ]);
             expect(list?.checkIns[0]).toContain("Vendor renewal");
             expect(list?.checkIns[0]).toContain("Scout · Once a day");
-            expect(list?.checkIns[1]).toContain("Ledger's check-ins");
+            expect(list?.checkIns[1]).toContain("Ledger's proactivity");
             expect(list?.checkIns[1]).toContain("Paused");
             expect(list?.checkIns[1]).toContain("Couldn't reach Gmail.");
             expect(cards["check-ins-blocked"]?.text).toContain(
-              "Your admin turned off check-ins for you, so none of them runs.",
+              "Your admin turned off proactivity for you, so none of these runs.",
             );
 
             // A check-in changed: before and after, in its page's words.
@@ -344,7 +344,7 @@ describe.skipIf(!asked)("the Routines cards", () => {
               badge: "Changed",
               links: [
                 {
-                  text: "Open check-in",
+                  text: "Open proactive check",
                   href: "/routines/check-ins/check-in-vendor",
                 },
               ],

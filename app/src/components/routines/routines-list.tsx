@@ -259,7 +259,7 @@ export function RoutinesList({
   const failed = [
     routines.error ? "routines" : null,
     goals.error ? "goals" : null,
-    checkIns.error ? "check-ins" : null,
+    checkIns.error ? "proactive checks" : null,
   ].filter((name): name is string => name !== null);
 
   return (
@@ -321,7 +321,7 @@ export function RoutinesList({
                   agentId={agentId}
                   blocked={blocked}
                   botName={bots.get(row.agentId)?.name ?? "A Bot"}
-                  label="Check-in"
+                  label="Proactive"
                   setting={row.checkIn}
                   showBot={showBot}
                 />

@@ -319,7 +319,7 @@ export function BotsNavBadge({ onIcon = false }: { onIcon?: boolean } = {}) {
         aria-label={
           bots.some((bot) => bot.unread > 0)
             ? "Unread messages"
-            : "Your check-ins found something"
+            : "Proactivity found something"
         }
         className={cn("size-2 rounded-full bg-primary", !onIcon && "ml-auto")}
         role="img"

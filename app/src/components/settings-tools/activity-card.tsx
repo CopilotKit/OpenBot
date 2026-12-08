@@ -269,8 +269,8 @@ function BotWork({ work }: { work: NonNullable<ActivityResult["work"]> }) {
   if (shown.length === 0)
     return (
       <p className="text-muted-foreground text-sm">
-        No activity yet. Tasks, routines and check-ins show up here once this
-        Bot starts them.
+        No activity yet. Tasks, routines and proactive checks show up here once
+        this Bot starts them.
       </p>
     );
   return (
