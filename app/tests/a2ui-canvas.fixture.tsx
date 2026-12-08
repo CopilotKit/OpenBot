@@ -9,7 +9,7 @@ import {
   useCopilotKit,
 } from "@copilotkit/react-core/v2";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Observable } from "rxjs";
 import {
@@ -126,16 +126,24 @@ function Conversation() {
   const [messages, setMessages] = useState<Message[]>(() => [...bot.messages]);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
-  const [replaying, setReplaying] = useState(query.has("carried"));
+  // `replaying` as of now, as the conversation screen keeps it, for the canvas to ask at any moment.
+  const replaying = useRef(query.has("carried"));
+  const [, setReplaying] = useState(replaying.current);
+  const live = useCallback(() => bot.isRunning && !replaying.current, []);
   useEffect(() => {
-    const working = (now: boolean) =>
-      LAG > 0 ? setTimeout(() => setBusy(now), LAG) : setBusy(now);
+    const working = (now: boolean) => {
+      if (LAG > 0) setTimeout(() => setBusy(now), LAG);
+      else setBusy(now);
+    };
     const subscription = bot.subscribe({
       onRunInitialized: () => working(true),
       onRunFinalized: () => working(false),
       onMessagesChanged: ({ messages: now }) => setMessages([...now]),
     });
-    page.__carry = () => setReplaying(false);
+    page.__carry = () => {
+      replaying.current = false;
+      setReplaying(false);
+    };
     page.__ask = async (text: string) => {
       bot.addMessage({
         id: `asked-${Date.now()}`,
@@ -152,7 +160,7 @@ function Conversation() {
     <CanvasContext.Provider value={canvas}>
       <CanvasHost
         agentId="bot"
-        live={busy && !replaying}
+        live={live}
         messages={messages}
         onOpen={canvas.open}
         threadId={THREAD}
