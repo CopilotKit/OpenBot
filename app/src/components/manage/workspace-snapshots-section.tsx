@@ -64,6 +64,15 @@ export function copyDate(iso: string): string {
   });
 }
 
+/** A day, as `copyDate` writes one without the time: "Saturday, November 21" in en-US. */
+export function copyDay(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+}
+
 /** A copy's name in a list: its date, or for the one saved before a restore, that it was. */
 export function copyLabel(snapshot: ComputerSnapshot): string {
   return snapshot.kind === "before-restore"

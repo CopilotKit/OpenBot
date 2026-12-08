@@ -171,6 +171,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "computer.isolation_loaded": "Start the computer",
   "computer.terminated": "Shut down a computer",
   "computer.terminated_inactive": "Shut down an idle computer",
+  "computer.removed_unused": "Remove an unused computer",
   "password.saved": "Save a login",
   "password.deleted": "Delete a login",
   "bot.declined": "Decline a request",
