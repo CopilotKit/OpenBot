@@ -283,6 +283,7 @@ export * from "./checkIn";
 export * from "./checkInConflictResponse";
 export * from "./checkInItem";
 export * from "./checkInItemNotFoundResponse";
+export * from "./checkInItemOriginBot";
 export * from "./checkInItemPage";
 export * from "./checkInItemResponse";
 export * from "./checkInItemWork";

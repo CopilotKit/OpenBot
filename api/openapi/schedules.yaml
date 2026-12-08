@@ -2937,6 +2937,27 @@ components:
           type: string
           format: date-time
           description: When it was raised.
+        originBots:
+          type: array
+          description: "The Bots it came from, on an item a Bot raised from what other
+            Bots found, as a Chief of Staff does: one Bot, or several when the
+            same matter showed up in each. Absent on an item a Bot raised from
+            its own reading, and from a server before Chief of Staff."
+          items:
+            $ref: "#/components/schemas/CheckInItemOriginBot"
+    CheckInItemOriginBot:
+      type: object
+      description: A Bot an item came from.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          description: The Bot's id.
+        name:
+          type: string
+          description: The Bot's name.
     CheckInItemPage:
       type: object
       required:
