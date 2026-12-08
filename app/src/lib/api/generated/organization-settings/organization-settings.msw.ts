@@ -27,6 +27,7 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   selfHostBanner: false,
   transcription: true,
   voice: false,
+  bugReports: true,
   durableHistory: true,
   authProviders: ["google", "microsoft"],
   ssoConfigured: true,

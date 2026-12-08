@@ -10,8 +10,8 @@ import { test } from "./renderer-crash";
  * Deleting your account, in a real browser, in light and dark, wide and on a phone: General's
  * Delete account section with the organizations that stand in the way; the dialog empty, with only
  * the email address typed, and filled in (its Delete account disabled, disabled, then enabled); the
- * dialog asking to sign in again, and saying a deletion stopped partway; and the page an account
- * still being deleted shows. And such
+ * dialog asking to sign in again, and saying a deletion stopped partway; the page an account
+ * still being deleted shows; and the page that says it is deleted, with Done. And such
  * a member as others see them: "Deactivated" beside their name in the organization's members and
  * in the box that picks somebody from it. And, once the account is gone, what they said in a
  * conversation others are in, headed "Deleted user". Drawn from delete-account.fixture.tsx, styled by the
@@ -52,18 +52,7 @@ const STATES = [
   "picker",
   "ghost",
   "after-delete",
-  "receipt",
-  "receipt-finishing",
-  "receipt-missing",
 ] as const;
-
-/** What each receipt state's page is headed. */
-const RECEIPT_HEADINGS: Partial<Record<(typeof STATES)[number], string>> = {
-  "after-delete": "Your account is deleted",
-  receipt: "Your account is deleted",
-  "receipt-finishing": "Your account is being deleted",
-  "receipt-missing": "Account deletion receipt",
-};
 
 async function bundle(): Promise<string> {
   const built = await Bun.build({
@@ -198,14 +187,6 @@ async function open(
   await page.goto(`${ORIGIN}/?state=${fixtureState}`, {
     waitUntil: "domcontentloaded",
   });
-  const receiptHeading = RECEIPT_HEADINGS[state];
-  if (receiptHeading && state !== "after-delete") {
-    await page
-      .getByRole("heading", { level: 1, name: receiptHeading })
-      .waitFor();
-    await style(page);
-    return page;
-  }
   if (state === "deleting") {
     await page.getByRole("button", { name: "Finish deleting" }).waitFor();
     await style(page);
@@ -255,12 +236,13 @@ async function open(
   await dialog.getByLabel("Type delete my account").fill("delete my account");
   if (state === "reauthenticate" || state === "incomplete") {
     await dialog.getByRole("button", { name: "Delete account" }).click();
+    // A deletion that stops partway is sent again by itself 3 times before the dialog says so.
     await dialog.getByRole("alert").waitFor({ timeout: 15_000 });
   }
   if (state === "after-delete") {
     await dialog.getByRole("button", { name: "Delete account" }).click();
     await page
-      .getByRole("heading", { level: 1, name: "Your account is deleted" })
+      .getByRole("heading", { level: 1, name: "Your account is deleted." })
       .waitFor();
   }
   await style(page);
@@ -298,29 +280,6 @@ describe.skipIf(!asked)("deleting your account, on screen", () => {
                   `delete-account-${state}-${engine}-${theme}-${window.width}.png`,
                 ),
               });
-              // A receipt is longer than the window: its middle and its end too.
-              if (RECEIPT_HEADINGS[state] && state !== "receipt-missing") {
-                for (const [part, title] of [
-                  ["middle", /^Kept\s*\d+$/],
-                  ["end", /^Keep this receipt$/],
-                ] as const) {
-                  await page
-                    .getByRole("heading", { level: 2, name: title })
-                    .scrollIntoViewIfNeeded();
-                  await still(page);
-                  await page.screenshot({
-                    path: join(
-                      shots,
-                      `delete-account-${state}-${part}-${engine}-${theme}-${window.width}.png`,
-                    ),
-                  });
-                }
-                // Back to the top, as the person first sees it, for the checks below.
-                await page
-                  .getByRole("heading", { level: 1 })
-                  .scrollIntoViewIfNeeded();
-                await still(page);
-              }
             }
             const sideways = await page.evaluate(
               () =>
@@ -369,62 +328,16 @@ describe.skipIf(!asked)("deleting your account, on screen", () => {
                 "Your account isn't fully deleted yet. Press Delete account again to finish.",
               );
             }
-            if (state === "deleting" || state === "receipt-finishing")
+            if (state === "deleting")
               for (const name of ["Finish deleting", "Sign out"])
                 expect(await onScreen(page, name)).toBe(true);
-            // Right after deleting, Done is on screen, under the title.
-            if (state === "after-delete" || state === "receipt")
+            // Once it is deleted: one sentence and Done, on screen, and no receipt.
+            if (state === "after-delete") {
               expect(await onScreen(page, "Done")).toBe(true);
-            if (state === "receipt" || state === "receipt-finishing") {
-              const width = page.viewportSize()?.width ?? 0;
-              // Every line of the receipt, the long ones too, wraps inside the window.
-              const rows = await page
-                .locator("[data-slot=item]")
-                .evaluateAll((items) =>
-                  items.map((item) => {
-                    const box = item.getBoundingClientRect();
-                    return { left: box.left, right: box.right };
-                  }),
-                );
-              expect(rows.length).toBeGreaterThan(5);
-              for (const row of rows) {
-                expect(row.left).toBeGreaterThanOrEqual(0);
-                expect(row.right).toBeLessThanOrEqual(width);
-              }
-              // An outcome this app doesn't know is under Other, never under Deleted.
-              const other = await page
-                .locator("section", {
-                  has: page.getByRole("heading", { level: 2, name: /^Other/ }),
-                })
-                .textContent();
-              expect(other).toContain("Sealed for 7 days, then destroyed.");
-              const deleted = await page
-                .locator("section", {
-                  has: page.getByRole("heading", {
-                    level: 2,
-                    name: /^Deleted/,
-                  }),
-                })
-                .textContent();
-              expect(deleted).not.toContain("Archive vault");
-              // The link to keep, and its Copy, inside its row.
-              const copy = await page
-                .getByRole("button", { name: "Copy receipt link" })
-                .boundingBox();
-              expect(copy && copy.x + copy.width).toBeLessThanOrEqual(width);
+              const text = await page.evaluate(() => document.body.innerText);
+              expect(text).toContain("Your account is deleted.");
+              expect(text.toLowerCase()).not.toContain("receipt");
             }
-            if (state === "receipt-finishing") {
-              // What is still being deleted comes first.
-              const first = await page
-                .locator("[data-slot=page-section-title]")
-                .first()
-                .textContent();
-              expect(first).toStartWith("Still being deleted");
-            }
-            if (state === "receipt-missing")
-              expect(
-                await page.getByText("Receipt not found").isVisible(),
-              ).toBe(true);
             // A deleted person's line is headed Deleted user, and nothing else names them.
             if (state === "ghost") {
               const text = await page.evaluate(() => document.body.innerText);

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { getAccountDeletion } from "../../../src/api/generated/people/people";
 import { authClient, serverUrl } from "../../../src/auth";
+import { offersBugReports } from "../../../src/bug-reports";
 import {
   ListHeading,
   Notice,
@@ -73,6 +74,10 @@ export default function Account() {
     { queryKey: ["accountDeletion"], queryFn: () => getAccountDeletion() },
     Boolean(session),
   );
+  // Report a problem is offered unless this OpenBot has bug reporting switched off.
+  const reportable = offersBugReports(
+    useLoad(queries.deployment(), Boolean(session)).data,
+  );
   // Read again each time the tab comes back: the organization may have changed on the screen over it.
   useFocusRefresh(organizations.refresh);
   async function signOut() {
@@ -140,13 +145,15 @@ export default function Account() {
       {EVERY_BOT.map(row)}
       <View className="pt-7">
         {/* A problem that showed no error: the app and the phone, to paste into a bug report. */}
-        <SettingRow
-          icon={IconBug}
-          title="Report a problem"
-          value="Share this app's details with your report"
-          chevron={false}
-          onPress={() => shareDetails()}
-        />
+        {reportable ? (
+          <SettingRow
+            icon={IconBug}
+            title="Report a problem"
+            value="Share this app's details with your report"
+            chevron={false}
+            onPress={() => shareDetails()}
+          />
+        ) : null}
         <SettingRow
           icon={IconLogout}
           title={busy ? "Signing out…" : "Sign out"}

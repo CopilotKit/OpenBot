@@ -1606,12 +1606,11 @@ paths:
         ACCOUNT_DELETION_UNDER_WAY; send it again in a moment. An answer
         lost on the way back is followed by 401 on the next request, because
         the account is gone. On OpenBot Cloud the person's plan is cancelled
-        first, at once and with no further charge. The answer carries a
-        receipt saying, per system, what was deleted, anonymized, kept and
-        why, or is still being done (getAccountDeletionReceipt reads it again
-        by its id, with no sign-in, for 30 days); the 503 and 409 refusals
-        carry its id as receiptId. Only the person themselves may do this,
-        signed in to OpenBot or its app, never with an API key.
+        first, at once and with no further charge. The answer may carry a
+        receipt, and the 503 and 409 refusals its id as receiptId: both are
+        deprecated, kept for apps from 1.2.13, and the apps no longer show
+        them. Only the person themselves may do this, signed in to OpenBot
+        or its app, never with an API key.
       security:
         - webSession: []
         - appOAuth: [people:write]
@@ -1633,8 +1632,8 @@ paths:
         '200':
           description: >-
             The account is deleted. Every sign-in it had has ended, so the
-            app shows the receipt (what the deletion did, per system), then
-            signs out and goes to sign-in.
+            app says the account is deleted, then signs out and goes to
+            sign-in.
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
@@ -1718,8 +1717,14 @@ paths:
     get:
       tags: [People]
       operationId: getAccountDeletionReceipt
-      summary: Read what deleting an account did
+      summary: Read what deleting an account did (deprecated)
+      deprecated: true
+      x-deprecation-date: 2026-12-07
+      x-sunset: 2028-01-07
       description: >-
+        Deprecated: the apps no longer show a receipt. Once an account is
+        deleted they say so and sign out. Kept for apps from 1.2.13, which
+        open it after deleting an account; there is nothing to use instead.
         Return the receipt for a deleted account: for each system that held
         something of the person's, whether it was deleted, anonymized (kept
         for others without their name), kept (with why, and for how long),
@@ -2535,10 +2540,14 @@ components:
             $ref: '#/components/schemas/AccountDeletionBlocker'
         receiptId:
           type: string
+          deprecated: true
+          x-deprecation-date: 2026-12-07
+          x-sunset: 2028-01-07
           description: >-
-            While status is deleting: the deletion's receipt, read with
-            getAccountDeletionReceipt. Absent otherwise, and from a server
-            from before receipts.
+            Deprecated: the apps no longer show a receipt, and there is
+            nothing to read instead. While status is deleting: the deletion's
+            receipt, read with getAccountDeletionReceipt. Absent otherwise,
+            and from a server from before receipts.
     AccountDeletionReceipt:
       type: object
       description: >-
@@ -2644,10 +2653,14 @@ components:
           description: deleted.
         receipt:
           $ref: '#/components/schemas/AccountDeletionReceipt'
+          deprecated: true
+          x-deprecation-date: 2026-12-07
+          x-sunset: 2028-01-07
           description: >-
-            What the deletion did, per system: the same receipt
-            getAccountDeletionReceipt answers by its id. Absent from a server
-            from before receipts.
+            Deprecated: the apps no longer show a receipt, and there is
+            nothing to read instead. What the deletion did, per system: the
+            same receipt getAccountDeletionReceipt answers by its id. Absent
+            from a server from before receipts.
     AccountDeletionProblem:
       description: >-
         A refused account deletion: the shared problem details, with the
@@ -2665,10 +2678,14 @@ components:
                 $ref: '#/components/schemas/AccountDeletionBlocker'
             receiptId:
               type: string
+              deprecated: true
+              x-deprecation-date: 2026-12-07
+              x-sunset: 2028-01-07
               description: >-
-                The receipt of the deletion under way, read with
-                getAccountDeletionReceipt, which needs no sign-in once the
-                account is gone.
+                Deprecated: the apps no longer show a receipt, and there is
+                nothing to read instead. The receipt of the deletion under
+                way, read with getAccountDeletionReceipt, which needs no
+                sign-in once the account is gone.
     AccountDeletionIncompleteProblem:
       description: >-
         A deletion that stopped partway: the shared problem details, with its
@@ -2679,10 +2696,15 @@ components:
           properties:
             receiptId:
               type: string
+              deprecated: true
+              x-deprecation-date: 2026-12-07
+              x-sunset: 2028-01-07
               description: >-
-                The deletion's receipt, read with getAccountDeletionReceipt,
-                which needs no sign-in: the server may finish the deletion on
-                its own, after which this session no longer works.
+                Deprecated: the apps no longer show a receipt, and there is
+                nothing to read instead. The deletion's receipt, read with
+                getAccountDeletionReceipt, which needs no sign-in: the server
+                may finish the deletion on its own, after which this session
+                no longer works.
     CompanySignInTicket:
       type: object
       required: [url, expiresAt]

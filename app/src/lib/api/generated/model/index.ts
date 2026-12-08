@@ -566,6 +566,7 @@ export * from "./bugReportClientPlatform";
 export * from "./bugReportNotFoundResponse";
 export * from "./bugReportPage";
 export * from "./bugReportReporter";
+export * from "./bugReportsOffOrOrganizationNotFoundResponse";
 export * from "./bugReportStatus";
 export * from "./bugReportsUnavailableResponse";
 export * from "./bundlePart";

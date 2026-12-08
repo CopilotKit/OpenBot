@@ -147,6 +147,12 @@ export type DeploymentCapabilities = {
    * report, so a newer app never asks an older server for one.
    */
   tokenUsage?: boolean;
+  /**
+   * Whether a person can report a bug, which goes to CopilotKit. False only where whoever runs this
+   * OpenBot switched bug reporting off: then no screen offers Report a bug. A server that doesn't
+   * say takes reports, as every one did before the switch.
+   */
+  bugReports?: boolean;
 };
 
 /**
@@ -452,6 +458,8 @@ export function deploymentCapabilitiesQueryOptions() {
         windowConnections: body.windowConnections === true,
         hostTokenApps: body.hostTokenApps === true,
         tokenUsage: body.tokenUsage === true,
+        // Like botComputers: a server that doesn't say takes reports.
+        bugReports: body.bugReports !== false,
         ...originOf(body.artifactsUrl),
       };
     },
@@ -521,6 +529,26 @@ export function useNoBotComputers(): boolean | undefined {
 export function useManagesWindowsComputers(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.managedWindowsComputers === true;
+}
+
+/**
+ * Whether to offer Report a bug: false only once the server has said bug reporting is off. While the
+ * answer is on its way, or when it couldn't be read, it is offered: a failed page is where a report
+ * matters most, and the server refuses one itself where reporting is off.
+ *
+ * `client` for a screen drawn above wherever the client is provided, as the failed-route screen is.
+ * `ask: false` reads only the answer the app already holds, asking the server nothing: a failed
+ * page sends its one error report and nothing else.
+ */
+export function useOffersBugReports(
+  client?: QueryClient,
+  { ask = true }: { ask?: boolean } = {},
+): boolean {
+  const capabilities = useQuery(
+    { ...deploymentCapabilitiesQueryOptions(), enabled: ask },
+    client,
+  );
+  return capabilities.data?.bugReports !== false;
 }
 
 /** {@link offersMemory} for a route guard, which has the query client and no component. */
