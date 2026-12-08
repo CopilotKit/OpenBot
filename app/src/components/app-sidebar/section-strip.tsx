@@ -24,11 +24,7 @@ import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { desktopConnectionQueryOptions } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { appConfig } from "@/lib/generated/application-config";
-import {
-  formatHotkey,
-  getHotkey,
-  isHotkeyAvailable,
-} from "@/lib/hotkeys/hotkeys";
+import { formatHotkey, getHotkey, hotkeyCombos } from "@/lib/hotkeys/hotkeys";
 import {
   isNavigationLink,
   type NavigationLink,
@@ -198,9 +194,8 @@ function StripAccount() {
   const switchOrganization = useSwitchOrganization();
   const { setOpenMobile } = useSidebar();
   const settingsHotkey = getHotkey("settings");
-  const settingsKeys = isHotkeyAvailable(settingsHotkey)
-    ? formatHotkey(settingsHotkey.combo)
-    : null;
+  const settingsCombo = hotkeyCombos(settingsHotkey)[0];
+  const settingsKeys = settingsCombo ? formatHotkey(settingsCombo) : null;
   const macShortcut = settingsKeys?.[0] === "⌘";
   const settingsShortcut = settingsKeys?.join(macShortcut ? "" : "+");
   const settingsAriaShortcut = settingsKeys
