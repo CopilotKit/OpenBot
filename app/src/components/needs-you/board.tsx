@@ -58,9 +58,12 @@ const BOTS_SHOWN = 3;
  */
 export function NeedsYouBoard({ agentId }: { agentId?: string }) {
   const settings = useQuery(proactiveSettingsQueryOptions());
-  const chiefOfStaffId = useQuery(chiefOfStaffQueryOptions()).data?.chiefOfStaff
-    ?.botId;
   const list = useNeedsYou(agentId);
+  // Which Bot is the person's Chief of Staff, for its header: asked only once there are finds to head.
+  const chiefOfStaffId = useQuery({
+    ...chiefOfStaffQueryOptions(),
+    enabled: list.items.length > 0,
+  }).data?.chiefOfStaff?.botId;
   // A question or an action waiting in a task's own conversation is that task waiting: one row.
   const waiting = useWaitingByBot(
     agentId,
