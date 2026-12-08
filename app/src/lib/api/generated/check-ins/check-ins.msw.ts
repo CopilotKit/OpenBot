@@ -137,19 +137,24 @@ export const getListCheckInItemsResponseMock = (): CheckInItemPage => ({
 
 export const getGetCheckInItemResponseMock = (): CheckInItemResponse => ({
   checkInItem: {
-    id: "9e8d7c6b-5a4f-4e3d-2c1b-0a9f8e7d6c5b",
-    botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
-    checkInId: "c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90",
-    title: "Reply to the vendor about the renewal",
-    detail: "The vendor answered yesterday and asked for a decision by Friday.",
-    sourceApp: "Gmail",
-    sourceRef: null,
-    sourceLink: "https://mail.google.com/mail/u/0/#inbox/18c2f0a1b2c3d4e5",
-    status: "dismissed",
+    id: "4b2a1f0e-9d8c-4b7a-a6f5-e4d3c2b1a090",
+    botId: "agent_3c7e2d1a-8b4f-4a6e-9c0d-5f1e2a3b4c5d",
+    checkInId: "7d6c5b4a-3f2e-4d1c-8b0a-9f8e7d6c5b4a",
+    title: "Move the launch sync",
+    detail:
+      "Friday's review clashes with the launch sync, and Dana asked for a decision today.",
+    sourceApp: null,
+    sourceRef: "openbot_read_bot_findings",
+    sourceLink: null,
+    status: "open",
     pingId: null,
     deliveredAt: null,
-    resolvedAt: "2026-11-14T10:12:00.000Z",
-    createdAt: "2026-11-14T09:00:36.000Z",
+    resolvedAt: null,
+    createdAt: "2026-11-14T07:02:10.000Z",
+    originBots: [
+      { id: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21", name: "Inbox" },
+      { id: "agent_5e4d3c2b-1a09-4f8e-b7d6-c5b4a3928170", name: "Calendar" },
+    ],
   },
 });
 
