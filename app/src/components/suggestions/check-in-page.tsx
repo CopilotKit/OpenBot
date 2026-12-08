@@ -48,6 +48,7 @@ import {
   type ProactiveChange,
   type ProactiveSetting,
   proactiveSettingsQueryOptions,
+  watchedSubject,
 } from "@/lib/proactive";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -168,14 +169,15 @@ export function CheckInPage({
     !(setting.lastRun && Date.parse(setting.lastRun.startedAt) >= queuedAt);
   const removing =
     change.isPending && change.variables.change.kind === "remove";
+  const subject = watchedSubject(setting.subject, botName);
 
   return (
     <PageShell
       backButton={{ label: "Routines", linkProps: back }}
-      description={[setting.subject ? botName : null, setting.focus]
+      description={[subject ? botName : null, setting.focus]
         .filter(Boolean)
         .join(" · ")}
-      title={setting.subject || `${botName}'s proactivity`}
+      title={subject || `${botName}'s proactivity`}
     >
       {/* What can be done to it now. The page title names it, so this section has no heading. */}
       <PageSection>

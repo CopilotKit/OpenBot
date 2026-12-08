@@ -53,6 +53,21 @@ export type LastCheckIn = ApiLastCheckIn;
 export type ProactiveSetting = CheckIn;
 
 /**
+ * What a check-in watches, as a screen names it beside its Bot: its subject, or "" when it watches
+ * everything the Bot reads. A subject that is only the Bot's own name says nothing the Bot's name
+ * doesn't, and read "Chief of Staff · watching Chief of Staff", so it counts as none.
+ */
+export function watchedSubject(
+  subject: string | null | undefined,
+  botName: string | null | undefined,
+): string {
+  const watched = subject?.trim() ?? "";
+  const same = (a: string, b: string) =>
+    a.localeCompare(b, undefined, { sensitivity: "base" }) === 0;
+  return botName && same(watched, botName.trim()) ? "" : watched;
+}
+
+/**
  * What Run now answered: queued, or skipped at once (`skipped` and `why` say for what reason a
  * check-in would have been skipped anyway). A Run now that can't be tried (one is running, or one
  * ran in the last ten minutes) is refused, and the client raises the server's sentence.
