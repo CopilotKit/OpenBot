@@ -51,11 +51,15 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-const counted = (botId: string, name: string): BotCheckInMetrics => ({
+const counted = (
+  botId: string,
+  name: string,
+  peopleOn = 1,
+): BotCheckInMetrics => ({
   botId,
   name,
   avatarSeed: botId,
-  peopleOn: 1,
+  peopleOn,
   runs: {
     quiet: 3,
     raised: 1,
@@ -76,8 +80,16 @@ const counted = (botId: string, name: string): BotCheckInMetrics => ({
 });
 
 let paths: string[];
+/** The Bots the usage read counts, as the server answers them. */
+let bots: BotCheckInMetrics[];
 
 beforeEach(() => {
+  // Two people's own General Assistant, past the first page by name, and a Bot for everyone.
+  bots = [
+    counted("ga-150", "General Assistant"),
+    counted("ga-250", "General Assistant"),
+    counted("zephyr", "Zephyr Ledger"),
+  ];
   paths = [];
   idReads.length = 0;
   queryClient.clear();
@@ -98,12 +110,7 @@ beforeEach(() => {
       const body: CheckInMetrics = {
         days: 7,
         dailyRuns: 24,
-        // Two people's own General Assistant, past the first page by name, and a Bot for everyone.
-        bots: [
-          counted("ga-150", "General Assistant"),
-          counted("ga-250", "General Assistant"),
-          counted("zephyr", "Zephyr Ledger"),
-        ],
+        bots,
         pings: { sent: 3, itemsPerPing: 2 },
       };
       return Response.json(body);
@@ -138,19 +145,57 @@ beforeEach(() => {
   }) as unknown as typeof fetch;
 });
 
-test("whose each counted Bot is comes from those Bots alone, read by id", async () => {
+async function draw() {
   const router = createRouter({
     routeTree: createRootRoute({ component: CheckInsPage }),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   await router.load();
-  const view = render(
+  return render(
     <QueryClientProvider client={queryClient}>
       <BotListScopeProvider scope="organization">
         <RouterProvider router={router as never} />
       </BotListScopeProvider>
     </QueryClientProvider>,
   );
+}
+
+/*
+ * The admin switched proactivity off for everybody, so nobody has it on with any Bot now. Each row
+ * is one person's own Bot under their name, and "Person 150 · 0 people" read as nonsense: a row says
+ * what the Bot did in the window, then that it is off now, and a person's own Bot that is on says
+ * so without counting its one person.
+ */
+test("a Bot nobody has proactivity on with reads Off now, never 0 people, and one person's own Bot never counts people", async () => {
+  bots = [
+    counted("ga-150", "General Assistant", 0),
+    counted("ga-250", "General Assistant", 1),
+    counted("zephyr", "Zephyr Ledger", 0),
+  ];
+  const view = await draw();
+  fireEvent.click(await view.findByText("General Assistant"));
+  const off = await view.findByRole("button", { name: /Person 150/ });
+  const on = view.getByRole("button", { name: /Person 250/ });
+  await waitFor(() =>
+    expect(off.textContent).toContain("4 checks · 2 items · Off now"),
+  );
+  expect(on.textContent).toContain("4 checks · 2 items · On now");
+  const everyone = view.getByRole("button", { name: /Zephyr Ledger/ });
+  expect(everyone.textContent).toContain("4 checks · 2 items · Off now");
+  expect(view.container.textContent).not.toMatch(/\b\d+ (people|person)\b ·/);
+
+  fireEvent.click(off);
+  const dialog = await view.findByRole("dialog");
+  await waitFor(() =>
+    expect(dialog.textContent).toContain(
+      "Last 7 days. Proactivity is off for it now.",
+    ),
+  );
+  expect(dialog.textContent).not.toContain("0 people");
+});
+
+test("whose each counted Bot is comes from those Bots alone, read by id", async () => {
+  const view = await draw();
   // The two copies gathered under one row, which opens onto each person's.
   fireEvent.click(await view.findByText("General Assistant"));
   await view.findByText("Person 150");

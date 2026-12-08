@@ -115,6 +115,21 @@ export function serverCarriesTurn(
 }
 
 /**
+ * Whether the server is running a turn in this conversation's own thread that nobody typed here: the
+ * person's turn it carries on, a check-in (a Chief of Staff's first look among them), or a routine
+ * firing into the conversation. Each is a run this page can join and stream, as a person's own turn
+ * streams. A Bot asked by this one (`handoff`) runs in a thread of its own, so it is not one.
+ */
+export function serverRunsHere(
+  work: readonly { kind: string }[] | undefined,
+): boolean {
+  return (
+    work?.some((entry) => isTurnWork(entry) || entry.kind === "routine") ??
+    false
+  );
+}
+
+/**
  * Whether a turn's messages end on a step's answer. A run the server ends to carry the turn on ends
  * on one, past the last step it answered.
  */

@@ -1,0 +1,199 @@
+import { router } from "expo-router";
+import { Button } from "heroui-native/button";
+
+import { View } from "react-native";
+import type { ChiefOfStaffCoveredBot } from "./api/generated/model";
+import { BotOrb, Row, Rows, Section, Text, Toggle } from "./components";
+import { Badge } from "./gallery/frame";
+import { IconHierarchy2, IconRoute } from "./icons";
+import { MenuRow } from "./menu-row";
+import {
+  offLine,
+  ROUTES,
+  routeLabel,
+  showsProactivityOn,
+  usedLine,
+} from "./proactivity";
+import { queries } from "./queries";
+import { useLoad } from "./use-load";
+
+/**
+ * What the Chief of Staff's screens share: the row that opens it, the notice that says proactivity is off, and the
+ * Bots it covers, as the web app draws each.
+ */
+
+/**
+ * The Chief of Staff in Notifications, where the person already chooses how their Bots reach them, as on the web app:
+ * whether it is set up and how many Bots it covers, opening its page (or setting it up). Left off on an OpenBot from
+ * before Chief of Staff.
+ */
+export function ChiefOfStaffSection() {
+  const { data: state, error } = useLoad(queries.chiefOfStaff());
+  if (!state && !error) return null;
+  const set = state?.chiefOfStaff;
+  const covered = set?.covered ?? 0;
+  return (
+    <Section title="Chief of Staff">
+      <Rows>
+        <Row
+          icon={IconHierarchy2}
+          title={set ? set.name || "Chief of Staff" : "Set up a Chief of Staff"}
+          description={
+            error
+              ? error
+              : set
+                ? `Covers ${covered === 1 ? "1 Bot" : `${covered} Bots`}. Brings you what needs you each morning.`
+                : "One Bot that hears from all your Bots and brings you what needs you, each morning."
+          }
+          onPress={() => router.push("/chief-of-staff")}
+        />
+      </Rows>
+    </Section>
+  );
+}
+
+/**
+ * Who turned proactivity off, when it is: the Chief of Staff doesn't run, and can't be set up, until it is back on.
+ * The person's own choice has the way back beside it.
+ */
+export function ProactivityOffNotice({ off }: { off: string | null }) {
+  if (off === null) return null;
+  const said = offLine(off);
+  return (
+    <View
+      accessibilityRole="alert"
+      className="gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2.5"
+    >
+      <Text variant="label" className="text-sm">
+        {said.title}
+      </Text>
+      <Text tone="muted" className="text-sm leading-5">
+        {said.detail}
+      </Text>
+      {said.mine ? (
+        <Button
+          size="sm"
+          variant="secondary"
+          className="self-start"
+          onPress={() => router.push("/notification-settings")}
+        >
+          Notifications
+        </Button>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * One Bot the Chief of Staff can cover: its orb and name, whether it already has proactivity on of its own, whose it
+ * is and when the person last used it, and a switch. Stacked for the phone: where what it raises goes is a row of its
+ * own under it, asked only while it is covered, since a Bot switched off reports nowhere.
+ */
+function CoverageRow({
+  bot,
+  enabled,
+  seed,
+  disabled,
+  off,
+  onEnabled,
+}: {
+  bot: ChiefOfStaffCoveredBot;
+  enabled: boolean;
+  seed: string;
+  disabled: boolean;
+  off: string | null;
+  onEnabled: (enabled: boolean) => void;
+}) {
+  return (
+    <View className="min-h-14 flex-row items-center gap-3 px-3 py-2.5">
+      <View className="size-8 items-center justify-center">
+        <BotOrb seed={seed} name={bot.name} size={28} />
+      </View>
+      <View className="flex-1 gap-1">
+        <View className="flex-row flex-wrap items-center gap-1.5">
+          <Text variant="label" numberOfLines={1} className="shrink">
+            {bot.name}
+          </Text>
+          {showsProactivityOn(bot, off) ? (
+            <Badge tone="positive">Proactivity on</Badge>
+          ) : null}
+        </View>
+        <Text variant="caption" tone="muted" numberOfLines={1}>
+          {usedLine(bot)}
+        </Text>
+      </View>
+      <Toggle
+        label={`Cover ${bot.name}`}
+        value={enabled}
+        disabled={disabled}
+        onValueChange={onEnabled}
+      />
+    </View>
+  );
+}
+
+/** The Bots, one row each, with where each covered one reports under it. */
+export function CoverageRows({
+  bots,
+  disabled,
+  off,
+  pick,
+  onEnabled,
+  onRoute,
+}: {
+  bots: readonly ChiefOfStaffCoveredBot[];
+  disabled: boolean;
+  /** Who turned proactivity off for the person, or null while it is on (`ProactivityOffNotice`). */
+  off: string | null;
+  /** The Bot as the row shows it: as saved, or with the person's change on top. */
+  pick: (bot: ChiefOfStaffCoveredBot) => { enabled: boolean; route: string };
+  onEnabled: (bot: ChiefOfStaffCoveredBot, enabled: boolean) => void;
+  onRoute: (bot: ChiefOfStaffCoveredBot, route: "reports" | "direct") => void;
+}) {
+  const seeds = useLoad(queries.bots()).data;
+  return (
+    <Rows>
+      {bots.flatMap((bot) => {
+        const shown = pick(bot);
+        const seed =
+          seeds?.find((one) => one.id === bot.botId)?.avatarSeed || bot.botId;
+        return [
+          <View key={bot.botId}>
+            <CoverageRow
+              bot={bot}
+              enabled={shown.enabled}
+              seed={seed}
+              disabled={disabled}
+              off={off}
+              onEnabled={(next) => onEnabled(bot, next)}
+            />
+          </View>,
+          ...(shown.enabled
+            ? [
+                <MenuRow
+                  key={`${bot.botId}:route`}
+                  icon={IconRoute}
+                  title={routeLabel(shown.route)}
+                  description={`Where what ${bot.name} raises goes`}
+                  menuTitle={`Where ${bot.name} reports`}
+                  disabled={disabled}
+                  groups={[
+                    {
+                      choices: ROUTES.map((route) => ({
+                        id: route.value,
+                        title: route.label,
+                        on: route.value === shown.route,
+                      })),
+                    },
+                  ]}
+                  onPick={(id) => {
+                    if (id === "reports" || id === "direct") onRoute(bot, id);
+                  }}
+                />,
+              ]
+            : []),
+        ];
+      })}
+    </Rows>
+  );
+}

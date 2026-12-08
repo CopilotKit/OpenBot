@@ -123,13 +123,13 @@ test("Not now leaves nothing running, and stays said after a reload", async () =
   const first = drawn();
   fireEvent.click(await first.view.findByRole("button", { name: "Not now" }));
   expect(
-    await first.view.findByText(/No check-in on Launch brief in Notion/),
+    await first.view.findByText(/Not watching Launch brief in Notion/),
   ).toBeTruthy();
   expect(first.posted).toEqual([]);
   cleanup();
   const again = drawn();
   expect(
-    await again.view.findByText(/No check-in on Launch brief in Notion/),
+    await again.view.findByText(/Not watching Launch brief in Notion/),
   ).toBeTruthy();
 });
 

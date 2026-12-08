@@ -44,7 +44,7 @@ the same four parts.
 | **Until** | You stop it. Or it is done, when you gave it an outcome to reach. |
 
 This one starts every Monday, acts, and runs until you stop it. A routine with an outcome to reach is
-what you would call a goal, and it shows its progress. A routine that only tells you is a check-in:
+what you would call a goal, and it shows its progress. A routine that only tells you is a proactive check, part of the Bot's Proactivity:
 it watches something that keeps changing and raises what needs you.
 
 A Bot's routines are one list, and each reads as a sentence:
@@ -205,7 +205,7 @@ there:
 | Approvals | What always asks, your rules, auto-review | Settings → Approvals | Approvals | Approval rules, "Ask before making changes" |
 | Activity | Everything allowed, refused and failed | Settings → Activity, or Admin → Activity for a team | The Bot's page | Audit |
 
-The names in the last column may stay as labels inside a page, and "goal" and "check-in" stay as
+The names in the last column may stay as labels inside a page, and "goal" and "proactive check" stay as
 words a Bot uses in conversation. They stop being places of their own. Teach a Bot stays as the page
 where you record a task; the skills it makes are listed under Skills.
 
@@ -225,7 +225,7 @@ Credentials as separate places.
 
 - **A goal with several starts.** Today a goal can have several triggers and a routine that runs it.
   Here that is one routine with several starts. Check it against goals people have made.
-- **Storage for routines.** Routines, goals and check-ins are three systems today. This page unifies
+- **Storage for routines.** Routines, goals and proactive checks are three systems today. This page unifies
   what a person sees. Whether the storage merges is a separate decision.
 - **One editor for skills.** A skill you wrote, a skill you taught and a skill OpenBot proposed each
   open in their own editor today. They are one list; whether they become one editor is not decided.

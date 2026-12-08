@@ -94,7 +94,7 @@ const KIND_TITLE: Record<string, string> = {
 const PREFERENCE_TITLE: Record<string, string> = {
   skin: "Skin",
   messageListEmphasis: "Message list emphasis",
-  proactive: "Check-ins from all your Bots",
+  proactive: "Proactivity from all your Bots",
   narration: "Narration",
 };
 

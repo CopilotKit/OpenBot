@@ -44,30 +44,30 @@ export function CheckInsSection() {
     </p>
   ) : null;
   return (
-    <PageSection title="Check-ins">
+    <PageSection title="Proactivity">
       {preferences.isPending ? null : preferences.error ? (
         // OpenBot saying why it isn't answering is said once, by the list above, for the whole page.
         unavailableSaid(preferences.error) ? null : (
           <p className="mt-4 text-destructive text-sm" role="alert">
-            Couldn't load your check-ins. Try again in a moment.
+            Couldn't load your proactivity settings. Try again in a moment.
           </p>
         )
       ) : (
         <PageRows>
           <Item size="sm">
             <ItemContent>
-              <ItemTitle>Check-ins from all your Bots</ItemTitle>
+              <ItemTitle>Proactivity from all your Bots</ItemTitle>
               <ItemDescription>
                 {byAdmin
                   ? "Turned off by your admin."
                   : on
                     ? "On. Your Bots check what they can read and tell you when something needs you, at most once an hour."
-                    : "Off. None of your Bots check in for you."}
+                    : "Off. None of your Bots look for what needs you."}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
               <Switch
-                aria-label="Check-ins for all your Bots"
+                aria-label="Proactivity for all your Bots"
                 checked={on}
                 disabled={byAdmin || save.isPending}
                 onCheckedChange={(next) =>

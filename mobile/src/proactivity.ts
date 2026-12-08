@@ -1,0 +1,354 @@
+/**
+ * Proactivity on the phone, the part the screens share and the tests read: what a Bot raised (its kind, the Bots it
+ * came from, what became of it), Useful and Not useful, the Chief of Staff's coverage, and how its last run went. It
+ * imports nothing that needs a phone.
+ *
+ * The words are the web app's, so an item reads the same on both: a card in a conversation, a row in Notifications,
+ * and the screen a notification opens.
+ */
+import type {
+  CheckInItem,
+  CheckInItemFeedback,
+  CheckInItemFeedbackRequest,
+  CheckInItemOriginBot,
+  CheckInItemWork,
+  ChiefOfStaffClosedItem,
+  ChiefOfStaffCoverageChange,
+  ChiefOfStaffCoveredBot,
+  ChiefOfStaffInstructionsSource,
+  ChiefOfStaffOffBy,
+  LastCheckIn,
+} from "./api/generated/model";
+import { momentWhen, shortWhen } from "./when";
+
+/**
+ * What Work on it sends in the person's name: nothing, when the server started the Bot on the item itself
+ * (`conversation.started`, David, 2026-12-08). A server from before answers with the item as a message to send as
+ * theirs, and it still is sent. A task's conversation sends nothing either.
+ */
+export function workOnMessage(work: CheckInItemWork): string | null {
+  if (!work.conversation || work.conversation.started) return null;
+  return work.conversation.message;
+}
+
+/** The tool a Bot raises an item with. Its call, in a conversation the person watches, is drawn as the item's card. */
+export const SUGGEST_NEXT_STEP_TOOL = "suggest_next_step";
+
+/** The server's answer to a call, decoded however many times it was encoded as JSON text. */
+function decoded(result: unknown): unknown {
+  let value = result;
+  for (let depth = 0; depth < 3 && typeof value === "string"; depth++) {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return value;
+    }
+  }
+  return value;
+}
+
+/**
+ * The id of the item a `suggest_next_step` call opened (`{"suggested": "<id>"}`), or undefined for a refusal or any
+ * other step's answer. A step read back carries only its answer, so this is how its card is told apart.
+ */
+export function suggestedItemOf(result: unknown): string | undefined {
+  const value = decoded(result);
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return undefined;
+  const { suggested } = value as Record<string, unknown>;
+  return typeof suggested === "string" &&
+    suggested.trim() &&
+    suggested.length <= 200
+    ? suggested
+    : undefined;
+}
+
+/** What an item asks of the person, as the Chief of Staff's instructions have every detail start. */
+export type ItemKind = "Decision" | "Action" | "For information";
+
+const KIND =
+  /^\s*(?:\*\*)?(decision|action|for information)(?:\*\*)?\s*(?::|\.|-|–|—)(?:\*\*)?\s*/i;
+
+/**
+ * The kind a detail starts with, and the detail after it. A detail that starts with none of the three has no kind, and
+ * is kept whole.
+ */
+export function kindOf(detail: string): {
+  kind: ItemKind | null;
+  rest: string;
+} {
+  const match = KIND.exec(detail);
+  if (!match?.[1]) return { kind: null, rest: detail };
+  const word = match[1].toLowerCase();
+  const kind: ItemKind =
+    word === "decision"
+      ? "Decision"
+      : word === "action"
+        ? "Action"
+        : "For information";
+  return { kind, rest: detail.slice(match[0].length) };
+}
+
+/** "From Sales, Support": the Bots an item came from, in the order the server gave them. Empty for none. */
+export function originWords(
+  bots: readonly Pick<CheckInItemOriginBot, "name">[] | undefined,
+): string {
+  return bots?.length ? `From ${bots.map((bot) => bot.name).join(", ")}` : "";
+}
+
+/** The reasons offered for Not useful, in the web app's order, and what each says. */
+export const NOT_USEFUL_REASONS = [
+  { value: "already_knew", label: "I already knew" },
+  { value: "not_my_job", label: "Not my job" },
+  { value: "too_small", label: "Too small to raise" },
+] as const;
+export type NotUsefulReason = (typeof NOT_USEFUL_REASONS)[number]["value"];
+
+/** As long as the server keeps a person's own words for Not useful. */
+export const OWN_WORDS_MAX = 280;
+
+/**
+ * Whether the server takes Useful and Not useful on items: one from before them leaves `feedback` out of every item,
+ * and the buttons stay off.
+ */
+export function offersFeedback(item: CheckInItem): boolean {
+  return "feedback" in item;
+}
+
+/** What Not useful sends: the reasons picked, in the order offered, and the person's own words when they wrote any. */
+export function notUsefulRequest(
+  reasons: readonly string[],
+  ownWords: string,
+): CheckInItemFeedbackRequest {
+  const picked = NOT_USEFUL_REASONS.map((reason) => reason.value).filter(
+    (value) => reasons.includes(value),
+  );
+  const words = Array.from(ownWords.trim())
+    .slice(0, OWN_WORDS_MAX)
+    .join("")
+    .trim();
+  return {
+    verdict: "not_useful",
+    ...(picked.length ? { reasons: picked } : {}),
+    ...(words ? { ownWords: words } : {}),
+  };
+}
+
+/** What the person said of an item, in a line, or empty before they said. A reason this app doesn't know is left out. */
+export function feedbackLine(
+  feedback: CheckInItemFeedback | null | undefined,
+): string {
+  if (!feedback) return "";
+  if (feedback.verdict === "useful") return "You said this was useful.";
+  if (feedback.verdict !== "not_useful") return "";
+  const why = [
+    ...NOT_USEFUL_REASONS.filter((reason) =>
+      feedback.reasons.includes(reason.value),
+    ).map((reason) => reason.label.toLowerCase()),
+    ...(feedback.ownWords?.trim() ? [`"${feedback.ownWords.trim()}"`] : []),
+  ];
+  return why.length
+    ? `You said this wasn't useful: ${why.join(", ")}.`
+    : "You said this wasn't useful.";
+}
+
+/**
+ * What became of an item once it isn't open, said in place of its buttons, or null while it is open and can be acted
+ * on. A status this app doesn't know reads as no longer needing the person, with nothing to press.
+ */
+export function itemOutcome(
+  item: Pick<CheckInItem, "status" | "feedback">,
+): { text: string; done: boolean } | null {
+  if (item.status === "open") return null;
+  if (item.status === "started")
+    return { text: "Started. Any change asks you first.", done: true };
+  if (item.status === "dismissed")
+    return item.feedback?.verdict === "not_useful"
+      ? { text: "Marked not useful.", done: false }
+      : { text: "Hidden. It won't be raised again for 30 days.", done: false };
+  if (item.status === "superseded")
+    return { text: "Cleared. This no longer needs you.", done: false };
+  return { text: "This no longer needs you.", done: false };
+}
+
+/** Where a covered Bot's items go: the two a person can pick. A route the server names that this app doesn't know is "other". */
+export type Route = "reports" | "direct";
+export const ROUTES: readonly { value: Route; label: string }[] = [
+  { value: "reports", label: "Reports to Chief of Staff" },
+  { value: "direct", label: "Reaches me directly" },
+];
+export function routeOf(route: string): Route | "other" {
+  return route === "reports" || route === "direct" ? route : "other";
+}
+export function routeLabel(route: string): string {
+  return (
+    ROUTES.find((each) => each.value === route)?.label ?? "Set on the web app"
+  );
+}
+
+/** One Bot on the setup screen as the person has it now: switched on or off, and where its items go. */
+export type CoverageDraft = Record<string, { enabled: boolean; route: string }>;
+
+/** The coverage as the server answered it, as a draft to change. */
+export function coverageDraft(
+  coverage: readonly ChiefOfStaffCoveredBot[],
+): CoverageDraft {
+  return Object.fromEntries(
+    coverage.map((bot) => [
+      bot.botId,
+      { enabled: bot.enabled, route: bot.route },
+    ]),
+  );
+}
+
+/**
+ * What Save sends: only the Bots the person changed, and only what changed on each. A route this app doesn't know is
+ * never sent back: a Bot keeps it until the person picks one of the two.
+ */
+export function coverageChanges(
+  saved: readonly ChiefOfStaffCoveredBot[],
+  draft: CoverageDraft,
+): ChiefOfStaffCoverageChange[] {
+  const changes: ChiefOfStaffCoverageChange[] = [];
+  for (const bot of saved) {
+    const now = draft[bot.botId];
+    if (!now) continue;
+    const route = routeOf(now.route);
+    const change: ChiefOfStaffCoverageChange = { botId: bot.botId };
+    if (now.enabled !== bot.enabled) change.enabled = now.enabled;
+    if (route !== "other" && route !== bot.route) change.route = route;
+    if (change.enabled !== undefined || change.route !== undefined)
+      changes.push(change);
+  }
+  return changes;
+}
+
+/** How many Bots the draft covers. */
+export function coveredCount(draft: CoverageDraft): number {
+  return Object.values(draft).filter((bot) => bot.enabled).length;
+}
+
+/**
+ * Who turned proactivity off, as the web app's notice says it: the Chief of Staff doesn't run, and can't be set up,
+ * until it is back on. An admin's choice is only said; the person's own has the way back beside it.
+ */
+export function offLine(off: ChiefOfStaffOffBy | string): {
+  title: string;
+  detail: string;
+  mine: boolean;
+} {
+  return off === "admin"
+    ? {
+        title: "Your admin turned off proactivity for you.",
+        detail: "Your Chief of Staff can't run until they turn it back on.",
+        mine: false,
+      }
+    : {
+        title: "You turned off proactivity.",
+        detail:
+          "Turn it back on in Notifications for your Chief of Staff to run.",
+        mine: true,
+      };
+}
+
+/** What a Chief of Staff is, said on its page before it is set up and after, as on the web app. */
+export const WHAT_IT_IS =
+  "One Bot that hears from all your Bots and brings you what needs you, each morning.";
+export const WHAT_IT_DOES =
+  "Each morning it asks the Bots it covers what they found, drops what doesn't need you, and raises the rest in one place. A Bot that reaches you directly still tells you itself. It never acts for you: anything it suggests asks you first.";
+export const NEW_BOTS_JOIN = "New Bots you start using join switched on.";
+
+/** How a check-in last went, as the web app says it, or null before the first. */
+export function lastRunLine(
+  run: LastCheckIn | null | undefined,
+  now = new Date(),
+): string | null {
+  if (!run) return null;
+  const when = momentWhen(run.startedAt, now);
+  switch (run.outcome) {
+    case "running":
+      return `Started ${when}.`;
+    case "quiet":
+      return `Checked ${when}. Nothing needed you.`;
+    case "raised":
+      return `Checked ${when}. Found ${run.itemsRaised === 1 ? "1 thing" : `${run.itemsRaised} things`} for you.`;
+    case "failed":
+      return `Checked ${when}. ${run.why ?? "Couldn't finish."}`;
+    case "skipped":
+      return run.why ? `Skipped ${when}. ${run.why}` : `Skipped ${when}.`;
+    default:
+      return `Checked ${when}.`;
+  }
+}
+
+/** When the morning sweep runs next, or that it doesn't while proactivity is off. */
+export function nextSweepLine(at: string | null | undefined, now = new Date()) {
+  return at ? momentWhen(at, now) : "None while proactivity is off.";
+}
+
+/** A covered Bot's line: whose it is, and when the person last used it. */
+export function usedLine(
+  bot: Pick<ChiefOfStaffCoveredBot, "owned" | "lastUsedAt">,
+  now = new Date(),
+): string {
+  const whose = bot.owned ? "Yours" : "Shared with you";
+  if (!bot.lastUsedAt) return `${whose} · Not used yet`;
+  const when = shortWhen(bot.lastUsedAt, now);
+  return `${whose} · Used ${when === "Yesterday" ? "yesterday" : when}`;
+}
+
+/**
+ * Whether a covered Bot's row says "Proactivity on": only when the Bot has it on of its own and proactivity isn't off for
+ * the person. While their admin or they turned it off, no Bot of theirs looks, so the notice above says why, once.
+ */
+export function showsProactivityOn(
+  bot: Pick<ChiefOfStaffCoveredBot, "proactive">,
+  off: string | null,
+): boolean {
+  return bot.proactive && off === null;
+}
+
+/** The longest learned note the server keeps, in characters. */
+export const NOTE_MAX = 2000;
+
+/** One thing the Chief of Staff closed of a Bot's: raised or held back, and when. */
+export function closedLine(
+  closed: Pick<ChiefOfStaffClosedItem, "outcome" | "closedAt">,
+  now = new Date(),
+): string {
+  const when = momentWhen(closed.closedAt, now);
+  return closed.outcome === "raised"
+    ? `Raised · ${when}`
+    : closed.outcome === "held"
+      ? `Held back · ${when}`
+      : when;
+}
+
+/** How the instructions read in their row: OpenBot's own, or which of the person's versions. */
+export function instructionsTitle(said: {
+  isDefault: boolean;
+  version: number;
+}): string {
+  return said.isDefault ? "OpenBot's default" : `Your version ${said.version}`;
+}
+
+/** The first line of the instructions, which their row shows as a summary. */
+export function firstLine(text: string): string {
+  return (
+    text
+      .split("\n")
+      .map((line) => line.replace(/^[#>*\-\s]+/, "").trim())
+      .find((line) => line !== "") ?? ""
+  );
+}
+
+/** How a version of the instructions came to be, in a word. */
+export function versionSource(source: ChiefOfStaffInstructionsSource | string) {
+  return source === "default"
+    ? "Default"
+    : source === "edited"
+      ? "Edited"
+      : source === "reset"
+        ? "Reset to default"
+        : "Saved";
+}
