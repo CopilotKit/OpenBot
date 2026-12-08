@@ -20,7 +20,6 @@ import { Route as AuthedAdminRouteRouteImport } from './routes/_authed/admin/rou
 import { Route as AuthedOnboardingRouteImport } from './routes/_authed/onboarding'
 import { Route as AuthedSettingsRouteRouteImport } from './routes/_authed/settings/route'
 import { Route as AuthedTermsRouteImport } from './routes/_authed/terms'
-import { Route as AccountDeletionReceiptsReceiptIdRouteImport } from './routes/account-deletion-receipts.$receiptId'
 import { Route as DesktopSignedInRouteImport } from './routes/desktop.signed-in'
 import { Route as AuthedAppIndexRouteImport } from './routes/_authed/_app/index'
 import { Route as AuthedAppApprovalsRouteImport } from './routes/_authed/_app/approvals'
@@ -223,12 +222,6 @@ const AuthedTermsRoute = AuthedTermsRouteImport.update({
   path: '/terms',
   getParentRoute: () => AuthedRoute,
 } as any)
-const AccountDeletionReceiptsReceiptIdRoute =
-  AccountDeletionReceiptsReceiptIdRouteImport.update({
-    id: '/account-deletion-receipts/$receiptId',
-    path: '/account-deletion-receipts/$receiptId',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 const DesktopSignedInRoute = DesktopSignedInRouteImport.update({
   id: '/desktop/signed-in',
   path: '/desktop/signed-in',
@@ -1054,7 +1047,6 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AuthedSettingsRouteRouteWithChildren
   '/onboarding': typeof AuthedOnboardingRoute
   '/terms': typeof AuthedTermsRoute
-  '/account-deletion-receipts/$receiptId': typeof AccountDeletionReceiptsReceiptIdRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
   '/approvals': typeof AuthedAppApprovalsRoute
   '/artifacts': typeof AuthedAppArtifactsRoute
@@ -1211,7 +1203,6 @@ export interface FileRoutesByTo {
   '/sign': typeof SignRoute
   '/onboarding': typeof AuthedOnboardingRoute
   '/terms': typeof AuthedTermsRoute
-  '/account-deletion-receipts/$receiptId': typeof AccountDeletionReceiptsReceiptIdRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
   '/approvals': typeof AuthedAppApprovalsRoute
   '/artifacts': typeof AuthedAppArtifactsRoute
@@ -1372,7 +1363,6 @@ export interface FileRoutesById {
   '/_authed/_app': typeof AuthedAppRouteWithChildren
   '/_authed/onboarding': typeof AuthedOnboardingRoute
   '/_authed/terms': typeof AuthedTermsRoute
-  '/account-deletion-receipts/$receiptId': typeof AccountDeletionReceiptsReceiptIdRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
   '/_authed/_app/approvals': typeof AuthedAppApprovalsRoute
   '/_authed/_app/artifacts': typeof AuthedAppArtifactsRoute
@@ -1535,7 +1525,6 @@ export interface FileRouteTypes {
     | '/settings'
     | '/onboarding'
     | '/terms'
-    | '/account-deletion-receipts/$receiptId'
     | '/desktop/signed-in'
     | '/approvals'
     | '/artifacts'
@@ -1692,7 +1681,6 @@ export interface FileRouteTypes {
     | '/sign'
     | '/onboarding'
     | '/terms'
-    | '/account-deletion-receipts/$receiptId'
     | '/desktop/signed-in'
     | '/approvals'
     | '/artifacts'
@@ -1852,7 +1840,6 @@ export interface FileRouteTypes {
     | '/_authed/_app'
     | '/_authed/onboarding'
     | '/_authed/terms'
-    | '/account-deletion-receipts/$receiptId'
     | '/desktop/signed-in'
     | '/_authed/_app/approvals'
     | '/_authed/_app/artifacts'
@@ -2010,7 +1997,6 @@ export interface RootRouteChildren {
   DesktopReturnRoute: typeof DesktopReturnRoute
   EmbedRefusedRoute: typeof EmbedRefusedRoute
   SignRoute: typeof SignRoute
-  AccountDeletionReceiptsReceiptIdRoute: typeof AccountDeletionReceiptsReceiptIdRoute
   DesktopSignedInRoute: typeof DesktopSignedInRoute
 }
 
@@ -2092,13 +2078,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/terms'
       preLoaderRoute: typeof AuthedTermsRouteImport
       parentRoute: typeof AuthedRoute
-    }
-    '/account-deletion-receipts/$receiptId': {
-      id: '/account-deletion-receipts/$receiptId'
-      path: '/account-deletion-receipts/$receiptId'
-      fullPath: '/account-deletion-receipts/$receiptId'
-      preLoaderRoute: typeof AccountDeletionReceiptsReceiptIdRouteImport
-      parentRoute: typeof rootRouteImport
     }
     '/desktop/signed-in': {
       id: '/desktop/signed-in'
@@ -3513,7 +3492,6 @@ const rootRouteChildren: RootRouteChildren = {
   DesktopReturnRoute: DesktopReturnRoute,
   EmbedRefusedRoute: EmbedRefusedRoute,
   SignRoute: SignRoute,
-  AccountDeletionReceiptsReceiptIdRoute: AccountDeletionReceiptsReceiptIdRoute,
   DesktopSignedInRoute: DesktopSignedInRoute,
 }
 export const routeTree = rootRouteImport
