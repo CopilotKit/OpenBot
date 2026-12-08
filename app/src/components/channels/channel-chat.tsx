@@ -3376,6 +3376,9 @@ export function ChannelChat({
   ): Promise<T> => {
     const turn = {};
     turnTokens.current.add(turn);
+    // Started with this chat closed (what was queued, sent as the turn before it ended): the chat
+    // open for this conversation says the Bot is working on it, as for a turn that was going as it closed.
+    if (!onScreen.current) turnsLeftRunning(channel.id, [turn]);
     turnsRef.current += 1;
     setTurnsInFlight(turnsRef.current);
     if (turnsRef.current === 1) {
@@ -4167,6 +4170,8 @@ export function ChannelChat({
              * above.
              */
             queueWhileBusy
+            // And kept by the conversation, so it outlives a switch to another one and a reload.
+            queueKey={`conversation:${channel.id}`}
             // Not while what was kept from last time is up: that is a transcript, drawn as one.
             restoring={historyLoading && !shown.fromKept}
             kept={shown.fromKept}

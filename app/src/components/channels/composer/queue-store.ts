@@ -1,0 +1,172 @@
+import type { QueuedMessage } from "./queue";
+import { personalKey } from "./saved-draft";
+
+/**
+ * WHAT IS QUEUED IN EACH CONVERSATION, KEPT BY THE CONVERSATION AND NOT BY THE SCREEN SHOWING IT.
+ *
+ * The queue used to be state in the conversation's view, so switching to another Bot unmounted it
+ * and took the queued messages with it, while the turn they were waiting for went on in this tab
+ * (`turns-finished-away.ts`): the person came back to the Bot still working and their message gone.
+ * Found by Jordan on 2026-12-08. Claude Code moves a session's queued messages with it when it goes
+ * to the background and sends them there; Codex keeps them on the thread (`codex queue --thread`);
+ * Open WebUI keeps a chat's queue by chat id and sends it when the chat is open again. So the queue
+ * is kept here, by conversation, for as long as this tab lives.
+ *
+ * And for a reload of this tab: written to `sessionStorage` under the person and the organization,
+ * and read back only when the page was reloaded. `sessionStorage` is per tab, which is the reach of
+ * a turn here, but the browser copies it into a duplicated tab, and a queue read there would be sent
+ * twice.
+ *
+ * Every attachment on a queued message is uploaded already (`canSendDraft` refuses to park one that
+ * is not), so its source is a URL and the whole entry is plain JSON.
+ */
+
+const PREFIX = "openbot:queued:";
+const EMPTY: readonly QueuedMessage[] = [];
+
+const queues = new Map<string, readonly QueuedMessage[]>();
+const listeners = new Map<string, Set<() => void>>();
+/** Keys whose queue was read back from storage once already, or had nothing to read. */
+const read = new Set<string>();
+/** Conversations open on screen now, each counted per view showing it. */
+const onScreen = new Map<string, number>();
+
+const reloaded = (() => {
+  try {
+    const entry = performance.getEntriesByType("navigation")[0] as
+      | PerformanceNavigationTiming
+      | undefined;
+    return entry?.type === "reload";
+  } catch {
+    return false;
+  }
+})();
+
+function storageKey(key: string): string | undefined {
+  return personalKey(PREFIX, key);
+}
+
+function fromStorage(key: string): readonly QueuedMessage[] {
+  const stored = storageKey(key);
+  if (!stored) return EMPTY;
+  try {
+    const raw = window.sessionStorage.getItem(stored);
+    if (!raw) return EMPTY;
+    // Not a reload: what is there was copied from another tab, whose queue it is.
+    if (!reloaded) {
+      window.sessionStorage.removeItem(stored);
+      return EMPTY;
+    }
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.every(isQueuedMessage)
+      ? parsed
+      : EMPTY;
+  } catch {
+    return EMPTY;
+  }
+}
+
+function isQueuedMessage(value: unknown): value is QueuedMessage {
+  if (typeof value !== "object" || value === null) return false;
+  const message = value as Partial<QueuedMessage>;
+  return (
+    typeof message.id === "string" &&
+    typeof message.text === "string" &&
+    Array.isArray(message.commandIds) &&
+    Array.isArray(message.attachments)
+  );
+}
+
+/** What is queued in this conversation now, in the order it goes. The same array until it changes. */
+export function queuedIn(key: string): readonly QueuedMessage[] {
+  const held = queues.get(key);
+  if (held) return held;
+  if (!read.has(key) && storageKey(key) !== undefined) {
+    read.add(key);
+    const restored = fromStorage(key);
+    if (restored.length > 0) {
+      queues.set(key, restored);
+      return restored;
+    }
+  }
+  return EMPTY;
+}
+
+/** Replace this conversation's queue, and tell whoever is drawing it. */
+export function setQueuedIn(
+  key: string,
+  queue: readonly QueuedMessage[],
+  { keep = true }: { keep?: boolean } = {},
+): void {
+  if (queue === queuedIn(key)) return;
+  if (queue.length === 0) queues.delete(key);
+  else queues.set(key, queue);
+  if (keep) {
+    const stored = storageKey(key);
+    if (stored) {
+      read.add(key);
+      try {
+        if (queue.length === 0) window.sessionStorage.removeItem(stored);
+        else window.sessionStorage.setItem(stored, JSON.stringify(queue));
+      } catch {
+        // Without storage the queue lasts as long as the page, as it does on a switch.
+      }
+    }
+  }
+  for (const listener of [...(listeners.get(key) ?? [])]) listener();
+}
+
+/** Hear when this conversation's queue changes. */
+export function onQueuedInChanged(
+  key: string,
+  listener: () => void,
+): () => void {
+  let forKey = listeners.get(key);
+  if (!forKey) {
+    forKey = new Set();
+    listeners.set(key, forKey);
+  }
+  forKey.add(listener);
+  return () => {
+    forKey.delete(listener);
+    if (forKey.size === 0) listeners.delete(key);
+  };
+}
+
+/** A view of this conversation is on screen until the returned function is called. */
+export function showingQueue(key: string): () => void {
+  onScreen.set(key, (onScreen.get(key) ?? 0) + 1);
+  let shown = true;
+  return () => {
+    if (!shown) return;
+    shown = false;
+    const left = (onScreen.get(key) ?? 1) - 1;
+    if (left > 0) onScreen.set(key, left);
+    else onScreen.delete(key);
+  };
+}
+
+/**
+ * Every queue gone, as in a tab just opened. For tests that open the same conversation again and
+ * mean a fresh start, since a queue now outlives the view that held it.
+ */
+export function forgetQueuedMessages(): void {
+  const keys = [...queues.keys()];
+  queues.clear();
+  read.clear();
+  try {
+    for (let index = window.sessionStorage.length - 1; index >= 0; index -= 1) {
+      const stored = window.sessionStorage.key(index);
+      if (stored?.startsWith(PREFIX)) window.sessionStorage.removeItem(stored);
+    }
+  } catch {
+    // No storage: nothing kept there.
+  }
+  for (const key of keys)
+    for (const listener of [...(listeners.get(key) ?? [])]) listener();
+}
+
+/** Whether a view of this conversation is on screen, and so is the one to send its queue. */
+export function queueShown(key: string): boolean {
+  return (onScreen.get(key) ?? 0) > 0;
+}
