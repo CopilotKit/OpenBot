@@ -119,7 +119,7 @@ Computer execution is pluggable: use the default Kubernetes setup or connect a c
 
 ## Deploy on Kubernetes
 
-Deploy OpenBot on **AWS EKS, Azure AKS, Google GKE, or your own Kubernetes cluster**. Each release publishes two Helm charts, versioned with the release (`openbot-bundle-1.2.12.tgz` and `openbot-1.2.12.tgz` in v1.2.12):
+Deploy OpenBot on **AWS EKS, Azure AKS, Google GKE, or your own Kubernetes cluster**. Each release publishes two Helm charts, versioned with the release (`openbot-bundle-1.2.13.tgz` and `openbot-1.2.13.tgz` in v1.2.13):
 
 | Chart | What it installs |
 | --- | --- |
@@ -146,7 +146,7 @@ For a first evaluation, you need a cluster with a **default StorageClass**, `kub
    This evaluation runs **shared computers**: every Bot runs on one computer, and a command one Bot runs can read another person's files. That suits a proof of concept only, and `openbot.computers.sharedModeAcknowledged=true` says you know it. For people, use sandbox mode instead, which gives each person a computer of their own and is more secure: install the agent-sandbox controller in the cluster and set `openbot.computers.mode=sandbox` (the Helm guide has the command).
 
    ```sh
-   helm install openbot https://github.com/CopilotKit/OpenBot/releases/download/v1.2.12/openbot-bundle-1.2.12.tgz \
+   helm install openbot https://github.com/CopilotKit/OpenBot/releases/download/v1.2.13/openbot-bundle-1.2.13.tgz \
      --namespace openbot --create-namespace \
      --values openbot-values.yaml \
      --set openbot.computers.sharedModeAcknowledged=true \
@@ -168,7 +168,7 @@ For a first evaluation, you need a cluster with a **default StorageClass**, `kub
 
 The chart generates every password, key and token both products need, creates both databases, and sets up Intelligence's organization, OpenBot's project and the Learning container. OpenBot's server migrates its own database as it starts and does the scheduled work itself, so there is no migration Job and no CronJob. Automatic Learning uses your model key too.
 
-For OpenBot against managed Intelligence, or an Intelligence you already run, install the `openbot` chart instead (`https://github.com/CopilotKit/OpenBot/releases/download/v1.2.12/openbot-1.2.12.tgz`) with `config.intelligence.apiUrl`, `config.intelligence.gatewayWsUrl` and `secrets.intelligenceApiKey`; its guide has the commands. A release of the 0.2 chart that still runs the Intelligence it installed is refused at upgrade to any later chart: keep it on 0.2, or install `openbot-bundle` as a new release in a namespace of its own.
+For OpenBot against managed Intelligence, or an Intelligence you already run, install the `openbot` chart instead (`https://github.com/CopilotKit/OpenBot/releases/download/v1.2.13/openbot-1.2.13.tgz`) with `config.intelligence.apiUrl`, `config.intelligence.gatewayWsUrl` and `secrets.intelligenceApiKey`; its guide has the commands. A release of the 0.2 chart that still runs the Intelligence it installed is refused at upgrade to any later chart: keep it on 0.2, or install `openbot-bundle` as a new release in a namespace of its own.
 
 For a team deployment, follow the Helm guide (`helm show readme` on the chart) to configure authentication, TLS, your database, secrets, persistent storage, and network policies. For a single-container alternative, see [Deploy it](#deploy-it).
 
