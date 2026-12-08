@@ -17,5 +17,9 @@ export function AppHotkeys() {
     navigate({ to: "/channel/new" });
   });
 
+  useHotkey("settings", () => {
+    navigate({ to: "/settings" });
+  });
+
   return null;
 }
