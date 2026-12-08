@@ -1,4 +1,4 @@
-import { BOT_TEMPLATES, type BotTemplate } from "@openbot/shared/bot-templates";
+import type { BotTemplate } from "@openbot/shared/bot-templates";
 import {
   DEFAULT_BOT_ENGINE,
   OPENBOT_HARNESS_NAME,
@@ -11,6 +11,7 @@ import {
   useMutation,
   useQuery,
 } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { MotionConfig, motion, useReducedMotion } from "motion/react";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { CustomAgentCta } from "@/components/agents/custom-agent-cta";
@@ -19,9 +20,9 @@ import AgentOrb from "@/components/agents/orb/agent-orb";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
 import {
-  IconChartBar,
   IconCheck,
   IconInfoCircle,
+  IconLayoutGrid,
   IconLock,
   IconUsers,
 } from "@/components/icons";
@@ -39,6 +40,14 @@ import {
   FieldSet,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
 import {
   Sheet,
   SheetClose,
@@ -72,6 +81,7 @@ import {
   giveableAppsQueryOptions,
 } from "@/lib/app-access/queries";
 import { appsQueryOptions } from "@/lib/apps/queries";
+import { templateIcon } from "@/lib/bot-templates/library";
 import { isComposing } from "@/lib/composing";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -97,16 +107,23 @@ import { queryClient } from "@/query-client";
  * to stays in view behind it.
  *
  * New Bot details open first. Cancel, Escape and a click outside close the sheet.
+ *
+ * It starts blank, with one quiet way to the template library (Browse templates). Given a template,
+ * which the library's Use template does, it opens filled in from it: the name, the instructions and
+ * the skills it brings, all the person's to change before Create.
  */
 export function NewBotSheet({
   open,
   onClose,
   onCreated,
+  template,
 }: {
   open: boolean;
   onClose: () => void;
   /** The new Bot's id, so the caller can take the person to it. */
   onCreated: (agentId: string) => void;
+  /** The template to fill the form in from (`shared/bot-templates.ts`). */
+  template?: BotTemplate;
 }) {
   return (
     <Sheet
@@ -122,7 +139,7 @@ export function NewBotSheet({
         variant="inset"
       >
         {/* Inside the popup, so it unmounts on close and a reopened sheet starts empty. */}
-        <NewBotFlow onCreated={onCreated} />
+        <NewBotFlow onCreated={onCreated} startFrom={template} />
       </SheetContent>
     </Sheet>
   );
@@ -211,7 +228,13 @@ function defaultInstructions(name: string, runtime: Runtime): string {
  * The body is the one part of the sheet that scrolls, and it has to say so: a flex child with
  * `min-h-0` and no overflow of its own shrinks and paints over the footer instead.
  */
-function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
+function NewBotFlow({
+  onCreated,
+  startFrom,
+}: {
+  onCreated: (agentId: string) => void;
+  startFrom?: BotTemplate;
+}) {
   const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
   const personal = capabilities?.edition === "personal";
   const createAgent = useMutation(createAgentMutationOptions(queryClient));
@@ -239,9 +262,11 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
   const [defaultPick, setDefaultPick] = useState<ModelPick>();
   const [step, setStep] = useState<Step>("about");
   const [direction, setDirection] = useState(1);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(startFrom?.name ?? "");
   const [nameError, setNameError] = useState<string>();
-  const [instructions, setInstructions] = useState("");
+  const [instructions, setInstructions] = useState(
+    startFrom?.instructions ?? "",
+  );
   /** Private until said otherwise: a Bot shown to everybody by accident is the worse mistake. */
   const [visibility, setVisibility] = useState<Visibility>("private");
   /** Run it here unless the person picks otherwise: the answer that needs nothing set up. */
@@ -278,12 +303,13 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
   });
   const [leftOut, setLeftOut] = useState<Set<string>>(() => new Set());
   /** The template the form was filled from, if any (`shared/bot-templates.ts`). */
-  const [template, setTemplate] = useState<BotTemplate>();
+  const [template, setTemplate] = useState<BotTemplate | undefined>(startFrom);
   const reduceMotion = useReducedMotion();
 
   /*
    * A template fills in what the person hasn't written, and takes back only what it wrote: a name or
-   * instructions the person typed or changed stay as they are, whichever way it is pressed.
+   * instructions the person typed or changed stay as they are. Remove on the template's note takes
+   * it back this way.
    */
   const chooseTemplate = (next: BotTemplate | undefined) => {
     const written = (value: string, from: string | undefined) =>
@@ -522,6 +548,23 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
             <SheetTitle className="text-2xl font-semibold tracking-tight">
               New Bot
             </SheetTitle>
+            {/*
+             * The one way from a blank form to the template library, quiet beside the title: the
+             * library lives on the Bots page's Templates tab, where every template has room to say
+             * what it does. Only on the first step, where a template would fill something in.
+             */}
+            {step === "about" ? (
+              <Button
+                className="ml-auto"
+                disabled={busy}
+                render={<Link search={{}} to="/bots/templates" />}
+                size="sm"
+                variant="ghost"
+              >
+                <IconLayoutGrid />
+                Browse templates
+              </Button>
+            ) : null}
           </div>
 
           <motion.div
@@ -534,12 +577,14 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
             {step === "about" ? (
               <>
                 <AboutStep
-                  templatePicker={
-                    <TemplatePicker
-                      chosen={template}
-                      disabled={busy}
-                      onChoose={chooseTemplate}
-                    />
+                  templateNote={
+                    template ? (
+                      <TemplateNote
+                        disabled={busy}
+                        onRemove={() => chooseTemplate(undefined)}
+                        template={template}
+                      />
+                    ) : null
                   }
                   personal={personal}
                   apps={giveable}
@@ -802,12 +847,12 @@ function AboutStep({
   onInstructions,
   onVisibility,
   modelField,
-  templatePicker,
+  templateNote,
 }: {
   /** The Default model field, for a Bot that runs here and has models to choose from. */
   modelField?: ReactNode;
-  /** The templates to start from, above the name. */
-  templatePicker?: ReactNode;
+  /** The template the form was filled in from, above the name. */
+  templateNote?: ReactNode;
   name: string;
   nameError?: string;
   instructions: string;
@@ -826,7 +871,7 @@ function AboutStep({
   const everyone = publicVisibilityWords(useOrganizationAudience());
   return (
     <FieldGroup>
-      {templatePicker}
+      {templateNote}
       <Field>
         <FieldLabel htmlFor="new-bot-name">Name</FieldLabel>
         <Input
@@ -945,79 +990,53 @@ function AboutStep({
   );
 }
 
-/** The mark each template is drawn with in the picker, by its id. */
-const TEMPLATE_ICONS: Record<string, typeof IconChartBar> = {
-  "business-intelligence": IconChartBar,
-};
-
 /**
- * The templates a new Bot can start from, as Microsoft's Agent Builder offers "Start with a
- * template" on its New agent screen: one press fills in the name and the instructions below, which
- * stay the person's to change, and a second press takes back what it filled in. Nothing is made until
- * Create Bot. What the template still needs from the person, such as an app with their data, and the
- * skills it brings, are said once it is chosen.
+ * The template the form was filled in from, above the name: what the new Bot still needs from the
+ * person, such as an app with their data, and the skills it brings, said where the person will press
+ * Create. Remove takes back what the template filled in, leaving anything the person typed, and the
+ * form is blank again, as it opens from New Bot.
+ *
+ * Filled rather than outlined, since it sits on the sheet (`muted`, as the layout skill has a row
+ * inside a popover).
  */
-function TemplatePicker({
-  chosen,
+function TemplateNote({
+  template,
   disabled,
-  onChoose,
+  onRemove,
 }: {
-  chosen: BotTemplate | undefined;
+  template: BotTemplate;
   disabled: boolean;
-  onChoose: (template: BotTemplate | undefined) => void;
+  onRemove: () => void;
 }) {
-  if (BOT_TEMPLATES.length === 0) return null;
+  const Icon = templateIcon(template.icon);
+  const skills = template.skills.map((skill) => `/${skill.slug}`).join(", ");
   return (
-    <FieldSet>
-      <FieldLegend variant="label">
-        Start from a template
-        <span className="ml-2 font-normal text-muted-foreground">Optional</span>
-      </FieldLegend>
-      <div className="grid gap-2">
-        {BOT_TEMPLATES.map((template) => {
-          const Icon = TEMPLATE_ICONS[template.id] ?? IconChartBar;
-          const pressed = chosen?.id === template.id;
-          return (
-            <button
-              aria-pressed={pressed}
-              className={OPTION_CLASSES}
-              disabled={disabled}
-              key={template.id}
-              onClick={() => onChoose(pressed ? undefined : template)}
-              type="button"
-            >
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-background text-muted-foreground">
-                <Icon aria-hidden className="size-5" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block font-medium text-sm">
-                  {template.name}
-                </span>
-                <span className="block text-pretty text-muted-foreground text-xs">
-                  {template.summary}
-                </span>
-              </span>
-              {pressed ? (
-                <IconCheck
-                  aria-hidden
-                  className="size-4 shrink-0 text-primary"
-                />
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
-      {chosen ? (
-        <FieldDescription className="text-pretty">
-          {chosen.needs}
-          {chosen.skills.length > 0
-            ? ` It comes with ${chosen.skills.length === 1 ? "the skill" : "the skills"} ${chosen.skills
-                .map((skill) => `/${skill.slug}`)
-                .join(", ")}.`
+    <Item data-testid="new-bot-template" size="sm" variant="muted">
+      <ItemMedia variant="icon">
+        <Icon aria-hidden="true" />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>From the {template.name} template</ItemTitle>
+        <ItemDescription className="line-clamp-none text-pretty">
+          {template.needs}
+          {template.skills.length > 0
+            ? ` It comes with ${template.skills.length === 1 ? "the skill" : "the skills"} ${skills}.`
             : null}
-        </FieldDescription>
-      ) : null}
-    </FieldSet>
+        </ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <Button
+          aria-label={`Remove the ${template.name} template`}
+          disabled={disabled}
+          onClick={onRemove}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          Remove
+        </Button>
+      </ItemActions>
+    </Item>
   );
 }
 

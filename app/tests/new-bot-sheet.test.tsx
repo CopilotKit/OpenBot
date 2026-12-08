@@ -8,7 +8,7 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { botTemplate } from "@openbot/shared/bot-templates";
+import { type BotTemplate, botTemplate } from "@openbot/shared/bot-templates";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -312,10 +312,21 @@ async function draw(screen: ReactNode, drawn: "team" | "personal" = "team") {
   );
 }
 
-/** The sheet open, on its first step: where the Bot will run. */
-async function opened(onCreated: (id: string) => void = () => {}) {
+/**
+ * The sheet open, on its first step: where the Bot will run. Given a template, opened as the
+ * Templates tab's Use template opens it, filled in from that template.
+ */
+async function opened(
+  onCreated: (id: string) => void = () => {},
+  template?: BotTemplate,
+) {
   const view = await draw(
-    <NewBotSheet onClose={() => {}} onCreated={onCreated} open />,
+    <NewBotSheet
+      onClose={() => {}}
+      onCreated={onCreated}
+      open
+      template={template}
+    />,
   );
   await view.findByLabelText("Name");
   const user = userEvent.setup({ document: view.container.ownerDocument });
@@ -1041,15 +1052,33 @@ test("the Default model field offers no Connect more providers, so the half-made
 });
 
 /*
- * Templates. A template fills in the form, and Create makes an ordinary Bot through the ordinary
- * writes: createBot with the template's name and instructions as its role, the template's skill saved
- * as the person's own and granted to the Bot, and the person's own data app given to it.
+ * Templates. New Bot starts blank, with Browse templates as its one way to the library. Use template
+ * opens it filled in from the template, and Create makes an ordinary Bot through the ordinary writes:
+ * createBot with the template's name and instructions as its role, the template's skill saved as the
+ * person's own and granted to the Bot, and the person's own data app given to it.
  */
 const BI = (() => {
   const template = botTemplate("business-intelligence");
   if (!template) throw new Error("No Business Intelligence template.");
   return template;
 })();
+
+test("New Bot opens blank, with no templates in it and one link to the library", async () => {
+  const { view } = await opened();
+  expect((view.getByLabelText("Name") as HTMLInputElement).value).toBe("");
+  expect(
+    (view.getByLabelText(/^Instructions/) as HTMLTextAreaElement).value,
+  ).toBe("");
+  expect(view.queryByText("Start from a template")).toBeNull();
+  expect(view.queryByRole("button", { name: /^Business Intelligence/ })).toBe(
+    null,
+  );
+  expect(view.queryByTestId("new-bot-template")).toBeNull();
+  // A link drawn as a button, as every Button that leads to a page is (`Button`'s `nativeButton`).
+  const browse = view.getByRole("button", { name: "Browse templates" });
+  expect(browse.tagName).toBe("A");
+  expect(browse.getAttribute("href")).toBe("/bots/templates");
+});
 
 test("a Bot started from the Business Intelligence template is made with its name, instructions and skill, and the person's data app", async () => {
   giveable = [
@@ -1061,11 +1090,7 @@ test("a Bot started from the Business Intelligence template is made with its nam
     },
   ];
   const handedOver: string[] = [];
-  const { view, user } = await opened((id) => handedOver.push(id));
-  const picked = view.getByRole("button", { name: /^Business Intelligence/ });
-  expect(picked.getAttribute("aria-pressed")).toBe("false");
-  await user.click(picked);
-  expect(picked.getAttribute("aria-pressed")).toBe("true");
+  const { view, user } = await opened((id) => handedOver.push(id), BI);
 
   // The form is filled in, and stays the person's to change.
   expect((view.getByLabelText("Name") as HTMLInputElement).value).toBe(
@@ -1074,7 +1099,10 @@ test("a Bot started from the Business Intelligence template is made with its nam
   expect(
     (view.getByLabelText(/^Instructions/) as HTMLTextAreaElement).value,
   ).toBe(BI.instructions);
-  // What it still needs from the person, and the skill it brings.
+  // Which template, what it still needs from the person, and the skill it brings.
+  expect(
+    view.getByText("From the Business Intelligence template"),
+  ).toBeTruthy();
   expect(
     view.getByText(
       "Give it the app that holds your data. It comes with the skill /explain-figure.",
@@ -1135,25 +1163,28 @@ test("a Bot started from the Business Intelligence template is made with its nam
   expect(handedOver).toEqual(["agent_new"]);
 });
 
-test("a template fills in only what the person hasn't written, and a second press takes back only what it wrote", async () => {
-  const { view, user } = await opened();
+test("Remove takes back only what the template wrote, and the Bot is made with no skill", async () => {
+  const { view, user } = await opened(undefined, BI);
   const name = view.getByLabelText("Name") as HTMLInputElement;
   const instructions = view.getByLabelText(
     /^Instructions/,
   ) as HTMLTextAreaElement;
+  // The person makes the name their own; the instructions stay the template's.
+  await user.clear(name);
   await user.type(name, "Sales answers");
-  const picked = view.getByRole("button", { name: /^Business Intelligence/ });
-  await user.click(picked);
-  expect(name.value).toBe("Sales answers");
   expect(instructions.value).toBe(BI.instructions);
 
-  await user.click(picked);
-  expect(picked.getAttribute("aria-pressed")).toBe("false");
+  await user.click(
+    view.getByRole("button", {
+      name: "Remove the Business Intelligence template",
+    }),
+  );
   expect(name.value).toBe("Sales answers");
   expect(instructions.value).toBe("");
+  expect(view.queryByTestId("new-bot-template")).toBeNull();
   expect(view.queryByText(/It comes with the skill/)).toBeNull();
 
-  // Unpressed, Create makes a Bot with no skill.
+  // Removed, Create makes a Bot with no skill.
   await user.click(view.getByRole("button", { name: "Create Bot" }));
   await waitFor(() => expect(creates).toHaveLength(1));
   await settle();
@@ -1177,10 +1208,7 @@ test.each([
       usableOnYourBots: usable,
     },
   ];
-  const { view, user } = await opened();
-  await user.click(
-    view.getByRole("button", { name: /^Business Intelligence/ }),
-  );
+  const { view, user } = await opened(undefined, BI);
   await user.click(view.getByRole("button", { name: "Create Bot" }));
   await waitFor(() => expect(creates).toHaveLength(1));
   await settle();
@@ -1193,10 +1221,7 @@ test.each([
  * role, which OpenBot sends on every run (docs/agent-frameworks.md), exactly as a built-in Bot does.
  */
 test("a Bot somebody runs themselves, started from the template, is made with the template's instructions as its role", async () => {
-  const { view, user } = await opened();
-  await user.click(
-    view.getByRole("button", { name: /^Business Intelligence/ }),
-  );
+  const { view, user } = await opened(undefined, BI);
   await user.click(view.getByRole("button", { name: /^Bring your own agent/ }));
   await user.click(view.getByRole("button", { name: /^LangChain/ }));
   await user.type(

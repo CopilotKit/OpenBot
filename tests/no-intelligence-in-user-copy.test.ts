@@ -139,6 +139,8 @@ function nativeText(path: string, word = WORD): string[] {
  */
 const FIELD_OF_WORK = {
   file: "shared/bot-templates.ts",
+  /** One file per template, each read as the list above is. */
+  dir: "shared/bot-templates",
   text: /\bBusiness Intelligence\b/g,
 };
 
@@ -149,11 +151,14 @@ function shown(word = WORD): string[] {
     ]),
     join(REPO, "shared/recorder-disclosure.ts"),
   ].flatMap((path) => scriptText(path, word));
-  // The templates' names and summaries are shown in the New Bot sheet.
+  // The templates' names, summaries, descriptions and examples are shown on the Templates tab.
   found.push(
-    ...scriptText(join(REPO, FIELD_OF_WORK.file), word).filter((hit) =>
-      word.test(hit.replace(FIELD_OF_WORK.text, "")),
-    ),
+    ...[
+      join(REPO, FIELD_OF_WORK.file),
+      ...files(join(REPO, FIELD_OF_WORK.dir), /\.ts$/),
+    ]
+      .flatMap((path) => scriptText(path, word))
+      .filter((hit) => word.test(hit.replace(FIELD_OF_WORK.text, ""))),
   );
   found.push(
     ...[...files(join(REPO, "desktop/src-tauri/src"), /\.rs$/)].flatMap(
