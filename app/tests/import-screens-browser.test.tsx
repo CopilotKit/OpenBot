@@ -12,6 +12,8 @@ import {
   ListConversationsResponse,
 } from "@/lib/api/generated/conversations/conversations.zod";
 import {
+  AddImportedProjectInstructionsBody,
+  AddImportedProjectInstructionsResponse,
   CreateAssistantImportBody,
   CreateAssistantImportResponse,
   GetAssistantImportResponse,
@@ -29,6 +31,7 @@ import type {
   ImportSummary,
 } from "@/lib/api/generated/model";
 import { packFiles } from "@/lib/imports/pack";
+import { PROJECT_PROMPT } from "@/lib/imports/project-prompt";
 import { personBody } from "./accounts-api";
 import { answerAppsApi } from "./apps-api";
 import { still } from "./page-still";
@@ -49,6 +52,8 @@ import { test } from "./renderer-crash";
  *   that didn't arrive.
  * - Files added together (a source whose export comes in several files) go up as one import: one
  *   zip of all of them, so the importer reads every part at once.
+ * - A project that came over without its name and instructions (ChatGPT's export holds neither) is
+ *   listed on its import, and leads to the project prompt; its answer, pasted, gives the Bot both.
  * - An imported conversation is marked "Imported from ChatGPT" in the conversations list and on
  *   its own page. While a fresh export is due, a bar over every page says so and leads to the
  *   ChatGPT screen; turning the reminder off on the Import screen takes the bar away.
@@ -298,6 +303,54 @@ const problem = (status: number, code: string, detail: string): Answer => ({
   },
 });
 
+/** A ChatGPT import that brought two projects, which its export names only by their conversations. */
+function importedWithProjects(): AssistantImport {
+  return {
+    id: "aim_0000000000000001",
+    status: "imported",
+    source: "chatgpt",
+    sourceName: "ChatGPT",
+    fileName: "chatgpt-export.zip",
+    sizeBytes: 73400320,
+    partBytes: 33554432,
+    partCount: 3,
+    maxFileBytes: MAX_FILE_BYTES,
+    receivedParts: [1, 2, 3],
+    createdAt: NOW,
+    finishedAt: NOW,
+    reconnect: [],
+    summary: {
+      ...SUMMARY,
+      bots: { added: 2, updated: 0, unchanged: 0, skipped: 0 },
+      projects: [
+        {
+          botId: "agt_cabinet_quotes",
+          name: "ChatGPT project: Cabinet quotes",
+          instructions: "missing",
+        },
+        {
+          botId: "agt_half_marathon",
+          name: "Half marathon plan",
+          instructions: "added",
+        },
+      ],
+    },
+  };
+}
+
+/** A project's answer to the project prompt, as ChatGPT gives it: a code block, and a line after. */
+const PROJECT_ANSWER = [
+  "```",
+  "PROJECT NAME: Kitchen remodel",
+  "INSTRUCTIONS:",
+  "You help me plan the kitchen remodel. Keep a running budget and flag anything over 500.",
+  "",
+  "Always compare at least two quotes.",
+  "END OF INSTRUCTIONS",
+  "```",
+  "That's everything set in this project.",
+].join("\n");
+
 /** One OpenBot's server, as far as these screens ask it. */
 class FakeServer {
   imports: AssistantImport[] = [];
@@ -319,6 +372,8 @@ class FakeServer {
   held: Promise<void> | null = null;
   /** Every write's Idempotency-Key, to see that each is there and none repeats. */
   keys: string[] = [];
+  /** Every answer to the project prompt the app sent, by the project's Bot. */
+  answers: { botId: string; answer: string }[] = [];
 
   hold(): () => void {
     let release = () => {};
@@ -440,6 +495,40 @@ class FakeServer {
       one.startedAt = NOW;
       one.progress = { stage: "reading", conversations: 0 };
       return { status: 202, json: StartAssistantImportResponse.parse(one) };
+    }
+    const project =
+      /\/assistant-imports\/([^/]+)\/projects\/([^/]+)\/instructions$/.exec(
+        path,
+      );
+    if (project && method === "POST") {
+      const one = this.find(project[1] ?? "");
+      const entry = one?.summary?.projects?.find(
+        (each) => each.botId === project[2],
+      );
+      if (!one?.summary || !entry)
+        return problem(404, "ASSISTANT_IMPORT_NOT_FOUND", "Not here.");
+      const { answer } = AddImportedProjectInstructionsBody.parse(
+        request.postDataJSON(),
+      );
+      this.answers.push({ botId: entry.botId, answer });
+      // As the server reads it: the name after PROJECT NAME:, and instructions to END.
+      const name = /^PROJECT NAME:\s*(.+)$/m.exec(answer)?.[1]?.trim();
+      if (!name || !/^INSTRUCTIONS:\s*$/m.test(answer))
+        return problem(
+          422,
+          "IMPORT_PROJECT_ANSWER_NOT_RECOGNIZED",
+          "That answer doesn't have the project's instructions in it. Paste the prompt into a chat in the project, then paste its whole answer here.",
+        );
+      one.summary = {
+        ...one.summary,
+        projects: one.summary.projects?.map((each) =>
+          each === entry ? { ...each, name, instructions: "added" } : each,
+        ),
+      };
+      return {
+        status: 200,
+        json: AddImportedProjectInstructionsResponse.parse(one),
+      };
     }
     const single = /\/assistant-imports\/([^/]+)$/.exec(path);
     if (single && method === "GET") {
@@ -1101,6 +1190,82 @@ describe.skipIf(!asked)("importing a ChatGPT export", () => {
       }
     }, 120_000);
 
+  /*
+   * ChatGPT's export holds a project's conversations but not its name or instructions, so the
+   * project's Bot came over without them. Its row on the import leads to the project prompt; the
+   * project's answer, pasted, gives the Bot both. An answer that isn't one says why.
+   */
+  for (const engine of engines)
+    test(`a project that came without its instructions takes them from its answer to the project prompt, in ${engine}`, async () => {
+      const server = new FakeServer();
+      server.imports = [importedWithProjects()];
+      const page = await open(
+        "/settings/imports/aim_0000000000000001",
+        server,
+        engine,
+      );
+      try {
+        await heading(page, "From ChatGPT");
+        const missing = page.locator("[data-project-instructions=missing]");
+        await missing.waitFor();
+        expect(await missing.textContent()).toContain(
+          "ChatGPT project: Cabinet quotes",
+        );
+        expect(await missing.textContent()).toContain(
+          "Add its name and instructions",
+        );
+        await shoot(page, "projects", engine);
+
+        await missing.click();
+        await heading(page, "ChatGPT project: Cabinet quotes");
+        expect(await page.getByLabel("The project prompt").inputValue()).toBe(
+          PROJECT_PROMPT,
+        );
+        await shoot(page, "project", engine);
+
+        // Something that isn't the project's answer: the server's reason, and the Bot unchanged.
+        const answer = page.getByLabel("Answer");
+        const add = page.getByRole("button", {
+          name: "Add name and instructions",
+        });
+        await answer.fill("Sure! Here's a summary of what we talked about.");
+        await add.click();
+        const said = page.getByRole("alert");
+        await said.waitFor();
+        expect(await said.textContent()).toBe(
+          "That answer doesn't have the project's instructions in it. Paste the prompt into a chat in the project, then paste its whole answer here.",
+        );
+        expect(
+          server.find("aim_0000000000000001")?.summary?.projects?.[0]
+            ?.instructions,
+        ).toBe("missing");
+
+        // The answer: sent whole, and the import says the project has them.
+        await answer.fill(PROJECT_ANSWER);
+        await add.click();
+        await page.waitForURL(/\/settings\/imports\/aim_0000000000000001$/);
+        expect(server.answers.map((one) => one.answer)).toEqual([
+          "Sure! Here's a summary of what we talked about.",
+          PROJECT_ANSWER,
+        ]);
+        expect(
+          server.answers.every((one) => one.botId === "agt_cabinet_quotes"),
+        ).toBe(true);
+        const added = page.locator("[data-project-instructions=added]", {
+          hasText: "Kitchen remodel",
+        });
+        await added.waitFor();
+        expect(
+          await page.locator("[data-project-instructions=missing]").count(),
+        ).toBe(0);
+        expect(
+          server.unanswered.filter((one) => one.includes("import")),
+        ).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
       for (const window of [WIDE, PHONE])
@@ -1144,6 +1309,11 @@ describe.skipIf(!asked)("importing a ChatGPT export", () => {
               reconnect: [],
               createdAt: "2026-11-02T10:00:00.000Z",
             },
+            {
+              ...importedWithProjects(),
+              id: "aim_0000000000000004",
+              createdAt: "2026-10-02T10:00:00.000Z",
+            },
           ];
           const screens: [string, string, string][] = [
             ["list", "/settings/import", "Import"],
@@ -1162,6 +1332,16 @@ describe.skipIf(!asked)("importing a ChatGPT export", () => {
               "summary",
               "/settings/imports/aim_0000000000000001",
               "From ChatGPT",
+            ],
+            [
+              "projects",
+              "/settings/imports/aim_0000000000000004",
+              "From ChatGPT",
+            ],
+            [
+              "project",
+              "/settings/imports/aim_0000000000000004/projects/agt_cabinet_quotes",
+              "ChatGPT project: Cabinet quotes",
             ],
           ];
           for (const [screen, where, title] of screens) {
