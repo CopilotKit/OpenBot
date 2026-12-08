@@ -24,10 +24,18 @@ import { test } from "./renderer-crash";
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/own-browser-card-layout.test.tsx
  *
- * With OPENBOT_APP_SHOTS=<dir> each width and theme is saved as own-browser-card-<theme>-<width>.png.
+ * With OPENBOT_APP_SHOTS=<dir> each width and theme is saved as own-browser-card-<engine>-<theme>-<width>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
+// Chromium by default. OPENBOT_APP_ENGINES=chromium,webkit adds WebKit, as CI's engine jobs do.
+const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
+  .split(",")
+  .map((engine) => engine.trim())
+  .filter((engine) => engine === "chromium" || engine === "webkit") as (
+  | "chromium"
+  | "webkit"
+)[];
 
 const APP = join(import.meta.dir, "..");
 const ORGANIZATION = "/api/v2/organizations/default";
@@ -247,7 +255,7 @@ async function stylesheet(classes: string[]): Promise<string> {
   return compiler.build(classes);
 }
 
-let browser: Browser | undefined;
+const browsers = new Map<string, Browser>();
 let server: Server<undefined> | undefined;
 let origin = "";
 
@@ -277,13 +285,19 @@ beforeAll(async () => {
     },
   });
   origin = `http://127.0.0.1:${server.port}`;
-  const { chromium } = await import("playwright-core");
-  // The CI job installs full Chromium without the headless shell.
-  browser = await chromium.launch({ channel: "chromium" });
+  const playwright = await import("playwright-core");
+  for (const engine of engines)
+    browsers.set(
+      engine,
+      // The CI job installs full Chromium without the headless shell.
+      await playwright[engine].launch(
+        engine === "chromium" ? { channel: "chromium" } : {},
+      ),
+    );
 }, 120_000);
 
 afterAll(async () => {
-  await browser?.close();
+  for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
 });
 
@@ -297,63 +311,68 @@ async function style(page: Page) {
 }
 
 describe.skipIf(!asked)("a Bot's steps in the person's own browser", () => {
-  for (const theme of ["light", "dark"] as const)
-    for (const window of [
-      { width: 1440, height: 900 },
-      { width: 390, height: 844 },
-    ])
-      test(`draw as the page's card and a refused line, in ${theme}, ${window.width}px`, async () => {
-        if (!browser) throw new Error("no browser");
-        const page = await browser.newPage({
-          viewport: window,
-          colorScheme: theme,
-          reducedMotion: "reduce",
-        });
-        page.on("pageerror", (error) => console.error(error));
-        try {
-          await page.goto(`${origin}/channel/${CONVERSATION}?theme=${theme}`);
-          const card = page.getByRole("figure", {
-            name: `Opened a page in your browser: ${PAGE_TITLE}`,
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const window of [
+        { width: 1440, height: 900 },
+        { width: 390, height: 844 },
+      ])
+        test(`draw as the page's card and a refused line, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          const browser = browsers.get(engine);
+          if (!browser) throw new Error(`no ${engine}`);
+          const page = await browser.newPage({
+            viewport: window,
+            colorScheme: theme,
+            reducedMotion: "reduce",
           });
-          await card.waitFor({ timeout: 30_000 });
-          await style(page);
-          await page.evaluate(() => document.fonts.ready);
-
-          const text = ((await card.textContent()) ?? "").replace(/\s+/g, " ");
-          expect(text).toContain(PAGE_TITLE);
-          expect(text).toContain("admin.bot.copilotkit.ai");
-          expect(text).toContain("Opened a page in your browser");
-          // The Button draws as the page's link (`render`), named for the page it opens.
-          const open = card.getByLabel(`Open ${PAGE_TITLE}`);
-          expect(await open.getAttribute("href")).toBe(PAGE_URL);
-          expect(await open.getAttribute("target")).toBe("_blank");
-
-          // The refused click says what was tried, in the person's browser, and why.
-          const refused = page.getByText("Blocked: Click in your browser");
-          await refused.waitFor();
-
-          // None of the answer written for the Bot reaches the page.
-          const body = (await page.locator("body").textContent()) ?? "";
-          expect(body).not.toContain("Untrusted fields");
-          expect(body).not.toContain("own_browser");
-          expect(body).not.toContain("Contoso");
-          expect(
-            await page.evaluate(
-              () => document.documentElement.scrollWidth > innerWidth,
-            ),
-          ).toBe(false);
-          await still(page);
-          if (shots) {
-            mkdirSync(shots, { recursive: true });
-            await page.screenshot({
-              path: join(
-                shots,
-                `own-browser-card-${theme}-${window.width}.png`,
-              ),
+          page.on("pageerror", (error) => console.error(error));
+          try {
+            await page.goto(`${origin}/channel/${CONVERSATION}?theme=${theme}`);
+            const card = page.getByRole("figure", {
+              name: `Opened a page in your browser: ${PAGE_TITLE}`,
             });
+            await card.waitFor({ timeout: 30_000 });
+            await style(page);
+            await page.evaluate(() => document.fonts.ready);
+
+            const text = ((await card.textContent()) ?? "").replace(
+              /\s+/g,
+              " ",
+            );
+            expect(text).toContain(PAGE_TITLE);
+            expect(text).toContain("admin.bot.copilotkit.ai");
+            expect(text).toContain("Opened a page in your browser");
+            // The Button draws as the page's link (`render`), named for the page it opens.
+            const open = card.getByLabel(`Open ${PAGE_TITLE}`);
+            expect(await open.getAttribute("href")).toBe(PAGE_URL);
+            expect(await open.getAttribute("target")).toBe("_blank");
+
+            // The refused click says what was tried, in the person's browser, and why.
+            const refused = page.getByText("Blocked: Click in your browser");
+            await refused.waitFor();
+
+            // None of the answer written for the Bot reaches the page.
+            const body = (await page.locator("body").textContent()) ?? "";
+            expect(body).not.toContain("Untrusted fields");
+            expect(body).not.toContain("own_browser");
+            expect(body).not.toContain("Contoso");
+            expect(
+              await page.evaluate(
+                () => document.documentElement.scrollWidth > innerWidth,
+              ),
+            ).toBe(false);
+            await still(page);
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(
+                  shots,
+                  `own-browser-card-${engine}-${theme}-${window.width}.png`,
+                ),
+              });
+            }
+          } finally {
+            await page.close();
           }
-        } finally {
-          await page.close();
-        }
-      }, 120_000);
+        }, 120_000);
 });

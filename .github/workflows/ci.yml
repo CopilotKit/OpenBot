@@ -572,6 +572,7 @@ jobs:
             app/tests/transcript-room.test.tsx
             app/tests/update-banner-layout.test.tsx
             extension/tests/idle-worker.browser.test.ts
+            extension/tests/own-browser.browser.test.ts
             extension/tests/recording-mark.browser.test.ts
           )
           bun scripts/flaky-tests.ts run -- \
@@ -877,6 +878,7 @@ jobs:
             app/tests/organization-unavailable-admin-pages.test.tsx
             app/tests/organization-unavailable-chat.test.tsx
             app/tests/organization-unavailable-pages.test.tsx
+            app/tests/own-browser-card-layout.test.tsx
             app/tests/own-row-presses-browser.test.tsx
             app/tests/people-at-once-browser.test.tsx
             app/tests/people-lists.test.tsx
