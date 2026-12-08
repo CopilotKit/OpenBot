@@ -281,6 +281,27 @@ function Layout() {
               options={{ title: "Reaching you" }}
             />
             <Stack.Screen
+              name="bot-proactivity"
+              options={{ title: "Proactivity" }}
+            />
+            <Stack.Screen
+              name="chief-of-staff"
+              options={{ title: "Chief of Staff" }}
+            />
+            <Stack.Screen
+              name="chief-of-staff-instructions"
+              options={{ title: "Instructions" }}
+            />
+            <Stack.Screen name="check-in-item" options={{ title: "" }} />
+            <Stack.Screen
+              name="item-feedback"
+              options={{
+                title: "Not useful",
+                ...SHEET,
+                sheetAllowedDetents: [0.7, SHEET_FULL],
+              }}
+            />
+            <Stack.Screen
               name="setup/ai"
               options={{ title: "Connect your AI" }}
             />

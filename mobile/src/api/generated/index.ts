@@ -5,6 +5,7 @@ export * from "./apps/apps";
 export * from "./bot-grants/bot-grants";
 export * from "./bots/bots";
 export * from "./check-ins/check-ins";
+export * from "./chief-of-staff/chief-of-staff";
 export * from "./components/components";
 export * from "./computers/computers";
 export * from "./connections/connections";
