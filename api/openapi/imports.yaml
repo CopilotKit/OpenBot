@@ -358,6 +358,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AssistantImport'
+              examples:
+                imported:
+                  $ref: '#/components/examples/AssistantImportImportedExample'
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':

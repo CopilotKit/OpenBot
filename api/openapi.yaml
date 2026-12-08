@@ -31594,6 +31594,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AssistantImport'
+              examples:
+                imported:
+                  $ref: '#/components/examples/AssistantImportImportedExample'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
