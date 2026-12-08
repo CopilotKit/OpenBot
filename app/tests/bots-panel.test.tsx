@@ -444,7 +444,7 @@ test("deleting a Bot's last conversation moves the Bot down the panel", async ()
  */
 test("from the sidebar, Bots and then Browse templates reach the Templates tab", async () => {
   const { view, user, router } = renderPanel([], "/");
-  await user.click(await view.findByRole("button", { name: "Bots" }));
+  await user.click(await view.findByRole("link", { name: "Bots" }));
   await view.findByRole("heading", { level: 2, name: "Bots" });
   const browse = view.getByRole("link", { name: "Browse templates" });
   expect(browse.getAttribute("href")).toBe("/bots/templates");

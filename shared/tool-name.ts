@@ -747,6 +747,14 @@ function approvalParts(action: {
   // A file on the Bot's own computer by its path, as its step names it, not the folder it is in.
   const path = computerFile(action.target);
   if (path) return { action: words, place: path, joiner: "" };
+  /*
+   * A command on the Bot's own computer, whose scope is its `workspace` (`approvalScopeOf` on the
+   * server), by whose computer it is. FOUND IN DOGFOODING (8 Dec 2026): on OpenBot Cloud the card
+   * read "Run a command on workspace" above a reason about the home folder and ~/.ssh, and the
+   * person took it for a folder on their own computer, which no Bot there can reach.
+   */
+  if (action.toolRef.startsWith("computer_") && action.scope === "workspace")
+    return { action: words, place: "its computer", joiner: "on" };
   return { action: words, place: action.scope, joiner: "on" };
 }
 
@@ -1731,6 +1739,8 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   },
 
   // The person's own signed-in browser, through OpenBot Recorder. Every step says whose browser it is.
+  // Deprecated (8 Dec 2026): no Bot is offered these any more; kept so a call already in a
+  // conversation still reads in words.
   openbot_own_browser_open: {
     running: "Opening a page in your browser",
     done: "Opened a page in your browser",

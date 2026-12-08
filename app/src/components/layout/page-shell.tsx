@@ -1,7 +1,13 @@
-import { Link, type LinkProps, useRouter } from "@tanstack/react-router";
+import {
+  Link,
+  type LinkOptions,
+  type LinkProps,
+  useRouter,
+} from "@tanstack/react-router";
 import type * as React from "react";
 import { createContext, useContext } from "react";
 import { IconChevronLeft, IconPlus } from "@/components/icons";
+import { useBackTo } from "@/lib/history-trail";
 import { nativeShell } from "@/lib/native-shell/shell";
 import { rootTabOf } from "@/lib/native-shell/tab-stacks";
 import {
@@ -144,6 +150,11 @@ export function PageShell({
    */
   const backClass = "min-w-0 max-w-full shrink";
   const backLabel = <span className="truncate">{back?.label}</span>;
+  /*
+   * Back is a link to the page it names. When that page is the one before this in the history, it
+   * goes back to it instead, so it comes back as it was left and Forward still returns here.
+   */
+  const backTo = useBackTo(back?.linkProps as LinkOptions | undefined);
   const barRow = bar ? (
     <div className="max-w-7xl w-full h-14 flex items-center gap-1 px-3">
       {showToggle ? <SidebarToggle /> : null}
@@ -164,7 +175,18 @@ export function PageShell({
               : undefined
           }
           variant="ghost"
-          render={(props) => <Link {...back.linkProps} {...props} />}
+          render={(props) => (
+            <Link
+              {...back.linkProps}
+              {...props}
+              onClick={(event) => {
+                // In the phone app Back is the tab's own stack (the button's own press), which
+                // the app slides; the browser's history is not asked as well.
+                if (!shell) backTo?.(event);
+                props.onClick?.(event);
+              }}
+            />
+          )}
         >
           <IconChevronLeft />
           {backLabel}

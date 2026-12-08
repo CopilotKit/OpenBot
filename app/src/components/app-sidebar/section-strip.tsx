@@ -24,11 +24,7 @@ import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { desktopConnectionQueryOptions } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { appConfig } from "@/lib/generated/application-config";
-import {
-  formatHotkey,
-  getHotkey,
-  isHotkeyAvailable,
-} from "@/lib/hotkeys/hotkeys";
+import { formatHotkey, getHotkey, hotkeyCombos } from "@/lib/hotkeys/hotkeys";
 import {
   isNavigationLink,
   type NavigationLink,
@@ -83,39 +79,59 @@ function HomeOrb() {
 }
 
 /**
- * A section with a panel (Conversations, Bots): its icon opens the panel without leaving the page; on
- * the section that is already open with its panel showing, it hides the panel, and shows it again.
+ * A section with a panel (Conversations, Bots). Conversations' icon opens its panel without leaving
+ * the page. A section with a page of its own (Bots, `to`) opens that page with its panel beside it,
+ * as Claude's Projects and ChatGPT's GPTs open their full page while the sidebar keeps the short
+ * list: the Bots page is the one place that says which Bots are yours, shared with you or included
+ * with OpenBot, and the strip was the main menu's only way there that was missing. On the section
+ * that is already open, on its own page, with its panel showing, the icon hides the panel, and
+ * shows it again.
+ *
+ * In a narrow window the sheet holds the strip and the panel together: Conversations switches the
+ * panel and the sheet stays; Bots is a link, so the sheet closes on the page it opens, as it does for
+ * every page, and opens again on the Bots panel.
  */
 function PanelItem({
   id,
   label,
   icon,
   end,
+  to,
 }: {
   id: SectionId;
   label: string;
   icon: Icon;
   end?: ReactNode;
+  to?: string;
 }) {
-  const { section, show } = useOpenSection();
+  const { section, page, show } = useOpenSection();
   const { open, setOpen, isMobile } = useSidebar();
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
   const current = section === id;
+  // Away from its page, the press goes there, and the panel opens beside it however it was left.
+  const away = to !== undefined && pathname !== to;
   return (
     <StripItem
       active={current}
+      // Kept open over a page no section owns, or opened over another's, it is not that page.
+      aria-current={to !== undefined && page === id ? "page" : undefined}
       end={end}
       icon={icon}
       label={label}
       onClick={() => {
         // A narrow window's sheet shows the strip and the panel together: nothing to fold.
-        if (!isMobile) setOpen(current ? !open : true);
+        if (!isMobile) setOpen(current && !away ? !open : true);
         /*
          * After opening the panel, not before: on a page whose section has none (Routines), opening
          * it asks the frame for a section that has one, which is Conversations. The last section
-         * asked for is the one that opens, and it is this one.
+         * asked for is the one that opens, and it is this one. Going to the section's page opens it
+         * too, as arriving on any page does.
          */
         show(id);
       }}
+      render={to === undefined ? undefined : <Link to={to} />}
     />
   );
 }
@@ -217,9 +233,8 @@ export function StripAccount({
     ? largeAccountMenuItemClassName
     : accountMenuItemClassName;
   const settingsHotkey = getHotkey("settings");
-  const settingsKeys = isHotkeyAvailable(settingsHotkey)
-    ? formatHotkey(settingsHotkey.combo)
-    : null;
+  const settingsCombo = hotkeyCombos(settingsHotkey)[0];
+  const settingsKeys = settingsCombo ? formatHotkey(settingsCombo) : null;
   const macShortcut = settingsKeys?.[0] === "⌘";
   const settingsShortcut = settingsKeys?.join(macShortcut ? "" : "+");
   const settingsAriaShortcut = settingsKeys
@@ -309,8 +324,8 @@ export function StripAccount({
 /**
  * The app's strip: the orb, Conversations, the main menu's destinations in the shared list's order
  * (`lib/navigation.ts`), and the account at the foot, with the release the server runs under it on
- * OpenBot Cloud. A section with a panel switches the panel and leaves the page alone; any other
- * opens its page.
+ * OpenBot Cloud. Conversations switches the panel and leaves the page alone; Bots opens its page with
+ * its panel beside it; any other opens its page.
  */
 export function SectionStrip() {
   const navigation = useNavigationItems();
@@ -341,6 +356,7 @@ export function SectionStrip() {
               id={item.id}
               key={item.id}
               label={STRIP_NAMES[item.id] ?? item.label}
+              to={item.to}
             />
           ) : (
             <PageItem item={item} key={item.id} />

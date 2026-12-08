@@ -28,6 +28,7 @@ import type { AgentProfile } from "@/lib/agents/queries";
 import { approvalSettingsOptions, ruleCoversBot } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { hostAccessQueryOptions } from "@/lib/computers/host-access";
 import { destinationsQueryOptions } from "@/lib/delivery";
 import {
   deploymentCapabilitiesQueryOptions,
@@ -102,7 +103,20 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
   // Its owner and admins change it there; anyone it is published to finds its link there.
   const canShare =
     !personal && (agent.mine || admin || published !== undefined);
-  const desktop = desktopShell() !== null;
+  /*
+   * Folders on this computer: only where OpenBot Desktop runs this OpenBot, which the server says
+   * (`desktop` in its folder access). FOUND IN DOGFOODING (8 Dec 2026): OpenBot Desktop connected to
+   * OpenBot Cloud drew this row as "Folders on this computer, and its browser", and the page it
+   * opened had no folders, because only an OpenBot that Desktop runs on the computer can reach it.
+   * Connected, the row is the web's. Read once: it doesn't change while OpenBot runs.
+   */
+  const inDesktop = desktopShell() !== null;
+  const folderAccess = useQuery({
+    ...hostAccessQueryOptions(),
+    enabled: inDesktop,
+    refetchInterval: false,
+  });
+  const desktop = inDesktop && folderAccess.data?.desktop !== false;
   const hasComputer = desktop || personal || (agent.isolated && admin);
 
   const row = (

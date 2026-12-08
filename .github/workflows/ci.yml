@@ -801,6 +801,7 @@ jobs:
             app/tests/artifacts-screens-layout-4.test.tsx
             app/tests/artifacts-screens.test.tsx
             app/tests/audit-try-a-change-browser.test.tsx
+            app/tests/back-navigation.test.tsx
             app/tests/board-row-layout.test.tsx
             app/tests/boot-screen.test.ts
             app/tests/bot-file-links-browser.test.tsx
@@ -813,6 +814,7 @@ jobs:
             app/tests/bot-templates-library.test.tsx
             app/tests/bots-panel-start-conversation.test.tsx
             app/tests/bots-panel-waiting-arcs.test.tsx
+            app/tests/bots-rail-page-browser.test.tsx
             app/tests/browse-apps-pages.test.tsx
             app/tests/browse-steps-layout.test.tsx
             app/tests/bug-reports-layout.test.tsx
