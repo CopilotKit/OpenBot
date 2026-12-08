@@ -60,10 +60,8 @@ import {
 import type { Approval } from "../src/api/generated/model";
 import { appPromptOf } from "../src/app-access";
 import {
-  approvalCaption,
-  approvalChange,
+  approvalCard,
   approvalChoices,
-  approvalDetails,
   approvalTitle,
   DECISION_WORDS,
   decisionLabel,
@@ -1810,17 +1808,11 @@ const ApprovalHere = memo(function ApprovalHere({
   /** Decides the request with the given id. */
   onDecide: (id: string, decision: PhoneDecision) => Promise<void>;
 }) {
-  const change = approvalChange(request.action.target, request.action.toolRef);
-  // A routine's Run now says what the run does and where it posts, as values, as the web card does.
-  const details = change
-    ? change.values
-      ? change.rows.map((row) => ({ label: row.label, value: row.after ?? "" }))
-      : []
-    : approvalDetails(request.action.args);
+  const card = approvalCard(request.action);
   return (
     <DecisionCard
       title={approvalTitle(request.action, botName)}
-      caption={approvalCaption(request.action) ?? change?.summary}
+      caption={card.caption}
       busy={busy}
       error={error}
       options={approvalChoices(request.action).map((choice) => ({
@@ -1830,9 +1822,25 @@ const ApprovalHere = memo(function ApprovalHere({
       }))}
       onSubmit={(choice) => void onDecide(request.id, choice as PhoneDecision)}
     >
-      {details.length ? (
+      {card.stacked ? (
+        // A routine's Run now, as the web card and Needs you show it: what happens, then what the
+        // run does and where it posts, each label over its value.
+        <View className="gap-2">
+          {card.lead ? (
+            <Text className="text-sm leading-5">{card.lead}</Text>
+          ) : null}
+          {card.lines.map((line) => (
+            <View key={line.label} className="gap-0.5">
+              <Text variant="caption" tone="muted">
+                {line.label}
+              </Text>
+              <Text className="text-sm leading-5">{line.value}</Text>
+            </View>
+          ))}
+        </View>
+      ) : card.lines.length ? (
         <View className="gap-1">
-          {details.map((line) => (
+          {card.lines.map((line) => (
             <View key={line.label} className="flex-row gap-3">
               <Text tone="muted" className="w-20 text-sm leading-5">
                 {line.label}

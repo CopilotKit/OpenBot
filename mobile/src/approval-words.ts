@@ -752,3 +752,32 @@ export function approvalDetails(
     return [{ label, value: text }];
   });
 }
+
+/**
+ * What the decision card in a chat shows under the request's title. `caption` is why it asks, or
+ * the change's summary when nothing says why. `lead` is the summary when the caption is taken: a
+ * routine's Run now never drops "…now, for real", which Needs you shows too. `lines` are what the
+ * run does and where it posts for a Run now, labelled values for an action that carries no change,
+ * none for a settings change. `stacked` puts each label over its value, as Needs you does: a Run
+ * now's labels ("Where it posts") don't fit beside the value in the narrow card.
+ */
+export function approvalCard(action: ApprovalActionWords): {
+  caption?: string;
+  lead?: string;
+  lines: { label: string; value: string }[];
+  stacked?: true;
+} {
+  const caption = approvalCaption(action);
+  const change = approvalChange(action.target, action.toolRef);
+  if (!change) return { caption, lines: approvalDetails(action.args) };
+  if (!change.values) return { caption: caption ?? change.summary, lines: [] };
+  return {
+    caption: caption ?? change.summary,
+    ...(caption ? { lead: change.summary } : {}),
+    stacked: true,
+    lines: change.rows.map((row) => ({
+      label: row.label,
+      value: row.after ?? "",
+    })),
+  };
+}

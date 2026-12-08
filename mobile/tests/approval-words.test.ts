@@ -24,6 +24,7 @@ import {
 import {
   type ApprovalActionWords,
   approvalAsk,
+  approvalCard,
   approvalChange,
   approvalChoices,
   approvalDetails,
@@ -245,6 +246,50 @@ test("a routine's Run now says what the run does and where it posts, as values, 
   expect(
     approvalChange(organizationChange.target, organizationChange.toolRef)
       ?.values,
+  ).toBeUndefined();
+});
+
+/*
+ * FOUND IN THE PHONE SCREENSHOTS (7 Dec 2026): the chat's card showed why it asks in place of the
+ * summary, so 'Run "Morning brief" now, for real' never showed, and its 80-point label column broke
+ * "Where it posts" over two lines. It keeps the summary under the reason now, and stacks each label
+ * over its value, as Needs you does.
+ */
+test("the chat's Run now card keeps 'now, for real' under why it asks, each label over its value", () => {
+  const summary =
+    'Run "Morning brief" now, for real. Scout does the work and can post and take actions.';
+  const lines = [
+    {
+      label: "What it does",
+      value: "Summarize my unread mail and the meetings on my calendar today.",
+    },
+    { label: "Where it posts", value: "Morning briefings" },
+  ];
+  const why = "You asked to review changes before they happen.";
+  expect(
+    approvalCard({
+      ...runNow,
+      policy: { behaviour: "ask", source: "default", reason: why },
+    }),
+  ).toEqual({ caption: why, lead: summary, lines, stacked: true });
+  // With nothing to say why, the summary is the caption, and isn't said twice.
+  expect(approvalCard(runNow)).toEqual({
+    caption: summary,
+    lines,
+    stacked: true,
+  });
+  // A settings change says its summary and no lines; anything else lists what it sends, side by side.
+  expect(approvalCard(organizationChange)).toEqual({
+    caption: "Changes to your organization ask you every time.",
+    lines: [],
+  });
+  expect(
+    approvalCard({
+      botId: "scout",
+      toolRef: "gmail/send_email",
+      scope: "gmail",
+      args: { to: "sam@example.test" },
+    }).stacked,
   ).toBeUndefined();
 });
 
