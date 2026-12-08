@@ -13,7 +13,7 @@ import {
   IconSettings,
   IconUsersGroup,
 } from "@/components/icons";
-import { OtherSettingsRow } from "@/components/settings/other-settings-row";
+import { SettingsAreaSwitch } from "@/components/settings/settings-area-switch";
 import {
   Sidebar,
   SidebarContent,
@@ -259,7 +259,7 @@ export function SettingsSidebar({
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <OtherSettingsRow to="admin" />
+        <SettingsAreaSwitch area="personal" />
         {/*
          * Group outside menu, as Admin has it. The other way round nests a list item inside a div
          * inside the `ul`, which is not markup a list is allowed to be made of.

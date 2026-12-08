@@ -1,0 +1,54 @@
+import { Link } from "@tanstack/react-router";
+import { SidebarGroup } from "@/components/ui/sidebar";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useNavigationItems } from "@/lib/navigation";
+
+export type SettingsArea = "personal" | "admin";
+
+/**
+ * The switch at the top of Settings and Admin, right under Back to app: Personal (your Settings)
+ * and Admin, with the one you are in chosen. Moving between the two already worked like a toggle,
+ * but nothing on screen showed it (Tyler, #openbot-dogfooding, 2026-12-08), so it is drawn as one,
+ * as Hugging Face's settings switch between your account and an organization's.
+ *
+ * Each side is a page of its own, with an address, drawn as the Bots and Apps pages draw their tabs
+ * (`BotsNavigation`, `AppsNavigation`): a tab that is a link, so it opens in a new window too.
+ *
+ * Only for whoever the account menu offers Admin to, an admin. Anybody else, and anybody whose
+ * role is still loading, gets no switch at all: not a lone Personal, not an Admin that leads
+ * nowhere. Their Settings sidebar is as it was.
+ *
+ * In the list, not the header: the header keeps the app sidebar's height (see admin-sidebar.tsx).
+ */
+export function SettingsAreaSwitch({ area }: { area: SettingsArea }) {
+  const navigation = useNavigationItems();
+  if (!navigation.some((item) => item.id === "admin")) return null;
+  return (
+    <SidebarGroup className="pt-0">
+      <nav aria-label="Settings or Admin">
+        <Tabs value={area}>
+          {/*
+           * The track takes the fill these sidebars give their chosen row. The list's own `muted`
+           * is the sidebar's color in light, so on the sidebar the track would not show.
+           */}
+          <TabsList className="w-full bg-foreground/5">
+            <TabsTrigger
+              nativeButton={false}
+              render={<Link to="/settings" />}
+              value="personal"
+            >
+              Personal
+            </TabsTrigger>
+            <TabsTrigger
+              nativeButton={false}
+              render={<Link to="/admin" />}
+              value="admin"
+            >
+              Admin
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </nav>
+    </SidebarGroup>
+  );
+}
