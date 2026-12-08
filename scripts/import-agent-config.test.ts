@@ -16,6 +16,7 @@ import {
   publicHttpsUrl,
   scan,
   splitFrontMatter,
+  summarize,
   toSlug,
 } from "./import-agent-config";
 
@@ -147,6 +148,48 @@ beforeAll(() => {
 
 afterAll(() => rmSync(home, { recursive: true, force: true }));
 
+test("the same notes under several project folders import once; indexes and scraps don't", () => {
+  const h = mkdtempSync(join(tmpdir(), "import-dupes-"));
+  const note =
+    "---\nname: tz\ndescription: Never display UTC.\n---\nAlways render local time.";
+  const long = Array.from({ length: 900 }, (_, i) => `word${i}`).join(" ");
+  for (const proj of ["-tmp-a", "-tmp-b", "-tmp-c"]) {
+    const dir = join(h, ".claude/projects", proj, "memory");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "feedback_tz.md"), note);
+    writeFileSync(join(dir, "MEMORY_railway.md"), "# Railway\n- [x](x.md)");
+    writeFileSync(join(dir, "feedback_railway_xx.md"), "railway xx");
+    writeFileSync(join(dir, "long.md"), long);
+  }
+  const p = scan({ home: h });
+  const mem = p.items.filter((i) => i.kind === "memory");
+  expect(
+    mem.filter((m) => String(m.body.content).includes("local time")),
+  ).toHaveLength(1);
+  expect(mem.some((m) => String(m.body.content).startsWith("# Railway"))).toBe(
+    false,
+  );
+  expect(mem.some((m) => m.body.content === "railway xx")).toBe(false);
+  const parts = mem.filter((m) => m.source.endsWith("long.md"));
+  expect(parts.length).toBeGreaterThan(1);
+  expect(
+    parts
+      .map((m) => m.body.content)
+      .join(" ")
+      .split(/\s+/),
+  ).toEqual(long.split(" "));
+  expect(String(parts[0].body.provenance)).toContain("part 1 of");
+  rmSync(h, { recursive: true, force: true });
+});
+
+test("a short summary by default, every item with --verbose", () => {
+  const p = plan();
+  const short = summarize(p);
+  expect(short).toMatch(/Memories \(\d+ from \d+ files\)/);
+  expect(short).toContain("(--verbose for each one)");
+  expect(summarize(p, true)).toContain("~/.codex/prompts/fix-issue.md");
+});
+
 const plan = (): Plan =>
   scan({
     home,
@@ -209,7 +252,7 @@ test("imports topic memory files rather than the index, and splits long memory",
     "Jo prefers bun over npm.\n\nUse bun for every install.",
   );
   expect(cc[0].body.provenance).toBe(
-    "Claude Code auto memory, /Users/jo/code/app",
+    "Claude Code auto memory, /Users/jo/code/app (prefs.md)",
   );
   const codex = mem.filter((m) => m.source.includes(".codex"));
   expect(codex.length).toBeGreaterThan(1);

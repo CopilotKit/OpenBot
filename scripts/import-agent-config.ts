@@ -12,7 +12,7 @@
  * default: none), --claude-ai-export <dir> (an unzipped claude.ai data export), --only
  * skills,memories,instructions,bots,apps,documents, --org <id or slug> (default "default"),
  * --overwrite (rewrite a skill that already has the same command), --plan-in <file> (apply a plan
- * written earlier, after editing it).
+ * written earlier, after editing it), --verbose (list every item instead of counts).
  *
  * What goes where:
  *   skills, slash commands, Codex prompts      -> skills (the person's own, never the organization's)
@@ -33,6 +33,7 @@ import {
   existsSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -156,13 +157,38 @@ export function chunk(text: string, max: number): string[] {
     if (next.length <= max) cur = next;
     else {
       if (cur) out.push(cur);
-      for (let i = 0; i < para.length; i += max)
-        out.push(para.slice(i, i + max));
       cur = "";
+      // A paragraph too long on its own: break on lines, then on spaces, never inside a word.
+      for (const piece of splitLong(para, max)) out.push(piece);
     }
   }
   if (cur) out.push(cur);
   return out.map((p) => p.trim()).filter(Boolean);
+}
+
+function splitLong(text: string, max: number): string[] {
+  const out: string[] = [];
+  let cur = "";
+  const units = text.includes("\n") ? text.split("\n") : text.split(/(?<=\s)/);
+  const sep = text.includes("\n") ? "\n" : "";
+  for (const u of units) {
+    if (u.length > max) {
+      if (cur) out.push(cur);
+      cur = "";
+      if (sep) out.push(...splitLong(u, max));
+      else
+        for (let i = 0; i < u.length; i += max) out.push(u.slice(i, i + max));
+      continue;
+    }
+    const next = cur ? cur + sep + u : u;
+    if (next.length <= max) cur = next;
+    else {
+      out.push(cur);
+      cur = u;
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
 }
 
 // ---------- scanning ----------
@@ -170,7 +196,9 @@ export function chunk(text: string, max: number): string[] {
 type Ctx = {
   home: string;
   plan: Plan;
-  slugs: Set<string>;
+  slugs: Map<string, { source: string; body: string }>;
+  seenFiles: Set<string>;
+  seenMemory: Set<string>;
   label: (p: string) => string;
 };
 
@@ -191,13 +219,17 @@ function addSkill(
   const slug = toSlug(
     typeof meta.name === "string" && meta.name ? meta.name : name,
   );
-  if (ctx.slugs.has(slug))
+  const earlier = ctx.slugs.get(slug);
+  if (earlier)
     return ctx.plan.skipped.push({
       source: ctx.label(path),
       what: `skill /${slug}`,
-      why: "another one found earlier has the same command",
+      why:
+        earlier.body.trim() === body.trim()
+          ? `identical copy of ${earlier.source}`
+          : `differs from ${earlier.source}, which was kept`,
     });
-  ctx.slugs.add(slug);
+  ctx.slugs.set(slug, { source: ctx.label(path), body });
   let instructions = body;
   if (/\$ARGUMENTS|\$\d\b/.test(body))
     instructions = `When this is run, $ARGUMENTS (and $1, $2 …) stand for what the person typed after the command.\n\n${body}`;
@@ -302,7 +334,15 @@ function scanAgents(ctx: Ctx, dir: string) {
   }
 }
 
+const MIN_MEMORY = 15;
+
 function addMemoryFile(ctx: Ctx, path: string, where: string) {
+  let real = path;
+  try {
+    real = realpathSync(path);
+  } catch {}
+  if (ctx.seenFiles.has(real)) return;
+  ctx.seenFiles.add(real);
   const text = readText(path);
   if (text == null) return;
   const { meta, body } = splitFrontMatter(text);
@@ -311,20 +351,40 @@ function addMemoryFile(ctx: Ctx, path: string, where: string) {
     .filter(Boolean)
     .join("\n\n")
     .trim();
-  if (!content) return;
-  for (const piece of chunk(content, LIMITS.memory))
+  if (content.length < MIN_MEMORY) {
+    ctx.plan.skipped.push({
+      source: ctx.label(path),
+      what: "memory",
+      why: "too short to be useful",
+    });
+    return;
+  }
+  const textKey = content.replace(/\s+/g, " ").toLowerCase();
+  if (ctx.seenMemory.has(textKey)) return; // the same note under another project folder
+  ctx.seenMemory.add(textKey);
+  const pieces = chunk(content, LIMITS.memory);
+  for (const [i, piece] of pieces.entries())
     ctx.plan.items.push({
       kind: "memory",
       source: ctx.label(path),
       key: piece.trim(),
-      body: { content: piece, provenance: clip(where, 500) },
+      body: {
+        content: piece,
+        provenance: clip(
+          pieces.length > 1
+            ? `${where} (${basename(path)}, part ${i + 1} of ${pieces.length})`
+            : `${where} (${basename(path)})`,
+          500,
+        ),
+      },
     });
 }
 
 /** A memory folder: topic files, and the MEMORY.md index only when there are no topic files. */
 function scanMemoryDir(ctx: Ctx, dir: string, where: string) {
   const files = listDir(dir).filter((f) => f.endsWith(".md"));
-  const topics = files.filter((f) => f !== "MEMORY.md");
+  // MEMORY.md and MEMORY_<topic>.md are indexes that link to the notes, not notes.
+  const topics = files.filter((f) => !/^MEMORY(_.*)?\.md$/.test(f));
   for (const f of topics.length ? topics : files)
     addMemoryFile(ctx, join(dir, f), where);
 }
@@ -532,7 +592,9 @@ export function scan(opts: {
   const ctx: Ctx = {
     home,
     plan,
-    slugs: new Set(),
+    slugs: new Map(),
+    seenFiles: new Set(),
+    seenMemory: new Set(),
     label: (p) => (p.startsWith(home) ? `~/${relative(home, p)}` : p),
   };
   const mcpSeen = new Set<string>();
@@ -868,7 +930,7 @@ export async function apply(
 
 // ---------- the command ----------
 
-export function summarize(plan: Plan): string {
+export function summarize(plan: Plan, verbose = false): string {
   const by = new Map<string, PlanItem[]>();
   for (const i of plan.items) by.set(i.kind, [...(by.get(i.kind) ?? []), i]);
   const names: Record<Kind, string> = {
@@ -879,16 +941,32 @@ export function summarize(plan: Plan): string {
     app: "Apps (by address)",
     document: "Documents",
   };
+  const SHOW = 8;
   let out = "";
   for (const [k, items] of by) {
-    out += `\n${names[k as Kind]} (${items.length})\n`;
-    for (const i of items)
+    const files = new Set(items.map((i) => i.source)).size;
+    out += `\n${names[k as Kind]} (${items.length}${k === "memory" ? ` from ${files} files` : ""})\n`;
+    const shown = verbose ? items : items.slice(0, SHOW);
+    for (const i of shown)
       out += `  ${i.kind === "memory" ? clip(i.key.replace(/\s+/g, " "), 70) : i.key}  ← ${i.source}\n`;
+    if (shown.length < items.length)
+      out += `  … and ${items.length - shown.length} more (--verbose to list all)\n`;
   }
   if (plan.skipped.length) {
+    const reasons = new Map<string, number>();
+    for (const s of plan.skipped) {
+      const r = s.why.replace(/ of ~\/.*| from ~\/.*|\(.*\)/, "").trim();
+      const key = `${s.what.replace(/ .*/, "")}: ${r}`;
+      reasons.set(key, (reasons.get(key) ?? 0) + 1);
+    }
     out += `\nNot imported (${plan.skipped.length})\n`;
-    for (const s of plan.skipped)
-      out += `  ${s.what} (${s.source}): ${s.why}\n`;
+    if (verbose)
+      for (const s of plan.skipped)
+        out += `  ${s.what} (${s.source}): ${s.why}\n`;
+    else {
+      for (const [r, n] of reasons) out += `  ${n} × ${r}\n`;
+      out += "  (--verbose for each one)\n";
+    }
   }
   return out || "\nNothing found to import.\n";
 }
@@ -913,7 +991,7 @@ async function main(args: string[]) {
     .map((s) => s.trim().replace(/s$/, ""));
   if (only)
     plan = { ...plan, items: plan.items.filter((i) => only.includes(i.kind)) };
-  console.log(summarize(plan));
+  console.log(summarize(plan, args.includes("--verbose")));
   const out = arg(args, "--plan");
   if (out) {
     writeFileSync(out, JSON.stringify(plan, null, 2));
