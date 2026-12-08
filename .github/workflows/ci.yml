@@ -832,6 +832,7 @@ jobs:
             app/tests/computer-panel-phone-layout.test.tsx
             app/tests/computer-starting-browser.test.tsx
             app/tests/computers-press-at-once-browser.test.tsx
+            app/tests/connect-return-browser.test.tsx
             app/tests/connected-bot-mistakes-layout.test.tsx
             app/tests/conversation-access-ended.test.tsx
             app/tests/conversation-allowances-layout.test.tsx
