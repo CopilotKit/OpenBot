@@ -311,7 +311,7 @@ function Activity({
           </SelectContent>
         </Select>
       }
-      description="Acceptance is how many items people started, out of the ones they started or hid."
+      description="Acceptance is how many items people started or said were useful, out of all they answered."
       title="How check-ins went"
     >
       {metrics.isPending ? null : metrics.error ? (
@@ -435,7 +435,10 @@ function BotRow({
   );
 }
 
-/** How many items were started, and the chevron that opens the Bot's breakdown. */
+/**
+ * How many answered items were taken up (started, or said to be useful), and the chevron that opens
+ * the Bot's breakdown.
+ */
 function Acceptance({ bot }: { bot: BotCheckInMetrics }) {
   return (
     <>
@@ -443,7 +446,7 @@ function Acceptance({ bot }: { bot: BotCheckInMetrics }) {
         <span className="text-muted-foreground text-sm">No answers yet</span>
       ) : (
         <span className="text-sm tabular-nums">
-          {percent(bot.acceptance)} started
+          {percent(bot.acceptance)} accepted
         </span>
       )}
       <IconChevronRight className="size-4 text-muted-foreground" />
@@ -543,6 +546,13 @@ function BotDialog({
               ["Still open", bot.items.open],
             ]}
             title="Items"
+          />
+          <Breakdown
+            rows={[
+              ["Useful", bot.items.useful ?? 0],
+              ["Not useful", bot.items.notUseful ?? 0],
+            ]}
+            title="What people said"
           />
         </DialogBody>
         <DialogFooter className="mt-4">

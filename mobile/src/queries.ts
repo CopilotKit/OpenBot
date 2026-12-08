@@ -21,7 +21,11 @@ import {
   getBotActivity,
   getBotLifecycle,
 } from "./api/generated/bots/bots";
-import { listCheckInItems } from "./api/generated/check-ins/check-ins";
+import {
+  getCheckInNote,
+  getCheckInPause,
+  listCheckInItems,
+} from "./api/generated/check-ins/check-ins";
 import {
   getConversation,
   listConversations,
@@ -211,6 +215,34 @@ export const queries = {
           (page) => page.checkInItems,
         )
       ).filter((item) => item.botId === botId),
+  }),
+  /**
+   * What one Bot has learned is and isn't worth raising for the person, read-only here (the web edits it). An OpenBot
+   * from before Proactivity learned has no such address (404): nothing learned.
+   */
+  proactivityNote: (botId: string) => ({
+    queryKey: [...KINDS.needsYou, "proactivityNote", botId],
+    queryFn: async () => {
+      try {
+        return (await getCheckInNote(ORGANIZATION_ID, botId)).checkInNote
+          .content;
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return "";
+        throw error;
+      }
+    },
+  }),
+  /** Whether one Bot's Proactivity paused for the person, and why, or null. An older OpenBot never pauses (404). */
+  proactivityPause: (botId: string) => ({
+    queryKey: [...KINDS.needsYou, "proactivityPause", botId],
+    queryFn: async () => {
+      try {
+        return (await getCheckInPause(ORGANIZATION_ID, botId)).pause;
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+    },
   }),
   /** One Bot's routines: asked of the server by Bot, and kept to it here for an OpenBot older than the filter. */
   botRoutines: (botId: string) => ({

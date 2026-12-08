@@ -20,7 +20,15 @@ import {
   type PhoneDecision,
 } from "../src/approval-words";
 import { authClient } from "../src/auth";
-import { hideItem, ItemRow, startItem, TaskRow } from "../src/check-ins";
+import {
+  askWhyNotUseful,
+  hideItem,
+  ItemRow,
+  notUsefulItem,
+  startItem,
+  TaskRow,
+  usefulItem,
+} from "../src/check-ins";
 import {
   BotOrb,
   cn,
@@ -390,6 +398,20 @@ export default function ApprovalsScreen() {
                     await items.refresh();
                   });
                 }}
+                onUseful={() => {
+                  void action.run(`useful:${item.id}`, async () => {
+                    await usefulItem(item);
+                    await items.refresh();
+                  });
+                }}
+                onNotUseful={() =>
+                  askWhyNotUseful((reasons) => {
+                    void action.run(`not-useful:${item.id}`, async () => {
+                      await notUsefulItem(item, reasons);
+                      await items.refresh();
+                    });
+                  })
+                }
               />
             );
           }

@@ -1,12 +1,14 @@
 import * as Crypto from "expo-crypto";
 import { router } from "expo-router";
 import { Button } from "heroui-native/button";
-import { Linking, Pressable, View } from "react-native";
+import { Alert, Linking, Pressable, View } from "react-native";
 import { type CheckInItem, ORGANIZATION_ID, type Task } from "./api";
 import {
   dismissCheckInItem,
+  giveCheckInItemFeedback,
   workOnCheckInItem,
 } from "./api/generated/check-ins/check-ins";
+import type { CheckInItemFeedbackRequestReasonsItem } from "./api/generated/model";
 import { sendConversationMessage } from "./api/generated/conversations/conversations";
 import { BotOrb, cn, Text } from "./components";
 import { taskLine } from "./tasks";
@@ -15,7 +17,8 @@ import { webLink } from "./web-link";
 /*
  * What a Bot's check-in found, on the phone: the Needs you list a ping opens, and the same rows on
  * the Bot's own screen. As on the web, Start hands an item to its Bot and Hide takes it off the
- * list, and the Bot is told not to raise it again.
+ * list, and the Bot is told not to raise it again. Useful and Not useful (with a reason picked from
+ * the system's sheet) say whether it was worth raising, and the Bot learns from both.
  */
 
 /**
@@ -44,6 +47,55 @@ export async function hideItem(item: CheckInItem) {
   await dismissCheckInItem(ORGANIZATION_ID, item.id);
 }
 
+/** Useful: the item stays, and the Bot learns this kind is worth raising. */
+export async function usefulItem(item: CheckInItem) {
+  await giveCheckInItemFeedback(ORGANIZATION_ID, item.id, {
+    verdict: "useful",
+  });
+}
+
+/** Not useful, and why if the person said: the item is hidden, and the Bot learns from it. */
+export async function notUsefulItem(
+  item: CheckInItem,
+  reasons: CheckInItemFeedbackRequestReasonsItem[],
+) {
+  await giveCheckInItemFeedback(ORGANIZATION_ID, item.id, {
+    verdict: "not_useful",
+    ...(reasons.length ? { reasons } : {}),
+  });
+}
+
+/** The reasons offered under Not useful, as the web offers them. */
+const NOT_USEFUL_REASONS: {
+  value: CheckInItemFeedbackRequestReasonsItem;
+  label: string;
+}[] = [
+  { value: "already_knew", label: "Already knew" },
+  { value: "not_my_job", label: "Not my job" },
+  { value: "too_small", label: "Too small" },
+];
+
+/**
+ * Asks why an item wasn't useful, as the system's own sheet: one reason, or none. Picking any
+ * sends it; Cancel sends nothing.
+ */
+export function askWhyNotUseful(
+  onPick: (reasons: CheckInItemFeedbackRequestReasonsItem[]) => void,
+) {
+  Alert.alert(
+    "Why wasn't it useful?",
+    "The Bot keeps this in mind for next time.",
+    [
+      ...NOT_USEFUL_REASONS.map((reason) => ({
+        text: reason.label,
+        onPress: () => onPick([reason.value]),
+      })),
+      { text: "Just not useful", onPress: () => onPick([]) },
+      { text: "Cancel", style: "cancel" as const },
+    ],
+  );
+}
+
 /**
  * One item, as a row like a chat's: the Bot that found it (its orb, when the list holds more than
  * one Bot's), what it is and why, and where it read that, then Start, Hide and, when the Bot gave a
@@ -57,6 +109,8 @@ export function ItemRow({
   busy,
   onStart,
   onHide,
+  onUseful,
+  onNotUseful,
   className,
 }: {
   item: CheckInItem;
@@ -66,8 +120,11 @@ export function ItemRow({
   busy: string;
   onStart: () => void;
   onHide: () => void;
+  onUseful: () => void;
+  onNotUseful: () => void;
   className?: string;
 }) {
+  const useful = item.feedback?.verdict === "useful";
   const link = webLink(item.sourceLink);
   // Which Bot found it (on a list of every Bot's), and where it read that.
   const caption = [
@@ -107,6 +164,27 @@ export function ItemRow({
             onPress={onHide}
           >
             {busy === `hide:${item.id}` ? "Hiding…" : "Hide"}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            accessibilityState={{ selected: useful }}
+            isDisabled={Boolean(busy) || useful}
+            onPress={onUseful}
+          >
+            {busy === `useful:${item.id}`
+              ? "Sending…"
+              : useful
+                ? "Marked useful"
+                : "Useful"}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            isDisabled={Boolean(busy)}
+            onPress={onNotUseful}
+          >
+            {busy === `not-useful:${item.id}` ? "Sending…" : "Not useful"}
           </Button>
           {link ? (
             <Button

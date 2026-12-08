@@ -8,6 +8,10 @@ import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import { BoardRow, MetaTag } from "@/components/needs-you/board-row";
+import {
+  ItemFeedback,
+  useItemFeedback,
+} from "@/components/suggestions/item-feedback";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -35,6 +39,9 @@ import { failureSaid } from "@/lib/load-failure";
  *   opens the person's own conversation with the Bot and sends the item there as their message, so
  *   the Bot works on it inline like any other request. With them on, it becomes a task in a
  *   conversation of its own, and its card takes the row's place.
+ * - Useful and Not useful (thumbs, `item-feedback.tsx`) say whether it was worth raising, and for
+ *   Not useful why. Each becomes a line in what the Bot has learned for the person, which its later
+ *   check-ins read. Not useful also hides it.
  * - ✕ dismisses it, and the Bot is told not to raise it, or things like it, for 30 days.
  * - The menu's Stop checking turns off the check-in that found it, for a find the person does not
  *   want more of at all.
@@ -66,10 +73,16 @@ export function SuggestionRow({
     }),
   );
   const stop = useMutation(changeProactiveSettingMutationOptions(queryClient));
+  const give = useItemFeedback();
   const pressed = act.isPending ? act.variables.action : null;
   const site = suggestion.sourceLink ? sourceSite(suggestion.sourceLink) : null;
   const initial = (suggestion.sourceApp ?? "").trim().charAt(0).toUpperCase();
-  const error = act.error ?? stop.error;
+  // Not useful's own failure is said in its popover, where the person is.
+  const feedbackError =
+    give.error && give.variables?.feedback.verdict === "useful"
+      ? give.error
+      : null;
+  const error = act.error ?? stop.error ?? feedbackError;
   return (
     <BoardRow
       actions={
@@ -86,6 +99,11 @@ export function SuggestionRow({
           >
             {pressed === "start" ? "Starting…" : "Work on it"}
           </Button>
+          <ItemFeedback
+            disabled={act.isPending}
+            give={give}
+            suggestion={suggestion}
+          />
           <Button
             aria-label={`Dismiss ${suggestion.title}`}
             disabled={act.isPending}
