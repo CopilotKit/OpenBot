@@ -374,7 +374,7 @@ function NewConversation({ composition }: { composition: string }) {
         data-slot="conversation-header"
       >
         <SidebarToggle className="mr-1" />
-        <span className="text-sm text-muted-foreground">To:</span>
+        <span className="text-sm">To:</span>
         <Combobox
           // Never opens by itself: OpenBot picks unless the person opens it to choose.
           open={pickerOpen}
@@ -405,13 +405,17 @@ function NewConversation({ composition }: { composition: string }) {
             ref={anchor}
             className="flex-1 border-none bg-transparent! focus-within:ring-0"
           >
+            {/*
+             * A Bot in To: is its 28px orb and its name in the row's own text size, 36px tall in the
+             * 48px row, as the design draws it.
+             */}
             {selected.map((profile) => (
               <ComboboxChip
-                className="gap-1.5 pl-1"
+                className="h-9 gap-2 p-1 text-sm font-normal"
                 key={profile.id}
                 removeLabel={`Remove ${profile.name}`}
               >
-                <ChannelAvatar participantIds={[profile.id]} size={16} />
+                <ChannelAvatar participantIds={[profile.id]} size={28} />
                 {profile.name}
               </ComboboxChip>
             ))}
@@ -420,40 +424,44 @@ function NewConversation({ composition }: { composition: string }) {
               // Home's hint, said where the choice is made: nobody here means OpenBot picks.
               placeholder={
                 selected.length
-                  ? "Add another Bot for a group…"
+                  ? "Add another Bot for a group"
                   : fallback
-                    ? "OpenBot picks the right Bot, or choose one…"
-                    : "Choose a Bot…"
+                    ? "OpenBot picks the right Bot, or choose one"
+                    : "Choose a Bot"
               }
             />
           </ComboboxChips>
-          {/* Allow max-w to constrain the popup even though its anchor is full-width. */}
+          {/* As wide as the To: row, which the popup takes from its anchor. */}
           <ComboboxContent
             anchor={anchor}
-            className="flex min-w-0 max-w-lg flex-col"
+            className="flex min-w-0 flex-col"
             sideOffset={12}
           >
-            <div className="shrink-0 border-b p-1">
+            {/*
+             * Every row 36px with a 28px orb, the name in semibold and the title beside it, 8px
+             * apart, as the design's Bot Dropdown item.
+             */}
+            <div className="shrink-0 border-b p-2">
               <button
                 type="button"
-                className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex h-9 w-full items-center gap-2 rounded-md pl-1 pr-4 text-left text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={() => {
                   setPickerOpen(false);
                   setCreatingBot(true);
                 }}
               >
-                <AgentOrb size="24px" state="idle" />
-                <span className="font-medium">New Bot</span>
+                <AgentOrb size="28px" state="idle" />
+                <span className="font-semibold">New Bot</span>
                 <span className="text-muted-foreground">Create a new Bot</span>
               </button>
             </div>
             <ComboboxEmpty>No Bots found.</ComboboxEmpty>
-            <ComboboxList className="min-h-0">
+            <ComboboxList className="flex min-h-0 flex-col gap-2 p-2">
               {(item: AgentProfile) => (
-                <ComboboxItem key={item.id} value={item} className="h-10">
-                  <ChannelAvatar participantIds={[item.id]} size={24} />
-                  {item.name}
-                  <span className="truncate text-muted-foreground ml-1">
+                <ComboboxItem key={item.id} value={item} className="h-9 pl-1">
+                  <ChannelAvatar participantIds={[item.id]} size={28} />
+                  <span className="font-semibold">{item.name}</span>
+                  <span className="truncate text-muted-foreground">
                     {item.title}
                   </span>
                 </ComboboxItem>
