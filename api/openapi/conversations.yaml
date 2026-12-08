@@ -3904,9 +3904,8 @@ components:
           description: >-
             True when the Bot's turn was started, or will begin once the turn
             the conversation is carrying is over. False when these tool calls
-            were carried on already, or the server could not start the turn;
-            a caller that sees false for calls it has not carried on before
-            sends its message as before.
+            were carried on already, from here or from another device, or the
+            server could not start the turn; the caller sends nothing more.
     SentConversationMessage:
       type: object
       required:

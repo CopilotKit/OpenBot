@@ -8,6 +8,7 @@ import type {
   Page,
 } from "playwright-core";
 import { compile } from "tailwindcss";
+import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
@@ -19,7 +20,9 @@ import { test } from "./renderer-crash";
  * said "Slack is connected" and sent him back. Back in the window, the card still said Connect. He
  * had looked at the window while he was still signing in, and the window had asked the directory
  * then, been told not yet, and asked nothing when he really came back: the account sat at the
- * directory unrecorded until he pressed Connect a second time.
+ * directory unrecorded until he pressed Connect a second time. And when the Bot did carry on, the
+ * conversation said "Slack is ready now. Please carry on." as him: "I didn't send this message". So
+ * the server is asked to carry the Bot on (carryOnConversation), and nothing is sent as the person.
  *
  * The window is OpenBot Desktop's as the page sees it: Tauri's internals, and the shim the window
  * injects (`desktop/src-tauri/src/outside-links.js`), which hands every way out to the person's
@@ -48,6 +51,7 @@ const SHIM = readFileSync(
   join(APP_DIR, "..", "desktop", "src-tauri", "src", "outside-links.js"),
   "utf8",
 );
+/** What carrying on sent as the person before the server could carry the Bot on itself. */
 const CARRY_ON = "Slack is ready now. Please carry on.";
 
 async function bundle(): Promise<string> {
@@ -224,6 +228,7 @@ async function openContext(
   server: Server;
   handed: string[];
   asks: string[];
+  carried: unknown[];
   page$: Listener;
 }> {
   const browser = browsers.get(engine);
@@ -235,6 +240,7 @@ async function openContext(
   const server: Server = { finished: false, recorded: false, confirms: 0 };
   const handed: string[] = [];
   const asks: string[] = [];
+  const carried: unknown[] = [];
   const page$ = listener();
   await context.exposeBinding("__server", () => ({ ...server }));
   await context.exposeBinding("__confirmed", () => {
@@ -251,6 +257,11 @@ async function openContext(
   await context.exposeBinding("__handed", (_source, to: string) => {
     handed.push(to);
     page$.heard();
+  });
+  await context.exposeBinding("__carriedOn", (_source, request: unknown) => {
+    carried.push(request);
+    page$.heard();
+    return { started: true };
   });
   if (desktop)
     await context.addInitScript(
@@ -289,7 +300,7 @@ async function openContext(
   });
   const page = await context.newPage();
   page.on("pageerror", (error) => console.error(error));
-  return { context, page, server, handed, asks, page$ };
+  return { context, page, server, handed, asks, carried, page$ };
 }
 
 /** The card, once it has read Slack and drawn its button. */
@@ -309,27 +320,37 @@ async function backToTheWindow(page: Page) {
   });
 }
 
-/** The card reads Slack as connected, offers nothing to press, and the Bot was sent on once. */
+/**
+ * The card reads Slack as connected and offers nothing to press, and the server was asked once to
+ * carry the Bot on, with nothing sent in the person's name (Jerel, 8 Dec: "I didn't send this
+ * message, openbot sent that").
+ */
 async function connectedAndCarriedOn(
   page: Page,
-  asks: string[],
-  page$: Listener,
+  opened: { asks: string[]; carried: unknown[]; page$: Listener },
 ) {
+  const { asks, carried, page$ } = opened;
   const drawn = page.locator('[data-app-access="composio-slack"]');
   await page
     .locator('[data-app-access="composio-slack"][data-state="ready"]')
     .waitFor({ timeout: 15_000 });
   await drawn.getByText("Slack is ready now.").waitFor({ timeout: 15_000 });
   expect(await drawn.getByRole("button").count()).toBe(0);
-  await page$.until(() => asks.length > 0, "the Bot carried on");
-  expect(asks).toEqual([CARRY_ON]);
+  await page$.until(() => carried.length > 0, "the server carry the Bot on");
+  expect(carried).toEqual([
+    { botId: "assistant", apps: ["Slack"], toolCallIds: ["call-1"] },
+  ]);
+  await still(page);
+  expect(carried).toHaveLength(1);
+  expect(asks).toEqual([]);
+  expect(await page.getByText(CARRY_ON).count()).toBe(0);
 }
 
 describe.skipIf(!asked)("Coming back from connecting an app", () => {
   for (const engine of engines) {
     test(`in OpenBot Desktop, a look at the window mid-sign-in doesn't lose the connection: back from the browser, the card is connected and the Bot carries on, in ${engine}`, async () => {
-      const { context, page, server, handed, asks, page$ } =
-        await openContext(engine, true);
+      const opened = await openContext(engine, true);
+      const { context, page, server, handed, page$ } = opened;
       try {
         await page.goto(`${ORIGIN}/`);
         const drawn = await card(page);
@@ -364,7 +385,7 @@ describe.skipIf(!asked)("Coming back from connecting an app", () => {
         expect(server.finished).toBe(true);
         await backToTheWindow(page);
 
-        await connectedAndCarriedOn(page, asks, page$);
+        await connectedAndCarriedOn(page, opened);
         expect(server.recorded).toBe(true);
         await shoot(page, "desktop-back", engine);
         // Nothing more was handed to the browser: no second sign-in.
@@ -375,10 +396,8 @@ describe.skipIf(!asked)("Coming back from connecting an app", () => {
     }, 120_000);
 
     test(`in a browser tab, the sign-in's tab closes once connected, and the card is connected and the Bot carries on, in ${engine}`, async () => {
-      const { context, page, server, asks, page$ } = await openContext(
-        engine,
-        false,
-      );
+      const opened = await openContext(engine, false);
+      const { context, page, server } = opened;
       try {
         await page.goto(`${ORIGIN}/`);
         const drawn = await card(page);
@@ -394,7 +413,7 @@ describe.skipIf(!asked)("Coming back from connecting an app", () => {
         expect(server.recorded).toBe(true);
         expect(new URL(page.url()).pathname).toBe("/");
 
-        await connectedAndCarriedOn(page, asks, page$);
+        await connectedAndCarriedOn(page, opened);
         await shoot(page, "web-back", engine);
       } finally {
         await context.close();

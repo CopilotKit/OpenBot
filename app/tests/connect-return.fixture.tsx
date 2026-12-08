@@ -16,7 +16,10 @@ import {
 import { createRoot } from "react-dom/client";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { getCarryOnConversationUrl } from "@/lib/api/generated/conversations/conversations";
+import type { CarryOnConversationRequest } from "@/lib/api/generated/model";
 import type { AppAccess } from "@/lib/app-access/queries";
+import { carryOnInConversation } from "@/lib/channels/mutations";
 import { ConversationProvider } from "@/lib/copilot/conversation";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -49,19 +52,25 @@ import {
  * the trip to the sign-in and back as a server's does. As on OpenBot Cloud, Slack's account is held
  * by the directory once the person allows it there (`finished`), and OpenBot records it only when it
  * is confirmed (`recorded`): the card reads the record, never the directory. Each confirm is counted
- * through `window.__confirmed()`, and what the conversation is sent is told to `window.__asked()`.
+ * through `window.__confirmed()`, what the conversation is sent as the person is told to
+ * `window.__asked()`, and the server being asked to carry the Bot on (carryOnConversation) to
+ * `window.__carriedOn()`.
  */
 type Server = { finished: boolean; recorded: boolean };
 type Page = Window & {
   __server: () => Promise<Server>;
   __confirmed: () => Promise<Server>;
   __asked: (text: string) => Promise<void>;
+  __carriedOn: (request: CarryOnConversationRequest) => Promise<{
+    started: boolean;
+  }>;
 };
 const page = window as unknown as Page;
 setCurrentOrganization("default");
 
 const APP = "composio-slack";
 const BOT = "assistant";
+const CHANNEL = "channel-1";
 
 const notConnected: AppAccess = appAccess({
   key: APP,
@@ -101,6 +110,11 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (!path.startsWith("/api/")) return original(input, init);
   if (path === myConnectionPath(APP, "confirm"))
     return confirmationResponse((await page.__confirmed()).recorded);
+  if (path === getCarryOnConversationUrl("default", CHANNEL))
+    return Response.json(
+      await page.__carriedOn(JSON.parse(String(init?.body))),
+      { status: 202 },
+    );
   const state = await page.__server();
   if (path === DEPLOYMENT_PATH)
     return Response.json({
@@ -183,6 +197,14 @@ const SO_FAR: Message[] = [
 queryClient.setDefaultOptions({ queries: { retry: false } });
 
 const ask = (text: string) => void page.__asked(text);
+// As the conversation screen does (`resumeFromCards` in channel-chat.tsx).
+const resume = (apps: string[], toolCallIds: string[]) =>
+  carryOnInConversation(queryClient, {
+    channelId: CHANNEL,
+    botId: BOT,
+    apps,
+    toolCallIds,
+  });
 
 const root = createRootRoute({ component: Outlet });
 const connecting = (
@@ -224,10 +246,10 @@ const conversation = createRoute({
   path: "/",
   component: () => (
     <div className="flex h-svh flex-col bg-background text-foreground">
-      <ConversationProvider ask={ask}>
+      <ConversationProvider ask={ask} resume={resume}>
         <ConversationView
           busy={false}
-          channelId="channel-1"
+          channelId={CHANNEL}
           messages={SO_FAR}
           onStop={() => {}}
           onSubmit={async () => {}}
