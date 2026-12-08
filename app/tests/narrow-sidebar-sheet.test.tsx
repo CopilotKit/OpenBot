@@ -253,15 +253,37 @@ test.each([
   },
 );
 
-test("picking Bots in the narrow sheet shows the Bots panel there and leaves the sheet open", async () => {
+/*
+ * Bots opens the Bots page, as every page the sheet opens does, and the sheet closes on it. Opened
+ * again, the sheet is on the Bots panel, so the quick list is still a press away.
+ */
+test("picking Bots in the narrow sheet closes it on the Bots page, and the sheet opens again on the Bots panel", async () => {
   const app = renderNarrowApp();
   const sheet = await app.openSheet();
-  await app.user.click(within(sheet).getByRole("button", { name: /^Bots/ }));
+  await app.user.click(within(sheet).getByRole("link", { name: /^Bots/ }));
+  await app.sheetCloses();
+  expect(app.router.state.location.pathname).toBe("/bots");
+  const again = await app.openSheet();
   expect(
-    await within(sheet).findByRole("heading", { level: 2, name: "Bots" }),
+    await within(again).findByRole("heading", { level: 2, name: "Bots" }),
+  ).toBeTruthy();
+});
+
+test("picking Chats in the narrow sheet shows the Conversations panel there and leaves the sheet open", async () => {
+  const app = renderNarrowApp();
+  const sheet = await app.openSheet();
+  await app.user.click(within(sheet).getByRole("link", { name: /^Bots/ }));
+  await app.sheetCloses();
+  const again = await app.openSheet();
+  await app.user.click(within(again).getByRole("button", { name: "Chats" }));
+  expect(
+    await within(again).findByRole("heading", {
+      level: 2,
+      name: "Conversations",
+    }),
   ).toBeTruthy();
   expect(app.view.getByRole("dialog", { name: "Sidebar" })).toBeTruthy();
-  expect(app.router.state.location.pathname).toBe("/channel/models");
+  expect(app.router.state.location.pathname).toBe("/bots");
 });
 
 test("Settings in the account menu closes the sheet and opens Settings", async () => {
