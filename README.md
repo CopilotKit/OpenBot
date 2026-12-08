@@ -529,6 +529,7 @@ Settings worth knowing:
 | `TENANT_PACKAGE_DIR`                 | Directory containing tenant YAML. Defaults to `../examples/fintech`.      |
 | `DEPLOYMENT_ID`                      | Names this deployment when two share one Intelligence project.            |
 | `OPENBOT_SELF_HOST_BANNER`           | Set `false` to hide the bar offering CopilotKit's help self-hosting OpenBot. It never shows on a paid Intelligence plan. |
+| `OPENBOT_BUG_REPORTS`                | From 1.2.14, Report a bug sends the report to CopilotKit, not to your admins. Set `off` to turn bug reporting off for the whole install. |
 
 Full reference: [docs/configuration.md](docs/configuration.md).
 
