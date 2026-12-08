@@ -181,9 +181,10 @@ export function thrownAt(event: ErrorEvent): string | undefined {
  * Cloudflare writes a script into every page: a hidden frame on the page's own address, and its
  * loader (`/cdn-cgi/challenge-platform/…`) written into the frame with `innerHTML`. The frame keeps
  * the page's Trusted Types rule but not OpenBot's policies (`trusted-types.ts`), so the browser
- * refuses the write, in Chromium and in WebKit, and the refusal reaches this window as an error
- * nobody caught: from nearly every page load on OpenBot Cloud from 3 December 2026. Nothing in
- * OpenBot can act on it, and OpenBot doesn't loosen Trusted Types for it.
+ * refuses the write, in Chromium, in WebKit and in Firefox, and the refusal reaches this window as an
+ * error nobody caught: from nearly every page load on OpenBot Cloud from 3 December 2026, and from
+ * Firefox 161 from 6 December. Nothing in OpenBot can act on it, and OpenBot doesn't loosen Trusted
+ * Types for it.
  *
  * Two kinds are left out, as Sentry's `denyUrls` and its third-party error filter leave out errors
  * from code that isn't the app's:
@@ -192,14 +193,22 @@ export function thrownAt(event: ErrorEvent): string | undefined {
  *   address (where the browser says it was thrown, else the top of its stack);
  * - that refusal: a Trusted Types refusal made in another frame, every line of whose stack is in
  *   the page's own markup rather than one of OpenBot's files, on a page Cloudflare wrote its
- *   loader into. Chromium reads it as `at HTMLDocument.c (https://…/sign:291:154)`, WebKit as
- *   `c@https://…/sign:291:145`.
+ *   loader into. Chromium reads it as `at HTMLDocument.c (https://…/sign:291:154)`, WebKit and
+ *   Firefox as `c@https://…/sign:291:145`.
+ *
+ * Chromium and WebKit name the type the write needed ("requires 'TrustedHTML' assignment"). Firefox
+ * names none: every Trusted Types sink, whether it wants TrustedHTML, TrustedScript or
+ * TrustedScriptURL, refuses with the one message "Sink type mismatch violation blocked by CSP",
+ * after the sink's name ("Element.innerHTML setter: …"; `dom/security/trusted-types/
+ * TrustedTypeUtils.cpp` in Firefox's source). Firefox calls a frame's setter in the frame's realm,
+ * so its refusal is the frame's TypeError too.
  *
  * Narrow on purpose: OpenBot's own Trusted Types refusals are thrown from its own files, in this
  * window or in a frame of its own, and are reported as before.
  */
 const CLOUDFLARE_FILES = /^\/cdn-cgi\//;
-const TRUSTED_TYPES_REFUSAL = /\bTrusted(?:HTML|Script|ScriptURL)\b/;
+const TRUSTED_TYPES_REFUSAL =
+  /\bTrusted(?:HTML|Script|ScriptURL)\b|\bSink type mismatch violation blocked by CSP\b/;
 /** Cloudflare's loader, as its script in the page names it. */
 const CLOUDFLARE_LOADER = "/cdn-cgi/challenge-platform/";
 
