@@ -408,7 +408,7 @@ export default function ApprovalsScreen() {
 }
 
 const KIND_ASKED = "Approvals and questions";
-const KIND_FOUND = "From check-ins";
+const KIND_FOUND = "From proactivity";
 const KIND_TASKS = "Tasks";
 
 type Approval = NonNullable<ApprovalInbox["requests"]>[number];

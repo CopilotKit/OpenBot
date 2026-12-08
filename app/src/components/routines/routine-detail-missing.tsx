@@ -9,7 +9,7 @@ import { loadFailure } from "@/lib/load-failure";
 const WORDS = {
   goal: { title: "Goal", noun: "goal" },
   routine: { title: "Routine", noun: "routine" },
-  "check-in": { title: "Check-in", noun: "check-in" },
+  "check-in": { title: "Proactive check", noun: "proactive check" },
 } as const;
 
 /**

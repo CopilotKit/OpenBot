@@ -56,8 +56,8 @@ const SETTINGS: Change = {
     { label: "Action Recording", before: "Off", after: "On" },
     {
       label: "Daily limit",
-      before: "Up to 24 check-ins a day per Bot for each person",
-      after: "Up to 6 check-ins a day per Bot for each person",
+      before: "Up to 24 checks a day per Bot for each person",
+      after: "Up to 6 checks a day per Bot for each person",
     },
     { label: "Check-ins · Members", before: "Inherit", after: "Off" },
   ],

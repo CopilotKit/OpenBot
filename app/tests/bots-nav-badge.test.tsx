@@ -276,7 +276,7 @@ test("what check-ins found alone is a dot, not a number", async () => {
   serving([attention("knowledge", { items: 2 })]);
   const { view } = draw();
   expect(
-    await view.findByRole("img", { name: "Your check-ins found something" }),
+    await view.findByRole("img", { name: "Proactivity found something" }),
   ).toBeTruthy();
   expect(view.queryByText("2")).toBeNull();
 });

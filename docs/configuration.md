@@ -712,7 +712,7 @@ Idempotency-Key: <a key of your own>
 Each call then goes out with a token Entra issues for the person asking, through Microsoft's
 on-behalf-of exchange (`requested_token_use=on_behalf_of`) with that scope. The token it exchanges
 is the person's token to OpenBot's own API: the one their app sent, or, for work nobody is watching
-(routines, check-ins), one OpenBot gets from their stored Microsoft sign-in. Tokens are reused until
+(routines, proactivity), one OpenBot gets from their stored Microsoft sign-in. Tokens are reused until
 a few minutes before they expire. A person who has not signed in with Microsoft, whose sign-in has
 expired, or whose admin has not granted OpenBot access to the system or to OpenBot's own API is told
 so in those words.
@@ -733,12 +733,12 @@ person or an admin consents to, including other companies' multi-tenant apps if 
 people consent to apps themselves. So OpenBot also checks the token's `azp` claim, the client id of
 the app the token was issued to, against `MICROSOFT_OAUTH_ALLOWED_CLIENTS`. A token from any other
 app is refused, and the server logs `entra-token-client-not-allowed` with that app's client id.
-With the setting unset, no app can call in. Routines and check-ins still reach marked servers from
+With the setting unset, no app can call in. Routines and proactivity still reach marked servers from
 each person's stored Microsoft sign-in.
 
 **Routines need a browser sign-in once.** A token from a person's app lasts 60 to 90 minutes and
 is kept in memory only, so it can't stand in for them later. Work nobody is watching (routines,
-check-ins) uses their stored Microsoft sign-in, which only signing in to OpenBot in the browser
+proactivity) uses their stored Microsoft sign-in, which only signing in to OpenBot in the browser
 with Microsoft creates. Someone who has only ever used OpenBot through an app is asked to do that
 once, in the message their routine leaves.
 
@@ -1248,7 +1248,7 @@ them, including a saved off. See [automatic-learning.md](automatic-learning.md).
 | `INTELLIGENCE_SERVICE_TOKEN`             | An Intelligence service token that creates the `openbot` Learning container (local evaluation installs only; see [Creating the container](automatic-learning.md#creating-the-container)). Requires `INTELLIGENCE_PROJECT_ID`. |
 | `INTELLIGENCE_PROJECT_ID`                | The numeric ID of the runtime key's Intelligence project, where the service token creates the container. Set both or neither, or the server refuses to start. |
 | `OPENBOT_MEMORY_SOURCE_DEFAULTS`         | `true` or `1` makes each app a person connected into a memory source for the Bots they talk to, as OpenBot did before, and imports that app's records (pages, files, issues) for review. Off otherwise: memory holds facts about the person, and a person adds a memory source by hand on a Bot's Memory page. |
-| `OPENBOT_PROACTIVE_DEFAULTS`             | `true` or `1` switches on an hourly check-in on everything a Bot can read the first time a person talks to it alone, as OpenBot did before. Off otherwise: a Bot offers a check-in on one thing in the conversation, and it runs only once the person accepts. Existing settings are left as they are. |
+| `OPENBOT_PROACTIVE_DEFAULTS`             | `true` or `1` switches on hourly proactivity on everything a Bot can read the first time a person talks to it alone, as OpenBot did before. Off otherwise: a Bot offers proactivity on one thing in the conversation, and it runs only once the person accepts. Existing settings are left as they are. |
 
 ## OpenTelemetry export
 

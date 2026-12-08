@@ -150,7 +150,7 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
     { key: "tasks", what: "tasks", failure: list.failures.tasks },
     {
       key: "check-ins",
-      what: "check-in findings",
+      what: "what your Bots found",
       failure: list.failures.checkIns,
     },
   ].flatMap(({ failure, ...source }) =>
@@ -236,7 +236,7 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
           </Half>
         ) : null}
         {found.size ? (
-          <Half title="From check-ins">
+          <Half title="From proactivity">
             {[...found].map(([botId, items]) => {
               const watched = [
                 ...new Set(
@@ -254,7 +254,7 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
                   note={
                     watched.length
                       ? `watching ${watched.join(", ")}`
-                      : "from its check-ins"
+                      : "from its proactivity"
                   }
                   settingOf={settingOf}
                 />

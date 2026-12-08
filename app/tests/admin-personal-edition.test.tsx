@@ -255,10 +255,13 @@ test("AI providers shows who serves the models and what the Bots ran on, without
 test("Routines shows how check-ins went, and the check-in switch is for a team", async () => {
   const view = await draw(CheckInsPage);
   expect(
-    await view.findByRole("heading", { level: 2, name: "How check-ins went" }),
+    await view.findByRole("heading", {
+      level: 2,
+      name: "How proactivity went",
+    }),
   ).toBeTruthy();
   const checkIns = (
-    await view.findByRole("heading", { level: 2, name: "Check-ins" })
+    await view.findByRole("heading", { level: 2, name: "Proactivity" })
   ).closest("section") as HTMLElement;
   expect(within(checkIns).getByText(FOR_A_TEAM)).toBeTruthy();
   expect(within(checkIns).queryByRole("switch")).toBeNull();

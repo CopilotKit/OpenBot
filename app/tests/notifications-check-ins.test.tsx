@@ -81,12 +81,12 @@ test("Settings → Notifications shows the check-ins row and its switch, first",
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
-  expect(await view.findByText("Check-ins from all your Bots")).toBeTruthy();
+  expect(await view.findByText("Proactivity from all your Bots")).toBeTruthy();
   const toggle = view.getByRole("switch", {
-    name: "Check-ins for all your Bots",
+    name: "Proactivity for all your Bots",
   });
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   // The section is the first one on the page, titled Check-ins.
   const sections = view.container.querySelectorAll("section");
-  expect(sections[0]?.querySelector("h2")?.textContent).toBe("Check-ins");
+  expect(sections[0]?.querySelector("h2")?.textContent).toBe("Proactivity");
 });

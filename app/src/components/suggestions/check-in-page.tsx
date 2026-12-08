@@ -165,7 +165,7 @@ export function CheckInPage({
       description={[setting.subject ? botName : null, setting.focus]
         .filter(Boolean)
         .join(" · ")}
-      title={setting.subject || `${botName}'s check-ins`}
+      title={setting.subject || `${botName}'s proactivity`}
     >
       {/* What can be done to it now. The page title names it, so this section has no heading. */}
       <PageSection>
@@ -175,7 +175,7 @@ export function CheckInPage({
               <ItemTitle>{checkInStatus(setting, blocked)}</ItemTitle>
               {onItsWay ? (
                 <ItemDescription>
-                  Queued. It checks in within a minute.
+                  Queued. It looks within a minute.
                 </ItemDescription>
               ) : last ? (
                 <ItemDescription
@@ -202,7 +202,7 @@ export function CheckInPage({
             <ItemActions>
               {/* Binary and immediate: it takes effect when switched, there is no save. */}
               <Switch
-                aria-label="Check-ins on"
+                aria-label="Proactivity on"
                 checked={setting.enabled}
                 disabled={change.isPending}
                 onCheckedChange={(next) => {
@@ -281,7 +281,7 @@ export function CheckInPage({
               change.reset();
               setConfirming(true);
             }}
-            title="Remove check-in"
+            title="Remove proactive check"
           />
         </PageRows>
         {change.error && !confirming ? (
@@ -294,7 +294,7 @@ export function CheckInPage({
       <Dialog onOpenChange={setConfirming} open={confirming}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Remove this check-in?</DialogTitle>
+            <DialogTitle>Remove this proactive check?</DialogTitle>
             <DialogDescription>
               {botName} stops looking at this for good. You can't undo this.
             </DialogDescription>
