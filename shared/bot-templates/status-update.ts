@@ -61,7 +61,7 @@ export const STATUS_UPDATE_TEMPLATE: BotTemplate = {
   description:
     "It reads a project's issues, pull requests and chat for a period and sorts the work into shipped, in progress, blocked and at risk, with a link for every item. The status opens beside the chat as figures and a table, and they update when you change the project or the period. It drafts the update for a channel or an email and posts only when you say so. It remembers your usual project and audience, says what changed since last time, and can run every week.",
   category: "Projects",
-  icon: "IconProgress",
+  icon: "IconListCheck",
   needs:
     "Give it your issue tracker. A code host and your chat app make the status fuller.",
   examples: [
