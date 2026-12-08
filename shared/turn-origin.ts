@@ -30,9 +30,22 @@ export type TurnOrigin =
   | { kind: "item"; itemId: string; title: string }
   | { kind: "routine"; instruction: string };
 
+const ORIGIN_ID_PREFIX = "turn-origin:";
+
 /** The activity message's id for a turn: one per turn, so a carried-on run never writes a second. */
 export function turnOriginMessageId(turnId: string): string {
-  return `turn-origin:${turnId}`;
+  return `${ORIGIN_ID_PREFIX}${turnId}`;
+}
+
+/**
+ * The turn an origin line was written for, out of its message id, or null for any other id. A task's
+ * turns are named by what they answered (`askId`); a turn nobody typed answered its instruction,
+ * which is never stored, so its origin line is how a thread finds it.
+ */
+export function turnOfOriginMessage(messageId: string): string | null {
+  return messageId.startsWith(ORIGIN_ID_PREFIX)
+    ? messageId.slice(ORIGIN_ID_PREFIX.length) || null
+    : null;
 }
 
 /** A turn origin out of an activity's content, or null when it is not one this reads. */
