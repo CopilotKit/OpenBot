@@ -42,7 +42,7 @@ import type { ConversationSummary } from "./api/generated/model";
 import { getModelCatalogue } from "./api/generated/models/models";
 import { getPerson } from "./api/generated/people/people";
 import { getRoutine, listRoutines } from "./api/generated/routines/routines";
-import { listTasks } from "./api/generated/tasks/tasks";
+import { getTask, listTasks } from "./api/generated/tasks/tasks";
 import { loadDestinations, loadPublished } from "./bot-context";
 import { SEARCH_PAGE, searchText } from "./conversation-search";
 import { type LoadPages, PAGE_SIZE } from "./load-pages";
@@ -228,6 +228,14 @@ export const queries = {
         (page) => listTasks(ORGANIZATION_ID, page),
         (page) => page.tasks,
       ),
+  }),
+  /**
+   * One task as it stands, for the line that opens its conversation: which Bot sent it, and the conversation that
+   * asked for it. Under `needsYou`, with the person's other tasks.
+   */
+  task: (taskId: string) => ({
+    queryKey: [...KINDS.needsYou, "task", taskId],
+    queryFn: async () => (await getTask(ORGANIZATION_ID, taskId)).task,
   }),
   /** One Bot's check-in items: asked of the server by Bot, and kept to it here for an OpenBot older than the filter. */
   botCheckIns: (botId: string) => ({

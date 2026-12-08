@@ -350,7 +350,11 @@ describe("the first look, live", () => {
     const conversation = source("app", "conversation.tsx");
     expect(conversation).toContain("originLine(message.origin)");
     expect(conversation).toContain("<MessageItemOrigin");
-    expect(conversation).toContain("<MessageEvent icon={IconClock}");
+    // Each event line carries its icon: the clock for what ran on one.
+    expect(conversation).toContain(
+      "<MessageEvent icon={EVENT_ICONS[origin.icon]}",
+    );
+    expect(conversation).toContain("clock: IconClock,");
     expect(source("src", "components", "message.tsx")).toContain(
       "You asked it to work on",
     );

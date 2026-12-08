@@ -62,11 +62,13 @@ import {
   IconArrowsExchange,
   IconArrowsMaximize,
   IconBox,
+  IconBrowser,
   IconChevronDown,
   IconClock,
   IconCornerDownRight,
   IconDownload,
   IconPhoto,
+  IconPlug,
   IconRadar,
   IconX,
 } from "@/components/icons";
@@ -1315,6 +1317,62 @@ function TurnOriginLine({ origin }: { origin: TurnOrigin }) {
           text={origin.instruction}
         />
       );
+    case "passed-on":
+      return (
+        <OriginWithChip
+          icon={IconCornerDownRight}
+          kind="passed-on"
+          // The Bot that passed it on, and the way back to where it was asked, as the task's opening.
+          label={
+            origin.taskId ? (
+              <TaskSentFrom taskId={origin.taskId} />
+            ) : (
+              "Passed on from your conversation"
+            )
+          }
+          text={origin.message}
+        />
+      );
+    case "carried-on": {
+      const line = carriedOnLine(origin);
+      return (
+        <OriginWithClock
+          icon={origin.why === "app-ready" ? IconPlug : IconBrowser}
+          kind="carried-on"
+          label={line.label}
+          text={line.text}
+        />
+      );
+    }
+  }
+}
+
+/** What the person did that lets the task carry on, in their words, and where it goes on from. */
+function carriedOnLine(origin: Extract<TurnOrigin, { kind: "carried-on" }>): {
+  label: string;
+  text: string;
+} {
+  switch (origin.why) {
+    case "app-ready":
+      return {
+        label: `${origin.app ?? "The app"} is ready for this Bot.`,
+        text: "The task carries on from the step that needed it.",
+      };
+    case "handed-back":
+      return {
+        label: "You handed the Bot's browser back.",
+        text: "The task carries on from the page as it is now.",
+      };
+    case "declined":
+      return {
+        label: "You chose not to take over the Bot's browser.",
+        text: "The task carries on without it.",
+      };
+    case "typed-secret":
+      return {
+        label: "You typed what it asked for into the page.",
+        text: "The task carries on from the page as it is now.",
+      };
   }
 }
 
@@ -1355,13 +1413,18 @@ function OriginWithChip({
   );
 }
 
-/** An origin that ran on a clock (a follow-up, a goal), drawn as a routine's firing is. */
+/**
+ * An origin that is an event (a follow-up or a goal that ran on a clock, a task carrying on once the
+ * person acted), drawn as a routine's firing is.
+ */
 function OriginWithClock({
+  icon: Icon = IconClock,
   kind,
   label,
   note,
   text,
 }: {
+  icon?: typeof IconClock;
   kind: TurnOrigin["kind"];
   label: string;
   note?: string;
@@ -1373,7 +1436,7 @@ function OriginWithClock({
       data-kind={kind}
       data-slot="turn-origin"
     >
-      <IconClock aria-hidden className="size-4 shrink-0 translate-y-0.5" />
+      <Icon aria-hidden className="size-4 shrink-0 translate-y-0.5" />
       <div className="min-w-0">
         <p>
           <span className="font-medium">{label}</span>

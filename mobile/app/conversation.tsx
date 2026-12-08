@@ -114,8 +114,10 @@ import {
   IconChevronRight,
   IconClock,
   IconCornerDownRight,
+  IconPlug,
   IconRadar,
   IconTool,
+  IconWorld,
 } from "../src/icons";
 import {
   ahead,
@@ -151,7 +153,7 @@ import { connectAiRouteFor } from "../src/setup";
 import { useShareDetails } from "../src/share-details";
 import { readLiveCheckIn } from "../src/shared-copy/tool-name";
 import { shownMessages } from "../src/shown-messages";
-import { originLine } from "../src/turn-origin-line";
+import { originLine, sentFrom } from "../src/turn-origin-line";
 import { useLoad } from "../src/use-load";
 import { watchConversationLive } from "../src/watch-conversation";
 import { dayAndTime } from "../src/when";
@@ -163,6 +165,49 @@ const ORIGIN_ICONS = {
   task: IconCornerDownRight,
   handoff: IconArrowsExchange,
 } as const;
+
+/** The icon each origin's event line carries, as the web app's. */
+const EVENT_ICONS = {
+  clock: IconClock,
+  plug: IconPlug,
+  browser: IconWorld,
+} as const;
+
+/**
+ * "Sent from" the Bot that sent a task, leading back to the conversation that asked for it, and the agent it went to
+ * when it went to one, as the web app's line (`TaskSentFrom` in app/src/components/tasks/task-thread.tsx).
+ */
+function TaskSentFrom({ taskId }: { taskId: string }) {
+  const task = useLoad(queries.task(taskId)).data;
+  const bots = useLoad(queries.bots()).data;
+  const { label, to, conversationId } = sentFrom(task, bots);
+  return (
+    <>
+      {conversationId ? (
+        <Text
+          variant="caption"
+          tone="muted"
+          className="font-medium underline"
+          accessibilityRole="link"
+          onPress={() =>
+            router.push({
+              pathname: "/conversation",
+              params: {
+                channelId: conversationId,
+                ...(task?.botId ? { agentId: task.botId } : {}),
+              },
+            })
+          }
+        >
+          {label}
+        </Text>
+      ) : (
+        label
+      )}
+      {to}
+    </>
+  );
+}
 
 /**
  * The conversation clear of the bars at the display's sides (iPhone Duo: the tab bar's rail and the status bar).
@@ -1627,12 +1672,15 @@ const MessageLine = memo(function MessageLine({
     return (
       <MessageItemOrigin
         icon={ORIGIN_ICONS[origin.icon]}
-        label={origin.label}
+        // Which Bot sent a task, or passed something on to it, and the way back to where it was asked.
+        label={
+          origin.taskId ? <TaskSentFrom taskId={origin.taskId} /> : origin.label
+        }
         title={origin.text}
       />
     );
   if (origin?.kind === "event")
-    return <MessageEvent icon={IconClock} text={origin.text} />;
+    return <MessageEvent icon={EVENT_ICONS[origin.icon]} text={origin.text} />;
   // An origin this app does not know draws nothing, as a client should.
   if (message.origin) return null;
   // A check-in the person watches (a Chief of Staff's first look) starts with the server's words to its Bot, which

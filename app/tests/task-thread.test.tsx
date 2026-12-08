@@ -480,6 +480,71 @@ test("a task's thread opens with the app's own line, which still says which Bot 
   await view.findByText("the thread");
 });
 
+/*
+ * NOTHING IN A PERSON'S NAME THEY DIDN'T TYPE (David, 2026-12-08). What a Bot passed on to its task
+ * from the conversation that asked, and the task carrying on once the person gave its app or was done
+ * at its browser, each sat in the task's thread as the person's own message. Each is the app's own
+ * line now: what was passed on says which Bot sent it and leads back, as the task's opening does.
+ */
+test("what a Bot passed on to its task, and the task carrying on once the person acted, are the app's own lines, never the person's", async () => {
+  task = { ...task, origin: "delegated", originConversationId: "channel_main" };
+  const origin = (id: string, content: Record<string, unknown>) => ({
+    id: `turn-origin:${id}`,
+    role: "activity",
+    activityType: TURN_ORIGIN_ACTIVITY,
+    content,
+  });
+  const messages = [
+    origin("passed", {
+      kind: "passed-on",
+      message: "Also buy the lavender seeds.",
+      taskId: "task-1",
+    }),
+    { id: "reply-1", role: "assistant", content: "Adding the lavender." },
+    origin("app", { kind: "carried-on", why: "app-ready", app: "Slack" }),
+    { id: "reply-2", role: "assistant", content: "Posted in #support." },
+    origin("browser", { kind: "carried-on", why: "handed-back" }),
+    { id: "reply-3", role: "assistant", content: "Carrying on from there." },
+    origin("declined", { kind: "carried-on", why: "declined" }),
+    { id: "reply-4", role: "assistant", content: "Doing it without." },
+    origin("secret", { kind: "carried-on", why: "typed-secret" }),
+    { id: "reply-5", role: "assistant", content: "Signed in." },
+  ] as Message[];
+  const view = draw(
+    <CopilotKitProvider runtimeUrl="http://openbot.invalid/api/copilotkit">
+      <ChatTranscript messages={messages} />
+    </CopilotKitProvider>,
+  );
+  const link = await view.findByRole("link", {
+    name: "Sent from General Assistant",
+  });
+  expect(link.getAttribute("href")).toBe("/channel/channel_main");
+  const lines = [
+    ...view.container.querySelectorAll('[data-slot="turn-origin"]'),
+  ].map((line) => [line.getAttribute("data-kind"), line.textContent]);
+  expect(lines).toEqual([
+    ["passed-on", "Sent from General AssistantAlso buy the lavender seeds."],
+    [
+      "carried-on",
+      "Slack is ready for this Bot.The task carries on from the step that needed it.",
+    ],
+    [
+      "carried-on",
+      "You handed the Bot's browser back.The task carries on from the page as it is now.",
+    ],
+    [
+      "carried-on",
+      "You chose not to take over the Bot's browser.The task carries on without it.",
+    ],
+    [
+      "carried-on",
+      "You typed what it asked for into the page.The task carries on from the page as it is now.",
+    ],
+  ]);
+  // Nothing in the person's name.
+  expect(view.container.querySelector('[data-role="user"]')).toBeNull();
+});
+
 /** An ISO time this many seconds before now, as the server stamps a task. */
 const ago = (seconds: number) =>
   new Date(Date.now() - seconds * 1000).toISOString();
