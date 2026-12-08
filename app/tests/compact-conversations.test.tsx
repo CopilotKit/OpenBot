@@ -131,7 +131,7 @@ test("while its Bot works, a compact row says so where its time goes, and stays 
   const view = compactRow({ busy: true });
   const status = view.container.querySelector("[data-slot=status]");
   expect(status?.textContent).toBe("Working");
-  expect(status?.className).toContain("text-muted-foreground");
+  expect(status?.className).toContain("text-in-progress");
   // Beside the title on its one line, not under it.
   const title = view.getByText("Trip budget for Lisbon");
   expect(status?.parentElement).toBe(title.parentElement);

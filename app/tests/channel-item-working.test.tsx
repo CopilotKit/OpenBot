@@ -44,7 +44,9 @@ test("a conversation whose Bot is working says Working where its age goes", () =
   const view = row(true);
   const status = view.container.querySelector("[data-slot=status]");
   expect(status?.textContent).toBe("Working");
-  expect(status?.className).toContain("text-muted-foreground");
+  // Work under way, in its color, as the design draws it; not the age's muted gray.
+  expect(status?.className).toContain("text-in-progress");
+  expect(status?.className).not.toContain("text-muted-foreground");
   // On the name's line, at its right: no line of its own.
   expect(status?.parentElement?.textContent).toContain("Personal Assistant");
   // The age is still said, not drawn.

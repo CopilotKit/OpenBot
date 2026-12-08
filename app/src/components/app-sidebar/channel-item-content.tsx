@@ -25,9 +25,10 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
  * drawn inside its Bot's orb (`BotOrb`'s `startedBy`), so a routine's conversations read apart from
  * the person's own at a glance. Like the bold rim it needs a lone orb, and draws nothing elsewhere.
  *
- * While its Bot works, the row says what the Bot is doing at the right, in place of the age and in
- * the age's muted style: `status`, or "Working" while `busy`. No line is added, so a row keeps its
- * height when a Bot starts or stops and the rows under it don't move.
+ * While its Bot works, the row says what the Bot is doing at the right, in place of the age, in
+ * `in-progress`, as the design draws it: `status`, or "Working" while `busy`. It is work under way
+ * with no outcome yet, which is what that color means. No line is added, so a row keeps its height
+ * when a Bot starts or stops and the rows under it don't move.
  *
  * The age (the time since the conversation was last used) is always shown, at the row's right, as
  * short as it can be said ("16h", "1d"), so the list reads as a timeline at a glance.
@@ -82,14 +83,14 @@ export function ChannelItemContent({
       <span aria-hidden="true" className="size-2 shrink-0" />
     );
   /*
-   * While the Bot works, its status takes the age's place, muted like the age. The age is then only
+   * While the Bot works, its status takes the age's place, in `in-progress`. The age is then only
    * said, not drawn.
    */
   const statusText = status ?? (busy ? "Working" : undefined);
   const time = statusText ? (
     <>
       <span
-        className="min-w-0 max-w-2/5 shrink truncate whitespace-nowrap text-xs text-muted-foreground"
+        className="min-w-0 max-w-2/5 shrink truncate whitespace-nowrap text-xs text-in-progress"
         data-slot="status"
         title={statusText}
       >
