@@ -315,6 +315,28 @@ test("with bug reporting switched off, nothing offers Report a bug, and its page
   expect(sent).toHaveLength(0);
 });
 
+test("with bug reporting switched off, its page doesn't invite a report it then says is off", async () => {
+  // Seen on the fused end-to-end run: "Tell OpenBot by CopilotKit what went wrong" over "Bug
+  // reporting is turned off". Where it's off, the page says only that.
+  const page = draw("/report-a-bug", { ...CAPABILITIES, bugReports: false });
+  expect(
+    await page.view.findByRole("heading", { name: "Report a bug" }),
+  ).toBeTruthy();
+  expect(
+    page.view.getByText("Bug reporting is turned off for this OpenBot."),
+  ).toBeTruthy();
+  expect(page.view.queryByText(/Tell OpenBot by CopilotKit/)).toBeNull();
+  cleanup();
+
+  // Where it's on, the invitation stays.
+  const on = draw("/report-a-bug");
+  expect(
+    await on.view.findByText(
+      "Tell OpenBot by CopilotKit what went wrong, and they'll look into it.",
+    ),
+  ).toBeTruthy();
+});
+
 test("a screenshot is sent with the report, and can be taken off before sending", async () => {
   const { view, user } = draw("/report-a-bug");
   const picker = (await view.findByLabelText(
