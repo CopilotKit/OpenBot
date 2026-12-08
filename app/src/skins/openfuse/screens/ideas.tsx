@@ -31,7 +31,7 @@ export function IdeasScreen() {
       <div className="[&>section:first-child]:mt-0">
         {none ? (
           <FuseEmpty
-            detail={`When ${bot.name}'s check-ins find something that needs you, it shows up here.`}
+            detail={`When ${bot.name}'s proactivity finds something that needs you, it shows up here.`}
             icon={IconBulb}
             title="Nothing needs you right now"
           />

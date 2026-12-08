@@ -132,18 +132,18 @@ export function CheckInsPage() {
 
   return (
     <PageShell
-      description="People set their own Bots' routines and goals. Check-ins are set here, for everybody: Bots check the apps people connected and say when something needs them, at most once an hour, and never act without asking."
+      description="People set their own Bots' routines and goals. Proactivity is set here, for everybody: Bots check the apps people connected and say when something needs them, at most once an hour, and never act without asking."
       title="Routines"
     >
       {edition === "personal" ? (
-        <PageSection title="Check-ins">
+        <PageSection title="Proactivity">
           <ForATeam />
         </PageSection>
       ) : overview.isPending ? null : overview.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {loadFailure(
             overview.error,
-            "Couldn't load check-in settings. Try again in a moment.",
+            "Couldn't load proactivity settings. Try again in a moment.",
           )}
         </p>
       ) : (
@@ -186,7 +186,7 @@ function CheckInSettings({ data }: { data: EnterpriseOverview }) {
     <PageSection
       description={
         <>
-          These apply to everybody. To change who gets check-ins by role or
+          These apply to everybody. To change who gets proactivity by role or
           group, use{" "}
           <Link className="underline" to="/admin/permissions">
             Permissions
@@ -194,16 +194,16 @@ function CheckInSettings({ data }: { data: EnterpriseOverview }) {
           .
         </>
       }
-      title="Check-ins"
+      title="Proactivity"
     >
       <PageRows>
         <Item size="sm">
           <ItemContent>
-            <ItemTitle>Check-ins for everybody</ItemTitle>
+            <ItemTitle>Proactivity for everybody</ItemTitle>
             <ItemDescription>
               {on
-                ? "Bots check in for everybody."
-                : "Off. No Bot checks in for anybody."}
+                ? "Bots are proactive for everybody."
+                : "Off. No Bot is proactive for anybody."}
               {overrides > 0
                 ? ` ${plural(overrides, "role or group override", "role or group overrides")} change that for some people.`
                 : ""}
@@ -211,7 +211,7 @@ function CheckInSettings({ data }: { data: EnterpriseOverview }) {
           </ItemContent>
           <ItemActions>
             <Switch
-              aria-label="Check-ins for everybody"
+              aria-label="Proactivity for everybody"
               checked={on}
               disabled={saving}
               onCheckedChange={(checked) =>
@@ -233,7 +233,7 @@ function CheckInSettings({ data }: { data: EnterpriseOverview }) {
           <ItemContent>
             <ItemTitle>Daily limit</ItemTitle>
             <ItemDescription>
-              {`Up to ${plural(data.settings.proactiveDailyRuns, "check-in", "check-ins")} a day per Bot for each person`}
+              {`Up to ${plural(data.settings.proactiveDailyRuns, "check", "checks")} a day per Bot for each person`}
             </ItemDescription>
           </ItemContent>
           <ItemActions>
@@ -312,14 +312,14 @@ function Activity({
         </Select>
       }
       description="Acceptance is how many items people started or said were useful, out of all they answered."
-      title="How check-ins went"
+      title="How proactivity went"
     >
       {metrics.isPending ? null : metrics.error ? (
         heldAbove && isHeld(metrics.error) ? null : (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {loadFailure(
               metrics.error,
-              "Couldn't load check-in activity. Try again in a moment.",
+              "Couldn't load how proactivity went. Try again in a moment.",
             )}
           </p>
         )
@@ -343,8 +343,8 @@ function Activity({
             </Item>
           </PageRows>
           {metrics.data.bots.length === 0 ? (
-            <PageEmpty icon={IconRadar} title="No check-ins yet">
-              A Bot starts checking in once somebody talks to it.
+            <PageEmpty icon={IconRadar} title="No proactive checks yet">
+              A Bot starts checking once somebody talks to it.
             </PageEmpty>
           ) : roster.isPending ? null : roster.data ? (
             /*
@@ -363,12 +363,12 @@ function Activity({
                   (sum, one) => sum + ran(one.metrics),
                   0,
                 );
-                return `${plural(checkIns, "check-in", "check-ins")}, ${plural(items, "item", "items")}.`;
+                return `${plural(checkIns, "check", "checks")}, ${plural(items, "item", "items")}.`;
               }}
               row={(one) => ({
                 note: [
                   plural(one.metrics.peopleOn, "person", "people"),
-                  plural(ran(one.metrics), "check-in", "check-ins"),
+                  plural(ran(one.metrics), "check", "checks"),
                   plural(one.metrics.items.raised, "item", "items"),
                 ].join(" · "),
                 render: (
@@ -423,7 +423,7 @@ function BotRow({
         <ItemDescription>
           {[
             plural(bot.peopleOn, "person", "people"),
-            plural(ran(bot), "check-in", "check-ins"),
+            plural(ran(bot), "check", "checks"),
             plural(bot.items.raised, "item", "items"),
           ].join(" · ")}
         </ItemDescription>
@@ -505,7 +505,7 @@ function BotDialog({
             <div className="flex min-w-0 flex-col gap-0.5">
               <DialogTitle>{bot.name}</DialogTitle>
               <DialogDescription>
-                {`${whose ? `${whose} ` : ""}${PERIODS[days]}. ${bot.peopleOn === 1 ? "1 person has" : `${bot.peopleOn} people have`} check-ins on now.`}
+                {`${whose ? `${whose} ` : ""}${PERIODS[days]}. ${bot.peopleOn === 1 ? "1 person has" : `${bot.peopleOn} people have`} proactivity on now.`}
               </DialogDescription>
             </div>
           </div>
@@ -536,7 +536,7 @@ function BotDialog({
                   ],
               ),
             ]}
-            title="Check-ins"
+            title="Checks"
           />
           <Breakdown
             rows={[
@@ -636,7 +636,7 @@ function DailyLimitDialog({
         </DialogHeader>
         <DialogBody className="mt-4 gap-2">
           <Label htmlFor="check-in-daily-limit">
-            Check-ins a day per Bot, for each person
+            Checks a day per Bot, for each person
           </Label>
           <Input
             id="check-in-daily-limit"
@@ -645,7 +645,7 @@ function DailyLimitDialog({
             value={value}
           />
           <p className="text-muted-foreground text-xs">
-            24 is once an hour. Skipped check-ins don't count.
+            24 is once an hour. Skipped checks don't count.
           </p>
         </DialogBody>
         <DialogFooter className="mt-4">

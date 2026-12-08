@@ -23,7 +23,7 @@ import { test } from "./renderer-crash";
  * Found by the end-to-end test of database sharding: during a move the server answers the
  * organization's requests 503 with "OpenBot is moving this organization. Try again in a moment." and
  * Retry-After. Memory showed that sentence. Routines showed its own "Couldn't load your routines and
- * goals and check-ins. Try again in a moment.", which reads like a fault, and stayed that way after
+ * goals and proactive checks. Try again in a moment.", which reads like a fault, and stayed that way after
  * the move ended until the person left the page and came back.
  *
  * In a real browser, Chromium and WebKit, at 1440 and 390 wide, light and dark: the person is on

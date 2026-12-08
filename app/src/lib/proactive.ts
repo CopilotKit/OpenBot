@@ -168,7 +168,7 @@ const proactiveSettingsQuery = {
     const settings = await everyPage(async (params) => {
       const page = await listCheckIns(organizationId(), params, {
         signal,
-        fallback: "Couldn't load your check-ins",
+        fallback: "Couldn't load your proactivity settings",
       });
       allowed ??= page.allowed;
       return { items: page.checkIns, nextCursor: page.nextCursor };
@@ -227,22 +227,22 @@ export const createProactiveSetting = (
     input,
     once(),
     refuseExisting ? { refuseExisting } : undefined,
-    { fallback: "Couldn't turn on check-ins" },
+    { fallback: "Couldn't turn on proactivity" },
   );
 export const updateProactiveSetting = (
   id: string,
   input: UpdateCheckInRequest,
 ) =>
   updateCheckIn(organizationId(), id, input, once(), {
-    fallback: "Couldn't change check-ins",
+    fallback: "Couldn't change proactivity",
   });
 export const runProactiveNow = (id: string): Promise<RunNowAnswer> =>
   runCheckIn(organizationId(), id, once(), {
-    fallback: "Couldn't start a check-in",
+    fallback: "Couldn't start a proactive check",
   });
 export const removeProactiveSetting = (id: string) =>
   deleteCheckIn(organizationId(), id, once(), {
-    fallback: "Couldn't remove check-ins",
+    fallback: "Couldn't remove that proactive check",
   });
 
 /**

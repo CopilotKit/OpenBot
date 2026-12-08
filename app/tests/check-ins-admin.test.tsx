@@ -112,7 +112,7 @@ function serving() {
         organization = body.organization;
         return Response.json({
           id: "proactive",
-          title: "Check-ins",
+          title: "Proactivity",
           description: "",
           default: true,
           organization,
@@ -129,7 +129,7 @@ function serving() {
       capabilities: [
         {
           capability: "proactive",
-          title: "Check-ins",
+          title: "Proactivity",
           description:
             "Bots check people's apps in the background and tell them when something needs them.",
           default: true,
@@ -213,7 +213,7 @@ async function draw() {
 test("each Bot shows how often people took up what it raised, and its breakdown counts only, skips by reason", async () => {
   const view = await draw();
   const row = await view.findByRole("button", { name: /Inbox Bot/ });
-  expect(row.textContent).toContain("11 people · 1,276 check-ins · 47 items");
+  expect(row.textContent).toContain("11 people · 1,276 checks · 47 items");
   expect(row.textContent).toContain("78% accepted");
   // Nothing answered yet is not 0%.
   expect(
@@ -225,7 +225,7 @@ test("each Bot shows how often people took up what it raised, and its breakdown 
   fireEvent.click(row);
   const dialog = await view.findByRole("dialog");
   expect(dialog.textContent).toContain(
-    "Last 7 days. 11 people have check-ins on now.",
+    "Last 7 days. 11 people have proactivity on now.",
   );
   expect(dialog.textContent).toContain("Skipped before looking6");
   expect(dialog.textContent).toContain("Bot paused4");
@@ -240,7 +240,7 @@ test("each Bot shows how often people took up what it raised, and its breakdown 
 test("the switch turns check-ins off for the organization, and the limit saves only a whole number from 1 to 1440", async () => {
   const view = await draw();
   const toggle = await view.findByRole("switch", {
-    name: "Check-ins for everybody",
+    name: "Proactivity for everybody",
   });
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   fireEvent.click(toggle);
@@ -250,11 +250,11 @@ test("the switch turns check-ins off for the organization, and the limit saves o
       body: { organization: false },
     }),
   );
-  await view.findByText("Off. No Bot checks in for anybody.");
+  await view.findByText("Off. No Bot is proactive for anybody.");
 
   fireEvent.click(view.getByRole("button", { name: /Daily limit/ }));
   const field = await view.findByLabelText(
-    "Check-ins a day per Bot, for each person",
+    "Checks a day per Bot, for each person",
   );
   const save = view.getByRole("button", { name: "Save" });
   /*
@@ -277,5 +277,5 @@ test("the switch turns check-ins off for the organization, and the limit saves o
       body: { proactiveDailyRuns: 12 },
     }),
   );
-  await view.findByText("Up to 12 check-ins a day per Bot for each person");
+  await view.findByText("Up to 12 checks a day per Bot for each person");
 });

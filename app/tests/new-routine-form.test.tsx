@@ -483,7 +483,7 @@ test("Only tell you is absent when an admin turned check-ins off", async () => {
 
 /** What It should says when Only tell you was picked and an admin then turned check-ins off. */
 const TELL_OFF =
-  "An admin turned check-ins off, so it can't only tell you. Choose Act for you to go on.";
+  "An admin turned proactivity off, so it can't only tell you. Choose Act for you to go on.";
 
 /**
  * An admin turns check-ins off while the form is open; the next read says so. Only the served
@@ -606,7 +606,7 @@ test("an unnamed Only tell you is made beside the Bot's default check-in, named 
   await user.click(await view.findByRole("button", { name: "Create routine" }));
   await waitFor(() => expect(writes()).not.toHaveLength(0));
   await settleReactWork();
-  expect(view.queryByText(/This Bot already checks in on this/)).toBeNull();
+  expect(view.queryByText(/This Bot already watches this/)).toBeNull();
   expect(writes().map(([method, path]) => `${method} ${path}`)).toEqual([
     "POST /api/v2/organizations/default/check-ins?refuseExisting=true",
   ]);
@@ -625,7 +625,7 @@ test("Only tell you does not take over a check-in the Bot already has", async ()
   await user.click(await view.findByRole("button", { name: "Create routine" }));
   expect(
     await view.findByText(
-      "This Bot already checks in on this. Give this one a different name, or change that one on its row.",
+      "This Bot already watches this. Give this one a different name, or change that one on its row.",
     ),
   ).toBeTruthy();
   expect(
@@ -638,7 +638,7 @@ test("Only tell you does not take over a check-in the Bot already has", async ()
   await waitFor(() =>
     expect(
       view.queryByText(
-        "This Bot already checks in on this. Give this one a different name, or change that one on its row.",
+        "This Bot already watches this. Give this one a different name, or change that one on its row.",
       ),
     ).toBeNull(),
   );
@@ -667,10 +667,10 @@ test("acting instead lets that Name through", async () => {
   await user.type(await view.findByLabelText("What to do"), "Watch my inbox");
   await choose(view, user, "It should", "Only tell you");
   await user.click(await view.findByRole("button", { name: "Create routine" }));
-  await view.findByText(/This Bot already checks in on this/);
+  await view.findByText(/This Bot already watches this/);
   await choose(view, user, "It should", "Act for you");
   await waitFor(() =>
-    expect(view.queryByText(/This Bot already checks in on this/)).toBeNull(),
+    expect(view.queryByText(/This Bot already watches this/)).toBeNull(),
   );
   await user.click(await view.findByRole("button", { name: "Create routine" }));
   await waitFor(() => expect(writes()).not.toHaveLength(0));
@@ -687,11 +687,11 @@ test("a stale Name error goes once check-ins are off", async () => {
   await user.type(await view.findByLabelText("What to do"), "Watch my inbox");
   await choose(view, user, "It should", "Only tell you");
   await user.click(await view.findByRole("button", { name: "Create routine" }));
-  await view.findByText(/This Bot already checks in on this/);
+  await view.findByText(/This Bot already watches this/);
   await checkInsTurnOff([watchingInbox]);
   // No check-in can be made now, so Name has nothing to clash with.
   await waitFor(() =>
-    expect(view.queryByText(/This Bot already checks in on this/)).toBeNull(),
+    expect(view.queryByText(/This Bot already watches this/)).toBeNull(),
   );
   expect(view.getByLabelText("Name").getAttribute("aria-invalid")).not.toBe(
     "true",
@@ -1312,7 +1312,7 @@ test("Name follows Bot: another Bot has no such check-in", async () => {
 });
 
 const SAME_CHECK_IN_TEXT =
-  "This Bot already checks in on this. Give this one a different name, or change that one on its row.";
+  "This Bot already watches this. Give this one a different name, or change that one on its row.";
 
 /**
  * A field's message is what the answers say now, shown once the person worked on that field or

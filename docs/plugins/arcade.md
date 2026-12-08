@@ -220,7 +220,7 @@ what OpenBot asks before running it depends on that classification. Arcade publi
 Curated toolkits classify every tool. Generated API wrappers classify none. An action that is not
 classified is recorded as an **unclassified write** (`unclassified` on `mcp_tools`), because an
 unlabelled action is not claiming to be safe. It asks first wherever a change asks (**Extra
-vigilant**, or an approval rule), and a check-in, a task's unasked read or a memory source never
+vigilant**, or an approval rule), and proactivity, a task's unasked read or a memory source never
 calls it. It is not marked destructive, because Arcade never said it destroys anything: that marker
 is what makes a call ask as deleting does (see [Approvals](../approvals.md)) and what a Bot's page
 draws as "destroys things", and it stays for the actions Arcade flags, such as `Attio.RemoveFromList`. A
