@@ -791,6 +791,7 @@ export function ConversationView({
    * AND IT REFUSES ONCE A DRAIN HAS FAILED, until a turn starts. See `heldBack`. A drain the Bot
    * was only too busy for is no failure: it goes again on `busyRetry`.
    */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `busyRetry` is the trigger to try a drain the Bot was too busy for again.
   useEffect(() => {
     if (inFlight) {
       /*
