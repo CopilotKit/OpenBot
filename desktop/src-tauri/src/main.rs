@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 mod desktop_about;
+mod desktop_agent_sync;
 mod desktop_connected;
 mod desktop_connection;
 mod desktop_host_access;
@@ -16240,6 +16241,8 @@ fn main() {
             build_main_window(app.handle())?;
             log_launch(app.handle(), local_offset);
             desktop_onepassword::start(app.handle());
+            // Claude Code, Codex and Cursor kept in step, for the sources the person turned on.
+            desktop_agent_sync::start(app.handle());
             // The window is built visible, so this is its first show: a launch the installer
             // started comes forward now, while Starting OpenBot is what it shows.
             forward_at_first_show(from_installer, |why| bring_to_front(app.handle(), why));
