@@ -529,6 +529,7 @@ jobs:
           files=(
             app/tests/a2ui-frame.test.tsx
             app/tests/account-row-layout.test.tsx
+            app/tests/admin-history-sync-layout.test.tsx
             app/tests/admin-people-remove-layout.test.tsx
             app/tests/admin-providers-connection.test.tsx
             app/tests/ai-connection-dialog.test.tsx
@@ -858,6 +859,8 @@ jobs:
             app/tests/home-holds-still.test.tsx
             app/tests/home-no-answer.test.tsx
             app/tests/home-screen-connect-browser.test.tsx
+            app/tests/import-grok-steps-layout.test.tsx
+            app/tests/import-screens-browser.test.tsx
             app/tests/long-conversation-browser.test.tsx
             app/tests/long-names-layout.test.tsx
             app/tests/long-turn-reopen.test.tsx
