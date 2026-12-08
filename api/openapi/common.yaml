@@ -676,6 +676,7 @@ paths:
   /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}: { $ref: './imports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1assistant-imports~1{assistantImportId}' }
   /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}/parts/{partNumber}: { $ref: './imports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1assistant-imports~1{assistantImportId}~1parts~1{partNumber}' }
   /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}/start: { $ref: './imports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1assistant-imports~1{assistantImportId}~1start' }
+  /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}/projects/{botId}/instructions: { $ref: './imports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1assistant-imports~1{assistantImportId}~1projects~1{botId}~1instructions' }
   /api/v2/organizations/{organizationId}/import-reminder: { $ref: './imports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1import-reminder' }
 components:
   securitySchemes:
