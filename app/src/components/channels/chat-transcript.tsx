@@ -60,6 +60,7 @@ import {
   IconClock,
   IconDownload,
   IconPhoto,
+  IconRadar,
   IconX,
 } from "@/components/icons";
 import { AddCardButton } from "@/components/plan/add-card-button";
@@ -117,6 +118,7 @@ import {
   LARGEST_PICTURE_DRAWN_INLINE,
 } from "@/lib/channels/attachments";
 import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
+import { readLiveCheckIn } from "@/lib/channels/live-check-in";
 import { readFiring } from "@/lib/channels/routine-firing";
 import { readOutcome } from "@/lib/computers/activity";
 import { fileSize, kindLabel, sentFileOf } from "@/lib/computers/sent-file";
@@ -1196,6 +1198,31 @@ function RoutineFiring({
   );
 }
 
+/**
+ * A check-in the person is watching, drawn as the event it is: a Bot looking across their apps and
+ * Bots for what needs them, such as a Chief of Staff's first look right after it was set up.
+ *
+ * Its message is the server's frame and the check-in's instruction (`shared/live-check-in.ts`), both
+ * addressed to the model. Drawn as the person's bubble, they would read as something the person told
+ * their Bot. So, as a routine firing is drawn: start-aligned and muted, with Proactivity's radar, and
+ * none of the instruction, which nobody here wrote. What it found follows as the Bot's own reply.
+ */
+function LiveCheckIn({ refused = false }: { refused?: boolean }) {
+  return (
+    <div
+      className="flex min-w-0 items-baseline gap-2 text-muted-foreground text-sm"
+      data-slot="live-check-in"
+    >
+      <IconRadar aria-hidden className="size-4 shrink-0 translate-y-0.5" />
+      <span className="min-w-0 font-medium">
+        {refused
+          ? "Couldn't look for what needs you."
+          : "Looking across your apps and Bots for what needs you."}
+      </span>
+    </div>
+  );
+}
+
 /** `manual/requested` reads as "manual"; anything else keeps its event type beside the source. */
 function describeTrigger(trigger: string): string {
   const [source, type] = trigger.split("/", 2);
@@ -1342,6 +1369,17 @@ const TranscriptMessage = memo(function TranscriptMessage({
         <MessageContent>
           <Arriving>
             <RoutineFiring instruction={firing} refused={refused} />
+          </Arriving>
+        </MessageContent>
+      </MessageRow>
+    );
+  }
+  if (isUser && readLiveCheckIn(text) !== null) {
+    return (
+      <MessageRow align="start">
+        <MessageContent>
+          <Arriving>
+            <LiveCheckIn refused={refused} />
           </Arriving>
         </MessageContent>
       </MessageRow>

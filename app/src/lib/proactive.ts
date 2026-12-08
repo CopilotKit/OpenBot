@@ -25,6 +25,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { checkInItemKeys } from "@/lib/check-in-items/queries";
 import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
 import { everyPage } from "@/lib/routines/queries";
@@ -246,6 +247,8 @@ export const resolveSuggestionMutationOptions = (
       );
       inBackground(
         settleProactive(queryClient)(),
+        // A card that shows the item where it was raised reads what became of it.
+        queryClient.invalidateQueries({ queryKey: checkInItemKeys.all }),
         queryClient.invalidateQueries({ queryKey: taskKeys.all }),
         queryClient.invalidateQueries({
           queryKey: botLifecycleKeys.attention,

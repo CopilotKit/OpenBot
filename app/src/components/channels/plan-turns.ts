@@ -3,7 +3,7 @@ import {
   planParameters,
   UPDATE_PLAN_TOOL,
 } from "@openbot/shared/plan";
-import { readFiring } from "@/lib/channels/routine-firing";
+import { isStartedForThePerson } from "@/lib/channels/live-check-in";
 import type { VisibleChatItem } from "./chat-messages";
 import { isPersons } from "./transcript-turns";
 
@@ -21,8 +21,8 @@ export function isPlanStep(item: {
 
 /**
  * Where one job's plan ends and the next one's begins: where a turn starts (`isPersons`, as
- * `turnsOf` reads turns), and where a routine fires. Each firing is a run of its own, so its plan is
- * a checklist of its own, though no turn starts there. The person's answer to a question the Bot
+ * `turnsOf` reads turns), and where a routine fires or a live check-in starts. Each is a run of its
+ * own, so its plan is a checklist of its own, though no turn starts there. The person's answer to a question the Bot
  * asked starts nothing: the job carries on, and so does its plan.
  */
 function startsAPlan(item: VisibleChatItem): boolean {
@@ -30,7 +30,7 @@ function startsAPlan(item: VisibleChatItem): boolean {
     isPersons(item) ||
     (item.kind === "text" &&
       item.role === "user" &&
-      readFiring(item.text) !== null)
+      isStartedForThePerson(item.text))
   );
 }
 

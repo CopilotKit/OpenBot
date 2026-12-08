@@ -26,6 +26,7 @@ import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
 import { failureSaid } from "@/lib/load-failure";
+import { OriginBots } from "./origin-bots";
 
 /**
  * One thing a Bot's check-in found: what it is, a line of why, where it was read, and what to do
@@ -40,7 +41,9 @@ import { failureSaid } from "@/lib/load-failure";
  *   want more of at all.
  *
  * Which Bot found it is the group's header where the row sits in one (`inGroup`), and said on the
- * row otherwise. Each row has its own request, so dismissing one leaves the others' buttons alone.
+ * row otherwise. An item a Bot raised from what other Bots found (a Chief of Staff's) says which,
+ * with their orbs ("From Sales, Support"). Each row has its own request, so dismissing one leaves
+ * the others' buttons alone.
  */
 export function SuggestionRow({
   suggestion,
@@ -142,6 +145,10 @@ export function SuggestionRow({
           <MetaTag key="app">{suggestion.sourceApp}</MetaTag>
         ) : null,
         inGroup ? null : <span key="bot">{botName}</span>,
+        // The Bots a Chief of Staff raised it from: "From Sales, Support".
+        suggestion.originBots?.length ? (
+          <OriginBots bots={suggestion.originBots} key="from" />
+        ) : null,
         <span key="when">{relativeTime(suggestion.createdAt)}</span>,
         suggestion.sourceLink ? (
           <a
