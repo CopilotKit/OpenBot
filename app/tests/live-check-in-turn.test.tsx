@@ -1,11 +1,14 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
+import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
   frameLiveCheckIn,
   LIVE_CHECK_IN_FRAME,
 } from "@openbot/shared/live-check-in";
 import { PLAN_SAVED, UPDATE_PLAN_TOOL } from "@openbot/shared/plan";
+import { TURN_ORIGIN_ACTIVITY } from "@openbot/shared/turn-origin";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
 import type { VisibleChatItem } from "@/components/channels/chat-messages";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
@@ -15,6 +18,7 @@ import {
   turnsOf,
 } from "@/components/channels/transcript-turns";
 import { withRefusedTurns } from "@/lib/channels/refused-turns";
+import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -24,10 +28,25 @@ import { settleReactWork } from "./settle-react-work";
  * bubble, and every place that tells the person's own messages apart treats it as a routine firing.
  */
 
-beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
+let originalFetch: typeof fetch;
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://localhost/" });
+  originalFetch = globalThis.fetch;
+  // The runtime as the app reaches it: it answers what it is, and nothing here asks it more.
+  globalThis.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0]) => {
+      const url = String(input instanceof Request ? input.url : input);
+      return url.endsWith("/info")
+        ? Response.json({ version: "fixture", agents: {}, mode: "sse" })
+        : Response.json({ error: "Not found" }, { status: 404 });
+    },
+    { preconnect: () => undefined },
+  );
+});
 afterEach(() => cleanup());
 afterAll(async () => {
   await settleReactWork();
+  globalThis.fetch = originalFetch;
   GlobalRegistrator.unregister();
 });
 
@@ -51,6 +70,75 @@ test("the transcript draws a live check-in as a small line, never the frame or i
   // Drawn on the Bot's side, as a routine's firing is, not as the person's bubble.
   const line = view.container.querySelector('[data-slot="live-check-in"]');
   expect(line).toBeTruthy();
+});
+
+/*
+ * NOTHING IN A PERSON'S NAME THEY DIDN'T TYPE (David, 2026-12-08). A check-in, Work on it and a
+ * routine now send the Bot its instruction hidden, and the conversation holds only what the Bot says
+ * and the app's own line for what started it. The conversations above are from before, and still
+ * read as they did.
+ */
+test("a live check-in now: only the Bot's message, with no bubble in the person's name", async () => {
+  const messages: Message[] = [
+    {
+      id: "reply-1",
+      role: "assistant",
+      content: "Here are 2 things I can take care of:",
+    },
+  ];
+  const view = render(<ChatTranscript messages={messages} />);
+  await settleReactWork();
+  expect(view.getByText("Here are 2 things I can take care of:")).toBeTruthy();
+  expect(
+    view.container.querySelector('[data-slot="live-check-in"]'),
+  ).toBeNull();
+  expect(view.container.textContent ?? "").not.toContain(INSTRUCTION);
+});
+
+test("Work on it opens with the item as a chip of the app's, then the Bot's own words; a routine with its Routine ran line", async () => {
+  const messages: Message[] = [
+    {
+      id: "turn-origin:work",
+      role: "activity",
+      activityType: TURN_ORIGIN_ACTIVITY,
+      content: {
+        kind: "item",
+        itemId: "item-1",
+        title: "Confirm Friday's review with Dana",
+      },
+    },
+    {
+      id: "reply-1",
+      role: "assistant",
+      content: "I'm picking up Friday's review with Dana.",
+    },
+    {
+      id: "turn-origin:routine",
+      role: "activity",
+      activityType: TURN_ORIGIN_ACTIVITY,
+      content: { kind: "routine", instruction: "Sum up my unread mail." },
+    },
+    { id: "reply-2", role: "assistant", content: "3 unread, none urgent." },
+  ] as Message[];
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
+        <ChatTranscript messages={messages} />
+      </CopilotKitProvider>
+    </QueryClientProvider>,
+  );
+  await settleReactWork();
+  const chip = view.container.querySelector(
+    '[data-slot="turn-origin"][data-kind="item"]',
+  );
+  expect(chip?.textContent).toContain("Confirm Friday's review with Dana");
+  expect(
+    view.getByText("I'm picking up Friday's review with Dana."),
+  ).toBeTruthy();
+  expect(view.getByText("Routine ran.")).toBeTruthy();
+  expect(view.getByText("Sum up my unread mail.")).toBeTruthy();
+  // Nothing of the person's: no turn starts on the rail, and no person's bubble.
+  expect(view.container.querySelector('[data-role="user"]')).toBeNull();
 });
 
 test("a message that only quotes the frame is the person's own", () => {

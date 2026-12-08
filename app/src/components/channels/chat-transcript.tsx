@@ -29,6 +29,11 @@ import {
   readToolName,
 } from "@openbot/shared/tool-name";
 import { SEARCH_TOOLS } from "@openbot/shared/tool-search";
+import {
+  readTurnOrigin,
+  TURN_ORIGIN_ACTIVITY,
+  type TurnOrigin,
+} from "@openbot/shared/turn-origin";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { motion, useReducedMotion } from "motion/react";
 import {
@@ -1223,6 +1228,36 @@ function LiveCheckIn({ refused = false }: { refused?: boolean }) {
   );
 }
 
+/**
+ * What started a turn nobody typed, drawn as the event it is (`shared/turn-origin.ts`): the item the
+ * person pressed Work on it on, or the routine that ran. The Bot was sent its instruction, and the
+ * conversation never shows that in the person's name (David, 2026-12-08). So this line says what
+ * happened, start-aligned and muted like a routine's firing, and the Bot's own words follow it.
+ *
+ * The item is a chip of its own, with Proactivity's radar as its card has, so it reads as the item
+ * and never as a message. In the narrow column the chip goes under the label rather than beside it.
+ */
+function TurnOriginLine({ origin }: { origin: TurnOrigin }) {
+  if (origin.kind === "routine")
+    return <RoutineFiring instruction={origin.instruction} />;
+  return (
+    <div
+      className="flex min-w-0 flex-col items-start gap-1.5 text-muted-foreground text-sm"
+      data-kind="item"
+      data-slot="turn-origin"
+    >
+      <span className="font-medium">You asked it to work on</span>
+      <span className="inline-flex min-w-0 max-w-full items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-card-foreground shadow-xs">
+        <IconRadar
+          aria-hidden
+          className="size-4 shrink-0 text-muted-foreground"
+        />
+        <span className="min-w-0 [overflow-wrap:anywhere]">{origin.title}</span>
+      </span>
+    </div>
+  );
+}
+
 /** `manual/requested` reads as "manual"; anything else keeps its event type beside the source. */
 function describeTrigger(trigger: string): string {
   const [source, type] = trigger.split("/", 2);
@@ -2019,6 +2054,15 @@ const TranscriptActivity = memo(function TranscriptActivity({
    * `LateRenderersWatch`, which the transcript mounts once for all of them.
    */
   useContext(LateRenderersContext);
+  // What started a turn nobody typed: the app's own line, which no Bot draws.
+  if (message.activityType === TURN_ORIGIN_ACTIVITY) {
+    const origin = readTurnOrigin(message.content);
+    return origin ? (
+      <Arriving>
+        <TurnOriginLine origin={origin} />
+      </Arriving>
+    ) : null;
+  }
   const call =
     message.activityType === VOICE_CHAT_ACTIVITY
       ? (message.content.call as VoiceChatEntry)

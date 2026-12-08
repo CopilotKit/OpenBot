@@ -11,6 +11,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { takeFirstMessage } from "@/components/channels/transcript-messages";
 import { SuggestionRow } from "@/components/suggestions/suggestion-row";
 import {
   kindOf,
@@ -71,7 +72,7 @@ function item(status: string) {
 }
 
 /** The server: the item as it stands, and Work on it and Hide as the API answers them. */
-function serving(status: string) {
+function serving(status: string, { starts = true } = {}) {
   const writes: ReturnType<typeof sentRequest>[] = [];
   let current = item(status);
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -95,6 +96,12 @@ function serving(status: string) {
         conversation: {
           id: "conv_cos",
           message: "Send Acme the signed renewal",
+          // A server from before this answers without `started`: the app sends the message.
+          ...(starts &&
+          (sent.body as { startInConversation?: boolean } | undefined)
+            ?.startInConversation === true
+            ? { started: true }
+            : {}),
         },
       });
     }
@@ -197,6 +204,24 @@ test("raised, it shows where it came from and Work on it, which opens the work a
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/channel/conv_cos"),
   );
+  /*
+   * NOTHING IN THE PERSON'S NAME (David, 2026-12-08): the server starts the Bot on it there, and the
+   * conversation it opens has no message waiting to go as theirs.
+   */
+  expect(writes[0]?.body).toEqual({ startInConversation: true });
+  expect(takeFirstMessage("conv_cos")).toBeNull();
+});
+
+test("against a server from before, Work on it still sends the item as the conversation's first message", async () => {
+  serving("open", { starts: false });
+  const { view, router } = inConversation(card(SUGGESTED));
+  fireEvent.click(await view.findByRole("button", { name: "Work on it" }));
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/channel/conv_cos"),
+  );
+  expect(takeFirstMessage("conv_cos")).toMatchObject({
+    text: "Send Acme the signed renewal",
+  });
 });
 
 test("Hide hides it, and the card says so in place of its buttons", async () => {

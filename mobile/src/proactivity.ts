@@ -11,6 +11,7 @@ import type {
   CheckInItemFeedback,
   CheckInItemFeedbackRequest,
   CheckInItemOriginBot,
+  CheckInItemWork,
   ChiefOfStaffClosedItem,
   ChiefOfStaffCoverageChange,
   ChiefOfStaffCoveredBot,
@@ -19,6 +20,16 @@ import type {
   LastCheckIn,
 } from "./api/generated/model";
 import { momentWhen, shortWhen } from "./when";
+
+/**
+ * What Work on it sends in the person's name: nothing, when the server started the Bot on the item itself
+ * (`conversation.started`, David, 2026-12-08). A server from before answers with the item as a message to send as
+ * theirs, and it still is sent. A task's conversation sends nothing either.
+ */
+export function workOnMessage(work: CheckInItemWork): string | null {
+  if (!work.conversation || work.conversation.started) return null;
+  return work.conversation.message;
+}
 
 /** The tool a Bot raises an item with. Its call, in a conversation the person watches, is drawn as the item's card. */
 export const SUGGEST_NEXT_STEP_TOOL = "suggest_next_step";

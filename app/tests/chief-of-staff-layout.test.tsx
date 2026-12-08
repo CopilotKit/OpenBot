@@ -191,9 +191,21 @@ describe.skipIf(!asked)("the Chief of Staff, laid out", () => {
           "Started. Any change asks you first.",
           "Hidden. It won't be raised again for 30 days.",
           "Cleared. This no longer needs you.",
-          "Looking across your apps and Bots for what needs you.",
+          "You asked it to work on",
         ])
           await page.getByText(said).waitFor();
+        /*
+         * NOTHING IN THE PERSON'S NAME THEY DIDN'T TYPE (David, 2026-12-08): the first look is the
+         * Bot's own message and its cards, and Work on it opens with the item as the app's chip.
+         */
+        expect(await page.locator('[data-slot="live-check-in"]').count()).toBe(
+          0,
+        );
+        expect(
+          await page
+            .locator('[data-slot="turn-origin"][data-kind="item"]')
+            .count(),
+        ).toBe(1);
         // The row, and the two cards raised from the same two Bots.
         expect(await page.getByText("From Sales, Support").count()).toBe(3);
       } finally {

@@ -267,9 +267,14 @@ export const resolveSuggestion = async (
   action: "start" | "dismiss",
 ): Promise<ItemWork | null> => {
   if (action === "start")
-    return workOnCheckInItem(organizationId(), id, once(), {
-      fallback: "Couldn't start this. Try again.",
-    });
+    // The server starts the Bot on it itself: nothing goes in the person's name (`started`).
+    return workOnCheckInItem(
+      organizationId(),
+      id,
+      once(),
+      { startInConversation: true },
+      { fallback: "Couldn't start this. Try again." },
+    );
   await dismissCheckInItem(organizationId(), id, once(), {
     fallback: "Couldn't hide this. Try again.",
   });
@@ -291,7 +296,9 @@ const settleProactive = (queryClient: QueryClient) => () =>
  * task, and both move the counts on the sidebar's badge.
  *
  * Where the server answers with the person's conversation instead of a task, `openConversation` is
- * handed it, to take them there and send its message. Here rather than on the button's own
+ * handed it, to take them there. When the server started the Bot there itself (`started`), nothing
+ * is sent: the conversation shows the item and the Bot picking it up. A server from before that
+ * doesn't start it answers without `started`, and its message is sent as before. Here rather than on the button's own
  * `mutate`, because the row is gone from the list by the time that would run.
  */
 export const resolveSuggestionMutationOptions = (

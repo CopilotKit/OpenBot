@@ -3,6 +3,7 @@ import {
   planParameters,
   UPDATE_PLAN_TOOL,
 } from "@openbot/shared/plan";
+import { TURN_ORIGIN_ACTIVITY } from "@openbot/shared/turn-origin";
 import { isStartedForThePerson } from "@/lib/channels/live-check-in";
 import type { VisibleChatItem } from "./chat-messages";
 import { isPersons } from "./transcript-turns";
@@ -28,6 +29,9 @@ export function isPlanStep(item: {
 function startsAPlan(item: VisibleChatItem): boolean {
   return (
     isPersons(item) ||
+    // A turn nobody typed (Work on it, a routine that ran), opened by the app's own line.
+    (item.kind === "activity" &&
+      item.message.activityType === TURN_ORIGIN_ACTIVITY) ||
     (item.kind === "text" &&
       item.role === "user" &&
       isStartedForThePerson(item.text))

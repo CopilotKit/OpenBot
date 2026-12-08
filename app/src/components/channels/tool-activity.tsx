@@ -1246,8 +1246,23 @@ export function summarise(all: readonly StepDetails[]): string {
   const tools = of("tool").filter((step) => !step.rereads).length;
   if (tools) phrases.push(`used ${plural(tools, "tool", "tools")}`);
   if (rereads) phrases.push(rereadsPhrase(rereads, false));
-  const sentence = joinPhrases(phrases);
+  const sentence = joinPhrases(onceEachVerb(phrases));
   return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+}
+
+/**
+ * Two phrases in a row with the same verb say it once, as a person would: "Used 2 apps and 1 tool",
+ * not "Used 2 apps and used 1 tool" (found on a Chief of Staff's first look). Only "used", the one
+ * verb two neighbouring phrases share.
+ */
+export function onceEachVerb(phrases: string[]): string[] {
+  return phrases.map((phrase, index) =>
+    index > 0 &&
+    phrase.startsWith("used ") &&
+    phrases[index - 1]?.startsWith("used ")
+      ? phrase.slice("used ".length)
+      : phrase,
+  );
 }
 
 const KIND_ICONS = {

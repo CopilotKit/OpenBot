@@ -91,6 +91,31 @@ export const MessageEvent = memo(function MessageEvent({
   );
 });
 
+/**
+ * The item a person pressed Work on it on, said where the Bot's turn on it starts, as the web app draws it: the app's
+ * own line and the item as a chip with Proactivity's radar, never a message in the person's name (David, 2026-12-08).
+ * The chip goes under the line, so a long title wraps in the narrow column.
+ */
+export const MessageItemOrigin = memo(function MessageItemOrigin({
+  icon,
+  title,
+}: {
+  icon: TablerIcon;
+  title: string;
+}) {
+  return (
+    <View className="items-start gap-1.5 self-stretch py-0.5">
+      <Text variant="caption" tone="muted" className="font-medium">
+        You asked it to work on
+      </Text>
+      <View className="max-w-full flex-row items-center gap-2 rounded-md border border-border bg-surface px-2.5 py-1.5">
+        <Icon icon={icon} size={14} color="accent-muted" />
+        <Text className="shrink text-sm leading-5">{title}</Text>
+      </View>
+    </View>
+  );
+});
+
 /** The day and time over the messages sent after a pause: "Today, 11:45 AM". */
 export const MessageDay = memo(function MessageDay({
   label,

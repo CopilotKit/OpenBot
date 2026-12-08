@@ -172,6 +172,11 @@ let requests: unknown[] = [];
 let stalled: ReturnType<typeof activityOf>["inProgress"] = [];
 /** Whether the server runs task threads (OPENBOT_TASK_THREADS). Off, as a server is by default. */
 let taskThreads = false;
+/**
+ * Whether the server starts the Bot on an item itself when asked (`startInConversation`), as one
+ * does since nothing goes in the person's name. Off: a server from before, which answers a message.
+ */
+let serverStarts = false;
 const sent: { method: string; path: string }[] = [];
 /** Every read waits for this while a test holds it: the reads a write starts behind the screen. */
 let readsHeld: Promise<void> | null = null;
@@ -208,15 +213,23 @@ function serving() {
       if (!found) return Response.json({ error: "Not open" }, { status: 404 });
       items = items.filter((entry) => entry !== found);
       // Work on it, on a server with task threads off: no task, the person's own conversation.
-      if (started[2] === "work-on" && !taskThreads)
+      if (started[2] === "work-on" && !taskThreads) {
+        const asked =
+          typeof init?.body === "string" && init.body
+            ? (JSON.parse(init.body) as { startInConversation?: boolean })
+            : {};
         return Response.json({
           checkInItem: { ...found, status: "started" },
           task: null,
           conversation: {
             id: `own-${found.botId}`,
             message: `${found.title}\n\n${found.detail}${found.sourceLink ? `\n\nSource: ${found.sourceLink}` : ""}`,
+            ...(serverStarts && asked.startInConversation
+              ? { started: true }
+              : {}),
           },
         });
+      }
       const opened = task({
         id: `task-${found.id}`,
         agentId: found.botId,
@@ -329,6 +342,7 @@ beforeEach(() => {
   stalled = [];
   requests = [];
   taskThreads = false;
+  serverStarts = false;
   // Work on it, Dismiss and a task's actions invalidate the app's one cache, so the lists draw from it.
   queryClient.clear();
 });
@@ -565,7 +579,8 @@ test("an item the server won't put down stays, and says why", async () => {
 /*
  * Task threads are off unless the server turns them on, and Work on it used to open one anyway: the
  * item became a task in a conversation of its own. Now the work happens where every other request
- * does, in the person's own conversation with the Bot, sent there as their message.
+ * does, in the person's own conversation with the Bot. A server from before this one answers with
+ * the item as a message to send there as theirs, and the app still sends it (12 months' support).
  */
 test("with task threads off, Work on it opens the person's own conversation with the Bot and sends the item there, and opens no task", async () => {
   items = [item({ id: "s1", title: "Send Dana the Q3 numbers" })];
@@ -584,6 +599,27 @@ test("with task threads off, Work on it opens the person's own conversation with
   expect(sent).toEqual([
     { method: "POST", path: `${CHECK_IN_ITEMS_PATH}/s1/work-on` },
   ]);
+  expect(tasks).toEqual([]);
+});
+
+/*
+ * NOTHING IN A PERSON'S NAME THEY DIDN'T TYPE (David, 2026-12-08). The server starts the Bot on the
+ * item in the person's own conversation, and the conversation opens with nothing to send as theirs:
+ * it shows the item as the app's own line and the Bot picking it up.
+ */
+test("Work on it on a server that starts the Bot itself opens the conversation with nothing sent in the person's name", async () => {
+  serverStarts = true;
+  items = [item({ id: "s1", title: "Send Dana the Q3 numbers" })];
+  serving();
+  const { view, region, router } = await drawAll();
+  fireEvent.click(
+    await region("Bots page").findByRole("button", { name: "Work on it" }),
+  );
+  const opened = await view.findByRole("region", {
+    name: "Conversation own-inbox",
+  });
+  expect(router.state.location.pathname).toBe("/channel/own-inbox");
+  expect(opened.textContent).toBe("Nothing to send");
   expect(tasks).toEqual([]);
 });
 

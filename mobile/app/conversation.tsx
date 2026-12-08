@@ -83,6 +83,7 @@ import {
   Message,
   MessageDay,
   MessageEvent,
+  MessageItemOrigin,
   MessageWorking,
   Notice,
   RefusalNotice,
@@ -1610,6 +1611,17 @@ const MessageLine = memo(function MessageLine({
 }) {
   // The conversation this is, so Work on it on an item raised here sends here.
   const { channelId: here } = useLocalSearchParams<{ channelId?: string }>();
+  // What started a turn nobody typed (Work on it, a routine that ran): the app's own line, as on the web app. The Bot
+  // was sent its instruction; nothing here is in the person's name (David, 2026-12-08).
+  if (message.origin?.kind === "item" && message.origin.title)
+    return <MessageItemOrigin icon={IconRadar} title={message.origin.title} />;
+  if (message.origin?.kind === "routine" && message.origin.instruction)
+    return (
+      <MessageEvent
+        icon={IconClock}
+        text={`Routine ran. ${message.origin.instruction}`}
+      />
+    );
   // A check-in the person watches (a Chief of Staff's first look) starts with the server's words to its Bot, which
   // nobody here wrote: drawn as the event it is, as on the web app.
   if (message.role === "person" && readLiveCheckIn(message.text) !== null)
