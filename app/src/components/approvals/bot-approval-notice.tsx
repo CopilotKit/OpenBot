@@ -55,25 +55,23 @@ export function BotApprovalNotice({
     return () => watching.unsubscribe();
   }, [agent]);
 
-  // Set when a click found the Bot no longer takes the decision, so the card says so from then on.
-  const [lapsed, setLapsed] = useState(false);
-
-  const waiting = ready ? botRaisedInterrupts(agent.pendingInterrupts) : [];
-  if (waiting.length === 0 || agent.isRunning) return null;
-  const approvals = waiting.filter(asksForApproval);
-  /*
-   * A decision the Bot still takes. One whose time is over can only be let go: the AG-UI client
-   * refuses an answer to it before anything is sent, so Allow did nothing and the conversation was
-   * stuck. Read when the card draws and again at the click, which may come much later.
-   */
-  const open = lapsed ? [] : approvals.filter((asked) => !expired(asked));
+  const pending = ready ? botRaisedInterrupts(agent.pendingInterrupts) : [];
+  if (pending.length === 0 || agent.isRunning) return null;
+  const approvals = pending.filter(asksForApproval);
+  const renderedAt = new Date();
+  const open = approvals.filter((asked) => !expired(asked, renderedAt));
+  // Keep expired waits visible when the card only offers to continue without them.
+  const waiting =
+    open.length === 0
+      ? pending
+      : pending.filter((interrupt) => !expired(interrupt, renderedAt));
 
   const answer = async (approved: boolean) => {
     if (busy) return;
     const now = new Date();
-    // Allowing what the Bot no longer waits on would be sent as letting it go: said first instead.
-    if (approved && approvals.some((asked) => expired(asked, now))) {
-      setLapsed(true);
+    // If a displayed approval expired, redraw the card before taking the decision.
+    if (approved && open.some((asked) => expired(asked, now))) {
+      redraw((count) => count + 1);
       return;
     }
     setBusy(true);
