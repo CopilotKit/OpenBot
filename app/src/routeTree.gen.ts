@@ -64,6 +64,7 @@ import { Route as AuthedSettingsBrowsersRouteImport } from './routes/_authed/set
 import { Route as AuthedSettingsChiefOfStaffRouteImport } from './routes/_authed/settings/chief-of-staff'
 import { Route as AuthedSettingsComputerRouteImport } from './routes/_authed/settings/computer'
 import { Route as AuthedSettingsCredentialsRouteImport } from './routes/_authed/settings/credentials'
+import { Route as AuthedSettingsImportRouteImport } from './routes/_authed/settings/import'
 import { Route as AuthedSettingsLearningRouteImport } from './routes/_authed/settings/learning'
 import { Route as AuthedSettingsMemoryRouteImport } from './routes/_authed/settings/memory'
 import { Route as AuthedSettingsNotificationsRouteImport } from './routes/_authed/settings/notifications'
@@ -126,6 +127,8 @@ import { Route as AuthedSettingsComponentsGalleryNameRouteImport } from './route
 import { Route as AuthedSettingsConnectedAccountsIndexRouteImport } from './routes/_authed/settings/connected-accounts/index'
 import { Route as AuthedSettingsConnectedAccountsKeyRouteImport } from './routes/_authed/settings/connected-accounts/$key'
 import { Route as AuthedSettingsCredentialsNewRouteImport } from './routes/_authed/settings/credentials_.new'
+import { Route as AuthedSettingsImportSourceRouteImport } from './routes/_authed/settings/import_.$source'
+import { Route as AuthedSettingsImportsImportIdRouteImport } from './routes/_authed/settings/imports.$importId'
 import { Route as AuthedSettingsProvidersProviderRouteImport } from './routes/_authed/settings/providers_.$provider'
 import { Route as AuthedSettingsProvidersNewRouteImport } from './routes/_authed/settings/providers_.new'
 import { Route as AuthedSettingsTeamsTeamIdRouteImport } from './routes/_authed/settings/teams_.$teamId'
@@ -445,6 +448,11 @@ const AuthedSettingsCredentialsRoute =
     path: '/credentials',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
+const AuthedSettingsImportRoute = AuthedSettingsImportRouteImport.update({
+  id: '/import',
+  path: '/import',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
 const AuthedSettingsLearningRoute = AuthedSettingsLearningRouteImport.update({
   id: '/learning',
   path: '/learning',
@@ -784,6 +792,18 @@ const AuthedSettingsCredentialsNewRoute =
     path: '/credentials/new',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
+const AuthedSettingsImportSourceRoute =
+  AuthedSettingsImportSourceRouteImport.update({
+    id: '/import_/$source',
+    path: '/import/$source',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
+const AuthedSettingsImportsImportIdRoute =
+  AuthedSettingsImportsImportIdRouteImport.update({
+    id: '/imports/$importId',
+    path: '/imports/$importId',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
 const AuthedSettingsProvidersProviderRoute =
   AuthedSettingsProvidersProviderRouteImport.update({
     id: '/providers_/$provider',
@@ -1081,6 +1101,7 @@ export interface FileRoutesByFullPath {
   '/settings/chief-of-staff': typeof AuthedSettingsChiefOfStaffRoute
   '/settings/computer': typeof AuthedSettingsComputerRoute
   '/settings/credentials': typeof AuthedSettingsCredentialsRoute
+  '/settings/import': typeof AuthedSettingsImportRoute
   '/settings/learning': typeof AuthedSettingsLearningRoute
   '/settings/memory': typeof AuthedSettingsMemoryRoute
   '/settings/notifications': typeof AuthedSettingsNotificationsRoute
@@ -1136,6 +1157,8 @@ export interface FileRoutesByFullPath {
   '/settings/components-gallery/$name': typeof AuthedSettingsComponentsGalleryNameRoute
   '/settings/connected-accounts/$key': typeof AuthedSettingsConnectedAccountsKeyRoute
   '/settings/credentials/new': typeof AuthedSettingsCredentialsNewRoute
+  '/settings/import/$source': typeof AuthedSettingsImportSourceRoute
+  '/settings/imports/$importId': typeof AuthedSettingsImportsImportIdRoute
   '/settings/providers/$provider': typeof AuthedSettingsProvidersProviderRoute
   '/settings/providers/new': typeof AuthedSettingsProvidersNewRoute
   '/settings/teams/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
@@ -1237,6 +1260,7 @@ export interface FileRoutesByTo {
   '/settings/chief-of-staff': typeof AuthedSettingsChiefOfStaffRoute
   '/settings/computer': typeof AuthedSettingsComputerRoute
   '/settings/credentials': typeof AuthedSettingsCredentialsRoute
+  '/settings/import': typeof AuthedSettingsImportRoute
   '/settings/learning': typeof AuthedSettingsLearningRoute
   '/settings/memory': typeof AuthedSettingsMemoryRoute
   '/settings/notifications': typeof AuthedSettingsNotificationsRoute
@@ -1291,6 +1315,8 @@ export interface FileRoutesByTo {
   '/settings/components-gallery/$name': typeof AuthedSettingsComponentsGalleryNameRoute
   '/settings/connected-accounts/$key': typeof AuthedSettingsConnectedAccountsKeyRoute
   '/settings/credentials/new': typeof AuthedSettingsCredentialsNewRoute
+  '/settings/import/$source': typeof AuthedSettingsImportSourceRoute
+  '/settings/imports/$importId': typeof AuthedSettingsImportsImportIdRoute
   '/settings/providers/$provider': typeof AuthedSettingsProvidersProviderRoute
   '/settings/providers/new': typeof AuthedSettingsProvidersNewRoute
   '/settings/teams/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
@@ -1396,6 +1422,7 @@ export interface FileRoutesById {
   '/_authed/settings/chief-of-staff': typeof AuthedSettingsChiefOfStaffRoute
   '/_authed/settings/computer': typeof AuthedSettingsComputerRoute
   '/_authed/settings/credentials': typeof AuthedSettingsCredentialsRoute
+  '/_authed/settings/import': typeof AuthedSettingsImportRoute
   '/_authed/settings/learning': typeof AuthedSettingsLearningRoute
   '/_authed/settings/memory': typeof AuthedSettingsMemoryRoute
   '/_authed/settings/notifications': typeof AuthedSettingsNotificationsRoute
@@ -1452,6 +1479,8 @@ export interface FileRoutesById {
   '/_authed/settings/components-gallery/$name': typeof AuthedSettingsComponentsGalleryNameRoute
   '/_authed/settings/connected-accounts/$key': typeof AuthedSettingsConnectedAccountsKeyRoute
   '/_authed/settings/credentials_/new': typeof AuthedSettingsCredentialsNewRoute
+  '/_authed/settings/import_/$source': typeof AuthedSettingsImportSourceRoute
+  '/_authed/settings/imports/$importId': typeof AuthedSettingsImportsImportIdRoute
   '/_authed/settings/providers_/$provider': typeof AuthedSettingsProvidersProviderRoute
   '/_authed/settings/providers_/new': typeof AuthedSettingsProvidersNewRoute
   '/_authed/settings/teams_/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
@@ -1556,6 +1585,7 @@ export interface FileRouteTypes {
     | '/settings/chief-of-staff'
     | '/settings/computer'
     | '/settings/credentials'
+    | '/settings/import'
     | '/settings/learning'
     | '/settings/memory'
     | '/settings/notifications'
@@ -1611,6 +1641,8 @@ export interface FileRouteTypes {
     | '/settings/components-gallery/$name'
     | '/settings/connected-accounts/$key'
     | '/settings/credentials/new'
+    | '/settings/import/$source'
+    | '/settings/imports/$importId'
     | '/settings/providers/$provider'
     | '/settings/providers/new'
     | '/settings/teams/$teamId'
@@ -1712,6 +1744,7 @@ export interface FileRouteTypes {
     | '/settings/chief-of-staff'
     | '/settings/computer'
     | '/settings/credentials'
+    | '/settings/import'
     | '/settings/learning'
     | '/settings/memory'
     | '/settings/notifications'
@@ -1766,6 +1799,8 @@ export interface FileRouteTypes {
     | '/settings/components-gallery/$name'
     | '/settings/connected-accounts/$key'
     | '/settings/credentials/new'
+    | '/settings/import/$source'
+    | '/settings/imports/$importId'
     | '/settings/providers/$provider'
     | '/settings/providers/new'
     | '/settings/teams/$teamId'
@@ -1870,6 +1905,7 @@ export interface FileRouteTypes {
     | '/_authed/settings/chief-of-staff'
     | '/_authed/settings/computer'
     | '/_authed/settings/credentials'
+    | '/_authed/settings/import'
     | '/_authed/settings/learning'
     | '/_authed/settings/memory'
     | '/_authed/settings/notifications'
@@ -1926,6 +1962,8 @@ export interface FileRouteTypes {
     | '/_authed/settings/components-gallery/$name'
     | '/_authed/settings/connected-accounts/$key'
     | '/_authed/settings/credentials_/new'
+    | '/_authed/settings/import_/$source'
+    | '/_authed/settings/imports/$importId'
     | '/_authed/settings/providers_/$provider'
     | '/_authed/settings/providers_/new'
     | '/_authed/settings/teams_/$teamId'
@@ -2375,6 +2413,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsCredentialsRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/import': {
+      id: '/_authed/settings/import'
+      path: '/import'
+      fullPath: '/settings/import'
+      preLoaderRoute: typeof AuthedSettingsImportRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/learning': {
       id: '/_authed/settings/learning'
       path: '/learning'
@@ -2809,6 +2854,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsCredentialsNewRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/import_/$source': {
+      id: '/_authed/settings/import_/$source'
+      path: '/import/$source'
+      fullPath: '/settings/import/$source'
+      preLoaderRoute: typeof AuthedSettingsImportSourceRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/imports/$importId': {
+      id: '/_authed/settings/imports/$importId'
+      path: '/imports/$importId'
+      fullPath: '/settings/imports/$importId'
+      preLoaderRoute: typeof AuthedSettingsImportsImportIdRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/providers_/$provider': {
       id: '/_authed/settings/providers_/$provider'
       path: '/providers/$provider'
@@ -3229,6 +3288,7 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsChiefOfStaffRoute: typeof AuthedSettingsChiefOfStaffRoute
   AuthedSettingsComputerRoute: typeof AuthedSettingsComputerRoute
   AuthedSettingsCredentialsRoute: typeof AuthedSettingsCredentialsRoute
+  AuthedSettingsImportRoute: typeof AuthedSettingsImportRoute
   AuthedSettingsLearningRoute: typeof AuthedSettingsLearningRoute
   AuthedSettingsMemoryRoute: typeof AuthedSettingsMemoryRoute
   AuthedSettingsNotificationsRoute: typeof AuthedSettingsNotificationsRoute
@@ -3246,6 +3306,8 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsComponentsGalleryNameRoute: typeof AuthedSettingsComponentsGalleryNameRoute
   AuthedSettingsConnectedAccountsKeyRoute: typeof AuthedSettingsConnectedAccountsKeyRoute
   AuthedSettingsCredentialsNewRoute: typeof AuthedSettingsCredentialsNewRoute
+  AuthedSettingsImportSourceRoute: typeof AuthedSettingsImportSourceRoute
+  AuthedSettingsImportsImportIdRoute: typeof AuthedSettingsImportsImportIdRoute
   AuthedSettingsProvidersProviderRoute: typeof AuthedSettingsProvidersProviderRoute
   AuthedSettingsProvidersNewRoute: typeof AuthedSettingsProvidersNewRoute
   AuthedSettingsTeamsTeamIdRoute: typeof AuthedSettingsTeamsTeamIdRoute
@@ -3263,6 +3325,7 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsChiefOfStaffRoute: AuthedSettingsChiefOfStaffRoute,
   AuthedSettingsComputerRoute: AuthedSettingsComputerRoute,
   AuthedSettingsCredentialsRoute: AuthedSettingsCredentialsRoute,
+  AuthedSettingsImportRoute: AuthedSettingsImportRoute,
   AuthedSettingsLearningRoute: AuthedSettingsLearningRoute,
   AuthedSettingsMemoryRoute: AuthedSettingsMemoryRoute,
   AuthedSettingsNotificationsRoute: AuthedSettingsNotificationsRoute,
@@ -3283,6 +3346,8 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsConnectedAccountsKeyRoute:
     AuthedSettingsConnectedAccountsKeyRoute,
   AuthedSettingsCredentialsNewRoute: AuthedSettingsCredentialsNewRoute,
+  AuthedSettingsImportSourceRoute: AuthedSettingsImportSourceRoute,
+  AuthedSettingsImportsImportIdRoute: AuthedSettingsImportsImportIdRoute,
   AuthedSettingsProvidersProviderRoute: AuthedSettingsProvidersProviderRoute,
   AuthedSettingsProvidersNewRoute: AuthedSettingsProvidersNewRoute,
   AuthedSettingsTeamsTeamIdRoute: AuthedSettingsTeamsTeamIdRoute,

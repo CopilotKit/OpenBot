@@ -25,6 +25,7 @@ import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
 import { useCardsFirst } from "@/components/computer/use-cards-first";
 import { IconListDetails, IconSettings } from "@/components/icons";
+import { ImportedFromBadge } from "@/components/imports/imported-from";
 import {
   DetailPanel,
   detailFitsBeside,
@@ -306,6 +307,10 @@ function RouteComponent() {
                 {/* Nothing while it loads, unless the list names it; one that could not load is still a conversation. */}
                 {named?.name ?? (channel.error ? "Conversation" : null)}
               </motion.span>
+              {/* Where it came from, for a conversation imported from another assistant. */}
+              {channel.data?.importedFrom ? (
+                <ImportedFromBadge importedFrom={channel.data.importedFrom} />
+              ) : null}
             </div>
             <div className="flex shrink-0 flex-row gap-1.5">
               {task ? (

@@ -1,0 +1,86 @@
+import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import {
+  startAssistantImport,
+  updateImportReminder,
+} from "@/lib/api/generated/imports/imports";
+import type {
+  AssistantImport,
+  ImportReminder,
+  ImportReminderInput,
+} from "@/lib/api/generated/model";
+import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { channelKeys } from "@/lib/channels/queries";
+import { moveKeys } from "@/lib/moves/queries";
+import { optimistically } from "@/lib/optimistic";
+import { importKeys } from "./queries";
+import { type ExportUpload, uploadExport } from "./upload";
+
+/**
+ * Everything an import can change: the imports themselves, the conversations it brought in, and the
+ * apps it left to connect again (read with the move's, under `moveKeys`).
+ */
+function invalidateImports(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: importKeys.all }),
+    queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+    queryClient.invalidateQueries({ queryKey: moveKeys.all }),
+  ]);
+}
+
+/** Uploads an export a part at a time, carrying on an unfinished one of the same file, and starts it. */
+export function uploadExportMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (upload: ExportUpload): Promise<AssistantImport> =>
+      uploadExport(upload),
+    // Settled, not only on success: a stopped upload still left parts, which the list says.
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: importKeys.all }),
+  });
+}
+
+/** Starts an import again after it stopped. The server goes on from where it got to. */
+export function retryImportMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (importId: string): Promise<AssistantImport> =>
+      startAssistantImport(
+        organizationId(),
+        importId,
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: "Couldn't start the import again. Try again." },
+      ),
+    onSuccess: () => invalidateImports(queryClient),
+  });
+}
+
+/**
+ * Turns the reminder to import a fresh export on or off, or changes how often it comes. Its switch
+ * moves in the frame it is pressed in (`optimistically`) and goes back with the server's reason when
+ * refused; turned off, nothing is due any more, so the bar goes at once too.
+ */
+export function updateImportReminderMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (input: ImportReminderInput): Promise<ImportReminder> =>
+      updateImportReminder(
+        organizationId(),
+        input,
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: "Couldn't change your import reminder. Try again." },
+      ),
+    ...optimistically<ImportReminderInput, ImportReminder>(queryClient, {
+      mutationKey: [...importKeys.reminder(), "write"],
+      queryKey: importKeys.reminder(),
+      apply: (reminder, input) => ({
+        ...reminder,
+        ...input,
+        due: input.enabled === false ? [] : reminder.due,
+      }),
+    }),
+    onSuccess: (reminder) =>
+      queryClient.setQueryData(importKeys.reminder(), reminder),
+  });
+}
+
+/** Refreshes what an import changed, once it finishes: called by the screen that watched it finish. */
+export function importFinished(queryClient: QueryClient) {
+  return invalidateImports(queryClient);
+}

@@ -7,6 +7,7 @@ import {
   IconBrain,
   IconBuilding,
   IconChartBar,
+  IconDownload,
   IconKey,
   IconLayoutGrid,
   IconListCheck,
@@ -71,7 +72,8 @@ type SettingsSidebarItem = {
  * Settings, for every Bot at once (`docs/how-openbot-works.md`), in three groups:
  *
  * - You: your account, where updates reach you, your Vault, the organization you work in and its
- *   teams, how many tokens your Bots used for you, and your API keys.
+ *   teams, how many tokens your Bots used for you, what you import from other assistants, and your
+ *   API keys.
  * - Every Bot: the AI they run on (AI providers), then what is set once for all of them, in the fixed
  *   order of `lib/primitives.ts`.
  *   Conversations is not here: it is where work happens, not something to set. Routines, Memory,
@@ -135,6 +137,13 @@ export const SETTINGS_SIDEBAR_ITEMS: SettingsSidebarItem[] = [
     icon: IconChartBar,
     tokenUsage: true,
     linkOptions: { to: "/settings/usage" },
+  },
+  {
+    /* Your conversations and setup from another assistant (ChatGPT, Claude, Grok), and again later. */
+    group: "you",
+    title: "Import",
+    icon: IconDownload,
+    linkOptions: { to: "/settings/import" },
   },
   {
     /* The keys you make for your own scripts and programs, which use OpenBot as you. */
