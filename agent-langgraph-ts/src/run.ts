@@ -134,6 +134,11 @@ import {
   withCachedInstructions,
 } from "./prompt-cache.ts";
 import {
+  keysPromptCache,
+  promptCacheKey,
+  refusesPromptCacheKey,
+} from "./prompt-cache-key.ts";
+import {
   CONTINUE,
   type FailureKind,
   passingFailure,
@@ -196,6 +201,11 @@ export type RunContext = {
    * or undefined where it is not.
    */
   reminder: ReminderForm | undefined;
+  /**
+   * The thread's key for OpenAI's prompt cache, sent on every call of the run (prompt-cache-key.ts),
+   * or undefined where the model's address does not take it or refused it.
+   */
+  cacheKey?: string | undefined;
   /**
    * Whether a step whose model call failed for a passing reason is asked again here (`retry.ts`):
    * always, but for a run the server retries itself (`openbotSendOnce`).
@@ -377,7 +387,11 @@ async function streamStep(
   // it was written: before the call it introduces.
   const words = run.progressUpdates ? new ProgressWords() : undefined;
   try {
-    const stream = await model.stream(messages, { signal: run.signal });
+    const stream = await model.stream(messages, {
+      signal: run.signal,
+      // LangChain's OpenAI clients send it as `prompt_cache_key`, on Responses and Chat Completions.
+      ...(run.cacheKey ? ({ promptCacheKey: run.cacheKey } as object) : {}),
+    });
     for await (const chunk of stream as AsyncIterable<AIMessageChunk>) {
       answering();
       whole = whole ? whole.concat(chunk) : chunk;
@@ -744,6 +758,12 @@ async function answer(state: StateType, config: RunnableConfig) {
         stopPromptCache(run.model);
         continue;
       }
+      // One that does not take OpenAI's prompt cache key: asked as before, with no key.
+      if (run.cacheKey && refusesPromptCacheKey(error)) {
+        run.log.warn(JSON.stringify({ type: "prompt-cache-key-refused" }));
+        run.cacheKey = undefined;
+        continue;
+      }
       // One that does not take Claude's progress updates: asked as before, with no lines.
       if (run.progressUpdates && refusesProgressUpdates(error)) {
         stopProgressUpdates(run.model);
@@ -1017,6 +1037,10 @@ export async function runAgent(
       },
       progressUpdates: showsProgressUpdates(model),
       reminder: reminderForm(model),
+      // Every step and turn of the thread under one key, where the address takes it.
+      ...(input.threadId && keysPromptCache(model, choice.route, env)
+        ? { cacheKey: promptCacheKey(input.threadId) }
+        : {}),
     };
     const thread = modelMessages(input.messages ?? [], input.context ?? []);
     const final = await graph.invoke(
