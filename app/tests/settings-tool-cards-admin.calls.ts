@@ -59,7 +59,7 @@ const SETTINGS: Change = {
       before: "Up to 24 checks a day per Bot for each person",
       after: "Up to 6 checks a day per Bot for each person",
     },
-    { label: "Check-ins · Members", before: "Inherit", after: "Off" },
+    { label: "Proactivity · Members", before: "Inherit", after: "Off" },
   ],
   affected: {
     summary:
