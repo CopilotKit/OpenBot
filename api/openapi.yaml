@@ -31499,6 +31499,327 @@ paths:
         - webSession: []
         - appOAuth:
             - assistant-imports:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssistantImportInput'
+            examples:
+              chatgpt:
+                $ref: '#/components/examples/AssistantImportInputExample'
+      responses:
+        '201':
+          description: The import, waiting for its file.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantImport'
+              examples:
+                waiting:
+                  $ref: '#/components/examples/AssistantImportWaitingExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    get:
+      tags:
+        - Imports
+      operationId: listAssistantImports
+      summary: List the caller's imports
+      description: 'List the imports the caller started in this organization, newest first, each with its summary once imported: what came in from where, and when. With source, only that source''s. Only the caller''s own.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - assistant-imports:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: source
+          in: query
+          required: false
+          description: Only the imports from this source.
+          schema:
+            $ref: '#/components/schemas/ImportSourceInput'
+      responses:
+        '200':
+          description: A page of imports.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantImportPage'
+              examples:
+                page:
+                  $ref: '#/components/examples/AssistantImportPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AssistantImportId'
+    get:
+      tags:
+        - Imports
+      operationId: getAssistantImport
+      summary: Read an import
+      description: 'Return where the caller''s import stands: which parts have arrived, how far importing has got, and once imported, the summary: how many conversations, Bots, routines, skills and memories were added, updated or already here, whether custom instructions were added, which apps to connect again, and notes on anything left out and why. Only the person who started it reads it.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - assistant-imports:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The import.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantImport'
+              examples:
+                importing:
+                  $ref: '#/components/examples/AssistantImportImportingExample'
+                imported:
+                  $ref: '#/components/examples/AssistantImportImportedExample'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/AssistantImportNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}/parts/{partNumber}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AssistantImportId'
+      - $ref: '#/components/parameters/AssistantImportPartNumber'
+    put:
+      tags:
+        - Imports
+      operationId: uploadAssistantImportPart
+      summary: Upload one part of the file
+      description: 'Upload one part of the file: the bytes from (partNumber - 1) * partBytes, partBytes long, the last part whatever is left. Parts go in any order. Uploading a part that already arrived changes nothing and answers 200 again, so after a drop an app sends whatever receivedParts doesn''t list. A part of the wrong size is refused with 400. At most 120 parts a minute for each person.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - assistant-imports:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: The part arrived (or had already arrived).
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantImport'
+              examples:
+                receiving:
+                  $ref: '#/components/examples/AssistantImportReceivingExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/AssistantImportNotFound'
+        '409':
+          $ref: '#/components/responses/AssistantImportConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}/start:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AssistantImportId'
+    post:
+      tags:
+        - Imports
+      operationId: startAssistantImport
+      summary: Import the uploaded file
+      description: |-
+        Once every part has arrived, import the file in the background. The source is told from the file's contents first (or taken from the import's source), and a file OpenBot can't read is refused with 422 and the code ASSISTANT_IMPORT_NOT_RECOGNIZED before anything changes. Read getAssistantImport until status is imported or failed. Starting again while it runs, or after it finished, changes nothing and answers where it stands; starting a failed import tries again from where it stopped, and nothing already imported is imported twice. A missing part answers 409 with ASSISTANT_IMPORT_INCOMPLETE.
+
+        Every conversation comes in marked with where it came from (Conversation.importedFrom), found by search, and goes on with the Bot its project became, or with the caller's own assistant. A conversation imported before is matched by its id there: changed since, it is updated in place; unchanged, it is left alone. The uploaded file is removed once the import is done.
+      security:
+        - webSession: []
+        - appOAuth:
+            - assistant-imports:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Importing, or where the import stands.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantImport'
+              examples:
+                importing:
+                  $ref: '#/components/examples/AssistantImportImportingExample'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/AssistantImportNotFound'
+        '409':
+          $ref: '#/components/responses/AssistantImportConflict'
+        '422':
+          $ref: '#/components/responses/AssistantImportNotRecognized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/import-reminder:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Imports
+      operationId: getImportReminder
+      summary: Read the reminder to import a fresh export
+      description: 'ChatGPT, Claude and Grok can''t be read by another app, so a person keeps OpenBot in step by uploading a fresh export now and then. This reminder says when, for each source they imported from: due lists the sources whose last import is older than everyDays. On by default once a person has imported, every 30 days. Only the caller''s own.'
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - assistant-imports:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The reminder.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportReminder'
+              examples:
+                due:
+                  $ref: '#/components/examples/ImportReminderExample'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Imports
+      operationId: updateImportReminder
+      summary: Turn the reminder on or off, or change how often
+      description: Turn the caller's reminder to import a fresh export on or off, or change how many days pass before it is due. A field left out stays as it is. Snoozing one source's reminder is done by importing it again.
+      security:
+        - webSession: []
+        - appOAuth:
+            - assistant-imports:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportReminderInput'
+            examples:
+              'off':
+                value:
+                  enabled: false
+      responses:
+        '200':
+          description: The reminder as it is now.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportReminder'
+              examples:
+                due:
+                  $ref: '#/components/examples/ImportReminderExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/import-syncs:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -31604,13 +31925,6 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AssistantImportInput'
-            examples:
-              chatgpt:
-                $ref: '#/components/examples/AssistantImportInputExample'
-      responses:
-        '201':
-          description: The import, waiting for its file.
               $ref: '#/components/schemas/ImportSyncInput'
             examples:
               claude:
@@ -31631,10 +31945,6 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AssistantImport'
-              examples:
-                waiting:
-                  $ref: '#/components/examples/AssistantImportWaitingExample'
                 $ref: '#/components/schemas/ImportSync'
               examples:
                 connected:
@@ -31643,10 +31953,6 @@ paths:
           $ref: '#/components/responses/InvalidRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
-        '409':
-          $ref: '#/components/responses/IdempotencyConflict'
-        '413':
-          $ref: '#/components/responses/PayloadTooLarge'
         '403':
           $ref: '#/components/responses/AdminOnly'
         '409':
@@ -31655,43 +31961,6 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
-        default:
-          $ref: '#/components/responses/UnexpectedError'
-    get:
-      tags:
-        - Imports
-      operationId: listAssistantImports
-      summary: List the caller's imports
-      description: 'List the imports the caller started in this organization, newest first, each with its summary once imported: what came in from where, and when. With source, only that source''s. Only the caller''s own.'
-      security:
-        - webSession: []
-        - appOAuth:
-            - assistant-imports:read
-        - apiKey: []
-      parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Cursor'
-        - name: source
-          in: query
-          required: false
-          description: Only the imports from this source.
-          schema:
-            $ref: '#/components/schemas/ImportSourceInput'
-      responses:
-        '200':
-          description: A page of imports.
-          headers:
-            Cache-Control:
-              $ref: '#/components/headers/PrivateNoStore'
-            X-Request-Id:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AssistantImportPage'
-              examples:
-                page:
-                  $ref: '#/components/examples/AssistantImportPageExample'
         '502':
           $ref: '#/components/responses/ImportSyncSourceUnreachable'
         default:
@@ -31727,76 +31996,6 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
-  /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}:
-    parameters:
-      - $ref: '#/components/parameters/OrganizationId'
-      - $ref: '#/components/parameters/AssistantImportId'
-    get:
-      tags:
-        - Imports
-      operationId: getAssistantImport
-      summary: Read an import
-      description: 'Return where the caller''s import stands: which parts have arrived, how far importing has got, and once imported, the summary: how many conversations, Bots, routines, skills and memories were added, updated or already here, whether custom instructions were added, which apps to connect again, and notes on anything left out and why. Only the person who started it reads it.'
-      security:
-        - webSession: []
-        - appOAuth:
-            - assistant-imports:read
-        - apiKey: []
-      responses:
-        '200':
-          description: The import.
-          headers:
-            Cache-Control:
-              $ref: '#/components/headers/PrivateNoStore'
-            X-Request-Id:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AssistantImport'
-              examples:
-                importing:
-                  $ref: '#/components/examples/AssistantImportImportingExample'
-                imported:
-                  $ref: '#/components/examples/AssistantImportImportedExample'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '404':
-          $ref: '#/components/responses/AssistantImportNotFound'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '500':
-          $ref: '#/components/responses/ServerError'
-        default:
-          $ref: '#/components/responses/UnexpectedError'
-  /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}/parts/{partNumber}:
-    parameters:
-      - $ref: '#/components/parameters/OrganizationId'
-      - $ref: '#/components/parameters/AssistantImportId'
-      - $ref: '#/components/parameters/AssistantImportPartNumber'
-    put:
-      tags:
-        - Imports
-      operationId: uploadAssistantImportPart
-      summary: Upload one part of the file
-      description: 'Upload one part of the file: the bytes from (partNumber - 1) * partBytes, partBytes long, the last part whatever is left. Parts go in any order. Uploading a part that already arrived changes nothing and answers 200 again, so after a drop an app sends whatever receivedParts doesn''t list. A part of the wrong size is refused with 400. At most 120 parts a minute for each person.'
-      security:
-        - webSession: []
-        - appOAuth:
-            - assistant-imports:write
-        - apiKey: []
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/octet-stream:
-            schema:
-              type: string
-              format: binary
-      responses:
-        '200':
-          description: The part arrived (or had already arrived).
   /api/v2/organizations/{organizationId}/import-syncs/{source}/pause:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -31825,10 +32024,6 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AssistantImport'
-              examples:
-                receiving:
-                  $ref: '#/components/examples/AssistantImportReceivingExample'
                 $ref: '#/components/schemas/ImportSync'
               examples:
                 paused:
@@ -31837,12 +32032,6 @@ paths:
           $ref: '#/components/responses/InvalidRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
-        '404':
-          $ref: '#/components/responses/AssistantImportNotFound'
-        '409':
-          $ref: '#/components/responses/AssistantImportConflict'
-        '413':
-          $ref: '#/components/responses/PayloadTooLarge'
         '403':
           $ref: '#/components/responses/AdminOnly'
         '404':
@@ -31853,23 +32042,6 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
-  /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}/start:
-    parameters:
-      - $ref: '#/components/parameters/OrganizationId'
-      - $ref: '#/components/parameters/AssistantImportId'
-    post:
-      tags:
-        - Imports
-      operationId: startAssistantImport
-      summary: Import the uploaded file
-      description: |-
-        Once every part has arrived, import the file in the background. The source is told from the file's contents first (or taken from the import's source), and a file OpenBot can't read is refused with 422 and the code ASSISTANT_IMPORT_NOT_RECOGNIZED before anything changes. Read getAssistantImport until status is imported or failed. Starting again while it runs, or after it finished, changes nothing and answers where it stands; starting a failed import tries again from where it stopped, and nothing already imported is imported twice. A missing part answers 409 with ASSISTANT_IMPORT_INCOMPLETE.
-
-        Every conversation comes in marked with where it came from (Conversation.importedFrom), found by search, and goes on with the Bot its project became, or with the caller's own assistant. A conversation imported before is matched by its id there: changed since, it is updated in place; unchanged, it is left alone. The uploaded file is removed once the import is done.
-      security:
-        - webSession: []
-        - appOAuth:
-            - assistant-imports:write
   /api/v2/organizations/{organizationId}/import-syncs/{source}/resume:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -31935,7 +32107,6 @@ paths:
         - $ref: '#/components/parameters/IdempotencyKey'
       responses:
         '202':
-          description: Importing, or where the import stands.
           description: The sync is on its way.
           headers:
             Cache-Control:
@@ -31945,100 +32116,6 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AssistantImport'
-              examples:
-                importing:
-                  $ref: '#/components/examples/AssistantImportImportingExample'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '404':
-          $ref: '#/components/responses/AssistantImportNotFound'
-        '409':
-          $ref: '#/components/responses/AssistantImportConflict'
-        '422':
-          $ref: '#/components/responses/AssistantImportNotRecognized'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '500':
-          $ref: '#/components/responses/ServerError'
-        default:
-          $ref: '#/components/responses/UnexpectedError'
-  /api/v2/organizations/{organizationId}/import-reminder:
-    parameters:
-      - $ref: '#/components/parameters/OrganizationId'
-    get:
-      tags:
-        - Imports
-      operationId: getImportReminder
-      summary: Read the reminder to import a fresh export
-      description: 'ChatGPT, Claude and Grok can''t be read by another app, so a person keeps OpenBot in step by uploading a fresh export now and then. This reminder says when, for each source they imported from: due lists the sources whose last import is older than everyDays. On by default once a person has imported, every 30 days. Only the caller''s own.'
-      x-openbot-singleton: true
-      security:
-        - webSession: []
-        - appOAuth:
-            - assistant-imports:read
-        - apiKey: []
-      responses:
-        '200':
-          description: The reminder.
-          headers:
-            Cache-Control:
-              $ref: '#/components/headers/PrivateNoStore'
-            X-Request-Id:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ImportReminder'
-              examples:
-                due:
-                  $ref: '#/components/examples/ImportReminderExample'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '500':
-          $ref: '#/components/responses/ServerError'
-        default:
-          $ref: '#/components/responses/UnexpectedError'
-    patch:
-      tags:
-        - Imports
-      operationId: updateImportReminder
-      summary: Turn the reminder on or off, or change how often
-      description: Turn the caller's reminder to import a fresh export on or off, or change how many days pass before it is due. A field left out stays as it is. Snoozing one source's reminder is done by importing it again.
-      security:
-        - webSession: []
-        - appOAuth:
-            - assistant-imports:write
-        - apiKey: []
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ImportReminderInput'
-            examples:
-              'off':
-                value:
-                  enabled: false
-      responses:
-        '200':
-          description: The reminder as it is now.
-          headers:
-            Cache-Control:
-              $ref: '#/components/headers/PrivateNoStore'
-            X-Request-Id:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ImportReminder'
-              examples:
-                due:
-                  $ref: '#/components/examples/ImportReminderExample'
                 $ref: '#/components/schemas/ImportSync'
               examples:
                 started:
@@ -32047,8 +32124,6 @@ paths:
           $ref: '#/components/responses/InvalidRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
-        '409':
-          $ref: '#/components/responses/IdempotencyConflict'
         '403':
           $ref: '#/components/responses/AdminOnly'
         '404':
@@ -56239,6 +56314,90 @@ components:
         createdAt:
           type: string
           format: date-time
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+    AssistantImportPage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssistantImport'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null or absent on the last.
+    AssistantImportInput:
+      type: object
+      additionalProperties: false
+      required:
+        - sizeBytes
+      properties:
+        sizeBytes:
+          type: integer
+          minimum: 1
+          description: The file's size in bytes. At most maxFileBytes.
+        fileName:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The file's name as the person picked it, shown in the list of imports.
+        source:
+          $ref: '#/components/schemas/ImportSourceInput'
+          description: 'Where the file comes from, when the app knows: OpenBot Desktop sends claude-code, codex or cursor with a coding agent''s folders. Left out, the source is told from the file''s contents.'
+    ImportReminderDue:
+      type: object
+      required:
+        - source
+        - sourceName
+        - lastImportedAt
+      properties:
+        source:
+          $ref: '#/components/schemas/ImportSource'
+        sourceName:
+          type: string
+          minLength: 1
+          description: The source as a person reads it, such as ChatGPT.
+        lastImportedAt:
+          type: string
+          format: date-time
+    ImportReminder:
+      type: object
+      required:
+        - enabled
+        - everyDays
+        - due
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the reminder is on.
+        everyDays:
+          type: integer
+          minimum: 1
+          maximum: 365
+          description: How many days after a source's last import it is due again.
+        due:
+          type: array
+          description: The sources due a fresh export now. Empty when the reminder is off.
+          items:
+            $ref: '#/components/schemas/ImportReminderDue'
+    ImportReminderInput:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+        everyDays:
+          type: integer
+          minimum: 1
+          maximum: 365
     ImportSyncSourceAnswer:
       type: string
       x-extensible-enum:
@@ -56299,15 +56458,6 @@ components:
         finishedAt:
           type: string
           format: date-time
-    AssistantImportPage:
-      type: object
-      required:
-        - items
-      properties:
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/AssistantImport'
         outcome:
           type: string
           x-extensible-enum:
@@ -56387,71 +56537,6 @@ components:
           type:
             - string
             - 'null'
-          description: Pass as cursor for the next page; null or absent on the last.
-    AssistantImportInput:
-      type: object
-      additionalProperties: false
-      required:
-        - sizeBytes
-      properties:
-        sizeBytes:
-          type: integer
-          minimum: 1
-          description: The file's size in bytes. At most maxFileBytes.
-        fileName:
-          type: string
-          minLength: 1
-          maxLength: 255
-          description: The file's name as the person picked it, shown in the list of imports.
-        source:
-          $ref: '#/components/schemas/ImportSourceInput'
-          description: 'Where the file comes from, when the app knows: OpenBot Desktop sends claude-code, codex or cursor with a coding agent''s folders. Left out, the source is told from the file''s contents.'
-    ImportReminderDue:
-      type: object
-      required:
-        - source
-        - sourceName
-        - lastImportedAt
-      properties:
-        source:
-          $ref: '#/components/schemas/ImportSource'
-        sourceName:
-          type: string
-          minLength: 1
-          description: The source as a person reads it, such as ChatGPT.
-        lastImportedAt:
-          type: string
-          format: date-time
-    ImportReminder:
-      type: object
-      required:
-        - enabled
-        - everyDays
-        - due
-      properties:
-        enabled:
-          type: boolean
-          description: Whether the reminder is on.
-        everyDays:
-          type: integer
-          minimum: 1
-          maximum: 365
-          description: How many days after a source's last import it is due again.
-        due:
-          type: array
-          description: The sources due a fresh export now. Empty when the reminder is off.
-          items:
-            $ref: '#/components/schemas/ImportReminderDue'
-    ImportReminderInput:
-      type: object
-      additionalProperties: false
-      properties:
-        enabled:
-          type: boolean
-        everyDays:
-          type: integer
-          minimum: 1
-          maximum: 365
           description: The next page's cursor, or null on the last page.
     ImportSyncSource:
       type: string
@@ -65467,8 +65552,6 @@ components:
                 traceId: trace_example
     AssistantImportNotFound:
       description: The import doesn't exist, or isn't the caller's.
-    ImportSyncNotFound:
-      description: This source isn't connected.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -65484,21 +65567,12 @@ components:
                 status: 404
                 detail: That import isn't here any more. Upload the file again.
                 code: ASSISTANT_IMPORT_NOT_FOUND
-            notConnected:
-              value:
-                type: https://open.bot/errors/import-sync-not-found
-                title: This history isn't connected.
-                status: 404
-                detail: Claude Enterprise isn't connected. Connect it with a key first.
-                code: IMPORT_SYNC_NOT_FOUND
                 category: not_found
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
     AssistantImportConflict:
       description: 'The import can''t do that now: a part was sent after it started (ASSISTANT_IMPORT_STARTED), or it was started before every part arrived (ASSISTANT_IMPORT_INCOMPLETE).'
-    ImportSyncKeyRefused:
-      description: The source refused the key, or the request named no ChatGPT workspace, or the Idempotency-Key was used for a different request.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -65514,21 +65588,12 @@ components:
                 status: 409
                 detail: Part 3 of 4 hasn't arrived yet. Upload it, then start the import.
                 code: ASSISTANT_IMPORT_INCOMPLETE
-            refused:
-              value:
-                type: https://open.bot/errors/import-sync-key-refused
-                title: The key wasn't accepted.
-                status: 409
-                detail: Claude didn't accept the key. It may have been turned off or deleted. Add a new key to keep syncing.
-                code: IMPORT_SYNC_KEY_REFUSED
                 category: conflict
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
     AssistantImportNotRecognized:
       description: The file isn't an export OpenBot can read.
-    ImportSyncSourceUnreachable:
-      description: The source couldn't be reached to check the key.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -65545,6 +65610,61 @@ components:
                 detail: This isn't a ChatGPT, Claude or Grok export. Upload the zip the assistant emailed you, as it came.
                 code: ASSISTANT_IMPORT_NOT_RECOGNIZED
                 category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ImportSyncNotFound:
+      description: This source isn't connected.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notConnected:
+              value:
+                type: https://open.bot/errors/import-sync-not-found
+                title: This history isn't connected.
+                status: 404
+                detail: Claude Enterprise isn't connected. Connect it with a key first.
+                code: IMPORT_SYNC_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ImportSyncKeyRefused:
+      description: The source refused the key, or the request named no ChatGPT workspace, or the Idempotency-Key was used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            refused:
+              value:
+                type: https://open.bot/errors/import-sync-key-refused
+                title: The key wasn't accepted.
+                status: 409
+                detail: Claude didn't accept the key. It may have been turned off or deleted. Add a new key to keep syncing.
+                code: IMPORT_SYNC_KEY_REFUSED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ImportSyncSourceUnreachable:
+      description: The source couldn't be reached to check the key.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
             unreachable:
               value:
                 type: https://open.bot/errors/import-sync-source-unreachable
