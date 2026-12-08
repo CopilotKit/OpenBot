@@ -15,6 +15,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { BotApprovalNotice } from "@/components/approvals/bot-approval-notice";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
 import {
   ANSWER_PROMPT,
@@ -106,6 +107,7 @@ import {
   whileObserved,
 } from "@/lib/copilot/approval-context";
 import { factsFor, offerItsOwnTools } from "@/lib/copilot/bot-offer";
+import type { InterruptAnswer } from "@/lib/copilot/bot-raised-interrupts";
 import { isBrokenStream, STREAM_BROKE } from "@/lib/copilot/broken-stream";
 import {
   endsOnStep,
@@ -323,6 +325,8 @@ const STOP_FAILED = "Couldn't stop the Bot. Try again.";
 
 /** What a turn that never left the browser says, with the person's words back in the box. */
 const NOT_SENT = "Your message wasn't sent. Try again.";
+/** An answer to a Bot's own wait that never left this browser (`answerBotWait`). */
+const ANSWER_NOT_SENT = "Your answer wasn't sent. Try again.";
 
 type ChannelActivitySignature = {
   agentId: string;
@@ -3315,14 +3319,10 @@ export function ChannelChat({
       role: "user" as const,
     };
     setOutgoing(message);
-    const turn = {};
-    turnTokens.current.add(turn);
-    turnsRef.current += 1;
-    setTurnsInFlight(turnsRef.current);
-    if (turnsRef.current === 1) {
-      void setChannelBusy({ channelId: channel.id, busy: true });
-    }
-    try {
+    // On the agent by the end, or never sent (`deliver` took it off again): not drawn from here.
+    const noLongerOutgoing = () =>
+      setOutgoing((drawn) => (drawn?.id === message.id ? null : drawn));
+    return duringTurn(async () => {
       const reply = await deliver(trimmed, attachments, message);
       /*
        * The person left while this turn was running (holding control of the Bot's browser, say) and the turn went on
@@ -3339,9 +3339,29 @@ export function ChannelChat({
         reportRef.current(reply || (drawn?.text ?? ""), runtimeAgentId);
       }
       return reply;
+    }, noLongerOutgoing);
+  };
+
+  /**
+   * Count `work` as a turn of this conversation for as long as it goes: what `turnsInFlight` says
+   * above, the roster's working indicator, and the chat open next if this one closes meanwhile.
+   * `over` runs first once the work has ended, before the turn stops counting.
+   */
+  const duringTurn = async <T,>(
+    work: () => Promise<T>,
+    over?: () => void,
+  ): Promise<T> => {
+    const turn = {};
+    turnTokens.current.add(turn);
+    turnsRef.current += 1;
+    setTurnsInFlight(turnsRef.current);
+    if (turnsRef.current === 1) {
+      void setChannelBusy({ channelId: channel.id, busy: true });
+    }
+    try {
+      return await work();
     } finally {
-      // On the agent by now, or never sent (`deliver` took it off again): not drawn from here.
-      setOutgoing((drawn) => (drawn?.id === message.id ? null : drawn));
+      over?.();
       turnsRef.current -= 1;
       setTurnsInFlight(turnsRef.current);
       // Sent from here rather than from an effect on `turnsInFlight`: this runs after unmount, that
@@ -3362,6 +3382,64 @@ export function ChannelChat({
       }
     }
   };
+
+  /**
+   * Send the person's answer to a wait the Bot raised itself, as the `resume` of a run.
+   *
+   * A TURN LIKE ANY OTHER, WITHOUT A MESSAGE. It is counted and watched as `say`'s are, so what the
+   * Bot goes on to say reaches the roster and a run that fails is said under the transcript. Sent
+   * bare, neither happened: `copilotkit.runAgent` resolves on a failed run (`turnFailure`), so a
+   * gateway's 503 looked like an answer that went, with the card back and nothing said.
+   *
+   * THROWS ONLY WHEN THE RUN NEVER LEFT THIS BROWSER, so the card says so beside its buttons: a run
+   * the agent refused on its own checks reaches no subscriber, and nothing else would say it. One
+   * that failed on the way is already said under the transcript, by the same `fail` as any turn.
+   */
+  const answerBotWait = (resume: InterruptAnswer[]) =>
+    duringTurn(async () => {
+      const target = agentRef.current;
+      setRunError(null);
+      turnFailure.current = null;
+      turnRefused.current = false;
+      stoppedHere.current = false;
+      reportedReply.current = null;
+      assistantMessagesBeforeRun.current = new Set(
+        target.messages
+          .filter((message) => message.role === "assistant")
+          .map((message) => message.id),
+      );
+      /*
+       * A wait OpenBot holds beside the Bot's is the server's to carry on, decided on its own card.
+       * The agent refuses a run that leaves any wait it holds unaddressed, so with both replayed
+       * Allow sent nothing at all. Let go of here as before any message; see the module.
+       */
+      releaseServerOwnedInterrupts(target);
+      let started = false;
+      const watching = target.subscribe({
+        onRunInitialized: () => {
+          started = true;
+        },
+      });
+      awaitingReply.current = true;
+      setRunsInFlight((count) => count + 1);
+      try {
+        await whileObserved(target, () =>
+          copilotkit.runAgent({ agent: target, resume }),
+        );
+      } finally {
+        watching.unsubscribe();
+        awaitingReply.current = false;
+        setRunsInFlight((count) => count - 1);
+      }
+      if (lockRefused.current) {
+        lockRefused.current = false;
+        throw new Error(
+          "The Bot is still finishing its last turn. Try again in a moment.",
+        );
+      }
+      if (!started && turnFailure.current === null)
+        throw new Error(ANSWER_NOT_SENT);
+    });
 
   useEffect(() => {
     /*
@@ -3948,6 +4026,13 @@ export function ChannelChat({
                 {channel.active ? (
                   <ConversationAllowances threadId={channel.threadId} />
                 ) : null}
+                {/* What the Bot stopped its own run to ask; the answer is the next run's `resume`. */}
+                <BotApprovalNotice
+                  agent={agent}
+                  botName={botName}
+                  ready={isReady && !restoring && channel.active}
+                  run={answerBotWait}
+                />
                 <HandoffResumeNotice
                   botId={runtimeAgentId}
                   agent={agent}
