@@ -1,0 +1,38 @@
+import { createRoot } from "react-dom/client";
+import { ARTIFACT_PANEL_WIDTH } from "@/components/artifacts/artifact-panel";
+import { DetailPanel } from "@/components/layout/detail-panel";
+
+/**
+ * The panel beside a conversation, as a page of its own for detail-pane-resize-browser.test.tsx to bundle and load in a
+ * browser: the real `DetailPanel`, open on the Computer (360px, as the conversation opens it) or on an artifact
+ * (`ARTIFACT_PANEL_WIDTH`), as `?panel=` says. An artifact is a frame of its own page, as it is in the app, so a drag
+ * over it is a drag over a frame.
+ */
+const panel = new URLSearchParams(window.location.search).get("panel");
+const artifact = panel === "artifact";
+
+const root = document.getElementById("root");
+if (root)
+  createRoot(root).render(
+    <div style={{ height: "100vh" }}>
+      <DetailPanel
+        open
+        onClose={() => {}}
+        title={artifact ? "Quarterly report" : "Computer"}
+        detailWidth={artifact ? ARTIFACT_PANEL_WIDTH : 360}
+        detail={
+          artifact ? (
+            <iframe
+              title="Quarterly report"
+              srcDoc="<p>Revenue grew.</p>"
+              style={{ width: "100%", height: 600, border: 0 }}
+            />
+          ) : (
+            <p>The Bot's screen</p>
+          )
+        }
+      >
+        <main data-testid="conversation">The conversation</main>
+      </DetailPanel>
+    </div>,
+  );
