@@ -5,6 +5,7 @@ import type { Attachment } from "./attachment";
 import type { ConversationMessageConsent } from "./conversationMessageConsent";
 import type { ConversationMessageRole } from "./conversationMessageRole";
 import type { DrawnComponent } from "./drawnComponent";
+import type { TurnOrigin } from "./turnOrigin";
 
 /**
  * One thing said in a conversation: a person's message, or one Bot's reply.
@@ -56,4 +57,5 @@ export interface ConversationMessage {
    * @maxItems 20
    */
   files?: Attachment[];
+  origin?: TurnOrigin;
 }

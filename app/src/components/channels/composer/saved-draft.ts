@@ -59,7 +59,7 @@ export function savedDraftKey(draftKey: string): string | undefined {
 }
 
 /** `name` under `prefix`, for this person in this organization; undefined until both are known. */
-function personalKey(prefix: string, name: string): string | undefined {
+export function personalKey(prefix: string, name: string): string | undefined {
   const organization = currentOrganizationId();
   const person = queryClient.getQueryData<AuthenticatedUser>(
     authKeys.currentUser(),

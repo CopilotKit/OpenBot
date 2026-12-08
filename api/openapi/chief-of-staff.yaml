@@ -1,0 +1,958 @@
+# Chief of Staff: one Bot per person that looks across the Bots they use and brings them what matters.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+#
+# A person's Chief of Staff is an ordinary Bot of theirs, made when they set it up and never shared.
+# Its powers are the ones any Bot can be given: reading what the Bots it was given found, and asking
+# one of them to look now. What it covers is exactly those grants, written here when the person
+# saves its coverage. Every Bot the person uses is covered unless they switch it off, and a Bot they
+# start using later joins switched on.
+#
+# Each covered Bot either reports to the Chief of Staff, so what it raises goes to the Chief of Staff
+# and not straight to the person, or reaches the person directly, as every Bot did before.
+#
+# Everything here is the caller's own: only the person themselves may read or change it, by `me` or
+# by their own id. An administrator can't either.
+paths:
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    get:
+      tags: [Chief of Staff]
+      operationId: getChiefOfStaff
+      summary: Read a person's Chief of Staff
+      description: >-
+        Return the person's Chief of Staff in this organization, or null
+        before they set one up, and whether Proactivity is off for them, and
+        who turned it off. While it is off, the Chief of Staff does not run.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [check-ins:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The person's Chief of Staff, or null.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffState'
+              examples:
+                setUp:
+                  $ref: '#/components/examples/ChiefOfStaffStateExample'
+                notYet:
+                  $ref: '#/components/examples/ChiefOfStaffNotSetUpExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/OwnOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/set-up:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    post:
+      tags: [Chief of Staff]
+      operationId: setUpChiefOfStaff
+      summary: Set up a Chief of Staff
+      description: >-
+        Make the person's Chief of Staff: a Bot of their own, never shared,
+        on its default instructions, covering every Bot they use (the Bots
+        they own, and shared Bots they used in the last 30 days), each
+        reporting to it, except what `coverage` says otherwise. Its first run
+        asks every covered Bot to look. Setting up a person who has one
+        already answers the one they have, with `coverage` applied. Refused
+        while Proactivity is off for them.
+      security:
+        - webSession: []
+        - appOAuth: [check-ins:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetUpChiefOfStaffRequest'
+            examples:
+              request:
+                value:
+                  coverage:
+                    - botId: agent_7d2e4a10-5b3c-4f8e-9a21-6c0d1e2f3a4b
+                      enabled: false
+                    - botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                      route: direct
+      responses:
+        '200':
+          description: The Chief of Staff, set up.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffState'
+              examples:
+                setUp:
+                  $ref: '#/components/examples/ChiefOfStaffStateExample'
+        '400':
+          $ref: '#/components/responses/InvalidChiefOfStaff'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ChiefOfStaffRefused'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/coverage:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    get:
+      tags: [Chief of Staff]
+      operationId: listChiefOfStaffCoverage
+      summary: List what the Chief of Staff covers
+      description: >-
+        Return one page of the Bots the person uses (the Bots they own, and
+        shared Bots they used in the last 30 days), each with whether the
+        Chief of Staff covers it and where what it raises goes. Before the
+        person sets one up, the page says what setting up would cover: every
+        one switched on, reporting to it. A Bot they started using since
+        their last save is listed switched on. Owned Bots first, then by
+        name. A missing cursor starts at the first page and nextCursor null
+        ends the list.
+      security:
+        - webSession: []
+        - appOAuth: [check-ins:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the Bots the person uses.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffCoveragePage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffCoveragePageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/OwnOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Chief of Staff]
+      operationId: updateChiefOfStaffCoverage
+      summary: Change what the Chief of Staff covers
+      description: >-
+        Switch Bots the person uses on or off for their Chief of Staff, and
+        choose for each whether what it raises goes to the Chief of Staff or
+        reaches the person directly. Only the Bots sent change, and only the
+        fields sent for each. A Bot switched off can't be read or asked by the
+        Chief of Staff from its next step on. A Bot the person doesn't use is
+        refused.
+      security:
+        - webSession: []
+        - appOAuth: [check-ins:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateChiefOfStaffCoverageRequest'
+            examples:
+              request:
+                value:
+                  bots:
+                    - botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                      route: direct
+      responses:
+        '200':
+          description: Every Bot the person uses, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffCoverage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffCoverageExample'
+        '400':
+          $ref: '#/components/responses/InvalidChiefOfStaff'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/instructions:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    get:
+      tags: [Chief of Staff]
+      operationId: getChiefOfStaffInstructions
+      summary: Read the Chief of Staff's instructions
+      description: >-
+        Return the instructions the person's Chief of Staff works to now,
+        which version they are, and whether they are OpenBot's current
+        default.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [check-ins:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The instructions in force.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffInstructions'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffInstructionsExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    put:
+      tags: [Chief of Staff]
+      operationId: updateChiefOfStaffInstructions
+      summary: Change the Chief of Staff's instructions
+      description: >-
+        Save new instructions for the person's Chief of Staff. Each save is a
+        new version, kept in its history; its next run works to it.
+        Instructions the same as the ones in force save nothing new.
+      security:
+        - webSession: []
+        - appOAuth: [check-ins:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateChiefOfStaffInstructionsRequest'
+            examples:
+              request:
+                value:
+                  text: You are my Chief of Staff. Raise only what needs me today.
+      responses:
+        '200':
+          description: The instructions, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffInstructions'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffInstructionsEditedExample'
+        '400':
+          $ref: '#/components/responses/InvalidChiefOfStaff'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/instructions/versions:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    get:
+      tags: [Chief of Staff]
+      operationId: listChiefOfStaffInstructionVersions
+      summary: List the instructions' history
+      description: >-
+        Return one page of every version of the Chief of Staff's
+        instructions, newest first. The first is OpenBot's default as it was
+        when the person set it up. A missing cursor starts at the first page
+        and nextCursor null ends the list.
+      security:
+        - webSession: []
+        - appOAuth: [check-ins:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of versions.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffInstructionVersionPage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffInstructionVersionPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/instructions/reset:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    post:
+      tags: [Chief of Staff]
+      operationId: resetChiefOfStaffInstructions
+      summary: Reset the instructions to the default
+      description: >-
+        Put back OpenBot's current default instructions, as a new version in
+        the history, so the edits before it can still be read. Instructions
+        that are the current default already save nothing new.
+      security:
+        - webSession: []
+        - appOAuth: [check-ins:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The default instructions, in force.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffInstructions'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffInstructionsExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/closed-items:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    get:
+      tags: [Chief of Staff]
+      operationId: listChiefOfStaffClosedItems
+      summary: List what the Chief of Staff closed
+      description: >-
+        Return one page of the items Bots reporting to the Chief of Staff
+        raised and the Chief of Staff closed, newest first: the ones it
+        raised to the person as an item of its own, and the ones it decided
+        need not reach them. Nothing a Bot raises is lost. With botId, only
+        that Bot's. The last 30 days. A missing cursor starts at the first
+        page and nextCursor null ends the list.
+      security:
+        - webSession: []
+        - appOAuth: [check-ins:read]
+        - apiKey: []
+      parameters:
+        - name: botId
+          in: query
+          description: Only the items this Bot raised.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: \S
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of closed items.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffClosedItemPage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffClosedItemPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  schemas:
+    ChiefOfStaffState:
+      type: object
+      description: >-
+        A person's Chief of Staff, or null before they set one up, and
+        whether Proactivity is off for them.
+      required: [chiefOfStaff, off]
+      properties:
+        chiefOfStaff:
+          oneOf:
+            - $ref: '#/components/schemas/ChiefOfStaff'
+            - type: 'null'
+        off:
+          description: >-
+            Null while Proactivity is on for the person. Otherwise who turned
+            it off: an administrator, or the person themselves. While it is
+            off, the Chief of Staff does not run and can't be set up.
+          oneOf:
+            - $ref: '#/components/schemas/ChiefOfStaffOffBy'
+            - type: 'null'
+    ChiefOfStaffOffBy:
+      type: string
+      x-extensible-enum: [admin, person]
+      description: Who turned Proactivity off for the person.
+    ChiefOfStaff:
+      type: object
+      description: A person's Chief of Staff and when it runs.
+      required: [botId, name, conversationId, checkInId, createdAt, lastRun, nextSweepAt, covered]
+      properties:
+        botId:
+          type: string
+          description: The Chief of Staff's own Bot, private to the person.
+        name:
+          type: string
+          description: Its name.
+        conversationId:
+          type: string
+          description: >-
+            The person's conversation with it. Its first run after setup runs
+            there, live, so the person can open it and watch; later runs are
+            quiet.
+        checkInId:
+          type: string
+          description: The check-in it runs as, whose runs are its own.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the person set it up.
+        lastRun:
+          oneOf:
+            - $ref: './schedules.yaml#/components/schemas/LastCheckIn'
+            - type: 'null'
+          description: Its newest run, or null before the first.
+        nextSweepAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: >-
+            When it next asks every covered Bot to look: each morning in the
+            person's time zone. Null while Proactivity is off.
+        covered:
+          type: integer
+          minimum: 0
+          description: How many Bots it covers now.
+    ChiefOfStaffRoute:
+      type: string
+      enum: [reports, direct]
+      description: >-
+        Where what a covered Bot raises goes: reports to the Chief of Staff,
+        or reaches the person directly.
+    ChiefOfStaffRouteAnswer:
+      type: string
+      x-extensible-enum: [reports, direct]
+      description: >-
+        Where what a covered Bot raises goes: reports to the Chief of Staff,
+        which decides what reaches the person, or reaches the person
+        directly, as before.
+    ChiefOfStaffCoveredBot:
+      type: object
+      description: A Bot the person uses, and how the Chief of Staff covers it.
+      required: [botId, name, owned, lastUsedAt, enabled, route, proactive]
+      properties:
+        botId:
+          type: string
+          description: The Bot.
+        name:
+          type: string
+          description: Its name.
+        owned:
+          type: boolean
+          description: True for the person's own Bot; false for one shared with them.
+        lastUsedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When the person last used it, or null if never.
+        enabled:
+          type: boolean
+          description: Whether the Chief of Staff covers it. A Bot switched off is off-limits to it.
+        route:
+          $ref: '#/components/schemas/ChiefOfStaffRouteAnswer'
+        proactive:
+          type: boolean
+          description: Whether the Bot already has Proactivity on for the person.
+    ChiefOfStaffCoveragePage:
+      type: object
+      required: [coverage, nextCursor]
+      properties:
+        coverage:
+          type: array
+          description: Owned Bots first, then by name.
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffCoveredBot'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
+    ChiefOfStaffCoverage:
+      type: object
+      required: [coverage]
+      properties:
+        coverage:
+          type: array
+          description: Every Bot the person uses, as saved. Owned Bots first, then by name.
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffCoveredBot'
+    ChiefOfStaffCoverageChange:
+      type: object
+      additionalProperties: false
+      required: [botId]
+      properties:
+        botId:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: \S
+          description: A Bot the person uses.
+        enabled:
+          type: boolean
+          description: Switch the Chief of Staff's cover of it on or off.
+        route:
+          $ref: '#/components/schemas/ChiefOfStaffRoute'
+    SetUpChiefOfStaffRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        coverage:
+          type: array
+          maxItems: 500
+          description: >-
+            Changes to the default, where every Bot the person uses is
+            covered and reports to the Chief of Staff.
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffCoverageChange'
+    UpdateChiefOfStaffCoverageRequest:
+      type: object
+      additionalProperties: false
+      required: [bots]
+      properties:
+        bots:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffCoverageChange'
+    ChiefOfStaffInstructionsSource:
+      type: string
+      x-extensible-enum: [default, edited, reset]
+      description: >-
+        How a version came to be: OpenBot's default when the person set the
+        Chief of Staff up, the person's own edit, or Reset to default.
+    ChiefOfStaffInstructions:
+      type: object
+      description: The instructions the Chief of Staff works to now.
+      required: [text, version, source, isDefault, createdAt]
+      properties:
+        text:
+          type: string
+          description: The instructions, in plain words.
+        version:
+          type: integer
+          minimum: 1
+          description: Which version they are. The first is the default it was set up with.
+        source:
+          $ref: '#/components/schemas/ChiefOfStaffInstructionsSource'
+        isDefault:
+          type: boolean
+          description: Whether they are OpenBot's current default, word for word.
+        createdAt:
+          type: string
+          format: date-time
+          description: When this version was saved.
+    UpdateChiefOfStaffInstructionsRequest:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 20000
+          pattern: \S
+          description: The new instructions.
+    ChiefOfStaffInstructionVersion:
+      type: object
+      description: One saved version of the Chief of Staff's instructions.
+      required: [version, text, source, createdAt]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: Which version it is.
+        text:
+          type: string
+          description: The instructions as saved.
+        source:
+          $ref: '#/components/schemas/ChiefOfStaffInstructionsSource'
+        createdAt:
+          type: string
+          format: date-time
+          description: When it was saved.
+    ChiefOfStaffInstructionVersionPage:
+      type: object
+      required: [versions, nextCursor]
+      properties:
+        versions:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffInstructionVersion'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
+    ChiefOfStaffClosedOutcome:
+      type: string
+      x-extensible-enum: [raised, held]
+      description: >-
+        What the Chief of Staff did with an item: raised it to the person as
+        an item of its own, or held it back as not needing them.
+    ChiefOfStaffClosedItem:
+      type: object
+      description: An item a reporting Bot raised, and what the Chief of Staff did with it.
+      required: [item, outcome, raisedAsItemId, closedAt]
+      properties:
+        item:
+          $ref: './schedules.yaml#/components/schemas/CheckInItem'
+        outcome:
+          $ref: '#/components/schemas/ChiefOfStaffClosedOutcome'
+        raisedAsItemId:
+          type:
+            - string
+            - 'null'
+          description: The Chief of Staff's own item it became, when it was raised; null when held.
+        closedAt:
+          type: string
+          format: date-time
+          description: When the Chief of Staff closed it.
+    ChiefOfStaffClosedItemPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffClosedItem'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
+  responses:
+    InvalidChiefOfStaff:
+      description: >-
+        A field is missing or out of bounds, or a Bot named is not one the
+        person uses.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            notUsed:
+              value:
+                type: https://open.bot/errors/invalid-request
+                title: Invalid request.
+                status: 400
+                detail: You don't use one of these Bots.
+                code: INVALID_REQUEST
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ChiefOfStaffRefused:
+      description: >-
+        The caller asked about somebody else, or Proactivity is off for them,
+        by an administrator or by themselves, so there is no Chief of Staff
+        to set up.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            off:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Your admin turned off proactivity for you.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ChiefOfStaffNotFound:
+      description: >-
+        The person has no Chief of Staff yet, or the organization does not
+        exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/chief-of-staff-not-found
+                title: Chief of Staff not found.
+                status: 404
+                detail: Set up your Chief of Staff first.
+                code: CHIEF_OF_STAFF_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    ChiefOfStaffStateExample:
+      summary: A Chief of Staff, set up.
+      value:
+        chiefOfStaff:
+          botId: agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e
+          name: Chief of Staff
+          conversationId: 5a1e9c3b-7d2f-4e8a-b6c0-2f9d1a4e8c73
+          checkInId: 0b6f4e2a-9c1d-4a7e-8f3b-5d2c1e0a9b87
+          createdAt: '2026-12-07T09:00:00Z'
+          lastRun:
+            outcome: raised
+            trigger: schedule
+            skipReason: null
+            why: null
+            itemsRaised: 1
+            startedAt: '2026-12-08T08:00:02Z'
+            finishedAt: '2026-12-08T08:01:40Z'
+          nextSweepAt: '2026-12-09T08:00:00Z'
+          covered: 3
+        off: null
+    ChiefOfStaffNotSetUpExample:
+      summary: Not set up yet.
+      value:
+        chiefOfStaff: null
+        off: null
+    ChiefOfStaffCoveragePageExample:
+      summary: The Bots a person uses.
+      value:
+        coverage:
+          - botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            name: Sales Bot
+            owned: true
+            lastUsedAt: '2026-12-07T16:20:00Z'
+            enabled: true
+            route: reports
+            proactive: true
+          - botId: agent_7d2e4a10-5b3c-4f8e-9a21-6c0d1e2f3a4b
+            name: Support Bot
+            owned: false
+            lastUsedAt: '2026-12-02T10:05:00Z'
+            enabled: true
+            route: direct
+            proactive: false
+        nextCursor: null
+    ChiefOfStaffCoverageExample:
+      summary: Coverage, as saved.
+      value:
+        coverage:
+          - botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            name: Sales Bot
+            owned: true
+            lastUsedAt: '2026-12-07T16:20:00Z'
+            enabled: true
+            route: direct
+            proactive: true
+    ChiefOfStaffInstructionsExample:
+      summary: The default instructions, in force.
+      value:
+        text: You are this person's Chief of Staff in OpenBot.
+        version: 1
+        source: default
+        isDefault: true
+        createdAt: '2026-12-07T09:00:00Z'
+    ChiefOfStaffInstructionsEditedExample:
+      summary: The person's own instructions.
+      value:
+        text: You are my Chief of Staff. Raise only what needs me today.
+        version: 2
+        source: edited
+        isDefault: false
+        createdAt: '2026-12-07T09:30:00Z'
+    ChiefOfStaffInstructionVersionPageExample:
+      summary: The history of the instructions.
+      value:
+        versions:
+          - version: 2
+            text: You are my Chief of Staff. Raise only what needs me today.
+            source: edited
+            createdAt: '2026-12-07T09:30:00Z'
+          - version: 1
+            text: You are this person's Chief of Staff in OpenBot.
+            source: default
+            createdAt: '2026-12-07T09:00:00Z'
+        nextCursor: null
+    ChiefOfStaffClosedItemPageExample:
+      summary: Items the Chief of Staff closed.
+      value:
+        items:
+          - item:
+              id: 5d0e2f1a-7b3c-4c8e-9a12-3f4b5c6d7e8f
+              botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+              checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+              title: Reply to Rosa about the renewal
+              detail: Rosa asked for the signed renewal by Friday.
+              sourceApp: Gmail
+              sourceRef: gmail/search
+              sourceLink: null
+              status: superseded
+              pingId: null
+              deliveredAt: null
+              resolvedAt: '2026-12-08T08:01:40Z'
+              createdAt: '2026-12-08T07:10:00Z'
+            outcome: held
+            raisedAsItemId: null
+            closedAt: '2026-12-08T08:01:40Z'
+        nextCursor: null

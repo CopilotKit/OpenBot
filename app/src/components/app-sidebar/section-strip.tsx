@@ -1,14 +1,14 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link, useRouterState } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import AgentOrb from "@/components/agents/orb/agent-orb";
+import { BrandName } from "@/components/edition/brand-name";
 import {
   type Icon,
   IconArrowsExchange,
   IconLogout,
   IconMessages,
 } from "@/components/icons";
-import { useQuery } from "@tanstack/react-query";
-import { Link, useRouterState } from "@tanstack/react-router";
-import type { ReactNode } from "react";
-import AgentOrb from "@/components/agents/orb/agent-orb";
-import { BrandName } from "@/components/edition/brand-name";
 import { Strip, StripItem } from "@/components/layout/strip";
 import { openNewOrganization } from "@/components/organizations/new-organization-dialog";
 import { OrganizationMenuItems } from "@/components/organizations/organization-menu";
@@ -17,12 +17,18 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
 } from "@/components/ui/dropdown-menu";
 import { useSidebar } from "@/components/ui/sidebar";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { desktopConnectionQueryOptions } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { appConfig } from "@/lib/generated/application-config";
+import {
+  formatHotkey,
+  getHotkey,
+  isHotkeyAvailable,
+} from "@/lib/hotkeys/hotkeys";
 import {
   isNavigationLink,
   type NavigationLink,
@@ -191,6 +197,15 @@ function StripAccount() {
   const invitationsWaiting = useWaitingInvitationCount();
   const switchOrganization = useSwitchOrganization();
   const { setOpenMobile } = useSidebar();
+  const settingsHotkey = getHotkey("settings");
+  const settingsKeys = isHotkeyAvailable(settingsHotkey)
+    ? formatHotkey(settingsHotkey.combo)
+    : null;
+  const macShortcut = settingsKeys?.[0] === "⌘";
+  const settingsShortcut = settingsKeys?.join(macShortcut ? "" : "+");
+  const settingsAriaShortcut = settingsKeys
+    ? `${macShortcut ? "Meta" : "Control"}+${settingsKeys.at(-1)}`
+    : undefined;
   const inSharedOrganization =
     organizationChoices?.organizations.some(
       (organization) =>
@@ -225,6 +240,9 @@ function StripAccount() {
           .filter((item) => item.kind !== "dialog" || !inSharedOrganization)
           .map((item) => (
             <DropdownMenuItem
+              aria-keyshortcuts={
+                item.id === "settings" ? settingsAriaShortcut : undefined
+              }
               className={accountMenuItemClassName}
               key={item.id}
               nativeButton={item.kind === "dialog"}
@@ -239,6 +257,14 @@ function StripAccount() {
             >
               <item.icon />
               <BrandName>{item.label}</BrandName>
+              {item.id === "settings" && settingsShortcut ? (
+                <DropdownMenuShortcut
+                  aria-hidden="true"
+                  className="whitespace-nowrap tracking-normal"
+                >
+                  {settingsShortcut}
+                </DropdownMenuShortcut>
+              ) : null}
             </DropdownMenuItem>
           ))}
         <HelpMenu itemClassName={accountMenuItemClassName} />

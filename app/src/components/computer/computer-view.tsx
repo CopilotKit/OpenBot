@@ -324,6 +324,7 @@ function BrowserWindow({
   botId,
   bar,
   aspectRatio,
+  minWidth,
   onNavigated,
   start,
   end,
@@ -336,8 +337,13 @@ function BrowserWindow({
   botId: string;
   /** The Bot's browser as this person sees it; undefined until it first answers, when the page is drawn barless. */
   bar: BotBrowserApiState | undefined;
-  /** The page's shape, width over height: the browser behind it has a fixed one. */
+  /**
+   * The page's shape, width over height, as the page drawn in the window has it: the one the live screen's frames say,
+   * which is not always the browser's usual 1280 by 800 (a sign-in window a page opens is taller than it is wide).
+   */
   aspectRatio: number;
+  /** The narrowest the window is drawn, whatever its page's shape, so it is never a sliver (`fittedWidth`). */
+  minWidth: number;
   /** An address typed in the bar went: the keyboard goes back to the page. */
   onNavigated: () => void;
   /**
@@ -356,8 +362,15 @@ function BrowserWindow({
   const space = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   // Never wider than its page draws the Bot's screen 1:1, so the browser stretches no frame (`SHARPEST_FRAME_WIDTH`).
+  /*
+   * Sized for the page actually drawn in it. It was sized for 1280 by 800 whatever the page, and a page taller than
+   * that (Google's sign-in window, reported from OpenBot Desktop 8 Dec 2026) read as bars taller than the room, so the
+   * window came out no width at all: a white line over the dimmed app. The floor is what stops a shape it is not told
+   * of ever doing that again.
+   */
   const width = useFittedWidth(space, frame, aspectRatio, {
     shown: live,
+    minWidth,
     sharpest: SHARPEST_FRAME_WIDTH,
   });
   const tallest = useFullWidthHeight(space, frame, aspectRatio, {
@@ -502,6 +515,8 @@ export function ComputerView({
   /** The full-size view's live screen, which the bar hands the keyboard back to once an address goes. */
   const screen = useRef<LiveScreenHandle>(null);
   const [streamProblem, setStreamProblem] = useState<string | null>(null);
+  /** The live page's shape, width over height, as its frames say (`LiveScreen`'s `onPageRatio`). */
+  const [livePageRatio, setLivePageRatio] = useState<number | null>(null);
   /** A dropped live stream being retried on its own. A badge, never the overlay. */
   const [reconnecting, setReconnecting] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
@@ -1006,6 +1021,10 @@ export function ComputerView({
    * about the page and a placeholder over it would be the view arguing with them.
    */
   const showLiveScreen = !settled && (showScreen || driving);
+  /** The shape the full-size view draws its page at: the live page's own while it is live, the browser's usual else. */
+  const pageRatio = showLiveScreen
+    ? (livePageRatio ?? aspectRatio)
+    : aspectRatio;
   /** A computer that can't be reached, or has gone past the wait, said over the tile in place of its screen. */
   const troubleShown =
     !showScreen && !settled && !startBlocked && shownProblem !== null;
@@ -1615,7 +1634,8 @@ export function ComputerView({
                 live={!settled}
                 botId={computerId}
                 bar={barState}
-                aspectRatio={aspectRatio}
+                aspectRatio={pageRatio}
+                minWidth={minWidth}
                 onNavigated={() => screen.current?.focus()}
                 start={
                   name ? (
@@ -1666,13 +1686,17 @@ export function ComputerView({
                       />
                     </div>
                   ) : showLiveScreen ? (
-                    <div className="relative w-full" style={{ aspectRatio }}>
+                    <div
+                      className="relative w-full"
+                      style={{ aspectRatio: pageRatio }}
+                    >
                       <LiveScreen
                         // The person opened this view to drive: taking control puts the keyboard on the screen.
                         autoFocus
                         ref={screen}
                         computerId={computerId}
                         driving={driving}
+                        onPageRatio={setLivePageRatio}
                         onProblem={setStreamProblem}
                         onReconnecting={setReconnecting}
                         retryKey={retryKey}

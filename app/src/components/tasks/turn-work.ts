@@ -1,5 +1,9 @@
 import { isSendFileTool } from "@openbot/shared/send-file";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
+import {
+  TURN_ORIGIN_ACTIVITY,
+  turnOfOriginMessage,
+} from "@openbot/shared/turn-origin";
 import { isPlanStep } from "@/components/channels/plan-turns";
 import {
   asksThePerson,
@@ -95,6 +99,21 @@ function waitsOnThePerson(
   );
 }
 
+/*
+ * A TURN NOBODY TYPED STARTS AT ITS ORIGIN LINE. Work on it sends the Bot the item as its run's
+ * instruction and keeps nothing in the person's name (David, 2026-12-08), so a task's thread opens
+ * with the app's line naming the item, then the Bot's work. The turn answered that instruction, as
+ * the server names it, and the line is written under that turn's name.
+ */
+function originTurn(item: TranscriptItem): string | null {
+  if (
+    item.kind !== "activity" ||
+    item.message.activityType !== TURN_ORIGIN_ACTIVITY
+  )
+    return null;
+  return turnOfOriginMessage(item.id) ?? item.id;
+}
+
 function isPersons(item: TranscriptItem): boolean {
   return (
     (item.kind === "text" && isPersonSentMessage(item.role, item.text)) ||
@@ -135,6 +154,11 @@ export function foldTurnWork(
   // Where each turn starts: just after what the person (or the brief) said.
   const starts: { askId: string; at: number; from: number }[] = [];
   items.forEach((item, index) => {
+    const origin = originTurn(item);
+    if (origin !== null) {
+      starts.push({ askId: origin, at: index, from: index + 1 });
+      return;
+    }
     if (!isPersons(item)) return;
     const previous = starts.at(-1);
     // A caption and its files are one ask: the turn answers the text, when there is text.

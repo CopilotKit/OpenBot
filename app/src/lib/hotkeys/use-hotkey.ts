@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { HotkeyId } from "./hotkeys";
-import { getHotkey, matchesHotkey } from "./hotkeys";
+import { getHotkey, isHotkeyAvailable, matchesHotkey } from "./hotkeys";
 
 /**
  * Whether the keystroke belongs to whatever the person is typing into.
@@ -34,7 +34,9 @@ export function useHotkey(id: HotkeyId, handler: () => void) {
   handlerRef.current = handler;
 
   useEffect(() => {
-    const { combo } = getHotkey(id);
+    const hotkey = getHotkey(id);
+    if (!isHotkeyAvailable(hotkey)) return;
+    const { combo } = hotkey;
     const onKeyDown = (event: KeyboardEvent) => {
       if (!matchesHotkey(event, combo)) {
         return;

@@ -56,7 +56,7 @@ export function RoutinesHome() {
   const failed = [
     routines.error ? "routines" : null,
     goals.error ? "goals" : null,
-    checkIns.error ? "check-ins" : null,
+    checkIns.error ? "proactive checks" : null,
     shownBots.error || hiddenBots.error ? "Bots" : null,
   ].filter((name): name is string => name !== null);
   const empty = !pending && failed.length === 0 && rows.length === 0;

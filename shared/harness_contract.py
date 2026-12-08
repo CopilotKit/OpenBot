@@ -309,9 +309,92 @@ def check_gateway_keys(app_for, wire: str, *, path: str = "/", token: str = "con
     check_run_keys(keys[started:], ran_with_token, bodies)
 
 
+def contract_cache_key(thread_id: str) -> str:
+    """The key OpenBot sends for a thread: `openbot-` and 32 hex of its SHA-256 (toolkit's own)."""
+    import hashlib
+
+    return f"openbot-{hashlib.sha256(thread_id.encode('utf-8')).hexdigest()[:32]}"
+
+
+def check_prompt_cache_key(
+    app_for, *, path: str = "/", token: str = "contract-token", with_token: bool = True
+) -> None:
+    """Every OpenAI call of a run carries OpenAI's prompt cache key for the run's thread.
+
+    Three runs on one process, as the server sends them: two of one thread, one of another. Each
+    OpenAI call (Chat Completions or Responses) of a run is keyed by its own thread, the same key on
+    every call and run of that thread and another for the other, and the thread's id itself is
+    never sent. Through OpenBot's model gateway, with the run's token (`with_token`) and on the
+    deployment's key alike. See `shared/run_model_key.py`.
+    """
+    from fastapi.testclient import TestClient
+
+    keyed = []
+    with fake_provider() as (base, bodies):
+        with TestClient(app_for(gateway_environment("openai")(base))) as client:
+            for thread, run in (
+                ("contract-thread", "contract-run"),
+                ("contract-thread", "contract-run-2"),
+                ("contract-thread-other", "contract-run-3"),
+            ):
+                started = len(bodies)
+                body = conversation(thread_id=thread, run_id=run)
+                if run == "contract-run-2":
+                    # The thread's next run, as the server sends it: the answer, then a new turn.
+                    body["messages"] += [
+                        {"id": "a2", "role": "assistant", "content": "ok"},
+                        {"id": "u3", "role": "user", "content": "And one more thing?"},
+                    ]
+                response = client.post(
+                    path,
+                    json=with_run_key(body, "openai") if with_token else body,
+                    headers={"x-openbot-agent-token": token},
+                )
+                assert response.status_code == 200, response.text
+                types = [e["type"] for e in run_events(response.text)]
+                assert "RUN_FINISHED" in types, response.text
+                calls = bodies[started:]
+                assert calls, f"the run on {thread} never reached the model"
+                keyed.append((thread, [call.get("prompt_cache_key") for call in calls]))
+    for thread, keys in keyed:
+        assert keys == [contract_cache_key(thread)] * len(keys), (thread, keys)
+    assert "contract-thread" not in json.dumps([keys for _, keys in keyed])
+
+
+def check_refused_prompt_cache_key(app_for, *, path: str = "/", token: str = "contract-token") -> None:
+    """An address that refuses the key still answers the run, and is sent no key again.
+
+    An older server's gateway can send the key on to an OpenAI-compatible address that does not
+    know it, which answers 400 naming it: the call is sent again as the framework made it, the run
+    finishes, and the next run's calls carry no key at all. See `shared/run_model_key.py`.
+    """
+    from fastapi.testclient import TestClient
+
+    with fake_provider(refuse_cache_key=True) as (base, bodies):
+        with TestClient(app_for(gateway_environment("openai")(base))) as client:
+            seen = []
+            for run in ("contract-run", "contract-run-2"):
+                started = len(bodies)
+                response = client.post(
+                    path,
+                    json=with_run_key(conversation(run_id=run), "openai"),
+                    headers={"x-openbot-agent-token": token},
+                )
+                assert response.status_code == 200, response.text
+                types = [e["type"] for e in run_events(response.text)]
+                assert "RUN_FINISHED" in types and "RUN_ERROR" not in types, response.text
+                seen.append([call.get("prompt_cache_key") for call in bodies[started:]])
+    first, second = seen
+    # The first call was keyed and refused, then sent again without the key.
+    assert first[:2] == [contract_cache_key("contract-thread"), None], first
+    assert second and set(second) == {None}, second
+
+
 @contextmanager
 def fake_provider(
-    keys: list[str] | None = None, gate: PassGate | None = None
+    keys: list[str] | None = None,
+    gate: PassGate | None = None,
+    refuse_cache_key: bool = False,
 ) -> Iterator[tuple[str, list[dict]]]:
     """An OpenAI- and Anthropic-compatible model on localhost that answers "ok" and records bodies.
 
@@ -319,13 +402,29 @@ def fake_provider(
     Responses and Messages, streamed and not, since which one a framework uses is its own choice.
     Given `keys`, also writes down the key each model request presented, as OpenAI's SDK sends it
     (`Authorization: Bearer`) or Anthropic's (`x-api-key`). Given `gate`, the gateway's passes
-    stand in front of it (`PassGate`).
+    stand in front of it (`PassGate`). With `refuse_cache_key`, an OpenAI call that carries
+    `prompt_cache_key` is refused as an OpenAI-compatible address that does not know it refuses it.
     """
     from fastapi import FastAPI, Request
     from fastapi.responses import JSONResponse, StreamingResponse
 
     bodies: list[dict] = []
     app = FastAPI()
+
+    def refusing(body: dict):
+        if not refuse_cache_key or "prompt_cache_key" not in body:
+            return None
+        return JSONResponse(
+            {
+                "error": {
+                    "message": "Unrecognized request argument supplied: prompt_cache_key",
+                    "type": "invalid_request_error",
+                    "param": "prompt_cache_key",
+                    "code": None,
+                }
+            },
+            status_code=400,
+        )
 
     if keys is not None or gate is not None:
 
@@ -358,6 +457,9 @@ def fake_provider(
     async def chat(request: Request):
         body = await request.json()
         bodies.append(body)
+        refused = refusing(body)
+        if refused is not None:
+            return refused
         model = body.get("model", "contract-model")
         if not body.get("stream"):
             return JSONResponse(
@@ -394,6 +496,9 @@ def fake_provider(
     async def responses(request: Request):
         body = await request.json()
         bodies.append(body)
+        refused = refusing(body)
+        if refused is not None:
+            return refused
         model = body.get("model", "contract-model")
         item = {
             "id": "msg",

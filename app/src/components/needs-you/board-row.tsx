@@ -225,6 +225,13 @@ export function RowMenu({
  *
  * Measured on the row as the browser lays it out. Where nothing is laid out (no ResizeObserver, or
  * every width zero), nothing folds.
+ *
+ * Measured again whenever what is on the action line changes, not only when the line or the words
+ * change size. FOUND LIVE at 390px: a task's row was drawn first with Stop, Mark done and Open, which
+ * fit; its question's Answer and Dismiss arrived a moment later, the line overflowed ("Answer ✕ Stop
+ * Mark done Ope…"), and nothing folded, because the line kept its width and height and the words did
+ * not move. An approval's row folded only because its reason, arriving with its Allow, made the
+ * words taller. So the buttons on the line are watched too: added, removed, relabelled or resized.
  */
 function useFolding(enabled: boolean) {
   const content = useRef<HTMLDivElement>(null);
@@ -235,7 +242,13 @@ function useFolding(enabled: boolean) {
   useLayoutEffect(() => {
     const words = content.current;
     const line = actionLine.current;
-    if (!enabled || !words || !line || typeof ResizeObserver === "undefined")
+    if (
+      !enabled ||
+      !words ||
+      !line ||
+      typeof ResizeObserver === "undefined" ||
+      typeof MutationObserver === "undefined"
+    )
       return;
     const fold = (next: boolean) => {
       foldedNow.current = next;
@@ -256,11 +269,30 @@ function useFolding(enabled: boolean) {
         }
       } else if (line.clientWidth >= wholeWidth.current) fold(false);
     };
+    const sizes = new ResizeObserver(check);
+    // The line, the words, and each button on the line, so a button growing (its font arriving, its
+    // label changing) is measured as well as one added.
+    const watchSizes = () => {
+      sizes.disconnect();
+      sizes.observe(line);
+      sizes.observe(words);
+      for (const button of line.children) sizes.observe(button);
+    };
+    const buttons = new MutationObserver(() => {
+      watchSizes();
+      check();
+    });
     check();
-    const observer = new ResizeObserver(check);
-    observer.observe(line);
-    observer.observe(words);
-    return () => observer.disconnect();
+    watchSizes();
+    buttons.observe(line, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    return () => {
+      buttons.disconnect();
+      sizes.disconnect();
+    };
   }, [enabled]);
   return { content, actionLine, folded };
 }

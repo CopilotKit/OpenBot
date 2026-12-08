@@ -1,3 +1,5 @@
+import { desktopShell } from "@/lib/desktop/shell";
+
 /**
  * Every app-wide keyboard shortcut, in one place.
  *
@@ -7,7 +9,7 @@
  *
  * Browsers reserve their own combos. Cmd/Ctrl+N — the obvious key for "new chat" — opens a new
  * browser window before the page ever sees the keystroke, and `preventDefault` is ignored for
- * reserved shortcuts, so no entry here can use one. Plain Shift+letter combos work everywhere,
+ * reserved shortcuts, so shortcuts shared with the browser cannot use them. Plain Shift+letter combos work everywhere,
  * at the cost that they are also just how capital letters are typed — which is why `useHotkey`
  * ignores them while focus is in anything editable.
  */
@@ -27,6 +29,7 @@ export type Hotkey = {
   label: string;
   description: string;
   combo: HotkeyCombo;
+  desktopOnly?: boolean;
 };
 
 export const HOTKEYS = [
@@ -43,6 +46,13 @@ export const HOTKEYS = [
       "Open a page, a Bot or a conversation by typing its name. Works while you're typing a message.",
     combo: { key: "k", mod: true },
   },
+  {
+    id: "settings",
+    label: "Open Settings",
+    description: "Open OpenBot’s General settings.",
+    combo: { key: ",", mod: true },
+    desktopOnly: true,
+  },
 ] as const satisfies readonly Hotkey[];
 
 export type HotkeyId = (typeof HOTKEYS)[number]["id"];
@@ -55,9 +65,16 @@ export function getHotkey(id: HotkeyId): Hotkey {
   return hotkey;
 }
 
-const isMac =
-  typeof navigator !== "undefined" &&
-  /Mac|iPhone|iPad/.test(navigator.platform);
+export function isHotkeyAvailable(hotkey: Hotkey): boolean {
+  return !hotkey.desktopOnly || desktopShell() !== null;
+}
+
+function isMac(): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    /Mac|iPhone|iPad/.test(navigator.platform)
+  );
+}
 
 /**
  * The key a keystroke names, spelled the way a combo spells it.
@@ -86,8 +103,9 @@ export function matchesHotkey(
   event: KeyboardEvent,
   combo: HotkeyCombo,
 ): boolean {
-  const mod = isMac ? event.metaKey : event.ctrlKey;
-  const otherMod = isMac ? event.ctrlKey : event.metaKey;
+  const mac = isMac();
+  const mod = mac ? event.metaKey : event.ctrlKey;
+  const otherMod = mac ? event.ctrlKey : event.metaKey;
   return (
     keyOf(event) === combo.key &&
     event.shiftKey === Boolean(combo.shift) &&
@@ -104,9 +122,10 @@ export function matchesHotkey(
  */
 export function formatHotkey(combo: HotkeyCombo): string[] {
   const parts: string[] = [];
-  if (combo.mod) parts.push(isMac ? "⌘" : "Ctrl");
-  if (combo.alt) parts.push(isMac ? "⌥" : "Alt");
-  if (combo.shift) parts.push(isMac ? "⇧" : "Shift");
+  const mac = isMac();
+  if (combo.mod) parts.push(mac ? "⌘" : "Ctrl");
+  if (combo.alt) parts.push(mac ? "⌥" : "Alt");
+  if (combo.shift) parts.push(mac ? "⇧" : "Shift");
   parts.push(combo.key.toUpperCase());
   return parts;
 }

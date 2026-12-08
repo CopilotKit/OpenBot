@@ -1,4 +1,3 @@
-import { IconListDetails, IconSettings } from "@/components/icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
@@ -14,13 +13,18 @@ import {
 import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { ChannelAvatar } from "@/components/channels/avatar";
-import { CanvasContext, CanvasTitle } from "@/components/channels/canvas";
+import {
+  CanvasButton,
+  CanvasContext,
+  CanvasTitle,
+} from "@/components/channels/canvas";
 import { CanvasPanel } from "@/components/channels/canvas-panel";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { ConversationActions } from "@/components/channels/conversation-actions";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
 import { useCardsFirst } from "@/components/computer/use-cards-first";
+import { IconListDetails, IconSettings } from "@/components/icons";
 import {
   DetailPanel,
   detailFitsBeside,
@@ -316,6 +320,11 @@ function RouteComponent() {
                   <IconListDetails className="size-4.5" />
                 </Button>
               ) : null}
+              <CanvasButton
+                threadId={threadId}
+                open={isShowingCanvas}
+                onOpenChange={(open) => show(open ? "canvas" : null)}
+              />
               <ComputerChatControls
                 computerId={agentId}
                 noComputers={noComputers}

@@ -3,6 +3,8 @@ import { agentKeys } from "@/lib/agents/queries";
 import { approvalKeys } from "@/lib/approvals";
 import { artifactKeys } from "@/lib/artifacts/queries";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { checkInItemKeys } from "@/lib/check-in-items/queries";
+import { chiefOfStaffKeys } from "@/lib/chief-of-staff/queries";
 import { componentKeys } from "@/lib/components/queries";
 import { computerKeys } from "@/lib/computers/queries";
 import { deliveryKeys } from "@/lib/delivery";
@@ -103,11 +105,15 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
             query.queryKey[1] === "list" || query.queryKey[1] === "one",
         },
         { queryKey: proactiveKeys.suggestions },
+        { queryKey: checkInItemKeys.all },
+        { queryKey: chiefOfStaffKeys.state },
+        { queryKey: chiefOfStaffKeys.closedAll },
         { queryKey: botLifecycleKeys.attention },
       ];
     case "bots":
       return [
         { queryKey: agentKeys.all },
+        { queryKey: chiefOfStaffKeys.coverage },
         { queryKey: teamBotKeys.all },
         {
           queryKey: ["bot-lifecycle", "lifecycle"],
@@ -124,6 +130,7 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
         },
         { queryKey: responsibilityKeys.all },
         { queryKey: proactiveKeys.settings },
+        { queryKey: chiefOfStaffKeys.state },
       ];
     case "routines":
       return [

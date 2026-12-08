@@ -35,6 +35,7 @@ export {
   Message,
   MessageDay,
   MessageEvent,
+  MessageItemOrigin,
   MessageWorking,
 } from "./message";
 export { Notice } from "./notice";

@@ -113,11 +113,11 @@ Learning: a Bot those settings left out is taken back in at the next start, or i
 
 | | Personal edition |
 | --- | --- |
-| Use Bots, cloud browser, network and computer, local computer access (folders, in OpenBot Desktop), custom rules, password manager, apps a Bot uses as you, check-ins | On |
+| Use Bots, cloud browser, network and computer, local computer access (folders, in OpenBot Desktop), custom rules, password manager, apps a Bot uses as you, proactivity | On |
 | Slack and Teams, Team Bots, Isolated Bots | Off |
 | Extra vigilant | Off for anybody who has not chosen otherwise. Paying, and deleting, sending, sharing or posting in your apps and on websites, ask anyway, as does every edit or command in a folder on this computer. A Bot's own computer is its scratch space. See [Approvals](approvals.md) |
 | Stop idle computers | Never: there is one |
-| Check-ins per Bot per day | 24, as in the team edition |
+| Proactive checks per Bot per day | 24, as in the team edition |
 | SSO, action recording, model and MCP allowlists, skill sharing | Off |
 
 The password manager uses a saved login only after the person picks it in the private sign-in
@@ -195,7 +195,7 @@ opens its page under Apps. The Bot is told which button the card shows, so it na
 
 **Bots** lists your Bots and, under **What your Bots learn**, a link to Skills. A Bot's own page
 shows what it is working on and what waits for you, with its Activity beside them, then its settings
-in this order: **Routines** (its routines, goals and check-ins in one list), **Skills**, **Apps**,
+in this order: **Routines** (its routines, goals and proactive checks in one list), **Skills**, **Apps**,
 **Computer** (its folders and its browser), **Approvals** and **Setup** (its name, instructions and
 who it hands work to). There is no Memory row, because the personal edition does not offer memory
 yet.
@@ -238,7 +238,7 @@ because the server reads no value saved for it here:
 
 | Admin page | In the personal edition |
 | --- | --- |
-| Routines | How check-ins went shows. The admin's check-ins switch and daily limit are for a team. Your own check-ins switch is in Settings → Notifications and works here. |
+| Routines | How proactivity went shows. The admin's proactivity switch and daily limit are for a team. Your own proactivity switch is in Settings → Notifications and works here. |
 | Automatic learning | For a team. You review what OpenBot learns on **Skills**. |
 | Apps | Works. The MCP server allowlist is for a team. |
 | Computers | Works. Idle computers and Network are for a team. |
@@ -249,9 +249,9 @@ because the server reads no value saved for it here:
 
 The server answers `404` for the API behind the team-only screens: people, identity providers,
 enterprise controls (except a person's own permissions, which any page may ask), the admin learning
-and check-in settings, and SCIM and SSO registration. Admin reads two of them to show your own
+and proactivity settings, and SCIM and SSO registration. Admin reads two of them to show your own
 Bots: which models they ran on (`GET /api/v2/organizations/{organizationId}/model-usage`) and how
-their check-ins went (`GET /api/v2/organizations/{organizationId}/check-in-usage`).
+their proactivity went (`GET /api/v2/organizations/{organizationId}/check-in-usage`).
 
 ## Web search is on from the start
 
