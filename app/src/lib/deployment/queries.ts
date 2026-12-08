@@ -537,9 +537,17 @@ export function useManagesWindowsComputers(): boolean {
  * matters most, and the server refuses one itself where reporting is off.
  *
  * `client` for a screen drawn above wherever the client is provided, as the failed-route screen is.
+ * `ask: false` reads only the answer the app already holds, asking the server nothing: a failed
+ * page sends its one error report and nothing else.
  */
-export function useOffersBugReports(client?: QueryClient): boolean {
-  const capabilities = useQuery(deploymentCapabilitiesQueryOptions(), client);
+export function useOffersBugReports(
+  client?: QueryClient,
+  { ask = true }: { ask?: boolean } = {},
+): boolean {
+  const capabilities = useQuery(
+    { ...deploymentCapabilitiesQueryOptions(), enabled: ask },
+    client,
+  );
   return capabilities.data?.bugReports !== false;
 }
 

@@ -8,9 +8,9 @@ import {
   recoverChunk,
   thisBuild,
 } from "@/lib/chunk-recovery";
+import { useOffersBugReports } from "@/lib/deployment/queries";
 import { openLogFolderMutationOptions } from "@/lib/desktop/mutations";
 import { desktopStatusQueryOptions } from "@/lib/desktop/queries";
-import { useOffersBugReports } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { errorDetails } from "@/lib/error-details";
 import { queryClient } from "@/query-client";
@@ -74,7 +74,7 @@ function RouteErrorScreen({
   );
   const logFolder = shell ? (status.data?.logFolder ?? null) : null;
   const reportable =
-    useOffersBugReports(queryClient) &&
+    useOffersBugReports(queryClient, { ask: false }) &&
     window.location.pathname !== "/report-a-bug";
   const openLogs = useMutation(openLogFolderMutationOptions(), queryClient);
   const [copied, setCopied] = useState<boolean | "failed">(false);
