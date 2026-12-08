@@ -990,7 +990,8 @@ export const getTakeRecorderBrowserTaskUrl = (
 };
 
 /**
- * Hand this browser's Recorder the next thing a Bot asked to do in the person's own browser (open a page, read it, click, type), and lease it to this connection for `leaseMs`. A Bot asks only after the person approved the site. With `wait`, the request is held until there is a task or the wait is over, and the answer carries `OpenBot-Long-Poll`; without it, it is answered at once. Asking at all marks this browser as connected for the next 60 seconds. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the task is the connection's organization's.
+ * Deprecated, with nothing to use instead: no Bot uses the person's own browser through the Recorder any more, so there is never a task to take. A Bot uses its own browser inside OpenBot. Hand this browser's Recorder the next thing a Bot asked to do in the person's own browser (open a page, read it, click, type), and lease it to this connection for `leaseMs`. A Bot asks only after the person approved the site. With `wait`, the request is held until there is a task or the wait is over, and the answer carries `OpenBot-Long-Poll`; without it, it is answered at once. Asking at all marks this browser as connected for the next 60 seconds. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the task is the connection's organization's.
+ * @deprecated
  * @summary Take the next thing a Bot asked this browser to do
  */
 export const takeRecorderBrowserTask = async (
@@ -1015,7 +1016,8 @@ export const getFinishRecorderBrowserTaskUrl = (
 };
 
 /**
- * Answer a task this Recorder took: what it did (`done`, with the page), that it could not (`failed`, with what broke in plain words), that the person said no on the Recorder's own page or has the browser switched off (`declined`), or that the person pressed Stop for this conversation (`stopped`). Only a task leased to this connection and not answered yet; anything else is not found. A repeat with the same Idempotency-Key is answered as the first. Signed with the Recorder's connection token and nothing else.
+ * Deprecated, with nothing to use instead: no Bot uses the person's own browser through the Recorder any more, so no task is ever handed out and there is nothing to answer. A Bot uses its own browser inside OpenBot. Answer a task this Recorder took: what it did (`done`, with the page), that it could not (`failed`, with what broke in plain words), that the person said no on the Recorder's own page or has the browser switched off (`declined`), or that the person pressed Stop for this conversation (`stopped`). Only a task leased to this connection and not answered yet; anything else is not found. A repeat with the same Idempotency-Key is answered as the first. Signed with the Recorder's connection token and nothing else.
+ * @deprecated
  * @summary Answer a task a Bot asked this browser to do
  */
 export const finishRecorderBrowserTask = async (

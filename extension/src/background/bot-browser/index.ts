@@ -1,3 +1,8 @@
+// DEPRECATED (David, 8 Dec 2026): OpenBot is doing nothing more with the browser Recorder extension. No Bot is offered
+// the own-browser tools any more (the server's `OWN_BROWSER_TOOLS_OFFERED` is off), so no task is ever queued for this
+// loop, and both operations it calls are deprecated in the spec. Kept, unused; never build on it. A Bot uses its own
+// browser inside OpenBot.
+//
 // A Bot using the person's own signed-in browser, through the Recorder already in it.
 //
 // While this browser is connected to an OpenBot, the service worker long-polls it for the next thing a Bot asked to do
