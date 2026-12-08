@@ -388,6 +388,9 @@ function AllActivityItem({
       render={<Link params={{ agentId }} to="/bots/$agentId/activity" />}
       size="sm"
     >
+      <ItemMedia variant="icon">
+        <IconHistory />
+      </ItemMedia>
       <ItemContent>
         <ItemTitle>{title}</ItemTitle>
         <ItemDescription>
