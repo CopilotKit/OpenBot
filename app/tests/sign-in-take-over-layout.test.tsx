@@ -270,9 +270,7 @@ describe.skipIf(!asked)("A private sign-in handed to the person", () => {
           const page = await open(engine, theme, width, "ended");
           try {
             // Once the card has read the list, a request that is no longer open ends it.
-            await page
-              .getByText("Sign-in ended")
-              .waitFor({ timeout: 15_000 });
+            await page.getByText("Sign-in ended").waitFor({ timeout: 15_000 });
             await style(page);
             await shoot(page, "ended", name);
             expect(await page.getByText("Sign-in ended").count()).toBe(1);
