@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { still } from "./page-still";
 
 /**
  * The Chief of Staff's screens and the card `suggest_next_step` draws, laid out in a real Chromium:
@@ -129,8 +130,8 @@ async function open(
   });
   await page.goto(`${ORIGIN}/?view=${view}&width=${columnWidth}`);
   await page.getByText(ready).first().waitFor();
-  // Let every read land before the classes are gathered.
-  await page.waitForTimeout(300);
+  // Let every read land and the page settle before the classes are gathered.
+  await still(page);
   const classes = await page.evaluate(() =>
     [...document.querySelectorAll("[class]")].flatMap((element) => [
       ...element.classList,
