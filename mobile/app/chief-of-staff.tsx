@@ -171,6 +171,7 @@ function SetUp({
           <CoverageRows
             bots={bots}
             disabled={locked}
+            off={off}
             pick={pick}
             onEnabled={(bot, enabled) => change(bot, { enabled })}
             onRoute={(bot, route) => change(bot, { route })}
@@ -309,6 +310,7 @@ function Overview({
           <CoverageRows
             bots={bots}
             disabled={off === "admin" || Boolean(action.busy)}
+            off={off}
             pick={pick}
             onEnabled={(bot, enabled) => update({ botId: bot.botId, enabled })}
             onRoute={(bot, route) => update({ botId: bot.botId, route })}

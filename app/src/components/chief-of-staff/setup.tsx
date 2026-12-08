@@ -129,6 +129,7 @@ export function ChiefOfStaffSetup({ off }: { off: string | null }) {
           <CoverageRows
             bots={bots}
             disabled={() => locked}
+            off={off}
             onEnabled={(bot, enabled) => change(bot, { enabled })}
             onRoute={(bot, route) => change(bot, { route })}
             pick={pick}

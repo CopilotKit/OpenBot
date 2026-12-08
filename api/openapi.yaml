@@ -63442,7 +63442,7 @@ components:
                 type: https://open.bot/errors/permission-denied
                 title: Permission denied.
                 status: 403
-                detail: Your admin turned off Proactivity for you.
+                detail: Your admin turned off proactivity for you.
                 code: PERMISSION_DENIED
                 category: permission
                 retryable: false

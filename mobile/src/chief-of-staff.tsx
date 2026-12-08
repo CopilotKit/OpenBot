@@ -7,12 +7,18 @@ import { BotOrb, Row, Rows, Section, Text, Toggle } from "./components";
 import { Badge } from "./gallery/frame";
 import { IconHierarchy2, IconRoute } from "./icons";
 import { MenuRow } from "./menu-row";
-import { offLine, ROUTES, routeLabel, usedLine } from "./proactivity";
+import {
+  offLine,
+  ROUTES,
+  routeLabel,
+  showsProactivityOn,
+  usedLine,
+} from "./proactivity";
 import { queries } from "./queries";
 import { useLoad } from "./use-load";
 
 /**
- * What the Chief of Staff's screens share: the row that opens it, the notice that says Proactivity is off, and the
+ * What the Chief of Staff's screens share: the row that opens it, the notice that says proactivity is off, and the
  * Bots it covers, as the web app draws each.
  */
 
@@ -47,7 +53,7 @@ export function ChiefOfStaffSection() {
 }
 
 /**
- * Who turned Proactivity off, when it is: the Chief of Staff doesn't run, and can't be set up, until it is back on.
+ * Who turned proactivity off, when it is: the Chief of Staff doesn't run, and can't be set up, until it is back on.
  * The person's own choice has the way back beside it.
  */
 export function ProactivityOffNotice({ off }: { off: string | null }) {
@@ -79,7 +85,7 @@ export function ProactivityOffNotice({ off }: { off: string | null }) {
 }
 
 /**
- * One Bot the Chief of Staff can cover: its orb and name, whether it already has Proactivity on of its own, whose it
+ * One Bot the Chief of Staff can cover: its orb and name, whether it already has proactivity on of its own, whose it
  * is and when the person last used it, and a switch. Stacked for the phone: where what it raises goes is a row of its
  * own under it, asked only while it is covered, since a Bot switched off reports nowhere.
  */
@@ -88,12 +94,14 @@ function CoverageRow({
   enabled,
   seed,
   disabled,
+  off,
   onEnabled,
 }: {
   bot: ChiefOfStaffCoveredBot;
   enabled: boolean;
   seed: string;
   disabled: boolean;
+  off: string | null;
   onEnabled: (enabled: boolean) => void;
 }) {
   return (
@@ -106,7 +114,9 @@ function CoverageRow({
           <Text variant="label" numberOfLines={1} className="shrink">
             {bot.name}
           </Text>
-          {bot.proactive ? <Badge tone="positive">Proactivity on</Badge> : null}
+          {showsProactivityOn(bot, off) ? (
+            <Badge tone="positive">Proactivity on</Badge>
+          ) : null}
         </View>
         <Text variant="caption" tone="muted" numberOfLines={1}>
           {usedLine(bot)}
@@ -126,12 +136,15 @@ function CoverageRow({
 export function CoverageRows({
   bots,
   disabled,
+  off,
   pick,
   onEnabled,
   onRoute,
 }: {
   bots: readonly ChiefOfStaffCoveredBot[];
   disabled: boolean;
+  /** Who turned proactivity off for the person, or null while it is on (`ProactivityOffNotice`). */
+  off: string | null;
   /** The Bot as the row shows it: as saved, or with the person's change on top. */
   pick: (bot: ChiefOfStaffCoveredBot) => { enabled: boolean; route: string };
   onEnabled: (bot: ChiefOfStaffCoveredBot, enabled: boolean) => void;
@@ -151,6 +164,7 @@ export function CoverageRows({
               enabled={shown.enabled}
               seed={seed}
               disabled={disabled}
+              off={off}
               onEnabled={(next) => onEnabled(bot, next)}
             />
           </View>,

@@ -213,7 +213,9 @@ async function draw() {
 test("each Bot shows how often people took up what it raised, and its breakdown counts only, skips by reason", async () => {
   const view = await draw();
   const row = await view.findByRole("button", { name: /Inbox Bot/ });
-  expect(row.textContent).toContain("11 people · 1,276 checks · 47 items");
+  expect(row.textContent).toContain(
+    "1,276 checks · 47 items · On for 11 people",
+  );
   expect(row.textContent).toContain("78% accepted");
   // Nothing answered yet is not 0%.
   expect(
@@ -225,7 +227,7 @@ test("each Bot shows how often people took up what it raised, and its breakdown 
   fireEvent.click(row);
   const dialog = await view.findByRole("dialog");
   expect(dialog.textContent).toContain(
-    "Last 7 days. 11 people have proactivity on now.",
+    "Last 7 days. 11 people have proactivity on for it now.",
   );
   expect(dialog.textContent).toContain("Skipped before looking6");
   expect(dialog.textContent).toContain("Bot paused4");

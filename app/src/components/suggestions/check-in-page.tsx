@@ -53,11 +53,13 @@ import {
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import {
+  blockedLabel,
   checkInStatus,
   intervalItems,
   intervals,
   lastCheckInLine,
-  useCheckInsBlocked,
+  type ProactivityOff,
+  useProactivityOff,
 } from "./proactive-panel";
 
 /**
@@ -77,7 +79,7 @@ export function CheckInRoutePage({
   const settings = useQuery(proactiveSettingsQueryOptions());
   const bots = useQuery(agentListQueryOptions());
   const hidden = useQuery(agentListQueryOptions(true));
-  const blocked = useCheckInsBlocked();
+  const off = useProactivityOff();
   const deleted = useDeletedHere<{
     setting: { id: string };
     change: ProactiveChange;
@@ -118,7 +120,7 @@ export function CheckInRoutePage({
   return (
     <CheckInPage
       back={back}
-      blocked={blocked}
+      off={off}
       botName={botName}
       ownAgent={ownAgent}
       key={setting.id}
@@ -134,7 +136,7 @@ export function CheckInRoutePage({
 export function CheckInPage({
   setting,
   botName,
-  blocked,
+  off,
   back,
   ownAgent = false,
 }: {
@@ -145,8 +147,8 @@ export function CheckInPage({
    * whose own tools OpenBot can't hold to reads, and the page says so.
    */
   ownAgent?: boolean;
-  /** Why no check-in runs for this person right now, or null. */
-  blocked: string | null;
+  /** Who turned proactivity off for this person, so no check-in runs for them now, or null. */
+  off: ProactivityOff;
   /** The Routines list it came from. */
   back: LinkProps;
 }) {
@@ -156,6 +158,12 @@ export function CheckInPage({
     changeProactiveSettingMutationOptions(queryClient),
   );
   const [confirming, setConfirming] = useState(false);
+  const blocked = blockedLabel(off);
+  /*
+   * The admin's choice is theirs: the switch shows off and can't be pressed, as the person's own
+   * switch in Notifications does, and the person's choice is kept for when it is back on.
+   */
+  const locked = off === "admin";
   const last = lastCheckInLine(setting.lastRun);
   const outcome = setting.lastRun?.outcome;
   /*
@@ -220,17 +228,21 @@ export function CheckInPage({
             <ItemContent>
               <ItemTitle>On</ItemTitle>
               <ItemDescription>
-                {setting.enabled
-                  ? "It looks on its own, and tells you when something needs you."
-                  : "Paused. It won't look until you turn it on."}
+                {!setting.enabled
+                  ? "Paused. It won't look until you turn it on."
+                  : off === "admin"
+                    ? "It looks again once your admin turns proactivity back on."
+                    : off === "self"
+                      ? "It looks again once you turn proactivity back on in Notifications."
+                      : "It looks on its own, and tells you when something needs you."}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
               {/* Binary and immediate: it takes effect when switched, there is no save. */}
               <Switch
                 aria-label="Proactivity on"
-                checked={setting.enabled}
-                disabled={change.isPending}
+                checked={setting.enabled && !locked}
+                disabled={change.isPending || locked}
                 onCheckedChange={(next) => {
                   if (next !== setting.enabled)
                     change.mutate({ setting, change: { kind: "toggle" } });

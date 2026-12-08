@@ -94,6 +94,29 @@ const plural = (count: number, one: string, many: string) =>
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 
+/**
+ * Whether a Bot is proactive for anybody now, last on its row, after what it did in the window:
+ * "Off now" when nobody has proactivity on with it (the admin's switch off reads so for every Bot),
+ * "On now" for one person's own Bot that is on, and how many people otherwise. A count of people
+ * under one person's name ("Marcus Bell · 0 people") read as nonsense.
+ */
+function onNow(peopleOn: number, onePersons: boolean): string {
+  if (peopleOn === 0) return "Off now";
+  if (onePersons && peopleOn === 1) return "On now";
+  return `On for ${plural(peopleOn, "person", "people")}`;
+}
+
+/** The same, as the sentence a Bot's breakdown opens with. */
+function onNowSentence(peopleOn: number, onePersons: boolean): string {
+  if (peopleOn === 0) return "Proactivity is off for it now.";
+  if (onePersons && peopleOn === 1) return "Proactivity is on for it now.";
+  return `${peopleOn === 1 ? "1 person has" : `${number(peopleOn)} people have`} proactivity on for it now.`;
+}
+
+/** One person's own Bot: not made for everyone, and somebody's by name. */
+const onePersons = (bot: CheckInBot) =>
+  !bot.systemOwned && bot.ownerless !== true && (bot.mine || !!bot.owner);
+
 /** Check-ins that reached the model, whatever they found. */
 const ran = (bot: BotCheckInMetrics) =>
   bot.runs.quiet + bot.runs.raised + bot.runs.failed;
@@ -367,9 +390,9 @@ function Activity({
               }}
               row={(one) => ({
                 note: [
-                  plural(one.metrics.peopleOn, "person", "people"),
                   plural(ran(one.metrics), "check", "checks"),
                   plural(one.metrics.items.raised, "item", "items"),
+                  onNow(one.metrics.peopleOn, onePersons(one)),
                 ].join(" · "),
                 render: (
                   <button onClick={() => setOpenBot(one.id)} type="button" />
@@ -395,9 +418,9 @@ function Activity({
           bot={bot}
           days={days}
           onClose={() => setOpenBot(undefined)}
-          whose={
+          owned={
             roster.data
-              ? whoseSentence(withOwners([bot], roster.data)[0] as CheckInBot)
+              ? (withOwners([bot], roster.data)[0] as CheckInBot)
               : null
           }
         />
@@ -422,9 +445,9 @@ function BotRow({
         <ItemTitle>{bot.name}</ItemTitle>
         <ItemDescription>
           {[
-            plural(bot.peopleOn, "person", "people"),
             plural(ran(bot), "check", "checks"),
             plural(bot.items.raised, "item", "items"),
+            onNow(bot.peopleOn, false),
           ].join(" · ")}
         </ItemDescription>
       </ItemContent>
@@ -485,14 +508,18 @@ function BotDialog({
   bot,
   days,
   onClose,
-  whose,
+  owned,
 }: {
   bot: BotCheckInMetrics;
   days: Days;
   onClose: () => void;
-  /** Whose the Bot is, since each person's copy has the same name: "General Assistant is Sam Lee's". */
-  whose: string | null;
+  /**
+   * The Bot with whose it is, since each person's copy has the same name ("General Assistant is Sam
+   * Lee's"), or null when that couldn't be read.
+   */
+  owned: CheckInBot | null;
 }) {
+  const whose = owned ? whoseSentence(owned) : null;
   const reasons = (Object.keys(SKIPPED_BECAUSE) as CheckInSkipReason[]).filter(
     (reason) => bot.runs.skipped[reason] > 0,
   );
@@ -505,7 +532,7 @@ function BotDialog({
             <div className="flex min-w-0 flex-col gap-0.5">
               <DialogTitle>{bot.name}</DialogTitle>
               <DialogDescription>
-                {`${whose ? `${whose} ` : ""}${PERIODS[days]}. ${bot.peopleOn === 1 ? "1 person has" : `${bot.peopleOn} people have`} proactivity on now.`}
+                {`${whose ? `${whose} ` : ""}${PERIODS[days]}. ${onNowSentence(bot.peopleOn, owned ? onePersons(owned) : false)}`}
               </DialogDescription>
             </div>
           </div>
