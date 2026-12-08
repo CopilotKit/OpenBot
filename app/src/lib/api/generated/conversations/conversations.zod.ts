@@ -1225,6 +1225,30 @@ export const ListConversationMessagesResponse = zod.object({
           .describe(
             "In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. Each is an attachment of the conversation, read at its attachment address by anyone in it.",
           ),
+        origin: zod
+          .object({
+            kind: zod
+              .string()
+              .describe(
+                "item, the person pressed Work on it on an item; routine, one of their routines ran. A client draws nothing for a kind it does not know.",
+              ),
+            itemId: zod
+              .string()
+              .optional()
+              .describe("For an item, the item's id."),
+            title: zod
+              .string()
+              .optional()
+              .describe("For an item, the item's title."),
+            instruction: zod
+              .string()
+              .optional()
+              .describe("For a routine, what the person wrote for it."),
+          })
+          .optional()
+          .describe(
+            "What started a turn nobody typed, on the line the app draws above it (role system): Work on it on an item a Bot raised, or a routine that ran. It is the app's own line, never something the person or a Bot said. Absent on every other message, and from a server older than this field.",
+          ),
       })
       .describe(
         "One thing said in a conversation: a person's message, or one Bot's reply.",

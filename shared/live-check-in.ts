@@ -4,10 +4,14 @@
  * Most check-ins run in a thread of their own that nobody reads. One runs where the person is
  * watching: the first look a Bot takes right after the person set it up, such as a Chief of Staff's
  * first sweep across their Bots, which runs live in their conversation with it. The server writes
- * this frame at the head of that turn's message, and the transcript recognises it to draw the turn as
- * the check-in it is ("Looking across your apps and Bots") rather than as something the person typed,
- * as `routine-firing.ts` does for a routine. Any Bot's check-in can run this way; nothing in it is a
- * Chief of Staff's own.
+ * this frame at the head of that turn's message to the Bot. Any Bot's check-in can run this way;
+ * nothing in it is a Chief of Staff's own.
+ *
+ * That message is the Bot's instruction and is never stored now (David, 2026-12-08: nothing in a
+ * person's name they didn't type), so the conversation shows only what the Bot says and the cards it
+ * draws. Conversations from before kept it as a user message: `readLiveCheckIn` is how the transcript
+ * still draws those as the check-in they were ("Looking across your apps and Bots") rather than as
+ * something the person typed.
  */
 export const LIVE_CHECK_IN_FRAME = [
   "This is a check-in your person just asked for, and they are watching this conversation now.",

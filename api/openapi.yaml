@@ -12090,7 +12090,7 @@ paths:
         - Check-ins
       operationId: workOnCheckInItem
       summary: Work on an item
-      description: 'Start an item the way this server takes work on. Where the server runs tasks in conversations of their own, it becomes a task, as startCheckInItem makes one, and `task` names it. Where it does not, no task and no conversation is made: the item is started, and `conversation` names the caller''s own conversation with the item''s Bot (made if they have none yet) and the message to send there as the caller''s own, so the Bot works on it in that conversation like any other request. One that is no longer open, or is somebody else''s, is refused.'
+      description: 'Start an item the way this server takes work on. Where the server runs tasks in conversations of their own, it becomes a task, as startCheckInItem makes one, and `task` names it. Where it does not, no task and no conversation is made: the item is started, and `conversation` names the caller''s own conversation with the item''s Bot (made if they have none yet) and the message to send there as the caller''s own, so the Bot works on it in that conversation like any other request. Sent `startInConversation`, the server starts the Bot on the item in that conversation itself, nothing is sent in the caller''s name, and `conversation.started` says so. One that is no longer open, or is somebody else''s, is refused.'
       security:
         - webSession: []
         - appOAuth:
@@ -12098,6 +12098,16 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkOnCheckInItemRequest'
+            examples:
+              startInConversation:
+                value:
+                  startInConversation: true
       responses:
         '200':
           description: The item, started, with the task it became or the conversation to work on it in.
@@ -36539,6 +36549,27 @@ components:
         sizeBytes:
           type: integer
           minimum: 0
+    TurnOrigin:
+      type: object
+      description: 'What started a turn nobody typed, on the line the app draws above it (role system): Work on it on an item a Bot raised, or a routine that ran. It is the app''s own line, never something the person or a Bot said. Absent on every other message, and from a server older than this field.'
+      required:
+        - kind
+      properties:
+        kind:
+          type: string
+          x-extensible-enum:
+            - item
+            - routine
+          description: item, the person pressed Work on it on an item; routine, one of their routines ran. A client draws nothing for a kind it does not know.
+        itemId:
+          type: string
+          description: For an item, the item's id.
+        title:
+          type: string
+          description: For an item, the item's title.
+        instruction:
+          type: string
+          description: For a routine, what the person wrote for it.
     ConversationMessage:
       type: object
       description: 'One thing said in a conversation: a person''s message, or one Bot''s reply.'
@@ -36626,6 +36657,8 @@ components:
           description: In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. Each is an attachment of the conversation, read at its attachment address by anyone in it.
           items:
             $ref: '#/components/schemas/Attachment'
+        origin:
+          $ref: '#/components/schemas/TurnOrigin'
     ConversationMessagePage:
       type: object
       required:
@@ -41791,6 +41824,13 @@ components:
             conversationId:
               type: string
               description: The task's own conversation.
+    WorkOnCheckInItemRequest:
+      type: object
+      description: How to work on an item. Every field is optional; an empty body or none works on it as before.
+      properties:
+        startInConversation:
+          type: boolean
+          description: Where the item goes to the caller's own conversation with its Bot, start the Bot on it there now, with the item as the Bot's instruction and nothing sent in the caller's name, and answer with `conversation.started` true. Absent or false, the caller is answered with the message to send, as before. Ignored where the item becomes a task.
     CheckInItemWork:
       type: object
       description: An item, started, and where the work on it goes on. Exactly one of `task` and `conversation` is set.
@@ -41830,7 +41870,10 @@ components:
               description: The caller's conversation with the item's Bot, that Bot alone.
             message:
               type: string
-              description: 'The message to send in that conversation as the caller''s own: the item''s title, its detail and where it was read.'
+              description: 'The message to send in that conversation as the caller''s own: the item''s title, its detail and where it was read. Not to be sent when `started` is true.'
+            started:
+              type: boolean
+              description: True when the server has already started the Bot on the item in that conversation, because the request asked it to (`startInConversation`). The caller then sends nothing and opens the conversation, where the Bot speaks first. Absent or false, the caller sends `message` as before.
     CheckInItemFeedbackRequest:
       type: object
       additionalProperties: false

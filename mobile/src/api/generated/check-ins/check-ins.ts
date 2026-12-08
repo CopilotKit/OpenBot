@@ -20,6 +20,7 @@ import type {
   StartedCheckInItem,
   UpdateCheckInNoteRequest,
   UpdateCheckInRequest,
+  WorkOnCheckInItemRequest,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -313,19 +314,46 @@ export const getWorkOnCheckInItemUrl = (
 };
 
 /**
- * Start an item the way this server takes work on. Where the server runs tasks in conversations of their own, it becomes a task, as startCheckInItem makes one, and `task` names it. Where it does not, no task and no conversation is made: the item is started, and `conversation` names the caller's own conversation with the item's Bot (made if they have none yet) and the message to send there as the caller's own, so the Bot works on it in that conversation like any other request. One that is no longer open, or is somebody else's, is refused.
+ * Start an item the way this server takes work on. Where the server runs tasks in conversations of their own, it becomes a task, as startCheckInItem makes one, and `task` names it. Where it does not, no task and no conversation is made: the item is started, and `conversation` names the caller's own conversation with the item's Bot (made if they have none yet) and the message to send there as the caller's own, so the Bot works on it in that conversation like any other request. Sent `startInConversation`, the server starts the Bot on the item in that conversation itself, nothing is sent in the caller's name, and `conversation.started` says so. One that is no longer open, or is somebody else's, is refused.
  * @summary Work on an item
  */
 export const workOnCheckInItem = async (
   organizationId: string,
   checkInItemId: string,
+  workOnCheckInItemRequest?: WorkOnCheckInItemRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<CheckInItemWork> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
   return apiRequest<CheckInItemWork>(
     getWorkOnCheckInItemUrl(organizationId, checkInItemId),
     {
       ...options,
       method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(workOnCheckInItemRequest),
     },
   );
 };
