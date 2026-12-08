@@ -78,7 +78,7 @@ export function FirstTaskSignIn({ resumeUrl }: { resumeUrl: string }) {
           >
             <ItemMedia className="relative flex size-11 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary sm:size-13">
               <AgentOrb size="28px" />
-              <span className="absolute -right-1 -bottom-1 flex size-5 items-center justify-center rounded-full border border-border bg-card">
+              <span className="absolute -right-1 -bottom-1 flex size-5 items-center justify-center rounded-full border border-border bg-background">
                 <IconPlus className="size-3" aria-hidden />
               </span>
             </ItemMedia>

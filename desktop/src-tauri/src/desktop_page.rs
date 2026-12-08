@@ -73,7 +73,7 @@ pub const PLUGIN: &str = "openbot-desktop";
 pub const QUIT_SHORTCUT_PAGE: &str = include_str!("quit-shortcut.js");
 
 /// The permissions a page needs for every command here.
-pub const PERMISSIONS: [&str; 47] = [
+pub const PERMISSIONS: [&str; 48] = [
     "openbot-desktop:allow-connection",
     "openbot-desktop:allow-sign-out",
     "openbot-desktop:allow-sign-in-refused",
@@ -115,6 +115,7 @@ pub const PERMISSIONS: [&str; 47] = [
     "openbot-desktop:allow-settle-ai-connection",
     "openbot-desktop:allow-usage-data",
     "openbot-desktop:allow-set-usage-data",
+    "openbot-desktop:allow-first-task-setup",
     "openbot-desktop:allow-quit",
     "openbot-desktop:allow-zoom",
     "openbot-desktop:allow-move-to-cloud",
@@ -186,7 +187,7 @@ pub async fn stop<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), Str
 
 /// Read or acknowledge the pending local setup choice for this exact launch.
 #[tauri::command]
-fn first_task_setup<R: tauri::Runtime>(
+async fn first_task_setup<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     launch: String,
     applied: Option<bool>,
@@ -844,7 +845,7 @@ mod tests {
     /// The two 1Password commands are the page's own, each with its permission, listed once.
     #[test]
     fn the_page_may_ask_the_two_1password_commands() {
-        assert_eq!(super::PERMISSIONS.len(), 47);
+        assert_eq!(super::PERMISSIONS.len(), 48);
         for permission in [
             "openbot-desktop:allow-onepassword-available",
             "openbot-desktop:allow-onepassword-fill",
