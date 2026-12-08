@@ -10,7 +10,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
-import { loadFailure } from "@/lib/load-failure";
+import { loadFailure, unavailableSaid } from "@/lib/load-failure";
 
 /**
  * The Chief of Staff in Settings → Notifications, under the person's Proactivity switch, where they
@@ -23,32 +23,37 @@ export function ChiefOfStaffSection() {
   const covered = set?.covered ?? 0;
   return (
     <PageSection title="Chief of Staff">
-      <PageRows>
-        <Item
-          data-slot="chief-of-staff-row"
-          render={<Link to="/settings/chief-of-staff" />}
-          size="sm"
-        >
-          <ItemContent>
-            <ItemTitle>
-              {set ? set.name || "Chief of Staff" : "Set up a Chief of Staff"}
-            </ItemTitle>
-            <ItemDescription>
-              {state.error
-                ? loadFailure(
-                    state.error,
-                    "Couldn't load your Chief of Staff. Try again in a moment.",
-                  )
-                : set
-                  ? `Covers ${covered === 1 ? "1 Bot" : `${covered} Bots`}. Brings you what needs you each morning.`
-                  : "One Bot that hears from all your Bots and brings you what needs you, each morning."}
-            </ItemDescription>
-          </ItemContent>
-          <ItemActions>
-            <IconChevronRight className="size-4 text-muted-foreground" />
-          </ItemActions>
-        </Item>
-      </PageRows>
+      {/* Not known yet, so not drawn as unset; and OpenBot saying why it isn't answering is said
+          once, by the page, for the whole page. */}
+      {state.isPending ||
+      (state.error && unavailableSaid(state.error)) ? null : (
+        <PageRows>
+          <Item
+            data-slot="chief-of-staff-row"
+            render={<Link to="/settings/chief-of-staff" />}
+            size="sm"
+          >
+            <ItemContent>
+              <ItemTitle>
+                {set ? set.name || "Chief of Staff" : "Set up a Chief of Staff"}
+              </ItemTitle>
+              <ItemDescription>
+                {state.error
+                  ? loadFailure(
+                      state.error,
+                      "Couldn't load your Chief of Staff. Try again in a moment.",
+                    )
+                  : set
+                    ? `Covers ${covered === 1 ? "1 Bot" : `${covered} Bots`}. Brings you what needs you each morning.`
+                    : "One Bot that hears from all your Bots and brings you what needs you, each morning."}
+              </ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              <IconChevronRight className="size-4 text-muted-foreground" />
+            </ItemActions>
+          </Item>
+        </PageRows>
+      )}
     </PageSection>
   );
 }
