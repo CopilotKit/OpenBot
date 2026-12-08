@@ -72,8 +72,17 @@ const inbox: BotCheckInMetrics = {
     failed: 12,
     skipped: skipped({ paused: 4, capped: 2 }),
   },
-  items: { raised: 47, started: 29, hidden: 9, cleared: 2, open: 7 },
-  acceptance: 29 / 38,
+  // 29 started and 3 more said useful are taken up; 9 hidden (4 of them said not useful) aren't.
+  items: {
+    raised: 47,
+    started: 29,
+    hidden: 9,
+    cleared: 2,
+    open: 7,
+    useful: 5,
+    notUseful: 4,
+  },
+  acceptance: 32 / 41,
   pinged: 44,
 };
 const fresh: BotCheckInMetrics = {
@@ -201,11 +210,11 @@ async function draw() {
   );
 }
 
-test("each Bot shows how often people started what it raised, and its breakdown counts only, skips by reason", async () => {
+test("each Bot shows how often people took up what it raised, and its breakdown counts only, skips by reason", async () => {
   const view = await draw();
   const row = await view.findByRole("button", { name: /Inbox Bot/ });
   expect(row.textContent).toContain("11 people · 1,276 checks · 47 items");
-  expect(row.textContent).toContain("76% started");
+  expect(row.textContent).toContain("78% accepted");
   // Nothing answered yet is not 0%.
   expect(
     (await view.findByRole("button", { name: /General Assistant/ }))
@@ -223,6 +232,9 @@ test("each Bot shows how often people started what it raised, and its breakdown 
   expect(dialog.textContent).toContain("Over the daily limit2");
   // A reason nothing was skipped for is left out.
   expect(dialog.textContent).not.toContain("Turned off by an admin");
+  // What people said of its items, beside where each stands.
+  expect(dialog.textContent).toContain("Useful5");
+  expect(dialog.textContent).toContain("Not useful4");
 });
 
 test("the switch turns check-ins off for the organization, and the limit saves only a whole number from 1 to 1440", async () => {

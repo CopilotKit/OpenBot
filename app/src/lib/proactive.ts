@@ -6,19 +6,27 @@ import {
 import {
   createCheckIn,
   deleteCheckIn,
+  deleteCheckInPause,
   dismissCheckInItem,
+  getCheckInNote,
+  getCheckInPause,
+  giveCheckInItemFeedback,
   listCheckInItems,
   listCheckIns,
   runCheckIn,
   updateCheckIn,
+  updateCheckInNote,
   workOnCheckInItem,
 } from "@/lib/api/generated/check-ins/check-ins";
 import type {
   LastCheckIn as ApiLastCheckIn,
   CheckIn,
   CheckInItem,
+  CheckInItemFeedbackRequest,
   CheckInItemWork,
   CheckInItemWorkConversation,
+  CheckInNote,
+  CheckInPause,
   CheckInRunAnswer,
   CreateCheckInRequest,
   UpdateCheckInRequest,
@@ -86,7 +94,63 @@ export function sourceSite(link: string): string | null {
 export const proactiveKeys = {
   settings: ["proactive", "settings"] as const,
   suggestions: ["proactive", "suggestions"] as const,
+  note: (botId: string) => ["proactive", "note", botId] as const,
+  pause: (botId: string) => ["proactive", "pause", botId] as const,
 };
+
+/**
+ * What one Bot has learned is and isn't worth raising for the person: plain lines, one for each
+ * Useful, Not useful, Hide and Start, and whatever the person wrote. Every check-in of that Bot reads
+ * it. The API's `CheckInNote`.
+ */
+export type ProactivityNote = CheckInNote;
+
+/** The longest a note may be, as the API counts it. */
+export const NOTE_MAX_CHARACTERS = 2000;
+
+/** A Bot's Proactivity, paused for the person because nothing it raised got an answer. */
+export type ProactivityPause = CheckInPause;
+
+/** Why an item wasn't useful, as the person picks it. The request's own words. */
+export type NotUsefulReason = NonNullable<
+  CheckInItemFeedbackRequest["reasons"]
+>[number];
+
+/** The reasons offered under Not useful, in the order they are shown. */
+export const NOT_USEFUL_REASONS: readonly {
+  value: NotUsefulReason;
+  label: string;
+}[] = [
+  { value: "already_knew", label: "Already knew" },
+  { value: "not_my_job", label: "Not my job" },
+  { value: "too_small", label: "Too small" },
+];
+
+export const proactivityNoteQueryOptions = (botId: string) =>
+  queryOptions({
+    queryKey: proactiveKeys.note(botId),
+    queryFn: async ({ signal }): Promise<ProactivityNote> =>
+      (
+        await getCheckInNote(organizationId(), botId, {
+          signal,
+          fallback: "Couldn't load what this Bot has learned",
+        })
+      ).checkInNote,
+  });
+
+export const proactivityPauseQueryOptions = (botId: string) =>
+  queryOptions({
+    queryKey: proactiveKeys.pause(botId),
+    queryFn: async ({ signal }): Promise<ProactivityPause | null> =>
+      (
+        await getCheckInPause(organizationId(), botId, {
+          signal,
+          fallback: "Couldn't load this Bot's Proactivity",
+        })
+      ).pause ?? null,
+    // A check-in that pauses moves the Bot's work on (`activity`): read again then.
+    ...hinted("activity"),
+  });
 
 /*
  * One read of the person's check-ins answers two questions: which Bots check in, and whether an
@@ -251,6 +315,76 @@ export const resolveSuggestionMutationOptions = (
           queryKey: botLifecycleKeys.attention,
         }),
       );
+    },
+  });
+
+/**
+ * Useful or Not useful on an item, and for Not useful, why. Both write a line in the Bot's note.
+ * Not useful also hides the item, so it leaves every list as Hide does; Useful leaves it where it is,
+ * marked.
+ */
+export const feedbackMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationFn: ({
+      id,
+      feedback,
+    }: {
+      id: string;
+      /** The Bot whose note the answer goes into. */
+      botId: string;
+      feedback: CheckInItemFeedbackRequest;
+    }) =>
+      giveCheckInItemFeedback(organizationId(), id, feedback, once(), {
+        fallback: "Couldn't send that. Try again.",
+      }),
+    onSuccess: ({ checkInItem }, { id, botId }) => {
+      queryClient.setQueryData<ProactiveSuggestion[]>(
+        proactiveKeys.suggestions,
+        (items) =>
+          checkInItem.status === "open"
+            ? items?.map((item) => (item.id === id ? checkInItem : item))
+            : items?.filter((item) => item.id !== id),
+      );
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: proactiveKeys.note(botId) }),
+        queryClient.invalidateQueries({ queryKey: proactiveKeys.pause(botId) }),
+        queryClient.invalidateQueries({
+          queryKey: botLifecycleKeys.attention,
+        }),
+      );
+    },
+  });
+
+/** The person rewrote what a Bot has learned. Its next check-in reads it as written. */
+export const writeNoteMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationFn: async ({
+      botId,
+      content,
+    }: {
+      botId: string;
+      content: string;
+    }): Promise<ProactivityNote> =>
+      (
+        await updateCheckInNote(organizationId(), botId, { content }, once(), {
+          fallback: "Couldn't save that. Try again.",
+        })
+      ).checkInNote,
+    onSuccess: (note, { botId }) => {
+      queryClient.setQueryData(proactiveKeys.note(botId), note);
+    },
+  });
+
+/** Turn a paused Bot's Proactivity back on: its check-ins run again, and the days count from now. */
+export const turnBackOnMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationFn: ({ botId }: { botId: string }) =>
+      deleteCheckInPause(organizationId(), botId, once(), {
+        fallback: "Couldn't turn it back on. Try again.",
+      }),
+    onSuccess: (_, { botId }) => {
+      queryClient.setQueryData(proactiveKeys.pause(botId), null);
+      inBackground(settleProactive(queryClient)());
     },
   });
 

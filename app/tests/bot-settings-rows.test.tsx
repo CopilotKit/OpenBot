@@ -38,9 +38,12 @@ afterAll(async () => {
 const originalFetch = global.fetch;
 /** How the Bot is set to work, as its delegation answers. */
 let delegationMode: "self" | "orchestrate" = "self";
+/** Whether the Bot's Proactivity paused for the person because nothing it raised got an answer. */
+let proactivityPaused = false;
 afterEach(() => {
   global.fetch = originalFetch;
   delegationMode = "self";
+  proactivityPaused = false;
 });
 
 const BOT: AgentProfile = {
@@ -93,6 +96,26 @@ function serving(
     if (url.includes("/bots/") && url.includes("/grants")) {
       return botGrantsResponse();
     }
+    if (url.endsWith("/bots/expenses/check-in-note"))
+      return Response.json({
+        checkInNote: {
+          botId: "expenses",
+          content:
+            '- Worth raising: "Receipt over $500"\n- Not worth raising: "Coffee receipt" (too_small)',
+          updatedAt: "2026-12-07T10:00:00Z",
+          writtenAt: null,
+        },
+      });
+    if (url.endsWith("/bots/expenses/check-in-pause"))
+      return Response.json({
+        pause: proactivityPaused
+          ? {
+              botId: "expenses",
+              pausedAt: "2026-12-06T10:00:00Z",
+              why: "Nothing this Bot raised got an answer in 14 days, so it stopped checking.",
+            }
+          : null,
+      });
     if (url.endsWith("/bots/expenses/delegation")) {
       return Response.json({
         botId: "expenses",
@@ -195,7 +218,7 @@ test("someone who neither owns the Bot nor administers the deployment does not s
   expect(view.queryByText("Sharing")).toBeNull();
 });
 
-test("the personal edition shows Routines, Skills, Apps, Computer, Approvals and Setup, in that order", async () => {
+test("the personal edition shows Routines, Proactivity, Skills, Apps, Computer, Approvals and Setup, in that order", async () => {
   serving("admin");
   const served = global.fetch;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
@@ -212,6 +235,7 @@ test("the personal edition shows Routines, Skills, Apps, Computer, Approvals and
   // Nothing else: no Memory (not offered), no Sharing (nobody to share with), no Reaching you.
   expect(titles).toEqual([
     "Routines",
+    "Proactivity",
     "Skills",
     "Apps",
     "Computer",
@@ -231,6 +255,7 @@ test("the team edition keeps the order, with Memory, then Sharing and Reaching y
   // No Computer row: this Bot has no computer of its own, and folders need OpenBot Desktop.
   expect(titles).toEqual([
     "Routines",
+    "Proactivity",
     "Memory",
     "Skills",
     "Apps",
@@ -267,6 +292,17 @@ test("the rows for routines, reach, memory and approvals say what this Bot has a
   await row("Reaching you", "Slack", "reach");
   await row("Memory", "1 source", "memory");
   await row("Approvals", "1 rule", "approvals");
+  await row("Proactivity", "2 things learned", "proactivity");
+});
+
+test("a Bot whose Proactivity paused for the person says so on its row", async () => {
+  proactivityPaused = true;
+  serving("user");
+  const view = draw(BOT);
+  expect(await view.findByText("Paused")).toBeTruthy();
+  expect(view.getByText("Proactivity").closest("a")?.getAttribute("href")).toBe(
+    "/bots/expenses/proactivity",
+  );
 });
 
 /*
