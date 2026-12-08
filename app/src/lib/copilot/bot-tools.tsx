@@ -1,5 +1,6 @@
 import { useFrontendTool, useHumanInTheLoop } from "@copilotkit/react-core/v2";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
 import {
   type CreatedBot,
@@ -21,6 +22,8 @@ import {
 } from "@/lib/agents/proposal";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { type OfferRule, useOfferedTo } from "@/lib/copilot/bot-offer";
+import { useConversation } from "@/lib/copilot/conversation";
+import { prepareBotFirstRun } from "@/lib/onboarding/starter-launch";
 import { grantPlugin, invalidatePlugins } from "@/lib/plugins/mutations";
 import { queryClient } from "@/query-client";
 
@@ -123,6 +126,8 @@ export function ProposedBotRender(props: {
 }) {
   const { data: roster } = useQuery(agentListQueryOptions());
   const createAgent = useMutation(createAgentMutationOptions(queryClient));
+  const navigate = useNavigate();
+  const startsHandoff = useConversation()?.isHandoff;
   const proposed = props.args.name?.trim().toLowerCase();
   const existing = proposed
     ? roster?.find((candidate) => candidate.name.toLowerCase() === proposed)
@@ -184,6 +189,19 @@ export function ProposedBotRender(props: {
         invalidatePlugins(queryClient);
         return outcome;
       }}
+      onCreated={
+        startsHandoff
+          ? (bot, { title }) => {
+              const launch = prepareBotFirstRun(
+                `Start the work I handed off to you: ${title}. Ask me for anything you need. After you complete a useful first run, offer a routine if the work repeats. Ask me before creating it.`,
+              );
+              void navigate({
+                to: "/channel/new",
+                search: { agent: bot.agentId, launch },
+              });
+            }
+          : undefined
+      }
       respond={props.respond}
       result={props.result}
     />

@@ -1,5 +1,5 @@
 import type { BotTemplate } from "@openbot/shared/bot-templates";
-import { useNavigate } from "@tanstack/react-router";
+import { type NavigateOptions, useNavigate } from "@tanstack/react-router";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
 
 /** Just longer than the sheet's 200ms exit, so it has finished sliding away before the page changes. */
@@ -19,27 +19,30 @@ export function PageNewBotSheet({
   open,
   onClose,
   template,
+  autoCreateKey,
+  createdDestination,
 }: {
   open: boolean;
   /** Takes `?new` away from the page's address. */
   onClose: (replace?: boolean) => void;
   template?: BotTemplate;
+  autoCreateKey?: string;
+  /** Onboarding can open the Bot's first conversation instead of its profile. */
+  createdDestination?: (agentId: string) => NavigateOptions;
 }) {
   const navigate = useNavigate();
   return (
     <NewBotSheet
+      autoCreateKey={autoCreateKey}
       onClose={() => onClose()}
       onCreated={(agentId) => {
+        const destination = createdDestination?.(agentId) ?? {
+          params: { agentId },
+          search: {},
+          to: "/bots/$agentId",
+        };
         onClose(true);
-        window.setTimeout(
-          () =>
-            void navigate({
-              params: { agentId },
-              search: {},
-              to: "/bots/$agentId",
-            }),
-          SHEET_CLOSE_MS,
-        );
+        window.setTimeout(() => void navigate(destination), SHEET_CLOSE_MS);
       }}
       open={open}
       template={template}

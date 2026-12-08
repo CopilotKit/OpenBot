@@ -10,6 +10,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import type {
   HeldConfiguration,
   ModelChoice,
@@ -798,6 +799,64 @@ test("leaving a Claude plan sign-in that waits for the browser stops it", async 
       invokeCalls.some((call) => call.command === "cancel_claude_sign_in"),
     ).toBe(true),
   );
+});
+
+test("first-run setup stages a subscription and API key before explicitly continuing", async () => {
+  const submitted: ModelChoice[][] = [];
+  invokeHandler = async (command) => {
+    if (command === "providers") return providers;
+    if (command === "begin_chatgpt_sign_in") return "https://chatgpt.test";
+    if (command === "finish_chatgpt_sign_in") return "chatgpt-test-session";
+    throw new Error(`unexpected command ${command}`);
+  };
+
+  function FirstRunPicker() {
+    const [choices, setChoices] = useState<ModelChoice[]>([]);
+    return (
+      <ProviderPicker
+        chosen={null}
+        held={{}}
+        root="/tmp/openbot-provider-root"
+        setupProviders={choices}
+        onChoose={(choice) => setChoices((previous) => [...previous, choice])}
+        onContinueSetup={() => submitted.push(choices)}
+      />
+    );
+  }
+
+  const view = render(<FirstRunPicker />);
+  expect(view.getByRole("button", { name: "Continue" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+  await pick(view, /OpenAI/);
+  await userEvent.click(
+    view.getByRole("button", { name: "Sign in with OpenAI" }),
+  );
+  await view.findByRole(
+    "radio",
+    { name: /OpenAI.*Default/ },
+    { timeout: 2000 },
+  );
+  expect(submitted).toEqual([]);
+
+  await pick(view, /Anthropic/);
+  await userEvent.click(view.getByRole("tab", { name: "Use an API key" }));
+  await userEvent.type(
+    view.getByLabelText("Anthropic API key"),
+    "test-api-key",
+  );
+  await userEvent.click(view.getByRole("button", { name: "Add provider" }));
+  expect(view.getByRole("radio", { name: /Anthropic.*Added/ })).toBeTruthy();
+  expect(submitted).toEqual([]);
+
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
+  expect(submitted).toEqual([
+    [
+      { provider: "openai", login: "plan", token: "chatgpt-test-session" },
+      { provider: "anthropic", login: "api-key", apiKey: "test-api-key" },
+    ],
+  ]);
 });
 
 test("a saved provider-scoped plan session enables continue without exposing a token", async () => {

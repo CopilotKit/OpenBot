@@ -470,3 +470,86 @@ main:has(> .sheet.welcome.page-first) .rail .tile.with-marks > .cloud-marks {
     margin-top: 24px;
   }
 }
+
+fieldset.first-task-choices {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  margin: 16px 0;
+  padding: 0;
+  border: 0;
+}
+
+.first-task-choices legend {
+  margin: 0 0 10px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.first-task-mark {
+  position: relative;
+}
+
+.first-task-orb-plus {
+  position: absolute;
+  inset-inline-end: -3px;
+  inset-block-end: -3px;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--card);
+  font-size: var(--text-xs);
+  line-height: 1;
+}
+
+.first-task-template-heading {
+  margin: 6px 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.first-task-template-options {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.first-task-template-options .tile-option {
+  color: var(--text-primary);
+}
+
+.first-task-template-tooltip {
+  position: absolute;
+  z-index: 1;
+  inset-block-end: 100%;
+  inset-inline: 0;
+  width: fit-content;
+  max-width: min(100%, 20rem);
+  margin: 0 auto 4px;
+  padding: 6px 12px;
+  border-radius: var(--radius-xl);
+  background: var(--foreground);
+  color: var(--background);
+  font-size: var(--text-sm);
+  visibility: hidden;
+}
+
+.first-task-template-options
+  li:hover
+  > .first-task-template-tooltip:not([data-dismissed="true"]),
+.first-task-template-options:not(:has(li:hover))
+  li:has(:focus-visible)
+  > .first-task-template-tooltip:not([data-dismissed="true"]) {
+  visibility: visible;
+}
+
+.first-task-choices button:is(.tile, .tile-option):hover:not(:disabled) {
+  background: var(--muted);
+}

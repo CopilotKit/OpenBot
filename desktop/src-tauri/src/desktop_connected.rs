@@ -659,6 +659,8 @@ pub async fn connect_to_openbot<R: tauri::Runtime>(
     address: String,
     screen: Option<openbot_desktop_lib::telemetry::ConnectScreen>,
     waited_ms: Option<u64>,
+    starter: Option<String>,
+    launch: Option<String>,
 ) -> Result<(), Problem> {
     let asked = std::time::Instant::now();
     log::info!("[connect] asked");
@@ -667,7 +669,29 @@ pub async fn connect_to_openbot<R: tauri::Runtime>(
     let opened = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let opening = opened.clone();
     let forward = app.clone();
-    let connected = blocking(move || connect_now(&app, &address, &opening)).await;
+    let next = starter_destination(starter.as_deref(), launch.as_deref())?;
+    let launch = launch
+        .filter(|_| starter.is_some())
+        .map(|id| format!("desktop-{id}"));
+    let connected = blocking(move || {
+        if let Some(id) = launch.as_ref() {
+            state(&app)
+                .first_task
+                .lock()
+                .unwrap()
+                .replace((id.clone(), None, false));
+        }
+        let result = connect_now(&app, &address, &opening, &next);
+        if result.is_err() && launch.is_some() {
+            let shell = state(&app);
+            let mut pending = shell.first_task.lock().unwrap();
+            if pending.as_ref().map(|(id, _, _)| id) == launch.as_ref() {
+                *pending = None;
+            }
+        }
+        result
+    })
+    .await;
     openbot_desktop_lib::logging::outcome("connect", asked, &connected);
     if let (Ok(()), Some(screen)) = (&connected, screen) {
         crate::desktop_telemetry::connected(&forward, screen, waited_ms, asked.elapsed());
@@ -1194,15 +1218,28 @@ async fn blocking<T: Send + 'static>(
         .and_then(|done| done)
 }
 
+pub(crate) fn starter_destination(
+    starter: Option<&str>,
+    launch: Option<&str>,
+) -> Result<String, Problem> {
+    let Some(starter) = starter else {
+        return Ok("/".to_owned());
+    };
+    launch
+        .and_then(|launch| relay::starter_destination(starter, launch))
+        .ok_or_else(|| Problem::plain("OpenBot could not open that starter task."))
+}
+
 fn connect_now<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     typed: &str,
     opened: &std::sync::atomic::AtomicBool,
+    next: &str,
 ) -> Result<(), Problem> {
     let (address, metadata) = address::check(typed)?;
     // That OpenBot signs the window in itself: no relay, and no token of this app's.
     if metadata.window.is_some() {
-        return connect_window_now(app, &address, &metadata, opened, "/");
+        return connect_window_now(app, &address, &metadata, opened, next);
     }
     let attempt = Arc::new(sign_in::Attempt::default());
     if let Some(earlier) = state(app)
@@ -1248,8 +1285,13 @@ fn connect_now<R: tauri::Runtime>(
     // No organisation named: the app works in the one the person picked as they signed in, which
     // the token keeps, until they pick another in the switcher.
     let chosen = choice::signed_in_at(&address);
-    let shown = show(app, session.clone(), chosen.organization_id.as_deref(), "/")
-        .and_then(|()| keep(app, &chosen));
+    let shown = show(
+        app,
+        session.clone(),
+        chosen.organization_id.as_deref(),
+        next,
+    )
+    .and_then(|()| keep(app, &chosen));
     if shown.is_err() {
         stop_relay(app);
         let _ = session.sign_out(keep_browser);
@@ -1285,7 +1327,7 @@ fn connect_window_now<R: tauri::Runtime>(
     };
     let host = openbot_desktop_lib::connected::host_of(address);
     let attempt = begin_attempt(app);
-    let code = window::sign_in_with_browser(&window, &host, &attempt, sign_in::WAIT, |to| {
+    let code = window::sign_in_with_browser(&window, &host, &attempt, sign_in::WAIT, next, |to| {
         opened.store(true, std::sync::atomic::Ordering::SeqCst);
         open_in_browser(to)
     });
@@ -2023,7 +2065,12 @@ pub fn connect_at_launch_for_test<R: tauri::Runtime>(app: &tauri::AppHandle<R>, 
         let shown = if signed_in {
             show_connected_now(&app)
         } else {
-            connect_now(&app, &address, &std::sync::atomic::AtomicBool::new(false))
+            connect_now(
+                &app,
+                &address,
+                &std::sync::atomic::AtomicBool::new(false),
+                "/",
+            )
         };
         openbot_desktop_lib::logging::outcome(
             "connect test launch",

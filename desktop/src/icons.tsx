@@ -9,6 +9,8 @@ import {
   ArrowUpRight01Icon,
   BookOpen01Icon,
   Building03Icon,
+  Calendar03Icon,
+  ChartHistogramIcon,
   CheckListIcon,
   CheckmarkCircle02Icon,
   Clock01Icon,
@@ -25,6 +27,7 @@ import {
   Notification01Icon,
   Plug01Icon,
   Robot01Icon,
+  SearchList02Icon,
   ServerStack01Icon,
   SlidersHorizontalIcon,
   SourceCodeIcon,
@@ -87,6 +90,8 @@ export const IconBell = defineIcon("bell", Notification01Icon);
 export const IconBook = defineIcon("book", BookOpen01Icon);
 export const IconBrain = defineIcon("brain", AiBrain01Icon);
 export const IconBuilding = defineIcon("building", Building03Icon);
+export const IconCalendarTime = defineIcon("calendar-time", Calendar03Icon);
+export const IconChartBar = defineIcon("chart-bar", ChartHistogramIcon);
 export const IconChecks = defineIcon("checks", TickDouble02Icon);
 export const IconCircleCheck = defineIcon(
   "circle-check",
@@ -118,3 +123,5 @@ export const IconTarget = defineIcon("target", Target01Icon);
 export const IconUser = defineIcon("user", UserIcon);
 export const IconUsers = defineIcon("users", UserGroupIcon);
 export const IconUsersGroup = defineIcon("users-group", UserMultipleIcon);
+
+export const IconZoomQuestion = defineIcon("zoom-question", SearchList02Icon);

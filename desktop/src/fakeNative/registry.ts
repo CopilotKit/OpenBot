@@ -62,6 +62,7 @@ export const COMMANDS = [
   "providers",
   "quit_status",
   "record_ai_connection_chosen",
+  "save_setup_ai_provider",
   "record_setup_event",
   "reset_leftover_database",
   "resize_podman_machine",

@@ -55,6 +55,8 @@ export type ProposedBotCardProps = {
   /** The recorded answer, once there is one. Completed cards show it instead of controls. */
   result?: string;
   create: (values: AgentFormValues, skills: string[]) => Promise<CreatedBot>;
+  /** Called once creation succeeded and the tool has been answered. */
+  onCreated?: (bot: CreatedBot, values: AgentFormValues) => void;
 };
 
 export function ProposedBotCard({
@@ -63,6 +65,7 @@ export function ProposedBotCard({
   respond,
   result,
   create,
+  onCreated,
 }: ProposedBotCardProps) {
   const [sending, setSending] = useState<"create" | "decline" | null>(null);
   /**
@@ -125,6 +128,7 @@ export function ProposedBotCard({
      * a second one. The answer carries its id, which is what the completed card links to.
      */
     await answer(respond, botCardAnswer.created(outcome));
+    onCreated?.(outcome, values);
   };
 
   const decline = async () => {

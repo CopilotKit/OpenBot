@@ -81,6 +81,7 @@ export const MEETING_BRIEFING_TEMPLATE: BotTemplate = {
   icon: "IconUsersGroup",
   needs:
     "Give it your calendar and email apps. Your CRM, meeting notes and chat apps make its briefs better.",
+  firstTask: "Brief me on my next meeting.",
   examples: [
     "Prep me for my next customer meeting.",
     "Who's coming to Thursday's 2pm, and what have we promised them?",

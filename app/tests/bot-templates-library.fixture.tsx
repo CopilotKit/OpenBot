@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
+import type { AgentChannel } from "@/lib/channels/queries";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
 import { appsSettingResponse } from "./admin-settings-api";
@@ -12,6 +13,12 @@ import {
 } from "./apps-api";
 import { appAccessRequestsResponse } from "./bot-grants-api";
 import { connectionPage, connectionsCall } from "./connections-api";
+import {
+  CONVERSATIONS_PATH,
+  conversationOf,
+  conversationPath,
+  ROUTE_PATH,
+} from "./conversations-api";
 
 /**
  * The whole app as main.tsx mounts it, on the real route tree (app/src/routeTree.gen.ts), for
@@ -96,6 +103,7 @@ function problem(status: number, code: string): Response {
 
 type Bot = Record<string, unknown> & { id: string; name: string };
 const bots: Bot[] = [];
+const conversations: AgentChannel[] = [];
 type Skill = {
   slug: string;
   title: string;
@@ -292,8 +300,49 @@ async function answer(
       ? new Promise<Response>(() => {})
       : Response.json({ given: [] });
 
-  if (method === "GET" && path === `${BASE}/conversations`)
-    return Response.json({ conversations: [], nextCursor: null });
+  if (path === CONVERSATIONS_PATH) {
+    if (method === "GET")
+      return Response.json({
+        conversations: conversations.map(conversationOf),
+        nextCursor: null,
+      });
+    if (method === "POST") {
+      const id = `template-chat-${conversations.length + 1}`;
+      const channel: AgentChannel = {
+        id,
+        name:
+          bots.find((bot) => bot.id === body.botIds[0])?.name ??
+          "New conversation",
+        threadId: id,
+        agentIds: body.botIds,
+        active: true,
+        lastMessageAt: null,
+      };
+      conversations.push(channel);
+      return Response.json(
+        { conversation: conversationOf(channel) },
+        { status: 201 },
+      );
+    }
+  }
+  if (method === "GET") {
+    const knownChannel = conversations.find(
+      ({ id }) => path === conversationPath(id),
+    );
+    if (knownChannel)
+      return Response.json({ conversation: conversationOf(knownChannel) });
+  }
+  if (path === ROUTE_PATH && method === "POST") {
+    const bot = bots.find(({ id }) => id === body.botId);
+    if (!bot) return problem(404, "NOT_FOUND");
+    return Response.json({
+      botId: bot.id,
+      name: bot.name,
+      reason: "Selected Bot",
+      fallback: false,
+      viaMention: false,
+    });
+  }
 
   // The Apps pages: open to everyone, Notion connected.
   if (path === `${BASE}/settings/apps`) return appsSettingResponse(false);

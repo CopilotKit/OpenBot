@@ -149,6 +149,7 @@ pub fn sign_in_with_browser(
     host: &str,
     attempt: &Attempt,
     wait: Duration,
+    next: &str,
     open: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<Code, Problem> {
     let failed = |detail: String| Kind::SignInFailed.problem(host, detail);
@@ -170,6 +171,16 @@ pub fn sign_in_with_browser(
         ("state", state.as_str()),
         ("redirect_uri", redirect.as_str()),
     ]);
+    // The browser can show the chosen task during hosted signup. The window
+    // still gets its full destination only when it redeems the code.
+    if let Ok(destination) = address.join(next) {
+        if destination.origin() == address.origin() && destination.path() == "/channel/new" {
+            if let Some((_, starter)) = destination.query_pairs().find(|(key, _)| key == "starter")
+            {
+                address.query_pairs_mut().append_pair("starter", &starter);
+            }
+        }
+    }
     open(address.as_str())
         .map_err(|error| failed(format!("could not open the browser: {error}")))?;
     let (code, mut tab) = sign_in::wait_for_code(&listener, &state, attempt, wait, host)?;
@@ -632,6 +643,7 @@ mod tests {
             &host_of(&address),
             &Attempt::default(),
             Duration::from_secs(20),
+            "/channel/new?starter=template-deep-research&launch=desktop-launch",
             open,
         )
         .unwrap();
@@ -643,6 +655,8 @@ mod tests {
         assert!(asked["redirect_uri"].starts_with("http://127.0.0.1:"));
         assert!(asked["redirect_uri"].ends_with("/callback"));
         assert!(!asked.contains_key("code_verifier"));
+        assert_eq!(asked["starter"], "template-deep-research");
+        assert!(!asked.contains_key("launch"));
 
         // From another origin it is refused, and the code is still good.
         assert_eq!(redeem(&openbot, "https://evil.example", &code).0, 403);
@@ -709,6 +723,7 @@ mod tests {
                 &host,
                 &Attempt::default(),
                 Duration::from_secs(20),
+                "/",
                 open,
             )
             .expect_err(person);
@@ -722,6 +737,7 @@ mod tests {
             &host,
             &Attempt::default(),
             Duration::from_millis(800),
+            "/",
             open,
         )
         .expect_err("never came back");

@@ -332,6 +332,92 @@ for (const engine of engines)
       await browser?.close();
     }, 30_000);
 
+    test("an onboarding template opens the existing prefilled form without creating a Bot", async () => {
+      if (!PLAN) throw new Error("Plan My Day template is missing");
+      const page = await open(
+        browser,
+        "/channel/new?starter=template-plan-my-day",
+        "light",
+        1440,
+      );
+      try {
+        await page.waitForURL(/\/bots\/templates\/plan-my-day\?new=true$/);
+        const sheet = page.getByRole("dialog", { name: "New Bot" });
+        await sheet.getByRole("textbox", { name: "Name" }).waitFor();
+        expect(
+          await sheet.getByRole("textbox", { name: "Name" }).inputValue(),
+        ).toBe(PLAN.name);
+        expect(
+          (await writesOf(page)).some(
+            ({ method, path }) => method === "POST" && path.endsWith("/bots"),
+          ),
+        ).toBe(false);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+
+    for (const [template, firstMessage] of [
+      [PLAN, "Plan my day."],
+      [DEEP_RESEARCH, undefined],
+    ] as const) {
+      test(`an onboarding template creates its Bot and opens a first chat (${template?.id})`, async () => {
+        if (!template) throw new Error("Template is missing");
+        const page = await open(browser, "/bots/templates", "light", 1440);
+        const launch = "613683fb-18f5-4ba4-8236-2f2ac0f26837";
+        try {
+          await page.addInitScript(
+            ({ key, starter }) => {
+              if (!sessionStorage.getItem(key))
+                sessionStorage.setItem(key, starter);
+            },
+            {
+              key: `openbot:first-task:${launch}`,
+              starter: `template-${template.id}`,
+            },
+          );
+          await page.goto(
+            `${ORIGIN}/channel/new?starter=template-${template.id}&launch=${launch}`,
+          );
+          await page.waitForURL(/\/channel\/template-chat-1$/, {
+            timeout: 15_000,
+          });
+          const writes = await writesOf(page);
+          const creates = writes.filter(
+            ({ method, path }) => method === "POST" && path.endsWith("/bots"),
+          );
+          expect(creates).toHaveLength(1);
+          expect(creates[0]?.body).toMatchObject({
+            name: template.name,
+            roleDescription: template.instructions,
+            visibility: "private",
+          });
+          expect(granted(writes, "agent_1")).toHaveLength(
+            template.skills.length,
+          );
+          const routed = writes.find(({ path }) =>
+            path.endsWith("/conversations/route"),
+          )?.body;
+          expect(routed).toMatchObject({ botId: "agent_1" });
+          if (firstMessage) {
+            expect(routed?.text).toBe(firstMessage);
+          } else {
+            expect(routed?.text).toContain(template.summary);
+            expect(routed?.text).toContain("ask_person");
+            expect(routed?.text).toContain("three short, selectable options");
+          }
+          expect(
+            writes.find(
+              ({ method, path }) =>
+                method === "POST" && path.endsWith("/conversations"),
+            )?.body,
+          ).toMatchObject({ botIds: ["agent_1"] });
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+    }
+
     test("the Templates tab searches and filters its cards, every card opens its details, and Use template makes a Bot with the template's name, instructions and skills, twice; New Bot opens blank with Browse templates", async () => {
       if (!BI || !PLAN) throw new Error("no templates");
       const page = await open(browser, "/bots", "light", 1440);

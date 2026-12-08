@@ -7,6 +7,7 @@ import {
   CLOUD_SIGN_IN_TITLE,
   CloudSignIn,
 } from "@/components/auth/cloud-sign-in";
+import { FirstTaskSignIn } from "@/components/auth/first-task-sign-in";
 import { ProviderLogo } from "@/components/auth/provider-logo";
 import { Trademarked } from "@/components/edition/brand-name";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,7 @@ import {
   verifierPathFor,
 } from "@/lib/auth/resume";
 import {
+  inDesktopCookieMode,
   signInWithBrowser,
   startsWindowSignIn,
   windowReturnPath,
@@ -243,6 +245,17 @@ function SignScreen() {
     opacity: 1,
     ...(prefersReducedMotion ? {} : { transform: "translateY(0px)" }),
   };
+
+  // Preview the real route on a hosted dev deployment while the starter launch is reviewed.
+  if (
+    import.meta.env.DEV &&
+    import.meta.env.VITE_OPENBOT_FIRST_TASK_PREVIEW === "1" &&
+    hosted &&
+    resumeUrl === window.location.origin &&
+    !inDesktopCookieMode()
+  ) {
+    return <FirstTaskSignIn resumeUrl={resumeUrl} />;
+  }
 
   return (
     <div className="flex min-h-dvh w-full flex-col items-center pb-24">

@@ -106,6 +106,7 @@ let saves: number[];
 let completed: boolean;
 let completeFail: boolean;
 let named: string | null;
+let hasOrganizationAi: boolean;
 let localEvaluation: boolean;
 /** What the API's `setup-checklist` answers. */
 let checklist: { audience: string; rows: unknown[] };
@@ -130,6 +131,7 @@ beforeEach(() => {
   completed = false;
   completeFail = false;
   named = null;
+  hasOrganizationAi = false;
   localEvaluation = false;
   checklist = {
     audience: "admin",
@@ -185,6 +187,28 @@ beforeEach(() => {
           onboarding: { step: saved, completedAt: null },
         });
       }
+      if (path === `${ME_PATH}/ai-connection` && hasOrganizationAi)
+        return Response.json({
+          connection: {
+            provider: null,
+            login: null,
+            model: null,
+            endpointHost: null,
+            keySet: false,
+            ready: false,
+            source: "none",
+            editable: false,
+            saved: [],
+            changedAt: null,
+          },
+          organization: { ready: true, provider: "openai" },
+          uses: "organization",
+          required: true,
+          available: false,
+          signIns: [],
+        });
+      if (path === `${ME_PATH}/ai-connections` && hasOrganizationAi)
+        return Response.json({ detail: "Unavailable" }, { status: 409 });
       if (path === DEPLOYMENT_PATH) {
         capabilitiesAsked += 1;
         return capabilitiesFail
@@ -1002,4 +1026,25 @@ test("a completion that fails on the last step says so, stays, and can be presse
   await waitFor(() => expect(view.getByText("Home")).toBeTruthy(), {
     timeout: 3000,
   });
+});
+
+test("a starter keeps approvals and the explicit Continue when AI is already ready", async () => {
+  named = "Maya Chen";
+  hasOrganizationAi = true;
+  const next = "/channel/new?starter=handoff";
+  const view = open(`/onboarding?next=${encodeURIComponent(next)}`);
+  await heading(view, "Connect your AI");
+  const approvalSwitch = await view.findByRole("switch", {
+    name: "Extra vigilant",
+  });
+  await waitFor(() =>
+    expect(approvalSwitch.hasAttribute("data-disabled")).toBe(false),
+  );
+  fireEvent.click(approvalSwitch);
+  await waitFor(() => expect(askFirst).toBe(true));
+  expect(searchOf(view).step).toBe("ai");
+  expect(completed).toBe(false);
+  const proceed = (await view.findAllByRole("button", { name: "Continue" }))[0];
+  fireEvent.click(proceed);
+  await waitFor(() => expect(completed).toBe(true));
 });

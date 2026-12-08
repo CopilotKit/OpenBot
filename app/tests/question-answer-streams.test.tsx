@@ -15,6 +15,7 @@ import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import type { Question } from "@/lib/api/generated/model";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import {
   type AgentChannel,
@@ -90,6 +91,7 @@ const PUT_TO_PERSON =
 let originalFetch: typeof fetch;
 /** Whether the question is waiting on the person, as the server's inbox and badge count it. */
 let open = true;
+let parts: Question["parts"];
 /** The thread's stored messages, as a reload reads them. */
 let history: Message[] = ASKED;
 /** The next run asks the question (and saves it, as the server does) rather than working. */
@@ -255,6 +257,7 @@ beforeAll(() => {
                   threadId: channel.threadId,
                   channelId: channel.id,
                   question: QUESTION,
+                  parts,
                   createdAt: "2026-11-06T00:00:00.000Z",
                 },
               ]
@@ -340,6 +343,7 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   open = true;
+  parts = undefined;
   history = ASKED;
   nextRunAsks = false;
   answers = [];
@@ -381,6 +385,31 @@ function conversation() {
     </QueryClientProvider>,
   );
 }
+
+test("a suggested answer continues the conversation without typing", async () => {
+  parts = [
+    {
+      header: "Destination",
+      question: QUESTION,
+      options: ["Chicago", "Boston"],
+    },
+  ];
+  const view = conversation();
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.click(await view.findByRole("radio", { name: "Boston" }));
+  await user.click(view.getByRole("button", { name: "Send answer" }));
+
+  await waitFor(() =>
+    expect(answers).toEqual([
+      { response: "Destination: Boston", inConversation: true },
+    ]),
+  );
+  await view.findByText(WORKING, {}, { timeout: 5_000 });
+  expect(runs[0]?.messages.at(-1)).toMatchObject({
+    role: "user",
+    content: expect.stringContaining("Destination: Boston"),
+  });
+});
 
 /*
  * Seen on OpenBot Cloud: the Bot asked one question, its card sat on the message box, and the box

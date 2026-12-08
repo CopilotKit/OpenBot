@@ -30,8 +30,8 @@ const SECTIONS: Section[] = ["Account", "Install", "AI", "Start"];
  * A click makes it notice you for half a second (`orbNotice.ts`). It stays decoration: no role, no
  * focus stop, and the normal pointer, since nothing depends on the click.
  */
-function Orb({ size }: { size: number }) {
-  const box = useRef<HTMLDivElement>(null);
+export function SetupOrb({ size }: { size: number }) {
+  const box = useRef<HTMLSpanElement>(null);
   useEffect(() => (box.current ? noticeOnClick(box.current) : undefined), []);
   const sizing = agentOrbSizing(size);
   const boxStyle = {
@@ -62,15 +62,15 @@ function Orb({ size }: { size: number }) {
     height: "100%",
   } as CSSProperties;
   return (
-    <div className="orb" ref={box} style={boxStyle}>
-      <div className="agent-orb" style={discStyle}>
+    <span className="orb" ref={box} style={boxStyle}>
+      <span className="agent-orb" style={discStyle}>
         <span className="agent-orb-layer agent-orb-sheen" />
         <span className="agent-orb-layer agent-orb-rim" />
-      </div>
+      </span>
       <style href="openbot-agent-orb" precedence="default">
         {AGENT_ORB_CSS}
       </style>
-    </div>
+    </span>
   );
 }
 
@@ -92,7 +92,7 @@ export function Lockup({
 }) {
   return (
     <div className="lockup" aria-hidden="true">
-      <Orb size={size} />
+      <SetupOrb size={size} />
       <span>
         OpenBot
         <sup className="trademark" aria-hidden="true">

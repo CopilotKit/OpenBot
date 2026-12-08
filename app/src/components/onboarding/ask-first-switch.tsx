@@ -1,5 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useId } from "react";
 import {
+  ALWAYS_ASKS_SHORT,
   ASK_FIRST_DESCRIPTION,
   ASK_FIRST_TITLE,
 } from "@/components/approvals/ask-first-copy";
@@ -19,6 +21,27 @@ import {
 } from "@/lib/approvals";
 import { loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
+
+export function AskFirstSection() {
+  const heading = useId();
+  return (
+    <section
+      aria-labelledby={heading}
+      className="flex flex-col gap-3 text-left"
+    >
+      <div className="flex flex-col gap-1">
+        <h2 className="text-lg font-semibold text-pretty" id={heading}>
+          Choose when Bots ask
+        </h2>
+        <p className="text-pretty text-muted-foreground">{ALWAYS_ASKS_SHORT}</p>
+      </div>
+      <AskFirstSwitch />
+      <p className="text-sm text-pretty text-muted-foreground">
+        You can change this anytime in Settings.
+      </p>
+    </section>
+  );
+}
 
 /**
  * The approval step's one setting, offered on the step rather than described: Extra vigilant, the

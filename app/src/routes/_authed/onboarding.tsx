@@ -8,9 +8,8 @@ import {
 } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
 import * as React from "react";
-import { ALWAYS_ASKS_SHORT } from "@/components/approvals/ask-first-copy";
 import { useAiStep } from "@/components/onboarding/ai-step";
-import { AskFirstSwitch } from "@/components/onboarding/ask-first-switch";
+import { AskFirstSection } from "@/components/onboarding/ask-first-switch";
 import { BookingCalendar } from "@/components/onboarding/booking-calendar";
 import { BusinessReel } from "@/components/onboarding/demos/business-reel";
 import { IntroReel } from "@/components/onboarding/demos/intro-reel";
@@ -41,6 +40,7 @@ import {
 import { BUSINESS_URL } from "@/lib/openbot-for-business";
 import { setupChecklistQueryOptions } from "@/lib/setup/queries";
 import { queryClient } from "@/query-client";
+import { firstTaskFromDestination } from "../../../../shared/first-task";
 
 const PRODUCT = appConfig.brand.productName;
 
@@ -140,30 +140,7 @@ function welcomeStep(computer: boolean): OnboardingStep {
     id: "welcome",
     title: `Welcome to ${PRODUCT}`,
     intro: () => (
-      <StepIntro
-        after={
-          <section
-            aria-labelledby="onboarding-permissions"
-            className="flex flex-col gap-3 text-left"
-          >
-            <div className="flex flex-col gap-1">
-              <h2
-                className="text-lg font-semibold text-pretty"
-                id="onboarding-permissions"
-              >
-                Choose when Bots ask
-              </h2>
-              <p className="text-pretty text-muted-foreground">
-                {ALWAYS_ASKS_SHORT}
-              </p>
-            </div>
-            <AskFirstSwitch />
-            <p className="text-sm text-pretty text-muted-foreground">
-              You can change this anytime in Settings.
-            </p>
-          </section>
-        }
-      >
+      <StepIntro after={<AskFirstSection />}>
         <p>Give work to Bots in plain words. They tell you when it's done.</p>
       </StepIntro>
     ),
@@ -317,6 +294,7 @@ function OnboardingSteps() {
    * away, has it as their only step, and its button takes them into the app.
    */
   const personal = useQuery(personalAiConnectionQueryOptions());
+  const task = firstTaskFromDestination(search.next);
   const [aiNeeded] = React.useState(() => needsAiConnection(personal.data));
   const [onboarded] = React.useState(
     () =>
@@ -326,8 +304,8 @@ function OnboardingSteps() {
   const ids: StepId[] = onboarded
     ? ["ai"]
     : [
-        "welcome",
-        ...(aiNeeded ? (["ai"] as const) : []),
+        ...(task ? [] : (["welcome"] as const)),
+        ...(aiNeeded || task ? (["ai"] as const) : []),
         ...(capabilities?.localEvaluation ? (["selfhost"] as const) : []),
         ...(nameKnown ? [] : (["name"] as const)),
       ];
@@ -349,6 +327,7 @@ function OnboardingSteps() {
     if (
       found &&
       ids.includes("ai") &&
+      aiNeeded &&
       !aiConnected &&
       ids.indexOf(found) > ids.indexOf("ai")
     )
@@ -374,6 +353,7 @@ function OnboardingSteps() {
   const [arrivedPastAi] = React.useState(
     () =>
       !onboarded &&
+      !task &&
       !aiNeeded &&
       (isStepId(search.step)
         ? search.step
@@ -479,7 +459,7 @@ function OnboardingSteps() {
 
   const name = useNameStep({ finish, finished });
   const selfhost = useBookDemoStep();
-  const ai = useAiStep();
+  const ai = useAiStep(task);
   /*
    * The checklist says whether there is a Bot computer, and the intro shows one only where there
    * is. Until it answers, the usual case: a computer that is there.

@@ -1,4 +1,7 @@
-import { CopilotChatSuggestionView } from "@copilotkit/react-core/v2";
+import {
+  CopilotChatSuggestionView,
+  type CopilotChatSuggestionViewProps,
+} from "@copilotkit/react-core/v2";
 import { isStarterTourAgent } from "@openbot/shared/starter-tour";
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -42,7 +45,13 @@ function EligibleStarterSuggestions(props: Props) {
   return <StarterSuggestionChoices {...props} />;
 }
 
-function StarterSuggestionChoices({ onSelect, disabled = false }: Props) {
+export function StarterSuggestionChoices({
+  onSelect,
+  disabled = false,
+  suggestions = STARTER_SUGGESTIONS,
+}: Pick<Props, "onSelect" | "disabled"> & {
+  suggestions?: CopilotChatSuggestionViewProps["suggestions"];
+}) {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
@@ -51,7 +60,7 @@ function StarterSuggestionChoices({ onSelect, disabled = false }: Props) {
   const choose = async (index: number) => {
     if (disabled || sendingRef.current) return;
     setError(null);
-    const suggestion = STARTER_SUGGESTIONS[index];
+    const suggestion = suggestions[index];
     if (!suggestion) return;
     if (
       suggestion === INTERACTIVE_STARTER &&
@@ -89,7 +98,7 @@ function StarterSuggestionChoices({ onSelect, disabled = false }: Props) {
       className="relative mb-3 w-full max-w-2xl px-3 [&>div]:gap-1 [&>div]:bg-transparent"
     >
       <CopilotChatSuggestionView
-        suggestions={STARTER_SUGGESTIONS}
+        suggestions={suggestions}
         suggestion={{
           disabled: disabled || sending,
           className:

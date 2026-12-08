@@ -156,6 +156,7 @@ import {
   unansweredToolCalls,
   withStoredAnswers,
 } from "@/lib/copilot/repair-history";
+import { holdPartOfHistory } from "@/lib/copilot/run-parts";
 import { releaseServerOwnedInterrupts } from "@/lib/copilot/server-owned-interrupts";
 import { watchSnapshotRemovals } from "@/lib/copilot/snapshot-removed";
 import {
@@ -179,7 +180,6 @@ import {
   TURN_INTERRUPTED,
   threadBusy,
 } from "@/lib/copilot/stopped-turn";
-import { holdPartOfHistory } from "@/lib/copilot/run-parts";
 import {
   HISTORY_PAGE,
   HISTORY_READ_CEILING_MS,
@@ -3816,7 +3816,10 @@ export function ChannelChat({
       agentId={localAgentId}
       threadId={channel.threadId}
     >
-      <ConversationProvider ask={copyShown ? null : askFromComponent}>
+      <ConversationProvider
+        ask={copyShown ? null : askFromComponent}
+        channelId={channel.id}
+      >
         <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
           <VoiceCallWidget
             call={call}

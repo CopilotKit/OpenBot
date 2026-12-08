@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useId, useRef, useState } from "react";
+import type { SetupStarter } from "../../shared/first-task";
 import { ExternalLink } from "./ExternalLink";
 import { asProblem, type Problem } from "./Problem";
 import { StatusLine } from "./SetupProgress";
@@ -144,7 +145,7 @@ export function useConnectToOpenBot({
     };
   }, []);
 
-  async function submit() {
+  async function submit(starter?: SetupStarter["id"]) {
     const typed = address.trim();
     if (!typed || phase !== "idle") return;
     attempt.current += 1;
@@ -152,7 +153,7 @@ export function useConnectToOpenBot({
     const current = () => alive.current && attempt.current === mine;
     setTrouble(null);
     try {
-      if (reopens && reopen) {
+      if (reopens && reopen && !starter) {
         setPhase("opening");
         await reopen();
         return;
@@ -175,6 +176,7 @@ export function useConnectToOpenBot({
       waiting.current = true;
       await invoke("connect_to_openbot", {
         address: checked.address,
+        ...(starter ? { starter, launch: crypto.randomUUID() } : {}),
         // The shell counts a connection that worked, since this page has gone to OpenBot by
         // the time it answers: which screen asked, and how long since the button was pressed.
         ...(screen && startedAt.current !== null

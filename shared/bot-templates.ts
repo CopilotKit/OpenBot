@@ -42,6 +42,8 @@ export type BotTemplate = {
   needs: string;
   /** Three or four things a person would ask it, on its details page. */
   examples: readonly string[];
+  /** A ready-to-send onboarding request, when the Bot has an obvious first task. */
+  firstTask?: string;
   /** The Bot's instructions: its role description, which every run carries. At most 5,000 characters. */
   instructions: string;
   /** Skills it brings, each saved as the person's own and offered on the new Bot. At least one. */

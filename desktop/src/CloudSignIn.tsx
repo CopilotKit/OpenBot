@@ -1,6 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import type { SetupStarter } from "../../shared/first-task";
 import type { Connecting } from "./ConnectToOpenBot";
 import { ExternalLink } from "./ExternalLink";
+import { FirstTaskChoices, firstTaskPreviewEnabled } from "./FirstTaskChoices";
 import { StatusLine } from "./SetupProgress";
 import { UpdateOpenBot } from "./UpdateOpenBot";
 
@@ -91,6 +93,8 @@ export function CloudSignIn({
   focus?: boolean;
 }) {
   const { phase, trouble, busy } = connecting;
+  const showStarters = firstTaskPreviewEnabled() && !trouble;
+  const attemptedStarter = useRef<SetupStarter["id"]>(undefined);
   // Where the person uses OpenBot Cloud in a browser, not the address this app calls.
   const web = cloudWebAddress();
   const host = cloudHost(web);
@@ -128,25 +132,43 @@ export function CloudSignIn({
           {trouble?.offer === "update" ? (
             <UpdateOpenBot said={trouble.problem.said} />
           ) : (
-            <div className="row">
-              <button
-                type="button"
-                ref={connecting.action}
-                disabled={busy}
-                onClick={() => void connecting.submit()}
-              >
-                {trouble?.offer === "sign-in"
-                  ? "Sign in again"
-                  : trouble && trouble.offer !== "browser"
-                    ? "Try again"
-                    : SIGN_IN_TO_CLOUD}
-              </button>
-              {trouble?.offer === "browser" && (
-                <ExternalLink className="button-link" href={web}>
-                  Open in browser
-                </ExternalLink>
-              )}
-            </div>
+            <>
+              {showStarters ? (
+                <FirstTaskChoices
+                  disabled={busy}
+                  onChoose={(id) => {
+                    attemptedStarter.current = id;
+                    void connecting.submit(id);
+                  }}
+                />
+              ) : null}
+              <div className="row">
+                {showStarters ? <span>Already have an account?</span> : null}
+                <button
+                  type="button"
+                  className={showStarters ? "text-link" : undefined}
+                  ref={connecting.action}
+                  disabled={busy}
+                  onClick={() => {
+                    if (!trouble) attemptedStarter.current = undefined;
+                    void connecting.submit(attemptedStarter.current);
+                  }}
+                >
+                  {trouble?.offer === "sign-in"
+                    ? "Sign in again"
+                    : trouble && trouble.offer !== "browser"
+                      ? "Try again"
+                      : showStarters
+                        ? "Sign in"
+                        : SIGN_IN_TO_CLOUD}
+                </button>
+                {trouble?.offer === "browser" && (
+                  <ExternalLink className="button-link" href={web}>
+                    Open in browser
+                  </ExternalLink>
+                )}
+              </div>
+            </>
           )}
           {phase === "checking" ? (
             <StatusLine>Reaching OpenBot Cloud…</StatusLine>

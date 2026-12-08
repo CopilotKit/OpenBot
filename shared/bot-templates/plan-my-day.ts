@@ -69,6 +69,7 @@ export const PLAN_MY_DAY_TEMPLATE: BotTemplate = {
   category: "Productivity",
   icon: "IconCalendarTime",
   needs: "Give it your calendar and email apps. A task app is optional.",
+  firstTask: "Plan my day.",
   examples: [
     "Plan my day",
     "Who's waiting on me, and for how long?",

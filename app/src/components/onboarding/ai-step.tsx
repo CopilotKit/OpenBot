@@ -1,7 +1,8 @@
-import { IconBuilding, IconChevronRight } from "@/components/icons";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useIsMutating, useQueries, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import AgentOrb from "@/components/agents/orb/agent-orb";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
+import { IconBuilding, IconChevronRight } from "@/components/icons";
 import { useSwitchOrganization } from "@/components/organizations/use-switch-organization";
 import {
   ChooseConnection,
@@ -20,13 +21,18 @@ import { providerById } from "@/lib/ai-connection/providers";
 import {
   type AiConnections,
   aiConnectionsQueryOptions,
+  needsAiConnection,
   type PersonalAiConnection,
   personalAiConnectionInQueryOptions,
   personalAiConnectionQueryOptions,
 } from "@/lib/ai-connection/queries";
 import type { AiConnection } from "@/lib/api/generated/model";
+import { approvalSettingsWriteKey } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { templateIcon } from "@/lib/bot-templates/library";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
+import type { SetupStarter } from "../../../../shared/first-task";
+import { AskFirstSection } from "./ask-first-switch";
 import { StepIntro } from "./onboarding-frame";
 import type { OnboardingStep } from "./onboarding-wizard";
 
@@ -49,9 +55,13 @@ import type { OnboardingStep } from "./onboarding-wizard";
  * connected has a check, so they can connect another or go on. One is enough to go on; the first is
  * the default (the server's rule), and which one is the default is changed in Settings.
  */
-export function useAiStep(): OnboardingStep {
+export function useAiStep(task?: SetupStarter): OnboardingStep {
   const personal = useQuery(personalAiConnectionQueryOptions());
   const connected = personal.data ? personal.data.uses !== "none" : false;
+  const savingApprovals =
+    useIsMutating({ mutationKey: approvalSettingsWriteKey }) > 0;
+  const TaskIcon =
+    task && "template" in task ? templateIcon(task.template.icon) : undefined;
   return {
     id: "ai",
     title: "Connect your AI",
@@ -63,17 +73,41 @@ export function useAiStep(): OnboardingStep {
     intro: () => (
       <StepIntro
         after={
-          <div className="max-lg:hidden">
-            <WayOut />
+          <div className="flex flex-col gap-6">
+            {task ? <AskFirstSection /> : null}
+            <div className="max-lg:hidden">
+              <WayOut />
+            </div>
           </div>
         }
       >
+        {task ? (
+          <Item
+            size="xs"
+            variant="outline"
+            className="my-2 w-fit max-w-full flex-nowrap bg-card"
+          >
+            <ItemMedia variant="icon">
+              {TaskIcon ? <TaskIcon aria-hidden /> : <AgentOrb size="16px" />}
+            </ItemMedia>
+            <ItemContent>
+              <span className="text-xs text-muted-foreground">
+                Your first task
+              </span>
+              <ItemTitle>{task.title}</ItemTitle>
+            </ItemContent>
+          </Item>
+        ) : null}
         <p>
           Bots need an AI model to work. Connect one or more by signing in or
           with an API key. They're personal to you and never shared with your
           organization.
         </p>
-        <p>You can add more or change them anytime in Settings.</p>
+        <p>
+          {task
+            ? "Connect as many providers as you need, then continue."
+            : "You can add more or change them anytime in Settings."}
+        </p>
       </StepIntro>
     ),
     demo: () =>
@@ -90,7 +124,10 @@ export function useAiStep(): OnboardingStep {
           </div>
         </div>
       ) : null,
-    primaryDisabled: !connected,
+    primaryDisabled:
+      Boolean(task && savingApprovals) ||
+      (!connected && (!task || needsAiConnection(personal.data))),
+    primaryLabel: task ? "Continue" : undefined,
   };
 }
 

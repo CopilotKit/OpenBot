@@ -137,6 +137,7 @@ test("the whole instruction is on screen, unclipped, before anything is created"
 test("pressing creates once and answers with what was made", async () => {
   const answers: string[] = [];
   let created = 0;
+  const handoffs: string[] = [];
   const view = routed(
     <ProposedBotCard
       args={DRAFT}
@@ -144,7 +145,11 @@ test("pressing creates once and answers with what was made", async () => {
         created += 1;
         return MADE;
       }}
+      onCreated={(bot, values) => {
+        handoffs.push(`${bot.agentId}: ${values.title}`);
+      }}
       respond={async (result) => {
+        expect(handoffs).toEqual([]);
         answers.push(String(result));
       }}
     />,
@@ -152,7 +157,10 @@ test("pressing creates once and answers with what was made", async () => {
 
   await userEvent.click(await view.findByText("Create it"));
 
-  await waitFor(() => expect(answers.length).toBe(1));
+  await waitFor(() =>
+    expect(handoffs).toEqual(["agent_1: Accounts Receivable"]),
+  );
+  expect(answers).toHaveLength(1);
   expect(created).toBe(1);
   expect(answers[0]).toBe(botCardAnswer.created(MADE));
   expect(answers[0]).toContain("Renewal Desk now exists and is private");

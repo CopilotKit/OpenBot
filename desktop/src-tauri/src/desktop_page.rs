@@ -184,6 +184,30 @@ pub async fn stop<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), Str
     Ok(())
 }
 
+/// Read or acknowledge the pending local setup choice for this exact launch.
+#[tauri::command]
+fn first_task_setup<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    launch: String,
+    applied: Option<bool>,
+) -> Result<Option<serde_json::Value>, String> {
+    let shell = app.state::<crate::Shell>();
+    let mut pending = shell.first_task.lock().unwrap();
+    let Some((expected, ask_first, local)) = pending.as_ref() else {
+        return Ok(None);
+    };
+    if *expected != launch {
+        return Ok(None);
+    }
+    if applied == Some(true) {
+        *pending = None;
+        return Ok(None);
+    }
+    Ok(Some(
+        serde_json::json!({ "askFirst": ask_first, "local": local }),
+    ))
+}
+
 /// Where OpenBot runs: on this computer, or at an address this app is connected to, with the
 /// organisation picked there. Never a token.
 #[tauri::command]
@@ -769,6 +793,7 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             settle_ai_connection,
             usage_data,
             set_usage_data,
+            first_task_setup,
             quit,
             zoom,
             connection,
