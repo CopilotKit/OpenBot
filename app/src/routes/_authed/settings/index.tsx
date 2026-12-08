@@ -26,7 +26,9 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
   formatHotkey,
   HOTKEYS,
+  hotkeyCombos,
   isHotkeyAvailable,
+  KEYBOARD_SHORTCUTS_SECTION,
 } from "@/lib/hotkeys/hotkeys";
 import { loadFirstScreenAfter } from "@/lib/route-data";
 import { instructionsQueryOptions } from "@/lib/settings/queries";
@@ -103,7 +105,7 @@ function RouteComponent() {
        * actually do rather than what somebody remembered they did. Read-only on purpose: these
        * are not rebindable, and a row with nothing to click says so by having nothing to click.
        */}
-      <PageSection title="Keyboard shortcuts">
+      <PageSection id={KEYBOARD_SHORTCUTS_SECTION} title="Keyboard shortcuts">
         <PageRows>
           {hotkeys.map((hotkey, index) => (
             <React.Fragment key={hotkey.id}>
@@ -113,14 +115,24 @@ function RouteComponent() {
                   <ItemDescription>{hotkey.description}</ItemDescription>
                 </ItemContent>
                 <ItemActions>
-                  <span className="flex gap-1">
-                    {formatHotkey(hotkey.combo).map((part) => (
-                      <kbd
-                        className="rounded-md border bg-muted px-1.5 py-0.5 font-sans text-xs text-muted-foreground"
-                        key={part}
-                      >
-                        {part}
-                      </kbd>
+                  {/* Every set of keys that does it here, "or" between them: ⌘N, or ⌘⇧O in OpenBot Desktop. */}
+                  <span className="flex items-center gap-1">
+                    {hotkeyCombos(hotkey).map((combo, comboIndex) => (
+                      <React.Fragment key={formatHotkey(combo).join("+")}>
+                        {comboIndex > 0 ? (
+                          <span className="px-0.5 text-muted-foreground text-xs">
+                            or
+                          </span>
+                        ) : null}
+                        {formatHotkey(combo).map((part) => (
+                          <kbd
+                            className="rounded-md border bg-muted px-1.5 py-0.5 font-sans text-xs text-muted-foreground"
+                            key={part}
+                          >
+                            {part}
+                          </kbd>
+                        ))}
+                      </React.Fragment>
                     ))}
                   </span>
                 </ItemActions>

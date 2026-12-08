@@ -29,6 +29,7 @@ import {
 import { AI_PROVIDERS_TITLE } from "@/lib/ai-connection/paths";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { useBackToApp } from "@/lib/history-trail";
 import { managePaths } from "@/lib/manage-paths";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { primitive, VAULT } from "@/lib/primitives";
@@ -231,6 +232,8 @@ export function SettingsSidebar({
       (!option.organization || hasOrganization) &&
       (!option.tokenUsage || capabilities?.tokenUsage === true),
   );
+  // Back to the page Settings was opened from, the conversation included; Home without one.
+  const backToApp = useBackToApp();
   return (
     <Sidebar variant="inset" {...props}>
       {/* Matched to the app sidebar's header, as Admin's is. See admin-sidebar.tsx. */}
@@ -239,7 +242,14 @@ export function SettingsSidebar({
           <SidebarMenuItem>
             <SidebarMenuButton
               render={(props) => (
-                <Link {...appLinkOptions} {...props}>
+                <Link
+                  {...appLinkOptions}
+                  {...props}
+                  onClick={(event) => {
+                    backToApp(event);
+                    props.onClick?.(event);
+                  }}
+                >
                   <IconArrowLeft className="mr-2 h-4 w-4" />
                   Back to app
                 </Link>

@@ -2,6 +2,7 @@ import { createRouter } from "@tanstack/react-router";
 import { restoreParkedReturn } from "./lib/auth/return-address";
 import { reportRoutesOf } from "./lib/error-context";
 import { ReportedErrorComponent } from "./lib/error-reporting";
+import { followHistory } from "./lib/history-trail";
 import { loadCodeEarly } from "./lib/route-code";
 import { parseSearchText } from "./lib/search-text";
 import type { RouterContext } from "./router-context";
@@ -40,6 +41,9 @@ loadCodeEarly(router);
 
 // Each error report says the route's pattern the page was on, never its address (lib/error-context.ts).
 reportRoutesOf(router);
+
+// Where this window has been, so a Back link goes back to where the person came from (lib/history-trail.ts).
+followHistory(router);
 
 declare module "@tanstack/react-router" {
   interface Register {

@@ -19370,6 +19370,63 @@ paths:
           $ref: '#/components/responses/ComputerUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/computers/{botId}/retention:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Computers
+      operationId: getComputerRetention
+      x-openbot-singleton: true
+      summary: Read when an unused computer is removed
+      description: Return when OpenBot removes the computer this Bot runs on for the caller because no Bot has used it. Where removeUnusedAfterDays is set, a computer that is off and that no Bot has used for that many days has its files, browser sign-ins and saved copies removed, and the next Bot that needs it starts on a fresh computer. A running computer is never removed. removeUnusedAfterDays null means this OpenBot never removes unused computers. computer names another person's computer the Bot runs on (person:<id> or bot:<id>), which only an administrator of the organization may read. Reading it never starts the computer.
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:read
+        - apiKey: []
+      parameters:
+        - name: computer
+          in: query
+          required: false
+          description: Whose computer, as person:<id> or bot:<id>. Absent, the one this Bot runs on for the caller.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 300
+            pattern: ^(person|bot):\S+$
+      responses:
+        '200':
+          description: When the computer is removed if nothing uses it, and when it last was.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComputerRetention'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ComputerRetentionExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ComputerBotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ComputerUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/computers/{botId}/restore:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -23206,7 +23263,10 @@ paths:
         - Recorder
       operationId: takeRecorderBrowserTask
       summary: Take the next thing a Bot asked this browser to do
-      description: Hand this browser's Recorder the next thing a Bot asked to do in the person's own browser (open a page, read it, click, type), and lease it to this connection for `leaseMs`. A Bot asks only after the person approved the site. With `wait`, the request is held until there is a task or the wait is over, and the answer carries `OpenBot-Long-Poll`; without it, it is answered at once. Asking at all marks this browser as connected for the next 60 seconds. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the task is the connection's organization's.
+      deprecated: true
+      x-deprecation-date: '2026-12-08'
+      x-sunset: '2027-12-09'
+      description: 'Deprecated, with nothing to use instead: no Bot uses the person''s own browser through the Recorder any more, so there is never a task to take. A Bot uses its own browser inside OpenBot. Hand this browser''s Recorder the next thing a Bot asked to do in the person''s own browser (open a page, read it, click, type), and lease it to this connection for `leaseMs`. A Bot asks only after the person approved the site. With `wait`, the request is held until there is a task or the wait is over, and the answer carries `OpenBot-Long-Poll`; without it, it is answered at once. Asking at all marks this browser as connected for the next 60 seconds. Signed with the Recorder''s connection token and nothing else. organizationId is `default` or the connection''s own organization, and either way the task is the connection''s organization''s.'
       x-openbot-singleton: true
       security:
         - recorderConnection: []
@@ -23276,7 +23336,10 @@ paths:
         - Recorder
       operationId: finishRecorderBrowserTask
       summary: Answer a task a Bot asked this browser to do
-      description: 'Answer a task this Recorder took: what it did (`done`, with the page), that it could not (`failed`, with what broke in plain words), that the person said no on the Recorder''s own page or has the browser switched off (`declined`), or that the person pressed Stop for this conversation (`stopped`). Only a task leased to this connection and not answered yet; anything else is not found. A repeat with the same Idempotency-Key is answered as the first. Signed with the Recorder''s connection token and nothing else.'
+      deprecated: true
+      x-deprecation-date: '2026-12-08'
+      x-sunset: '2027-12-09'
+      description: 'Deprecated, with nothing to use instead: no Bot uses the person''s own browser through the Recorder any more, so no task is ever handed out and there is nothing to answer. A Bot uses its own browser inside OpenBot. Answer a task this Recorder took: what it did (`done`, with the page), that it could not (`failed`, with what broke in plain words), that the person said no on the Recorder''s own page or has the browser switched off (`declined`), or that the person pressed Stop for this conversation (`stopped`). Only a task leased to this connection and not answered yet; anything else is not found. A repeat with the same Idempotency-Key is answered as the first. Signed with the Recorder''s connection token and nothing else.'
       security:
         - recorderConnection: []
       parameters:
@@ -47723,6 +47786,44 @@ components:
           oneOf:
             - $ref: '#/components/schemas/ComputerRestore'
             - type: 'null'
+    ComputerRetention:
+      type: object
+      description: When OpenBot removes a computer that no Bot has used, and when it last did.
+      required:
+        - computer
+        - removeUnusedAfterDays
+        - unusedSince
+        - removesAt
+        - removedAt
+      properties:
+        computer:
+          type: string
+          description: Whose computer, as person:<id> or bot:<id>.
+        removeUnusedAfterDays:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          maximum: 3650
+          description: How many days a computer may go unused before OpenBot removes it. Null where this OpenBot never removes unused computers.
+        unusedSince:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: While the computer is off, when a Bot last used it. Null while it runs, or when there is no computer.
+        removesAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When its files, browser sign-ins and saved copies are removed if nothing uses it first. Null while it runs, when there is no computer, or when removeUnusedAfterDays is null.
+        removedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When OpenBot last removed this computer because no Bot had used it, if that was in the last 30 days. Null otherwise.
     ComputerRestoreRequest:
       type: object
       additionalProperties: false
@@ -68389,6 +68490,14 @@ components:
           startedAt: '2026-11-21T15:04:10Z'
           finishedAt: '2026-11-21T15:07:55Z'
           error: null
+    ComputerRetentionExample:
+      summary: A computer that is off, removed in 5 days unless a Bot uses it first.
+      value:
+        computer: person:user_2b8kq4
+        removeUnusedAfterDays: 30
+        unusedSince: '2026-11-13T17:42:08Z'
+        removesAt: '2026-12-13T17:42:08Z'
+        removedAt: null
     ComputerRestoreExample:
       summary: A restore that has just started.
       value:

@@ -1,8 +1,12 @@
 import { REFUSAL_MARKER } from "@/lib/plugins/tool-result";
 
 /**
- * The tools a Bot uses the person's own signed-in browser with, through OpenBot Recorder, in
+ * The tools a Bot used the person's own signed-in browser with, through OpenBot Recorder, in
  * OpenBot's own namespace (shared/tests/own-tool-namespace.test.ts).
+ *
+ * @deprecated David, 8 Dec 2026: OpenBot is doing nothing more with the browser Recorder extension,
+ * and no Bot is offered these tools any more. Kept only so a conversation that already holds one of
+ * these calls still draws it. Never build on it.
  */
 export const OWN_BROWSER_TOOLS = [
   "openbot_own_browser_open",
