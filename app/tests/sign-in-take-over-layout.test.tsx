@@ -252,10 +252,12 @@ describe.skipIf(!asked)("A private sign-in handed to the person", () => {
             await style(page);
             await dialog.getByLabel("Password").fill("wrong-password");
             await dialog.getByRole("button", { name: /^Sign in$/ }).click();
+            // The refusal under the form comes back with the submit. The request already carries the
+            // same words as its outcome, so a second copy over the form would be drawn by then.
             await dialog
-              .getByRole("button", { name: /^Sign in$/ })
+              .locator("form")
+              .getByRole("alert")
               .waitFor({ timeout: 10_000 });
-            await page.waitForTimeout(300);
             await style(page);
             await shoot(page, "refused", name);
             expect(await dialog.getByText(REFUSED).count()).toBe(1);
@@ -267,12 +269,10 @@ describe.skipIf(!asked)("A private sign-in handed to the person", () => {
         test(`a sign-in no longer open says it ended, with nothing left waiting, in ${name}`, async () => {
           const page = await open(engine, theme, width, "ended");
           try {
-            // Long enough for the card to have read the list.
+            // Once the card has read the list, a request that is no longer open ends it.
             await page
-              .getByText(/Sign-in ended|Waiting for you to sign in/)
-              .first()
+              .getByText("Sign-in ended")
               .waitFor({ timeout: 15_000 });
-            await page.waitForTimeout(1_500);
             await style(page);
             await shoot(page, "ended", name);
             expect(await page.getByText("Sign-in ended").count()).toBe(1);
