@@ -803,7 +803,7 @@ describe.skipIf(!asked)("A page the browser translated", () => {
             await primary(page).click();
             const deadline = Date.now() + 15_000;
             while (server.onboarding.step === 0 && Date.now() < deadline)
-              await page.waitForTimeout(50);
+              await Bun.sleep(50);
             await still(page);
             await shoot(page, "translated-get-started", engine, theme, window);
             expect(server.onboarding.step).toBe(1);
