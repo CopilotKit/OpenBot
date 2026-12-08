@@ -274,6 +274,8 @@ export * from "./botsReadScope";
 export * from "./botTitle";
 export * from "./botVisibility";
 export * from "./capabilityId";
+export * from "./carriedOnConversation";
+export * from "./carryOnConversationRequest";
 export * from "./catalogueAppEntry";
 export * from "./catalogueAppEntryAuth";
 export * from "./catalogueAppEntrySource";

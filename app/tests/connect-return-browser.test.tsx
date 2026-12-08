@@ -175,6 +175,42 @@ async function shoot(page: Page, step: string, engine: string) {
 type Server = { finished: boolean; recorded: boolean; confirms: number };
 
 /**
+ * Waits for something the page tells the test (a confirm, an address handed over, a message sent),
+ * woken by each call the page makes rather than by a clock.
+ */
+function listener() {
+  let wake = () => {};
+  let next = new Promise<void>((done) => {
+    wake = done;
+  });
+  return {
+    heard() {
+      wake();
+      next = new Promise<void>((done) => {
+        wake = done;
+      });
+    },
+    async until(holds: () => boolean, what: string, ms = 10_000) {
+      const end = Date.now() + ms;
+      while (!holds()) {
+        const left = end - Date.now();
+        if (left <= 0) throw new Error(`never heard ${what}`);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          next,
+          new Promise<void>((done) => {
+            timer = setTimeout(done, left);
+          }),
+        ]);
+        clearTimeout(timer);
+      }
+    },
+  };
+}
+
+type Listener = ReturnType<typeof listener>;
+
+/**
  * A browser context playing the server and the directory's sign-in, as OpenBot Desktop's window or
  * as a browser tab. In the window, every address handed to the person's browser is listed in
  * `handed`, and nothing opens.
@@ -188,6 +224,7 @@ async function openContext(
   server: Server;
   handed: string[];
   asks: string[];
+  page$: Listener;
 }> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -198,18 +235,22 @@ async function openContext(
   const server: Server = { finished: false, recorded: false, confirms: 0 };
   const handed: string[] = [];
   const asks: string[] = [];
+  const page$ = listener();
   await context.exposeBinding("__server", () => ({ ...server }));
   await context.exposeBinding("__confirmed", () => {
     server.confirms += 1;
     // The directory holds the account once the person allowed it; a confirm is what records it here.
     if (server.finished) server.recorded = true;
+    page$.heard();
     return { ...server };
   });
   await context.exposeBinding("__asked", (_source, text: string) => {
     asks.push(text);
+    page$.heard();
   });
   await context.exposeBinding("__handed", (_source, to: string) => {
     handed.push(to);
+    page$.heard();
   });
   if (desktop)
     await context.addInitScript(
@@ -248,7 +289,7 @@ async function openContext(
   });
   const page = await context.newPage();
   page.on("pageerror", (error) => console.error(error));
-  return { context, page, server, handed, asks };
+  return { context, page, server, handed, asks, page$ };
 }
 
 /** The card, once it has read Slack and drawn its button. */
@@ -269,26 +310,26 @@ async function backToTheWindow(page: Page) {
 }
 
 /** The card reads Slack as connected, offers nothing to press, and the Bot was sent on once. */
-async function connectedAndCarriedOn(page: Page, asks: string[]) {
+async function connectedAndCarriedOn(
+  page: Page,
+  asks: string[],
+  page$: Listener,
+) {
   const drawn = page.locator('[data-app-access="composio-slack"]');
   await page
     .locator('[data-app-access="composio-slack"][data-state="ready"]')
     .waitFor({ timeout: 15_000 });
   await drawn.getByText("Slack is ready now.").waitFor({ timeout: 15_000 });
   expect(await drawn.getByRole("button").count()).toBe(0);
-  const deadline = Date.now() + 10_000;
-  while (asks.length === 0 && Date.now() < deadline)
-    await page.waitForTimeout(100);
+  await page$.until(() => asks.length > 0, "the Bot carried on");
   expect(asks).toEqual([CARRY_ON]);
 }
 
 describe.skipIf(!asked)("Coming back from connecting an app", () => {
   for (const engine of engines) {
     test(`in OpenBot Desktop, a look at the window mid-sign-in doesn't lose the connection: back from the browser, the card is connected and the Bot carries on, in ${engine}`, async () => {
-      const { context, page, server, handed, asks } = await openContext(
-        engine,
-        true,
-      );
+      const { context, page, server, handed, asks, page$ } =
+        await openContext(engine, true);
       try {
         await page.goto(`${ORIGIN}/`);
         const drawn = await card(page);
@@ -303,17 +344,13 @@ describe.skipIf(!asked)("Coming back from connecting an app", () => {
         await step.getByText("Connecting Slack").waitFor({ timeout: 15_000 });
         await shoot(page, "desktop-step", engine);
         await step.getByRole("button", { name: "Continue now" }).click();
-        const deadline = Date.now() + 10_000;
-        while (handed.length === 0 && Date.now() < deadline)
-          await page.waitForTimeout(100);
+        await page$.until(() => handed.length > 0, "the sign-in handed over");
         expect(handed).toEqual([CONSENT]);
         await shoot(page, "desktop-waiting", engine);
 
         // A look at the window while still signing in: the directory has nothing yet.
         await backToTheWindow(page);
-        const asking = Date.now() + 10_000;
-        while (server.confirms === 0 && Date.now() < asking)
-          await page.waitForTimeout(100);
+        await page$.until(() => server.confirms > 0, "a confirm");
         expect(server.confirms).toBe(1);
         expect(server.recorded).toBe(false);
         await shoot(page, "desktop-mid-sign-in", engine);
@@ -327,7 +364,7 @@ describe.skipIf(!asked)("Coming back from connecting an app", () => {
         expect(server.finished).toBe(true);
         await backToTheWindow(page);
 
-        await connectedAndCarriedOn(page, asks);
+        await connectedAndCarriedOn(page, asks, page$);
         expect(server.recorded).toBe(true);
         await shoot(page, "desktop-back", engine);
         // Nothing more was handed to the browser: no second sign-in.
@@ -338,7 +375,10 @@ describe.skipIf(!asked)("Coming back from connecting an app", () => {
     }, 120_000);
 
     test(`in a browser tab, the sign-in's tab closes once connected, and the card is connected and the Bot carries on, in ${engine}`, async () => {
-      const { context, page, server, asks } = await openContext(engine, false);
+      const { context, page, server, asks, page$ } = await openContext(
+        engine,
+        false,
+      );
       try {
         await page.goto(`${ORIGIN}/`);
         const drawn = await card(page);
@@ -354,7 +394,7 @@ describe.skipIf(!asked)("Coming back from connecting an app", () => {
         expect(server.recorded).toBe(true);
         expect(new URL(page.url()).pathname).toBe("/");
 
-        await connectedAndCarriedOn(page, asks);
+        await connectedAndCarriedOn(page, asks, page$);
         await shoot(page, "web-back", engine);
       } finally {
         await context.close();

@@ -33,6 +33,9 @@ import type {
   AttachmentUploadStart,
   BotNotFoundResponse,
   CancelAttachmentUploadHeaders,
+  CarriedOnConversation,
+  CarryOnConversationHeaders,
+  CarryOnConversationRequest,
   CompleteAttachmentUploadHeaders,
   ConversationActivity,
   ConversationBusy,
@@ -4730,6 +4733,171 @@ export const useStopConversationRun = <
 > => {
   return useMutation(
     getStopConversationRunMutationOptions(options),
+    queryClient,
+  );
+};
+export const getCarryOnConversationUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/carry-on`;
+};
+
+/**
+ * Carry the conversation on after a Bot stopped for apps that are now ready for it, such as one the caller has just connected from the Bot's card. Nothing is sent in the caller's name and nothing is added to the conversation: the server starts the Bot's next turn itself and tells the Bot, in that turn's own message, which is never stored, that the apps are ready, so the Bot picks up the step it stopped on and the conversation shows only what it then says. In a conversation that is carrying a turn already, this one begins once that turn is over. The Bot's cards are named by the tool calls they were drawn for, and each is carried on once: asked again for the same calls, started is false and nothing more happens. A server older than this operation answers not found, and the caller sends its message as before. Only a person in the conversation may ask, for a Bot in it.
+ * @summary Carry a Bot on once the apps it stopped for are ready
+ */
+export const carryOnConversation = async (
+  organizationId: string,
+  conversationId: string,
+  carryOnConversationRequest: CarryOnConversationRequest,
+  headers: CarryOnConversationHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<CarriedOnConversation> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<CarriedOnConversation>(
+    getCarryOnConversationUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(carryOnConversationRequest),
+    },
+  );
+};
+
+export const getCarryOnConversationMutationKey = () =>
+  ["carryOnConversation"] as const;
+
+export const getCarryOnConversationMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof carryOnConversation>>,
+    TError,
+    CarryOnConversationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof carryOnConversation>>,
+  TError,
+  CarryOnConversationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCarryOnConversationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof carryOnConversation>>,
+    CarryOnConversationMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, data, headers } = props ?? {};
+
+    return carryOnConversation(
+      organizationId,
+      conversationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CarryOnConversationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof carryOnConversation>>
+>;
+export type CarryOnConversationMutationBody = CarryOnConversationRequest;
+export type CarryOnConversationMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type CarryOnConversationMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  data: CarryOnConversationRequest;
+  headers: CarryOnConversationHeaders;
+};
+
+/**
+ * @summary Carry a Bot on once the apps it stopped for are ready
+ */
+export const useCarryOnConversation = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof carryOnConversation>>,
+      TError,
+      CarryOnConversationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof carryOnConversation>>,
+  TError,
+  CarryOnConversationMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getCarryOnConversationMutationOptions(options),
     queryClient,
   );
 };
