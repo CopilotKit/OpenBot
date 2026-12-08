@@ -16,6 +16,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { appsQueryOptions } from "@/lib/apps/queries";
 import { loadFailure } from "@/lib/load-failure";
+import { cameFrom, connectedWhere } from "@/lib/moves/imported-apps";
 import { botList, type MovedApp } from "@/lib/moves/moved-apps";
 import { clearReconnectReturn, useMovedApps } from "@/lib/moves/use-moved-apps";
 import {
@@ -27,8 +28,9 @@ import { useOrganizationAdmins } from "@/lib/organizations/queries";
 import { searchTextEntry } from "@/lib/search-text";
 
 /**
- * The apps a move to OpenBot Cloud left to connect again, one row each, for the person to work
- * through before getting back to their Bots.
+ * The apps a move to OpenBot Cloud, or an import from another assistant (ChatGPT, Claude, Grok Bot),
+ * left to connect again, one row each, for the person to work through before getting back to their
+ * Bots. An imported app's row says where it came from ("From ChatGPT").
  *
  * Where a move lands them (after Connect your AI when their organization has no AI yet), and where
  * each app's page brings them back once that app is connected (`useReturnToReconnectList`). An app
@@ -36,7 +38,7 @@ import { searchTextEntry } from "@/lib/search-text";
  * leaves it. They go on to OpenBot when they choose, or are taken there once the last app is
  * connected. Everything here is read from the server, so a reload, or another device, shows the same.
  *
- * Nobody who never moved has anything here: the page sends them home.
+ * Nobody who never moved or imported has anything here: the page sends them home.
  */
 export const Route = createFileRoute("/_authed/_app/reconnect")({
   component: ReconnectPage,
@@ -52,10 +54,13 @@ const TITLE = "Reconnect your apps";
 /*
  * True of every app listed: one the person signed in to, whose sign-in stayed with the service it
  * was made through, and one meant to come across connected that wasn't, whose row says why. The
- * apps that came across connected are never listed.
+ * apps that came across connected are never listed. Where they were connected is the move's
+ * computer, or the assistant an import brought them from (`connectedWhere`).
  */
-const DESCRIPTION =
-  "These apps were connected in OpenBot on your computer. Connect each one again here.";
+const describe = (apps: readonly MovedApp[]) =>
+  apps.length === 0
+    ? undefined
+    : `These apps were connected ${connectedWhere(apps)}. Connect each one again here.`;
 
 function ReconnectPage() {
   const { notAdded } = Route.useSearch();
@@ -99,12 +104,12 @@ export function ReconnectList({
 
   if (moved.error) {
     return (
-      <PageShell description={DESCRIPTION} title={TITLE}>
+      <PageShell description={describe(moved.apps)} title={TITLE}>
         <div className="flex flex-col items-start gap-3" role="alert">
           <p className="text-destructive text-sm">
             {loadFailure(
               moved.error,
-              "Couldn't load the apps from your move. Try again in a moment.",
+              "Couldn't load the apps to reconnect. Try again in a moment.",
             )}
           </p>
           <Button
@@ -121,7 +126,7 @@ export function ReconnectList({
   }
   if (!moved.ready || nothingHere) {
     return (
-      <PageShell description={DESCRIPTION} title={TITLE}>
+      <PageShell description={describe(moved.apps)} title={TITLE}>
         {null}
       </PageShell>
     );
@@ -142,7 +147,7 @@ export function ReconnectList({
           {done ? "Done" : "Go to OpenBot"}
         </Button>
       }
-      description={DESCRIPTION}
+      description={describe(moved.apps)}
       title={TITLE}
     >
       <PageRows>
@@ -178,10 +183,14 @@ export function ReconnectList({
   );
 }
 
-/** What a moved app's second line says: its account, then which Bots used it. */
+/**
+ * What a listed app's second line says: where an import brought it from ("From ChatGPT"), its
+ * account, then which Bots used it.
+ */
 export function movedAppSummary(app: MovedApp): string {
   const bots = app.botNames ?? [];
   return [
+    cameFrom(app),
     app.accountLabel,
     bots.length > 0 ? `Used by ${botList(bots)}` : undefined,
   ]

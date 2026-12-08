@@ -18,7 +18,9 @@ import {
   CreateCredentialBody,
   CreateCredentialResponse,
 } from "@/lib/api/generated/credentials/credentials.zod";
+import { ListAssistantImportsResponse } from "@/lib/api/generated/imports/imports.zod";
 import type {
+  AssistantImport,
   Import,
   PersonalAiConnection,
   ReconnectApp,
@@ -317,6 +319,40 @@ function finishedMove(
   } as Import;
 }
 
+/**
+ * A finished import from ChatGPT, as listAssistantImports answers it, with the apps the server
+ * listed to connect again: by OpenBot's own id where it added the app (`composio-gmail`), by the
+ * directory's slug where the person may not add it (`slack`), each saying where it came from.
+ */
+function finishedChatGptImport(reconnect: ReconnectApp[]): AssistantImport {
+  return {
+    id: "aim_4b7c1d2e3f405162",
+    status: "imported",
+    source: "chatgpt",
+    sourceName: "ChatGPT",
+    fileName: "chatgpt-export.zip",
+    sizeBytes: 48_213_337,
+    partBytes: 33_554_432,
+    partCount: 2,
+    maxFileBytes: 10_737_418_240,
+    receivedParts: [1, 2],
+    createdAt: "2026-12-08T09:00:00Z",
+    startedAt: "2026-12-08T09:01:10Z",
+    finishedAt: "2026-12-08T09:02:41Z",
+    reconnect: reconnect.map((app) => ({ ...app, importedFrom: "ChatGPT" })),
+  };
+}
+const IMPORTED_GMAIL: ReconnectApp = {
+  appId: "composio-gmail",
+  appName: "Gmail",
+  iconUrl: GMAIL_ICON,
+};
+const IMPORTED_NOTION: ReconnectApp = {
+  appId: "composio-notion",
+  appName: "Notion",
+};
+const IMPORTED_SLACK: ReconnectApp = { appId: "slack", appName: "Slack" };
+
 const NOT_FOUND = {
   type: "https://open.bot/errors/not-found",
   title: "Not found.",
@@ -352,6 +388,8 @@ const GOOD_KEY = "sk-ant-api03-good";
 class FakeServer {
   /** The person's moves, or null on an OpenBot that takes none. */
   imports: Import[] | null;
+  /** Their imports from other assistants (ChatGPT, Claude, Grok Bot), which every OpenBot takes. */
+  assistantImports: AssistantImport[] = [];
   connected = new Set<string>();
   dismissed: string[] = [];
   /** Every preferences change the app sent, as its body was checked. */
@@ -456,6 +494,14 @@ class FakeServer {
         }),
       };
     }
+    if (path === `${ORGANIZATION}/assistant-imports` && method === "GET")
+      return {
+        status: 200,
+        json: ListAssistantImportsResponse.parse({
+          items: this.assistantImports,
+          nextCursor: null,
+        }),
+      };
     if (path === `${ME}/connections` && method === "GET")
       return {
         status: 200,
@@ -1769,6 +1815,91 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
         await page.close();
       }
     }, 60_000);
+
+  /*
+   * An import from ChatGPT lists the apps the person had connected there on the same list, on any
+   * OpenBot (this one isn't OpenBot Cloud and takes no moves): each row says "From ChatGPT", the
+   * page says where they were connected, and one press on a row starts that app's sign-in.
+   */
+  for (const engine of engines)
+    test(`apps an import from ChatGPT listed are on the list, from ChatGPT, one press each, in ${engine}`, async () => {
+      const server = new FakeServer(null, "member", false);
+      server.assistantImports = [
+        finishedChatGptImport([
+          IMPORTED_GMAIL,
+          IMPORTED_NOTION,
+          IMPORTED_SLACK,
+        ]),
+      ];
+      const page = await open("/", server, engine);
+      try {
+        const bar = page.getByRole("complementary", {
+          name: "Apps to reconnect",
+        });
+        await bar.waitFor();
+        expect(await bar.textContent()).toContain(
+          "3 apps still need reconnecting.",
+        );
+        await bar.getByRole("button", { name: "Reconnect" }).click();
+        await heading(page, "Reconnect your apps");
+        await page
+          .getByText(
+            "These apps were connected in ChatGPT. Connect each one again here.",
+          )
+          .waitFor();
+        for (const app of ["composio-gmail", "composio-notion"]) {
+          expect(await row(page, app).textContent()).toContain("From ChatGPT");
+          await row(page, app)
+            .getByRole("button", { name: "Reconnect" })
+            .waitFor();
+        }
+        // Slack, which only an admin can turn on here, says so and who to ask.
+        await row(page, "slack").getByText(SLACK_WAITS).waitFor();
+        expect(await row(page, "slack").textContent()).toContain(
+          "From ChatGPT",
+        );
+        // Never asked for moves: this OpenBot takes none.
+        expect(server.importAsks).toBe(0);
+        for (const theme of ["light", "dark"] as const)
+          for (const window of [WIDE, PHONE]) {
+            await page.emulateMedia({ colorScheme: theme });
+            await page.setViewportSize(window);
+            await page.waitForTimeout(200);
+            expect(await measured(page)).toEqual(FINE);
+            await shoot(page, "imported-list", engine, theme, window);
+          }
+        await page.emulateMedia({ colorScheme: "light" });
+        await page.setViewportSize(WIDE);
+
+        // One press: Gmail's page, its sign-in started, and back on the list, connected.
+        await reconnectThrough(
+          page,
+          server,
+          "composio-gmail",
+          "composio-gmail",
+        );
+        await row(page, "composio-gmail").getByText("Reconnected").waitFor();
+        await row(page, "composio-notion")
+          .getByRole("button", { name: "Reconnect" })
+          .waitFor();
+        expect(server.added).toEqual([]);
+        await shoot(page, "imported-list-one-done", engine, "light", WIDE);
+
+        // Connections says it in one row.
+        await page.goto(`${ORIGIN}/connections`);
+        const notice = page.locator("[data-moved-apps-notice]");
+        await notice.waitFor();
+        expect(await notice.textContent()).toContain(
+          "2 apps still need reconnecting",
+        );
+        expect(await notice.textContent()).toContain(
+          "They were connected in ChatGPT.",
+        );
+        await shoot(page, "imported-connections", engine, "light", WIDE);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
 
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)

@@ -324,6 +324,13 @@ export const CreateAssistantImportResponse = zod.object({
                 .describe(
                   "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
                 ),
+              importedFrom: zod
+                .string()
+                .min(1)
+                .optional()
+                .describe(
+                  'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
+                ),
             })
             .describe(
               "A connection to an app that doesn't move, because its sign-in stays on the person's computer: the person connects it again on OpenBot Cloud. Never carries a token, a password or a key.",
@@ -391,6 +398,13 @@ export const CreateAssistantImportResponse = zod.object({
             .optional()
             .describe(
               "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
+            ),
+          importedFrom: zod
+            .string()
+            .min(1)
+            .optional()
+            .describe(
+              'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
             ),
         })
         .describe(
@@ -776,6 +790,13 @@ export const ListAssistantImportsResponse = zod.object({
                     .describe(
                       "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
                     ),
+                  importedFrom: zod
+                    .string()
+                    .min(1)
+                    .optional()
+                    .describe(
+                      'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
+                    ),
                 })
                 .describe(
                   "A connection to an app that doesn't move, because its sign-in stays on the person's computer: the person connects it again on OpenBot Cloud. Never carries a token, a password or a key.",
@@ -843,6 +864,13 @@ export const ListAssistantImportsResponse = zod.object({
                 .optional()
                 .describe(
                   "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
+                ),
+              importedFrom: zod
+                .string()
+                .min(1)
+                .optional()
+                .describe(
+                  'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
                 ),
             })
             .describe(
@@ -1149,6 +1177,13 @@ export const GetAssistantImportResponse = zod.object({
                 .describe(
                   "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
                 ),
+              importedFrom: zod
+                .string()
+                .min(1)
+                .optional()
+                .describe(
+                  'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
+                ),
             })
             .describe(
               "A connection to an app that doesn't move, because its sign-in stays on the person's computer: the person connects it again on OpenBot Cloud. Never carries a token, a password or a key.",
@@ -1216,6 +1251,13 @@ export const GetAssistantImportResponse = zod.object({
             .optional()
             .describe(
               "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
+            ),
+          importedFrom: zod
+            .string()
+            .min(1)
+            .optional()
+            .describe(
+              'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
             ),
         })
         .describe(
@@ -1544,6 +1586,13 @@ export const UploadAssistantImportPartResponse = zod.object({
                 .describe(
                   "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
                 ),
+              importedFrom: zod
+                .string()
+                .min(1)
+                .optional()
+                .describe(
+                  'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
+                ),
             })
             .describe(
               "A connection to an app that doesn't move, because its sign-in stays on the person's computer: the person connects it again on OpenBot Cloud. Never carries a token, a password or a key.",
@@ -1611,6 +1660,13 @@ export const UploadAssistantImportPartResponse = zod.object({
             .optional()
             .describe(
               "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
+            ),
+          importedFrom: zod
+            .string()
+            .min(1)
+            .optional()
+            .describe(
+              'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
             ),
         })
         .describe(
@@ -1925,6 +1981,13 @@ export const StartAssistantImportResponse = zod.object({
                 .describe(
                   "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
                 ),
+              importedFrom: zod
+                .string()
+                .min(1)
+                .optional()
+                .describe(
+                  'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
+                ),
             })
             .describe(
               "A connection to an app that doesn't move, because its sign-in stays on the person's computer: the person connects it again on OpenBot Cloud. Never carries a token, a password or a key.",
@@ -1992,6 +2055,13 @@ export const StartAssistantImportResponse = zod.object({
             .optional()
             .describe(
               "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
+            ),
+          importedFrom: zod
+            .string()
+            .min(1)
+            .optional()
+            .describe(
+              'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
             ),
         })
         .describe(
