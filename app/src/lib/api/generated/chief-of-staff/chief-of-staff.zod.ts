@@ -911,6 +911,33 @@ export const ListChiefOfStaffClosedItemsResponse = zod.object({
                 .describe(
                   "The Bots it came from, on an item a Bot raised from what other Bots found, as a Chief of Staff does: one Bot, or several when the same matter showed up in each. Absent on an item a Bot raised from its own reading, and from a server before Chief of Staff.",
                 ),
+              feedback: zod
+                .union([
+                  zod
+                    .object({
+                      verdict: zod.string().describe("useful or not_useful."),
+                      reasons: zod
+                        .array(zod.string())
+                        .describe(
+                          "Why it wasn't useful, from the reasons offered. Empty for useful, or when none was picked.",
+                        ),
+                      ownWords: zod
+                        .string()
+                        .nullable()
+                        .describe("Why, in the person's own words, or null."),
+                      at: zod.iso
+                        .datetime({ offset: true })
+                        .describe("When they said it."),
+                    })
+                    .describe(
+                      "Whether the person found an item useful and, for Not useful, why.",
+                    ),
+                  zod.null(),
+                ])
+                .optional()
+                .describe(
+                  "What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.",
+                ),
             })
             .describe(
               "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
