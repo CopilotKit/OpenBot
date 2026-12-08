@@ -1,7 +1,8 @@
 /**
  * The types of ./tool-name.js, the phone's copy of `readToolName` in shared/tool-name.ts, of
  * `researchRoleOfToolName` in shared/research.ts, and of `readConnectPrompt`, `readAnotherAccountPrompt` and
- * `SHOW_APP_ACCESS_TOOL` in shared/connect-prompt.ts (scripts/generate-mobile-shared.ts).
+ * `SHOW_APP_ACCESS_TOOL` in shared/connect-prompt.ts, and of `readLiveCheckIn` in shared/live-check-in.ts
+ * (scripts/generate-mobile-shared.ts).
  */
 
 /** A tool call's name in words. */
@@ -79,3 +80,9 @@ export function readConnectPrompt(
 export function readAnotherAccountPrompt(
   text: string | undefined | null,
 ): AnotherAccountPrompt | null;
+
+/**
+ * The instruction back out of a check-in the person watches (shared/live-check-in.ts), or null for any other message:
+ * the turn is drawn as that check-in, not as something they typed.
+ */
+export function readLiveCheckIn(text: string): string | null;

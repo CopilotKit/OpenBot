@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/research.ts and shared/connect-prompt.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/research.ts, shared/connect-prompt.ts and shared/live-check-in.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -6082,10 +6082,22 @@ function containsPhrase(haystack, needle) {
   }
   return false;
 }
+var LIVE_CHECK_IN_FRAME = [
+  "This is a check-in your person just asked for, and they are watching this conversation now.",
+  "Do the check-in in this turn. What you raise with suggest_next_step appears here as cards they can start with one press."
+];
+var PREFIX = [...LIVE_CHECK_IN_FRAME, "", ""].join(`
+`);
+function readLiveCheckIn(text) {
+  if (!text.startsWith(PREFIX))
+    return null;
+  return text.slice(PREFIX.length);
+}
 export {
   SHOW_APP_ACCESS_TOOL,
   readAnotherAccountPrompt,
   readConnectPrompt,
+  readLiveCheckIn,
   readToolName,
   researchRoleOfToolName
 };

@@ -72,6 +72,7 @@ import {
 import { authClient } from "../src/auth";
 import { CarryOnGroup } from "../src/carry-on";
 import { useChatFiles, useChatModel } from "../src/chat-extras";
+import { NextStepCard } from "../src/check-ins";
 import {
   BotOrb,
   Composer,
@@ -112,6 +113,7 @@ import {
   IconAlertCircle,
   IconChevronRight,
   IconClock,
+  IconRadar,
   IconTool,
 } from "../src/icons";
 import {
@@ -134,6 +136,7 @@ import { joined, moved, type Seam } from "../src/message-pages";
 import { readNewestPage } from "../src/newest-messages";
 import { conversationOf, showConversation } from "../src/on-screen";
 import { measure, useOrbFlight, type ViewHandle } from "../src/orb-flight";
+import { suggestedItemOf } from "../src/proactivity";
 import { KINDS, queries } from "../src/queries";
 import { queryClient, readAgain } from "../src/query-client";
 import { withRefusedTurns } from "../src/refused-turns";
@@ -145,6 +148,7 @@ import {
 } from "../src/run-steps";
 import { connectAiRouteFor } from "../src/setup";
 import { useShareDetails } from "../src/share-details";
+import { readLiveCheckIn } from "../src/shared-copy/tool-name";
 import { shownMessages } from "../src/shown-messages";
 import { useLoad } from "../src/use-load";
 import { watchConversationLive } from "../src/watch-conversation";
@@ -226,18 +230,22 @@ function messageItem(message: ConversationMessage, live: boolean): MessageItem {
   return item;
 }
 const liveItem = (message: ConversationMessage) => messageItem(message, true);
+
+/** Whether a step's answer is drawn as a card of its own: an app the Bot couldn't use, or an item it raised. */
+const cardOf = (text: string) =>
+  Boolean(appPromptOf(text) || suggestedItemOf(text));
 const keyOf = (item: Item) => item.key;
 
 /**
  * A step a Bot took rather than something it said: a tool's own line, or a finished reply that only
  * called tools. A run of them folds into one line, as the web app's transcript folds them, and is
  * said in its words when it is drawn (`stepLines`). A reply that drew cards is not a step: its cards
- * are drawn. Nor is a step whose answer names an app the Bot couldn't use: it is drawn as that app's card.
+ * are drawn. Nor is a step whose answer names an app the Bot couldn't use: it is drawn as that app's card. Nor is an
+ * item the Bot raised (`suggest_next_step`): it is drawn as the item's card.
  */
 function stepsOf(message: ConversationMessage): ConversationMessage[] | null {
   // An app the step couldn't use is drawn as its card, on a row of its own (../src/app-access.ts).
-  if (message.role === "tool")
-    return appPromptOf(message.text) ? null : [message];
+  if (message.role === "tool") return cardOf(message.text) ? null : [message];
   if (drawable(message).length > 0) return null;
   if (
     message.role === "bot" &&
@@ -279,7 +287,7 @@ function rowsOf(read: readonly ConversationMessage[]): Item[] {
       if (
         message.role === "tool" &&
         last?.kind === "steps" &&
-        appPromptOf(message.text)
+        cardOf(message.text)
       ) {
         while (last.steps.at(-1)?.role === "bot") last.steps.pop();
         if (last.steps.length === 0) out.pop();
@@ -1600,6 +1608,17 @@ const MessageLine = memo(function MessageLine({
   /** Opens what the Bot is waiting on: the approval inbox, where its request or question is. */
   onReview: () => void;
 }) {
+  // The conversation this is, so Work on it on an item raised here sends here.
+  const { channelId: here } = useLocalSearchParams<{ channelId?: string }>();
+  // A check-in the person watches (a Chief of Staff's first look) starts with the server's words to its Bot, which
+  // nobody here wrote: drawn as the event it is, as on the web app.
+  if (message.role === "person" && readLiveCheckIn(message.text) !== null)
+    return (
+      <MessageEvent
+        icon={IconRadar}
+        text="Looking across your apps and Bots for what needs you."
+      />
+    );
   if (message.role === "person")
     return named ? (
       <PersonHere message={message} />
@@ -1726,6 +1745,8 @@ const MessageLine = memo(function MessageLine({
   if (message.role === "tool") {
     const card = appPromptOf(message.text);
     if (card) return <AppAccessCard card={card} stepId={message.id} />;
+    const raised = suggestedItemOf(message.text);
+    if (raised) return <NextStepCard itemId={raised} here={here} />;
     return message.text ? (
       <MessageEvent icon={IconTool} text={message.text} />
     ) : (
