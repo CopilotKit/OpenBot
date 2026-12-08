@@ -207,7 +207,12 @@ async function style(page: Page) {
   await page.evaluate(() => document.fonts.ready);
 }
 
-type Opened = { page: Page; reports: unknown[]; thrown: string[] };
+type Opened = {
+  page: Page;
+  /** The first error report the page sends to OpenBot. */
+  reported: Promise<unknown>;
+  thrown: string[];
+};
 
 async function open(engine: string, query: string): Promise<Opened> {
   const browser = browsers.get(engine);
@@ -216,7 +221,8 @@ async function open(engine: string, query: string): Promise<Opened> {
     viewport: { width: 1000, height: 1100 },
     reducedMotion: "reduce",
   });
-  const reports: unknown[] = [];
+  const { promise: reported, resolve: report } =
+    Promise.withResolvers<unknown>();
   const thrown: string[] = [];
   page.on("pageerror", (error) => thrown.push(String(error)));
   const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
@@ -230,7 +236,7 @@ async function open(engine: string, query: string): Promise<Opened> {
       return route.fulfill({ path: font });
     // The error report the page sends to OpenBot, taken as the server takes it.
     if (request.method() === "POST" && APP_ERRORS.test(path)) {
-      reports.push(request.postDataJSON());
+      report(request.postDataJSON());
       return route.fulfill({ status: 204 });
     }
     if (path.startsWith("/api/"))
@@ -243,7 +249,7 @@ async function open(engine: string, query: string): Promise<Opened> {
   await page.goto(`${ORIGIN}/?${query}`);
   await page.getByText("Can you access Slack?").waitFor({ timeout: 15_000 });
   await style(page);
-  return { page, reports, thrown };
+  return { page, reported, thrown };
 }
 
 /** The turn's line opened, so its rows are drawn. */
@@ -284,7 +290,7 @@ describe.skipIf(!asked)("a tool call whose card throws", () => {
     }, 60_000);
 
     test(`a step row that throws is the step's plain line, and the conversation stays, in ${engine}`, async () => {
-      const { page, reports, thrown } = await open(engine, "break=row");
+      const { page, reported, thrown } = await open(engine, "break=row");
       try {
         await openTurn(page);
         await shoot(page, `tool-card-row-${engine}`);
@@ -296,9 +302,7 @@ describe.skipIf(!asked)("a tool call whose card throws", () => {
         expect(text).not.toContain(FIND_CHANNELS);
         expect(thrown).toEqual([]);
         // Told to OpenBot, with what threw.
-        for (let wait = 0; reports.length === 0 && wait < 50; wait += 1)
-          await page.waitForTimeout(100);
-        expect(reports[0]).toMatchObject({
+        expect(await reported).toMatchObject({
           source: "error_boundary",
           message: "The step row threw as it drew.",
         });
