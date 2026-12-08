@@ -2,7 +2,7 @@
 //!
 //! OpenAI and Anthropic offer plan sign-in alongside API keys. Google and xAI use named endpoint
 //! presets with API keys; their official addresses are supplied by the frontend. xAI also offers
-//! sign-in. TrustedRouter and Privatemode are named endpoint presets with an API key and no
+//! sign-in. TrustedRouter and Privatemode AI are named endpoint presets with an API key and no
 //! sign-in. Cloudflare has one way in, its own sign-in: the session sends model calls
 //! through the account's AI Gateway, which bills them to the account's credits, and an API token
 //! for the same gateway is a compatible endpoint like any other.
@@ -165,8 +165,8 @@ pub fn catalogue() -> Vec<Provider> {
         },
         Provider {
             id: "privatemode".into(),
-            name: "Privatemode".into(),
-            summary: "Use a Privatemode API key for models run in confidential computing.".into(),
+            name: "Privatemode AI".into(),
+            summary: "Use a Privatemode AI API key for models run in confidential computing.".into(),
             logins: vec![Login::Endpoint],
             mark: Some("privatemode".into()),
             caution: None,
@@ -303,7 +303,7 @@ mod tests {
         assert_eq!(trustedrouter.name, "TrustedRouter");
     }
 
-    /// Privatemode has no sign-in, so its row asks for an API key and nothing else.
+    /// Privatemode AI has no sign-in, so its row asks for an API key and nothing else.
     #[test]
     fn privatemode_asks_only_for_a_key() {
         let privatemode = catalogue()
@@ -311,7 +311,7 @@ mod tests {
             .find(|p| p.id == "privatemode")
             .expect("privatemode is not offered");
         assert_eq!(privatemode.logins, vec![Login::Endpoint]);
-        assert_eq!(privatemode.name, "Privatemode");
+        assert_eq!(privatemode.name, "Privatemode AI");
     }
 
     /// Every row is readable without recognising a logo.

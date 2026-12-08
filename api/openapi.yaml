@@ -4101,7 +4101,7 @@ paths:
         - Conversations
       operationId: sendConversationMessage
       summary: Send a message for the server to answer
-      description: Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one.
+      description: Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
       security:
         - webSession: []
         - appOAuth:
@@ -11206,7 +11206,7 @@ paths:
         - Routines
       operationId: createRoutine
       summary: Create a routine
-      description: 'Create a routine owned by the caller: the Bot carries out the instruction on the schedule and posts in the conversation, which must be one the caller and the Bot share. With goalId it is the routine that runs that goal on a schedule. A person may have 20 routines switched on, and a routine runs at most once an hour. updateRoutine changes one. A repeated request with the same Idempotency-Key and body returns the first result.'
+      description: 'Create a routine owned by the caller: the Bot carries out the instruction on the schedule and posts in the conversation, which must be one the caller and the Bot share. With goalId it is the routine that runs that goal on a schedule. A person may have 20 routines switched on, and a routine runs at most every 15 minutes. updateRoutine changes one. A repeated request with the same Idempotency-Key and body returns the first result.'
       security:
         - webSession: []
         - appOAuth:
@@ -14074,7 +14074,7 @@ paths:
         - People
       operationId: requestAccountDeletion
       summary: Delete the caller's account
-      description: 'Delete the caller''s account now, in this request. There is no wait and nothing to cancel: when it answers 200 the account is gone, with every sign-in, API key and app sign-in it had, and nothing of the person''s is kept to restore it. Their conversations nobody else is in, memory, Bots nobody else uses, skills, routines, saved logins, connections, files and computers are deleted for good. What other people still need stays without their name: what they said in conversations others are in, shown as from Deleted user; a Bot others use, which passes to the organization''s owner; and the organization''s security log, kept for 180 days. The person confirms by sending the email address they sign in with and the words delete my account, both typed by them, with immediate true; either one missing or wrong is refused with 422 and deletes nothing. A request without immediate true is an app from before deleting was immediate, whose person may have chosen a 14-day wait: it is refused with 422 and the code ACCOUNT_DELETION_NOT_CONFIRMED, saying to update OpenBot, and deletes nothing. The session must have signed in within the last 10 minutes: an older one is refused with 403 and the code REAUTHENTICATE, and the apps send the person through sign-in again. An organization that blocks it (getAccountDeletion''s blockers) refuses it with 409 and the code ACCOUNT_DELETION_BLOCKED, listing them. A Windows computer OpenBot made for the person, in any organization, refuses it with 409 and the code WINDOWS_COMPUTER_STILL_THERE until an admin removes or forgets it, and so does one their own organization (which goes with the account) holds for somebody who has left it, until they remove or forget it themselves; while a deletion that stopped partway is unfinished, OpenBot makes the person none. Safe to send again: a deletion that stopped partway answers 503 with the code ACCOUNT_DELETION_INCOMPLETE, and sending it again (or the server, on its own) finishes it from where it stopped. While another request is deleting the account it answers 409 with the code ACCOUNT_DELETION_UNDER_WAY; send it again in a moment. An answer lost on the way back is followed by 401 on the next request, because the account is gone. On OpenBot Cloud the person''s plan is cancelled first, at once and with no further charge. The answer carries a receipt saying, per system, what was deleted, anonymized, kept and why, or is still being done (getAccountDeletionReceipt reads it again by its id, with no sign-in, for 30 days); the 503 and 409 refusals carry its id as receiptId. Only the person themselves may do this, signed in to OpenBot or its app, never with an API key.'
+      description: 'Delete the caller''s account now, in this request. There is no wait and nothing to cancel: when it answers 200 the account is gone, with every sign-in, API key and app sign-in it had, and nothing of the person''s is kept to restore it. Their conversations nobody else is in, memory, Bots nobody else uses, skills, routines, saved logins, connections, files and computers are deleted for good. What other people still need stays without their name: what they said in conversations others are in, shown as from Deleted user; a Bot others use, which passes to the organization''s owner; and the organization''s security log, kept for 180 days. The person confirms by sending the email address they sign in with and the words delete my account, both typed by them, with immediate true; either one missing or wrong is refused with 422 and deletes nothing. A request without immediate true is an app from before deleting was immediate, whose person may have chosen a 14-day wait: it is refused with 422 and the code ACCOUNT_DELETION_NOT_CONFIRMED, saying to update OpenBot, and deletes nothing. The session must have signed in within the last 10 minutes: an older one is refused with 403 and the code REAUTHENTICATE, and the apps send the person through sign-in again. An organization that blocks it (getAccountDeletion''s blockers) refuses it with 409 and the code ACCOUNT_DELETION_BLOCKED, listing them. A Windows computer OpenBot made for the person, in any organization, refuses it with 409 and the code WINDOWS_COMPUTER_STILL_THERE until an admin removes or forgets it, and so does one their own organization (which goes with the account) holds for somebody who has left it, until they remove or forget it themselves; while a deletion that stopped partway is unfinished, OpenBot makes the person none. Safe to send again: a deletion that stopped partway answers 503 with the code ACCOUNT_DELETION_INCOMPLETE, and sending it again (or the server, on its own) finishes it from where it stopped. While another request is deleting the account it answers 409 with the code ACCOUNT_DELETION_UNDER_WAY; send it again in a moment. An answer lost on the way back is followed by 401 on the next request, because the account is gone. On OpenBot Cloud the person''s plan is cancelled first, at once and with no further charge. The answer may carry a receipt, and the 503 and 409 refusals its id as receiptId: both are deprecated, kept for apps from 1.2.13, and the apps no longer show them. Only the person themselves may do this, signed in to OpenBot or its app, never with an API key.'
       security:
         - webSession: []
         - appOAuth:
@@ -14095,7 +14095,7 @@ paths:
                   immediate: true
       responses:
         '200':
-          description: The account is deleted. Every sign-in it had has ended, so the app shows the receipt (what the deletion did, per system), then signs out and goes to sign-in.
+          description: The account is deleted. Every sign-in it had has ended, so the app says the account is deleted, then signs out and goes to sign-in.
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -14173,8 +14173,11 @@ paths:
       tags:
         - People
       operationId: getAccountDeletionReceipt
-      summary: Read what deleting an account did
-      description: 'Return the receipt for a deleted account: for each system that held something of the person''s, whether it was deleted, anonymized (kept for others without their name), kept (with why, and for how long), pending (still being done), or skipped (not done, and why). It is made when the deletion begins and filled in as it goes, so it can be read while the deletion is still finishing. Nobody is signed in to read it: the account is gone by then, and the id, random and shown only to the person, is what reading it takes. It names nobody: no address, name or id of the person. Kept for 30 days after the deletion finishes (expiresAt), then deleted; after that, and for an id that never was, it answers 404. Outside services the person''s data was sent to are read when the receipt is opened, so a line can move from pending to done between two reads.'
+      summary: Read what deleting an account did (deprecated)
+      deprecated: true
+      x-deprecation-date: '2026-12-07'
+      x-sunset: '2028-01-07'
+      description: 'Deprecated: the apps no longer show a receipt. Once an account is deleted they say so and sign out. Kept for apps from 1.2.13, which open it after deleting an account; there is nothing to use instead. Return the receipt for a deleted account: for each system that held something of the person''s, whether it was deleted, anonymized (kept for others without their name), kept (with why, and for how long), pending (still being done), or skipped (not done, and why). It is made when the deletion begins and filled in as it goes, so it can be read while the deletion is still finishing. Nobody is signed in to read it: the account is gone by then, and the id, random and shown only to the person, is what reading it takes. It names nobody: no address, name or id of the person. Kept for 30 days after the deletion finishes (expiresAt), then deleted; after that, and for an id that never was, it answers 404. Outside services the person''s data was sent to are read when the receipt is opened, so a line can move from pending to done between two reads.'
       security: []
       responses:
         '200':
@@ -14239,6 +14242,39 @@ paths:
           $ref: '#/components/responses/IdempotencyConflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/people/me/app-opens:
+    post:
+      tags:
+        - Product events
+      operationId: recordAppOpen
+      summary: Record that the caller opened the signed-in app
+      description: 'Tell OpenBot that the caller opened the signed-in app: the web app or the OpenBot Desktop window, each time it loads signed in, whether they signed in just now or already had a session. OpenBot reads which app it was from the `OpenBot-Client` header, as it does for a run, so the request has no body. An app open is the person''s, not an organization''s, so the address names none. It is best effort: a client sends one per load with a new Idempotency-Key and keepalive, waits on nothing, and treats any answer but 204 alike, never retrying, so a server without the operation, which answers 404, changes nothing. Each accepted report goes out with the rest of OpenBot''s product telemetry, beside the caller''s pseudonym, never their email or account id. Inside OpenBot Desktop, the window sends it only while Desktop''s Share usage data is on. Where this OpenBot has product telemetry switched off, it is accepted and dropped.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The report is accepted, including where product telemetry is switched off and it is dropped.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -29796,11 +29832,13 @@ paths:
       operationId: createBugReport
       summary: Report a bug
       description: |-
-        Report something that went wrong. The person says what happened (whatHappened) and, if they like, what they expected, and may add up to 3 files: screenshots (PNG, JPEG, WebP or GIF), a PDF, or text (plain text, a log or JSON). A file may be up to 10 MB, and the files together up to 25 MB; a larger one is refused with 413 and PAYLOAD_TOO_LARGE, whose detail names the file. A file's type is read from its bytes, never from its name or the type it was sent as, and a file of any other type is refused with BUG_REPORT_ATTACHMENT_TYPE (415). A picture is stored without its metadata (EXIF, GPS and the like).
+        Report something that went wrong to CopilotKit, the people who make OpenBot. The report goes to CopilotKit and nowhere else: not to the organization's admins, and not into this OpenBot's own records once it is sent. The answer says where it went (sentTo copilotkit) and its issue there (issue, such as FOR-123). When it can't be sent just now, it is refused with 503 and BUG_REPORTS_UNAVAILABLE, nothing is kept, and the person can send it again.
 
-        The app sends the page the person was on (pageUrl, its path with no query) and what it knows of itself (client): its version, whether it is the web app or OpenBot Desktop, the browser, and the requests that failed in the last few minutes, by their X-Request-Id. The server adds the rest itself, at the moment the report is made: OpenBot's version, the person's runs in the last 30 minutes and how each ended, and the organization's admins. None of it is answered back, here or by getBugReport: it is for the people who look into the report. Nothing secret and nothing anybody wrote in a conversation is kept with it.
+        The person says what happened (whatHappened) and, if they like, what they expected, and may add up to 3 files: screenshots (PNG, JPEG, WebP or GIF), a PDF, or text (plain text, a log or JSON). A file may be up to 10 MB, and the files together up to 25 MB; a larger one is refused with 413 and PAYLOAD_TOO_LARGE, whose detail names the file. A file's type is read from its bytes, never from its name or the type it was sent as, and a file of any other type is refused with BUG_REPORT_ATTACHMENT_TYPE (415). A picture is sent without its metadata (EXIF, GPS and the like).
 
-        A person may report up to 10 bugs an hour; more is refused with 429 and RATE_LIMITED. The report starts as received.
+        The app sends the page the person was on (pageUrl, its path with no query) and what it knows of itself (client): its version, whether it is the web app or OpenBot Desktop, the browser, and the requests that failed in the last few minutes, by their X-Request-Id. The server adds the rest itself, at the moment the report is made: OpenBot's version and the person's runs in the last 30 minutes and how each ended. None of it is answered back: it is for the people at CopilotKit who look into the report. Nothing secret, nobody's name or email address, and nothing anybody wrote in a conversation goes with it.
+
+        Where whoever runs this OpenBot has switched bug reporting off (getDeployment's bugReports is false), a report is refused with 404 and BUG_REPORTS_OFF, and nothing is sent. A person may report up to 10 bugs an hour; more is refused with 429 and RATE_LIMITED.
       security:
         - webSession: []
         - appOAuth:
@@ -29819,12 +29857,12 @@ paths:
                 contentType: application/json
       responses:
         '201':
-          description: The report, received.
+          description: 'The report, sent to CopilotKit (sentTo), with CopilotKit''s issue for it (issue). An OpenBot older than this answers neither: it kept the report for the organization''s admins.'
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
             Location:
-              description: The report's address (getBugReport).
+              description: The report's address (getBugReport). getBugReport is deprecated and finds nothing, since OpenBot doesn't keep the report; use issue instead.
               schema:
                 type: string
               example: /api/v2/organizations/default/bug-reports/0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f
@@ -29835,8 +29873,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/BugReport'
               examples:
-                received:
-                  $ref: '#/components/examples/BugReportReceived'
+                sent:
+                  $ref: '#/components/examples/BugReportSent'
         '400':
           $ref: '#/components/responses/InvalidBugReport'
         '401':
@@ -29844,7 +29882,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
-          $ref: '#/components/responses/OrganizationNotFound'
+          $ref: '#/components/responses/BugReportsOffOrOrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
         '413':
@@ -29863,8 +29901,14 @@ paths:
       tags:
         - Bug reports
       operationId: listBugReports
-      summary: List bug reports
-      description: The caller's own reports, newest first, each with its status, so a person can see where each one stands. An admin may ask for every report in the organization with scope=organization; anybody else is refused that with 403. A missing cursor starts at the newest, and nextCursor null ends the list. With search, only the reports that match, newest first; a cursor is read only with the search it was given with.
+      summary: List bug reports (deprecated)
+      deprecated: true
+      x-deprecation-date: '2026-12-08'
+      x-sunset: '2027-12-12'
+      description: |-
+        Deprecated: a report goes to CopilotKit and OpenBot doesn't keep it, so there is nothing to list. Kept for apps from before 1.2.14, which show Your bug reports and Admin, Bug reports. It answers an empty list (bugReports empty, nextCursor null). The answer to createBugReport says where a report went and its issue.
+
+        Before 1.2.14: the caller's own reports, newest first, each with its status, so a person can see where each one stands. An admin may ask for every report in the organization with scope=organization; anybody else is refused that with 403. A missing cursor starts at the newest, and nextCursor null ends the list. With search, only the reports that match, newest first; a cursor is read only with the search it was given with.
       security:
         - webSession: []
         - appOAuth:
@@ -29928,8 +29972,14 @@ paths:
       tags:
         - Bug reports
       operationId: getBugReport
-      summary: Read a bug report
-      description: 'One report: what the person wrote, its status and its files. Only the person who made it and the organization''s admins can read it; to anybody else it is not found, the same answer as a report that does not exist.'
+      summary: Read a bug report (deprecated)
+      deprecated: true
+      x-deprecation-date: '2026-12-08'
+      x-sunset: '2027-12-12'
+      description: |-
+        Deprecated: a report goes to CopilotKit and OpenBot doesn't keep it, so there is nothing to read. Kept for apps from before 1.2.14. It answers 404 with BUG_REPORT_NOT_FOUND. The answer to createBugReport says where a report went and its issue.
+
+        Before 1.2.14: one report, what the person wrote, its status and its files. Only the person who made it and the organization's admins can read it; to anybody else it is not found, the same answer as a report that does not exist.
       security:
         - webSession: []
         - appOAuth:
@@ -29975,8 +30025,14 @@ paths:
       tags:
         - Bug reports
       operationId: downloadBugReportAttachment
-      summary: Download a file of a bug report
-      description: 'The bytes of a file added to a report, as it was stored (a picture without its metadata), always as a download: Content-Disposition attachment, X-Content-Type-Options nosniff and a sandboxing Content-Security-Policy, so a browser never shows it as a page. Only the person who made the report and the organization''s admins can download it; to anybody else it is not found.'
+      summary: Download a file of a bug report (deprecated)
+      deprecated: true
+      x-deprecation-date: '2026-12-08'
+      x-sunset: '2027-12-12'
+      description: |-
+        Deprecated: a report and its files go to CopilotKit and OpenBot doesn't keep them, so there is nothing to download. Kept for apps from before 1.2.14. It answers 404 with BUG_REPORT_NOT_FOUND.
+
+        Before 1.2.14: the bytes of a file added to a report, as it was stored (a picture without its metadata), always as a download: Content-Disposition attachment, X-Content-Type-Options nosniff and a sandboxing Content-Security-Policy, so a browser never shows it as a page. Only the person who made the report and the organization's admins can download it; to anybody else it is not found.
       security:
         - webSession: []
         - appOAuth:
@@ -32648,6 +32704,7 @@ components:
         - narration
         - skin
         - proactive
+        - modelPicker
       properties:
         messageListEmphasis:
           $ref: '#/components/schemas/MessageListEmphasis'
@@ -32679,6 +32736,11 @@ components:
         proactive:
           $ref: '#/components/schemas/OnOff'
           description: Whether their Bots check in on their behalf at all. off stops every Bot's check-ins, whatever each Bot's own setting says.
+        modelPicker:
+          description: How the model picker offers models for them, on every device they sign in from. Null until they choose, when it offers Simplified. A client keeps the choice in the browser alone where a server answers without this.
+          oneOf:
+            - $ref: '#/components/schemas/ModelPicker'
+            - type: 'null'
         starterTourChannelId:
           type: string
           readOnly: true
@@ -32706,6 +32768,8 @@ components:
           $ref: '#/components/schemas/SkinId'
         proactive:
           $ref: '#/components/schemas/OnOff'
+        modelPicker:
+          $ref: '#/components/schemas/UpdateModelPicker'
     ApiKey:
       type: object
       description: An API key a person made. Never the key itself.
@@ -33178,6 +33242,9 @@ components:
         voice:
           type: boolean
           description: Whether a person can talk to a Bot.
+        bugReports:
+          type: boolean
+          description: 'Whether a person can report a bug from an app (createBugReport). A report goes to OpenBot by CopilotKit, the people who make OpenBot, and nowhere else. False where whoever runs this OpenBot has switched bug reporting off: an app then offers no way to report a bug, and createBugReport answers 404 with BUG_REPORTS_OFF. Absent from a server older than it, where a person can report a bug.'
         runStop:
           type: boolean
           description: Whether a person can stop a Bot's run from an app with stopConversationRun. Absent from a server older than it.
@@ -33187,6 +33254,9 @@ components:
         windowConnections:
           type: boolean
           description: Whether an app's sign-in page can send the person back to a page that closes the window it ran in (returnTo window on connectApp, connectSharedApp and authorizeAction), so OpenBot embedded in another app's page can open the sign-in in a window of its own and stay where it is. Absent from a server older than it.
+        hostTokenApps:
+          type: boolean
+          description: 'Whether an administrator can mark a server added by its address to be reached as the signed-in person through the app OpenBot is part of (hostToken on replaceApp): embedded sign-in is set up and the deployment has the key it signs its assertions with (OPENBOT_EMBED_HOST_TOKEN_KEY). A client offers the token endpoint only where it is true. An organization that requires single sign-on still refuses it. Absent from a server older than it.'
         durableHistory:
           type: boolean
           description: Whether conversations are kept between restarts.
@@ -33244,6 +33314,9 @@ components:
         attachmentsReadWhole:
           type: boolean
           description: Whether a Bot can read the whole of an attached text file or document, page by page, past the first 120000 characters it is shown with the message. Absent or false, as from an older OpenBot, a Bot reads only those first 120000 characters.
+        attachmentsSentWithMessage:
+          type: boolean
+          description: Whether the files a person holds for their next message in a conversation (uploaded with uploadConversationAttachment, or in parts, with no uploadGroup) go to the Bots with the message sendConversationMessage sends there. Absent or false, as from an older OpenBot, sendConversationMessage sends the text alone and the files stay where they are, so an app that sends messages with it doesn't offer attaching files.
         api:
           type: array
           description: 'The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can''t use it: when they are all newer than the app''s, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.'
@@ -33272,6 +33345,11 @@ components:
             x-extensible-enum:
               - xai
               - cloudflare
+        artifactsUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: 'The artifacts host''s address, where an artifact''s link opens (https://artifacts.open.bot on OpenBot Cloud, http://127.0.0.1:3011 in OpenBot Desktop): an origin, with no path. A client opens a link to an artifact on it in its own window, as the person who is signed in there, rather than sending it to a browser that may not know them. Absent where this OpenBot has no artifacts host, where an artifact''s link is the app''s own address, and from a server older than it.'
         dataChanged:
           type: array
           description: 'The kinds of change this OpenBot sends as a hint on the conversation events socket (dataChanged in api/asyncapi.yaml), to a socket opened with the capability data-changed. A client may stop polling a list whose kind is named here and read it again on the hint instead; a list whose kind is missing is polled as before, slowly. Absent from a release before it was published: a client then takes none as sent.'
@@ -33355,7 +33433,10 @@ components:
           description: How many check-ins each Bot may run for one person in a day.
         modelSelection:
           type: boolean
-          description: Whether people may pick the model a built-in Bot answers on, per conversation.
+          deprecated: true
+          x-deprecation-date: '2026-12-07'
+          x-sunset: '2027-12-08'
+          description: 'Deprecated, and it changes nothing: people can always pick the model a built-in Bot answers on, per conversation. A value sent is saved and read back, and has no effect. To limit which models people may pick, set modelAllowlist (or a team''s models, replaceTeamModels) instead.'
     OrganizationSettings:
       allOf:
         - $ref: '#/components/schemas/OrganizationSettingValues'
@@ -35132,6 +35213,56 @@ components:
       properties:
         version:
           $ref: '#/components/schemas/ServiceTermsVersionId'
+    ModelPickerModeAnswer:
+      type: string
+      x-extensible-enum:
+        - auto
+        - all
+        - simplified
+      description: 'ModelPickerMode as the server answers it. The list can grow: a client keeps the mode it has for one it doesn''t know.'
+    ModelPickerManualModeAnswer:
+      type: string
+      x-extensible-enum:
+        - all
+        - simplified
+      description: 'ModelPickerManualMode as the server answers it. The list can grow: a client keeps the mode it has for one it doesn''t know.'
+    ModelPicker:
+      type: object
+      description: How the model picker offers models, as the person chose it.
+      required:
+        - mode
+        - manualMode
+      properties:
+        mode:
+          $ref: '#/components/schemas/ModelPickerModeAnswer'
+        manualMode:
+          $ref: '#/components/schemas/ModelPickerManualModeAnswer'
+          description: The way last used with Auto off, which turning Auto off goes back to.
+    ModelPickerMode:
+      type: string
+      enum:
+        - auto
+        - all
+        - simplified
+      description: 'How the model picker offers models. auto: OpenBot picks, following the default model. all: every model and its thinking efforts. simplified: a slider of sizes on one provider.'
+    ModelPickerManualMode:
+      type: string
+      enum:
+        - all
+        - simplified
+      description: A way to choose with Auto off, all or simplified.
+    UpdateModelPicker:
+      type: object
+      description: How the model picker offers models, both halves at once.
+      additionalProperties: false
+      required:
+        - mode
+        - manualMode
+      properties:
+        mode:
+          $ref: '#/components/schemas/ModelPickerMode'
+        manualMode:
+          $ref: '#/components/schemas/ModelPickerManualMode'
     CompanySignIn:
       type: object
       description: Whether a person must sign in through their company's identity provider to work in this organization, and how they can.
@@ -36473,7 +36604,7 @@ components:
         - trustedrouter
         - privatemode
         - openai-compatible
-      description: 'The AI provider OpenBot''s Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI''s API, at an address given. The list can grow: a client shows a provider it doesn''t know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.'
+      description: 'The AI provider OpenBot''s Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openai-compatible: any server that speaks OpenAI''s API, at an address given. The list can grow: a client shows a provider it doesn''t know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.'
     AiConnectionLogin:
       type: string
       description: 'How OpenBot signs in to the provider. plan: the person''s Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person''s xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.'
@@ -36698,7 +36829,7 @@ components:
             - type: 'null'
     AiConnectionProvider:
       type: string
-      description: 'The AI provider OpenBot''s Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI''s API, at an address given.'
+      description: 'The AI provider OpenBot''s Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openai-compatible: any server that speaks OpenAI''s API, at an address given.'
       enum:
         - openai
         - anthropic
@@ -40268,7 +40399,7 @@ components:
           minLength: 1
           maxLength: 200
           pattern: \S
-          description: 'The schedule, as five cron fields: minute, hour, day of month, month, day of week. At most once an hour.'
+          description: 'The schedule, as five cron fields: minute, hour, day of month, month, day of week. At most every 15 minutes.'
         timezone:
           type: string
           description: The IANA time zone the schedule is read in. UTC when absent.
@@ -42331,7 +42462,10 @@ components:
             $ref: '#/components/schemas/AccountDeletionBlocker'
         receiptId:
           type: string
-          description: 'While status is deleting: the deletion''s receipt, read with getAccountDeletionReceipt. Absent otherwise, and from a server from before receipts.'
+          deprecated: true
+          x-deprecation-date: '2026-12-07'
+          x-sunset: '2028-01-07'
+          description: 'Deprecated: the apps no longer show a receipt, and there is nothing to read instead. While status is deleting: the deletion''s receipt, read with getAccountDeletionReceipt. Absent otherwise, and from a server from before receipts.'
     RequestAccountDeletionRequest:
       type: object
       additionalProperties: false
@@ -42435,7 +42569,10 @@ components:
           description: deleted.
         receipt:
           $ref: '#/components/schemas/AccountDeletionReceipt'
-          description: 'What the deletion did, per system: the same receipt getAccountDeletionReceipt answers by its id. Absent from a server from before receipts.'
+          deprecated: true
+          x-deprecation-date: '2026-12-07'
+          x-sunset: '2028-01-07'
+          description: 'Deprecated: the apps no longer show a receipt, and there is nothing to read instead. What the deletion did, per system: the same receipt getAccountDeletionReceipt answers by its id. Absent from a server from before receipts.'
     AccountDeletionProblem:
       description: 'A refused account deletion: the shared problem details, with the organizations that block it (ACCOUNT_DELETION_BLOCKED), or the receipt of a deletion another request is finishing (ACCOUNT_DELETION_UNDER_WAY).'
       allOf:
@@ -42449,7 +42586,10 @@ components:
                 $ref: '#/components/schemas/AccountDeletionBlocker'
             receiptId:
               type: string
-              description: The receipt of the deletion under way, read with getAccountDeletionReceipt, which needs no sign-in once the account is gone.
+              deprecated: true
+              x-deprecation-date: '2026-12-07'
+              x-sunset: '2028-01-07'
+              description: 'Deprecated: the apps no longer show a receipt, and there is nothing to read instead. The receipt of the deletion under way, read with getAccountDeletionReceipt, which needs no sign-in once the account is gone.'
     AccountDeletionIncompleteProblem:
       description: 'A deletion that stopped partway: the shared problem details, with its receipt.'
       allOf:
@@ -42458,7 +42598,10 @@ components:
           properties:
             receiptId:
               type: string
-              description: 'The deletion''s receipt, read with getAccountDeletionReceipt, which needs no sign-in: the server may finish the deletion on its own, after which this session no longer works.'
+              deprecated: true
+              x-deprecation-date: '2026-12-07'
+              x-sunset: '2028-01-07'
+              description: 'Deprecated: the apps no longer show a receipt, and there is nothing to read instead. The deletion''s receipt, read with getAccountDeletionReceipt, which needs no sign-in: the server may finish the deletion on its own, after which this session no longer works.'
     DesktopInstallation:
       type: object
       description: The OpenBot Desktop installation the caller signed in from, by the random (version 4) UUID it keeps for its usage data. Names nothing about the computer, or about the person, who is the caller.
@@ -52928,6 +53071,16 @@ components:
           type: string
           format: date-time
           description: When its status last changed, or when it was made.
+        sentTo:
+          type: string
+          x-extensible-enum:
+            - copilotkit
+          description: 'Where the report went, in the answer to createBugReport: copilotkit, the people who make OpenBot. Absent from an OpenBot older than it, which kept the report for the organization''s admins. Read a value you don''t know as sent.'
+        issue:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 'The report''s issue at OpenBot by CopilotKit, such as FOR-123, in the answer to createBugReport: the one to quote about it. Absent from an OpenBot older than it.'
     BugReportPage:
       type: object
       required:
@@ -61890,7 +62043,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     BugReportsUnavailable:
-      description: OpenBot can't keep or read bug reports just now, such as while its file storage is unreachable.
+      description: OpenBot can't send or read bug reports just now, such as while CopilotKit can't be reached. Nothing is kept; send the report again later.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -61939,6 +62092,38 @@ components:
                 detail: You can add up to 3 files to a bug report.
                 code: BUG_REPORT_TOO_MANY_ATTACHMENTS
                 category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BugReportsOffOrOrganizationNotFound:
+      description: Bug reporting is switched off for this OpenBot (BUG_REPORTS_OFF), and nothing was sent; or the organization does not exist or is not visible to the caller (ORGANIZATION_NOT_FOUND).
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            'off':
+              value:
+                type: https://open.bot/errors/bug-reports-off
+                title: Bug reporting is off.
+                status: 404
+                detail: Bug reporting is turned off for this OpenBot.
+                code: BUG_REPORTS_OFF
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            missing:
+              value:
+                type: https://open.bot/errors/organization-not-found
+                title: Organization not found.
+                status: 404
+                detail: Couldn't find that organization.
+                code: ORGANIZATION_NOT_FOUND
+                category: not_found
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
@@ -62352,6 +62537,7 @@ components:
         narration: null
         skin: openbot
         proactive: 'on'
+        modelPicker: null
     ApiKeyPageLast:
       summary: Every key the person made, on one page.
       value:
@@ -62468,6 +62654,7 @@ components:
         selfHostBanner: false
         transcription: true
         voice: false
+        bugReports: true
         durableHistory: true
         authProviders:
           - google
@@ -62488,6 +62675,7 @@ components:
           fileBytes: 104857600
         attachmentUploadsInParts: true
         attachmentsReadWhole: true
+        attachmentsSentWithMessage: true
         api:
           - v2
         minimumClients:
@@ -62495,6 +62683,7 @@ components:
         launcherApi: 1
         extensionApi: 1
         desktopSignIns: []
+        artifactsUrl: https://artifacts.example.com
     OrganizationSettingsExample:
       summary: The settings, with what an administrator needs beside them.
       value:
@@ -68115,6 +68304,23 @@ components:
             createdAt: '2026-12-02T18:04:11.000Z'
             updatedAt: '2026-12-02T19:30:00.000Z'
         nextCursor: null
+    BugReportSent:
+      value:
+        id: 0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f
+        number: 42
+        status: received
+        whatHappened: The Bot stopped answering halfway through and the page showed a red error.
+        expected: The Bot finishes its answer.
+        pageUrl: /bots/b_123/conversations/c_456
+        reporter:
+          id: usr_8d2f
+          name: Travis Example
+          email: travis@example.com
+        attachments: []
+        createdAt: '2026-12-08T18:04:11.000Z'
+        updatedAt: '2026-12-08T18:04:11.000Z'
+        sentTo: copilotkit
+        issue: FOR-123
     BugReportReceived:
       value:
         id: 0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f

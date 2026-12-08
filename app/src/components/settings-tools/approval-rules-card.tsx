@@ -1,0 +1,430 @@
+import type { ComponentType } from "react";
+import {
+  IconChecks,
+  IconCircleCheck,
+  IconHandStop,
+  IconHistory,
+  IconLock,
+  IconMessageQuestion,
+  IconShieldCheck,
+} from "@/components/icons";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
+import { Switch } from "@/components/ui/switch";
+import type { AdminCardState } from "./admin-card-parts";
+import {
+  counted,
+  FromWords,
+  GovernanceChangeCard,
+  GovernanceChangeDetails,
+  GovernanceReadCard,
+  type KeyedRow,
+  ProblemLine,
+  RowGroup,
+  WarningLine,
+} from "./governance-card-parts";
+import type {
+  ApprovalRuleRow,
+  ApprovalRulesResult,
+  GovernanceChange,
+  RuleBehaviour,
+} from "./governance-tool-results";
+import { ProtectionNotice } from "./protection-badge";
+import type { SettingsToolCallState } from "./registry";
+
+/**
+ * `manage_approval_rules`: when Bots stop and ask, as the Approvals screens show it. A person's own
+ * rules (Settings, Approvals) or, for an admin, the organization's rules, settings and guidance
+ * (Admin, Approvals). A rule is a row named as the screen names it, marked by what a Bot does about
+ * it; a change leads with which way it moves protection.
+ */
+
+/** What a Bot does about a rule, as a mark: the rows are told apart by it. */
+const BEHAVIOUR_ICON: Record<
+  RuleBehaviour,
+  ComponentType<{ className?: string }>
+> = {
+  allow: IconCircleCheck,
+  pre_approved: IconShieldCheck,
+  ask: IconMessageQuestion,
+  hand_off: IconHandStop,
+};
+
+/** What a Bot does, in the screen's words, when a result from an older server doesn't say. */
+const BEHAVIOUR_WORDS: Record<RuleBehaviour, string> = {
+  allow: "Take action without asking",
+  pre_approved: "Take action if pre-approved",
+  ask: "Ask before taking action",
+  hand_off: "Hand off to you",
+};
+
+/** The Approvals screen's words for commands on members' computers. */
+const HOST_WORDS = {
+  ask: "Ask every time",
+  allow: "Always allow",
+  never: "Never",
+} as const;
+
+/** What a write is called before there is a result to name it. */
+const ASKED_TITLES: Record<string, string> = {
+  add: "Add an approval rule",
+  remove: "Remove an approval rule",
+  settings: "Change approval settings",
+  guidance: "Change the guidance for auto-review",
+  reset_shared_bot_answers: "Make shared Bots ask again",
+};
+
+const READS = new Set(["list", "describe", "check_guidance"]);
+
+/** One rule as a row: what it covers, and what a Bot does about it. Locked says the person can't change it. */
+function ruleRow(rule: ApprovalRuleRow, index: number): KeyedRow {
+  const Icon = BEHAVIOUR_ICON[rule.behaviour];
+  return {
+    key: rule.id ?? `draft-${index}`,
+    row: (
+      <Item data-rule={rule.behaviour} size="sm">
+        <ItemMedia variant="icon">
+          <Icon />
+        </ItemMedia>
+        <ItemContent className="min-w-0">
+          <ItemTitle className="line-clamp-2 w-auto wrap-anywhere">
+            {rule.name}
+          </ItemTitle>
+          <ItemDescription>
+            {rule.behaviourWords || BEHAVIOUR_WORDS[rule.behaviour]}
+          </ItemDescription>
+        </ItemContent>
+        {rule.locked ? (
+          <ItemActions className="self-start">
+            <span className="inline-flex items-center gap-1 text-muted-foreground text-xs">
+              <IconLock aria-hidden className="size-3.5" />
+              Locked
+            </span>
+          </ItemActions>
+        ) : null}
+      </Item>
+    ),
+  };
+}
+
+/** A setting as the screen shows it: its name, and its switch or its value. */
+function settingRow(
+  key: string,
+  title: string,
+  value: boolean | string,
+  description?: string,
+): KeyedRow {
+  return {
+    key,
+    row: (
+      <Item data-setting={title} size="sm">
+        <ItemContent className="min-w-0">
+          <ItemTitle className="line-clamp-2 w-auto">{title}</ItemTitle>
+          {description ? (
+            <ItemDescription className="line-clamp-none">
+              {description}
+            </ItemDescription>
+          ) : null}
+        </ItemContent>
+        {/* The switch as it is set, or the choice the screen's select shows, never changeable here. */}
+        <ItemActions className="self-start">
+          {typeof value === "boolean" ? (
+            <Switch
+              aria-label={title}
+              checked={value}
+              className="pointer-events-none"
+              readOnly
+              size="sm"
+              tabIndex={-1}
+            />
+          ) : (
+            <span className="text-end text-muted-foreground text-sm">
+              {value}
+            </span>
+          )}
+        </ItemActions>
+      </Item>
+    ),
+  };
+}
+
+/** Guidance for auto-review, as the screen's row says it: the words, or that there are none. */
+function guidanceRow(guidance: string | null): KeyedRow {
+  return {
+    key: "guidance",
+    row: (
+      <Item data-setting="Guidance for auto-review" size="sm">
+        <ItemContent className="min-w-0">
+          <ItemTitle className="line-clamp-2 w-auto">
+            Guidance for auto-review
+          </ItemTitle>
+          <ItemDescription className="line-clamp-3 break-words">
+            {guidance ??
+              "None. Tell the reviewer what your organization needs a person for."}
+          </ItemDescription>
+        </ItemContent>
+      </Item>
+    ),
+  };
+}
+
+/** The rules in force, the organization's settings and its guidance, as Approvals lists them. */
+function RulesList({ result }: { result: ApprovalRulesResult }) {
+  const organization = result.scope === "organization";
+  const more =
+    result.total !== null && result.total > result.rules.length
+      ? `Showing ${result.rules.length} of ${result.total}.`
+      : undefined;
+  // In the Approvals screen's order: the organization's settings, the actions that ask first, the rules.
+  return (
+    <>
+      {result.settings ? (
+        <RowGroup
+          label="Organization settings"
+          rows={[
+            settingRow(
+              "auto-review",
+              "Require auto-review for everyone",
+              result.settings.enforceAutoReview,
+            ),
+            ...(result.guidance !== undefined
+              ? [guidanceRow(result.guidance)]
+              : []),
+            settingRow(
+              "custom-rules",
+              "Let members set personal rules",
+              result.settings.customRulesEnabled,
+            ),
+            settingRow(
+              "host",
+              "Commands on members' computers, at most",
+              HOST_WORDS[result.settings.hostCommandsCap],
+              "A member's own stricter setting still applies.",
+            ),
+          ]}
+        />
+      ) : result.guidance !== undefined ? (
+        <RowGroup label="Auto-review" rows={[guidanceRow(result.guidance)]} />
+      ) : null}
+      {result.settings && result.settings.actionKinds.length > 0 ? (
+        <RowGroup
+          label="Actions that ask first"
+          rows={result.settings.actionKinds.map((kind) =>
+            settingRow(kind.kind, kind.title, kind.words),
+          )}
+        />
+      ) : null}
+      {result.rules.length > 0 ? (
+        <RowGroup
+          after={more}
+          label={organization ? "Organization rules" : "Rules"}
+          rows={result.rules.map(ruleRow)}
+        />
+      ) : (
+        <p className="text-muted-foreground text-sm">
+          {organization
+            ? "No organization rules. Until there is one, Bots follow each person's own rules."
+            : "No rules yet. Your Bots ask as your organization's settings say."}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** What a describe's drafted rules would have changed, replayed over recent actions. */
+function replayWords(
+  replay: NonNullable<NonNullable<ApprovalRulesResult["draft"]>["replay"]>,
+): string[] {
+  const lines: string[] = [];
+  if (replay.removedAsks > 0)
+    lines.push(
+      `Would remove ${counted(replay.removedAsks, "ask")} people answered, ${replay.removedDenied} of them denied.`,
+    );
+  if (replay.addedAsks > 0)
+    lines.push(`Would add ${counted(replay.addedAsks, "ask")}.`);
+  if (lines.length === 0) lines.push("Would have changed no decisions.");
+  lines.push(
+    `Replayed over the last ${counted(replay.scanned, "action")} OpenBot checked.`,
+  );
+  return lines;
+}
+
+/** Rules drafted from words and not saved yet: what they are, what they do, and what they'd change. */
+function Draft({
+  draft,
+}: {
+  draft: NonNullable<ApprovalRulesResult["draft"]>;
+}) {
+  return (
+    <>
+      <ProtectionNotice protection={draft.protection} />
+      <FromWords words={draft.words} />
+      {draft.rules.length > 0 ? (
+        <RowGroup
+          label={draft.rules.length === 1 ? "Drafted rule" : "Drafted rules"}
+          rows={draft.rules.map(ruleRow)}
+        />
+      ) : null}
+      {draft.explanation ? (
+        <section data-section="What these rules do">
+          <p className="mb-1.5 font-medium text-muted-foreground text-xs">
+            What these rules do
+          </p>
+          <p className="break-words text-sm">{draft.explanation}</p>
+        </section>
+      ) : null}
+      {draft.warning ? <WarningLine>{draft.warning}</WarningLine> : null}
+      {draft.problem ? <ProblemLine>{draft.problem}</ProblemLine> : null}
+      {draft.replay ? (
+        <section
+          className="flex gap-2.5 rounded-lg bg-muted px-3 py-2.5"
+          data-replay
+        >
+          <IconHistory
+            aria-hidden
+            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+          />
+          <div className="min-w-0 space-y-0.5 text-sm">
+            {replayWords(draft.replay).map((line, index) => (
+              <p
+                className={
+                  index === 0 ? "font-medium" : "text-muted-foreground"
+                }
+                key={line}
+              >
+                {line}
+              </p>
+            ))}
+          </div>
+        </section>
+      ) : null}
+    </>
+  );
+}
+
+/** Guidance read back before it is saved: what the reviewer will take from it. */
+function Reading({
+  reading,
+}: {
+  reading: NonNullable<ApprovalRulesResult["reading"]>;
+}) {
+  return (
+    <>
+      {reading.summary ? (
+        <p className="break-words font-medium text-sm">{reading.summary}</p>
+      ) : null}
+      {reading.explanation ? (
+        <p className="break-words text-sm">{reading.explanation}</p>
+      ) : null}
+      {reading.problem ? <ProblemLine>{reading.problem}</ProblemLine> : null}
+    </>
+  );
+}
+
+export function ApprovalRulesCard({
+  result,
+  asked,
+  state,
+  message,
+}: {
+  result?: ApprovalRulesResult;
+  asked: Record<string, unknown>;
+  state: SettingsToolCallState;
+  message?: string;
+}) {
+  const action =
+    result?.action ??
+    (typeof asked.action === "string" ? asked.action : "list");
+  const organization =
+    (result?.scope ?? asked.scope) === "organization" ||
+    action === "describe" ||
+    action === "check_guidance" ||
+    action === "settings" ||
+    action === "guidance";
+  const caption = organization ? "Admin · Approvals" : "Settings · Approvals";
+
+  if (READS.has(action)) {
+    if (action === "describe")
+      return (
+        <GovernanceReadCard
+          caption={`${caption} · Not saved yet`}
+          icon={IconChecks}
+          reason={message}
+          screens={result?.screens}
+          state={state}
+          title={result?.draft?.summary ?? "Rules from your words"}
+          wrapTitle
+        >
+          {result?.draft ? <Draft draft={result.draft} /> : null}
+        </GovernanceReadCard>
+      );
+    if (action === "check_guidance")
+      return (
+        <GovernanceReadCard
+          caption={`${caption} · Not saved yet`}
+          icon={IconChecks}
+          reason={message}
+          screens={result?.screens}
+          state={state}
+          title="Guidance for auto-review"
+        >
+          {result?.reading ? <Reading reading={result.reading} /> : null}
+        </GovernanceReadCard>
+      );
+    return (
+      <GovernanceReadCard
+        caption={caption}
+        icon={IconChecks}
+        reason={message}
+        screens={result?.screens}
+        state={state}
+        title={
+          organization ? "Organization approval rules" : "Your approval rules"
+        }
+      >
+        {result ? <RulesList result={result} /> : null}
+      </GovernanceReadCard>
+    );
+  }
+
+  return (
+    <GovernanceChangeCard
+      caption={caption}
+      change={result?.change ?? null}
+      icon={IconChecks}
+      message={message}
+      screens={result?.screens}
+      state={state as AdminCardState}
+      title={ASKED_TITLES[action] ?? "Change approval rules"}
+    />
+  );
+}
+
+/** The approval card's body while a change to approval rules waits: which way it moves protection, first. */
+export function ApprovalRulesApproval({
+  change,
+  asked,
+}: {
+  change: GovernanceChange;
+  asked: Record<string, unknown>;
+}) {
+  return (
+    <div className="space-y-3">
+      <GovernanceChangeDetails
+        change={change}
+        headline
+        icon={IconChecks}
+        made={false}
+      />
+      {typeof asked.words === "string" ? (
+        <FromWords words={asked.words} />
+      ) : null}
+    </div>
+  );
+}

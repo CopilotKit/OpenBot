@@ -18,6 +18,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
+  forgetCommentDraft,
+  replyDraft,
+  useCommentDraft,
+} from "@/lib/artifacts/comments/draft";
+import {
   deleteCommentMutationOptions,
   replyToCommentThreadMutationOptions,
   sendCommentThreadToBotMutationOptions,
@@ -56,7 +61,12 @@ export function CommentThreadCard({
   madeByBot?: boolean;
   onSelectAnchor?: (anchor: CommentAnchor) => void;
 }) {
-  const [replying, setReplying] = useState(false);
+  // A reply begun and not sent is kept with its thread: wherever the thread is drawn, and when it is
+  // drawn again, the box is open with it.
+  const draft = replyDraft(thread.artifactId, thread.id);
+  const [written] = useCommentDraft(draft);
+  const [opened, setReplying] = useState(false);
+  const replying = opened || written.trim() !== "";
   const reply = useMutation(replyToCommentThreadMutationOptions(queryClient));
   const resolve = useMutation(
     setCommentThreadResolvedMutationOptions(queryClient),
@@ -113,8 +123,12 @@ export function CommentThreadCard({
       {replying ? (
         <CommentComposer
           autoFocus
+          draft={draft}
           label="Reply"
-          onCancel={() => setReplying(false)}
+          onCancel={() => {
+            forgetCommentDraft(draft);
+            setReplying(false);
+          }}
           onSubmit={async (body) => {
             try {
               await reply.mutateAsync({

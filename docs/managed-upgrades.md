@@ -18,7 +18,9 @@ It never connects:
 - on OpenBot Desktop, whose own install runs OpenBot with Docker Compose, not the chart, and has
   no agent;
 - on the personal edition (`OPENBOT_EDITION=personal`), where the server never enrolls;
-- on OpenBot Cloud, which CopilotKit runs itself (the chart refuses `management.enabled` there);
+- on OpenBot Cloud by itself: CopilotKit's operators enroll it and run its agent as an `openbot-agent`
+  release of its own (the chart refuses the agent inside the product release there, so set
+  `management.agent.enabled=false`), and its admins are not offered Managed updates;
 - without a licence (`COPILOTKIT_LICENSE_TOKEN`, the chart's `secrets.licenseToken`), or with one
   that isn't a team licence: the service refuses it and nothing connects;
 - once you opt out with `management.enabled=false`, or an admin presses Disconnect (see

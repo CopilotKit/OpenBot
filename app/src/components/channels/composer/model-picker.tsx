@@ -24,9 +24,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useCanConnectProviders } from "@/lib/ai-connection/can-connect";
+import { useConnectProviderAddress } from "@/lib/ai-connection/can-connect";
 import { connectionName } from "@/lib/ai-connection/describe";
-import { PROVIDERS_ADDRESS } from "@/lib/ai-connection/paths";
 import { providerRetired } from "@/lib/ai-connection/providers";
 import {
   canChoose,
@@ -53,6 +52,7 @@ import type {
 import { cn } from "@/lib/utils";
 import {
   AutoRow,
+  CONNECT_MORE,
   ConnectionMark,
   composerAlign,
   ManualModeChoice,
@@ -60,9 +60,6 @@ import {
   messageBox,
 } from "./model-picker-parts";
 import { SimplePicker } from "./model-picker-simple";
-
-/** The plus beside the search, and its tooltip. */
-const CONNECT_MORE = "Connect more providers";
 
 /**
  * One row of the popup: a model (on a connection, where several are connected), a thinking effort
@@ -105,13 +102,15 @@ function DefaultTag() {
 /**
  * The model a conversation's Bot answers on, and how hard it thinks, picked in the composer.
  *
- * AUTO, OR TWO WAYS TO CHOOSE, remembered by this browser (lib/models/picker-mode.ts). An Auto
+ * AUTO, OR TWO WAYS TO CHOOSE, remembered on the person's account (lib/models/picker-mode.ts). An Auto
  * switch tops either popup. On, OpenBot picks: the conversation follows the default model, the popup
  * is the switch alone, and the trigger says "Auto". Off, the choice of All models or Simplified
- * unfolds under it. Simplified is a slider of five sizes on one provider (model-picker-simple.tsx,
- * with Auto), and its trigger says the maker's mark and the size ("Large"). All models, below, is
- * every model and its efforts, and its trigger says the model and effort ("GPT-6.1 Terra · High"),
- * cut short in the composer so the send and dictation controls keep their room.
+ * unfolds under it. Simplified is a slider of five sizes on one provider, with the providers to switch
+ * between over it (model-picker-simple.tsx, with Auto), and its trigger says the maker's mark and the
+ * size ("Large"). All models, below, is every model and its efforts, and its trigger says the model
+ * and effort ("GPT-6.1 Terra · High"), cut short in the composer so the send and dictation controls
+ * keep their room. Either way the pick is the conversation's own: another conversation keeps its own,
+ * and a new one starts on the default.
  *
  * In All models the popup is searchable, because a provider's own list runs to dozens,
  * newest first as the server sends it, with OpenBot's own model marked.
@@ -306,6 +305,7 @@ export function ModelPicker({
         withAuto={offerAuto}
         catalogue={catalogue}
         className={className}
+        connectMore={connectMore}
         connections={connections}
         defaultConnection={grouped ? fallback?.id : undefined}
         disabled={disabled || saving}
@@ -356,21 +356,27 @@ export function ModelPicker({
 
 /**
  * The search over the models and, at its right end for whoever can connect another AI, a plus to
- * Settings → AI providers. Drawn inside the open popup only, so who may connect is asked when the
- * person opens the picker, not by every composer on every page. Two of the popup's grid cells
- * rather than a wrapper, since the popup styles its search as its own direct child.
+ * Settings → AI providers → Connect another AI. Drawn inside the open popup only, so who may connect
+ * is asked when the person opens the picker, not by every composer on every page. Two of the popup's
+ * grid cells rather than a wrapper, since the popup styles its search as its own direct child.
  */
 function SearchRow({
   effortsOnly,
   modelsColumn,
   offerConnect,
+  listed,
 }: {
   effortsOnly: boolean;
   modelsColumn: string;
   offerConnect: boolean;
+  /** The catalogue lists its connections: a server that keeps several. */
+  listed: boolean;
 }) {
-  const canConnect = useCanConnectProviders(offerConnect && !effortsOnly);
-  const plus = offerConnect && !effortsOnly && canConnect;
+  const address = useConnectProviderAddress(
+    offerConnect && !effortsOnly,
+    listed,
+  );
+  const plus = offerConnect && !effortsOnly && address !== null;
   return (
     <>
       <ComboboxInput
@@ -403,7 +409,7 @@ function SearchRow({
                   modelsColumn,
                   "row-start-2 mt-2 mr-2 justify-self-end text-muted-foreground",
                 )}
-                href={PROVIDERS_ADDRESS}
+                href={address ?? undefined}
                 onMouseDown={(event) => event.preventDefault()}
               />
             }
@@ -809,6 +815,7 @@ function Picker({
         ) : null}
         <SearchRow
           effortsOnly={effortsOnly}
+          listed={catalogue.connections !== undefined}
           modelsColumn={modelsColumn}
           offerConnect={connectMore}
         />

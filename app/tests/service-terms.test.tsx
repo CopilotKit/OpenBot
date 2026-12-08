@@ -651,6 +651,173 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
     }, 60_000);
 });
 
+/**
+ * What a page translator says for the screens' words, in Thai: a person on OpenBot Cloud with Chrome
+ * on iOS set to Thai hit the error screen on the terms, 8 December 2026. Anything not here is
+ * rewritten all the same, in its own words, so the router's error screen still reads as itself.
+ */
+const THAI: Record<string, string> = {
+  "Agree to the terms": "ยอมรับข้อกำหนด",
+  "Read the terms for using OpenBot, then agree to them to continue.":
+    "อ่านข้อกำหนดการใช้ OpenBot แล้วยอมรับเพื่อดำเนินการต่อ",
+  "I agree to the": "ฉันยอมรับ",
+  "Terms of Service": "ข้อกำหนดในการให้บริการ",
+  and: "และ",
+  "Acceptable Use Policy": "นโยบายการใช้งานที่ยอมรับได้",
+  Continue: "ดำเนินการต่อ",
+  "Sign out": "ออกจากระบบ",
+  "Welcome to OpenBot": "ยินดีต้อนรับสู่ OpenBot",
+  "Get started": "เริ่มต้นใช้งาน",
+};
+
+/**
+ * Translate the page as Google Translate does (Chrome's own translation, and Chrome on iOS): `<html>`
+ * marked `translated-ltr` in the new language, and every text node taken out of the page and put back
+ * as the translation in two `<font style="vertical-align: inherit">`, the original left detached;
+ * then whatever the page draws later, as it is drawn.
+ */
+async function translate(page: Page) {
+  await page.evaluate((thai) => {
+    const html = document.documentElement;
+    html.lang = "th";
+    html.classList.add("translated-ltr");
+    const rewrite = (text: Text) => {
+      const said = text.data.trim();
+      const parent = text.parentElement;
+      if (!said || !parent || parent.closest("font, script, style")) return;
+      const outer = document.createElement("font");
+      const inner = document.createElement("font");
+      outer.style.verticalAlign = "inherit";
+      inner.style.verticalAlign = "inherit";
+      inner.textContent = text.data.replace(said, thai[said] ?? said);
+      outer.append(inner);
+      text.replaceWith(outer);
+    };
+    const walk = (root: Node) => {
+      const found: Text[] = [];
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode())
+        found.push(node as Text);
+      for (const text of found) rewrite(text);
+    };
+    walk(document.body);
+    new MutationObserver((records) => {
+      for (const record of records)
+        for (const added of record.addedNodes)
+          if (added.nodeType === Node.TEXT_NODE) rewrite(added as Text);
+          else if (added.nodeType === Node.ELEMENT_NODE) walk(added);
+    }).observe(document.body, { childList: true, subtree: true });
+  }, THAI);
+}
+
+/** What React throws when a translator has moved its text: Chrome's and WebKit's words. */
+const TRANSLATOR_CRASH =
+  /NotFoundError|removeChild|insertBefore|object can not be found/i;
+/** The router's own error screen, which a page that throws shows. */
+const ERROR_SCREEN = "Something went wrong!";
+
+describe("The app's start", () => {
+  test("is ready for a page translator before anything draws, as this fixture is", () => {
+    const main = readFileSync(join(APP, "src", "main.tsx"), "utf8");
+    const ready = main.indexOf("\nsurviveTranslators();");
+    expect(ready).toBeGreaterThan(0);
+    expect(ready).toBeLessThan(main.indexOf("createRoot(rootElement)"));
+    expect(ready).toBeLessThan(main.indexOf('import("./artifacts-host/boot")'));
+  });
+});
+
+describe.skipIf(!asked)("A page the browser translated", () => {
+  /*
+   * FOUND ON OPENBOT CLOUD, 8 December 2026. A new person, in Chrome on iOS set to Thai, had the page
+   * translated and got the error screen on the terms, so could not get into OpenBot: pressing
+   * Continue draws its spinner before the word "Continue", and the translator had taken that word's
+   * text out of the page, so the browser refused (NotFoundError) and React gave up on the screen.
+   * PostHog had the same from /terms, /onboarding, a channel, a Bot and /desktop-return, every one
+   * on a translated page. The translation stays: people need it. OpenBot survives it.
+   */
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const window of [WIDE, PHONE])
+        test(`the terms and onboarding go on, translated, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          const server = new FakeServer("toAgree");
+          const page = await open("/", server, engine, theme, window);
+          const crashes: string[] = [];
+          const warnings: string[] = [];
+          page.on("pageerror", (error) => {
+            if (TRANSLATOR_CRASH.test(`${error.name} ${error.message}`))
+              crashes.push(error.message);
+          });
+          page.on("console", (message) => {
+            if (
+              message.type() === "error" &&
+              TRANSLATOR_CRASH.test(message.text())
+            )
+              crashes.push(message.text());
+            if (message.type() === "warning") warnings.push(message.text());
+          });
+          const shown = async () => ({
+            errorScreen: await page.getByText(ERROR_SCREEN).count(),
+            crashes,
+          });
+          try {
+            await heading(page, "Agree to the terms");
+            await shoot(page, "untranslated", engine, theme, window);
+            // Until a translator has been at the page, a node that isn't where it's said to be is
+            // still refused, as the browser refuses it: a bug of OpenBot's is never hidden.
+            expect(
+              await page.evaluate(() => {
+                try {
+                  document.body.removeChild(document.createElement("i"));
+                  return "removed";
+                } catch (error) {
+                  return (error as Error).name;
+                }
+              }),
+            ).toBe("NotFoundError");
+
+            await translate(page);
+            await page.getByText(THAI["Agree to the terms"] ?? "").waitFor();
+            await shoot(page, "translated", engine, theme, window);
+
+            // Tick, and Continue: its spinner goes in beside the word the translator moved.
+            // The box's name is in Thai now: found by the mark the screen gives it.
+            await tick(page);
+            expect(
+              await page
+                .locator("[data-terms-agree]")
+                .getAttribute("aria-checked"),
+            ).toBe("true");
+            await primary(page).click();
+            await page
+              .getByText(THAI["Welcome to OpenBot"] ?? "")
+              .or(page.getByText(ERROR_SCREEN))
+              .first()
+              .waitFor();
+            await shoot(page, "translated-welcome", engine, theme, window);
+            expect(await shown()).toEqual({ errorScreen: 0, crashes: [] });
+            expect(at(page)).toBe("/onboarding");
+            expect(server.accepts).toEqual([{ version: "2026-11-21" }]);
+
+            // And on through onboarding's step, still translated: its own spinner, and what it says
+            // once it has an answer.
+            await primary(page).click();
+            const deadline = Date.now() + 15_000;
+            while (server.onboarding.step === 0 && Date.now() < deadline)
+              await Bun.sleep(50);
+            await still(page);
+            await shoot(page, "translated-get-started", engine, theme, window);
+            expect(server.onboarding.step).toBe(1);
+            expect(await shown()).toEqual({ errorScreen: 0, crashes: [] });
+            // Said once in the console, for whoever is looking, never once a change.
+            expect(
+              warnings.filter((said) => said.includes("translat")),
+            ).toHaveLength(1);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+});
+
 describe.skipIf(!asked)("A refusal is never read as no terms", () => {
   /*
    * Only the API's plain not found is an OpenBot older than the terms. Any other 404 is a refusal

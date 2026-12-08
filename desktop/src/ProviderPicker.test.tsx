@@ -82,11 +82,11 @@ const trustedRouter = {
 /** A hosted endpoint with an API key and no sign-in. */
 const privatemode = {
   id: "privatemode",
-  name: "Privatemode",
+  name: "Privatemode AI",
   baseUrl: "https://proxyless-api.privatemode.ai/v1",
   model: "glm-latest",
   keyUrl: "https://portal.privatemode.ai",
-  keyLink: "Get a Privatemode API key",
+  keyLink: "Get a Privatemode AI API key",
 };
 
 const allProviders: Provider[] = [

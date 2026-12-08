@@ -23,6 +23,10 @@ import {
   IconPresentation,
   IconTable,
 } from "@/components/icons";
+import {
+  artifactClickTarget,
+  openArtifactInApp,
+} from "@/lib/artifacts/artifact-links";
 import { attachmentAddress } from "@/lib/channels/attachments";
 import { apiUrl } from "@/lib/embed/config";
 import { MarkdownTable, TABLE_EXPORT_SKIP } from "@/lib/markdown-table";
@@ -37,7 +41,8 @@ import {
  * Shared markdown rendering for Bot prose and tool results.
  *
  * Links open in a new tab with `noreferrer` because content can come from a model or remote MCP
- * server. A link to a page of the app itself, such as a task thread, opens in place.
+ * server. A link to a page of the app itself, such as a task thread, opens in place, and so does a
+ * link to one of this OpenBot's artifacts (lib/artifacts/artifact-links.ts).
  */
 
 /**
@@ -158,9 +163,39 @@ function AppLink({
           event.altKey
         )
           return;
+        // The app's own link to an artifact (`/?artifact=<id>`) opens it where the person is.
+        const artifact = artifactClickTarget(event, path);
         event.preventDefault();
-        void router.navigate({ to: path });
+        if (artifact) openArtifactInApp(router, artifact);
+        else void router.navigate({ to: path });
       }}
+    >
+      {children}
+    </a>
+  );
+}
+
+/**
+ * A link that leaves the app, in a new tab, unless it is to one of this OpenBot's artifacts: then a
+ * plain click opens the artifact here (lib/artifacts/artifact-links.ts), where the person is signed
+ * in. OpenBot Desktop sends a new-tab link to the system browser, which is not.
+ */
+function OutsideLink({ href, children, ...rest }: ComponentProps<"a">) {
+  const router = useRouter({ warn: false });
+  return (
+    <a
+      {...rest}
+      className="underline underline-offset-2 hover:no-underline"
+      href={href}
+      onClick={(event) => {
+        if (!router) return;
+        const artifact = artifactClickTarget(event, href);
+        if (!artifact) return;
+        event.preventDefault();
+        openArtifactInApp(router, artifact);
+      }}
+      rel="noreferrer noopener"
+      target="_blank"
     >
       {children}
     </a>
@@ -183,8 +218,11 @@ export function fileAddress(path: string): string | null {
     : null;
 }
 
-/** A file the conversation was sent, by its name and the stored form of its address. */
-export type LinkedFile = { name: string; url: string };
+/**
+ * A file the conversation was sent: its name, the stored form of its address, and the place on the
+ * Bot's computer it was sent from (`computer_send_file`'s path), when the send named one.
+ */
+export type LinkedFile = { name: string; url: string; path?: string };
 
 const NO_FILES: readonly LinkedFile[] = [];
 
@@ -199,29 +237,91 @@ export const SentFilesContext = createContext<readonly LinkedFile[]>(NO_FILES);
 const NEVER_A_LINK = /^\s*(?:javascript|vbscript|data):/i;
 
 /**
- * The file name a link names when it points at a place on a computer rather than at an address the
- * chat can open, or null for one that does not.
+ * The folders and the name of a place on a computer, in order: `./decks/q3.pptx` and `decks/q3.pptx`
+ * are both `["decks", "q3.pptx"]`. A scheme or a drive in front (`sandbox:`, `file://`, `C:`) is not
+ * a folder, and neither is `.`.
+ */
+function placeParts(place: string): string[] {
+  const parts = place.split(/[\\/]/);
+  // `sandbox:/mnt/…`, `sandbox:q3.pptx`, `file:///…`, `C:\…`.
+  parts[0] = (parts[0] ?? "").replace(/^[a-z][a-z0-9+.-]*:/i, "");
+  return parts
+    .map((part) => {
+      try {
+        return decodeURIComponent(part).trim();
+      } catch {
+        // A malformed escape is not a name worth throwing over; match it as written.
+        return part.trim();
+      }
+    })
+    .filter((part) => part !== "" && part !== ".");
+}
+
+/**
+ * The place a link names, folders then the file's name, when it points at a place on a computer
+ * rather than at an address the chat can open, or null for one that does not.
  *
  * A Bot that made a file sometimes links it by where it sits on its own computer: its workspace path
  * (`historical_mystery.pptx`, `decks/q3.pptx`), a folder there (`/tmp/outputs/q3.pptx`), or the
  * address some models give a file in their own sandbox (`sandbox:/mnt/data/q3.pptx`, `file:///…`).
- * The last part of any of them is the file's name. A web address, a mail or phone link, and a
- * protocol-relative address are addresses, not places on a computer.
+ * A web address, a mail or phone link, and a protocol-relative address are addresses, not places on
+ * a computer.
  */
-export function linkedFileName(href: string): string | null {
+export function linkedFilePlace(href: string): string[] | null {
   if (NEVER_A_LINK.test(href)) return null;
   if (/^(?:https?|mailto|tel):/i.test(href) || href.startsWith("//"))
     return null;
-  const path = href.split(/[?#]/, 1)[0] ?? "";
-  let name = path.split(/[\\/]/).at(-1) ?? "";
-  try {
-    name = decodeURIComponent(name);
-  } catch {
-    // A malformed escape is not a name worth throwing over; match it as written.
+  const parts = placeParts(href.split(/[?#]/, 1)[0] ?? "");
+  return parts.length > 0 ? parts : null;
+}
+
+/**
+ * How many parts two places share, read from their ends: `original/a.csv` and `/w/original/a.csv`
+ * share two.
+ */
+function sharedEnd(
+  a: readonly string[],
+  b: readonly string[],
+  same: (x: string, y: string) => boolean,
+): number {
+  let shared = 0;
+  while (
+    shared < a.length &&
+    shared < b.length &&
+    same(a[a.length - 1 - shared] ?? "", b[b.length - 1 - shared] ?? "")
+  )
+    shared += 1;
+  return shared;
+}
+
+/**
+ * The stored address of the sent file a link's place names, or undefined for none.
+ *
+ * BY ITS PLACE, NOT ITS NAME. A Bot sent original/hubspot-cleanup.csv and revised/hubspot-cleanup.csv
+ * and linked each by its folder; matched by the name alone, both links were the revised file. So a
+ * link is a sent file only where one place ends the other (`original/a.csv` is the file sent as
+ * `/workspace/original/a.csv`, and `a.csv` is either), never where they name different folders
+ * (`drafts/a.csv` is not the file sent from `revised/`). Of the files that fit, the one whose place
+ * shares most of the link's wins, and between files that share as much, the later send: a link by a
+ * bare name that two sends share means the later one, as it always has.
+ */
+function sentFileAt(
+  link: readonly string[],
+  files: readonly (readonly [readonly string[], string])[],
+  same: (x: string, y: string) => boolean,
+): string | undefined {
+  let found: string | undefined;
+  let most = 0;
+  for (const [place, url] of files) {
+    const shared = sharedEnd(link, place, same);
+    // A folder the two places disagree on: a different file, whatever its name.
+    if (shared === 0 || shared < Math.min(link.length, place.length)) continue;
+    if (shared >= most) {
+      found = url;
+      most = shared;
+    }
   }
-  // `sandbox:q3.pptx`: the scheme is not part of the name.
-  name = name.replace(/^[a-z][a-z0-9+.-]*:/i, "").trim();
-  return name || null;
+  return found;
 }
 
 /** The part of an HTML tree the link plugin reads and changes. */
@@ -245,27 +345,30 @@ type HastNode = {
  *
  * RUNS BEFORE THE SANITIZER, which drops an href with a scheme it does not know (`sandbox:`,
  * `file:`) before anything after it can read the name. Only a name the conversation was sent is
- * changed, and only to that file's stored address, so it never makes a link out of anything else.
+ * changed, and only to the stored address of the file sent from the place it names
+ * (`sentFileAt`), so it never makes a link out of anything else.
  *
  * THE FILES ARE ITS OPTIONS, NOT SOMETHING IT CLOSES OVER: Streamdown keeps one processor per set of
- * plugins, keyed by each plugin's name and the JSON of its options (as `remarkSlackMentions`).
+ * plugins, keyed by each plugin's name and the JSON of its options (as `remarkSlackMentions`). Each
+ * is the place it was sent from (its name, for a send that named no place) and its stored address.
  */
 export function rehypeSentFileLinks(options?: {
   files?: readonly (readonly [string, string])[];
 }) {
-  // A later send of the same name is the one the words mean.
-  const exact = new Map(options?.files ?? []);
-  const anyCase = new Map(
-    [...exact].map(([name, url]) => [name.toLowerCase(), url]),
+  const files = (options?.files ?? []).map(
+    ([place, url]) => [placeParts(place), url] as const,
   );
+  const exact = (a: string, b: string) => a === b;
+  const anyCase = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   const visit = (node: HastNode) => {
     if (node.type === "element" && node.tagName === "a") {
       const href = node.properties?.href;
-      const name = typeof href === "string" ? linkedFileName(href) : null;
+      const place = typeof href === "string" ? linkedFilePlace(href) : null;
       const url =
-        name === null
+        place === null
           ? undefined
-          : (exact.get(name) ?? anyCase.get(name.toLowerCase()));
+          : (sentFileAt(place, files, exact) ??
+            sentFileAt(place, files, anyCase));
       if (url !== undefined)
         node.properties = { ...node.properties, href: url };
     }
@@ -301,6 +404,17 @@ const rehypePluginsByFiles = new Map<
   NonNullable<StreamdownProps["rehypePlugins"]>
 >();
 
+/**
+ * Where a link finds a sent file: the place it was sent from, or its name for a send that named no
+ * place, or one whose place ends in another name than the file was stored under.
+ */
+function placeOf(file: LinkedFile): string {
+  const end = file.path ? placeParts(file.path).at(-1) : undefined;
+  return file.path && end?.toLowerCase() === file.name.trim().toLowerCase()
+    ? file.path
+    : file.name;
+}
+
 /** The rehype plugins for a Bot's words, given the files its conversation was sent. */
 function botRehypePlugins(
   files: readonly LinkedFile[],
@@ -308,7 +422,7 @@ function botRehypePlugins(
   // Only a stored file's own address, never anything else a caller handed in.
   const named = files
     .filter((file) => file.name && fileAddress(file.url) !== null)
-    .map((file) => [file.name, file.url] as const);
+    .map((file) => [placeOf(file), file.url] as const);
   const key = JSON.stringify(named);
   let plugins = rehypePluginsByFiles.get(key);
   if (!plugins) {
@@ -410,15 +524,9 @@ export const markdownComponents = {
     }
 
     return (
-      <a
-        {...rest}
-        className="underline underline-offset-2 hover:no-underline"
-        href={href}
-        rel="noreferrer noopener"
-        target="_blank"
-      >
+      <OutsideLink {...rest} href={href}>
         {children}
-      </a>
+      </OutsideLink>
     );
   },
 };

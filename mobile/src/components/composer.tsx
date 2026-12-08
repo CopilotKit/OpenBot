@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import { useCSSVariable } from "uniwind";
+import { sendWaitsOn } from "../held-files";
 import {
   IconArrowUp,
   IconChevronDown,
@@ -96,9 +97,12 @@ export function Composer({
   const placeholderColor = useCSSVariable("--color-field-placeholder") as
     | string
     | undefined;
-  const uploading = files.some((file) => file.uploading);
+  // A file still uploading isn't held yet, so Send waits for it (held-files.ts).
   const canSend =
-    value.trim().length > 0 && !disabled && !sending && !uploading;
+    value.trim().length > 0 &&
+    !disabled &&
+    !sending &&
+    sendWaitsOn(files) === null;
   const showStop = Boolean(stop) && !value.trim() && files.length === 0;
   return (
     <View

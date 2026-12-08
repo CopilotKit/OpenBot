@@ -54,6 +54,15 @@ describe("the artifact tools", () => {
     ).toBe(true);
   });
 
+  test("a pin takes the artifact and whether to pin it, and no version: a pin is the person's own", () => {
+    const pin = ARTIFACT_TOOL_PARAMETERS.openbot_artifact_pin;
+    const schema = z.toJSONSchema(pin) as { required?: string[] };
+    expect(schema.required).toEqual(["id", "pinned"]);
+    expect(pin.safeParse({ id: REF.id }).success).toBe(false);
+    expect(pin.safeParse({ id: REF.id, pinned: "yes" }).success).toBe(false);
+    expect(pin.safeParse({ id: REF.id, pinned: false }).success).toBe(true);
+  });
+
   test("an edit needs at least one exact pair of old and new text", () => {
     const edit = ARTIFACT_TOOL_PARAMETERS.artifact_edit;
     expect(
@@ -189,6 +198,23 @@ describe("reading an answer back", () => {
     expect(
       readArtifactAnswer({ ok: true, artifact: REF, renamed: { from: 3 } }),
     ).toBeNull();
+  });
+
+  test("a pin: the artifact and whether it is pinned for the person now, never read as a plain write", () => {
+    expect(
+      readArtifactAnswer({ ok: true, artifact: REF, pinned: true }),
+    ).toEqual({ ok: true, artifact: REF, pinned: true });
+    expect(
+      readArtifactAnswer(
+        JSON.stringify(
+          JSON.stringify({ ok: true, artifact: REF, pinned: false }),
+        ),
+      ),
+    ).toEqual({ ok: true, artifact: REF, pinned: false });
+    // Not a boolean: not a pin, so it falls through to the plain write and says nothing of a pin.
+    expect(
+      readArtifactAnswer({ ok: true, artifact: REF, pinned: "yes" }),
+    ).toEqual({ ok: true, artifact: REF });
   });
 
   test("a page's write carries what its build warned about, each with its place when it has one", () => {

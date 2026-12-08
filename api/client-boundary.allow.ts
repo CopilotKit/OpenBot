@@ -157,6 +157,12 @@ export const STAYS: { prefix: string; rule: Rule; why: string }[] = [
 
 /** What stays outside the generated client for good. */
 export const ALLOWED: Allowed[] = [
+  {
+    file: "app/src/components/manage/host-token-page.tsx",
+    what: "/.well-known/jwks.json",
+    rule: "before-sign-in",
+    why: "shown, never requested: where OpenBot publishes the key a host's token endpoint must trust",
+  },
   // The transports every request goes through.
   {
     file: "app/src/lib/client.ts",
@@ -254,6 +260,12 @@ export const ALLOWED: Allowed[] = [
     what: "/.well-known/oauth-authorization-server/api/auth",
     rule: "before-sign-in",
     why: "OAuth's discovery document, which names the sign-in's addresses and scopes",
+  },
+  {
+    file: "mobile/src/oauth.ts",
+    what: "/api/auth/signed-out",
+    rule: "sign-in-protocol",
+    why: "the page OpenBot's backend serves to a browser coming back from ending its session, which the phone's sign-out on Android names as where to come back to (?app=1 sends it on to the app)",
   },
   {
     file: "mobile/src/auth.ts",

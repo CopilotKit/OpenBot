@@ -42,6 +42,25 @@ export const getRecordDesktopInstallationMockHandler = (
   );
 };
 
+export const getRecordAppOpenMockHandler = (
+  overrideResponse?:
+    | void
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    "*/api/v2/people/me/app-opens",
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      if (typeof overrideResponse === "function") {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
 export const getRecordProductEventMockHandler = (
   overrideResponse?:
     | void
@@ -145,6 +164,7 @@ export const getRecordNudgeEventMockHandler = (
 };
 export const getProductEventsMock = () => [
   getRecordDesktopInstallationMockHandler(),
+  getRecordAppOpenMockHandler(),
   getRecordProductEventMockHandler(),
   getRecordAppErrorMockHandler(),
   getRecordSignedOutAppErrorMockHandler(),

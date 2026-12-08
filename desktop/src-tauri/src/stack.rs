@@ -5096,9 +5096,30 @@ pub fn answering_within(port: u16, path: &str, patience: std::time::Duration) ->
     })
 }
 
-/// Where the app is answering, for the window to be pointed at.
+/**
+Where the app is answering, for the window to be pointed at: `http://127.0.0.1:<port>` whenever it
+answers there, and `http://[::1]:<port>` only when it still doesn't.
+
+WHY. The window's origin is this address, and what the webview keeps for the app (`localStorage`,
+IndexedDB, cookies) is kept by origin: `[::1]` is another origin than `127.0.0.1` at the same port.
+The app is published on both loopbacks (docker-compose.yml), so one late or failed answer at
+`127.0.0.1` (the first page of a server just started) put the window on `[::1]` for that run, with
+none of what the app had kept. When only `[::1]` answered, `127.0.0.1` is asked once more first.
+*/
 pub fn app_url(port: u16) -> Option<String> {
-    answering_at(port, "/")
+    let found = answering_at(port, "/")?;
+    if found.starts_with(&format!("http://{}:", LOOPBACKS[0])) {
+        return Some(found);
+    }
+    let first = format!("http://{}:{port}", LOOPBACKS[0]);
+    let answers_now = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(3))
+        .default_headers(crate::client_version::headers())
+        .build()
+        .ok()
+        .and_then(|client| client.get(format!("{first}/")).send().ok())
+        .is_some_and(|response| response.status().is_success());
+    Some(if answers_now { first } else { found })
 }
 
 /// Wait until the server container answers its health check on both host ports, or say which
@@ -14713,6 +14734,66 @@ fn main() {
         // Port 1 needs privilege to bind, so this asks about a port that cannot quietly be
         // somebody else's server.
         assert_eq!(answering_at(1, "/"), None);
+    }
+
+    /// Answer every request on `listener`: `first` to the first, then 200.
+    fn serve_pages(listener: std::net::TcpListener, first: &'static str) {
+        use std::io::{Read, Write};
+        std::thread::spawn(move || {
+            let mut answered = 0;
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut request = Vec::new();
+                let mut byte = [0u8; 1];
+                while !request.ends_with(b"\r\n\r\n")
+                    && stream.read(&mut byte).is_ok_and(|n| n == 1)
+                {
+                    request.push(byte[0]);
+                }
+                let status = if answered == 0 { first } else { "200 OK" };
+                answered += 1;
+                let _ = stream.write_all(
+                    format!(
+                        "HTTP/1.1 {status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+                    )
+                    .as_bytes(),
+                );
+            }
+        });
+    }
+
+    /**
+    The app is published on both loopbacks. One that fails its first page at `127.0.0.1` (a server
+    just started) and answers at `[::1]` still has the window at `127.0.0.1`: another loopback is
+    another origin, without what the webview kept for the app. Before, the window went to `[::1]`.
+    */
+    #[test]
+    fn the_window_stays_on_127_0_0_1_when_it_answers_late_and_the_other_loopback_answered() {
+        let _ports = crate::test_support::hold_ports();
+        let pair = (0..20).find_map(|_| {
+            let ipv4 = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+            let port = ipv4.local_addr().ok()?.port();
+            let ipv6 = std::net::TcpListener::bind(("::1", port)).ok()?;
+            Some((ipv4, ipv6, port))
+        });
+        let Some((ipv4, ipv6, port)) = pair else {
+            return; // no IPv6 loopback on this machine
+        };
+        serve_pages(ipv4, "503 Service Unavailable");
+        serve_pages(ipv6, "200 OK");
+        assert_eq!(app_url(port), Some(format!("http://127.0.0.1:{port}")));
+    }
+
+    /// An app that answers at `[::1]` alone is shown there: nothing at `127.0.0.1` to keep.
+    #[test]
+    fn the_window_goes_to_the_other_loopback_when_127_0_0_1_never_answers() {
+        let _ports = crate::test_support::hold_ports();
+        let Ok(ipv6) = std::net::TcpListener::bind("[::1]:0") else {
+            return; // no IPv6 loopback on this machine
+        };
+        let port = ipv6.local_addr().unwrap().port();
+        serve_pages(ipv6, "200 OK");
+        assert_eq!(app_url(port), Some(format!("http://[::1]:{port}")));
     }
 
     #[test]

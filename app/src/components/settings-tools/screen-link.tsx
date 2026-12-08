@@ -1,8 +1,18 @@
-import { IconChevronRight } from "@/components/icons";
 import { Link } from "@tanstack/react-router";
+import { IconChevronRight } from "@/components/icons";
 
 /** A screen to open, as a link at the foot of a card. */
 export type SettingsScreenLink = { to: string; label: string };
+
+/**
+ * "Open" and a screen's name, in sentence case: a name that starts with an article or "Your" keeps it
+ * lower case mid-sentence ("Open a Bot's page", "Open your bug reports"), as Microsoft's, Google's and
+ * Atlassian's style guides refer to a title inside a sentence. Found in the end-to-end check (7 Dec
+ * 2026): how_do_i's link read "Open A Bot's page". Never for a name somebody chose, such as a Bot's.
+ */
+export function openScreen(name: string): string {
+  return `Open ${name.replace(/^(A|An|The|Your) /, (word) => word.toLowerCase())}`;
+}
 
 /**
  * The link at the foot of every settings card to the screen the setting lives on: "Open Settings ›".

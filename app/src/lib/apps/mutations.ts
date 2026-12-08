@@ -7,6 +7,7 @@ import {
   createApp,
   deleteApp,
   refreshApp,
+  replaceApp,
   setAppAccountMode,
   setAppOAuthClient,
   updateApp,
@@ -23,7 +24,12 @@ import {
   settledOn,
 } from "@/lib/plugins/mutations";
 import type { SharedUseApproval } from "@/lib/plugins/shared-use";
-import { appKeys, type DirectoryApp } from "./queries";
+import {
+  appKeys,
+  appsQueryOptions,
+  catalogueQueryOptions,
+  type DirectoryApp,
+} from "./queries";
 
 /**
  * Writes to the apps this OpenBot has added, through the API's generated client: adding one (from
@@ -150,6 +156,123 @@ export function addServerByUrlMutationOptions(queryClient: QueryClient) {
     },
     onSettled: (outcome) => {
       if (outcome?.added) putApp(queryClient, outcome.server);
+      refreshPluginsInBackground(queryClient);
+    },
+  });
+}
+
+/**
+ * A server reached as the signed-in person through the app OpenBot is part of (replaceApp with
+ * hostToken): its token endpoint, and the scope OpenBot asks it for, if any.
+ */
+export type HostTokenInput = { tokenEndpoint: string; scope?: string };
+
+/**
+ * The ids the server keeps for itself, which replaceApp refuses for a server added by its address:
+ * OpenBot's memory tools, the screens of the apps people connect through OpenBot and of
+ * Connections, and the ids those apps are added under. A catalogue entry's key is kept too, and is
+ * passed in, since the catalogue is read from the server.
+ */
+const KEPT_IDS: ReadonlySet<string> = new Set([
+  "memory",
+  "composio",
+  "arcade",
+  "new",
+  "browse",
+  "slack",
+  "github",
+]);
+const KEPT_ID_PREFIXES = ["composio-", "arcade-"] as const;
+
+/**
+ * An id for a server added at an id of its own (replaceApp), from its name, as createApp makes one:
+ * lower-case letters, numbers and hyphens, at most 34 before a number is added. A name that lands
+ * on an id the server keeps (a catalogue entry's, a screen's, memory) starts with `mcp-` instead,
+ * so "GitHub" is added as `mcp-github`. One an app here already has gets `-2`, `-3`…, since
+ * replaceApp at a taken id replaces that app.
+ */
+export function appIdFor(
+  title: string,
+  taken: ReadonlySet<string>,
+  catalogueKeys: ReadonlySet<string>,
+): string {
+  let base = title
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 34)
+    .replace(/-+$/g, "");
+  if (base.length < 2) base = `mcp-${base || "server"}`.replace(/-+$/g, "");
+  const kept = (id: string) =>
+    catalogueKeys.has(id) ||
+    KEPT_IDS.has(id) ||
+    KEPT_ID_PREFIXES.some((prefix) => id.startsWith(prefix));
+  if (kept(base)) base = `mcp-${base}`.slice(0, 34).replace(/-+$/g, "");
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n++) {
+    const candidate = `${base}-${n}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
+/**
+ * Reach a server added by its address as the signed-in person through the app OpenBot is part of,
+ * change its token endpoint, or stop (`hostToken: null`): replaceApp at the server's own id, with
+ * its name and address as they are. An admin's, and only where getDeployment says hostTokenApps.
+ *
+ * replaceApp keeps a key the server has when none is sent, and refuses hostToken beside it, so a
+ * server with a key is not offered this: it is removed and added again with a token endpoint.
+ * Stopped, the server is reached with nothing until an admin gives it a key. `id` absent adds a
+ * new server, at an id made from its name that no app here has and the server doesn't keep.
+ */
+export function setHostTokenMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (input: {
+      id?: string;
+      title: string;
+      url: string;
+      hostToken: HostTokenInput | null;
+    }): Promise<App> => {
+      const id =
+        input.id ??
+        appIdFor(
+          input.title,
+          new Set(
+            (
+              await queryClient.fetchQuery({
+                ...appsQueryOptions(),
+                staleTime: 0,
+              })
+            ).map((app) => app.id),
+          ),
+          new Set(
+            (await queryClient.fetchQuery(catalogueQueryOptions())).map(
+              (entry) => entry.key,
+            ),
+          ),
+        );
+      return replaceApp(
+        organizationId(),
+        id,
+        {
+          title: input.title,
+          url: input.url,
+          hostToken: input.hostToken
+            ? {
+                tokenEndpoint: input.hostToken.tokenEndpoint,
+                ...(input.hostToken.scope
+                  ? { scope: input.hostToken.scope }
+                  : {}),
+              }
+            : null,
+        },
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: "Couldn't save how this server is reached. Try again." },
+      );
+    },
+    onSettled: (app) => {
+      if (app) putApp(queryClient, app);
       refreshPluginsInBackground(queryClient);
     },
   });

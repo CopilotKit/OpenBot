@@ -41,6 +41,25 @@ export function sentFileOf(answer: unknown): SentFile | null {
   return { attachmentId, name, mimeType, sizeBytes, url };
 }
 
+/**
+ * The place on the Bot's computer a send named, from its call's arguments: `computer_send_file`'s
+ * path (`revised/cleanup.csv`), or the name `send_file` was given, which may carry folders too. Null
+ * when the call named none. The answer carries only the file's name, and two files of one name sent
+ * from different folders are told apart by this alone.
+ */
+export function sentFromPath(args: string | undefined): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(args || "{}");
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const { path, name } = parsed as { path?: unknown; name?: unknown };
+  const place = typeof path === "string" ? path : name;
+  return typeof place === "string" && place.trim() ? place.trim() : null;
+}
+
 /** A size as a person reads it: 820 bytes, 14 KB, 2.3 MB. */
 export function fileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;

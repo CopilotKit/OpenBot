@@ -758,6 +758,8 @@ jobs:
       - run: |
           # One file per line, sorted: pull requests that each add a file then merge cleanly.
           files=(
+            app/tests/a2ui-bi.test.tsx
+            app/tests/a2ui-canvas.test.tsx
             app/tests/a2ui-table-links.test.tsx
             app/tests/access-requests-layout.test.tsx
             app/tests/add-custom-mcp-card-layout.test.tsx
@@ -795,13 +797,16 @@ jobs:
             app/tests/artifacts-screens-layout-3.test.tsx
             app/tests/artifacts-screens-layout-4.test.tsx
             app/tests/artifacts-screens.test.tsx
+            app/tests/audit-try-a-change-browser.test.tsx
             app/tests/board-row-layout.test.tsx
             app/tests/boot-screen.test.ts
             app/tests/bot-file-links-browser.test.tsx
             app/tests/bot-long-instructions-layout.test.tsx
+            app/tests/bot-not-synced-browser.test.tsx
             app/tests/bot-owner-lists-layout.test.tsx
             app/tests/bot-screen-sharp.test.tsx
             app/tests/bot-sharing-teams-layout.test.tsx
+            app/tests/bot-templates-library.test.tsx
             app/tests/bots-panel-start-conversation.test.tsx
             app/tests/bots-panel-waiting-arcs.test.tsx
             app/tests/browse-apps-pages.test.tsx
@@ -812,6 +817,7 @@ jobs:
             app/tests/chunk-recovery.test.tsx
             app/tests/command-card-layout.test.tsx
             app/tests/component-bots-layout.test.tsx
+            app/tests/composer-dictate-again.test.tsx
             app/tests/composer-dictation-caret.test.tsx
             app/tests/composer-dictation-language.test.tsx
             app/tests/composer-keeps-draft-browser.test.tsx
@@ -849,6 +855,7 @@ jobs:
             app/tests/long-turn-reopen.test.tsx
             app/tests/make-artifact-browser.test.tsx
             app/tests/member-rows-long-names.test.tsx
+            app/tests/memory-show-more-browser.test.tsx
             app/tests/model-picker-touch.test.tsx
             app/tests/move-to-cloud-settings.test.tsx
             app/tests/moved-apps-reconnect.test.tsx
@@ -887,6 +894,7 @@ jobs:
             app/tests/renewal-keeps-typing-browser.test.tsx
             app/tests/roster-working.test.tsx
             app/tests/routine-run-now-layout.test.tsx
+            app/tests/routines-tool-cards.test.tsx
             app/tests/run-ended-unheard-layout.test.tsx
             app/tests/run-refused-browser.test.tsx
             app/tests/section-strip-routines.test.tsx
@@ -897,8 +905,14 @@ jobs:
             app/tests/service-terms.test.tsx
             app/tests/settings-switches-at-once-browser.test.tsx
             app/tests/settings-tool-cards-admin-layout.test.tsx
+            app/tests/settings-tool-cards-bots-layout.test.tsx
             app/tests/settings-tool-cards-core.test.tsx
+            app/tests/settings-tool-cards-docs.test.tsx
+            app/tests/settings-tool-cards-governance-layout.test.tsx
+            app/tests/settings-tool-cards-mine-layout.test.tsx
+            app/tests/settings-tool-cards-organization-layout.test.tsx
             app/tests/settings-tool-cards-personal.test.tsx
+            app/tests/settings-tool-cards-skills-layout.test.tsx
             app/tests/sidebar-current-row.test.tsx
             app/tests/sidebar-long-roster.test.tsx
             app/tests/sidebar-window-buttons.test.tsx

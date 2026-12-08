@@ -9,7 +9,8 @@ import {
 } from "@openbot/shared/orchestration";
 import { leftOutOfTranscript } from "@openbot/shared/tool-steps";
 import { classifyAttachment } from "@/lib/channels/attachments";
-import { toolResultText } from "@/lib/plugins/tool-result";
+import { toolResultFailed, toolResultText } from "@/lib/plugins/tool-result";
+import { isEmptyCanvasSurface } from "./drawn-answers";
 
 /**
  * Transcript projection that pairs assistant tool calls with later tool-result messages.
@@ -81,6 +82,13 @@ export type SentAttachment = {
  * not the tool name; it is the string the runtime middleware matches on to emit the activity.
  */
 const GENERATE_SANDBOXED_UI = "generateSandboxedUi";
+
+/**
+ * The SDK's tool for drawing native A2UI, whose output is a `generative-ui-surface` activity. Its
+ * renderer draws an empty fragment ("the surface activity owns the UX"), so its row was an empty
+ * child of the transcript's `gap-6` column.
+ */
+export const RENDER_UI_TOOL = "render_ui";
 
 /**
  * A content part this projection is willing to read, checked rather than trusted.
@@ -497,6 +505,16 @@ export function toVisibleChatItems(
          * beside it already shows its own progress while it is being written.
          */
         if (toolCall.function.name === GENERATE_SANDBOXED_UI) continue;
+        /*
+         * The same for a native drawing (`render_ui`): the surface is the answer, and the call's
+         * renderer draws nothing, so its row was an empty gap above the reply every time a Bot drew.
+         * Kept only when the runtime said nothing was drawn, so that failure still has its step.
+         */
+        if (
+          toolCall.function.name === RENDER_UI_TOOL &&
+          !toolResultFailed(results.get(toolCall.id))
+        )
+          continue;
         items.push({
           kind: "tool",
           // One assistant message can carry multiple tool calls.
@@ -526,6 +544,8 @@ export function toVisibleChatItems(
      * bail below meant the turn rendered as silence.
      */
     if (message.role === "activity") {
+      // A canvas surface with nothing in it yet (no root): no card that would open an empty canvas.
+      if (isEmptyCanvasSurface(message)) return [];
       return [{ kind: "activity", id: message.id, message }];
     }
 

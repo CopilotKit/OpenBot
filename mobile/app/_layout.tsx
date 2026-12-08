@@ -295,13 +295,10 @@ function Layout() {
             name="oauth/callback"
             options={{ headerShown: false, animation: "none" }}
           />
-          {/*
-           * A deleted account's receipt (app/deletion-receipt.tsx), signed in or not: the account, and the sign-in
-           * with it, is gone by the time it shows.
-           */}
+          {/* Only the way back to Home after a sign-out ended the browser's session there (Android). */}
           <Stack.Screen
-            name="deletion-receipt"
-            options={{ title: "Receipt" }}
+            name="signed-out"
+            options={{ headerShown: false, animation: "none" }}
           />
           {/* The component gallery, in development builds only (app/gallery.tsx). */}
           <Stack.Screen name="gallery" options={{ title: "Components" }} />
