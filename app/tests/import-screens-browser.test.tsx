@@ -1070,6 +1070,15 @@ describe.skipIf(!asked)("importing a ChatGPT export", () => {
           const screens: [string, string, string][] = [
             ["list", "/settings/import", "Import"],
             ["chatgpt", "/settings/import/chatgpt", "Import from ChatGPT"],
+            // Every other source the import screen lists, each on its own screen.
+            ["claude", "/settings/import/claude", "Import from Claude"],
+            ["grok", "/settings/import/grok", "Import from Grok"],
+            ["grok-bot", "/settings/import/grok-bot", "Import from Grok Bot"],
+            [
+              "memory-prompt",
+              "/settings/import/memory-prompt",
+              "Import memory from another assistant",
+            ],
             [
               "importing",
               "/settings/imports/aim_0000000000000003",

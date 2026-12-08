@@ -59,18 +59,23 @@ function ImportSourcePage() {
           <HarnessMark className="size-8" id={source.mark} name={source.name} />
         ) : undefined
       }
-      title={`Import from ${source.name}`}
+      title={source.title ?? `Import from ${source.name}`}
     >
-      <PageSection title="Get your export">
-        <div className="mt-2">
-          <source.Steps />
-        </div>
-      </PageSection>
       {source.file ? (
-        <PageSection title="Add your export">
-          <ExportDrop onSendingChange={setSending} source={source} />
-        </PageSection>
-      ) : null}
+        <>
+          <PageSection title="Get your export">
+            <div className="mt-2">
+              <source.Steps />
+            </div>
+          </PageSection>
+          <PageSection title="Add your export">
+            <ExportDrop onSendingChange={setSending} source={source} />
+          </PageSection>
+        </>
+      ) : (
+        // A source with no file (pasting an answer) lays out its own sections.
+        <source.Steps />
+      )}
     </PageShell>
   );
 }
