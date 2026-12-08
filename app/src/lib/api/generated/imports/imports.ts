@@ -73,7 +73,7 @@ export const getCreateAssistantImportUrl = (organizationId: string) => {
 /**
  * Start an import of a file the caller exported from another assistant: a ChatGPT, Claude or Grok data export (the zip as it was downloaded, or a file from it), a Grok Bot's export, a SKILL.md folder as a zip, or, from OpenBot Desktop, a coding agent's folders as a zip. The answer says how big each part is; upload the file's parts with uploadAssistantImportPart, then start it with startAssistantImport. Everything imported belongs to the caller, in this organization only.
  *
- * source is optional: without it, OpenBot tells the source from the file's contents when the import starts. Served everywhere: OpenBot Cloud, a self-hosted OpenBot and OpenBot Desktop. A file is at most maxFileBytes. A person starts at most 20 imports a day.
+ * source is optional: without it, OpenBot tells the source from the file's contents when the import starts. Served everywhere: OpenBot Cloud, a self-hosted OpenBot and OpenBot Desktop. A file is at most maxFileBytes. A person starts at most 20 imports of files they upload a day; OpenBot Desktop's syncs of a coding agent (source claude-code, codex or cursor) have their own 30 a day for each source. Past either, the answer is 429 with Retry-After.
  * @summary Start importing a file from another assistant
  */
 export const createAssistantImport = async (

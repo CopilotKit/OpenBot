@@ -35,7 +35,10 @@ paths:
         source is optional: without it, OpenBot tells the source from the
         file's contents when the import starts. Served everywhere: OpenBot
         Cloud, a self-hosted OpenBot and OpenBot Desktop. A file is at most
-        maxFileBytes. A person starts at most 20 imports a day.
+        maxFileBytes. A person starts at most 20 imports of files they
+        upload a day; OpenBot Desktop's syncs of a coding agent (source
+        claude-code, codex or cursor) have their own 30 a day for each
+        source. Past either, the answer is 429 with Retry-After.
       security:
         - webSession: []
         - appOAuth: [assistant-imports:write]
