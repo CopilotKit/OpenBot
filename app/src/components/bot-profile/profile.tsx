@@ -8,6 +8,7 @@ import { BotNeedsYou } from "@/components/needs-you/board";
 import { DoneTasks, useNeedsYou } from "@/components/needs-you/needs-you";
 import { NotificationsOfferRow } from "@/components/notifications/notifications-offer-row";
 import { SharedAppNotice } from "@/components/plugins/shared-app-notice";
+import { Card } from "@/components/ui/card";
 import {
   Item,
   ItemActions,
@@ -73,25 +74,38 @@ export function BotProfileHeader({
         ? "Your Bot."
         : null;
   return (
-    <div className="mt-6 flex items-center gap-3">
-      <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={40} />
-      <div className="min-w-0">
-        {/* Up to three lines, so a phone shows the whole of a subtitle like the starter's. */}
-        {agent.title && (
-          <p className="line-clamp-3 text-pretty font-medium">
-            {shownSubtitle(agent.title)}
-          </p>
-        )}
-        <p className="line-clamp-2 text-muted-foreground text-sm">
-          {agent.roleDescription}
-        </p>
-        {whose ? (
-          <p className="text-muted-foreground text-sm" data-testid="bot-whose">
-            {whose}
-          </p>
-        ) : null}
+    /*
+     * A card, as Bots and Home draw a Bot: its orb, then what it is for in bold and what it does
+     * under it. One thing, so a `Card` (docs/app-guidelines.md, "The look"). In a narrow card (a
+     * phone) the orb sits above the words, which keep the card's whole width: beside a 64px orb a
+     * subtitle like the starter's ran past its three lines.
+     */
+    <Card className="@container mt-6 p-5">
+      <div className="flex flex-col items-start gap-3 @md:flex-row @md:items-center">
+        <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={64} />
+        <div className="flex min-w-0 flex-col gap-2">
+          {/* Up to three lines, so a phone shows the whole of a subtitle like the starter's. */}
+          {agent.title && (
+            <p className="line-clamp-3 text-pretty font-semibold">
+              {shownSubtitle(agent.title)}
+            </p>
+          )}
+          <div>
+            <p className="line-clamp-2 text-muted-foreground text-sm">
+              {agent.roleDescription}
+            </p>
+            {whose ? (
+              <p
+                className="text-muted-foreground text-sm"
+                data-testid="bot-whose"
+              >
+                {whose}
+              </p>
+            ) : null}
+          </div>
+        </div>
       </div>
-    </div>
+    </Card>
   );
 }
 
