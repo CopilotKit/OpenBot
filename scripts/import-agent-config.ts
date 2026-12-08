@@ -8,8 +8,8 @@
  *   OPENBOT_URL=https://openbot.example.com OPENBOT_API_KEY=obk_... \
  *     bun scripts/import-agent-config.ts --apply             # carry the plan out
  *
- * Options: --home <dir> (default ~), --code-root <dir> (repositories to scan for project files,
- * default: none), --claude-ai-export <dir> (an unzipped claude.ai data export), --only
+ * Options: --home <dir> (default ~), --code-root <dir[,dir]> (folders of repositories to scan
+ * for project files, default: none), --claude-ai-export <dir> (an unzipped claude.ai data export), --only
  * skills,memories,instructions,bots,apps,documents, --org <id or slug> (default "default"),
  * --overwrite (rewrite a skill that already has the same command), --plan-in <file> (apply a plan
  * written earlier, after editing it), --verbose (list every item instead of counts).
@@ -618,9 +618,15 @@ export function scan(opts: {
         key: "instructions",
         body: { instructions: text },
       });
-    else
+    else {
       for (const g of globals)
         addDocument(ctx, g.p, `Instructions from ${ctx.label(g.p)}`);
+      plan.skipped.push({
+        source: globals.map((g) => ctx.label(g.p)).join(" + "),
+        what: "standing instructions",
+        why: `${text.length} characters is over OpenBot's ${LIMITS.instructions}; imported as documents instead, so shorten them into Settings yourself`,
+      });
+    }
   }
   for (const r of listDir(join(cc, "rules")).filter((x) => x.endsWith(".md")))
     addDocument(ctx, join(cc, "rules", r), `Claude Code rule: ${r}`);
@@ -651,14 +657,37 @@ export function scan(opts: {
   scanAgents(ctx, join(cc, "agents"));
 
   // Memory.
+  // Claude Code keeps a memory folder per project folder, so one note often sits in several,
+  // some copies older than others. A file name is one note: keep its newest copy.
+  const newest = new Map<
+    string,
+    { path: string; mtime: number; where: string }
+  >();
+  const older: { path: string; kept: string }[] = [];
   for (const proj of listDir(join(cc, "projects"))) {
     const name = proj.replace(/^-/, "/").replace(/-/g, "/");
-    scanMemoryDir(
-      ctx,
-      join(cc, "projects", proj, "memory"),
-      `Claude Code auto memory, ${name}`,
-    );
+    const dir = join(cc, "projects", proj, "memory");
+    const files = listDir(dir).filter((f) => f.endsWith(".md"));
+    const topics = files.filter((f) => !/^MEMORY(_.*)?\.md$/.test(f));
+    for (const f of topics.length ? topics : files) {
+      const path = join(dir, f);
+      const mtime = statSafe(path)?.mtimeMs ?? 0;
+      const cur = newest.get(f);
+      const entry = { path, mtime, where: `Claude Code auto memory, ${name}` };
+      if (!cur) newest.set(f, entry);
+      else if (mtime > cur.mtime) {
+        older.push({ path: cur.path, kept: path });
+        newest.set(f, entry);
+      } else older.push({ path, kept: cur.path });
+    }
   }
+  for (const m of newest.values()) addMemoryFile(ctx, m.path, m.where);
+  for (const o of older)
+    plan.skipped.push({
+      source: ctx.label(o.path),
+      what: "memory",
+      why: `older copy of a note kept from ${ctx.label(o.kept)}`,
+    });
   for (const a of listDir(join(cc, "agent-memory")))
     scanMemoryDir(
       ctx,
@@ -713,7 +742,18 @@ export function scan(opts: {
       why: "set the equivalent under Approvals",
     });
 
-  if (opts.codeRoot) scanProjects(ctx, opts.codeRoot, mcpSeen);
+  for (const root of (opts.codeRoot ?? "")
+    .split(",")
+    .map((r) => r.trim())
+    .filter(Boolean)) {
+    if (!statSafe(root)?.isDirectory())
+      plan.skipped.push({
+        source: root,
+        what: "code root",
+        why: "no such folder",
+      });
+    else scanProjects(ctx, root, mcpSeen);
+  }
   if (opts.claudeAiExport) scanClaudeAi(ctx, opts.claudeAiExport);
   return plan;
 }
@@ -955,7 +995,10 @@ export function summarize(plan: Plan, verbose = false): string {
   if (plan.skipped.length) {
     const reasons = new Map<string, number>();
     for (const s of plan.skipped) {
-      const r = s.why.replace(/ of ~\/.*| from ~\/.*|\(.*\)/, "").trim();
+      const r = s.why
+        .replace(/ (of|from) (~\/|\/).*/, "")
+        .replace(/ ?\(.*?\)/, "")
+        .trim();
       const key = `${s.what.replace(/ .*/, "")}: ${r}`;
       reasons.set(key, (reasons.get(key) ?? 0) + 1);
     }

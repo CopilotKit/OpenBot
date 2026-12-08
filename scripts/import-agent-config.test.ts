@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -179,6 +180,28 @@ test("the same notes under several project folders import once; indexes and scra
       .split(/\s+/),
   ).toEqual(long.split(" "));
   expect(String(parts[0].body.provenance)).toContain("part 1 of");
+  rmSync(h, { recursive: true, force: true });
+});
+
+test("one note in several project folders keeps its newest copy", () => {
+  const h = mkdtempSync(join(tmpdir(), "import-newest-"));
+  const old = join(h, ".claude/projects/-tmp-x/memory/note.md");
+  const cur = join(h, ".claude/projects/-Users-me/memory/note.md");
+  for (const [p, text] of [
+    [old, "The deploy runs at 9am every weekday."],
+    [cur, "The deploy runs at 10am every weekday."],
+  ]) {
+    mkdirSync(dirname(p), { recursive: true });
+    writeFileSync(p, text);
+  }
+  utimesSync(old, new Date(2026, 0, 1), new Date(2026, 0, 1));
+  const p = scan({ home: h, codeRoot: `${join(h, "nope")},${h}` });
+  const mem = p.items.filter((i) => i.kind === "memory");
+  expect(mem.map((m) => m.body.content)).toEqual([
+    "The deploy runs at 10am every weekday.",
+  ]);
+  expect(p.skipped.some((s) => s.why.startsWith("older copy"))).toBe(true);
+  expect(p.skipped.some((s) => s.what === "code root")).toBe(true);
   rmSync(h, { recursive: true, force: true });
 });
 
