@@ -552,6 +552,8 @@ paths:
   /api/v2/organizations/{organizationId}/recorder/me: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1recorder~1me' }
   /api/v2/organizations/{organizationId}/recorder/learning: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1recorder~1learning' }
   /api/v2/organizations/{organizationId}/recorder/activity: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1recorder~1activity' }
+  /api/v2/organizations/{organizationId}/recorder/browser-tasks/next: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1recorder~1browser-tasks~1next' }
+  /api/v2/organizations/{organizationId}/recorder/browser-tasks/{taskId}/result: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1recorder~1browser-tasks~1{taskId}~1result' }
   /api/v2/organizations/{organizationId}/product-events: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1product-events' }
   /api/v2/organizations/{organizationId}/app-errors: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1app-errors' }
   /api/v2/app-errors: { $ref: './conversations.yaml#/paths/~1api~1v2~1app-errors' }

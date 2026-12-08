@@ -29,6 +29,7 @@ import { HandoffTool } from "./handoff-tool";
 import { MemoryTools } from "./memory-tool";
 import { NextStepTool } from "./next-step-tool";
 import { OrchestrationTools } from "./orchestration-tools";
+import { OwnBrowserTools } from "./own-browser-tools";
 import { PlanTool } from "./plan-tool";
 import { SandboxedTools } from "./sandboxed-tools";
 import { SendFileTool } from "./send-file-tool";
@@ -124,6 +125,8 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
         <GenerateImageTool />
         {/* A Bot sending a file with its contents: the file's card, from its stored answer. Server-run. */}
         <SendFileTool />
+        {/* A Bot working in the person's own signed-in browser: the page's card. Runs on the server. */}
+        <OwnBrowserTools />
         {/* A Bot's checklist of a long job, open while it runs. Answered on the server. */}
         <PlanTool />
         {/* A Bot reading, answering and resolving comments on an artifact. Runs on the server. */}

@@ -5940,6 +5940,30 @@ var OWN_TOOLS = {
     running: "Taking a screenshot",
     done: "Took a screenshot"
   },
+  openbot_own_browser_open: {
+    running: "Opening a page in your browser",
+    done: "Opened a page in your browser",
+    attempted: "Open a page in your browser",
+    failed: "Didn't open a page in your browser"
+  },
+  openbot_own_browser_read: {
+    running: "Reading a page in your browser",
+    done: "Read a page in your browser",
+    attempted: "Read a page in your browser",
+    failed: "Didn't read a page in your browser"
+  },
+  openbot_own_browser_click: {
+    running: "Clicking in your browser",
+    done: "Clicked in your browser",
+    attempted: "Click in your browser",
+    failed: "Didn't click in your browser"
+  },
+  openbot_own_browser_type: {
+    running: "Typing in your browser",
+    done: "Typed in your browser",
+    attempted: "Type in your browser",
+    failed: "Didn't type in your browser"
+  },
   desktop_list_windows: { running: "Listing windows", done: "Listed windows" },
   desktop_snapshot: { running: "Inspecting window", done: "Inspected window" },
   desktop_screenshot: {

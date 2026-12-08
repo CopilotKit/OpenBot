@@ -1266,6 +1266,8 @@ const CONTROL_WORDS: Record<string, string> = {
  * (`target.element`), never the ref and snapshot the model cited. Undefined for any other action.
  */
 function browserAction(toolRef: string, target: unknown): string | undefined {
+  const own = ownBrowserAction(toolRef, target);
+  if (own) return own;
   const base = BROWSER_ACTIONS[toolRef];
   if (!base) return undefined;
   const element =
@@ -1284,6 +1286,39 @@ function browserAction(toolRef: string, target: unknown): string | undefined {
   }
   if (toolRef === "computer_type" && name) return `fill in “${clipName(name)}”`;
   return base;
+}
+
+/**
+ * A Bot's step in the person's own signed-in browser (`own-browser/<action>`), on the site it acts
+ * on: "use your browser on copilotkit.ai", "click the button “Send” in your browser on
+ * copilotkit.ai". It always says "your browser", so the card never reads as the Bot's own.
+ */
+function ownBrowserAction(
+  toolRef: string,
+  target: unknown,
+): string | undefined {
+  if (!toolRef.startsWith("own-browser/")) return undefined;
+  const action = toolRef.slice("own-browser/".length);
+  const element =
+    target && typeof target === "object"
+      ? (target as { element?: { role?: unknown; name?: unknown } }).element
+      : undefined;
+  const name =
+    typeof element?.name === "string"
+      ? element.name.replace(/\s+/g, " ").trim()
+      : "";
+  const role =
+    typeof element?.role === "string" ? CONTROL_WORDS[element.role] : undefined;
+  if (action === "click") {
+    if (name)
+      return `click ${role ? `the ${role} ` : ""}“${clipName(name)}” in your browser`;
+    return "click in your browser";
+  }
+  if (action === "type")
+    return name
+      ? `fill in “${clipName(name)}” in your browser`
+      : "type in your browser";
+  return "use your browser";
 }
 
 /** A control's label, short enough for a title. */
@@ -1693,6 +1728,32 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   computer_screenshot: {
     running: "Taking a screenshot",
     done: "Took a screenshot",
+  },
+
+  // The person's own signed-in browser, through OpenBot Recorder. Every step says whose browser it is.
+  openbot_own_browser_open: {
+    running: "Opening a page in your browser",
+    done: "Opened a page in your browser",
+    attempted: "Open a page in your browser",
+    failed: "Didn't open a page in your browser",
+  },
+  openbot_own_browser_read: {
+    running: "Reading a page in your browser",
+    done: "Read a page in your browser",
+    attempted: "Read a page in your browser",
+    failed: "Didn't read a page in your browser",
+  },
+  openbot_own_browser_click: {
+    running: "Clicking in your browser",
+    done: "Clicked in your browser",
+    attempted: "Click in your browser",
+    failed: "Didn't click in your browser",
+  },
+  openbot_own_browser_type: {
+    running: "Typing in your browser",
+    done: "Typed in your browser",
+    attempted: "Type in your browser",
+    failed: "Didn't type in your browser",
   },
 
   // A person's Windows computer, which they and their Bot take turns on. Its programs are "programs":
