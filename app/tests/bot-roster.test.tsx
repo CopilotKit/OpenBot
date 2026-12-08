@@ -563,6 +563,12 @@ test("a search asks the server and finds a Bot past the first page", async () =>
   await view.findByText("Shared 000");
   expect(view.queryByText("Needle")).toBeNull();
   const box = () => view.getByRole("textbox", { name: "Search Bots" });
+  // The design's search field: the magnifier before the words, as every search with one draws it.
+  expect(
+    box()
+      .closest('[data-slot="input-group"]')
+      ?.querySelector('[data-slot="input-group-addon"] svg'),
+  ).toBeTruthy();
   await person.type(box(), "needle");
   expect(await view.findByText("Needle")).toBeTruthy();
   // The hidden Bot it found, under Hidden, where a person who hid it looks.

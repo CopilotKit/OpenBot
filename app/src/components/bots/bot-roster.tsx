@@ -17,7 +17,11 @@ import { PageEmpty, PageSection } from "@/components/layout/page-shell";
 import { NeedsYouBoard } from "@/components/needs-you/board";
 import { DoneTasks, useNeedsYou } from "@/components/needs-you/needs-you";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   type AgentProfile,
@@ -127,17 +131,24 @@ export function BotRoster() {
     </Button>
   );
 
-  // Shown once there is a Bot to search, or something typed, as on Teams.
+  /*
+   * Shown once there is a Bot to search, or something typed, as on Teams. The design's search field:
+   * a field with the magnifier before the words, as Artifacts and the sidebar draw theirs.
+   */
   const searchBox =
     search.typed || available > 0 || hiddenCount > 0 ? (
-      <Input
-        aria-label="Search Bots"
-        className="mt-6"
-        maxLength={BOT_SEARCH_MAX}
-        onChange={(event) => search.setTyped(event.target.value)}
-        placeholder="Search by name"
-        value={search.typed}
-      />
+      <InputGroup className="mt-6">
+        <InputGroupAddon>
+          <IconSearch />
+        </InputGroupAddon>
+        <InputGroupInput
+          aria-label="Search Bots"
+          maxLength={BOT_SEARCH_MAX}
+          onChange={(event) => search.setTyped(event.target.value)}
+          placeholder="Search by name"
+          value={search.typed}
+        />
+      </InputGroup>
     ) : null;
 
   if (searching)
@@ -249,7 +260,7 @@ function LoadingCards() {
     >
       <div
         aria-hidden="true"
-        className="grid grid-cols-1 gap-0.5 @xl:grid-cols-2"
+        className="grid grid-cols-1 gap-2 @xl:grid-cols-2"
       >
         {["one", "two", "three", "four"].map((key) => (
           <Skeleton
@@ -393,8 +404,8 @@ function HiddenSection({
 
 /**
  * The Bots of a section as cards, two a row once the column has room for them, as Explore lays them
- * out on Home: the same card (`AgentCard`), 2px apart. A card alone in its section takes the whole
- * row, as the design draws Included with OpenBot.
+ * out on Home: the same card (`AgentCard`), 8px apart, as the design spaces cards side by side. A
+ * card alone in its section takes the whole row, as the design draws Included with OpenBot.
  */
 function RosterRows({
   agents,
@@ -407,7 +418,7 @@ function RosterRows({
     <div className="@container mt-2">
       <ul
         className={cn(
-          "grid grid-cols-1 gap-0.5",
+          "grid grid-cols-1 gap-2",
           agents.length > 1 ? "@xl:grid-cols-2" : null,
         )}
       >

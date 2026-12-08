@@ -1,13 +1,13 @@
 import type { BrowserApiState } from "@openbot/shared/openbot-browser";
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useId, useRef, useState } from "react";
+import AgentOrb from "@/components/agents/orb/agent-orb";
 import { ComputerBlocked } from "@/components/computer/computer-blocked";
 import {
   LiveScreen,
   type LiveScreenHandle,
   SHARPEST_FRAME_WIDTH,
 } from "@/components/computer/live-screen";
-import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import { IconSearch } from "@/components/icons";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { Button } from "@/components/ui/button";
@@ -383,10 +383,10 @@ export function OpeningBrowser({
                 aria-live="polite"
                 className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-muted-foreground text-sm"
               >
-                <OpenBotLogo
-                  aria-hidden="true"
-                  className="size-16 motion-safe:animate-pulse"
-                />
+                {/* OpenBot's own orb, as the strip draws it, working while the browser opens. */}
+                <div aria-hidden="true">
+                  <AgentOrb size="64px" state="thinking" />
+                </div>
                 Opening your browser…
               </div>
             )}
@@ -497,7 +497,10 @@ function StartPage({ onGo }: { onGo: (url: string) => void }) {
   const [typed, setTyped] = useState("");
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 bg-card px-6">
-      <OpenBotLogo className="size-16" />
+      {/* OpenBot's own orb, as the strip draws it and the design draws an empty tab. */}
+      <div aria-hidden="true">
+        <AgentOrb size="64px" />
+      </div>
       <form
         aria-label="Search or go to a site"
         className="w-full max-w-md"

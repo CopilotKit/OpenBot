@@ -218,4 +218,65 @@ describe.skipIf(!asked)("Choose a Bot's orbs", () => {
         await page.close();
       }
     }, 60_000);
+  for (const engine of engines)
+    test(`To: sits 24px in, with room around a Bot in it, in ${engine}`, async () => {
+      const browser = browsers.get(engine);
+      if (!browser) throw new Error(`${engine} did not launch`);
+      const page = await browser.newPage({
+        viewport: { width: 1280, height: 800 },
+      });
+      try {
+        await page.route(`${ORIGIN}/**`, (route) => {
+          const url = new URL(route.request().url());
+          if (url.pathname === "/app.js")
+            return route.fulfill({
+              contentType: "text/javascript",
+              body: script,
+            });
+          if (url.pathname.startsWith("/api/") || url.pathname.includes("."))
+            return route.fulfill({ status: 404, json: { error: "not found" } });
+          return route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`,
+          });
+        });
+        await page.goto(`${ORIGIN}/channel/new?agent=expense-review`);
+        await page.getByRole("combobox").waitFor({ timeout: 15_000 });
+        await style(page);
+        const at = await page.evaluate(() => {
+          const box = (selector: string) => {
+            const found = document.querySelector(selector);
+            if (!found) throw new Error(`no ${selector}`);
+            return found.getBoundingClientRect();
+          };
+          const header = box('[data-slot="conversation-header"]');
+          const to = [
+            ...document.querySelectorAll(
+              '[data-slot="conversation-header"] span',
+            ),
+          ].find((span) => span.textContent === "To:");
+          if (!to) throw new Error("no To:");
+          const label = to.getBoundingClientRect();
+          const chip = box('[data-slot="combobox-chip"]');
+          const remove = box('[data-slot="combobox-chip-remove"]');
+          const input = box('[data-slot="combobox-chip-input"]');
+          return {
+            toIn: Math.round(label.left - header.left),
+            toChip: Math.round(chip.left - label.right),
+            pastRemove: Math.round(chip.right - remove.right),
+            chipWords: Math.round(input.left - chip.right),
+          };
+        });
+        // As the design draws To: with a Bot in it: 24px in, 12px to the Bot, the remove button 8px
+        // from the chip's edge with its own 2px, and 12px from the Bot to the words that follow.
+        expect(at).toEqual({
+          toIn: 24,
+          toChip: 12,
+          pastRemove: 8,
+          chipWords: 12,
+        });
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 });

@@ -21,6 +21,7 @@ import {
   rememberSendingDraft,
   sendingDraftLeftBehind,
 } from "@/components/channels/composer/saved-draft";
+import { CONVERSATION_HEADER_INSET } from "@/components/channels/conversation-header-inset";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { seedMessage } from "@/components/channels/transcript-messages";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
@@ -369,12 +370,16 @@ function NewConversation({ composition }: { composition: string }) {
 
   return (
     <div className="flex h-full flex-col">
+      {/*
+       * 24px in from the pane's edges, as the design draws To: (16px on a phone), and 12px from To:
+       * to what follows it: the chips (`px-1` keeps theirs at 4px), else the words.
+       */}
       <div
-        className="h-12 border-b border-border sticky top-0 flex flex-row px-2 items-center"
+        className={`h-12 border-b border-border sticky top-0 flex flex-row items-center ${CONVERSATION_HEADER_INSET}`}
         data-slot="conversation-header"
       >
         <SidebarToggle className="mr-1" />
-        <span className="text-sm">To:</span>
+        <span className="mr-2 text-sm">To:</span>
         <Combobox
           // Never opens by itself: OpenBot picks unless the person opens it to choose.
           open={pickerOpen}
@@ -403,15 +408,16 @@ function NewConversation({ composition }: { composition: string }) {
         >
           <ComboboxChips
             ref={anchor}
-            className="flex-1 border-none bg-transparent! focus-within:ring-0"
+            className="flex-1 border-none bg-transparent! px-1 focus-within:ring-0"
           >
             {/*
              * A Bot in To: is its 28px orb and its name in the row's own text size, 36px tall in the
-             * 48px row, as the design draws it.
+             * 48px row, as the design draws it, with 8px past its remove button (the primitive's
+             * chip has none there). Chips are 4px apart, and the words after the last 12px from it.
              */}
             {selected.map((profile) => (
               <ComboboxChip
-                className="h-9 gap-2 p-1 text-sm font-normal"
+                className="h-9 gap-2 p-1 text-sm font-normal has-data-[slot=combobox-chip-remove]:pr-1.5"
                 key={profile.id}
                 removeLabel={`Remove ${profile.name}`}
               >
@@ -420,6 +426,7 @@ function NewConversation({ composition }: { composition: string }) {
               </ComboboxChip>
             ))}
             <ComboboxChipsInput
+              className="[[data-slot=combobox-chip]~&]:ml-2"
               ref={pickerInput}
               // Home's hint, said where the choice is made: nobody here means OpenBot picks.
               placeholder={

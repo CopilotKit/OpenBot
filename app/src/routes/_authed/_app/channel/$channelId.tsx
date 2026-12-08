@@ -1,4 +1,3 @@
-import { IconListDetails, IconSettings } from "@/components/icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
@@ -18,9 +17,11 @@ import { CanvasContext, CanvasTitle } from "@/components/channels/canvas";
 import { CanvasPanel } from "@/components/channels/canvas-panel";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { ConversationActions } from "@/components/channels/conversation-actions";
+import { CONVERSATION_HEADER_INSET } from "@/components/channels/conversation-header-inset";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
 import { useCardsFirst } from "@/components/computer/use-cards-first";
+import { IconListDetails, IconSettings } from "@/components/icons";
 import {
   DetailPanel,
   detailFitsBeside,
@@ -257,7 +258,7 @@ function RouteComponent() {
       >
         <div className="flex flex-col">
           <div
-            className="min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2"
+            className={`min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between py-2 gap-2 ${CONVERSATION_HEADER_INSET}`}
             data-slot="conversation-header"
           >
             {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}

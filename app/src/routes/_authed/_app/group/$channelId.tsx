@@ -9,6 +9,7 @@ import {
 import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { ChannelAvatar } from "@/components/channels/avatar";
+import { CONVERSATION_HEADER_INSET } from "@/components/channels/conversation-header-inset";
 import { GroupChat } from "@/components/channels/group-chat";
 import { GroupPeopleButton } from "@/components/channels/group-people";
 import { DetailPanel } from "@/components/layout/detail-panel";
@@ -89,7 +90,7 @@ function GroupBody({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div
-        className="sticky top-0 flex min-h-12 flex-row items-center gap-1.5 border-b border-border px-3 py-2"
+        className={`sticky top-0 flex min-h-12 flex-row items-center gap-1.5 border-b border-border py-2 ${CONVERSATION_HEADER_INSET}`}
         data-slot="conversation-header"
       >
         <SidebarToggle />
