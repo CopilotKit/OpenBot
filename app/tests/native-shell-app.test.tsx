@@ -997,9 +997,7 @@ describe("the Bots tab in the shell", () => {
     inShell(true);
     serve([]);
     const rootRoute = createRootRoute({
-      component: () => (
-        <ShellBots creating={false} onClose={() => {}} onCreated={() => {}} />
-      ),
+      component: () => <ShellBots creating={false} onClose={() => {}} />,
     });
     const router = createRouter({
       routeTree: rootRoute,
@@ -1030,6 +1028,32 @@ describe("the Bots tab in the shell", () => {
     expect(view.getByRole("textbox", { name: "Search Bots" })).toBeTruthy();
   });
 
+  // The tab has no page of its own to hold New Bot's sheet, so it holds the one the Bots page uses.
+  test("New Bot's sheet opens over the tab when the address asks, and closing it says so", async () => {
+    inShell(true);
+    serve([]);
+    const closed: (boolean | undefined)[] = [];
+    const router = createRouter({
+      routeTree: createRootRoute({
+        component: () => (
+          <ShellBots creating onClose={(replace) => closed.push(replace)} />
+        ),
+      }),
+      history: createMemoryHistory({ initialEntries: ["/bots?new=true"] }),
+    });
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router as never} />
+      </QueryClientProvider>,
+    );
+    const sheet = await view.findByRole("dialog", { name: "New Bot" });
+    expect(within(sheet).getByRole("textbox", { name: "Name" })).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+    // Once, and without asking for the address to be replaced: Cancel is a step back, not a new Bot.
+    expect(closed).toHaveLength(1);
+    expect(closed[0]).toBeUndefined();
+  });
+
   /*
    * The sizes the shell gives a Bot's row are rules in styles.css that go by the panel's own
    * markup, and the panel is reworked often. Twice a rework left a rule matching nothing, and a
@@ -1055,9 +1079,7 @@ describe("the Bots tab in the shell", () => {
     ]);
     const router = createRouter({
       routeTree: createRootRoute({
-        component: () => (
-          <ShellBots creating={false} onClose={() => {}} onCreated={() => {}} />
-        ),
+        component: () => <ShellBots creating={false} onClose={() => {}} />,
       }),
       history: createMemoryHistory({ initialEntries: ["/bots"] }),
     });
@@ -1092,9 +1114,11 @@ describe("the Bots tab in the shell", () => {
     ]
       .flatMap((rule) => rule[1].split(","))
       .map((selector) => selector.replace(/\s+/g, " ").trim())
-      .filter((selector) => /bot-row|data-bot-list-action/.test(selector))
+      .filter((selector) =>
+        /bot-row|bots-templates|data-bot-list-action/.test(selector),
+      )
       .map((selector) => selector.replace("html[data-native-shell] ", ""));
-    expect(selectors.length).toBeGreaterThanOrEqual(4);
+    expect(selectors.length).toBeGreaterThanOrEqual(5);
     for (const selector of selectors)
       expect({
         selector,
@@ -1102,7 +1126,9 @@ describe("the Bots tab in the shell", () => {
       }).toEqual({ selector, lands: true });
 
     const row = press.closest("[data-slot=bot-row]") as HTMLElement;
+    const templates = view.getByRole("link", { name: "Browse templates" });
     for (const [name, part] of [
+      ["Browse templates", templates],
       ["the Bot's row", row],
       ["the press that opens the Bot", press],
       ["the gear", gear],

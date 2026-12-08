@@ -251,7 +251,7 @@ describe.skipIf(!asked)("the Routines cards", () => {
               ),
             ).toBe(false);
             const cards = await read(page);
-            expect(Object.keys(cards)).toHaveLength(12);
+            expect(Object.keys(cards)).toHaveLength(13);
             for (const card of Object.values(cards)) {
               expect(card.inside).toBe(true);
               expect(card.valuesInside).toBe(true);
@@ -320,7 +320,7 @@ describe.skipIf(!asked)("the Routines cards", () => {
             const list = cards["check-ins-done"];
             expect(list).toMatchObject({
               state: "done",
-              title: "Your check-ins",
+              title: "Your proactivity",
             });
             expect(list?.links.map((link) => link.href)).toEqual([
               "/routines/check-ins/check-in-vendor",
@@ -329,11 +329,11 @@ describe.skipIf(!asked)("the Routines cards", () => {
             ]);
             expect(list?.checkIns[0]).toContain("Vendor renewal");
             expect(list?.checkIns[0]).toContain("Scout · Once a day");
-            expect(list?.checkIns[1]).toContain("Ledger's check-ins");
+            expect(list?.checkIns[1]).toContain("Ledger's proactivity");
             expect(list?.checkIns[1]).toContain("Paused");
             expect(list?.checkIns[1]).toContain("Couldn't reach Gmail.");
             expect(cards["check-ins-blocked"]?.text).toContain(
-              "Your admin turned off check-ins for you, so none of them runs.",
+              "Your admin turned off proactivity for you, so none of these runs.",
             );
 
             // A check-in changed: before and after, in its page's words.
@@ -344,7 +344,7 @@ describe.skipIf(!asked)("the Routines cards", () => {
               badge: "Changed",
               links: [
                 {
-                  text: "Open check-in",
+                  text: "Open proactive check",
                   href: "/routines/check-ins/check-in-vendor",
                 },
               ],
@@ -368,6 +368,23 @@ describe.skipIf(!asked)("the Routines cards", () => {
               state: "failed",
               badge: "Didn't work",
             });
+
+            /*
+             * Run now waiting on the person: what the run does, as the routine's own values. Found in
+             * the end-to-end check (7 Dec 2026): it drew "Not set" over each, as if running the
+             * routine made it. A run changes nothing about the routine.
+             */
+            const askRun = cards["approval-run-routine"];
+            expect(askRun?.text).toContain(
+              'Run "Morning brief" now, for real. Scout does the work and can post and take actions.',
+            );
+            expect(askRun?.changes).toEqual([]);
+            expect(askRun?.settings).toEqual({
+              "What it does":
+                "Summarize my unread mail and the meetings on my calendar today, and flag anything that needs an answer before noon.",
+              "Where it posts": "Morning briefings",
+            });
+            expect(askRun?.text).not.toContain("Not set");
 
             // The deletes waiting on the person: what goes, and that it can't be undone.
             const askGoal = cards["approval-delete-goal"];

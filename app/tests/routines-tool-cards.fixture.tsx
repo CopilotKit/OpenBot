@@ -53,6 +53,49 @@ const deletion = {
 /** The calls waiting on the person, as the approval gate stored them: ref, arguments and preview. */
 const WAITING = [
   {
+    id: "approval-run-routine",
+    action: {
+      botId: "bot-scout",
+      toolRef: "routines/run_routine",
+      effect: "write",
+      scope: "routines",
+      threadId: "thread-routines",
+      toolCallId: "call-run-routine-waiting",
+      args: { id: "routine-brief" },
+      target: {
+        serverId: "routines",
+        toolName: "run_routine",
+        effect: "write",
+        // As `prepareRoutineOperationCall` works it out: the run, and what it does, nothing before it.
+        change: {
+          subject: { kind: "routine", name: "Morning brief" },
+          before: { routine: "routine-brief" },
+          after: { routine: "routine-brief", run: "now" },
+          summary:
+            'Run "Morning brief" now, for real. Scout does the work and can post and take actions.',
+          changes: [
+            {
+              label: "What it does",
+              before: null,
+              after:
+                "Summarize my unread mail and the meetings on my calendar today, and flag anything that needs an answer before noon.",
+            },
+            {
+              label: "Where it posts",
+              before: null,
+              after: "Morning briefings",
+            },
+          ],
+        },
+      },
+      policy: {
+        behaviour: "ask",
+        source: "default",
+        reason: "You asked to review changes before they happen.",
+      },
+    },
+  },
+  {
     id: "approval-delete-goal",
     action: {
       botId: "bot-scout",
@@ -234,13 +277,13 @@ const CALLS: {
           every: "Every 4 hours",
           lastRun: {
             outcome: "failed",
-            why: "Couldn't reach Gmail. The next check-in will try again.",
+            why: "Couldn't reach Gmail. The next check will try again.",
             itemsRaised: null,
             at: "2026-12-06T08:00:00.000Z",
           },
         }),
       ],
-      summary: "2 check-ins.",
+      summary: "2 proactive checks.",
     }),
   },
   {
@@ -251,7 +294,7 @@ const CALLS: {
       allowed: false,
       checkIns: [checkIn("check-in-vendor")],
       summary:
-        "1 check-in. Your admin turned off check-ins for you, so none of them runs.",
+        "1 proactive check. Your admin turned off proactivity for you, so none of these runs.",
     }),
   },
   {

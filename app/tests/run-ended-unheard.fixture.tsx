@@ -21,6 +21,7 @@ import {
 import { ActiveBotProvider } from "@/lib/copilot/active-bot";
 import { BotOffers } from "@/lib/copilot/bot-offer";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
+import { OwnBrowserTools } from "@/lib/copilot/own-browser-tools";
 import { quietRunPeriod } from "@/lib/copilot/quiet-run";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -78,6 +79,7 @@ const rootRoute = createRootRoute({
         <ActiveBotProvider>
           <BotOffers />
           <ComputerTools />
+          <OwnBrowserTools />
           <ChannelChat
             channel={CONVERSATION}
             runtimeAgentId="general-assistant"

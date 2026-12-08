@@ -192,31 +192,36 @@ test("a skill written for everyone waits on the person with who it reaches marke
   expect(refused?.queryByText(/^Open /)).toBeNull();
 });
 
-test("deleting a skill says it can't be undone and names every Bot that loses it, before and after", async () => {
+test("deleting a skill says once that it can't be undone and names every Bot that loses it, before and after", async () => {
   const view = scene("delete");
-  const waiting = within(
-    await view.findByRole("region", { name: "Waiting for your approval" }),
-  );
+  const region = await view.findByRole("region", {
+    name: "Waiting for your approval",
+  });
+  const waiting = within(region);
   // Said once, by the approval card's own header; the body starts with the change in a sentence.
   expect(waiting.getByText("Delete a skill")).toBeTruthy();
+  expect(waiting.getByText("Delete /weekly-report")).toBeTruthy();
   expect(
-    waiting.getByText(
-      "Delete /weekly-report. Scout, Ledger and Atlas stop offering it.",
-    ),
+    waiting.getByText("People can't run it anymore, and no Bot offers it."),
   ).toBeTruthy();
+  // That it can't be undone is said once, in the server's words Slack and the phone show too. The
+  // card said it again in its own line (found in the end-to-end check, 7 Dec 2026).
   expect(
-    waiting.getByText(
-      "People can't run it anymore, and no Bot offers it. This can't be undone.",
-    ),
-  ).toBeTruthy();
+    (region.textContent ?? "").match(/can't be undone|can't undo/gi)?.length,
+  ).toBe(1);
   expect(waiting.getByText("Bots that lose it")).toBeTruthy();
   for (const bot of ["Scout", "Ledger", "Atlas"])
     expect(waiting.getByText(bot)).toBeTruthy();
   expect(waiting.getAllByText("Loses it").length).toBe(3);
 
   await view.findByText("Deleted");
-  const [deleted, teams] = cardsOf(view.container).map((card) => within(card));
+  const cards = cardsOf(view.container);
+  const [deleted, teams] = cards.map((card) => within(card));
+  // The title once: the server's sentence isn't drawn again under it when it only repeats it.
   expect(deleted?.getByText("Delete /weekly-report")).toBeTruthy();
+  expect(
+    (cards[0]?.textContent ?? "").match(/can't be undone|can't undo/gi)?.length,
+  ).toBe(1);
   expect(deleted?.getByText("Bots that lost it")).toBeTruthy();
   expect(deleted?.getAllByText("Lost it").length).toBe(3);
   expect(

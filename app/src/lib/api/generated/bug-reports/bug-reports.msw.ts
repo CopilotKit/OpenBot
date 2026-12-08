@@ -23,17 +23,11 @@ export const getCreateBugReportResponseMock = (): BugReport => ({
     name: "Travis Example",
     email: "travis@example.com",
   },
-  attachments: [
-    {
-      id: "5a1d9e2f-3b4c-4d6e-8f70-9a1b2c3d4e5f",
-      name: "screenshot.png",
-      contentType: "image/png",
-      bytes: 184320,
-      url: "/api/v2/organizations/default/bug-reports/0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f/attachments/5a1d9e2f-3b4c-4d6e-8f70-9a1b2c3d4e5f",
-    },
-  ],
-  createdAt: "2026-12-02T18:04:11.000Z",
-  updatedAt: "2026-12-02T18:04:11.000Z",
+  attachments: [],
+  createdAt: "2026-12-08T18:04:11.000Z",
+  updatedAt: "2026-12-08T18:04:11.000Z",
+  sentTo: "copilotkit",
+  issue: "FOR-123",
 });
 
 export const getListBugReportsResponseMock = (): BugReportPage => ({

@@ -18,6 +18,7 @@ import { BotOrb } from "@/components/agents/bot-orb";
 import { attentionSummary } from "@/components/bot-profile/attention";
 import {
   IconChevronDown,
+  IconLayoutGrid,
   IconPencil,
   IconPlus,
   IconSearch,
@@ -397,9 +398,39 @@ function BotRow({
 }
 
 /**
+ * The way from the panel to the template library, the Bots page's Templates tab: a row of its own
+ * above the Bots, drawn as a Bot's row is, with the words New Bot's own link to the library uses. The
+ * panel is the Bots page's list, not the page, so without it the library was a press on New Bot and
+ * then Browse templates. The leaders keep a gallery one press from where agents are listed: Gemini's
+ * Explore Gems at the top of its Gems, Microsoft 365 Copilot's All agents in its Agents pane, Glean's
+ * Agents and then Create agent.
+ *
+ * Selected while the library is the page, as a conversation's row is while it is open.
+ */
+function TemplatesRow() {
+  return (
+    <Link
+      className="mb-px flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-sm outline-hidden ring-sidebar-ring transition-colors hover:bg-foreground/5 focus-visible:ring-2 data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:hover:bg-sidebar-accent"
+      data-slot="bots-templates"
+      search={{}}
+      to="/bots/templates"
+    >
+      {/* In a box as wide as a Bot's orb, so its words start where the Bots' names do. */}
+      <span
+        aria-hidden="true"
+        className="flex size-6 shrink-0 items-center justify-center text-muted-foreground"
+      >
+        <IconLayoutGrid className="size-4" />
+      </span>
+      <span className="min-w-0 flex-1 truncate">Browse templates</span>
+    </Link>
+  );
+}
+
+/**
  * The Bots section's panel: every Bot, newest conversation first (`orderBots`), all of them closed
  * until one is pressed, and only one open at a time (`useOpenBot`). The search narrows the Bots by
- * name; New Bot is in the header.
+ * name; New Bot is in the header, and Browse templates above the Bots.
  */
 export function BotsPanel({
   hidden = false,
@@ -477,6 +508,7 @@ export function BotsPanel({
           </InputGroupAddon>
         </InputGroup>
         <div className="h-2 shrink-0" />
+        <TemplatesRow />
         {bots.isPending ? (
           <p
             role="status"

@@ -168,10 +168,13 @@ async function open(
     theme = "light",
     size = { width: 1280, height: 860 },
     seed,
+    query = "",
   }: {
     theme?: "light" | "dark";
     size?: { width: number; height: number };
     seed?: Seed;
+    /** More of the fixture's page address: `lag=<ms>` or `carried` (see a2ui-canvas.fixture.tsx). */
+    query?: string;
   } = {},
 ): Promise<Page> {
   const browser = browsers.get(engine);
@@ -202,7 +205,7 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/conversation.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}/?theme=${theme}`);
+  await page.goto(`${ORIGIN}/?theme=${theme}${query ? `&${query}` : ""}`);
   await page.locator('[data-slot="conversation-header"]').waitFor();
   await style(page);
   return page;
@@ -433,6 +436,26 @@ function byMonth(): Event[] {
   ];
 }
 
+/**
+ * A stock agent's whole answer: no render_ui call at all, only the activity with target "canvas",
+ * its surface whole in its createSurface, the first event after the run starts.
+ */
+function stockAnswer(): Event[] {
+  return [
+    created(SURFACE, "canvas", {
+      components: [
+        ROOT,
+        heading("Bookings by region, Q3 2026"),
+        CAPTION,
+        chart(REGIONS, "region", ["q3", "q2"]),
+        table([["EMEA", "$4,100,000"]]),
+      ],
+    }),
+    ready(SURFACE),
+    ...said("reply-1", "EMEA led the rise."),
+  ];
+}
+
 // ---- Reading the page -------------------------------------------------------------------------
 
 async function play(page: Page, turn: unknown[], ask: string) {
@@ -454,6 +477,11 @@ const go = (page: Page) =>
 
 const canvas = (page: Page) => page.locator('[data-slot="canvas"]');
 const cards = (page: Page) => page.locator('[data-slot="canvas-card"]');
+/** The canvas's button in the conversation header, as a person finds it: by its name. */
+const canvasButton = (page: Page) =>
+  page
+    .locator('[data-slot="conversation-header"]')
+    .getByRole("button", { name: /^(Open|Close) canvas$/ });
 
 async function idle(page: Page) {
   await page.waitForFunction(
@@ -542,7 +570,7 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         await shoot(page, `${engine}-answer`);
 
         // Closed, then a follow-up: the same surface is updated, and the canvas comes back.
-        await page.getByRole("button", { name: /^Close/ }).click();
+        await page.getByRole("button", { name: "Close details" }).click();
         await canvas(page).waitFor({ state: "detached" });
         await play(page, byMonth(), "Show me that by month instead");
         await idle(page);
@@ -636,22 +664,9 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
     test(`a stock agent that writes its own surface gets the canvas too, in ${engine}`, async () => {
       const page = await open(engine);
       try {
-        // No render_ui call at all: only the activity, with target "canvas".
         await play(
           page,
-          [
-            created(SURFACE, "canvas", {
-              components: [
-                ROOT,
-                heading("Bookings by region, Q3 2026"),
-                CAPTION,
-                chart(REGIONS, "region", ["q3", "q2"]),
-                table([["EMEA", "$4,100,000"]]),
-              ],
-            }),
-            ready(SURFACE),
-            ...said("reply-1", "EMEA led the rise."),
-          ],
+          stockAnswer(),
           "What were bookings by region last quarter?",
         );
         await idle(page);
@@ -667,6 +682,79 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         expect(targets).toContain(
           JSON.stringify(CANVAS_DESCRIPTION).slice(1, 80),
         );
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    /*
+     * A stock agent draws 15ms into its run. A screen busy enough to render that late used to count
+     * the run live only after the surface had come and been noted as seen, so the canvas never opened
+     * (WebKit in CI, about one run in several). Here the screen renders "working" well after the whole
+     * run is over, every time.
+     */
+    test(`a surface drawn before the screen counts the run live still opens the canvas, in ${engine}`, async () => {
+      const page = await open(engine, { query: "lag=1500" });
+      try {
+        await play(
+          page,
+          stockAnswer(),
+          "What were bookings by region last quarter?",
+        );
+        await idle(page);
+        await canvas(page).getByText("Bookings by region, Q3 2026").waitFor();
+        await canvas(page).locator(".recharts-surface").first().waitFor();
+        expect(await cards(page).count()).toBe(1);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    /*
+     * A join replays the conversation as history, and only then finds the Bot still answering in it:
+     * the surface it is drawing was already streaming when the screen first counted the run live.
+     */
+    test(`a surface already drawing when the run turns out to be live opens the canvas, in ${engine}`, async () => {
+      const page = await open(engine, { query: "carried" });
+      try {
+        await play(
+          page,
+          [
+            created(SURFACE, "canvas", {
+              components: [
+                ROOT,
+                heading("Bookings by region, Q3 2026"),
+                CAPTION,
+              ],
+            }),
+            GATE,
+            appended(
+              SURFACE,
+              components(SURFACE, [table([["EMEA", "$4,100,000"]])]),
+            ),
+            ready(SURFACE),
+            ...said("reply-1", "EMEA led the rise."),
+          ],
+          "What were bookings by region last quarter?",
+        );
+        await page.waitForFunction(() =>
+          (window as unknown as { __messages: () => { id: string }[] })
+            .__messages()
+            .some((message) => message.id === "genui:bookings-by-region"),
+        );
+        await settle(page);
+        // Still history to the screen: a replayed drawing opens nothing.
+        expect(await canvas(page).count()).toBe(0);
+
+        // The join finds the Bot answering, and the surface goes on drawing: the canvas opens.
+        await page.evaluate(() =>
+          (window as unknown as { __carry: () => void }).__carry(),
+        );
+        await go(page);
+        await canvas(page).getByText("Bookings by region, Q3 2026").waitFor();
+        await canvas(page).getByText("$4,100,000").waitFor();
+        await idle(page);
+        expect(await cards(page).count()).toBe(1);
       } finally {
         await page.close();
       }
@@ -781,7 +869,132 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         await page.close();
       }
     }, 120_000);
+
+    /*
+     * Sam, 1.2.13: "as I continue to iterate, I have to scroll all the way back up to get to the
+     * canvas". The card was the only way back to it. The header has a button for it now, there for as
+     * long as the conversation has a canvas answer, wherever the transcript is scrolled.
+     */
+    test(`the header opens the canvas again from far down the conversation, and after a reload, in ${engine}`, async () => {
+      const page = await open(engine);
+      try {
+        // No canvas answer yet: nothing in the header for it.
+        expect(await canvasButton(page).count()).toBe(0);
+
+        await play(
+          page,
+          stockAnswer(),
+          "What were bookings by region last quarter?",
+        );
+        await idle(page);
+        await canvas(page).getByText("Bookings by region, Q3 2026").waitFor();
+        // Open beside the conversation: the button says it closes it.
+        await canvasButton(page).waitFor();
+        expect(await canvasButton(page).getAttribute("aria-label")).toBe(
+          "Close canvas",
+        );
+        expect(await canvasButton(page).getAttribute("aria-expanded")).toBe(
+          "true",
+        );
+        await canvasButton(page).click();
+        await canvas(page).waitFor({ state: "detached" });
+        expect(await canvasButton(page).getAttribute("aria-label")).toBe(
+          "Open canvas",
+        );
+
+        // The person goes on talking until the card has scrolled far out of view.
+        const long = Array.from(
+          { length: 12 },
+          (_, index) =>
+            `Point ${index + 1}: EMEA's rise came from renewals, and the new accounts closed late in the quarter.`,
+        ).join("\n\n");
+        for (const [index, ask] of [
+          "Why did EMEA lead?",
+          "And North America?",
+          "What about APAC?",
+        ].entries()) {
+          await play(page, said(`reply-more-${index}`, long), ask);
+          await idle(page);
+        }
+        await page.getByText(long.slice(0, 40)).last().waitFor();
+        const offscreen = await cards(page).evaluate((card) => {
+          let scroller = card.parentElement;
+          while (
+            scroller &&
+            !(
+              scroller.scrollHeight > scroller.clientHeight &&
+              /auto|scroll/.test(getComputedStyle(scroller).overflowY)
+            )
+          )
+            scroller = scroller.parentElement;
+          if (!scroller) return false;
+          scroller.scrollTop = scroller.scrollHeight;
+          return (
+            card.getBoundingClientRect().bottom <
+            scroller.getBoundingClientRect().top
+          );
+        });
+        expect(offscreen).toBe(true);
+
+        // One press in the header, and the canvas is back with the answer.
+        await canvasButton(page).click();
+        await canvas(page).getByText("Bookings by region, Q3 2026").waitFor();
+        await canvas(page).locator(".recharts-surface").first().waitFor();
+
+        // Reloaded: the button is there from the stored history, the canvas waits to be opened.
+        const stored = await page.evaluate(() =>
+          (window as unknown as { __messages: () => unknown[] }).__messages(),
+        );
+        const again = await open(engine, { seed: stored });
+        try {
+          await canvasButton(again).waitFor();
+          expect(await canvas(again).count()).toBe(0);
+          await canvasButton(again).click();
+          await canvas(again)
+            .getByText("Bookings by region, Q3 2026")
+            .waitFor();
+        } finally {
+          await again.close();
+        }
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
   }
+
+  test.skipIf(!shots)(
+    "screenshots: the header with and without a canvas answer, light and dark",
+    async () => {
+      for (const engine of engines)
+        for (const theme of ["light", "dark"] as const) {
+          const page = await open(engine, { theme });
+          try {
+            const header = page.locator('[data-slot="conversation-header"]');
+            await settle(page);
+            await header.screenshot({
+              path: join(shots ?? "", `header-${engine}-${theme}-none.png`),
+            });
+            await play(page, stockAnswer(), "Bookings by region?");
+            await idle(page);
+            await canvasButton(page).waitFor();
+            await page.getByRole("button", { name: "Close details" }).click();
+            await canvas(page).waitFor({ state: "detached" });
+            // Not hovered: the button sits where the panel's close was.
+            await page.mouse.move(10, 500);
+            await settle(page);
+            await header.screenshot({
+              path: join(shots ?? "", `header-${engine}-${theme}-canvas.png`),
+            });
+            await canvasButton(page).click();
+            await canvas(page).locator(".recharts-surface").first().waitFor();
+            await shoot(page, `header-${engine}-${theme}-open`);
+          } finally {
+            await page.close();
+          }
+        }
+    },
+    240_000,
+  );
 
   test.skipIf(!shots)(
     "screenshots: light and dark, wide and phone-width",
@@ -808,7 +1021,7 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
             await canvas(page).locator(".recharts-surface").first().waitFor();
             await shoot(page, `${theme}-${size.width}`);
             // The conversation behind it, with the canvas closed: the card that opens it.
-            await page.getByRole("button", { name: /^Close/ }).click();
+            await page.getByRole("button", { name: "Close details" }).click();
             await canvas(page).waitFor({ state: "detached" });
             await shoot(page, `${theme}-${size.width}-closed`);
           } finally {

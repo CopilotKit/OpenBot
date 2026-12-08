@@ -230,6 +230,13 @@ struct State {
     /// The scope a token answer says it granted, when a test set one (`grants`); otherwise
     /// `GRANTED_SCOPE`.
     granted: Option<String>,
+    /// Whether the home page, shown through the relay, keeps a value in `localStorage` and reports
+    /// what it found there (`keep_at_home`).
+    keep_at_home: bool,
+    /// How many times that page was served.
+    kept_homes: usize,
+    /// What that page reported, in order.
+    kept: Vec<serde_json::Value>,
 }
 
 /// The window's session cookie, as Better Auth names it on an http address (a `__Secure-` name
@@ -351,6 +358,29 @@ setTimeout(() => {
   link.remove();
 }, 500);
 setTimeout(report, 10000);
+</script>"#;
+
+/// Where the keeping page reports what it found.
+const KEPT_PATH: &str = "/test/kept";
+
+/// The home page shown through the relay, when it keeps (`keep_at_home`): what `localStorage` held
+/// for its origin from the launch before, reported with the origin, then this launch's own value
+/// kept in its place, and the app quit through the page's own Quit a moment later, once WebKit has
+/// had time to write it down, as the web app keeps its settings (the model picker's mode).
+const HOME_KEEPS: &str = r#"<!doctype html><meta charset="utf-8"><title>OpenBot</title>
+<p id="who">Keeping</p>
+<script>
+(async () => {
+  const key = "openbot-e2e-kept";
+  const before = localStorage.getItem(key);
+  localStorage.setItem(key, "__KEPT__");
+  await fetch("/test/kept", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ origin: location.origin, before, now: "__KEPT__" }),
+  });
+  setTimeout(() => window.__TAURI_INTERNALS__?.invoke("plugin:openbot-desktop|quit"), 2500);
+})();
 </script>"#;
 
 const HOME_SIGNED_OUT: &str =
@@ -618,6 +648,18 @@ impl FakeOpenBot {
     /// worked.
     pub fn downloads_served(&self) -> Vec<Option<String>> {
         self.state.lock().unwrap().downloads_served.clone()
+    }
+
+    /// From now on the home page, shown through the relay, keeps a value of this launch's own in
+    /// `localStorage` and reports what it found there from the launch before (`HOME_KEEPS`), then
+    /// quits; or, with `sign_out_at_home`, signs out as the window's page does.
+    pub fn keep_at_home(&self, keeps: bool) {
+        self.state.lock().unwrap().keep_at_home = keeps;
+    }
+
+    /// What the keeping page reported, in order: `{ origin, before, now }`.
+    pub fn kept(&self) -> Vec<serde_json::Value> {
+        self.state.lock().unwrap().kept.clone()
     }
 
     /// The `openbot:download` events the download page heard, as it reported them.
@@ -1114,6 +1156,30 @@ async fn answer(
             let mut state = state.lock().unwrap();
             state.heard.extend(list("heard"));
             state.page_rejections.extend(list("rejections"));
+            json(StatusCode::OK, serde_json::json!({}))
+        }
+        ("GET", "/") if shape == Shape::Current && state.lock().unwrap().keep_at_home => {
+            let (signs_out, served) = {
+                let mut state = state.lock().unwrap();
+                state.kept_homes += 1;
+                (state.sign_out_at_home, state.kept_homes)
+            };
+            let page = if signs_out {
+                HOME_SIGNS_OUT.to_owned()
+            } else {
+                // Unique to this stand-in and this load: nothing an earlier run left matches it.
+                HOME_KEEPS.replace("__KEPT__", &format!("{address}#{served}"))
+            };
+            Response::builder()
+                .header("content-type", "text/html; charset=utf-8")
+                .header("cache-control", "no-store")
+                .body(full(page))
+                .unwrap()
+        }
+        ("POST", KEPT_PATH) if shape == Shape::Current => {
+            let body = request.into_body().collect().await.unwrap().to_bytes();
+            let said: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            state.lock().unwrap().kept.push(said);
             json(StatusCode::OK, serde_json::json!({}))
         }
         ("GET", "/api/me") => match authorized {

@@ -15,7 +15,7 @@ import {
 } from "./governance-tool-results";
 import { ProtectionNotice } from "./protection-badge";
 import type { SettingsToolCallState } from "./registry";
-import { ScreenLinks } from "./screen-link";
+import { openScreen, ScreenLinks } from "./screen-link";
 import { SettingsReadCard } from "./settings-read-card";
 
 /**
@@ -37,7 +37,7 @@ export function GovernanceScreenLinks({
     <ScreenLinks
       links={screens.map((screen) => ({
         to: screen.path,
-        label: `Open ${screen.label}`,
+        label: openScreen(screen.label),
       }))}
     />
   );

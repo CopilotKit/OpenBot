@@ -30,60 +30,7 @@ export const accountDeletionDeps = {
       openSignedOutPage(navigate),
     );
   },
-  /**
-   * Opens a deletion's receipt page (routes/account-deletion-receipts.$receiptId.tsx), in this
-   * window, without loading the page again: the person stays where they are, signed in as far as the
-   * page knows, until they press Done there, which signs out (`signOutAfterReceipt`).
-   */
-  openReceipt: (
-    navigate: UseNavigateResult<string>,
-    receiptId: string,
-  ): void => {
-    void navigate({
-      to: "/account-deletion-receipts/$receiptId",
-      params: { receiptId },
-    });
-  },
 };
-
-/*
- * The receipt of the deletion this page made or found, kept here for the pages that show it: the
- * being-deleted page reads the id a refusal carried, and the receipt page knows it was opened right
- * after deleting, so its Done signs out. In memory only: a page opened afresh asks the server
- * (getAccountDeletion's receiptId), and a receipt opened from its address is anybody's to read and
- * signs nobody out.
- */
-let receiptId: string | undefined;
-let signOutPending = false;
-
-/** Keep the receipt id a refusal or an answer carried. Nothing to keep is kept as nothing. */
-export function rememberReceipt(id: string | undefined): void {
-  if (id) receiptId = id;
-}
-
-/** The receipt id this page was told, if it was told one. */
-export function rememberedReceipt(): string | undefined {
-  return receiptId;
-}
-
-/**
- * The account was deleted from this page, and the receipt opens next, with the page still signed in
- * as far as it knows. Its Done signs out then: OpenBot Desktop and a hosted OpenBot leave the page
- * when they sign out, which would take the receipt with them before it was read.
- */
-export function signOutAfterReceipt(): void {
-  signOutPending = true;
-}
-
-/** Whether the receipt page signs out when the person is done with it. */
-export function signsOutAfterReceipt(): boolean {
-  return signOutPending;
-}
-
-/** The person is done with the receipt and signed out. */
-export function receiptDone(): void {
-  signOutPending = false;
-}
 
 /**
  * The API's code for every request from somebody whose account is still being deleted. Its name is
@@ -111,6 +58,8 @@ export function beingDeletedRefusal(error: unknown): boolean {
 let told = false;
 /** Whether the being-deleted page is in place of the app. */
 let shown = false;
+/** Whether the account is deleted, from this page: the page that says so is in place of the app. */
+let deleted = false;
 /** Whether the person is confirming the deletion in Settings, where they stay until they finish or stop. */
 let confirming = false;
 const listeners = new Set<() => void>();
@@ -122,6 +71,26 @@ function changed(): void {
 /** Whether the app gives way to the being-deleted page. */
 export function beingDeleted(): boolean {
   return shown;
+}
+
+/**
+ * What is in place of the app: the page that says the account is deleted, the being-deleted page,
+ * or nothing (the app itself).
+ */
+export function accountDeletionPage(): "deleted" | "being-deleted" | "none" {
+  if (deleted) return "deleted";
+  return shown ? "being-deleted" : "none";
+}
+
+/**
+ * The account is deleted: the app gives way to the page that says so, whose Done signs out. It
+ * waits for Done because OpenBot Desktop and a hosted OpenBot leave the page when they sign out,
+ * which would take the words away before they were read.
+ */
+export function showAccountDeleted(): void {
+  if (deleted) return;
+  deleted = true;
+  changed();
 }
 
 /**
@@ -147,12 +116,11 @@ export function confirmingDeletion(open: boolean): void {
 
 /** Back to nothing known, as a page opened afresh starts. A test starts each case here. */
 export function forgetBeingDeleted(): void {
-  const was = shown;
+  const was = shown || deleted;
   told = false;
   shown = false;
+  deleted = false;
   confirming = false;
-  receiptId = undefined;
-  signOutPending = false;
   if (was) changed();
 }
 

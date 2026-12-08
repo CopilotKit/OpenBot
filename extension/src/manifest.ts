@@ -91,6 +91,11 @@ export function buildManifest(input: {
     // applications"), and an update that adds it is no privilege increase that disables the extension.
     // https://developer.chrome.com/docs/extensions/reference/permissions-list
     host_permissions: ["<all_urls>"],
+    // Naming and colouring the tab group of a Bot that uses this browser. Optional, asked for on the person's Allow on
+    // the Recorder's own consent page: it carries its own warning ("View and manage your tab groups"), and a required
+    // permission with a new warning would disable the extension for everyone at the update. Grouping the tabs needs none.
+    // https://developer.chrome.com/docs/extensions/reference/api/tabGroups
+    optional_permissions: ["tabGroups"],
     externally_connectable: { matches: ["<all_urls>"] },
     storage: { managed_schema: "managed_schema.json" },
     content_security_policy: {

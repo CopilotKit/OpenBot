@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import type { ErrorComponentProps } from "@tanstack/react-router";
+import { type ErrorComponentProps, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import AgentOrb from "@/components/agents/orb/agent-orb";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import {
   recoverChunk,
   thisBuild,
 } from "@/lib/chunk-recovery";
+import { useOffersBugReports } from "@/lib/deployment/queries";
 import { openLogFolderMutationOptions } from "@/lib/desktop/mutations";
 import { desktopStatusQueryOptions } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
@@ -25,7 +26,7 @@ import { queryClient } from "@/query-client";
  *
  * When that is spent, or the route failed some other way, the screen says what failed in plain
  * words and offers what helps: Reload, which loads the page again itself (OpenBot Desktop's window
- * has no reload button), the error's details to copy into a bug report, and in OpenBot Desktop its
+ * has no reload button), a bug report with the details attached, Copy details, and in OpenBot Desktop its
  * log folder, as Settings offers them.
  *
  * Drawn where the route was: in the pane beside the sidebar, or the whole window when the route
@@ -72,6 +73,9 @@ function RouteErrorScreen({
     queryClient,
   );
   const logFolder = shell ? (status.data?.logFolder ?? null) : null;
+  const reportable =
+    useOffersBugReports(queryClient, { ask: false }) &&
+    window.location.pathname !== "/report-a-bug";
   const openLogs = useMutation(openLogFolderMutationOptions(), queryClient);
   const [copied, setCopied] = useState<boolean | "failed">(false);
   const [at] = useState(() => new Date());
@@ -98,18 +102,39 @@ function RouteErrorScreen({
             ? "OpenBot couldn't download part of this page. Reload to try again."
             : "OpenBot ran into a problem showing this page. Reload to try again."}
         </p>
-        <Button
-          className="mt-8 h-10 w-full tracking-tight"
-          onClick={() => window.location.reload()}
-          size="lg"
-        >
-          Reload
-        </Button>
-        <p className="mt-8 text-balance text-muted-foreground text-sm">
-          {logFolder
-            ? "If it keeps happening, share these details and your logs when you ask for help."
-            : "If it keeps happening, share these details when you ask for help."}
-        </p>
+        <div className="mt-8 flex w-full flex-wrap gap-2">
+          <Button
+            className="h-10 flex-1 tracking-tight"
+            onClick={() => window.location.reload()}
+            size="lg"
+          >
+            Reload
+          </Button>
+          {reportable && (
+            <Button
+              className="h-10 flex-1 tracking-tight"
+              render={
+                <Link
+                  to="/report-a-bug"
+                  search={{ from: window.location.pathname }}
+                  state={{
+                    reportError: {
+                      summary: chunk
+                        ? "This page didn't load."
+                        : "This page couldn't be shown.",
+                      details,
+                    },
+                  }}
+                />
+              }
+              size="lg"
+              variant="outline"
+            >
+              Report a bug
+            </Button>
+          )}
+        </div>
+        <h2 className="mt-8 text-muted-foreground text-sm">Error details</h2>
         <section aria-label="Error details" className="w-full">
           <pre className="mt-3 max-h-32 w-full overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-muted/50 px-3 py-2 text-left font-mono text-muted-foreground text-xs">
             {details}

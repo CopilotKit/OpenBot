@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { z } from "zod";
-import { NewBotSheet } from "@/components/agents/new-bot-sheet";
 import { BotRoster } from "@/components/bots/bot-roster";
+import { BotsNavigation } from "@/components/bots/bots-navigation";
+import { PageNewBotSheet } from "@/components/bots/page-new-bot-sheet";
 import { IconChevronRight } from "@/components/icons";
 import { ShellAccountMenu } from "@/components/layout/native-shell-account";
 import { ShellBots } from "@/components/layout/native-shell-panels";
@@ -33,9 +34,6 @@ import {
   useOrganizationAudience,
 } from "@/lib/organizations/queries";
 import { loadFirstScreen } from "@/lib/route-data";
-
-/** Just longer than the sheet's 200ms exit, so it has finished sliding away before the page changes. */
-const SHEET_CLOSE_MS = 240;
 
 /** Creating a Bot is a search-parameter state, so the roster stays mounted and Back closes it. */
 export const Route = createFileRoute("/_authed/_app/bots/")({
@@ -83,20 +81,8 @@ function ShellBotsRoute() {
   return (
     <ShellBots
       creating={creating === true}
-      onClose={() => void navigate({ search: {} })}
-      onCreated={(agentId) => {
-        // As the page below does: close first, then go, so Back from the new Bot lands here.
-        void navigate({ replace: true, search: {} });
-        window.setTimeout(
-          () =>
-            void navigate({
-              params: { agentId },
-              search: {},
-              to: "/bots/$agentId",
-            }),
-          SHEET_CLOSE_MS,
-        );
-      }}
+      // As the page below does, so the sheet closes first and Back from the new Bot lands here.
+      onClose={(replace) => void navigate({ replace, search: {} })}
     />
   );
 }
@@ -126,27 +112,11 @@ function BotsPage() {
       }
       title="Bots"
     >
+      <BotsNavigation templates={false} />
       <BotRoster />
       <WhatYourBotsLearn />
-      <NewBotSheet
-        onClose={() => void navigate({ search: {} })}
-        onCreated={(agentId) => {
-          /*
-           * Close first, then go. Navigating straight to the Bot unmounted this page with the sheet
-           * still on it, so it vanished instead of sliding away. Replacing the `?new` entry means Back
-           * from the new Bot lands on the roster, not on an empty sheet.
-           */
-          void navigate({ replace: true, search: {} });
-          window.setTimeout(
-            () =>
-              void navigate({
-                params: { agentId },
-                search: {},
-                to: "/bots/$agentId",
-              }),
-            SHEET_CLOSE_MS,
-          );
-        }}
+      <PageNewBotSheet
+        onClose={(replace) => void navigate({ replace, search: {} })}
         open={creating === true}
       />
     </PageShell>

@@ -1,11 +1,9 @@
-import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import { mutationOptions } from "@tanstack/react-query";
 import { createBugReport } from "@/lib/api/generated/bug-reports/bug-reports";
 import type { BugReport, BugReportClient } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
 import { frontEndRelease } from "@/lib/desktop/problems";
 import { desktopShell } from "@/lib/desktop/shell";
-import { inBackground } from "@/lib/in-background";
-import { bugReportKeys } from "./queries";
 import { recentFailures } from "./recent-failures";
 
 const FALLBACK = "Couldn't send the report. Try again.";
@@ -44,7 +42,11 @@ export function pagePath(path: string | undefined): string | undefined {
   return bare?.startsWith("/") ? bare : undefined;
 }
 
-export function createBugReportMutationOptions(queryClient: QueryClient) {
+/**
+ * Send a report. It goes to CopilotKit and OpenBot keeps no copy, so there is no list to read again
+ * afterwards. A send that fails says so, and the person sends it again.
+ */
+export function createBugReportMutationOptions() {
   return mutationOptions({
     mutationFn: async (input: BugReportInput): Promise<BugReport> => {
       const pageUrl = pagePath(input.pageUrl);
@@ -62,10 +64,5 @@ export function createBugReportMutationOptions(queryClient: QueryClient) {
         { fallback: FALLBACK },
       );
     },
-    // Sent when the server answers; the reports read again behind the screen.
-    onSuccess: () =>
-      inBackground(
-        queryClient.invalidateQueries({ queryKey: bugReportKeys.all }),
-      ),
   });
 }

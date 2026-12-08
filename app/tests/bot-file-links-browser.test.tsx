@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType } from "playwright-core";
 import { compile } from "tailwindcss";
-import { ATTACHMENT, FILE_NAME } from "./bot-file-links.data";
+import { ATTACHMENT, CSV_NAME, CSVS, FILE_NAME } from "./bot-file-links.data";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -40,7 +40,8 @@ const FILE_READ = new RegExp(
   `^/api/v2/organizations/[^/]+/attachments/${ATTACHMENT}$`,
 );
 const DECK = Buffer.from("PK\u0003\u0004 a deck, as far as this test cares");
-
+const csvRead = (attachment: string) =>
+  new RegExp(`^/api/v2/organizations/[^/]+/attachments/${attachment}$`);
 async function bundle(): Promise<string> {
   const built = await Bun.build({
     entrypoints: [join(import.meta.dir, "bot-file-links-browser.fixture.tsx")],
@@ -163,6 +164,17 @@ async function open(engine: string, theme: Theme, width: number) {
         },
         body: route.request().method() === "HEAD" ? "" : DECK,
       });
+    // Each CSV, with its own bytes, under the one name both were sent as.
+    const csv = CSVS.find(({ attachment }) => csvRead(attachment).test(path));
+    if (csv)
+      return route.fulfill({
+        status: 200,
+        headers: {
+          "content-type": "text/csv",
+          "content-disposition": `attachment; filename="${CSV_NAME}"`,
+        },
+        body: route.request().method() === "HEAD" ? "" : csv.bytes,
+      });
     if (path.startsWith("/api/"))
       return route.fulfill({ status: 404, json: { detail: "Not found." } });
     return route.fulfill({
@@ -249,3 +261,41 @@ describe.skipIf(!asked)("a Bot's link to the file it sent", () => {
           }
         }, 120_000);
 });
+
+/*
+ * FOUND IN DOGFOODING: a Bot sent two versions of a CSV, of one name, from original/ and revised/,
+ * and linked each by its folder. Both links saved the revised file; each card saved its own. Now
+ * each link is the file sent from its folder, so a click downloads that file.
+ */
+describe.skipIf(!asked)(
+  "two sent files of one name in different folders",
+  () => {
+    for (const engine of engines)
+      test(`each link saves the file from its own folder, in ${engine}`, async () => {
+        const page = await open(engine, "light", 1440);
+        try {
+          const reply = page.locator('[data-message-id="a4"]');
+          for (const { folder, attachment } of CSVS) {
+            const link = reply.getByRole("link", {
+              name: folder === "original" ? "Original" : "Revised",
+            });
+            expect(await link.getAttribute("href")).toMatch(
+              csvRead(attachment),
+            );
+            if (engine !== "chromium") continue;
+            // The download the click starts is this folder's file, under the name both share.
+            const [download] = await Promise.all([
+              page.waitForEvent("download"),
+              link.click(),
+            ]);
+            expect(download.suggestedFilename()).toBe(CSV_NAME);
+            expect(new URL(download.url()).pathname).toMatch(
+              csvRead(attachment),
+            );
+          }
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+  },
+);

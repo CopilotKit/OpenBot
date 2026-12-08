@@ -24,7 +24,11 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { companySignInQueryOptions } from "@/lib/auth/company-sign-in";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
-import { formatHotkey, HOTKEYS } from "@/lib/hotkeys/hotkeys";
+import {
+  formatHotkey,
+  HOTKEYS,
+  isHotkeyAvailable,
+} from "@/lib/hotkeys/hotkeys";
 import { loadFirstScreenAfter } from "@/lib/route-data";
 import { instructionsQueryOptions } from "@/lib/settings/queries";
 import { SkinPicker } from "@/skins/skin-picker";
@@ -55,6 +59,7 @@ export const Route = createFileRoute("/_authed/settings/")({
 });
 
 function RouteComponent() {
+  const hotkeys = HOTKEYS.filter(isHotkeyAvailable);
   /*
    * The measurements that used to be written out here now live in `PageShell`, which Skills, Admin
    * and this screen all render through. The reason they match is no longer that somebody remembered
@@ -103,7 +108,7 @@ function RouteComponent() {
        */}
       <PageSection title="Keyboard shortcuts">
         <PageRows>
-          {HOTKEYS.map((hotkey, index) => (
+          {hotkeys.map((hotkey, index) => (
             <React.Fragment key={hotkey.id}>
               <Item size="sm">
                 <ItemContent>
@@ -123,7 +128,7 @@ function RouteComponent() {
                   </span>
                 </ItemActions>
               </Item>
-              {index !== HOTKEYS.length - 1 && <Separator />}
+              {index !== hotkeys.length - 1 && <Separator />}
             </React.Fragment>
           ))}
         </PageRows>

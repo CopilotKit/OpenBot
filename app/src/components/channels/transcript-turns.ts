@@ -1,5 +1,5 @@
 import { answeredBy } from "@openbot/shared/handoff-markers";
-import { readFiring } from "@/lib/channels/routine-firing";
+import { isStartedForThePerson } from "@/lib/channels/live-check-in";
 import { isAnswerToQuestion } from "@/lib/question-answer";
 import type { TranscriptItem } from "./tool-activity";
 
@@ -18,7 +18,8 @@ export function isPersonSentMessage(
   role: "user" | "assistant",
   text: string,
 ): boolean {
-  return role === "user" && readFiring(text) === null;
+  // A live check-in (a Chief of Staff's first look, `readLiveCheckIn`) is not the person either.
+  return role === "user" && !isStartedForThePerson(text);
 }
 
 /** One mark on the rail: the row it jumps to, and what its preview says. */

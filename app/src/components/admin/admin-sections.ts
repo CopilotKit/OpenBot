@@ -1,6 +1,5 @@
 import {
   IconBrain,
-  IconBug,
   IconBuildingBank,
   IconBulb,
   IconChartBar,
@@ -58,7 +57,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
       {
         title: primitive("routines").label,
         description:
-          "Turn check-ins on or off, limit them, and see how often people start what Bots raise.",
+          "Turn proactivity on or off, limit it, and see how often people start what Bots raise.",
         icon: primitive("routines").icon,
         linkOptions: { to: "/admin/proactive" },
       },
@@ -213,14 +212,6 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
           "See which provider serves your Bots' models, and choose which models they may use.",
         icon: IconBrain,
         linkOptions: { to: "/admin/providers" },
-      },
-      {
-        /* Every report sent with Report a bug in the organization; each person sees their own. */
-        title: "Bug reports",
-        description:
-          "See the bugs people in this organization reported, and where each one stands.",
-        icon: IconBug,
-        linkOptions: { to: "/admin/bug-reports" },
       },
     ],
   },

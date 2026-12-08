@@ -10,6 +10,7 @@ import {
   IconWebhook,
 } from "@/components/icons";
 import { KIND_ICON, KIND_LABEL } from "@/components/responsibilities/triggers";
+import { watchedSubject } from "@/lib/proactive";
 import { cn } from "@/lib/utils";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
 import { SettingsChangeCard, settingsChangeOf } from "./settings-change-card";
@@ -132,6 +133,32 @@ export function RunRoutineCard({
     </SettingsChangeCard>
   );
 }
+
+/**
+ * The ask before Run now: the sentence, then what the run does, as the done card draws the routine.
+ * A run changes nothing about the routine, so its rows are values, never a before and an after: the
+ * shared rows drew "Not set" over each one, as if running the routine made it. The server sends each
+ * as a row with nothing before it (`prepareRoutineOperationCall` in openbot-backend).
+ */
+export const RunRoutineApproval: SettingsApprovalBody = ({ change }) => {
+  const rows = (change.changes ?? []).filter(
+    (row): row is typeof row & { after: string } => Boolean(row.after?.trim()),
+  );
+  return (
+    <div className="flex flex-col gap-3" data-run-routine-approval>
+      <p className="text-sm">{change.summary}</p>
+      {rows.length > 0 ? (
+        <SettingsSection title="Routine">
+          {rows.map((row) => (
+            <SettingsRow key={row.label} label={row.label} stacked>
+              {row.after}
+            </SettingsRow>
+          ))}
+        </SettingsSection>
+      ) : null}
+    </div>
+  );
+};
 
 /* ------------------------------------------------------------------------------------------------
  * delete_goal
@@ -322,10 +349,12 @@ function checkInOf(value: unknown): CheckInShown | null {
   const id = text(checkIn?.id);
   if (!checkIn || !id) return null;
   const last = object(checkIn.lastRun);
+  const bot = botName(checkIn.bot);
   return {
     id,
-    bot: botName(checkIn.bot),
-    subject: text(checkIn.subject) ?? "",
+    bot,
+    // Never the Bot's own name again, as its page doesn't (lib/proactive.ts).
+    subject: watchedSubject(text(checkIn.subject), bot),
     focus: text(checkIn.focus) ?? "",
     enabled: checkIn.enabled !== false,
     every: text(checkIn.every) ?? "",
@@ -337,16 +366,16 @@ function checkInOf(value: unknown): CheckInShown | null {
 
 /** A check-in by the words its page is titled with. */
 function checkInTitle(checkIn: CheckInShown): string {
-  return checkIn.subject || `${checkIn.bot ?? "A Bot"}'s check-ins`;
+  return checkIn.subject || `${checkIn.bot ?? "A Bot"}'s proactivity`;
 }
 
 /** How its last check-in went, in the plain words its page uses. */
 function lastLine(checkIn: CheckInShown): string | null {
   const last = checkIn.lastRun;
-  if (!last) return "Hasn't checked in yet.";
+  if (!last) return "Hasn't checked yet.";
   if (last.why) return last.why;
-  if (last.outcome === "succeeded") return "Last check-in finished.";
-  if (last.outcome === "running") return "Checking in now.";
+  if (last.outcome === "succeeded") return "Last check finished.";
+  if (last.outcome === "running") return "Checking now.";
   return null;
 }
 
@@ -363,13 +392,13 @@ export function ListCheckInsCard({
     <SettingsReadCard
       caption={
         checkIns.length === 0
-          ? "None of your Bots checks in on anything yet."
-          : `${checkIns.length} ${checkIns.length === 1 ? "check-in" : "check-ins"}.`
+          ? "None of your Bots is proactive about anything yet."
+          : `${checkIns.length} ${checkIns.length === 1 ? "proactive check" : "proactive checks"}.`
       }
       icon={IconEye}
       link={{ to: "/routines", label: "Open Routines" }}
       state={state}
-      title="Your check-ins"
+      title="Your proactivity"
       {...(reason ? { reason } : {})}
     >
       {!allowed ? (
@@ -383,7 +412,7 @@ export function ListCheckInsCard({
             className="mt-0.5 size-4 shrink-0 text-muted-foreground"
           />
           <span>
-            Your admin turned off check-ins for you, so none of them runs.
+            Your admin turned off proactivity for you, so none of these runs.
           </span>
         </p>
       ) : null}
@@ -466,10 +495,15 @@ export function UpdateCheckInCard({
       change={change}
       icon={IconEye}
       state={state}
-      title={checkIn ? checkInTitle(checkIn) : "Check-in"}
+      title={checkIn ? checkInTitle(checkIn) : "Proactive check"}
       {...(reason ? { reason } : {})}
       {...(id && state === "done"
-        ? { link: { to: `/routines/check-ins/${id}`, label: "Open check-in" } }
+        ? {
+            link: {
+              to: `/routines/check-ins/${id}`,
+              label: "Open proactive check",
+            },
+          }
         : {})}
     />
   );
@@ -496,7 +530,7 @@ export function DeleteCheckInCard({
         done: "Removed",
         refused: "Not removed",
       }}
-      title={checkIn ? checkInTitle(checkIn) : "Remove a check-in"}
+      title={checkIn ? checkInTitle(checkIn) : "Remove a proactive check"}
       {...(reason ? { reason } : {})}
     >
       {checkIn && state === "done" ? <CheckInRows checkIn={checkIn} /> : null}
@@ -507,7 +541,7 @@ export function DeleteCheckInCard({
 /** A check-in's settings, as its page lists them. */
 function CheckInRows({ checkIn }: { checkIn: CheckInShown }) {
   return (
-    <SettingsSection title="Check-in">
+    <SettingsSection title="Proactive check">
       <SettingsRow label="Bot">
         {checkIn.bot ?? <NotSet>A Bot</NotSet>}
       </SettingsRow>

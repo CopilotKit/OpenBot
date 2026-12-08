@@ -34,6 +34,7 @@ import type {
   PeopleResult,
 } from "./admin-tool-results";
 import { ListRows, NoteLine, NothingListed } from "./organization-card-parts";
+import { openScreen } from "./screen-link";
 import { SettingsReadCard } from "./settings-read-card";
 
 /**
@@ -229,7 +230,7 @@ function PeopleListCard({
       state={state}
       title={title}
       {...(screen
-        ? { link: { to: screen.path, label: `Open ${screen.label}` } }
+        ? { link: { to: screen.path, label: openScreen(screen.label) } }
         : {})}
       {...(reason ? { reason } : {})}
     >

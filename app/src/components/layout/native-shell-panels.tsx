@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { NewBotSheet } from "@/components/agents/new-bot-sheet";
 import { BotsPanel } from "@/components/app-sidebar/bots-panel";
 import { ConversationsPanel } from "@/components/app-sidebar/conversations-panel";
+import { PageNewBotSheet } from "@/components/bots/page-new-bot-sheet";
 import { ShellAccountMenu } from "@/components/layout/native-shell-account";
 import { SidebarProvider } from "@/components/ui/sidebar";
 
@@ -42,16 +42,15 @@ export function ShellChats() {
 export function ShellBots({
   creating,
   onClose,
-  onCreated,
 }: {
   creating: boolean;
-  onClose: () => void;
-  onCreated: (agentId: string) => void;
+  /** Takes `?new` away from the tab's address (see `PageNewBotSheet`). */
+  onClose: (replace?: boolean) => void;
 }) {
   return (
     <ShellPanel>
       <BotsPanel accessory={<ShellAccountMenu />} />
-      <NewBotSheet onClose={onClose} onCreated={onCreated} open={creating} />
+      <PageNewBotSheet onClose={onClose} open={creating} />
     </ShellPanel>
   );
 }
