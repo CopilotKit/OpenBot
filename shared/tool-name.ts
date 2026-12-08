@@ -747,6 +747,14 @@ function approvalParts(action: {
   // A file on the Bot's own computer by its path, as its step names it, not the folder it is in.
   const path = computerFile(action.target);
   if (path) return { action: words, place: path, joiner: "" };
+  /*
+   * A command on the Bot's own computer, whose scope is its `workspace` (`approvalScopeOf` on the
+   * server), by whose computer it is. FOUND IN DOGFOODING (8 Dec 2026): on OpenBot Cloud the card
+   * read "Run a command on workspace" above a reason about the home folder and ~/.ssh, and the
+   * person took it for a folder on their own computer, which no Bot there can reach.
+   */
+  if (action.toolRef.startsWith("computer_") && action.scope === "workspace")
+    return { action: words, place: "its computer", joiner: "on" };
   return { action: words, place: action.scope, joiner: "on" };
 }
 

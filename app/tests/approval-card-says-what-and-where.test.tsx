@@ -117,6 +117,14 @@ const EMAIL = {
 };
 const UPDATE_PREVIEW =
   "Pipeline update – week 49 (C)\n75 open deals at Stage 1 or later · $4,895,132";
+/*
+ * A command on the Bot's own computer, as OpenBot Cloud asked one (dogfooding, 8 Dec 2026). The card
+ * read "Run a command on workspace" over a reason about the home folder, and the person took it for
+ * a folder on their own computer, which no Bot there can reach.
+ */
+const COMMAND = "cd ~/ccswitch && git worktree list; ls ~ /tmp; ls ~/.ssh";
+const COMMAND_REASON =
+  "The git commands in ~/ccswitch are read-only. The same command also lists the home directory and /tmp, and runs `ls ~/.ssh`, which the person never asked for.";
 
 const MESSAGES = [
   {
@@ -131,6 +139,7 @@ const MESSAGES = [
     channel: "C0CPQKJ2HTN",
     ts: "1796406644.485489",
   }),
+  call("command-1", "computer_run_command", { command: COMMAND }),
 ];
 
 const pending = (
@@ -139,6 +148,8 @@ const pending = (
   toolRef: string,
   args: object,
   reason: string,
+  // A computer's command is asked about on its `workspace` (`approvalScopeOf` on the server).
+  scope = toolRef.split("/")[0],
 ) => ({
   id,
   status: "pending",
@@ -147,7 +158,7 @@ const pending = (
     botId: "parity-test",
     toolRef,
     effect: toolRef.startsWith("openbot/") ? "share_private" : "write",
-    scope: toolRef.split("/")[0],
+    scope,
     threadId: "thread-1",
     toolCallId,
     args,
@@ -182,6 +193,14 @@ const REQUESTS = [
       preview: UPDATE_PREVIEW,
     },
     "",
+  ),
+  pending(
+    "approval-command",
+    "command-1",
+    "computer_run_command",
+    { command: COMMAND },
+    COMMAND_REASON,
+    "workspace",
   ),
 ];
 
@@ -304,13 +323,14 @@ describe.skipIf(!asked)("an approval card", () => {
         test(`says what and where, and holds its answer under the pointer, in ${engine}, ${theme}, ${window.width}px`, async () => {
           const page = await open(engine, theme, window);
           try {
-            await cards(page).nth(2).waitFor({ timeout: 15_000 });
+            await cards(page).nth(3).waitFor({ timeout: 15_000 });
             await styled(page);
             await shoot(page, `card-what-where-${name}`);
 
             const post = (await cards(page).nth(0).textContent()) ?? "";
             const email = (await cards(page).nth(1).textContent()) ?? "";
             const update = (await cards(page).nth(2).textContent()) ?? "";
+            const command = (await cards(page).nth(3).textContent()) ?? "";
 
             // The pointer passes over every answer of the first card, and rests on the second.
             const first = cards(page).nth(0);
@@ -333,6 +353,9 @@ describe.skipIf(!asked)("an approval card", () => {
             expect(update).toContain("C0CPQKJ2HTN");
             expect(update).toContain("on Slack");
             expect(update).not.toContain("other people");
+            // A command on the Bot's own computer says so, never "on workspace".
+            expect(command).toContain("Run a command on its computer");
+            expect(command).not.toContain("on workspace");
             for (const text of [post, email, update]) {
               expect(text).not.toContain('{"');
               expect(text).not.toContain('":');
