@@ -337,7 +337,10 @@ test("a connected Bot's check-in says it looks with its own agent, and that what
 test("a check-in on OpenBot's own Bot says nothing of another agent, and Run now only reads", async () => {
   const view = page();
   // Once the Bot is read, so the page knows where it runs.
-  await view.findByRole("heading", { level: 1, name: "Expenses's proactivity" });
+  await view.findByRole("heading", {
+    level: 1,
+    name: "Expenses's proactivity",
+  });
   expect(
     view.getByText(
       "Looks now, instead of waiting for the next time. It only reads.",
