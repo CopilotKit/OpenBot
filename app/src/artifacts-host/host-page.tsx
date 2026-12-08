@@ -56,10 +56,23 @@ export function ArtifactsHostPage({
     ...artifactQueryOptions(artifactId),
     enabled: organization !== undefined,
   });
-  // Nobody signed in on this host yet: ask the app's address, once, whether they are signed in there.
+  /*
+   * Nobody signed in on this host, and the artifact refused to them on first sight: ask the app's
+   * address, once, whether they are signed in there. Only then. A public link, or one their code
+   * opened, is drawn at once with no trip away, and one that closes while it is open says so where
+   * it is (the viewer's own notice), never by leaving the page.
+   */
   const [leaving, setLeaving] = useState(false);
+  const refusedOnSight =
+    organization === undefined ||
+    (!artifact.isPending &&
+      artifact.dataUpdatedAt === 0 &&
+      isRefusal(artifact.error));
   const silently =
-    signIn === "hand-off" && me.data === null && mayTrySilently(currentPath());
+    signIn === "hand-off" &&
+    me.data === null &&
+    refusedOnSight &&
+    mayTrySilently(currentPath());
   useEffect(() => {
     if (!silently) return;
     const to = currentPath();
@@ -83,12 +96,7 @@ export function ArtifactsHostPage({
       </HostFrame>
     );
   const unnamed = organization === undefined;
-  const refused =
-    unnamed ||
-    (artifact.error instanceof ClientError &&
-      (artifact.error.status === 404 ||
-        artifact.error.status === 403 ||
-        artifact.error.status === 401));
+  const refused = unnamed || isRefusal(artifact.error);
   return (
     <HostFrame artifactId={artifactId} outside={outside} signIn={signIn}>
       {unnamed || artifact.error ? (
@@ -123,6 +131,14 @@ export function ArtifactsHostPage({
         />
       )}
     </HostFrame>
+  );
+}
+
+/** The server's answer that this person may not read the artifact (or that it isn't there). */
+function isRefusal(error: unknown): boolean {
+  return (
+    error instanceof ClientError &&
+    (error.status === 404 || error.status === 403 || error.status === 401)
   );
 }
 

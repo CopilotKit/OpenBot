@@ -120,7 +120,8 @@ test("on a host with sign-in, the page asks the app's address once, silently, th
   );
   try {
     const first = draw("hand-off");
-    await waitFor(() => expect(replace).toHaveBeenCalled());
+    // Once the artifact is refused, its read retried once as every read is: not before.
+    await waitFor(() => expect(replace).toHaveBeenCalled(), { timeout: 5000 });
     expect(replace.mock.calls.map(([to]) => String(to))).toEqual([
       artifactsHostSilentSignInPath(`/${ARTIFACT}`),
     ]);
