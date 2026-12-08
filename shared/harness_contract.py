@@ -339,6 +339,12 @@ def check_prompt_cache_key(
             ):
                 started = len(bodies)
                 body = conversation(thread_id=thread, run_id=run)
+                if run == "contract-run-2":
+                    # The thread's next run, as the server sends it: the answer, then a new turn.
+                    body["messages"] += [
+                        {"id": "a2", "role": "assistant", "content": "ok"},
+                        {"id": "u3", "role": "user", "content": "And one more thing?"},
+                    ]
                 response = client.post(
                     path,
                     json=with_run_key(body, "openai") if with_token else body,
