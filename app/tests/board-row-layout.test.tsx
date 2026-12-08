@@ -198,6 +198,43 @@ async function measured(page: Page, row: string) {
   }, row);
 }
 
+/**
+ * The question the asking row's task waits on arrives, as the inbox's read brings it after the
+ * board's tasks; then where that row's buttons are drawn, once it has laid them out.
+ */
+async function askedAndMeasured(page: Page) {
+  await page.evaluate(() =>
+    (window as unknown as { askQuestion: () => void }).askQuestion(),
+  );
+  await page
+    .locator("[data-row=asking]")
+    .getByRole("button", { name: "Answer", exact: true })
+    .waitFor();
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => setTimeout(done, 100)),
+        ),
+      ),
+  );
+  return page.evaluate(() => {
+    const item = document.querySelector("[data-row=asking] [data-slot=item]");
+    const words = item?.querySelector("[data-slot=item-content] > button");
+    const rect = item?.getBoundingClientRect();
+    return {
+      row: rect ? { right: rect.right } : null,
+      buttons: [...(item?.querySelectorAll("button, a") ?? [])]
+        .filter((element) => element !== words)
+        .map((element) => ({
+          text: element.textContent?.trim() ?? "",
+          label: element.getAttribute("aria-label") ?? "",
+          right: element.getBoundingClientRect().right,
+        })),
+    };
+  });
+}
+
 describe.skipIf(!asked)("a Needs you board row", () => {
   for (const [label, width] of Object.entries(WIDTHS)) {
     test(`at ${label} width (${width}px), its words get at least half the row and every button shows whole`, async () => {
@@ -259,6 +296,55 @@ describe.skipIf(!asked)("a Needs you board row", () => {
     }, 60_000);
   }
 
+  /*
+   * FOUND LIVE at 390px on the Needs you board: a task waiting on the person's answer to a question
+   * read "Answer ✕ Stop Mark done Ope…", Open cut off at the row's edge. The row was drawn with Stop,
+   * Mark done and Open, which fit; Answer and Dismiss arrived with the question a moment later, and
+   * the row never measured itself again, so nothing folded into its menu.
+   */
+  for (const [label, width] of Object.entries(WIDTHS)) {
+    test(`at ${label} width (${width}px), a task's row keeps every button inside it when the question it waits on arrives`, async () => {
+      for (const { name, browser } of browsers) {
+        const page = await open(browser, width);
+        try {
+          const seen = await askedAndMeasured(page);
+          if (!seen.row) throw new Error("no asking row");
+          const answer = seen.buttons.find(({ text }) => text === "Answer");
+          expect({ browser: name, answer: Boolean(answer) }).toEqual({
+            browser: name,
+            answer: true,
+          });
+          for (const button of seen.buttons)
+            expect({
+              browser: name,
+              button: button.text || button.label,
+              inside: button.right! <= seen.row.right + 0.5,
+            }).toEqual({
+              browser: name,
+              button: button.text || button.label,
+              inside: true,
+            });
+          if (width === WIDTHS.phone) {
+            // At a phone's width Stop, Mark done and Open are in the row's menu, after Dismiss.
+            expect({
+              browser: name,
+              onTheRow: seen.buttons.map(({ text, label }) => text || label),
+            }).toEqual({
+              browser: name,
+              onTheRow: [
+                "Answer",
+                expect.stringMatching(/^Dismiss /),
+                expect.stringMatching(/^More for /),
+              ],
+            });
+          }
+        } finally {
+          await page.close();
+        }
+      }
+    }, 60_000);
+  }
+
   test.skipIf(!shots)(
     "screenshots at each width",
     async () => {
@@ -269,6 +355,7 @@ describe.skipIf(!asked)("a Needs you board row", () => {
           for (const theme of ["light", "dark"] as const) {
             const page = await open(browser, width, theme);
             try {
+              await askedAndMeasured(page);
               await page.screenshot({
                 path: join(shots, `board-row-${name}-${label}-${theme}.png`),
                 fullPage: true,
