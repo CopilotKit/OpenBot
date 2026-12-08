@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Request } from "playwright-core";
 import { compile } from "tailwindcss";
+import { IMPORT_SOURCES } from "@/components/imports/sources";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { ListBotsResponse } from "@/lib/api/generated/bots/bots.zod";
 import {
@@ -27,6 +28,7 @@ import type {
   ImportReminder,
   ImportSummary,
 } from "@/lib/api/generated/model";
+import { packFiles } from "@/lib/imports/pack";
 import { personBody } from "./accounts-api";
 import { answerAppsApi } from "./apps-api";
 import { still } from "./page-still";
@@ -45,6 +47,8 @@ import { test } from "./renderer-crash";
  *   the server brings it in, then what came in, each kind with its counts, and the notes.
  * - An upload that stops says why. Try again carries on the same import, sending only the parts
  *   that didn't arrive.
+ * - Files added together (a source whose export comes in several files) go up as one import: one
+ *   zip of all of them, so the importer reads every part at once.
  * - An imported conversation is marked "Imported from ChatGPT" in the conversations list and on
  *   its own page. While a fresh export is due, a bar over every page says so and leads to the
  *   ChatGPT screen; turning the reminder off on the Import screen takes the bar away.
@@ -185,6 +189,21 @@ const EXPORT = {
     { name: "file-Ab12Cd34-starter.png", data: randomBytes(300 * 1024) },
   ]),
 };
+
+/** The first source whose export can come as several files (Claude's zips), when one is listed. */
+const SEVERAL = IMPORT_SOURCES.find((source) => source.file?.multiple);
+
+/** An export in two zips, as a large one comes: about 100KB each, so the two go in four parts. */
+const PARTS = [1, 2].map((number) => ({
+  name: `data-2026-12-08-part-${number}.zip`,
+  mimeType: "application/zip",
+  buffer: zip([
+    {
+      name: number === 1 ? "projects.json" : "conversations.json",
+      data: randomBytes(100 * 1024),
+    },
+  ]),
+}));
 
 const NONE = { added: 0, updated: 0, unchanged: 0, skipped: 0 };
 /** What the server says the export brought, once done. */
@@ -941,6 +960,65 @@ describe.skipIf(!asked)("importing a ChatGPT export", () => {
         await page.close();
       }
     }, 120_000);
+
+  /*
+   * Regression: each file picked went up as its own import, so an export split over files was read
+   * a part at a time (a Grok Bot in two JSON files came over with no instructions; a Claude
+   * conversation in the second zip lost its project, which the first zip holds). Files added
+   * together are one import: one zip of all of them, sent once.
+   */
+  for (const engine of engines)
+    test.skipIf(!SEVERAL)(
+      `files added together go up as one import, in ${engine}`,
+      async () => {
+        if (!SEVERAL) return;
+        const server = new FakeServer();
+        const release = server.hold();
+        const page = await open(
+          `/settings/import/${SEVERAL.id}`,
+          server,
+          engine,
+        );
+        try {
+          await heading(page, `Import from ${SEVERAL.name}`);
+          await page.locator("input[type=file]").setInputFiles(PARTS);
+          const uploading = page.locator("[data-slot=export-upload]");
+          await uploading.waitFor();
+          expect(await uploading.textContent()).toContain("2 files");
+          await shoot(page, "uploading-several", engine);
+          release();
+
+          await page.waitForURL(/\/settings\/imports\/aim_/);
+          const packed = await packFiles(
+            PARTS.map(
+              (part) =>
+                new File([new Uint8Array(part.buffer)], part.name, {
+                  type: part.mimeType,
+                }),
+            ),
+          );
+          const bytes = Buffer.from(await packed.arrayBuffer());
+          // One import, made once, of one zip holding both files.
+          expect(server.created).toEqual([
+            {
+              sizeBytes: bytes.length,
+              fileName: packed.name,
+              source: SEVERAL.id,
+            },
+          ]);
+          expect(server.imports.length).toBe(1);
+          const [one] = server.imports;
+          if (!one) throw new Error("no import");
+          expect(reassembled(server, one.id).equals(bytes)).toBe(true);
+          for (const part of PARTS)
+            expect(bytes.includes(part.buffer)).toBe(true);
+          expect(server.starts.get(one.id)).toBe(1);
+        } finally {
+          await page.close();
+        }
+      },
+      120_000,
+    );
 
   for (const engine of engines)
     test(`an imported conversation says where it came from, and the reminder leads to a fresh export, in ${engine}`, async () => {

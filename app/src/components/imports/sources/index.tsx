@@ -24,7 +24,8 @@ export type ImportSourceEntry = {
   Steps: React.ComponentType;
   /**
    * The file the screen takes, for a source that sends one: what the picker offers, and whether
-   * several files come at once (a large Claude export comes as several zips). Absent for a source
+   * several files come at once (a large Claude export comes as several zips). Files added together
+   * are one import: the importer reads them all at once (`lib/imports/pack.ts`). Absent for a source
    * whose steps hold all they need, such as pasting an answer.
    */
   file?: { accept: string; multiple?: boolean };

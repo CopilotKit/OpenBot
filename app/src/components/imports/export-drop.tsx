@@ -12,28 +12,33 @@ import {
 import type { AssistantImport } from "@/lib/api/generated/model";
 import { fileSize } from "@/lib/bug-reports/attachments";
 import { uploadExportMutationOptions } from "@/lib/imports/mutations";
+import { packFiles } from "@/lib/imports/pack";
 import { importListQueryOptions } from "@/lib/imports/queries";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
-/** Where the upload has got: which file of how many, and its bytes. */
+/**
+ * Where the upload has got: getting several files ready as one (`preparing`), then sending it.
+ * `label` names what goes: the file, or how many files.
+ */
 type Sending = {
-  file: File;
-  index: number;
-  count: number;
-  sent: number;
+  label: string;
+  preparing: boolean;
+  done: number;
+  total: number;
 };
 
 /**
  * Where a person adds their export: dropped on the box or picked with Choose file.
  *
- * The file goes up a part at a time (`uploadExport`), with its progress drawn as it goes. Several
- * files (a large Claude export comes as several zips) go one after another, each its own import.
- * Once the last is in and started, the server brings it in by itself and the screen moves on to
- * it; until then leaving would stop the upload, so the screen says so and the page asks before it
- * closes. A failure says why, and Try again sends the rest of the same files: an upload that
- * stopped carries on from the parts that arrived.
+ * The file goes up a part at a time (`uploadExport`), with its progress drawn as it goes. Files
+ * added together are one import (a large Claude export is several zips, a big Grok Bot several
+ * JSON files, and each part names things in the others): they are packed into one zip first
+ * (`packFiles`) and that goes up like any export. Once it is in and started, the server brings it
+ * in by itself and the screen moves on to it; until then leaving would stop the upload, so the
+ * screen says so and the page asks before it closes. A failure says why, and Try again sends the
+ * same files again: an upload that stopped carries on from the parts that arrived.
  */
 export function ExportDrop({
   source,
@@ -67,40 +72,46 @@ export function ExportDrop({
   const send = async (files: File[]) => {
     if (files.length === 0 || sending) return;
     setFailed(null);
-    const started: AssistantImport[] = [];
-    for (const [index, file] of files.entries()) {
-      setSending({ file, index, count: files.length, sent: 0 });
-      try {
-        started.push(
-          await upload.mutateAsync({
-            file,
-            source: source.id,
-            earlier: earlier.data ?? [],
-            onProgress: (sent) =>
-              setSending({ file, index, count: files.length, sent }),
-          }),
-        );
-      } catch (thrown) {
-        setSending(null);
-        setFailed({
-          files: files.slice(index),
-          failure: failureOf(thrown, "Couldn't upload your file. Try again."),
-        });
-        return;
-      }
+    const label =
+      files.length === 1 ? (files[0]?.name ?? "") : `${files.length} files`;
+    let started: AssistantImport;
+    try {
+      // Files added together are one import: packed into one zip, read by the importer as one.
+      const file = await packFiles(files, {
+        onProgress: (done, total) =>
+          setSending({ label, preparing: true, done, total }),
+      });
+      setSending({ label, preparing: false, done: 0, total: file.size });
+      started = await upload.mutateAsync({
+        file,
+        source: source.id,
+        earlier: earlier.data ?? [],
+        onProgress: (done, total) =>
+          setSending({ label, preparing: false, done, total }),
+      });
+    } catch (thrown) {
+      setSending(null);
+      setFailed({
+        files,
+        failure: failureOf(
+          thrown,
+          files.length > 1
+            ? "Couldn't upload your files. Try again."
+            : "Couldn't upload your file. Try again.",
+        ),
+      });
+      return;
     }
     setSending(null);
-    const [only] = started;
-    if (started.length === 1 && only)
-      await navigate({
-        to: "/settings/imports/$importId",
-        params: { importId: only.id },
-      });
-    else await navigate({ to: "/settings/import" });
+    await navigate({
+      to: "/settings/imports/$importId",
+      params: { importId: started.id },
+    });
   };
 
   if (sending) {
-    const percent = Math.floor((sending.sent / sending.file.size) * 100);
+    const percent =
+      sending.total > 0 ? Math.floor((sending.done / sending.total) * 100) : 0;
     return (
       <div
         className="mt-2 flex flex-col gap-3 rounded-lg border border-border p-4"
@@ -109,14 +120,14 @@ export function ExportDrop({
         <Progress value={percent}>
           <ProgressLabel className="flex min-w-0 items-center gap-2">
             <IconFile className="size-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 truncate">{sending.file.name}</span>
+            <span className="min-w-0 truncate">{sending.label}</span>
           </ProgressLabel>
           <ProgressValue />
         </Progress>
         <p className="text-muted-foreground text-sm text-pretty">
-          {sending.count > 1
-            ? `Uploading file ${sending.index + 1} of ${sending.count}, ${fileSize(sending.sent)} of ${fileSize(sending.file.size)}. `
-            : `Uploading ${fileSize(sending.sent)} of ${fileSize(sending.file.size)}. `}
+          {sending.preparing
+            ? "Getting your files ready to upload together. "
+            : `Uploading ${fileSize(sending.done)} of ${fileSize(sending.total)}. `}
           Keep this page open until it's done. The import carries on by itself
           after that.
         </p>
