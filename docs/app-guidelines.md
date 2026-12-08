@@ -361,10 +361,11 @@ changes, for every screen at once, in a change agreed first.
 
 1. **Colors.** Only the scheme's tokens, as above.
 2. **Type.** Figtree on Tailwind's own type scale, in whole pixels: `text-xs` is 12px, `text-sm`
-   14px, `text-base` 16px and a page title's `text-2xl` 24px. Controls, rows and navigation are
+   14px, `text-base` 16px and a page title's `text-2xl` 24px. Controls and navigation are
    `text-sm`; labels (a table's column headings among them), times and counts are `text-xs`. A
-   button's label is semibold. The line under a row's name (`ItemDescription`) is `text-sm` too, in
-   `muted-foreground`: the name's weight and color set it apart. No text size written by hand
+   button's label is semibold. A row in a list is a card (rule 7): its name is `text-base`
+   semibold, and the line under it (`ItemDescription`) `text-xs` in `muted-foreground`, as the
+   design draws them. A section's title is `text-base` semibold too. No text size written by hand
    (`text-[13px]`).
 3. **Corners.** All from `--radius`, 12px, the design's radius base. Controls are `rounded-md`
    (9.6px), cards and the page's panel `rounded-lg` (12px), menus, tooltips, dialogs and the
@@ -391,23 +392,26 @@ changes, for every screen at once, in a change agreed first.
    Nothing else has a shadow, and none is written by hand.
 6. **Sizes.** Heights, padding and spacing come from the primitives and `PageShell`. A screen
    writes no size by hand (`h-[43px]`); it uses the nearest Tailwind step, never a smaller one.
-7. **Rows and sections.** A list is flat rows split by hairline dividers (`PageRows`), with no
-   card around it. A row is as tall as its content: about 59px with a description, never under
-   48px. A row has no leading icon, unless the icon tells the rows apart: an app's mark, a file's
-   kind, an avatar. There the icon is a 16px glyph in `muted-foreground` on a 32px tile with a
-   hairline ring (`ItemMedia variant="icon"`). A section's title is a small label above its rows
-   (`PageSection`: `text-sm`, `font-medium`, `foreground`), with a count after it when it has one
-   (`count`). A page or a section says what it is for in one short sentence. A longer explanation
-   goes behind "Learn more" (`learnMore`).
+7. **Rows and sections.** Each row of a list is a card of its own, 2px from the next
+   (`PageRows`, which makes every row in it `Item variant="card"`): the card's fill and hairline,
+   `rounded-lg`, 20px in from its edges, about 90px tall with a one-line description and 66px
+   with its name alone. Under the pointer a row that opens something takes `muted`. A setting's
+   row carries its icon: a 20px glyph on a 44px tile of `secondary` (`ItemMedia variant="icon"`).
+   A row in a list of things, such as skills, keys or people, has none, unless the icon tells the
+   rows apart: an app's mark, a file's kind, an avatar. A section's title heads its cards
+   (`PageSection`: `text-base`, semibold, `foreground`), 12px above them, with a count after it
+   when it has one (`count`); sections are 36px apart. A page or a section says what it is for in
+   one short sentence, 4px under its title. A longer explanation goes behind "Learn more"
+   (`learnMore`).
 8. **The message box** is a flat card at rest. While someone types in it, it glows in `ring`. It
    is the only control that glows.
 9. **Icons.** Hugeicons' free set, at their usual sizes, imported from `components/icons` and never
    from the set itself. The line is the set's own 1.5, which every glyph carries. An icon that
    needs another line says why in a comment.
 10. **Widths** come from `PageShell`. A screen sets no `max-w-*` of its own without a comment.
-11. **Cards.** A card is `PageCard`, for a form, or `Card` (`components/ui/card.tsx`), for one
-    thing such as a Bot's tile. A list of rows is not a card: it is `PageRows`. No screen draws a
-    bordered `bg-card` box by hand.
+11. **Cards.** A card is `PageCard`, for a form, `Card` (`components/ui/card.tsx`), for one
+    thing such as a Bot's tile, or a row of a list, which `PageRows` draws as `Item`'s `card`. No
+    screen draws a bordered `bg-card` box by hand.
 12. **One class, both themes.** No `dark:` override of a color: the token carries both values.
 13. **Home's orb.** Behind Home's message box, OpenBot's orb is spread out as a pale field with
     rings of dots (`components/home/home-field.tsx`), and typing lights it. It is the app's one
