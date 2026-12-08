@@ -945,6 +945,7 @@ jobs:
             app/tests/teams-presses-at-once-browser.test.tsx
             app/tests/token-usage-screens-layout.test.tsx
             app/tests/too-many-follow-ups.test.tsx
+            app/tests/tool-card-fails-browser.test.tsx
             app/tests/transcript-table-end.test.tsx
             app/tests/trusted-types-build.test.ts
             app/tests/trusted-types.test.ts
