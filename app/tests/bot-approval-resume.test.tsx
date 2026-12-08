@@ -14,8 +14,8 @@ import { queryClient } from "@/query-client";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
-import { settleReactWork } from "./settle-react-work";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
+import { settleReactWork } from "./settle-react-work";
 
 /**
  * The card for a wait a Bot raised itself (a harness asking before it runs one of its own tools),
@@ -336,4 +336,62 @@ test("an answer whose run fails says so, and the card is still there to try agai
   );
   await view.findByRole("button", { name: "Allow" });
   await waitFor(() => expect(busy).toEqual([true, false]));
+});
+
+test("a wait whose time is over leaves the decision on the one still open", async () => {
+  interrupts = [
+    { ...fromTheBot, expiresAt: "2020-01-01T00:00:00.000Z" },
+    { ...fromTheBot, id: "bot-wait-open", toolCallId: "call-send" },
+  ];
+  const view = mounting();
+  replying("Sent the comment.");
+
+  await press(view, "Allow");
+
+  await waitFor(() => expect(runRequests).toHaveLength(1));
+  // The one the Bot no longer takes is let go in the same answer, as the agent requires.
+  expect(runRequests[0]?.resume).toEqual([
+    { interruptId: "bot-wait", status: "cancelled" },
+    {
+      interruptId: "bot-wait-open",
+      status: "resolved",
+      payload: { approved: true },
+    },
+  ]);
+});
+
+test("an answer refused because the last turn is still finishing says so, and goes once it is free", async () => {
+  interrupts = [fromTheBot];
+  const view = mounting();
+  runEvents = (input) => [
+    { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
+    {
+      type: "RUN_ERROR",
+      message: "Thread already running",
+      code: "THREAD_ALREADY_RUNNING",
+    },
+  ];
+
+  await press(view, "Allow");
+
+  await waitFor(() =>
+    expect(
+      view.container.querySelector('[data-bot-approval] [role="alert"]')
+        ?.textContent,
+    ).toBe("The Bot is still finishing its last turn. Try again in a moment."),
+  );
+  expect(runRequests).toHaveLength(1);
+
+  replying("Listed the files.");
+  await press(view, "Allow");
+
+  await waitFor(() => expect(runRequests).toHaveLength(2));
+  expect(runRequests[1]?.resume).toEqual(runRequests[0]?.resume);
+  // Said as any turn's reply, so the refusal left nothing behind that held it back.
+  await waitFor(() =>
+    expect(activity.at(-1)).toEqual({
+      botId: "waiting-bot",
+      text: "Listed the files.",
+    }),
+  );
 });

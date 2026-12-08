@@ -3419,6 +3419,12 @@ export function ChannelChat({
         awaitingReply.current = false;
         setRunsInFlight((count) => count - 1);
       }
+      if (lockRefused.current) {
+        lockRefused.current = false;
+        throw new Error(
+          "The Bot is still finishing its last turn. Try again in a moment.",
+        );
+      }
       if (!started && turnFailure.current === null)
         throw new Error(ANSWER_NOT_SENT);
     });
