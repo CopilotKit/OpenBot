@@ -4,9 +4,10 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-# Dependencies before source, so editing the Bot does not re-resolve the framework.
+# Dependencies before source, so editing the Bot does not reinstall the framework. From the lock
+# only (requirements.txt, compiled by scripts/python-locks.sh). See agent-strands/Dockerfile.
 COPY agent-strands-harness/requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --require-hashes --no-deps -r requirements.txt
 
 COPY agent-strands-harness/src ./src
 COPY shared/model_providers.py shared/model-providers.json shared/run_model_key.py \
