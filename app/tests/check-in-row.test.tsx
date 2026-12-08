@@ -84,6 +84,8 @@ let settings: ReturnType<typeof setting>[] = [];
 let runAnswer: Record<string, unknown> = { queued: true };
 let afterRun: LastRun | null = null;
 const writes: string[] = [];
+/** The Bots the list answers: OpenBot's own by default. */
+let listedBots: Record<string, unknown>[] = [];
 
 const channel = (id: string, summary: string, task: boolean) => ({
   id,
@@ -136,9 +138,7 @@ function serving() {
           channel("task", "Deno 2.9.8 Upgrade Review", true),
         ]),
       );
-    const bots = answerBotsList(input, init, {
-      visible: [{ id: "expenses", name: "Expenses" }],
-    });
+    const bots = answerBotsList(input, init, { visible: listedBots });
     if (bots) return bots;
     return Response.json({ error: "not served" }, { status: 404 });
   }) as unknown as typeof fetch;
@@ -148,6 +148,7 @@ beforeEach(() => {
   settings = [setting()];
   runAnswer = { queued: true };
   afterRun = null;
+  listedBots = [{ id: "expenses", name: "Expenses", endpoint: null }];
   serving();
   // The app's one cache, which Run now's answer refreshes, as it does in the app.
   queryClient.clear();
@@ -309,4 +310,37 @@ test("the check-in's switch and Remove are rows of its actions, not in the heade
     .closest('[data-slot="page-rows"]');
   expect(remove.closest('[data-slot="page-rows"]')).toBe(actions);
   expect(actions?.lastElementChild).toBe(remove);
+});
+
+const OWN_AGENT =
+  "OpenBot can't stop that agent's own tools from making changes. Anything it raises still needs your approval.";
+
+test("a connected Bot's check-in says it looks with its own agent, and that what it raises still needs approval", async () => {
+  listedBots = [
+    {
+      id: "expenses",
+      name: "Expenses",
+      endpoint: "https://agents.example.com/expenses",
+    },
+  ];
+  const view = page();
+  expect(await view.findByText("Looks with its own agent")).toBeTruthy();
+  expect(view.getByText(OWN_AGENT)).toBeTruthy();
+  // Run now no longer promises it only reads: OpenBot can't hold that agent's own tools to it.
+  expect(
+    view.getByText("Looks now, instead of waiting for the next time."),
+  ).toBeTruthy();
+});
+
+test("a check-in on OpenBot's own Bot says nothing of another agent, and Run now only reads", async () => {
+  const view = page();
+  // Once the Bot is read, so the page knows where it runs.
+  await view.findByRole("heading", { level: 1, name: "Expenses's check-ins" });
+  expect(
+    view.getByText(
+      "Looks now, instead of waiting for the next time. It only reads.",
+    ),
+  ).toBeTruthy();
+  expect(view.queryByText("Looks with its own agent")).toBeNull();
+  expect(view.queryByText(OWN_AGENT)).toBeNull();
 });
