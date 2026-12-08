@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { BotLookProvider } from "../components/agents/bot-look";
+import { AppOpenedReport } from "../components/auth/app-opened";
 import { BeingDeletedGate } from "../components/auth/being-deleted-page";
 import { HeldOutGate } from "../components/auth/company-sign-in-page";
 import { SignedOutWatch } from "../components/auth/signed-out-watch";
@@ -49,12 +50,12 @@ import {
 import { ReportedErrorComponent } from "../lib/error-reporting";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
 import { standingInWhileLoadingAgain } from "../lib/load-again";
+import { PickerModeAccountSync } from "../lib/models/picker-mode-account-sync";
 import { onboardingDestination } from "../lib/onboarding/destination";
 import {
   invitationIn,
   rememberInvitationLink,
 } from "../lib/organizations/invitation-link";
-import { PickerModeAccountSync } from "../lib/models/picker-mode-account-sync";
 import { organizationKeys } from "../lib/organizations/queries";
 import { learnShortenedToolNames } from "../lib/plugins/tool-names";
 import { serviceTermsRequired } from "../lib/service-terms/queries";
@@ -347,6 +348,8 @@ function AuthedApp() {
           <AppHotkeys />
           {/* Nobody signed in any more, found out by a socket or a read refused: the gate again, so the tab signs in. */}
           <SignedOutWatch />
+          {/* That the person opened the signed-in app, once per load, session new or kept. */}
+          <AppOpenedReport />
           {/* This browser's push subscription, saved again in each organization OpenBot starts in. */}
           <WebPushKeeper />
           {/* For an admin: requests for apps kept counted, and a notice for a new one while OpenBot is out of sight. */}

@@ -168,10 +168,13 @@ async function open(
     theme = "light",
     size = { width: 1280, height: 860 },
     seed,
+    query = "",
   }: {
     theme?: "light" | "dark";
     size?: { width: number; height: number };
     seed?: Seed;
+    /** More of the fixture's page address: `lag=<ms>` or `carried` (see a2ui-canvas.fixture.tsx). */
+    query?: string;
   } = {},
 ): Promise<Page> {
   const browser = browsers.get(engine);
@@ -202,7 +205,7 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/conversation.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}/?theme=${theme}`);
+  await page.goto(`${ORIGIN}/?theme=${theme}${query ? `&${query}` : ""}`);
   await page.locator('[data-slot="conversation-header"]').waitFor();
   await style(page);
   return page;
@@ -433,6 +436,26 @@ function byMonth(): Event[] {
   ];
 }
 
+/**
+ * A stock agent's whole answer: no render_ui call at all, only the activity with target "canvas",
+ * its surface whole in its createSurface, the first event after the run starts.
+ */
+function stockAnswer(): Event[] {
+  return [
+    created(SURFACE, "canvas", {
+      components: [
+        ROOT,
+        heading("Bookings by region, Q3 2026"),
+        CAPTION,
+        chart(REGIONS, "region", ["q3", "q2"]),
+        table([["EMEA", "$4,100,000"]]),
+      ],
+    }),
+    ready(SURFACE),
+    ...said("reply-1", "EMEA led the rise."),
+  ];
+}
+
 // ---- Reading the page -------------------------------------------------------------------------
 
 async function play(page: Page, turn: unknown[], ask: string) {
@@ -636,22 +659,9 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
     test(`a stock agent that writes its own surface gets the canvas too, in ${engine}`, async () => {
       const page = await open(engine);
       try {
-        // No render_ui call at all: only the activity, with target "canvas".
         await play(
           page,
-          [
-            created(SURFACE, "canvas", {
-              components: [
-                ROOT,
-                heading("Bookings by region, Q3 2026"),
-                CAPTION,
-                chart(REGIONS, "region", ["q3", "q2"]),
-                table([["EMEA", "$4,100,000"]]),
-              ],
-            }),
-            ready(SURFACE),
-            ...said("reply-1", "EMEA led the rise."),
-          ],
+          stockAnswer(),
           "What were bookings by region last quarter?",
         );
         await idle(page);
@@ -667,6 +677,79 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         expect(targets).toContain(
           JSON.stringify(CANVAS_DESCRIPTION).slice(1, 80),
         );
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    /*
+     * A stock agent draws 15ms into its run. A screen busy enough to render that late used to count
+     * the run live only after the surface had come and been noted as seen, so the canvas never opened
+     * (WebKit in CI, about one run in several). Here the screen renders "working" well after the whole
+     * run is over, every time.
+     */
+    test(`a surface drawn before the screen counts the run live still opens the canvas, in ${engine}`, async () => {
+      const page = await open(engine, { query: "lag=1500" });
+      try {
+        await play(
+          page,
+          stockAnswer(),
+          "What were bookings by region last quarter?",
+        );
+        await idle(page);
+        await canvas(page).getByText("Bookings by region, Q3 2026").waitFor();
+        await canvas(page).locator(".recharts-surface").first().waitFor();
+        expect(await cards(page).count()).toBe(1);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    /*
+     * A join replays the conversation as history, and only then finds the Bot still answering in it:
+     * the surface it is drawing was already streaming when the screen first counted the run live.
+     */
+    test(`a surface already drawing when the run turns out to be live opens the canvas, in ${engine}`, async () => {
+      const page = await open(engine, { query: "carried" });
+      try {
+        await play(
+          page,
+          [
+            created(SURFACE, "canvas", {
+              components: [
+                ROOT,
+                heading("Bookings by region, Q3 2026"),
+                CAPTION,
+              ],
+            }),
+            GATE,
+            appended(
+              SURFACE,
+              components(SURFACE, [table([["EMEA", "$4,100,000"]])]),
+            ),
+            ready(SURFACE),
+            ...said("reply-1", "EMEA led the rise."),
+          ],
+          "What were bookings by region last quarter?",
+        );
+        await page.waitForFunction(() =>
+          (window as unknown as { __messages: () => { id: string }[] })
+            .__messages()
+            .some((message) => message.id === "genui:bookings-by-region"),
+        );
+        await settle(page);
+        // Still history to the screen: a replayed drawing opens nothing.
+        expect(await canvas(page).count()).toBe(0);
+
+        // The join finds the Bot answering, and the surface goes on drawing: the canvas opens.
+        await page.evaluate(() =>
+          (window as unknown as { __carry: () => void }).__carry(),
+        );
+        await go(page);
+        await canvas(page).getByText("Bookings by region, Q3 2026").waitFor();
+        await canvas(page).getByText("$4,100,000").waitFor();
+        await idle(page);
+        expect(await cards(page).count()).toBe(1);
       } finally {
         await page.close();
       }

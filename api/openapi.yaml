@@ -14525,6 +14525,39 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/people/me/app-opens:
+    post:
+      tags:
+        - Product events
+      operationId: recordAppOpen
+      summary: Record that the caller opened the signed-in app
+      description: 'Tell OpenBot that the caller opened the signed-in app: the web app or the OpenBot Desktop window, each time it loads signed in, whether they signed in just now or already had a session. OpenBot reads which app it was from the `OpenBot-Client` header, as it does for a run, so the request has no body. An app open is the person''s, not an organization''s, so the address names none. It is best effort: a client sends one per load with a new Idempotency-Key and keepalive, waits on nothing, and treats any answer but 204 alike, never retrying, so a server without the operation, which answers 404, changes nothing. Each accepted report goes out with the rest of OpenBot''s product telemetry, beside the caller''s pseudonym, never their email or account id. Inside OpenBot Desktop, the window sends it only while Desktop''s Share usage data is on. Where this OpenBot has product telemetry switched off, it is accepted and dropped.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The report is accepted, including where product telemetry is switched off and it is dropped.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/teams:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -34026,6 +34059,11 @@ components:
             x-extensible-enum:
               - xai
               - cloudflare
+        artifactsUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: 'The artifacts host''s address, where an artifact''s link opens (https://artifacts.open.bot on OpenBot Cloud, http://127.0.0.1:3011 in OpenBot Desktop): an origin, with no path. A client opens a link to an artifact on it in its own window, as the person who is signed in there, rather than sending it to a browser that may not know them. Absent where this OpenBot has no artifacts host, where an artifact''s link is the app''s own address, and from a server older than it.'
         dataChanged:
           type: array
           description: 'The kinds of change this OpenBot sends as a hint on the conversation events socket (dataChanged in api/asyncapi.yaml), to a socket opened with the capability data-changed. A client may stop polling a list whose kind is named here and read it again on the hint instead; a list whose kind is missing is polled as before, slowly. Absent from a release before it was published: a client then takes none as sent.'
@@ -34111,7 +34149,7 @@ components:
           type: boolean
           deprecated: true
           x-deprecation-date: '2026-12-07'
-          x-sunset: '2027-12-07'
+          x-sunset: '2027-12-08'
           description: 'Deprecated, and it changes nothing: people can always pick the model a built-in Bot answers on, per conversation. A value sent is saved and read back, and has no effect. To limit which models people may pick, set modelAllowlist (or a team''s models, replaceTeamModels) instead.'
     OrganizationSettings:
       allOf:
@@ -63856,6 +63894,7 @@ components:
         launcherApi: 1
         extensionApi: 1
         desktopSignIns: []
+        artifactsUrl: https://artifacts.example.com
     OrganizationSettingsExample:
       summary: The settings, with what an administrator needs beside them.
       value:

@@ -43,6 +43,8 @@ export const getDeploymentResponseSecurityMinimumClientsMobileRegExp =
 export const getDeploymentResponseSecurityMinimumClientsRecorderRegExp =
   new RegExp("^\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}(-[0-9A-Za-z.-]{1,64})?$");
 
+export const getDeploymentResponseArtifactsUrlMax = 2048;
+
 export const GetDeploymentResponse = zod
   .object({
     edition: zod
@@ -278,6 +280,13 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "The model providers whose sign-in OpenBot Desktop runs on the person's computer and this OpenBot then serves model calls on (replaceAiConnection with the login oauth). OpenBot Desktop offers a provider's sign-in only where it is named here, so a Desktop newer than the OpenBot it started never signs a person in to a provider whose calls would then be refused. Empty where this OpenBot is not run by OpenBot Desktop. Absent from a release before it was published, which serves xai alone: a client then offers xai's sign-in as it did, and no other.",
+      ),
+    artifactsUrl: zod
+      .url()
+      .max(getDeploymentResponseArtifactsUrlMax)
+      .optional()
+      .describe(
+        "The artifacts host's address, where an artifact's link opens (https://artifacts.open.bot on OpenBot Cloud, http://127.0.0.1:3011 in OpenBot Desktop): an origin, with no path. A client opens a link to an artifact on it in its own window, as the person who is signed in there, rather than sending it to a browser that may not know them. Absent where this OpenBot has no artifacts host, where an artifact's link is the app's own address, and from a server older than it.",
       ),
     dataChanged: zod
       .array(zod.string())

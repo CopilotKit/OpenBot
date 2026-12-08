@@ -179,15 +179,17 @@ test("reset lists exactly what it deletes and delete who loses the Bot, each say
   expect(reset?.getByText("Reset Scout")).toBeTruthy();
   expect(
     reset?.getByText(
-      "Resetting a Bot deletes what it has with you and can't be undone, so it asks you every time.",
+      "Resetting a Bot deletes what it has with you, so it asks you every time.",
     ),
   ).toBeTruthy();
   expect(reset?.getByText("This will delete")).toBeTruthy();
   for (const label of ["Conversations", "Routines", "Goals"])
     expect(reset?.getByText(label)).toBeTruthy();
   // Said once, at the end of the server's sentence, the words Slack and the phone show. The card
-  // drew its own "You can't undo this." under it as well (found in the end-to-end check, 7 Dec 2026).
+  // drew its own "You can't undo this." under it as well (found in the end-to-end check, 7 Dec 2026),
+  // and the reason it asks said it again (found after the copy follow-up).
   expect(reset?.getAllByText(/You can't undo this\./).length).toBe(1);
+  expect(reset?.queryAllByText(/can't be undone/).length).toBe(0);
   // Asked every time: only once, or no.
   expect(reset?.queryByRole("radio", { name: "Always allow here" })).toBeNull();
 
@@ -195,6 +197,8 @@ test("reset lists exactly what it deletes and delete who loses the Bot, each say
   expect(remove?.getByText("Who loses it")).toBeTruthy();
   expect(remove?.getAllByText("Loses access").length).toBe(3);
   expect(remove?.getAllByText(/You can't undo this\./).length).toBe(1);
+  expect(remove?.queryAllByText(/can't be undone/).length).toBe(0);
+  expect(remove?.getByText("Deleting a Bot asks you every time.")).toBeTruthy();
 
   const cards = cardsOf(view.container);
   expect(cards.map((card) => card.dataset.state)).toEqual([

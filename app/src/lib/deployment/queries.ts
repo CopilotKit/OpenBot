@@ -70,6 +70,12 @@ export type DeploymentCapabilities = {
    * OpenBot signs its assertions with. Absent from a server older than it.
    */
   hostTokenApps?: boolean;
+  /**
+   * The artifacts host's origin (`https://artifacts.open.bot`), where an artifact's link opens, or
+   * undefined where there is none or the server is older than it. A link to an artifact there opens
+   * in the app instead (lib/artifacts/artifact-links.ts), where the person is already signed in.
+   */
+  artifactsOrigin?: string;
   transcription?: boolean;
   voice?: boolean;
   /** Whether a Bot can run inside OpenBot, with no address of its own. */
@@ -382,6 +388,19 @@ export function useAttachmentLimits(): ComposerAttachmentLimits {
   );
 }
 
+/** The artifacts host's origin, from the address the server names: nothing for one it can't read. */
+function originOf(address: unknown): { artifactsOrigin?: string } {
+  if (typeof address !== "string") return {};
+  try {
+    const url = new URL(address);
+    return url.protocol === "https:" || url.protocol === "http:"
+      ? { artifactsOrigin: url.origin }
+      : {};
+  } catch {
+    return {};
+  }
+}
+
 /**
  * What this deployment can do.
  *
@@ -433,6 +452,7 @@ export function deploymentCapabilitiesQueryOptions() {
         windowConnections: body.windowConnections === true,
         hostTokenApps: body.hostTokenApps === true,
         tokenUsage: body.tokenUsage === true,
+        ...originOf(body.artifactsUrl),
       };
     },
   });
