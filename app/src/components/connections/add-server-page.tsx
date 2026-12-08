@@ -16,19 +16,20 @@ import { Input } from "@/components/ui/input";
 import {
   type AddServerByUrlOutcome,
   addServerByUrlMutationOptions,
+  setHostTokenMutationOptions,
 } from "@/lib/apps/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { embedConfig } from "@/lib/embed/config";
-import { useConsentTab } from "@/lib/plugins/consent-tab";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
 import { setEnterpriseSettingMutationOptions } from "@/lib/enterprise/mutations";
 import { enterpriseOverviewQueryOptions } from "@/lib/enterprise/queries";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { type AdminName, withAdmins } from "@/lib/organizations/admin-names";
 import { useOrganizationAdmins } from "@/lib/organizations/queries";
+import { useConsentTab } from "@/lib/plugins/consent-tab";
 import {
   type AddServerFormValues,
   addServerFormSchema,
@@ -91,8 +92,8 @@ export function AddServerPage({
         ? navigate({ to: "/admin/plugins" })
         : openServer(key);
   const me = useQuery(currentUserQueryOptions()).data;
-  const personal =
-    useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
+  const personal = capabilities?.edition === "personal";
   /*
    * A server is added for everyone in the organization. Locked down, only an admin adds one; with
    * apps open (the organization's switch) anybody does. Its key is always an admin's to give: a key
@@ -103,6 +104,16 @@ export function AddServerPage({
   const open = useAppsOpen();
   const mayGiveKey = personal || isOrganizationAdmin(me?.role);
   const mayAdd = mayGiveKey || me === undefined || open !== false;
+  /*
+   * Reached as the person asking, through the app OpenBot is part of: an admin's, where the
+   * deployment can (`hostTokenApps`). Added at an id of its own (replaceApp), which doesn't ask the
+   * server how it is reached, since it answers only with a person's token.
+   */
+  const mayMarkHostToken =
+    !personal &&
+    isOrganizationAdmin(me?.role) &&
+    capabilities?.hostTokenApps === true;
+  const addAsPerson = useMutation(setHostTokenMutationOptions(queryClient));
   const add = useMutation(addServerByUrlMutationOptions(queryClient));
   // The sign-in comes back to the server's page under the same list.
   const connect = useMutation(
@@ -164,6 +175,28 @@ export function AddServerPage({
 
   async function submit(value: AddServerFormValues) {
     setRefusal(null);
+    const hostTokenEndpoint = mayMarkHostToken
+      ? value.hostTokenEndpoint.trim()
+      : "";
+    if (hostTokenEndpoint) {
+      consent.drop();
+      let server: Awaited<ReturnType<typeof addAsPerson.mutateAsync>>;
+      try {
+        server = await addAsPerson.mutateAsync({
+          title: value.title.trim(),
+          url: value.url.trim(),
+          hostToken: { tokenEndpoint: hostTokenEndpoint },
+        });
+      } catch (thrown) {
+        setRefusal({
+          added: false,
+          error: failureOf(thrown, "Couldn't add that server. Try again."),
+        });
+        return;
+      }
+      await added(server.id);
+      return;
+    }
     const token = mayGiveKey ? value.token.trim() : "";
     const tokenHeader = token ? value.tokenHeader.trim() : "";
     const outcome = await add.mutateAsync({
@@ -190,6 +223,7 @@ export function AddServerPage({
     url: "",
     token: "",
     tokenHeader: "",
+    hostTokenEndpoint: "",
   };
   const form = useForm({
     defaultValues,
@@ -220,7 +254,11 @@ export function AddServerPage({
     }
   }
 
-  const busy = add.isPending || connect.isPending || approve.isPending;
+  const busy =
+    add.isPending ||
+    connect.isPending ||
+    approve.isPending ||
+    addAsPerson.isPending;
 
   if (!mayAdd)
     return (
@@ -346,61 +384,71 @@ export function AddServerPage({
                 );
               }}
             </form.Field>
-            {mayGiveKey ? (
-              <form.Field name="token">
-                {(field) => (
-                  <Field>
-                    <FieldLabel htmlFor={field.name}>
-                      Key{" "}
-                      <span className="font-normal text-muted-foreground">
-                        (optional)
-                      </span>
-                    </FieldLabel>
-                    <FieldDescription>
-                      Only if the server gave you a key or token. Leave it empty
-                      for a server you sign in to.
-                    </FieldDescription>
-                    <Input
-                      autoComplete="off"
-                      id={field.name}
-                      name={field.name}
-                      onBlur={field.handleBlur}
-                      onChange={(event) =>
-                        field.handleChange(event.target.value)
-                      }
-                      type="password"
-                      value={field.state.value}
-                    />
-                  </Field>
-                )}
+            {mayMarkHostToken ? (
+              <form.Field name="hostTokenEndpoint">
+                {(field) => {
+                  const isInvalid =
+                    field.state.meta.isTouched && !field.state.meta.isValid;
+                  return (
+                    <Field data-invalid={isInvalid}>
+                      <FieldLabel htmlFor={field.name}>
+                        Token endpoint{" "}
+                        <span className="font-normal text-muted-foreground">
+                          (optional)
+                        </span>
+                      </FieldLabel>
+                      <FieldDescription>
+                        To reach the server as the person asking, with a token
+                        the app OpenBot is part of issues for them. Leave it
+                        empty otherwise.
+                      </FieldDescription>
+                      <Input
+                        aria-invalid={isInvalid}
+                        autoComplete="off"
+                        id={field.name}
+                        inputMode="url"
+                        name={field.name}
+                        onBlur={field.handleBlur}
+                        onChange={(event) =>
+                          field.handleChange(event.target.value)
+                        }
+                        placeholder="https://auth.example.com/oauth/token"
+                        spellCheck={false}
+                        type="url"
+                        value={field.state.value}
+                      />
+                      {isInvalid ? (
+                        <FieldError errors={field.state.meta.errors} />
+                      ) : null}
+                    </Field>
+                  );
+                }}
               </form.Field>
             ) : null}
-            {mayGiveKey ? (
-              // Asked only once there is a key to send. Most servers read it as Authorization: Bearer.
-              <form.Subscribe selector={(state) => !!state.values.token.trim()}>
-                {(hasKey) =>
-                  hasKey ? (
-                    <form.Field name="tokenHeader">
-                      {(field) => {
-                        const isInvalid =
-                          field.state.meta.isTouched &&
-                          !field.state.meta.isValid;
-                        return (
-                          <Field data-invalid={isInvalid}>
+            {/* A server reached as the person asking takes no key: the person's token is its key. */}
+            <form.Subscribe
+              selector={(state) =>
+                mayMarkHostToken && !!state.values.hostTokenEndpoint.trim()
+              }
+            >
+              {(asPerson) =>
+                asPerson ? null : (
+                  <>
+                    {mayGiveKey ? (
+                      <form.Field name="token">
+                        {(field) => (
+                          <Field>
                             <FieldLabel htmlFor={field.name}>
-                              Key header{" "}
+                              Key{" "}
                               <span className="font-normal text-muted-foreground">
                                 (optional)
                               </span>
                             </FieldLabel>
                             <FieldDescription>
-                              Leave it empty to send the key as Authorization:
-                              Bearer. Set it when the server reads its key from
-                              its own header, such as x-api-key.
+                              Only if the server gave you a key or token. Leave
+                              it empty for a server you sign in to.
                             </FieldDescription>
                             <Input
-                              aria-invalid={isInvalid}
-                              autoCapitalize="off"
                               autoComplete="off"
                               id={field.name}
                               name={field.name}
@@ -408,21 +456,70 @@ export function AddServerPage({
                               onChange={(event) =>
                                 field.handleChange(event.target.value)
                               }
-                              placeholder="x-api-key"
-                              spellCheck={false}
+                              type="password"
                               value={field.state.value}
                             />
-                            {isInvalid ? (
-                              <FieldError errors={field.state.meta.errors} />
-                            ) : null}
                           </Field>
-                        );
-                      }}
-                    </form.Field>
-                  ) : null
-                }
-              </form.Subscribe>
-            ) : null}
+                        )}
+                      </form.Field>
+                    ) : null}
+                    {mayGiveKey ? (
+                      // Asked only once there is a key to send. Most servers read it as Authorization: Bearer.
+                      <form.Subscribe
+                        selector={(state) => !!state.values.token.trim()}
+                      >
+                        {(hasKey) =>
+                          hasKey ? (
+                            <form.Field name="tokenHeader">
+                              {(field) => {
+                                const isInvalid =
+                                  field.state.meta.isTouched &&
+                                  !field.state.meta.isValid;
+                                return (
+                                  <Field data-invalid={isInvalid}>
+                                    <FieldLabel htmlFor={field.name}>
+                                      Key header{" "}
+                                      <span className="font-normal text-muted-foreground">
+                                        (optional)
+                                      </span>
+                                    </FieldLabel>
+                                    <FieldDescription>
+                                      Leave it empty to send the key as
+                                      Authorization: Bearer. Set it when the
+                                      server reads its key from its own header,
+                                      such as x-api-key.
+                                    </FieldDescription>
+                                    <Input
+                                      aria-invalid={isInvalid}
+                                      autoCapitalize="off"
+                                      autoComplete="off"
+                                      id={field.name}
+                                      name={field.name}
+                                      onBlur={field.handleBlur}
+                                      onChange={(event) =>
+                                        field.handleChange(event.target.value)
+                                      }
+                                      placeholder="x-api-key"
+                                      spellCheck={false}
+                                      value={field.state.value}
+                                    />
+                                    {isInvalid ? (
+                                      <FieldError
+                                        errors={field.state.meta.errors}
+                                      />
+                                    ) : null}
+                                  </Field>
+                                );
+                              }}
+                            </form.Field>
+                          ) : null
+                        }
+                      </form.Subscribe>
+                    ) : null}
+                  </>
+                )
+              }
+            </form.Subscribe>
           </FieldGroup>
 
           {refusal ? (

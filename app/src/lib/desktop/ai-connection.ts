@@ -19,7 +19,7 @@ const PRESET_HOSTS: Record<string, string> = {
   "generativelanguage.googleapis.com": "Google Gemini",
   "api.x.ai": "xAI",
   "api.trustedrouter.com": "TrustedRouter",
-  "proxyless-api.privatemode.ai": "Privatemode",
+  "proxyless-api.privatemode.ai": "Privatemode AI",
 };
 
 function signedIn(

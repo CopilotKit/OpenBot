@@ -8,6 +8,220 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.2.13
+
+**Before upgrading.**
+
+- **Deprecated.** Each still works, answers with `Deprecation` and `Sunset` headers, and is
+  removed no earlier than its sunset, and only once nothing uses it.
+  - `PATCH /api/v2/organizations/{organizationId}/settings body modelSelection`: it changes nothing; set `modelAllowlist` (or a team's models) to limit which models people may pick. Sunset 2027-12-08.
+  - `GET /api/v2/organizations/{organizationId}/settings response modelSelection`: it changes nothing; read `modelAllowlist` instead. Sunset 2027-12-08.
+  - `PATCH /api/v2/organizations/{organizationId}/settings response modelSelection`: it changes nothing; read `modelAllowlist` instead. Sunset 2027-12-08.
+- **Seven migrations and no downtime.** The database goes from `0226_close_moved_on_approvals`,
+  where 1.2.12 left it, to `0233_users_signup_reported`. Every one leaves a database that 1.2.12's
+  server still works against, so servers roll one by one and 1.2.12 keeps serving while they do:
+  - `0227_channel_memberships_user_index`: an index for one person's conversation memberships,
+    built concurrently, so writes go on while it builds.
+  - `0228_account_deletion_receipts`: a new table for what deleting an account did, and new nullable
+    columns on accounts and account deletions.
+  - `0229_personal_memories_owner_changed_index`: an index for a person's memory list a page at a
+    time, built concurrently.
+  - `0230_bug_reports_number_indexes`: two indexes for the bug report lists, built concurrently.
+  - `0231_model_token_usage`: a new table for how many tokens each model call used: the counts and
+    ids only, never what was sent or answered.
+  - `0232_members_organization_joined_index`: an index for an organization's members a page at a
+    time, built concurrently.
+  - `0233_users_signup_reported`: a new nullable column on accounts.
+
+  No earlier release reads the new tables or columns. Each migration takes its locks for a moment
+  only and gives up after five seconds rather than stall reads. As for every upgrade that changes
+  the database, take a backup first: recovery is restoring it.
+
+**Conversations.**
+
+- **Ask your Bot to switch models and it shows your model picker in the chat.** You pick, and it applies from your next message. Your Bot never switches the model by itself.
+- **Changed: what you send shows at once.** In a conversation you just opened, a message is no longer marked "Queued" while the conversation loads. It shows with "Thinking" under it and goes once the conversation is ready. In a group, your message shows the moment you send it.
+- **A long conversation opens at its newest messages.** The web app and OpenBot Desktop read the newest 100 messages of a conversation with one Bot, and older ones as you scroll back to the top, keeping your place. They used to read and draw the whole history before you could read the last message. Every Bot is still sent the whole conversation: a message sent carries only what the screen holds, and the server puts the rest back from the conversation's history.
+- **Fixed: a group conversation showed only its newest 200 messages.** It now opens at its newest 100 and reads older ones as you scroll back, so every message can be reached. While a Bot replies, the screen reads only what is new, not the conversation again.
+- **The sidebar stays fast with thousands of conversations.** It draws only the conversations in sight, keeps at most a thousand in memory and reads older ones again as you scroll back to them, and a reconnect reads only the newest page.
+- **Added: the canvas.** A Bot's analysis with several views opens in a panel beside the conversation (a full-height sheet on a phone), updates in place on a follow-up, and stays one press away from a card in the conversation. Every Bot is offered it over AG-UI as the generative UI target `"canvas"`.
+- **Fixed: one part of a drawn answer that couldn't be shown lost the whole answer.** The rest is now drawn, the Bot is told which part failed, and a follow-up that fixes it lands.
+- **Fixed: an empty gap above every answer a Bot drew.**
+- **Changed: settings cards read more cleanly.** Links to a screen are in sentence case ("Open a Bot's page"), who a change reaches ends with a full stop, and a delete or reset says once that it can't be undone, where it said it twice.
+- **Fixed: approving a routine's Run now showed "Not set" over each of its details.** The approval now shows what the run does and where it posts.
+- **Fixed: a link to a file a Bot sent could download another file of the same name.** When a Bot sent two files with the same name from different folders and linked each by its folder, both links downloaded the later one. Each link now downloads the file from the folder it names.
+
+**Web app and OpenBot Desktop.**
+
+- **Changed: creating and changing things answers at once.** A new Bot opens as soon as it is made, and a change to a Bot, a routine, a skill, a team or a saved key shows when the server answers, no longer after every list has been read again. A routine's switch moves as soon as it is pressed.
+- **Fixed: typing while a Bot answers.** The caret could jump back while an answer streamed in, or right after Send, so letters landed out of order, or the whole message ended up ahead of its first letter. Every key now lands where it was typed, in a conversation, a group, and Home's box.
+- **Fixed: a duplicated Bot's page opened scrolled down to Manage.** Duplicating a Bot from the bottom of its page now opens the copy at its name. Any page you open starts at its top, and a sheet opening over a page keeps its place.
+- **Changed: a Bot or conversation with something new for you looks bolded.** Its orb's edge is drawn heavier in its own color, in place of the two arcs beside it, and in the Bots panel its name is bold.
+- **Fixed: a Bot's Activity lost its older finished work.** Done and Failed stopped at the newest 25 items, with nothing saying more had finished. Show more now reads the rest, a page at a time.
+- **Fixed: Needs you on a Bot's Activity lists everything waiting.** It stopped at 50 of each kind while the Bot's badge counted them all. Each kind now shows three, with "Show N more" for the rest.
+- **Changed: Admin's Computers and Bug reports show 50 at a time, with a search.** Computers has Show more and a search box that finds a computer by its person or Bot, however many there are. Admin's Bug reports and Your bug reports show the newest 50 with Show more, and Admin's Bug reports can be searched by words, person or #number.
+- **Settings and Admin link to each other.** Under Back to app, Settings has Go to Admin settings for admins, and Admin has Go to your settings.
+- **Fixed: dictation that listened and wrote nothing.** On iPhone and iPad, dictating a second time could leave the microphone on with no words ever coming. A dictation that hears nothing now stops after 8 seconds and says so, and on iPhone and iPad points to the keyboard's own microphone.
+- **Fixed: an approval rule for a kind of action no action has read "Any action".** Approvals now names the kind as it was saved, so the rule no longer looks broader than it is.
+- **The model picker remembers your choice on your account.** Choose All models, Simplified or Auto once, and every device you sign in from opens on it. OpenBot Desktop no longer goes back to Simplified after a restart or an update.
+- **Admins set a server to be reached as the person asking, in the app.** Where OpenBot is part of another app that signs people in, a server added by its address can be called as the person asking, on a token that app issues. An admin sets it on Add custom MCP (Token endpoint) or from the server's page (Reach as the person asking), where it can also be changed or stopped. It used to take an API key and a request to the API. A server with an access token of its own is removed and added again with a token endpoint.
+- **Connect another AI provider from the model picker, in one press.** The Simplified picker now shows the provider you're on and a plus to connect another, as All models does. Both go straight to Connect another AI.
+- **Fixed: Try a change in Activity starts from the action you opened it on.** If you had opened Why? on another action first, What would happen opened blank, with "Bot: Choose" and "Runs as: Choose". It now always starts from the action you chose, in either order.
+- **The app tells OpenBot each time it opens signed in.** One report per load, with nothing about you in it but your session, counted under the same pseudonym as your runs. Inside OpenBot Desktop it is sent only while Share usage data is on, and anywhere it is dropped where OpenBot has usage data switched off.
+
+**Speed.**
+
+- **Every press answers at once.** Switches, selects, approvals, removals and saves across Settings,
+  Admin, a Bot's page, teams, groups, apps and the Vault show their result as they are pressed, or
+  as soon as the server answers, instead of after every list on screen has been read again. A press
+  the server refuses goes back and says why. Approvals and anything that grants access still show as
+  done only once the server confirms.
+- **Fixed: OpenBot Desktop froze when you opened its window.** Show Window from the tray or a menu,
+  the Dock and a notification froze every window and menu for up to 20 seconds while OpenBot was
+  checked. The window now comes forward on the press, and Status… opens at once. Stop, Start, Check
+  for Updates… and Sign Out say what they are doing (Stopping…, Checking for Updates…) until they
+  are done.
+
+**API.**
+
+- **Added: an account deletion receipt.** `requestAccountDeletion` answers with a `receipt` saying, per system, what was deleted, anonymized, kept and why, or is still being done. `getAccountDeletionReceipt` (`GET /api/v2/account-deletion-receipts/{receiptId}`) reads it again with no sign-in for 30 days, and the 409 and 503 refusals and `getAccountDeletion` carry its `receiptId`.
+- **Added: `search`, `group` and `orderBy` on listing Bots, and `readBots` to read up to 100 Bots by id.** A client can now read one page of Bots and search on the server instead of reading every Bot. Leaving them out lists every Bot as before.
+- **Added: `search` on `listMemories`.** The memory list can be searched by part of a memory's words or where it came from. Leaving it out lists every memory as before.
+- **Changed: `listMemories` lists every memory.** It used to stop at a person's newest 500 memories plus 200 more from the backend. A page can now be shorter than `limit` and still have a `nextCursor`; follow it until `nextCursor` is null. A new `503 MEMORY_UNAVAILABLE` says the list can't go on from that cursor right now; ask again.
+- **Added: `search` on `listComputers` and `listBugReports`, and `botId` on `listComputers`.** Find a computer by its person, its Bot or the computer itself, or a bug report by what happened, its reporter or its #number, and list one Bot's computers. Left out, each list answers as before.
+- **Added: a Bot's finished work, a page at a time.** `listBotCompletedActivity` reads the work a Bot finished for the caller past the newest 25, and `getBotActivity` carries its cursor in `completedNextCursor`.
+- **Added: `runHistoryByReference` on `getDeployment`.** It says whether a run may leave out the older part of its conversation and name its first message; the server then puts the stored messages before it back.
+- **`listConversationMessages` reaches every message of a group conversation** (a server from before this stopped at its newest 200), and a page of a conversation with one Bot reads only that page from the conversation's history. The cursor, `limit` and `after` are unchanged.
+- **Added: `role` on `listOrganizationMembers`, and `readOrganizationMembers`.** An app can ask for just the owners and admins (`role=owner,admin`), or for the members among up to 100 people by id. Leaving `role` out lists everybody, as before.
+- **Added: `since` and `omit` on the audit and what-if vocabularies, and `listAuditVocabularyBots` and `listWhatIfVocabularyBots`.** An app can page and search the Bots a filter can name, and count tools and rules over a window. Left out, the vocabularies answer as before.
+- **New: `listAppTools`.** `GET /api/v2/organizations/{organizationId}/apps/{appId}/tools` reads one app's actions a page at a time, with `search` and a `total`. `getApp` still answers every action.
+- **Added: `conversationId` on `listConversationGrants`.** Lists one conversation's "Allow for this conversation" answers. Left out, every conversation's, as before.
+- **Changed: lists that stopped short now go to their end.** `listApprovals` lists every approval still waiting beside the newest 100, and `listQuestions`, `listConversationGrants`, `listTasks`, `listRoutineRuns` and `listGoalRuns` page through every item, where they stopped at the newest 50 to 200. Follow `nextCursor` until it is null.
+- **Added: `getTokenUsage` and `exportTokenUsage`.** They read how many tokens model calls used, grouped and bucketed, as JSON or CSV, under the new `token-usage:read` scope: an admin reads everybody's, anybody else their own. `getDeployment` answers `tokenUsage` where the server keeps the counts.
+- **Fixed: `createRoutine` says a routine runs at most every 15 minutes,** as the server allows, not once an hour.
+- **Added: `modelPicker` on `getPreferences` and `updatePreferences`.** How the person's model picker offers models (`auto`, `all` or `simplified`), kept on their account. Null until they choose.
+- **Added: `hostTokenApps` on `getDeployment`.** It says where an admin can mark a server with `hostToken` on `replaceApp`: embedded sign-in with `OPENBOT_EMBED_HOST_TOKEN_KEY` set.
+- **Changed: `sendConversationMessage` sends the files held for the caller's next message.** Files uploaded for the next message in a conversation, with no `uploadGroup`, go with the message to every Bot that answers it, up to 8, in the order they were uploaded. `getDeployment` says `attachmentsSentWithMessage` where the server does this, and an app that sends with it offers attaching only there.
+- **Added: `recordAppOpen`.** `POST /api/v2/people/me/app-opens` records that the caller opened the signed-in app, which it reads from the `OpenBot-Client` header. It answers 204, and drops the report where OpenBot's product telemetry is off. An API key is refused.
+- **Added: `artifactsUrl` in `getDeployment`.** The artifacts host's address, so an app can open a link to one of this OpenBot's artifacts in its own window, where the person is signed in. Absent where there is no artifacts host.
+
+**OpenBot Cloud.**
+
+- **Changed: deleting your account cancels your plan first.** At once, with no further charge, and the same when an owner deletes an organization. If the plan can't be cancelled, nothing is deleted.
+
+**Memory.**
+
+- **Fixed: a move between organizations brings every memory.** A move carried at most 200 of a person's memories kept in OpenBot's backend. It now carries all of them.
+- **Changed: the Memory page shows the first memories at once and reads more as you scroll.** It used to read every memory before showing any, and stopped at 700 without saying so.
+- **Added: search on the Memory page.** It finds any memory, not only the ones on screen.
+
+**Organizations.**
+
+- **Faster in big organizations.** The ask-an-admin sentence reads only the owners and admins, and Admin, Audit reads only the people on the rows it shows, instead of every member. On OpenBot Cloud, opening the members list no longer reads the whole roster from the sign-in provider on every page.
+- **Fixed: on OpenBot Cloud, an organization of more than 10,000 people no longer loses members.** Opening the members list read at most the first 10,000 people from the sign-in provider and took everybody after them out of the organization in OpenBot. It now reads all of them.
+
+**Admin.**
+
+- **Bot and Person filters you can search.** On Admin, Audit and What would happen, the Bot and Person menus are a search box over a list that loads as you scroll, and each Bot says whose it is. The Tool and Rule menus count over the last 90 days.
+- **Fixed: What would happen, for somebody past the first 1,000 people.** Picking them no longer says "Choose whose account it runs on."
+- **Changed: an app's tools, fifty at a time.** An app's page lists its tools fifty at a time with Show more and a search, so an app with hundreds of actions opens quickly and any action can be found.
+- **Changed: Grant tools gives each Bot its tools in one step.** Granting many tools to many Bots is one change per Bot, a few at a time, with progress. If a Bot can't be given them, the others still are, the dialog says which Bot and why, and Try again asks for that Bot alone.
+- **Changed: Admin's lists of Bots read a page at a time.** Available to, an app's tools and grants, Skills, Automatic learning and Check-ins no longer read every Bot in the organization before they show. Each lists a page by name, with a search and Show more. Counts keep their total where every Bot fits on one page, and otherwise say how many hold the grant.
+
+**OpenBot Mobile.**
+
+- **Search finds any chat.** The Chats search asks OpenBot and finds chats from your whole history, not only the ones loaded.
+- **A Bot's older chats.** A Bot's Chats tab shows 50 at a time, with Older chats for more.
+- **Long lists load a page at a time.** Reaching you, Memory, Connections' search and a Bot's teams read only what the screen shows, and long lists draw only the rows on screen.
+- **Fixed: signing out on Android lets you sign in as someone else.** Signing out used to leave the phone's browser signed in, so Sign in showed a black screen for a moment and put you straight back into the account you had left. Now signing out on Android also signs the browser out, and Sign in asks which account to use.
+- **Fixed: photos and files attached to a message reach the Bot.** Before this, the Bot was sent the message's words alone and said nothing had been attached. The phone offers attaching only on a server that sends the files with the message, waits for every file to upload before sending, and sends an iPhone camera photo as a JPEG.
+- **Fixed: approving a routine's Run now on the phone said "run routine on routines", over "Not set" rows.** The approval now names the routine ("Run “Morning brief” now") and shows what the run does and where it posts, on Needs you and in the conversation. Deleting a goal and changing or removing a check-in name theirs too.
+
+**Lists.**
+
+- **Nothing older falls off.** Recent deliveries on the Notifications page show the newest 50 and every older one on Show more, where they stopped at the newest 100. A conversation's "allowed in this conversation" line now shows every answer given there, however many others the person has.
+- **Fixed: something waiting on you no longer drops out of sight.** Approvals and questions stopped at the newest 100, so an older one still waiting was not shown, and deciding an older one could say it wasn't found. Every one still waiting is now listed. A routine's run history now reaches its first run, past the newest 50.
+
+**Web app, OpenBot Desktop and the phone app.**
+
+- **Added: a receipt when you delete your account.** It shows, per system, what was deleted, what stays without your name, what is kept and why, and what is still being deleted. Copy or share its link to open it again, with no sign-in, for 30 days.
+- **Privatemode is now named Privatemode AI, with its own mark.** Setup, Settings and Admin's AI providers show the name Privatemode AI asks for, with the mark it supplied in place of the placeholder lock. Saved connections keep working.
+
+**Teams.**
+
+- **Team pickers search as you type.** Choosing a team (sharing an artifact, granting an app or a skill, a parent team, a permission or network policy for a team) no longer loads every team of the organization first: type part of a team's name to find it, or scroll for more.
+
+**Bots.**
+
+- **The Bots page shows each section's first Bots at once, with Show more, and a search.** It no longer reads every Bot before it draws.
+- **Pick a Bot by typing.** The Bots it can ask on a Bot's page, Send to Bot in an artifact's comments, the command menu, a page's "Use the apps of", OpenFuse's Your Bots and a skill's Bots find Bots by a server search as you type, a page at a time. They no longer load every Bot first, so they open at once however many Bots a person can reach.
+- **A long Needs you board opens short.** Each Bot shows its first three waiting items and the board its first three Bots, with Show more for the rest. What waits on you comes first. Counts still count everything.
+- **A Bot's Sharing page finds teams by searching.** Publishing a Bot to teams and assigning it to a team no longer load every team in the organization first: type part of a team's name to find it.
+- **Ask your Bot to do more of OpenBot for you.** When you ask, a Bot can now pause, pin, hide, copy, reset, delete or share one of your Bots; write, give or delete a skill and review what it learned; change a memory; run a routine, delete a goal, change or delete a check-in, and pin an artifact; set approval rules and boundaries, check what would happen and search Activity; list or cut off what you connected, remove a phone or stop a Bot reaching you in Slack, Teams or by text; and join, leave or make an organization. An admin's Bot can also manage the organization's apps, the organization itself, its people and its teams. Each answer shows as a card drawn like the screen it comes from, and each change goes through approvals on a card that says what it does, who it reaches, and when it can't be undone.
+- **Ask your Bot about OpenBot.** A Bot can search OpenBot's own docs and shows the passages it found in the conversation, each with Read more.
+- **Your Bot says when a job is yours to do.** Asked about something it can't do on purpose, such as a key or a sign-in only you can finish, a Bot's how-to card says so, and why.
+- **Added: Bot templates, starting with Business Intelligence.** A Bot made from the Business Intelligence template answers questions about your business data, from the app you give it that holds the data, with figures, charts and tables, and shows where each number came from.
+- **Fixed: a Bot on the Claude engine offered its own browser for things done in OpenBot.** A Bot on the Claude Agent SDK engine now holds OpenBot's screen guide from the start of a conversation, so asking it to learn a task by watching you, or to change a setting only you can change, gets the right steps instead of an offer to do it in its own browser.
+- **Added: a Templates tab on the Bots page.** Browse and search templates by category, open one to read what it does, what it needs, what to ask it and the skills it brings, then press Use template to start a new Bot filled in from it.
+- **Added: four more templates.** Plan My Day, Meeting Briefing, Status Update and Deep Research join Business Intelligence.
+- **Changed: New Bot starts blank.** Its Browse templates link opens the Templates tab.
+- **Added: Browse templates in the Bots panel.** The sidebar's Bots panel has Browse templates above its Bots, so the template library is two presses from anywhere: Bots, then Browse templates.
+- **A template's skills never replace yours.** Where the organization already has another skill under one of a template's commands (such as `/whats-changed`), the template's is added under the next free command (`/whats-changed-2`), and New Bot says so before and after Create. Nobody's existing skill is changed.
+
+**AI connection.**
+
+- **Changed: adding a Google Gemini, xAI, TrustedRouter or Privatemode AI key asks for the key alone.** The Model name box is gone in the web app, OpenBot Desktop's setup window and the phone app; the conversation's model picker offers every model the provider lists.
+
+**Engines.**
+
+- **The LangGraph (TypeScript) engine reports each run's token usage.** Its RUN_FINISHED or RUN_ERROR says what the run's model calls used, as AG-UI's `usage`, one entry per provider and model.
+
+**New.**
+
+- **Usage: how many tokens Bots used.** Admin, Activity, Usage shows the organization's tokens over the last 7, 30 or 90 days or 12 months, by person, team, Bot or model, by day, week or month, with a CSV export. Everybody sees their own in Settings, Usage. Counting starts once the server runs this release.
+
+**Web app.**
+
+- **Rounder corners.** Every corner in the web app, the Recorder and artifacts is a fifth rounder, on
+  the 12px base of the updated design kit: buttons and fields, cards, menus and dialogs alike.
+- **Buttons read bolder and show where the keyboard is.** Every button's label is semibold, and a
+  button reached with Tab has a solid ring around it that is easy to see in light and in dark. A
+  split button, such as Send to Bot in an artifact's comments, draws as one control.
+- **Colors from the updated design kit, light and dark.** The web app, OpenBot Desktop and OpenBot
+  Mobile take the design kit's new light and dark colors: a softer background, text, muted and
+  status colors, and an in-progress color that a Bot's artifacts can use.
+- **Checkboxes, tabs, tables, toasts and tooltips as the design kit draws them.** A partly ticked
+  checkbox shows a dash, the chosen tab is flat, a table's header is a light strip, a row that opens
+  something lights under the pointer, a toast shows its status on its icon, a tooltip has larger
+  words, and every line is one solid gray. A memory that needs review shows its badge in the new
+  colors.
+- **Fields show focus, hover and read-only.** A field reached with Tab has a solid ring that is easy
+  to see, an invalid field keeps a red edge and still shows its focus, a field's edge darkens under
+  the pointer, and a read-only field is filled, so a value to copy doesn't look like one to type.
+
+**Answers.**
+
+- **Added: business answers in the conversation.** A Bot can show a headline figure with its change on the previous period, date and category filters that stay on view, and a line naming the source, dates, units and filters. Every Bot is offered them, built in or connected.
+- **Fixed: charts in the conversation.** Money keeps its decimal ($1.5M, not $2M). Bars start at zero, have a sensible width, and list their key in the order given. Long category names stay on one line. A card a Bot draws is filled, where it used to be see-through.
+- **Fixed: figures in a Bot's charts and tables, and in artifacts.** A percent or a change keeps one decimal, in the conversation and in an artifact's figures, charts and tables, so a card reads as the table beside it (−34.6%, not −35%). A table a Bot draws groups a long number's thousands (29,625,000). A bar below zero has its figure clear of the category names, and a source line that wraps never starts with a separator.
+
+**OpenBot Desktop.**
+
+- **Fixed: OpenBot Desktop forgot your settings at every restart and update.** Connected to an OpenBot that runs elsewhere through the app's own sign-in, every choice the app keeps in its window, such as the model picker's mode, was lost each time the app opened again or updated. Now they stay, as they do in a browser. A local install keeps them too, where its window could open on another address and start empty.
+- **Fixed: a Bot's link to your own artifact opened your browser on "This artifact isn't there".** The browser said "This artifact isn't there, or it hasn't been shared with you", and its Sign in led to an error. The link now opens the artifact beside the conversation, as the artifact's card does. If you open an artifact's link in another browser, it offers **Open in OpenBot**.
+
+**Web app and OpenBot Cloud.**
+
+- **Changed: a Bot's link to your artifact opens it beside the conversation.** That includes one you made with Make this an artifact. It used to open a new tab that asked you to sign in. A ctrl or cmd click still opens a new tab, and that tab now signs you in by itself when you're signed in to OpenBot.
+
+**Bug reports.**
+
+- **Added: report a bug where it happens.** A page that failed to show and a Bot's answer that stopped part way each have Report a bug, and a finished response has Report a problem with this response in its options menu. The report opens filled in with what went wrong and an error details file you can read or remove before sending. It names the conversation and the message, and copies nothing that was said.
+
+**Artifacts.**
+
+- **Fixed: an unsent comment is no longer lost.** A comment or a reply typed on an artifact and not yet sent stays when you look at Preview, Source or Changes and come back, when the window is resized, when the panel is closed and opened again, and after a reload. It is kept in this browser for the person who wrote it, and sending it clears it.
+
 ## 1.2.12
 
 **Before upgrading.**

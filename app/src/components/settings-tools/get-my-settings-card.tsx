@@ -104,7 +104,7 @@ export function GetMySettingsCard({
       </SettingsSection>
       {settings.preferences ? (
         <SettingsSection title="Preferences">
-          <SettingsRow label="Check-ins from all your Bots">
+          <SettingsRow label="Proactivity from all your Bots">
             {settings.preferences.checkIns === "off" ? "Off" : "On"}
           </SettingsRow>
           {settings.preferences.skin ? (

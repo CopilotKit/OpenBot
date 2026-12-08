@@ -29,6 +29,11 @@ import {
   readToolName,
 } from "@openbot/shared/tool-name";
 import { SEARCH_TOOLS } from "@openbot/shared/tool-search";
+import {
+  readTurnOrigin,
+  TURN_ORIGIN_ACTIVITY,
+  type TurnOrigin,
+} from "@openbot/shared/turn-origin";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { motion, useReducedMotion } from "motion/react";
 import {
@@ -54,12 +59,17 @@ import {
 } from "@/components/gallery/streaming";
 import {
   IconAlertTriangle,
+  IconArrowsExchange,
   IconArrowsMaximize,
   IconBox,
+  IconBrowser,
   IconChevronDown,
   IconClock,
+  IconCornerDownRight,
   IconDownload,
   IconPhoto,
+  IconPlug,
+  IconRadar,
   IconX,
 } from "@/components/icons";
 import { AddCardButton } from "@/components/plan/add-card-button";
@@ -73,6 +83,7 @@ import {
   MessageReactions,
   SentFromBot,
   TaskReport,
+  TaskSentFrom,
 } from "@/components/tasks/task-thread";
 import {
   publishThreadWork,
@@ -92,6 +103,7 @@ import {
   ItemContent,
   ItemDescription,
   ItemMedia,
+  ItemTitle,
 } from "@/components/ui/item";
 import {
   MessageContent,
@@ -117,9 +129,15 @@ import {
   LARGEST_PICTURE_DRAWN_INLINE,
 } from "@/lib/channels/attachments";
 import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
+import { readLiveCheckIn } from "@/lib/channels/live-check-in";
 import { readFiring } from "@/lib/channels/routine-firing";
 import { readOutcome } from "@/lib/computers/activity";
-import { fileSize, kindLabel, sentFileOf } from "@/lib/computers/sent-file";
+import {
+  fileSize,
+  kindLabel,
+  sentFileOf,
+  sentFromPath,
+} from "@/lib/computers/sent-file";
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import { foreignCodingCall } from "@/lib/copilot/coding-calls";
 import { ToolPlaceContext } from "@/lib/copilot/tool-place";
@@ -179,12 +197,15 @@ import {
 } from "./attachment-view";
 import { ChannelAvatar } from "./avatar";
 import { isBrowserStep } from "./browser-activity";
+import { CanvasCard, isCanvasActivity } from "./canvas";
 import {
   attachmentModality,
+  RENDER_UI_TOOL,
   type SentAttachment,
   toVisibleChatItems,
 } from "./chat-messages";
 import { splitChatOrigin } from "./chat-origin";
+import { ChatReportAction } from "./chat-report-action";
 import type { QueuedMessage } from "./composer";
 import { transcriptColumn } from "./conversation-columns";
 import { makeArtifactAsks } from "./drawn-answers";
@@ -192,9 +213,9 @@ import { FileTypeIcon } from "./file-icon";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { mendedSends } from "./mended-sends";
-import { recoveredSteps } from "./recovered-steps";
 import { usePacedReveal } from "./paced-reveal";
 import { latestPlanPerTurn } from "./plan-turns";
+import { recoveredSteps } from "./recovered-steps";
 import { ResearchResults } from "./research-results";
 import { TeamBotConsentCard } from "./team-bot-consent";
 import {
@@ -609,12 +630,16 @@ const ESCAPE_BELONGS_TO =
   'input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
 function Stopped({
+  threadId,
+  messageId,
   reason,
   onCarryOn,
   onDismiss,
   notice,
 }: {
   reason: Failure;
+  threadId?: string;
+  messageId?: string;
   /** A turn cut off part way can be carried on from here. See `onCarryOn` on the transcript. */
   onCarryOn?: () => void;
   /** Puts the notice down. See `onDismissStopped` on the transcript. */
@@ -678,9 +703,17 @@ function Stopped({
        */}
       <ItemActions className="empty:hidden max-sm:order-last max-sm:basis-full">
         {held ? null : onCarryOn ? (
-          <Button onClick={onCarryOn} size="sm" variant="outline">
-            Carry on
-          </Button>
+          <>
+            <Button onClick={onCarryOn} size="sm" variant="outline">
+              Carry on
+            </Button>
+            <ChatReportAction
+              kind="stopped"
+              threadId={threadId}
+              messageId={messageId}
+              reason={reason.message}
+            />
+          </>
         ) : (
           <>
             {/* A run refused because the organization needs a card is answered where it was refused. */}
@@ -1194,6 +1227,227 @@ function RoutineFiring({
   );
 }
 
+/**
+ * A check-in the person is watching, drawn as the event it is: a Bot looking across their apps and
+ * Bots for what needs them, such as a Chief of Staff's first look right after it was set up.
+ *
+ * Its message is the server's frame and the check-in's instruction (`shared/live-check-in.ts`), both
+ * addressed to the model. Drawn as the person's bubble, they would read as something the person told
+ * their Bot. So, as a routine firing is drawn: start-aligned and muted, with Proactivity's radar, and
+ * none of the instruction, which nobody here wrote. What it found follows as the Bot's own reply.
+ */
+function LiveCheckIn({ refused = false }: { refused?: boolean }) {
+  return (
+    <div
+      className="flex min-w-0 items-baseline gap-2 text-muted-foreground text-sm"
+      data-slot="live-check-in"
+    >
+      <IconRadar aria-hidden className="size-4 shrink-0 translate-y-0.5" />
+      <span className="min-w-0 font-medium">
+        {refused
+          ? "Couldn't look for what needs you."
+          : "Looking across your apps and Bots for what needs you."}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * What started a turn nobody typed, drawn as the event it is (`shared/turn-origin.ts`): the item the
+ * person pressed Work on it on, the routine that ran, the task their Bot handed off, what another Bot
+ * asked for on their behalf, a follow-up or a goal. The Bot was sent its instruction, and the
+ * conversation never shows that in the person's name (David, 2026-12-08). So this line says what
+ * happened, start-aligned and muted like a routine's firing, and the Bot's own words follow it.
+ *
+ * The item is the app's own outlined row (Item, xs), with Proactivity's radar as its card has, so it
+ * reads as the item and never as a message. In the narrow column it goes under the label.
+ */
+function TurnOriginLine({ origin }: { origin: TurnOrigin }) {
+  switch (origin.kind) {
+    case "routine":
+      return <RoutineFiring instruction={origin.instruction} />;
+    case "item":
+      return (
+        <OriginWithChip
+          icon={IconRadar}
+          kind="item"
+          label="You asked it to work on"
+          text={origin.title}
+        />
+      );
+    case "task":
+      return (
+        <OriginWithChip
+          icon={IconCornerDownRight}
+          kind="task"
+          // Which Bot sent it, and the way back to where it was asked for, as its brief's label had.
+          label={
+            origin.taskId ? (
+              <TaskSentFrom taskId={origin.taskId} />
+            ) : (
+              "Handed off from your conversation"
+            )
+          }
+          text={origin.title}
+        />
+      );
+    case "handoff":
+      return (
+        <OriginWithChip
+          icon={IconArrowsExchange}
+          kind="handoff"
+          label={`${origin.from} asked for this on your behalf`}
+          text={origin.task}
+        />
+      );
+    case "follow-up":
+      return (
+        <OriginWithClock
+          kind="follow-up"
+          label="Follow-up ran."
+          text={origin.reason}
+        />
+      );
+    case "goal":
+      return (
+        <OriginWithClock
+          kind="goal"
+          label="Worked on a goal."
+          note={`Trigger: ${describeTrigger(origin.trigger)}`}
+          text={origin.instruction}
+        />
+      );
+    case "passed-on":
+      return (
+        <OriginWithChip
+          icon={IconCornerDownRight}
+          kind="passed-on"
+          // The Bot that passed it on, and the way back to where it was asked, as the task's opening.
+          label={
+            origin.taskId ? (
+              <TaskSentFrom taskId={origin.taskId} />
+            ) : (
+              "Passed on from your conversation"
+            )
+          }
+          text={origin.message}
+        />
+      );
+    case "carried-on": {
+      const line = carriedOnLine(origin);
+      return (
+        <OriginWithClock
+          icon={origin.why === "app-ready" ? IconPlug : IconBrowser}
+          kind="carried-on"
+          label={line.label}
+          text={line.text}
+        />
+      );
+    }
+  }
+}
+
+/** What the person did that lets the task carry on, in their words, and where it goes on from. */
+function carriedOnLine(origin: Extract<TurnOrigin, { kind: "carried-on" }>): {
+  label: string;
+  text: string;
+} {
+  switch (origin.why) {
+    case "app-ready":
+      return {
+        label: `${origin.app ?? "The app"} is ready for this Bot.`,
+        text: "The task carries on from the step that needed it.",
+      };
+    case "handed-back":
+      return {
+        label: "You handed the Bot's browser back.",
+        text: "The task carries on from the page as it is now.",
+      };
+    case "declined":
+      return {
+        label: "You chose not to take over the Bot's browser.",
+        text: "The task carries on without it.",
+      };
+    case "typed-secret":
+      return {
+        label: "You typed what it asked for into the page.",
+        text: "The task carries on from the page as it is now.",
+      };
+  }
+}
+
+/**
+ * An origin that names something the person can recognise (the item, the task, what another Bot
+ * asked for): the label, then the thing as the app's own outlined row (Item, xs), so it reads as that
+ * thing and never as a message. Stacked, for the narrow column.
+ */
+function OriginWithChip({
+  icon: Icon,
+  kind,
+  label,
+  text,
+}: {
+  icon: typeof IconRadar;
+  kind: TurnOrigin["kind"];
+  label: ReactNode;
+  text: string;
+}) {
+  return (
+    <div
+      className="flex min-w-0 flex-col items-start gap-1.5 text-muted-foreground text-sm"
+      data-kind={kind}
+      data-slot="turn-origin"
+    >
+      <span className="font-medium [overflow-wrap:anywhere]">{label}</span>
+      <Item className="w-fit max-w-full" size="xs" variant="outline">
+        <ItemMedia variant="icon">
+          <Icon aria-hidden />
+        </ItemMedia>
+        <ItemContent>
+          <ItemTitle className="line-clamp-2 text-foreground [overflow-wrap:anywhere]">
+            {text}
+          </ItemTitle>
+        </ItemContent>
+      </Item>
+    </div>
+  );
+}
+
+/**
+ * An origin that is an event (a follow-up or a goal that ran on a clock, a task carrying on once the
+ * person acted), drawn as a routine's firing is.
+ */
+function OriginWithClock({
+  icon: Icon = IconClock,
+  kind,
+  label,
+  note,
+  text,
+}: {
+  icon?: typeof IconClock;
+  kind: TurnOrigin["kind"];
+  label: string;
+  note?: string;
+  text: string;
+}) {
+  return (
+    <div
+      className="flex min-w-0 items-baseline gap-2 text-muted-foreground text-sm"
+      data-kind={kind}
+      data-slot="turn-origin"
+    >
+      <Icon aria-hidden className="size-4 shrink-0 translate-y-0.5" />
+      <div className="min-w-0">
+        <p>
+          <span className="font-medium">{label}</span>
+          {note ? ` ${note}` : null}
+        </p>
+        <p className="whitespace-pre-wrap break-words">{text}</p>
+      </div>
+    </div>
+  );
+}
+
 /** `manual/requested` reads as "manual"; anything else keeps its event type beside the source. */
 function describeTrigger(trigger: string): string {
   const [source, type] = trigger.split("/", 2);
@@ -1340,6 +1594,17 @@ const TranscriptMessage = memo(function TranscriptMessage({
         <MessageContent>
           <Arriving>
             <RoutineFiring instruction={firing} refused={refused} />
+          </Arriving>
+        </MessageContent>
+      </MessageRow>
+    );
+  }
+  if (isUser && readLiveCheckIn(text) !== null) {
+    return (
+      <MessageRow align="start">
+        <MessageContent>
+          <Arriving>
+            <LiveCheckIn refused={refused} />
           </Arriving>
         </MessageContent>
       </MessageRow>
@@ -1979,12 +2244,28 @@ const TranscriptActivity = memo(function TranscriptActivity({
    * `LateRenderersWatch`, which the transcript mounts once for all of them.
    */
   useContext(LateRenderersContext);
+  // What started a turn nobody typed: the app's own line, which no Bot draws.
+  if (message.activityType === TURN_ORIGIN_ACTIVITY) {
+    const origin = readTurnOrigin(message.content);
+    return origin ? (
+      <Arriving>
+        <TurnOriginLine origin={origin} />
+      </Arriving>
+    ) : null;
+  }
   const call =
     message.activityType === VOICE_CHAT_ACTIVITY
       ? (message.content.call as VoiceChatEntry)
       : null;
+  /*
+   * An answer drawn in the canvas is drawn there, beside the conversation, and is a card here that
+   * opens it (`canvas.tsx`). CopilotKit's chat renderer draws only the chat's own surfaces, and drew
+   * nothing at all for it.
+   */
   const drawn = call ? (
     <VoiceChatCard call={call} />
+  ) : isCanvasActivity(message) ? (
+    <CanvasCard message={message} />
   ) : (
     renderActivityMessage(message)
   );
@@ -2036,22 +2317,29 @@ const ToolCallBody = memo(function ToolCallBody({
     [toolCallId, name, args],
   );
 
-  // Another harness's tool under one of Claude Code's names is drawn as any other tool is.
-  const drawn = foreignCodingCall(name, args)
-    ? null
-    : renderToolCall({
-        toolCall,
-        ...(result === undefined
-          ? {}
-          : {
-              toolMessage: {
-                id: `${toolCallId}-result`,
-                role: "tool",
-                toolCallId,
-                content: result,
-              },
-            }),
-      });
+  /*
+   * Another harness's tool under one of Claude Code's names is drawn as any other tool is.
+   *
+   * So is a drawing (`render_ui`) that reaches a row: only one the runtime said drew nothing does
+   * (`toVisibleChatItems`), and CopilotKit's own renderer for it draws an empty fragment whatever the
+   * result, which left "Didn't draw an interface" unsaid and the row an empty gap.
+   */
+  const drawn =
+    foreignCodingCall(name, args) || name === RENDER_UI_TOOL
+      ? null
+      : renderToolCall({
+          toolCall,
+          ...(result === undefined
+            ? {}
+            : {
+                toolMessage: {
+                  id: `${toolCallId}-result`,
+                  role: "tool",
+                  toolCallId,
+                  content: result,
+                },
+              }),
+        });
 
   const place = useMemo(
     () => ({ toolCallId, latest, spokeAfter }),
@@ -2974,7 +3262,10 @@ export function ChatTranscript({
     // A file from the Bot's computer, or one it sent with its contents: the same answer.
     if (!isSendFileTool(item.toolCall.function.name)) return [];
     const file = sentFileOf(readOutcome(item.result));
-    return file ? [{ name: file.name, url: file.url }] : [];
+    if (!file) return [];
+    // Where it was sent from, so a link to original/a.csv is never revised/a.csv.
+    const path = sentFromPath(item.toolCall.function.arguments);
+    return [{ name: file.name, url: file.url, ...(path ? { path } : {}) }];
   });
   const sentKey = JSON.stringify(sent);
   if (sentKey !== sentRef.current.key)
@@ -3684,6 +3975,12 @@ export function ChatTranscript({
                         stoppedDismissed ? null : (
                           <Stopped
                             notice={stoppedNotice}
+                            threadId={threadId}
+                            messageId={
+                              turnStart > 0
+                                ? turnOf(items[turnStart - 1])
+                                : undefined
+                            }
                             onCarryOn={onCarryOn}
                             onDismiss={onDismissStopped}
                             reason={stopped}

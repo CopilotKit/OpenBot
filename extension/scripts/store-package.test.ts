@@ -99,6 +99,8 @@ function builtRecorder(
     "assets/popup.js": "console.log('popup');",
     "content.js": "(function(){console.log('content');})();",
     "page-network.js": "(function(){console.log('page');})();",
+    "bot-mark.js": "(function(){console.log('mark');})();",
+    "allow.html": '<script type="module" src="./assets/allow.js"></script>',
     "managed_schema.json": "{}",
     "icons/16.png": "png16",
     "icons/128.png": "png128",

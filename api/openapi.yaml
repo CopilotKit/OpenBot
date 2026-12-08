@@ -149,6 +149,8 @@ tags:
     description: 'What a page artifact may use while a person views it, with their yes first: data it keeps, the model, their connected apps, and who they are.'
   - name: Bug reports
     description: A person reporting something that went wrong, with what they expected and a screenshot or file if they like. OpenBot adds what is needed to look into it by itself, and never answers that part back. Each person sees their own reports and where each stands; an admin sees everybody's.
+  - name: Chief of Staff
+    description: 'A person''s Chief of Staff: one Bot of their own that looks across the Bots they use and brings them what matters. Which Bots it covers, whether each reports to it or reaches the person directly, its instructions and their history, and what it closed. Each person''s is theirs alone.'
   - name: Token usage
     description: How many tokens the organization's model calls used, by person, team, Bot or model, over days, weeks or months, and the same as a CSV file. Counts only, never what was written or answered. An administrator reads everybody's; anybody else reads their own.
 paths:
@@ -4101,7 +4103,7 @@ paths:
         - Conversations
       operationId: sendConversationMessage
       summary: Send a message for the server to answer
-      description: Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one.
+      description: Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
       security:
         - webSession: []
         - appOAuth:
@@ -11206,7 +11208,7 @@ paths:
         - Routines
       operationId: createRoutine
       summary: Create a routine
-      description: 'Create a routine owned by the caller: the Bot carries out the instruction on the schedule and posts in the conversation, which must be one the caller and the Bot share. With goalId it is the routine that runs that goal on a schedule. A person may have 20 routines switched on, and a routine runs at most once an hour. updateRoutine changes one. A repeated request with the same Idempotency-Key and body returns the first result.'
+      description: 'Create a routine owned by the caller: the Bot carries out the instruction on the schedule and posts in the conversation, which must be one the caller and the Bot share. With goalId it is the routine that runs that goal on a schedule. A person may have 20 routines switched on, and a routine runs at most every 15 minutes. updateRoutine changes one. A repeated request with the same Idempotency-Key and body returns the first result.'
       security:
         - webSession: []
         - appOAuth:
@@ -11983,6 +11985,52 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/CheckInItemId'
+    get:
+      tags:
+        - Check-ins
+      operationId: getCheckInItem
+      summary: Get one item
+      description: 'Return one of the caller''s items, open or not, with its status: open, started, hidden (dismissed) or cleared (superseded). For a card that shows an item where it was raised, such as in a conversation, and keeps showing what became of it. Somebody else''s item is not found.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The item.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckInItemResponse'
+              examples:
+                fromSeveralBots:
+                  $ref: '#/components/examples/OpenCheckInItemFromBotsExample'
+                answer:
+                  $ref: '#/components/examples/CheckInItemResponseExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/CheckInItemNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}/start:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -12042,7 +12090,7 @@ paths:
         - Check-ins
       operationId: workOnCheckInItem
       summary: Work on an item
-      description: 'Start an item the way this server takes work on. Where the server runs tasks in conversations of their own, it becomes a task, as startCheckInItem makes one, and `task` names it. Where it does not, no task and no conversation is made: the item is started, and `conversation` names the caller''s own conversation with the item''s Bot (made if they have none yet) and the message to send there as the caller''s own, so the Bot works on it in that conversation like any other request. One that is no longer open, or is somebody else''s, is refused.'
+      description: 'Start an item the way this server takes work on. Where the server runs tasks in conversations of their own, it becomes a task, as startCheckInItem makes one, and `task` names it. Where it does not, no task and no conversation is made: the item is started, and `conversation` names the caller''s own conversation with the item''s Bot (made if they have none yet) and the message to send there as the caller''s own, so the Bot works on it in that conversation like any other request. Sent `startInConversation`, the server starts the Bot on the item in that conversation itself, nothing is sent in the caller''s name, and `conversation.started` says so. One that is no longer open, or is somebody else''s, is refused.'
       security:
         - webSession: []
         - appOAuth:
@@ -12050,6 +12098,16 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkOnCheckInItemRequest'
+            examples:
+              startInConversation:
+                value:
+                  startInConversation: true
       responses:
         '200':
           description: The item, started, with the task it became or the conversation to work on it in.
@@ -12125,6 +12183,238 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/CheckInItemNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}/feedback:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/CheckInItemId'
+    post:
+      tags:
+        - Check-ins
+      operationId: giveCheckInItemFeedback
+      summary: Say whether an item was useful
+      description: Say whether an item was useful, and for Not useful, optionally why. What was said becomes a line of the item's Bot's note for the caller (getCheckInNote), which every later check-in of that Bot reads. Useful leaves the item open. Not useful also hides it, as dismissCheckInItem does. Saying it again replaces what was said before. An item that is somebody else's is refused.
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckInItemFeedbackRequest'
+            examples:
+              notUseful:
+                $ref: '#/components/examples/CheckInItemFeedbackRequestExample'
+      responses:
+        '200':
+          description: The item, with what was said of it.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckInItemResponse'
+              examples:
+                answer:
+                  $ref: '#/components/examples/CheckInItemFeedbackResponseExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/CheckInItemNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/check-in-note:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Check-ins
+      operationId: getCheckInNote
+      summary: Read what a Bot has learned
+      description: 'Read the caller''s note for one Bot: what is and isn''t worth raising for them, in plain lines. Each Useful, Not useful, hide and start adds a line, and the caller may rewrite it. Every check-in of that Bot for the caller reads it. Empty until something was said or written.'
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The note.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckInNoteResponse'
+              examples:
+                answer:
+                  $ref: '#/components/examples/CheckInNoteResponseExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/CheckInBotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Check-ins
+      operationId: updateCheckInNote
+      summary: Rewrite what a Bot has learned
+      description: Replace the caller's note for one Bot with their own words. The next check-in of that Bot reads it as written. Later Useful, Not useful, hide and start answers add lines after it. Empty clears it.
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCheckInNoteRequest'
+      responses:
+        '200':
+          description: The note, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckInNoteResponse'
+              examples:
+                answer:
+                  $ref: '#/components/examples/CheckInNoteResponseExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/CheckInBotNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/check-in-pause:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Check-ins
+      operationId: getCheckInPause
+      summary: Read whether a Bot's check-ins are paused
+      description: 'Whether this Bot''s check-ins are paused for the caller because nothing it raised got an answer for 14 days: no Useful, Not useful, hide, start or work on it. A paused Bot doesn''t check in until the caller turns it back on (deleteCheckInPause). pause is null while it isn''t paused.'
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The pause, or null.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckInPauseAnswer'
+              examples:
+                answer:
+                  $ref: '#/components/examples/CheckInPauseAnswerExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/CheckInBotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    delete:
+      tags:
+        - Check-ins
+      operationId: deleteCheckInPause
+      summary: Turn a paused Bot's check-ins back on
+      description: Turn back on a Bot's check-ins that were paused for the caller because nothing it raised got an answer. They run on their own schedules again, and the 14 days count from now. Nothing to turn back on answers the same.
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: Its check-ins are back on.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/CheckInBotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
         '429':
@@ -14074,7 +14364,7 @@ paths:
         - People
       operationId: requestAccountDeletion
       summary: Delete the caller's account
-      description: 'Delete the caller''s account now, in this request. There is no wait and nothing to cancel: when it answers 200 the account is gone, with every sign-in, API key and app sign-in it had, and nothing of the person''s is kept to restore it. Their conversations nobody else is in, memory, Bots nobody else uses, skills, routines, saved logins, connections, files and computers are deleted for good. What other people still need stays without their name: what they said in conversations others are in, shown as from Deleted user; a Bot others use, which passes to the organization''s owner; and the organization''s security log, kept for 180 days. The person confirms by sending the email address they sign in with and the words delete my account, both typed by them, with immediate true; either one missing or wrong is refused with 422 and deletes nothing. A request without immediate true is an app from before deleting was immediate, whose person may have chosen a 14-day wait: it is refused with 422 and the code ACCOUNT_DELETION_NOT_CONFIRMED, saying to update OpenBot, and deletes nothing. The session must have signed in within the last 10 minutes: an older one is refused with 403 and the code REAUTHENTICATE, and the apps send the person through sign-in again. An organization that blocks it (getAccountDeletion''s blockers) refuses it with 409 and the code ACCOUNT_DELETION_BLOCKED, listing them. A Windows computer OpenBot made for the person, in any organization, refuses it with 409 and the code WINDOWS_COMPUTER_STILL_THERE until an admin removes or forgets it, and so does one their own organization (which goes with the account) holds for somebody who has left it, until they remove or forget it themselves; while a deletion that stopped partway is unfinished, OpenBot makes the person none. Safe to send again: a deletion that stopped partway answers 503 with the code ACCOUNT_DELETION_INCOMPLETE, and sending it again (or the server, on its own) finishes it from where it stopped. While another request is deleting the account it answers 409 with the code ACCOUNT_DELETION_UNDER_WAY; send it again in a moment. An answer lost on the way back is followed by 401 on the next request, because the account is gone. On OpenBot Cloud the person''s plan is cancelled first, at once and with no further charge. The answer carries a receipt saying, per system, what was deleted, anonymized, kept and why, or is still being done (getAccountDeletionReceipt reads it again by its id, with no sign-in, for 30 days); the 503 and 409 refusals carry its id as receiptId. Only the person themselves may do this, signed in to OpenBot or its app, never with an API key.'
+      description: 'Delete the caller''s account now, in this request. There is no wait and nothing to cancel: when it answers 200 the account is gone, with every sign-in, API key and app sign-in it had, and nothing of the person''s is kept to restore it. Their conversations nobody else is in, memory, Bots nobody else uses, skills, routines, saved logins, connections, files and computers are deleted for good. What other people still need stays without their name: what they said in conversations others are in, shown as from Deleted user; a Bot others use, which passes to the organization''s owner; and the organization''s security log, kept for 180 days. The person confirms by sending the email address they sign in with and the words delete my account, both typed by them, with immediate true; either one missing or wrong is refused with 422 and deletes nothing. A request without immediate true is an app from before deleting was immediate, whose person may have chosen a 14-day wait: it is refused with 422 and the code ACCOUNT_DELETION_NOT_CONFIRMED, saying to update OpenBot, and deletes nothing. The session must have signed in within the last 10 minutes: an older one is refused with 403 and the code REAUTHENTICATE, and the apps send the person through sign-in again. An organization that blocks it (getAccountDeletion''s blockers) refuses it with 409 and the code ACCOUNT_DELETION_BLOCKED, listing them. A Windows computer OpenBot made for the person, in any organization, refuses it with 409 and the code WINDOWS_COMPUTER_STILL_THERE until an admin removes or forgets it, and so does one their own organization (which goes with the account) holds for somebody who has left it, until they remove or forget it themselves; while a deletion that stopped partway is unfinished, OpenBot makes the person none. Safe to send again: a deletion that stopped partway answers 503 with the code ACCOUNT_DELETION_INCOMPLETE, and sending it again (or the server, on its own) finishes it from where it stopped. While another request is deleting the account it answers 409 with the code ACCOUNT_DELETION_UNDER_WAY; send it again in a moment. An answer lost on the way back is followed by 401 on the next request, because the account is gone. On OpenBot Cloud the person''s plan is cancelled first, at once and with no further charge. The answer may carry a receipt, and the 503 and 409 refusals its id as receiptId: both are deprecated, kept for apps from 1.2.13, and the apps no longer show them. Only the person themselves may do this, signed in to OpenBot or its app, never with an API key.'
       security:
         - webSession: []
         - appOAuth:
@@ -14095,7 +14385,7 @@ paths:
                   immediate: true
       responses:
         '200':
-          description: The account is deleted. Every sign-in it had has ended, so the app shows the receipt (what the deletion did, per system), then signs out and goes to sign-in.
+          description: The account is deleted. Every sign-in it had has ended, so the app says the account is deleted, then signs out and goes to sign-in.
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -14173,8 +14463,11 @@ paths:
       tags:
         - People
       operationId: getAccountDeletionReceipt
-      summary: Read what deleting an account did
-      description: 'Return the receipt for a deleted account: for each system that held something of the person''s, whether it was deleted, anonymized (kept for others without their name), kept (with why, and for how long), pending (still being done), or skipped (not done, and why). It is made when the deletion begins and filled in as it goes, so it can be read while the deletion is still finishing. Nobody is signed in to read it: the account is gone by then, and the id, random and shown only to the person, is what reading it takes. It names nobody: no address, name or id of the person. Kept for 30 days after the deletion finishes (expiresAt), then deleted; after that, and for an id that never was, it answers 404. Outside services the person''s data was sent to are read when the receipt is opened, so a line can move from pending to done between two reads.'
+      summary: Read what deleting an account did (deprecated)
+      deprecated: true
+      x-deprecation-date: '2026-12-07'
+      x-sunset: '2028-01-07'
+      description: 'Deprecated: the apps no longer show a receipt. Once an account is deleted they say so and sign out. Kept for apps from 1.2.13, which open it after deleting an account; there is nothing to use instead. Return the receipt for a deleted account: for each system that held something of the person''s, whether it was deleted, anonymized (kept for others without their name), kept (with why, and for how long), pending (still being done), or skipped (not done, and why). It is made when the deletion begins and filled in as it goes, so it can be read while the deletion is still finishing. Nobody is signed in to read it: the account is gone by then, and the id, random and shown only to the person, is what reading it takes. It names nobody: no address, name or id of the person. Kept for 30 days after the deletion finishes (expiresAt), then deleted; after that, and for an id that never was, it answers 404. Outside services the person''s data was sent to are read when the receipt is opened, so a line can move from pending to done between two reads.'
       security: []
       responses:
         '200':
@@ -14239,6 +14532,39 @@ paths:
           $ref: '#/components/responses/IdempotencyConflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/people/me/app-opens:
+    post:
+      tags:
+        - Product events
+      operationId: recordAppOpen
+      summary: Record that the caller opened the signed-in app
+      description: 'Tell OpenBot that the caller opened the signed-in app: the web app or the OpenBot Desktop window, each time it loads signed in, whether they signed in just now or already had a session. OpenBot reads which app it was from the `OpenBot-Client` header, as it does for a run, so the request has no body. An app open is the person''s, not an organization''s, so the address names none. It is best effort: a client sends one per load with a new Idempotency-Key and keepalive, waits on nothing, and treats any answer but 204 alike, never retrying, so a server without the operation, which answers 404, changes nothing. Each accepted report goes out with the rest of OpenBot''s product telemetry, beside the caller''s pseudonym, never their email or account id. Inside OpenBot Desktop, the window sends it only while Desktop''s Share usage data is on. Where this OpenBot has product telemetry switched off, it is accepted and dropped.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The report is accepted, including where product telemetry is switched off and it is dropped.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -22872,6 +23198,133 @@ paths:
           $ref: '#/components/responses/RecorderAuthorityUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/recorder/browser-tasks/next:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Recorder
+      operationId: takeRecorderBrowserTask
+      summary: Take the next thing a Bot asked this browser to do
+      description: Hand this browser's Recorder the next thing a Bot asked to do in the person's own browser (open a page, read it, click, type), and lease it to this connection for `leaseMs`. A Bot asks only after the person approved the site. With `wait`, the request is held until there is a task or the wait is over, and the answer carries `OpenBot-Long-Poll`; without it, it is answered at once. Asking at all marks this browser as connected for the next 60 seconds. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the task is the connection's organization's.
+      x-openbot-singleton: true
+      security:
+        - recorderConnection: []
+      parameters:
+        - name: wait
+          in: query
+          required: false
+          description: 'How many seconds to hold the request for a task, at most 25. A longer wait is held 25 seconds. Absent or 0: answer at once.'
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 25
+        - name: consented
+          in: query
+          required: false
+          description: 'Whether the person has turned on "Let your Bots use this browser" in this Recorder. Kept on the connection as last seen, so a Bot can be told the browser is connected but not allowed yet. Absent: not known.'
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: A task, leased to this connection.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            OpenBot-Long-Poll:
+              $ref: '#/components/headers/RecorderLongPoll'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecorderBrowserTask'
+              examples:
+                open:
+                  $ref: '#/components/examples/RecorderBrowserTaskOpenExample'
+                click:
+                  $ref: '#/components/examples/RecorderBrowserTaskClickExample'
+        '204':
+          description: Nothing to do now.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            OpenBot-Long-Poll:
+              $ref: '#/components/headers/RecorderLongPoll'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/RecorderSignedOut'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/RecorderAuthorityUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/recorder/browser-tasks/{taskId}/result:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/RecorderBrowserTaskId'
+    post:
+      tags:
+        - Recorder
+      operationId: finishRecorderBrowserTask
+      summary: Answer a task a Bot asked this browser to do
+      description: 'Answer a task this Recorder took: what it did (`done`, with the page), that it could not (`failed`, with what broke in plain words), that the person said no on the Recorder''s own page or has the browser switched off (`declined`), or that the person pressed Stop for this conversation (`stopped`). Only a task leased to this connection and not answered yet; anything else is not found. A repeat with the same Idempotency-Key is answered as the first. Signed with the Recorder''s connection token and nothing else.'
+      security:
+        - recorderConnection: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecorderBrowserTaskResult'
+            examples:
+              done:
+                $ref: '#/components/examples/RecorderBrowserTaskResultDoneExample'
+              declined:
+                value:
+                  outcome: declined
+              failed:
+                value:
+                  outcome: failed
+                  error: That button isn't on the page any more.
+      responses:
+        '204':
+          description: The answer was kept.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/RecorderSignedOut'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/RecorderBrowserTaskNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/RecorderJsonOnly'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/RecorderAuthorityUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/product-events:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -29796,11 +30249,13 @@ paths:
       operationId: createBugReport
       summary: Report a bug
       description: |-
-        Report something that went wrong. The person says what happened (whatHappened) and, if they like, what they expected, and may add up to 3 files: screenshots (PNG, JPEG, WebP or GIF), a PDF, or text (plain text, a log or JSON). A file may be up to 10 MB, and the files together up to 25 MB; a larger one is refused with 413 and PAYLOAD_TOO_LARGE, whose detail names the file. A file's type is read from its bytes, never from its name or the type it was sent as, and a file of any other type is refused with BUG_REPORT_ATTACHMENT_TYPE (415). A picture is stored without its metadata (EXIF, GPS and the like).
+        Report something that went wrong to CopilotKit, the people who make OpenBot. The report goes to CopilotKit and nowhere else: not to the organization's admins, and not into this OpenBot's own records once it is sent. The answer says where it went (sentTo copilotkit) and its issue there (issue, such as FOR-123). When it can't be sent just now, it is refused with 503 and BUG_REPORTS_UNAVAILABLE, nothing is kept, and the person can send it again.
 
-        The app sends the page the person was on (pageUrl, its path with no query) and what it knows of itself (client): its version, whether it is the web app or OpenBot Desktop, the browser, and the requests that failed in the last few minutes, by their X-Request-Id. The server adds the rest itself, at the moment the report is made: OpenBot's version, the person's runs in the last 30 minutes and how each ended, and the organization's admins. None of it is answered back, here or by getBugReport: it is for the people who look into the report. Nothing secret and nothing anybody wrote in a conversation is kept with it.
+        The person says what happened (whatHappened) and, if they like, what they expected, and may add up to 3 files: screenshots (PNG, JPEG, WebP or GIF), a PDF, or text (plain text, a log or JSON). A file may be up to 10 MB, and the files together up to 25 MB; a larger one is refused with 413 and PAYLOAD_TOO_LARGE, whose detail names the file. A file's type is read from its bytes, never from its name or the type it was sent as, and a file of any other type is refused with BUG_REPORT_ATTACHMENT_TYPE (415). A picture is sent without its metadata (EXIF, GPS and the like).
 
-        A person may report up to 10 bugs an hour; more is refused with 429 and RATE_LIMITED. The report starts as received.
+        The app sends the page the person was on (pageUrl, its path with no query) and what it knows of itself (client): its version, whether it is the web app or OpenBot Desktop, the browser, and the requests that failed in the last few minutes, by their X-Request-Id. The server adds the rest itself, at the moment the report is made: OpenBot's version and the person's runs in the last 30 minutes and how each ended. None of it is answered back: it is for the people at CopilotKit who look into the report. Nothing secret, nobody's name or email address, and nothing anybody wrote in a conversation goes with it.
+
+        Where whoever runs this OpenBot has switched bug reporting off (getDeployment's bugReports is false), a report is refused with 404 and BUG_REPORTS_OFF, and nothing is sent. A person may report up to 10 bugs an hour; more is refused with 429 and RATE_LIMITED.
       security:
         - webSession: []
         - appOAuth:
@@ -29819,12 +30274,12 @@ paths:
                 contentType: application/json
       responses:
         '201':
-          description: The report, received.
+          description: 'The report, sent to CopilotKit (sentTo), with CopilotKit''s issue for it (issue). An OpenBot older than this answers neither: it kept the report for the organization''s admins.'
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
             Location:
-              description: The report's address (getBugReport).
+              description: The report's address (getBugReport). getBugReport is deprecated and finds nothing, since OpenBot doesn't keep the report; use issue instead.
               schema:
                 type: string
               example: /api/v2/organizations/default/bug-reports/0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f
@@ -29835,8 +30290,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/BugReport'
               examples:
-                received:
-                  $ref: '#/components/examples/BugReportReceived'
+                sent:
+                  $ref: '#/components/examples/BugReportSent'
         '400':
           $ref: '#/components/responses/InvalidBugReport'
         '401':
@@ -29844,7 +30299,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
-          $ref: '#/components/responses/OrganizationNotFound'
+          $ref: '#/components/responses/BugReportsOffOrOrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
         '413':
@@ -29863,8 +30318,14 @@ paths:
       tags:
         - Bug reports
       operationId: listBugReports
-      summary: List bug reports
-      description: The caller's own reports, newest first, each with its status, so a person can see where each one stands. An admin may ask for every report in the organization with scope=organization; anybody else is refused that with 403. A missing cursor starts at the newest, and nextCursor null ends the list. With search, only the reports that match, newest first; a cursor is read only with the search it was given with.
+      summary: List bug reports (deprecated)
+      deprecated: true
+      x-deprecation-date: '2026-12-08'
+      x-sunset: '2027-12-12'
+      description: |-
+        Deprecated: a report goes to CopilotKit and OpenBot doesn't keep it, so there is nothing to list. Kept for apps from before 1.2.14, which show Your bug reports and Admin, Bug reports. It answers an empty list (bugReports empty, nextCursor null). The answer to createBugReport says where a report went and its issue.
+
+        Before 1.2.14: the caller's own reports, newest first, each with its status, so a person can see where each one stands. An admin may ask for every report in the organization with scope=organization; anybody else is refused that with 403. A missing cursor starts at the newest, and nextCursor null ends the list. With search, only the reports that match, newest first; a cursor is read only with the search it was given with.
       security:
         - webSession: []
         - appOAuth:
@@ -29928,8 +30389,14 @@ paths:
       tags:
         - Bug reports
       operationId: getBugReport
-      summary: Read a bug report
-      description: 'One report: what the person wrote, its status and its files. Only the person who made it and the organization''s admins can read it; to anybody else it is not found, the same answer as a report that does not exist.'
+      summary: Read a bug report (deprecated)
+      deprecated: true
+      x-deprecation-date: '2026-12-08'
+      x-sunset: '2027-12-12'
+      description: |-
+        Deprecated: a report goes to CopilotKit and OpenBot doesn't keep it, so there is nothing to read. Kept for apps from before 1.2.14. It answers 404 with BUG_REPORT_NOT_FOUND. The answer to createBugReport says where a report went and its issue.
+
+        Before 1.2.14: one report, what the person wrote, its status and its files. Only the person who made it and the organization's admins can read it; to anybody else it is not found, the same answer as a report that does not exist.
       security:
         - webSession: []
         - appOAuth:
@@ -29975,8 +30442,14 @@ paths:
       tags:
         - Bug reports
       operationId: downloadBugReportAttachment
-      summary: Download a file of a bug report
-      description: 'The bytes of a file added to a report, as it was stored (a picture without its metadata), always as a download: Content-Disposition attachment, X-Content-Type-Options nosniff and a sandboxing Content-Security-Policy, so a browser never shows it as a page. Only the person who made the report and the organization''s admins can download it; to anybody else it is not found.'
+      summary: Download a file of a bug report (deprecated)
+      deprecated: true
+      x-deprecation-date: '2026-12-08'
+      x-sunset: '2027-12-12'
+      description: |-
+        Deprecated: a report and its files go to CopilotKit and OpenBot doesn't keep them, so there is nothing to download. Kept for apps from before 1.2.14. It answers 404 with BUG_REPORT_NOT_FOUND.
+
+        Before 1.2.14: the bytes of a file added to a report, as it was stored (a picture without its metadata), always as a download: Content-Disposition attachment, X-Content-Type-Options nosniff and a sandboxing Content-Security-Policy, so a browser never shows it as a page. Only the person who made the report and the organization's admins can download it; to anybody else it is not found.
       security:
         - webSession: []
         - appOAuth:
@@ -30347,6 +30820,467 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Chief of Staff
+      operationId: getChiefOfStaff
+      summary: Read a person's Chief of Staff
+      description: Return the person's Chief of Staff in this organization, or null before they set one up, and whether Proactivity is off for them, and who turned it off. While it is off, the Chief of Staff does not run.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The person's Chief of Staff, or null.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffState'
+              examples:
+                setUp:
+                  $ref: '#/components/examples/ChiefOfStaffStateExample'
+                notYet:
+                  $ref: '#/components/examples/ChiefOfStaffNotSetUpExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/set-up:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    post:
+      tags:
+        - Chief of Staff
+      operationId: setUpChiefOfStaff
+      summary: Set up a Chief of Staff
+      description: 'Make the person''s Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` applied. Refused while Proactivity is off for them.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetUpChiefOfStaffRequest'
+            examples:
+              request:
+                value:
+                  coverage:
+                    - botId: agent_7d2e4a10-5b3c-4f8e-9a21-6c0d1e2f3a4b
+                      enabled: false
+                    - botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                      route: direct
+      responses:
+        '200':
+          description: The Chief of Staff, set up.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffState'
+              examples:
+                setUp:
+                  $ref: '#/components/examples/ChiefOfStaffStateExample'
+        '400':
+          $ref: '#/components/responses/InvalidChiefOfStaff'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ChiefOfStaffRefused'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/coverage:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Chief of Staff
+      operationId: listChiefOfStaffCoverage
+      summary: List what the Chief of Staff covers
+      description: 'Return one page of the Bots the person uses (the Bots they own, and shared Bots they used in the last 30 days), each with whether the Chief of Staff covers it and where what it raises goes. Before the person sets one up, the page says what setting up would cover: every one switched on, reporting to it. A Bot they started using since their last save is listed switched on. Owned Bots first, then by name. A missing cursor starts at the first page and nextCursor null ends the list.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the Bots the person uses.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffCoveragePage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffCoveragePageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Chief of Staff
+      operationId: updateChiefOfStaffCoverage
+      summary: Change what the Chief of Staff covers
+      description: Switch Bots the person uses on or off for their Chief of Staff, and choose for each whether what it raises goes to the Chief of Staff or reaches the person directly. Only the Bots sent change, and only the fields sent for each. A Bot switched off can't be read or asked by the Chief of Staff from its next step on. A Bot the person doesn't use is refused.
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateChiefOfStaffCoverageRequest'
+            examples:
+              request:
+                value:
+                  bots:
+                    - botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                      route: direct
+      responses:
+        '200':
+          description: Every Bot the person uses, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffCoverage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffCoverageExample'
+        '400':
+          $ref: '#/components/responses/InvalidChiefOfStaff'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/instructions:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Chief of Staff
+      operationId: getChiefOfStaffInstructions
+      summary: Read the Chief of Staff's instructions
+      description: Return the instructions the person's Chief of Staff works to now, which version they are, and whether they are OpenBot's current default.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The instructions in force.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffInstructions'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffInstructionsExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    put:
+      tags:
+        - Chief of Staff
+      operationId: updateChiefOfStaffInstructions
+      summary: Change the Chief of Staff's instructions
+      description: Save new instructions for the person's Chief of Staff. Each save is a new version, kept in its history; its next run works to it. Instructions the same as the ones in force save nothing new.
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateChiefOfStaffInstructionsRequest'
+            examples:
+              request:
+                value:
+                  text: You are my Chief of Staff. Raise only what needs me today.
+      responses:
+        '200':
+          description: The instructions, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffInstructions'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffInstructionsEditedExample'
+        '400':
+          $ref: '#/components/responses/InvalidChiefOfStaff'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/instructions/versions:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Chief of Staff
+      operationId: listChiefOfStaffInstructionVersions
+      summary: List the instructions' history
+      description: Return one page of every version of the Chief of Staff's instructions, newest first. The first is OpenBot's default as it was when the person set it up. A missing cursor starts at the first page and nextCursor null ends the list.
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of versions.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffInstructionVersionPage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffInstructionVersionPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/instructions/reset:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    post:
+      tags:
+        - Chief of Staff
+      operationId: resetChiefOfStaffInstructions
+      summary: Reset the instructions to the default
+      description: Put back OpenBot's current default instructions, as a new version in the history, so the edits before it can still be read. Instructions that are the current default already save nothing new.
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The default instructions, in force.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffInstructions'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffInstructionsExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/closed-items:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Chief of Staff
+      operationId: listChiefOfStaffClosedItems
+      summary: List what the Chief of Staff closed
+      description: 'Return one page of the items Bots reporting to the Chief of Staff raised and the Chief of Staff closed, newest first: the ones it raised to the person as an item of its own, and the ones it decided need not reach them. Nothing a Bot raises is lost. With botId, only that Bot''s. The last 30 days. A missing cursor starts at the first page and nextCursor null ends the list.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      parameters:
+        - name: botId
+          in: query
+          description: Only the items this Bot raised.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: \S
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of closed items.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffClosedItemPage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffClosedItemPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -31286,6 +32220,14 @@ components:
         minLength: 1
         maxLength: 200
         pattern: \S
+    RecorderBrowserTaskId:
+      name: taskId
+      in: path
+      required: true
+      description: The browser task's id, as takeRecorderBrowserTask gave it.
+      schema:
+        type: string
+        format: uuid
     LearningBotFilter:
       name: botId
       in: query
@@ -31727,6 +32669,11 @@ components:
         type: string
         minLength: 1
       example: '"c-3f2a9d81b0e4"'
+    RecorderLongPoll:
+      description: 'On every answer to a request with `wait`: the most seconds this server held it. Absent from a server that answers at once.'
+      schema:
+        type: string
+        example: '25'
     PartETag:
       description: The part's SHA-256 in hex, quoted.
       schema:
@@ -32647,6 +33594,7 @@ components:
         - narration
         - skin
         - proactive
+        - modelPicker
       properties:
         messageListEmphasis:
           $ref: '#/components/schemas/MessageListEmphasis'
@@ -32678,6 +33626,11 @@ components:
         proactive:
           $ref: '#/components/schemas/OnOff'
           description: Whether their Bots check in on their behalf at all. off stops every Bot's check-ins, whatever each Bot's own setting says.
+        modelPicker:
+          description: How the model picker offers models for them, on every device they sign in from. Null until they choose, when it offers Simplified. A client keeps the choice in the browser alone where a server answers without this.
+          oneOf:
+            - $ref: '#/components/schemas/ModelPicker'
+            - type: 'null'
         starterTourChannelId:
           type: string
           readOnly: true
@@ -32705,6 +33658,8 @@ components:
           $ref: '#/components/schemas/SkinId'
         proactive:
           $ref: '#/components/schemas/OnOff'
+        modelPicker:
+          $ref: '#/components/schemas/UpdateModelPicker'
     ApiKey:
       type: object
       description: An API key a person made. Never the key itself.
@@ -33177,6 +34132,9 @@ components:
         voice:
           type: boolean
           description: Whether a person can talk to a Bot.
+        bugReports:
+          type: boolean
+          description: 'Whether a person can report a bug from an app (createBugReport). A report goes to OpenBot by CopilotKit, the people who make OpenBot, and nowhere else. False where whoever runs this OpenBot has switched bug reporting off: an app then offers no way to report a bug, and createBugReport answers 404 with BUG_REPORTS_OFF. Absent from a server older than it, where a person can report a bug.'
         runStop:
           type: boolean
           description: Whether a person can stop a Bot's run from an app with stopConversationRun. Absent from a server older than it.
@@ -33186,6 +34144,9 @@ components:
         windowConnections:
           type: boolean
           description: Whether an app's sign-in page can send the person back to a page that closes the window it ran in (returnTo window on connectApp, connectSharedApp and authorizeAction), so OpenBot embedded in another app's page can open the sign-in in a window of its own and stay where it is. Absent from a server older than it.
+        hostTokenApps:
+          type: boolean
+          description: 'Whether an administrator can mark a server added by its address to be reached as the signed-in person through the app OpenBot is part of (hostToken on replaceApp): embedded sign-in is set up and the deployment has the key it signs its assertions with (OPENBOT_EMBED_HOST_TOKEN_KEY). A client offers the token endpoint only where it is true. An organization that requires single sign-on still refuses it. Absent from a server older than it.'
         durableHistory:
           type: boolean
           description: Whether conversations are kept between restarts.
@@ -33243,6 +34204,9 @@ components:
         attachmentsReadWhole:
           type: boolean
           description: Whether a Bot can read the whole of an attached text file or document, page by page, past the first 120000 characters it is shown with the message. Absent or false, as from an older OpenBot, a Bot reads only those first 120000 characters.
+        attachmentsSentWithMessage:
+          type: boolean
+          description: Whether the files a person holds for their next message in a conversation (uploaded with uploadConversationAttachment, or in parts, with no uploadGroup) go to the Bots with the message sendConversationMessage sends there. Absent or false, as from an older OpenBot, sendConversationMessage sends the text alone and the files stay where they are, so an app that sends messages with it doesn't offer attaching files.
         api:
           type: array
           description: 'The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can''t use it: when they are all newer than the app''s, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.'
@@ -33271,6 +34235,11 @@ components:
             x-extensible-enum:
               - xai
               - cloudflare
+        artifactsUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: 'The artifacts host''s address, where an artifact''s link opens (https://artifacts.open.bot on OpenBot Cloud, http://127.0.0.1:3011 in OpenBot Desktop): an origin, with no path. A client opens a link to an artifact on it in its own window, as the person who is signed in there, rather than sending it to a browser that may not know them. Absent where this OpenBot has no artifacts host, where an artifact''s link is the app''s own address, and from a server older than it.'
         dataChanged:
           type: array
           description: 'The kinds of change this OpenBot sends as a hint on the conversation events socket (dataChanged in api/asyncapi.yaml), to a socket opened with the capability data-changed. A client may stop polling a list whose kind is named here and read it again on the hint instead; a list whose kind is missing is polled as before, slowly. Absent from a release before it was published: a client then takes none as sent.'
@@ -33354,7 +34323,10 @@ components:
           description: How many check-ins each Bot may run for one person in a day.
         modelSelection:
           type: boolean
-          description: Whether people may pick the model a built-in Bot answers on, per conversation.
+          deprecated: true
+          x-deprecation-date: '2026-12-07'
+          x-sunset: '2027-12-08'
+          description: 'Deprecated, and it changes nothing: people can always pick the model a built-in Bot answers on, per conversation. A value sent is saved and read back, and has no effect. To limit which models people may pick, set modelAllowlist (or a team''s models, replaceTeamModels) instead.'
     OrganizationSettings:
       allOf:
         - $ref: '#/components/schemas/OrganizationSettingValues'
@@ -35131,6 +36103,56 @@ components:
       properties:
         version:
           $ref: '#/components/schemas/ServiceTermsVersionId'
+    ModelPickerModeAnswer:
+      type: string
+      x-extensible-enum:
+        - auto
+        - all
+        - simplified
+      description: 'ModelPickerMode as the server answers it. The list can grow: a client keeps the mode it has for one it doesn''t know.'
+    ModelPickerManualModeAnswer:
+      type: string
+      x-extensible-enum:
+        - all
+        - simplified
+      description: 'ModelPickerManualMode as the server answers it. The list can grow: a client keeps the mode it has for one it doesn''t know.'
+    ModelPicker:
+      type: object
+      description: How the model picker offers models, as the person chose it.
+      required:
+        - mode
+        - manualMode
+      properties:
+        mode:
+          $ref: '#/components/schemas/ModelPickerModeAnswer'
+        manualMode:
+          $ref: '#/components/schemas/ModelPickerManualModeAnswer'
+          description: The way last used with Auto off, which turning Auto off goes back to.
+    ModelPickerMode:
+      type: string
+      enum:
+        - auto
+        - all
+        - simplified
+      description: 'How the model picker offers models. auto: OpenBot picks, following the default model. all: every model and its thinking efforts. simplified: a slider of sizes on one provider.'
+    ModelPickerManualMode:
+      type: string
+      enum:
+        - all
+        - simplified
+      description: A way to choose with Auto off, all or simplified.
+    UpdateModelPicker:
+      type: object
+      description: How the model picker offers models, both halves at once.
+      additionalProperties: false
+      required:
+        - mode
+        - manualMode
+      properties:
+        mode:
+          $ref: '#/components/schemas/ModelPickerMode'
+        manualMode:
+          $ref: '#/components/schemas/ModelPickerManualMode'
     CompanySignIn:
       type: object
       description: Whether a person must sign in through their company's identity provider to work in this organization, and how they can.
@@ -35731,6 +36753,65 @@ components:
         sizeBytes:
           type: integer
           minimum: 0
+    TurnOrigin:
+      type: object
+      description: 'What started a turn nobody typed, on the line the app draws above it (role system): Work on it on an item a Bot raised, a routine that ran, a task a Bot handed off, another Bot''s ask, a follow-up, a goal, what a Bot passed on to its task, or a task carrying on once the person acted. It is the app''s own line, never something the person or a Bot said. Absent on every other message, and from a server older than this field.'
+      required:
+        - kind
+      properties:
+        kind:
+          type: string
+          x-extensible-enum:
+            - item
+            - routine
+            - task
+            - handoff
+            - follow-up
+            - goal
+            - passed-on
+            - carried-on
+          description: item, the person pressed Work on it on an item; routine, one of their routines ran; task, their Bot handed a piece of work out of their conversation into a task; handoff, another Bot asked this one for something on their behalf; follow-up, a follow-up the Bot scheduled for itself came due; goal, one of their goals ran; passed-on, their Bot passed something more on to a task it started; carried-on, a task that stopped for the person carries on now they have acted. A client draws nothing for a kind it does not know.
+        itemId:
+          type: string
+          description: For an item, the item's id.
+        title:
+          type: string
+          description: For an item, the item's title. For a task, the task's title.
+        taskId:
+          type: string
+          description: For a task, or what a Bot passed on to one, the task's id, so the line can name the Bot that sent it and lead back to the conversation that asked for it. Absent from a server older than this field.
+        message:
+          type: string
+          description: For passed-on, what the Bot passed on to the task.
+        why:
+          type: string
+          x-extensible-enum:
+            - app-ready
+            - handed-back
+            - declined
+            - typed-secret
+          description: 'For carried-on, what the person did: app-ready, the app the task stopped for is ready for its Bot; handed-back, they took over the Bot''s browser and handed it back; declined, they chose not to take it over; typed-secret, they typed what it asked for into the page. A client draws nothing for a value it does not know.'
+        app:
+          type: string
+          description: For carried-on when the app is ready, the app's name.
+        instruction:
+          type: string
+          description: For a routine or a goal, what the person wrote for it.
+        from:
+          type: string
+          description: For a handoff, the name of the Bot that asked.
+        task:
+          type: string
+          description: For a handoff, what the Bot that asked wanted.
+        reason:
+          type: string
+          description: For a follow-up, the reason the Bot gave when it scheduled it.
+        goalId:
+          type: string
+          description: For a goal, the goal's id.
+        trigger:
+          type: string
+          description: For a goal, what set it off, as source/type (manual/requested, gmail/message_received).
     ConversationMessage:
       type: object
       description: 'One thing said in a conversation: a person''s message, or one Bot''s reply.'
@@ -35818,6 +36899,8 @@ components:
           description: In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. Each is an attachment of the conversation, read at its attachment address by anyone in it.
           items:
             $ref: '#/components/schemas/Attachment'
+        origin:
+          $ref: '#/components/schemas/TurnOrigin'
     ConversationMessagePage:
       type: object
       required:
@@ -36472,7 +37555,7 @@ components:
         - trustedrouter
         - privatemode
         - openai-compatible
-      description: 'The AI provider OpenBot''s Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI''s API, at an address given. The list can grow: a client shows a provider it doesn''t know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.'
+      description: 'The AI provider OpenBot''s Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openai-compatible: any server that speaks OpenAI''s API, at an address given. The list can grow: a client shows a provider it doesn''t know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.'
     AiConnectionLogin:
       type: string
       description: 'How OpenBot signs in to the provider. plan: the person''s Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person''s xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.'
@@ -36697,7 +37780,7 @@ components:
             - type: 'null'
     AiConnectionProvider:
       type: string
-      description: 'The AI provider OpenBot''s Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI''s API, at an address given.'
+      description: 'The AI provider OpenBot''s Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openai-compatible: any server that speaks OpenAI''s API, at an address given.'
       enum:
         - openai
         - anthropic
@@ -40267,7 +41350,7 @@ components:
           minLength: 1
           maxLength: 200
           pattern: \S
-          description: 'The schedule, as five cron fields: minute, hour, day of month, month, day of week. At most once an hour.'
+          description: 'The schedule, as five cron fields: minute, hour, day of month, month, day of week. At most every 15 minutes.'
         timezone:
           type: string
           description: The IANA time zone the schedule is read in. UTC when absent.
@@ -40804,6 +41887,52 @@ components:
         why:
           type: string
           description: Why it was skipped, in one sentence. Present when skipped.
+    CheckInItemOriginBot:
+      type: object
+      description: A Bot an item came from.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          description: The Bot's id.
+        name:
+          type: string
+          description: The Bot's name.
+    CheckInItemFeedback:
+      type: object
+      description: Whether the person found an item useful and, for Not useful, why.
+      required:
+        - verdict
+        - reasons
+        - ownWords
+        - at
+      properties:
+        verdict:
+          type: string
+          x-extensible-enum:
+            - useful
+            - not_useful
+          description: useful or not_useful.
+        reasons:
+          type: array
+          description: Why it wasn't useful, from the reasons offered. Empty for useful, or when none was picked.
+          items:
+            type: string
+            x-extensible-enum:
+              - already_knew
+              - not_my_job
+              - too_small
+        ownWords:
+          type:
+            - string
+            - 'null'
+          description: Why, in the person's own words, or null.
+        at:
+          type: string
+          format: date-time
+          description: When they said it.
     CheckInItem:
       type: object
       description: 'Something a Bot''s check-in found that needs the person: what it is, why, and where the Bot read it.'
@@ -40881,6 +42010,16 @@ components:
           type: string
           format: date-time
           description: When it was raised.
+        originBots:
+          type: array
+          description: 'The Bots it came from, on an item a Bot raised from what other Bots found, as a Chief of Staff does: one Bot, or several when the same matter showed up in each. Absent on an item a Bot raised from its own reading, and from a server before Chief of Staff.'
+          items:
+            $ref: '#/components/schemas/CheckInItemOriginBot'
+        feedback:
+          oneOf:
+            - $ref: '#/components/schemas/CheckInItemFeedback'
+            - type: 'null'
+          description: What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.
     CheckInItemPage:
       type: object
       required:
@@ -40899,6 +42038,13 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    CheckInItemResponse:
+      type: object
+      required:
+        - checkInItem
+      properties:
+        checkInItem:
+          $ref: '#/components/schemas/CheckInItem'
     StartedCheckInItem:
       type: object
       required:
@@ -40920,6 +42066,14 @@ components:
             conversationId:
               type: string
               description: The task's own conversation.
+    WorkOnCheckInItemRequest:
+      type: object
+      additionalProperties: false
+      description: How to work on an item. Every field is optional; an empty body or none works on it as before.
+      properties:
+        startInConversation:
+          type: boolean
+          description: Where the item goes to the caller's own conversation with its Bot, start the Bot on it there now, with the item as the Bot's instruction and nothing sent in the caller's name, and answer with `conversation.started` true. Absent or false, the caller is answered with the message to send, as before. Ignored where the item becomes a task.
     CheckInItemWork:
       type: object
       description: An item, started, and where the work on it goes on. Exactly one of `task` and `conversation` is set.
@@ -40959,14 +42113,110 @@ components:
               description: The caller's conversation with the item's Bot, that Bot alone.
             message:
               type: string
-              description: 'The message to send in that conversation as the caller''s own: the item''s title, its detail and where it was read.'
-    CheckInItemResponse:
+              description: 'The message to send in that conversation as the caller''s own: the item''s title, its detail and where it was read. Not to be sent when `started` is true.'
+            started:
+              type: boolean
+              description: True when the server has already started the Bot on the item in that conversation, because the request asked it to (`startInConversation`). The caller then sends nothing and opens the conversation, where the Bot speaks first. Absent or false, the caller sends `message` as before.
+    CheckInItemFeedbackRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - verdict
+      properties:
+        verdict:
+          type: string
+          enum:
+            - useful
+            - not_useful
+          description: useful leaves the item open; not_useful also hides it.
+        reasons:
+          type: array
+          maxItems: 3
+          uniqueItems: true
+          description: For not_useful, why, from the reasons offered. Ignored for useful.
+          items:
+            type: string
+            enum:
+              - already_knew
+              - not_my_job
+              - too_small
+        ownWords:
+          type: string
+          maxLength: 280
+          description: For not_useful, why, in the person's own words. Ignored for useful.
+    CheckInNote:
+      type: object
+      description: 'What one Bot has learned is and isn''t worth raising for the person: plain lines from their Useful, Not useful, hide and start answers, and anything they wrote themselves.'
+      required:
+        - botId
+        - content
+        - updatedAt
+        - editedAt
+      properties:
+        botId:
+          type: string
+          description: The Bot the note is for.
+        content:
+          type: string
+          maxLength: 2000
+          description: The note, one point per line. Empty when there is nothing yet.
+        updatedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When it last changed, or null when it never has.
+        editedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When the person last rewrote it themselves, or null.
+    CheckInNoteResponse:
       type: object
       required:
-        - checkInItem
+        - checkInNote
       properties:
-        checkInItem:
-          $ref: '#/components/schemas/CheckInItem'
+        checkInNote:
+          $ref: '#/components/schemas/CheckInNote'
+    UpdateCheckInNoteRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - content
+      properties:
+        content:
+          type: string
+          maxLength: 2000
+          description: The whole note, in the person's words. Empty clears it.
+    CheckInPause:
+      type: object
+      description: A Bot's check-ins, paused because nothing it raised got an answer.
+      required:
+        - botId
+        - pausedAt
+        - why
+      properties:
+        botId:
+          type: string
+          description: The Bot whose check-ins are paused.
+        pausedAt:
+          type: string
+          format: date-time
+          description: When they were paused.
+        why:
+          type: string
+          description: Why, in one sentence written for the person.
+    CheckInPauseAnswer:
+      type: object
+      required:
+        - pause
+      properties:
+        pause:
+          oneOf:
+            - $ref: '#/components/schemas/CheckInPause'
+            - type: 'null'
+          description: The pause, or null while the Bot's check-ins aren't paused.
     BotCheckInUsage:
       type: object
       required:
@@ -41067,11 +42317,19 @@ components:
             open:
               type: integer
               minimum: 0
+            useful:
+              type: integer
+              minimum: 0
+              description: Items people said were useful. Counted beside where each stands.
+            notUseful:
+              type: integer
+              minimum: 0
+              description: Items people said were not useful. Counted beside where each stands; each is hidden too.
         acceptance:
           type:
             - number
             - 'null'
-          description: 'Of the items people decided on, the share they started: started divided by started plus hidden. Null until somebody decided one.'
+          description: 'Of the items people decided on, the share they took up: an item said to be useful, or started and not said to be not useful, is taken up; one said to be not useful, or hidden and not said to be useful, is not. Null until somebody decided one.'
         pinged:
           type: integer
           minimum: 0
@@ -42330,7 +43588,10 @@ components:
             $ref: '#/components/schemas/AccountDeletionBlocker'
         receiptId:
           type: string
-          description: 'While status is deleting: the deletion''s receipt, read with getAccountDeletionReceipt. Absent otherwise, and from a server from before receipts.'
+          deprecated: true
+          x-deprecation-date: '2026-12-07'
+          x-sunset: '2028-01-07'
+          description: 'Deprecated: the apps no longer show a receipt, and there is nothing to read instead. While status is deleting: the deletion''s receipt, read with getAccountDeletionReceipt. Absent otherwise, and from a server from before receipts.'
     RequestAccountDeletionRequest:
       type: object
       additionalProperties: false
@@ -42434,7 +43695,10 @@ components:
           description: deleted.
         receipt:
           $ref: '#/components/schemas/AccountDeletionReceipt'
-          description: 'What the deletion did, per system: the same receipt getAccountDeletionReceipt answers by its id. Absent from a server from before receipts.'
+          deprecated: true
+          x-deprecation-date: '2026-12-07'
+          x-sunset: '2028-01-07'
+          description: 'Deprecated: the apps no longer show a receipt, and there is nothing to read instead. What the deletion did, per system: the same receipt getAccountDeletionReceipt answers by its id. Absent from a server from before receipts.'
     AccountDeletionProblem:
       description: 'A refused account deletion: the shared problem details, with the organizations that block it (ACCOUNT_DELETION_BLOCKED), or the receipt of a deletion another request is finishing (ACCOUNT_DELETION_UNDER_WAY).'
       allOf:
@@ -42448,7 +43712,10 @@ components:
                 $ref: '#/components/schemas/AccountDeletionBlocker'
             receiptId:
               type: string
-              description: The receipt of the deletion under way, read with getAccountDeletionReceipt, which needs no sign-in once the account is gone.
+              deprecated: true
+              x-deprecation-date: '2026-12-07'
+              x-sunset: '2028-01-07'
+              description: 'Deprecated: the apps no longer show a receipt, and there is nothing to read instead. The receipt of the deletion under way, read with getAccountDeletionReceipt, which needs no sign-in once the account is gone.'
     AccountDeletionIncompleteProblem:
       description: 'A deletion that stopped partway: the shared problem details, with its receipt.'
       allOf:
@@ -42457,7 +43724,10 @@ components:
           properties:
             receiptId:
               type: string
-              description: 'The deletion''s receipt, read with getAccountDeletionReceipt, which needs no sign-in: the server may finish the deletion on its own, after which this session no longer works.'
+              deprecated: true
+              x-deprecation-date: '2026-12-07'
+              x-sunset: '2028-01-07'
+              description: 'Deprecated: the apps no longer show a receipt, and there is nothing to read instead. The deletion''s receipt, read with getAccountDeletionReceipt, which needs no sign-in: the server may finish the deletion on its own, after which this session no longer works.'
     DesktopInstallation:
       type: object
       description: The OpenBot Desktop installation the caller signed in from, by the random (version 4) UUID it keeps for its usage data. Names nothing about the computer, or about the person, who is the caller.
@@ -48503,6 +49773,160 @@ components:
           minimum: 0
           maximum: 9007199254740991
           description: How many actions the recording holds so far.
+    RecorderBrowserTask:
+      type: object
+      required:
+        - id
+        - action
+        - sessionId
+        - botName
+        - site
+        - leaseMs
+        - expiresAt
+      description: One thing a Bot asked to do in the person's own browser, on a site the person approved. The Recorder does it only in tabs it opened for this session, only on `site`, and only once the person has allowed Bots to use this browser.
+      properties:
+        id:
+          type: string
+          format: uuid
+        action:
+          type: string
+          x-extensible-enum:
+            - open
+            - read
+            - click
+            - type
+          description: 'open: open `url` in a new tab. read: read the page in `tabId`. click: click the element `ref` in `tabId`. type: type `text` into the element `ref` in `tabId`. A Recorder refuses an action it doesn''t know and says to update it.'
+        sessionId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The conversation the task is for. Stop ends every task of one session; the tabs a session opened are grouped together.
+        botName:
+          type: string
+          maxLength: 200
+          description: The Bot's name, shown on every page it uses.
+        url:
+          type: string
+          maxLength: 8192
+          description: 'open: the address to open, http or https.'
+        tabId:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: 'read, click and type: a tab this Recorder opened for this session.'
+        ref:
+          type: string
+          maxLength: 64
+          description: 'click and type: an element from the last page answer for this tab.'
+        expectName:
+          type: string
+          maxLength: 1000
+          description: 'click and type: the element''s name the person approved. The Recorder refuses if the element is now called something else.'
+        text:
+          type: string
+          maxLength: 20000
+          description: 'type: the text to type.'
+        submit:
+          type: boolean
+          description: 'type: press Enter after typing.'
+        site:
+          type: string
+          maxLength: 253
+          description: The site approved for this task, as its registrable domain (example.com). The Recorder refuses if the tab is on another.
+        leaseMs:
+          type: integer
+          minimum: 0
+          maximum: 600000
+          description: How long the task is leased to this Recorder, in milliseconds.
+        expiresAt:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: When the task is given up unanswered, in milliseconds since 1970.
+    RecorderBrowserElement:
+      type: object
+      additionalProperties: false
+      required:
+        - ref
+        - role
+        - name
+      properties:
+        ref:
+          type: string
+          minLength: 1
+          maxLength: 64
+        role:
+          type: string
+          maxLength: 64
+          description: The element's role, such as button, link or textbox.
+        name:
+          type: string
+          maxLength: 1000
+          description: The element's accessible name.
+        type:
+          type: string
+          maxLength: 64
+          description: An input's type, such as email or search.
+    RecorderBrowserPage:
+      type: object
+      additionalProperties: false
+      required:
+        - tabId
+        - url
+        - title
+        - site
+        - text
+        - truncated
+        - elements
+      description: What a page in the person's browser shows, as text and the things on it a Bot can use.
+      properties:
+        tabId:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        url:
+          type: string
+          maxLength: 8192
+        title:
+          type: string
+          maxLength: 1000
+        site:
+          type: string
+          maxLength: 253
+          description: The page's registrable domain, or empty for none.
+        text:
+          type: string
+          maxLength: 20000
+          description: The page's visible text, at most 20,000 characters.
+        truncated:
+          type: boolean
+          description: Whether the page had more text than `text` holds.
+        elements:
+          type: array
+          maxItems: 200
+          description: Up to 200 things on the page a Bot can click or type into. Each `ref` stays good until the next read of this tab.
+          items:
+            $ref: '#/components/schemas/RecorderBrowserElement'
+    RecorderBrowserTaskResult:
+      type: object
+      additionalProperties: false
+      required:
+        - outcome
+      properties:
+        outcome:
+          type: string
+          enum:
+            - done
+            - failed
+            - declined
+            - stopped
+          description: 'done: it was done; `page` is the page after. failed: it could not be done; `error` says why. declined: the person said no on the Recorder''s own page, or has this browser switched off. stopped: the person pressed Stop for this conversation.'
+        error:
+          type: string
+          maxLength: 1000
+          description: 'failed: what broke, in plain words.'
+        page:
+          $ref: '#/components/schemas/RecorderBrowserPage'
     ProductEvent:
       type: object
       description: The caller saw a Bot's answer, or copied it. Names the answer and nothing about the person, who is the caller.
@@ -52926,6 +54350,16 @@ components:
           type: string
           format: date-time
           description: When its status last changed, or when it was made.
+        sentTo:
+          type: string
+          x-extensible-enum:
+            - copilotkit
+          description: 'Where the report went, in the answer to createBugReport: copilotkit, the people who make OpenBot. Absent from an OpenBot older than it, which kept the report for the organization''s admins. Read a value you don''t know as sent.'
+        issue:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 'The report''s issue at OpenBot by CopilotKit, such as FOR-123, in the answer to createBugReport: the one to quote about it. Absent from an OpenBot older than it.'
     BugReportPage:
       type: object
       required:
@@ -53251,6 +54685,311 @@ components:
             - string
             - 'null'
           description: The next page of groups, or null after the last.
+    ChiefOfStaff:
+      type: object
+      description: A person's Chief of Staff and when it runs.
+      required:
+        - botId
+        - name
+        - conversationId
+        - checkInId
+        - createdAt
+        - lastRun
+        - nextSweepAt
+        - covered
+      properties:
+        botId:
+          type: string
+          description: The Chief of Staff's own Bot, private to the person.
+        name:
+          type: string
+          description: Its name.
+        conversationId:
+          type: string
+          description: The person's conversation with it. Its first run after setup runs there, live, so the person can open it and watch; later runs are quiet.
+        checkInId:
+          type: string
+          description: The check-in it runs as, whose runs are its own.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the person set it up.
+        lastRun:
+          oneOf:
+            - $ref: '#/components/schemas/LastCheckIn'
+            - type: 'null'
+          description: Its newest run, or null before the first.
+        nextSweepAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: 'When it next asks every covered Bot to look: each morning in the person''s time zone. Null while Proactivity is off.'
+        covered:
+          type: integer
+          minimum: 0
+          description: How many Bots it covers now.
+    ChiefOfStaffOffBy:
+      type: string
+      x-extensible-enum:
+        - admin
+        - person
+      description: Who turned Proactivity off for the person.
+    ChiefOfStaffState:
+      type: object
+      description: A person's Chief of Staff, or null before they set one up, and whether Proactivity is off for them.
+      required:
+        - chiefOfStaff
+        - 'off'
+      properties:
+        chiefOfStaff:
+          oneOf:
+            - $ref: '#/components/schemas/ChiefOfStaff'
+            - type: 'null'
+        'off':
+          description: 'Null while Proactivity is on for the person. Otherwise who turned it off: an administrator, or the person themselves. While it is off, the Chief of Staff does not run and can''t be set up.'
+          oneOf:
+            - $ref: '#/components/schemas/ChiefOfStaffOffBy'
+            - type: 'null'
+    ChiefOfStaffRoute:
+      type: string
+      enum:
+        - reports
+        - direct
+      description: 'Where what a covered Bot raises goes: reports to the Chief of Staff, or reaches the person directly.'
+    ChiefOfStaffCoverageChange:
+      type: object
+      additionalProperties: false
+      required:
+        - botId
+      properties:
+        botId:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: \S
+          description: A Bot the person uses.
+        enabled:
+          type: boolean
+          description: Switch the Chief of Staff's cover of it on or off.
+        route:
+          $ref: '#/components/schemas/ChiefOfStaffRoute'
+    SetUpChiefOfStaffRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        coverage:
+          type: array
+          maxItems: 500
+          description: Changes to the default, where every Bot the person uses is covered and reports to the Chief of Staff.
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffCoverageChange'
+    ChiefOfStaffRouteAnswer:
+      type: string
+      x-extensible-enum:
+        - reports
+        - direct
+      description: 'Where what a covered Bot raises goes: reports to the Chief of Staff, which decides what reaches the person, or reaches the person directly, as before.'
+    ChiefOfStaffCoveredBot:
+      type: object
+      description: A Bot the person uses, and how the Chief of Staff covers it.
+      required:
+        - botId
+        - name
+        - owned
+        - lastUsedAt
+        - enabled
+        - route
+        - proactive
+      properties:
+        botId:
+          type: string
+          description: The Bot.
+        name:
+          type: string
+          description: Its name.
+        owned:
+          type: boolean
+          description: True for the person's own Bot; false for one shared with them.
+        lastUsedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When the person last used it, or null if never.
+        enabled:
+          type: boolean
+          description: Whether the Chief of Staff covers it. A Bot switched off is off-limits to it.
+        route:
+          $ref: '#/components/schemas/ChiefOfStaffRouteAnswer'
+        proactive:
+          type: boolean
+          description: Whether the Bot already has Proactivity on for the person.
+    ChiefOfStaffCoveragePage:
+      type: object
+      required:
+        - coverage
+        - nextCursor
+      properties:
+        coverage:
+          type: array
+          description: Owned Bots first, then by name.
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffCoveredBot'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
+    UpdateChiefOfStaffCoverageRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - bots
+      properties:
+        bots:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffCoverageChange'
+    ChiefOfStaffCoverage:
+      type: object
+      required:
+        - coverage
+      properties:
+        coverage:
+          type: array
+          description: Every Bot the person uses, as saved. Owned Bots first, then by name.
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffCoveredBot'
+    ChiefOfStaffInstructionsSource:
+      type: string
+      x-extensible-enum:
+        - default
+        - edited
+        - reset
+      description: 'How a version came to be: OpenBot''s default when the person set the Chief of Staff up, the person''s own edit, or Reset to default.'
+    ChiefOfStaffInstructions:
+      type: object
+      description: The instructions the Chief of Staff works to now.
+      required:
+        - text
+        - version
+        - source
+        - isDefault
+        - createdAt
+      properties:
+        text:
+          type: string
+          description: The instructions, in plain words.
+        version:
+          type: integer
+          minimum: 1
+          description: Which version they are. The first is the default it was set up with.
+        source:
+          $ref: '#/components/schemas/ChiefOfStaffInstructionsSource'
+        isDefault:
+          type: boolean
+          description: Whether they are OpenBot's current default, word for word.
+        createdAt:
+          type: string
+          format: date-time
+          description: When this version was saved.
+    UpdateChiefOfStaffInstructionsRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 20000
+          pattern: \S
+          description: The new instructions.
+    ChiefOfStaffInstructionVersion:
+      type: object
+      description: One saved version of the Chief of Staff's instructions.
+      required:
+        - version
+        - text
+        - source
+        - createdAt
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: Which version it is.
+        text:
+          type: string
+          description: The instructions as saved.
+        source:
+          $ref: '#/components/schemas/ChiefOfStaffInstructionsSource'
+        createdAt:
+          type: string
+          format: date-time
+          description: When it was saved.
+    ChiefOfStaffInstructionVersionPage:
+      type: object
+      required:
+        - versions
+        - nextCursor
+      properties:
+        versions:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffInstructionVersion'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
+    ChiefOfStaffClosedOutcome:
+      type: string
+      x-extensible-enum:
+        - raised
+        - held
+      description: 'What the Chief of Staff did with an item: raised it to the person as an item of its own, or held it back as not needing them.'
+    ChiefOfStaffClosedItem:
+      type: object
+      description: An item a reporting Bot raised, and what the Chief of Staff did with it.
+      required:
+        - item
+        - outcome
+        - raisedAsItemId
+        - closedAt
+      properties:
+        item:
+          $ref: '#/components/schemas/CheckInItem'
+        outcome:
+          $ref: '#/components/schemas/ChiefOfStaffClosedOutcome'
+        raisedAsItemId:
+          type:
+            - string
+            - 'null'
+          description: The Chief of Staff's own item it became, when it was raised; null when held.
+        closedAt:
+          type: string
+          format: date-time
+          description: When the Chief of Staff closed it.
+    ChiefOfStaffClosedItemPage:
+      type: object
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffClosedItem'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
   responses:
     InvalidRequest:
       description: A parameter is malformed.
@@ -56741,6 +58480,27 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    CheckInBotNotFound:
+      description: The Bot does not exist or is not one the caller can use, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/bot-not-found
+                title: Bot not found.
+                status: 404
+                detail: This Bot could not be found.
+                code: BOT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     InvalidGoal:
       description: A field is missing or out of bounds, the Bot or the conversation is not one the caller can use, the goal both repeats and ends when met, the goal is paused or completed, or a trigger's configuration or secret is not one its kind takes.
       headers:
@@ -59945,6 +61705,38 @@ components:
                 retryable: true
                 requestId: req_example
                 traceId: trace_example
+    RecorderBrowserTaskNotFound:
+      description: 'There is no such task leased to this connection: it was never this browser''s, it was already answered, or it was given up. Or the organization does not exist.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/recorder-browser-task-not-found
+                title: Browser task not found.
+                status: 404
+                detail: That task was not found. It may have been answered already.
+                code: RECORDER_BROWSER_TASK_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            organization:
+              value:
+                type: https://open.bot/errors/organization-not-found
+                title: Organization not found.
+                status: 404
+                detail: Couldn't find that organization.
+                code: ORGANIZATION_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     InvalidLearningSettings:
       description: 'A setting is malformed: a space id that can''t be one, an unknown field, or no change at all.'
       headers:
@@ -61888,7 +63680,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     BugReportsUnavailable:
-      description: OpenBot can't keep or read bug reports just now, such as while its file storage is unreachable.
+      description: OpenBot can't send or read bug reports just now, such as while CopilotKit can't be reached. Nothing is kept; send the report again later.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -61937,6 +63729,38 @@ components:
                 detail: You can add up to 3 files to a bug report.
                 code: BUG_REPORT_TOO_MANY_ATTACHMENTS
                 category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BugReportsOffOrOrganizationNotFound:
+      description: Bug reporting is switched off for this OpenBot (BUG_REPORTS_OFF), and nothing was sent; or the organization does not exist or is not visible to the caller (ORGANIZATION_NOT_FOUND).
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            'off':
+              value:
+                type: https://open.bot/errors/bug-reports-off
+                title: Bug reporting is off.
+                status: 404
+                detail: Bug reporting is turned off for this OpenBot.
+                code: BUG_REPORTS_OFF
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            missing:
+              value:
+                type: https://open.bot/errors/organization-not-found
+                title: Organization not found.
+                status: 404
+                detail: Couldn't find that organization.
+                code: ORGANIZATION_NOT_FOUND
+                category: not_found
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
@@ -62066,6 +63890,69 @@ components:
                 status: 404
                 detail: That upload isn't here anymore. Attach the file again.
                 code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    InvalidChiefOfStaff:
+      description: A field is missing or out of bounds, or a Bot named is not one the person uses.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notUsed:
+              value:
+                type: https://open.bot/errors/invalid-request
+                title: Invalid request.
+                status: 400
+                detail: You don't use one of these Bots.
+                code: INVALID_REQUEST
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ChiefOfStaffRefused:
+      description: The caller asked about somebody else, or Proactivity is off for them, by an administrator or by themselves, so there is no Chief of Staff to set up.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            'off':
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Your admin turned off proactivity for you.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ChiefOfStaffNotFound:
+      description: The person has no Chief of Staff yet, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/chief-of-staff-not-found
+                title: Chief of Staff not found.
+                status: 404
+                detail: Set up your Chief of Staff first.
+                code: CHIEF_OF_STAFF_NOT_FOUND
                 category: not_found
                 retryable: false
                 requestId: req_example
@@ -62350,6 +64237,7 @@ components:
         narration: null
         skin: openbot
         proactive: 'on'
+        modelPicker: null
     ApiKeyPageLast:
       summary: Every key the person made, on one page.
       value:
@@ -62466,6 +64354,7 @@ components:
         selfHostBanner: false
         transcription: true
         voice: false
+        bugReports: true
         durableHistory: true
         authProviders:
           - google
@@ -62486,6 +64375,7 @@ components:
           fileBytes: 104857600
         attachmentUploadsInParts: true
         attachmentsReadWhole: true
+        attachmentsSentWithMessage: true
         api:
           - v2
         minimumClients:
@@ -62493,6 +64383,7 @@ components:
         launcherApi: 1
         extensionApi: 1
         desktopSignIns: []
+        artifactsUrl: https://artifacts.example.com
     OrganizationSettingsExample:
       summary: The settings, with what an administrator needs beside them.
       value:
@@ -64786,6 +66677,45 @@ components:
             resolvedAt: null
             createdAt: '2026-11-14T09:00:36.000Z'
         nextCursor: null
+    OpenCheckInItemFromBotsExample:
+      summary: An open item a Chief of Staff raised, naming the Bots it came from.
+      value:
+        checkInItem:
+          id: 4b2a1f0e-9d8c-4b7a-a6f5-e4d3c2b1a090
+          botId: agent_3c7e2d1a-8b4f-4a6e-9c0d-5f1e2a3b4c5d
+          checkInId: 7d6c5b4a-3f2e-4d1c-8b0a-9f8e7d6c5b4a
+          title: Move the launch sync
+          detail: Friday's review clashes with the launch sync, and Dana asked for a decision today.
+          sourceApp: null
+          sourceRef: openbot_read_bot_findings
+          sourceLink: null
+          status: open
+          pingId: null
+          deliveredAt: null
+          resolvedAt: null
+          createdAt: '2026-11-14T07:02:10.000Z'
+          originBots:
+            - id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+              name: Inbox
+            - id: agent_5e4d3c2b-1a09-4f8e-b7d6-c5b4a3928170
+              name: Calendar
+    CheckInItemResponseExample:
+      summary: An item, hidden.
+      value:
+        checkInItem:
+          id: 9e8d7c6b-5a4f-4e3d-2c1b-0a9f8e7d6c5b
+          botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+          title: Reply to the vendor about the renewal
+          detail: The vendor answered yesterday and asked for a decision by Friday.
+          sourceApp: Gmail
+          sourceRef: null
+          sourceLink: https://mail.google.com/mail/u/0/#inbox/18c2f0a1b2c3d4e5
+          status: dismissed
+          pingId: null
+          deliveredAt: null
+          resolvedAt: '2026-11-14T10:12:00.000Z'
+          createdAt: '2026-11-14T09:00:36.000Z'
     StartedCheckInItemExample:
       summary: An item, started as a task.
       value:
@@ -64853,8 +66783,15 @@ components:
           id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
           conversationId: 8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a
         conversation: null
-    CheckInItemResponseExample:
-      summary: An item, hidden.
+    CheckInItemFeedbackRequestExample:
+      summary: Not useful, because the person already knew.
+      value:
+        verdict: not_useful
+        reasons:
+          - already_knew
+        ownWords: The team already handles renewals.
+    CheckInItemFeedbackResponseExample:
+      summary: An item, said to be not useful, and so hidden.
       value:
         checkInItem:
           id: 9e8d7c6b-5a4f-4e3d-2c1b-0a9f8e7d6c5b
@@ -64870,6 +66807,29 @@ components:
           deliveredAt: null
           resolvedAt: '2026-11-14T10:12:00.000Z'
           createdAt: '2026-11-14T09:00:36.000Z'
+          feedback:
+            verdict: not_useful
+            reasons:
+              - already_knew
+            ownWords: The team already handles renewals.
+            at: '2026-11-14T10:12:00.000Z'
+    CheckInNoteResponseExample:
+      summary: What a Bot has learned for the person.
+      value:
+        checkInNote:
+          botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          content: |-
+            - Not worth raising: "Reply to the vendor about the renewal" (already knew; "The team already handles renewals.")
+            - Worth raising: "Sign the contract before Friday"
+          updatedAt: '2026-11-14T10:12:00.000Z'
+          editedAt: null
+    CheckInPauseAnswerExample:
+      summary: A Bot's check-ins, paused.
+      value:
+        pause:
+          botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          pausedAt: '2026-11-28T09:00:00.000Z'
+          why: Nothing this Bot raised got an answer in 14 days, so it stopped checking.
     CheckInUsageExample:
       summary: A week of check-ins.
       value:
@@ -66763,6 +68723,49 @@ components:
         learning:
           state: assigned
           containerId: 6d5c4b3a-2f1e-4d0c-9b8a-7f6e5d4c3b2a
+    RecorderBrowserTaskOpenExample:
+      summary: Open a page the person approved.
+      value:
+        id: 3b7e1c2a-9f4d-4e8b-a6c5-2d1f0e9a8b7c
+        action: open
+        sessionId: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+        botName: Research Bot
+        url: https://admin.example.com/reports
+        site: example.com
+        leaseMs: 60000
+        expiresAt: 1794650120000
+    RecorderBrowserTaskClickExample:
+      summary: Click a button on a page the Bot read.
+      value:
+        id: 8c2d4f6a-1b3e-4a5c-9d7e-0f2a4b6c8d0e
+        action: click
+        sessionId: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+        botName: Research Bot
+        tabId: 812
+        ref: e14
+        expectName: Download report
+        site: example.com
+        leaseMs: 60000
+        expiresAt: 1794650180000
+    RecorderBrowserTaskResultDoneExample:
+      summary: The page after opening it.
+      value:
+        outcome: done
+        page:
+          tabId: 812
+          url: https://admin.example.com/reports
+          title: Reports
+          site: example.com
+          text: Reports. November usage. Download report.
+          truncated: false
+          elements:
+            - ref: e14
+              role: button
+              name: Download report
+            - ref: e15
+              role: textbox
+              name: Search reports
+              type: search
     ProductEventViewed:
       summary: An answer the caller saw in the web app.
       value:
@@ -68113,6 +70116,23 @@ components:
             createdAt: '2026-12-02T18:04:11.000Z'
             updatedAt: '2026-12-02T19:30:00.000Z'
         nextCursor: null
+    BugReportSent:
+      value:
+        id: 0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f
+        number: 42
+        status: received
+        whatHappened: The Bot stopped answering halfway through and the page showed a red error.
+        expected: The Bot finishes its answer.
+        pageUrl: /bots/b_123/conversations/c_456
+        reporter:
+          id: usr_8d2f
+          name: Travis Example
+          email: travis@example.com
+        attachments: []
+        createdAt: '2026-12-08T18:04:11.000Z'
+        updatedAt: '2026-12-08T18:04:11.000Z'
+        sentTo: copilotkit
+        issue: FOR-123
     BugReportReceived:
       value:
         id: 0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f
@@ -68227,4 +70247,110 @@ components:
               outputTokens: 500
               reasoningTokens: 500
               totalTokens: 38000
+        nextCursor: null
+    ChiefOfStaffStateExample:
+      summary: A Chief of Staff, set up.
+      value:
+        chiefOfStaff:
+          botId: agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e
+          name: Chief of Staff
+          conversationId: 5a1e9c3b-7d2f-4e8a-b6c0-2f9d1a4e8c73
+          checkInId: 0b6f4e2a-9c1d-4a7e-8f3b-5d2c1e0a9b87
+          createdAt: '2026-12-07T09:00:00Z'
+          lastRun:
+            outcome: raised
+            trigger: schedule
+            skipReason: null
+            why: null
+            itemsRaised: 1
+            startedAt: '2026-12-08T08:00:02Z'
+            finishedAt: '2026-12-08T08:01:40Z'
+          nextSweepAt: '2026-12-09T08:00:00Z'
+          covered: 3
+        'off': null
+    ChiefOfStaffNotSetUpExample:
+      summary: Not set up yet.
+      value:
+        chiefOfStaff: null
+        'off': null
+    ChiefOfStaffCoveragePageExample:
+      summary: The Bots a person uses.
+      value:
+        coverage:
+          - botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            name: Sales Bot
+            owned: true
+            lastUsedAt: '2026-12-07T16:20:00Z'
+            enabled: true
+            route: reports
+            proactive: true
+          - botId: agent_7d2e4a10-5b3c-4f8e-9a21-6c0d1e2f3a4b
+            name: Support Bot
+            owned: false
+            lastUsedAt: '2026-12-02T10:05:00Z'
+            enabled: true
+            route: direct
+            proactive: false
+        nextCursor: null
+    ChiefOfStaffCoverageExample:
+      summary: Coverage, as saved.
+      value:
+        coverage:
+          - botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            name: Sales Bot
+            owned: true
+            lastUsedAt: '2026-12-07T16:20:00Z'
+            enabled: true
+            route: direct
+            proactive: true
+    ChiefOfStaffInstructionsExample:
+      summary: The default instructions, in force.
+      value:
+        text: You are this person's Chief of Staff in OpenBot.
+        version: 1
+        source: default
+        isDefault: true
+        createdAt: '2026-12-07T09:00:00Z'
+    ChiefOfStaffInstructionsEditedExample:
+      summary: The person's own instructions.
+      value:
+        text: You are my Chief of Staff. Raise only what needs me today.
+        version: 2
+        source: edited
+        isDefault: false
+        createdAt: '2026-12-07T09:30:00Z'
+    ChiefOfStaffInstructionVersionPageExample:
+      summary: The history of the instructions.
+      value:
+        versions:
+          - version: 2
+            text: You are my Chief of Staff. Raise only what needs me today.
+            source: edited
+            createdAt: '2026-12-07T09:30:00Z'
+          - version: 1
+            text: You are this person's Chief of Staff in OpenBot.
+            source: default
+            createdAt: '2026-12-07T09:00:00Z'
+        nextCursor: null
+    ChiefOfStaffClosedItemPageExample:
+      summary: Items the Chief of Staff closed.
+      value:
+        items:
+          - item:
+              id: 5d0e2f1a-7b3c-4c8e-9a12-3f4b5c6d7e8f
+              botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+              checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+              title: Reply to Rosa about the renewal
+              detail: Rosa asked for the signed renewal by Friday.
+              sourceApp: Gmail
+              sourceRef: gmail/search
+              sourceLink: null
+              status: superseded
+              pingId: null
+              deliveredAt: null
+              resolvedAt: '2026-12-08T08:01:40Z'
+              createdAt: '2026-12-08T07:10:00Z'
+            outcome: held
+            raisedAsItemId: null
+            closedAt: '2026-12-08T08:01:40Z'
         nextCursor: null

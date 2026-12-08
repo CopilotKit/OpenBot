@@ -20,6 +20,7 @@ import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PageShell } from "@/components/layout/page-shell";
 import { DeleteAccountSection } from "@/components/settings/delete-account";
+import { forgetBeingDeleted } from "@/lib/account-deletion/being-deleted";
 import { signedInUser } from "@/lib/auth/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -132,6 +133,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  // Deleted: the app would give way to the page that says so. The next test starts afresh.
+  forgetBeingDeleted();
   queryClient.clear();
   globalThis.fetch = originalFetch;
 });

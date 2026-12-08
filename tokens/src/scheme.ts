@@ -6,8 +6,8 @@
  * here, never in a copy. A new color is a change to the scheme: agree it first, then add it here
  * with a light and a dark value (docs/app-guidelines.md).
  *
- * The names are shadcn's, so a stock shadcn theme drops in, plus `success`, `warning` and the
- * empty-state pattern's color.
+ * The names are shadcn's, so a stock shadcn theme drops in, plus `success`, `warning`,
+ * `in-progress` and the empty-state pattern's color.
  *
  * A color is never renamed or removed. A customer's theme (brand.yaml's `skin.stylesheet`) sets
  * these names, and a theme that sets one the scheme no longer has would quietly stop working. Change
@@ -34,6 +34,8 @@ export const MEANING = {
   success: "What worked, or is working.",
   warning:
     "What needs the person: something waits on them, or may not go as they expect. Never decoration.",
+  "in-progress":
+    "What is under way and has no outcome yet: a run, a task or a step that hasn't finished.",
   border: "Lines between things.",
   input: "A field's border.",
   ring: "Focus.",
@@ -58,38 +60,47 @@ export type Token = keyof typeof MEANING;
 export type Palette = Record<Token, string>;
 
 /*
- * Three surfaces, darkest to lightest, the way Linear draws them: the frame (the sidebar's tint,
- * which the window edge shares), the panel the page sits in, and the white cards on it. Every gray
- * is Tailwind's slate at the gray's own lightness. CopilotKit's lavender is kept for what it marks:
- * the ring is its periwinkle, and the selected sidebar row is a lilac tint.
+ * Three surfaces, darkest to lightest: the frame (the sidebar's tint, which the window edge shares),
+ * the panel the page sits in, and the white cards on it. The values are the light mode of the
+ * Figma UI Kit's `Semantic` collection (2026-12-03): a neutral near-white panel, blue-gray fills on
+ * Tailwind slate's hues, and a near-black blue for text and the main action. Secondary and accent
+ * are one pale blue; muted is a step deeper and is the frame's tint too. CopilotKit's lavender is
+ * kept for what it marks: the ring is the kit's lavender, and the selected sidebar row is a lilac
+ * tint.
  */
 const light: Palette = {
-  background: "oklch(0.983 0.003 247.9)",
-  foreground: "oklch(0.108 0.042 264.7)",
+  background: "oklch(0.985 0 0)",
+  foreground: "oklch(0.179 0.02 252.2)",
   card: "oklch(1 0 0)",
-  "card-foreground": "oklch(0.108 0.042 264.7)",
+  "card-foreground": "oklch(0.179 0.02 252.2)",
   popover: "oklch(1 0 0)",
-  "popover-foreground": "oklch(0.108 0.042 264.7)",
-  primary: "oklch(0.108 0.042 264.7)",
+  "popover-foreground": "oklch(0.179 0.02 252.2)",
+  primary: "oklch(0.179 0.02 252.2)",
   "primary-foreground": "oklch(1 0 0)",
-  secondary: "oklch(0.956 0.009 250.2)",
-  "secondary-foreground": "oklch(0.108 0.042 264.7)",
-  muted: "oklch(0.956 0.009 250.2)",
-  "muted-foreground": "oklch(0.506 0.045 257.4)",
-  accent: "oklch(0.956 0.009 250.2)",
-  "accent-foreground": "oklch(0.108 0.042 264.7)",
+  secondary: "oklch(0.962 0.011 252.1)",
+  "secondary-foreground": "oklch(0.179 0.02 252.2)",
+  muted: "oklch(0.936 0.009 264.5)",
+  "muted-foreground": "oklch(0.46 0.014 248.1)",
+  accent: "oklch(0.962 0.011 252.1)",
+  "accent-foreground": "oklch(0.179 0.02 252.2)",
   destructive: "oklch(0.46 0.173 22.6)",
-  success: "oklch(0.514 0.1 167.2)",
-  warning: "oklch(0.521 0.143 47.7)",
+  success: "oklch(0.461 0.0903 168.6)",
   /*
-   * Every line (`border`, `input`, `sidebar-border`) is the text color at one strength: 10% here,
-   * 12% in dark. That is about 1.25:1 against a card in light and 1.38:1 in dark, as light as the
-   * lines in ChatGPT, Claude and Grok. A line is never the only cue of a control: a checkbox's or a
-   * radio's edge is `muted-foreground` (docs/design-system.md).
+   * The kit's warning/25, a step deeper than its warning (warning/30, #a84900): a badge draws its
+   * words in the status color on its 10% tint, and #a84900 reads at 4.20:1 there over a muted row.
    */
-  border: "oklch(0.108 0.042 264.7 / 10%)",
-  input: "oklch(0.108 0.042 264.7 / 10%)",
-  ring: "oklch(0.638 0.167 276.1)",
+  warning: "oklch(0.492 0.143 44)",
+  "in-progress": "oklch(0.448 0.189 261.7)",
+  /*
+   * Every line (`border`, `input`, `sidebar-border`) is one opaque gray, the design's `Lines/border`:
+   * #E7E7E8 here, #2B323A in dark. That is about 1.24:1 against a card in light and 1.38:1 in dark;
+   * on a gray fill it is fainter: 1.11:1 on `secondary` in light, and 1.03:1 on `muted` and the
+   * sidebar, which are nearly its own gray. A line is never the only cue of a control: a
+   * checkbox's or a radio's edge is `muted-foreground` (docs/design-system.md).
+   */
+  border: "oklch(0.928 0.001 252)",
+  input: "oklch(0.928 0.001 252)",
+  ring: "oklch(0.607 0.09 271.7)",
   /*
    * The chart series are OpenBot's own hues: the brand blue, warning's amber, success's teal,
    * destructive's rose and the sidebar's violet. Each is clearly colourful and at least 3:1 against
@@ -102,58 +113,63 @@ const light: Palette = {
   "chart-4": "oklch(0.5 0.2 18)",
   "chart-5": "oklch(0.6 0.2 286)",
   "empty-pattern-color": "oklch(0.746 0.117 279.9)",
-  sidebar: "oklch(0.948 0.01 251.8)",
-  "sidebar-foreground": "oklch(0.108 0.042 264.7)",
-  "sidebar-primary": "oklch(0.108 0.042 264.7)",
+  sidebar: "oklch(0.936 0.009 264.5)",
+  "sidebar-foreground": "oklch(0.179 0.02 252.2)",
+  "sidebar-primary": "oklch(0.179 0.02 252.2)",
   "sidebar-primary-foreground": "oklch(1 0 0)",
   "sidebar-accent": "oklch(0.832 0.085 281.4 / 30%)",
-  "sidebar-accent-foreground": "oklch(0.108 0.042 264.7)",
-  "sidebar-border": "oklch(0.108 0.042 264.7 / 10%)",
-  "sidebar-ring": "oklch(0.638 0.167 276.1)",
+  "sidebar-accent-foreground": "oklch(0.179 0.02 252.2)",
+  "sidebar-border": "oklch(0.928 0.001 252)",
+  "sidebar-ring": "oklch(0.607 0.09 271.7)",
 };
 
 /*
- * The same three surfaces on a near-black blue-gray ground: the frame darkest, the cards lightest.
- * The grays are slate with its hue moved from 265 to 252 and 40% of its tint: slate's own dark
- * leans indigo, which reads as purple.
- * Secondary and muted fills are lighter than the cards, as shadcn's dark fills are, so a button or
- * badge never reads as a hole.
+ * The same three surfaces on a near-black blue-gray ground, from the dark mode of the same
+ * `Semantic` collection: the frame darkest, the cards lightest. Every gray sits on one hue, 252,
+ * with a faint tint: slate's own dark leans indigo, which reads as purple.
+ * The fills are lighter than the cards, as shadcn's dark fills are, so a button or badge never
+ * reads as a hole: secondary a step above the card, muted and accent a step above that.
  */
 const dark: Palette = {
-  background: "oklch(0.182 0.017 252)",
-  foreground: "oklch(0.956 0.004 252)",
-  card: "oklch(0.212 0.017 252)",
-  "card-foreground": "oklch(0.956 0.004 252)",
-  popover: "oklch(0.212 0.017 252)",
-  "popover-foreground": "oklch(0.956 0.004 252)",
-  primary: "oklch(0.956 0.004 252)",
-  "primary-foreground": "oklch(0.108 0.017 252)",
-  secondary: "oklch(0.253 0.017 252)",
-  "secondary-foreground": "oklch(0.956 0.004 252)",
-  muted: "oklch(0.253 0.017 252)",
-  "muted-foreground": "oklch(0.69 0.016 252)",
-  accent: "oklch(0.28 0.016 252)",
-  "accent-foreground": "oklch(0.956 0.004 252)",
-  destructive: "oklch(0.792 0.121 16.4)",
-  success: "oklch(0.832 0.13 170.1)",
-  warning: "oklch(0.828 0.189 84.4)",
-  border: "oklch(0.956 0.004 252 / 12%)",
-  input: "oklch(0.956 0.004 252 / 12%)",
-  ring: "oklch(0.713 0.151 277.7)",
+  background: "oklch(0.179 0.02 252.2)",
+  foreground: "oklch(0.962 0.011 252.1)",
+  card: "oklch(0.206 0.019 252.1)",
+  "card-foreground": "oklch(0.962 0.011 252.1)",
+  popover: "oklch(0.206 0.019 252.1)",
+  "popover-foreground": "oklch(0.962 0.011 252.1)",
+  primary: "oklch(0.962 0.011 252.1)",
+  "primary-foreground": "oklch(0.179 0.02 252.2)",
+  secondary: "oklch(0.253 0.016 252.4)",
+  "secondary-foreground": "oklch(0.962 0.011 252.1)",
+  muted: "oklch(0.33 0.015 252.3)",
+  "muted-foreground": "oklch(0.719 0.012 252.1)",
+  accent: "oklch(0.33 0.015 252.3)",
+  "accent-foreground": "oklch(0.962 0.011 252.1)",
+  /*
+   * The kit's destructive (#f6a8af) at its hue and chroma, a shade lighter: its words on a
+   * `destructive/20` hover over a muted row read at 4.5:1, where the kit's own reach 4.29:1.
+   */
+  destructive: "oklch(0.829 0.092 13.4)",
+  success: "oklch(0.782 0.1307 173)",
+  warning: "oklch(0.783 0.156 60.7)",
+  "in-progress": "oklch(0.821 0.089 262.1)",
+  border: "oklch(0.314 0.017 251.8)",
+  input: "oklch(0.314 0.017 251.8)",
+  ring: "oklch(0.607 0.09 271.7)",
   "chart-1": "oklch(0.58 0.2 264)",
   "chart-2": "oklch(0.76 0.168 66)",
   "chart-3": "oklch(0.86 0.17 170)",
   "chart-4": "oklch(0.6 0.2 18)",
   "chart-5": "oklch(0.76 0.128 286)",
   "empty-pattern-color": "oklch(0.832 0.085 281.4)",
-  sidebar: "oklch(0.156 0.017 252)",
-  "sidebar-foreground": "oklch(0.956 0.004 252)",
-  "sidebar-primary": "oklch(0.956 0.004 252)",
-  "sidebar-primary-foreground": "oklch(0.108 0.017 252)",
+  sidebar: "oklch(0.113 0.011 251.8)",
+  "sidebar-foreground": "oklch(0.962 0.011 252.1)",
+  "sidebar-primary": "oklch(0.962 0.011 252.1)",
+  "sidebar-primary-foreground": "oklch(0.179 0.02 252.2)",
   "sidebar-accent": "oklch(0.832 0.085 281.4 / 12%)",
-  "sidebar-accent-foreground": "oklch(0.956 0.004 252)",
-  "sidebar-border": "oklch(0.956 0.004 252 / 12%)",
-  "sidebar-ring": "oklch(0.713 0.151 277.7)",
+  "sidebar-accent-foreground": "oklch(0.962 0.011 252.1)",
+  "sidebar-border": "oklch(0.314 0.017 251.8)",
+  "sidebar-ring": "oklch(0.607 0.09 271.7)",
 };
 
 export const scheme = { light, dark } as const;

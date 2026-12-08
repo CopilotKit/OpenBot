@@ -7,19 +7,22 @@ the same way any other message from that Bot does.
 
 ## One list
 
-Routines, goals and check-ins are one list, on each Bot's Routines page (`/bots/<id>/routines`) and,
-for every Bot at once, on Routines in the main menu (`/routines`). A goal is a routine with an
-outcome to reach. A check-in is a routine that only tells you. They stay three stores on the server
-(routines, goals in `responsibilities`, check-ins in `proactive` settings), and the page reads all
+Routines, goals and proactive checks are one list, on each Bot's Routines page (`/bots/<id>/routines`)
+and, for every Bot at once, on Routines in the main menu (`/routines`). A goal is a routine with an
+outcome to reach. A proactive check is a routine that only tells you: it is how a Bot's
+**Proactivity** watches one thing. The API still calls one a check-in (`checkIn`). They stay three
+stores on the server (routines, goals in `responsibilities`, proactive checks in `proactive`
+settings), and the page reads all
 three and draws them together (`app/src/lib/routines/merged.ts`).
 
 **Routines in the main menu is a box and the routines grouped by Bot.** Under its heading sits one
 box (`RoutineBox`): say what a Bot should do and when in a sentence, and press Send or Enter. It is
 a taller rectangle, a few lines high, and it is Home's message box with only its `@` menu. Name the
 Bot with **@**; with no @, OpenBot picks the Bot as Home does (see [The box](#the-box)). Below the
-box are the person's routines, goals and check-ins in one group per Bot (`BotGroupSection`). A page
+box are the person's routines, goals and proactive checks in one group per Bot (`BotGroupSection`). A page
 with no routine on it also offers three example sentences; pressing one only types it into the box.
-The page has no title row and no New routine button: the box is how a routine is made. If one of
+The page has the usual heading ("Give your Bots some work" while it is empty) and no New routine
+button: the box is how a routine is made. If one of
 the reads fails, the groups that did load stay and a line above them says which part is missing
 ("Couldn't load your goals").
 
@@ -29,17 +32,17 @@ drawn as "A Bot", without a link. A Bot that is in both lists for a moment after
 unhidden is one group, in the shown position (`routinesByBot`, `app/src/lib/routines/by-bot.ts`).
 A Bot with nothing to show has no group.
 
-Each row is one line: an icon (a clock for a routine, a target for a goal, an eye for a check-in; a
-spinner while it is running, a pause mark while it is off), its name, and **one fact** about it. The
+Each row is one line: an icon (a clock for a routine, a target for a goal, an eye for a proactive check,
+marked **Proactive**; a spinner while it is running, a pause mark while it is off), its name, and **one fact** about it. The
 fact is the first of these that applies (`rowFact`):
 
 1. **Running now**, while it is working: a run that has started and not finished, or for a goal, one
-   of the routines that run it; for a check-in, while it is checking.
+   of the routines that run it; for a proactive check, while it is checking.
 2. **What went wrong last time**, in amber: a failed or skipped run, "Its conversation was deleted",
-   or "Couldn't check last time" for a check-in. A goal has none of its own.
+   or "Couldn't check last time" for a proactive check. A goal has none of its own.
 3. **Paused**, or for a goal **Completed**, dimmed.
 4. **When it starts**: a routine's schedule (with its time zone when that is not the reader's), a
-   goal's starts in words, or "Checks" and how often for a check-in.
+   goal's starts in words, or "Checks" and how often for a proactive check.
 
 Inside a group the rows run in five bands (`band`), and a tie keeps the order the lists came in:
 
@@ -50,21 +53,21 @@ Inside a group the rows run in five bands (`band`), and a tie keeps the order th
 5. Off: paused, or a goal that is completed.
 
 A row opens the record it came from: `/routines/schedules/<id>`, `/routines/goals/<id>` or
-`/routines/check-ins/<id>`.
+`/routines/check-ins/<id>` (the address keeps the API's name).
 
 A Bot's own Routines page keeps its rows, every one the same sentence in four parts:
 
-- **What** it is: the routine's instruction, the goal's title, or the Bot's check-in.
+- **What** it is: the routine's instruction, the goal's title, or what the Bot's proactive check watches.
 - **Starts**: a routine's schedule; for a goal, the routines that run it and the events that wake
-  it, or when you ask; for a check-in, at most once an hour.
+  it, or when you ask; for a proactive check, at most once an hour.
 - **Does**: whether it acts, or only tells you.
 - **Until**: until you stop it, or, for a goal, the outcome that completes it.
 
 A routine that runs a goal is not a row of its own: it is one of that goal's starts, so the goal's
-row carries it. Rows that are working (on, active, not paused) come first. The switch for check-ins
-from all your Bots is not on Routines: it is **Check-ins**, the first section of Settings →
-Notifications (`CheckInsSection`), in every edition. In the team edition an admin turns check-ins
-on or off for everybody, and limits them, in Admin → Routines.
+row carries it. Rows that are working (on, active, not paused) come first. The switch for proactivity
+from all your Bots is not on Routines: it is **Proactivity**, the first section of Settings →
+Notifications (`CheckInsSection`), in every edition. In the team edition an admin turns proactivity
+on or off for everybody, and limits it, in Admin → Routines.
 
 Old addresses redirect here: `/responsibilities` to Routines, and
 `/bots/<id>/responsibilities` to the Bot's Routines page.
@@ -78,7 +81,7 @@ Three ways, and either of the first two writes a routine or a goal with the same
   when a sentence needs more; either opens one screen (`/routines/new`). It asks, in order: **Bot**,
   **What to do**, **It should** (Act for you or Only tell you), **Starts** (On a schedule, When
   something happens, or Now, once), **Done when** (optional), **Posts in**, and **Name**. It does
-  not ask whether you want a routine, a goal or a check-in; the answers decide: `planRoutine`
+  not ask whether you want a routine, a goal or a proactive check; the answers decide: `planRoutine`
   (`app/src/lib/routines/plan.ts`) turns them into a plan, and `createFromPlanMutationOptions`
   writes it:
   - Act on a schedule with nothing in Done when is a routine
@@ -87,14 +90,16 @@ Three ways, and either of the first two writes a routine or a goal with the same
   - Act on a schedule with an outcome is a goal that ends when met, plus a routine that runs it.
   - Act when something happens is a goal with that subscription.
   - Now, once is a goal, run at once.
-  - Only tell you is a check-in, with **How often** in place of Starts and Done when. It is offered
-    only while an admin allows check-ins.
+  - Only tell you is a proactive check, with **How often** in place of Starts and Done when. It is
+    offered only while an admin allows proactivity.
 
   A Bot's own Routines page opens the same screen with that Bot already chosen. If a goal is saved but its schedule is refused, the goal is paused, and
   the screen says why its schedule was refused.
 - **Ask a Bot**, in a conversation: "every weekday at 9, post the standup notes here." Anything the
   form's schedules do not cover ("every other Tuesday") goes this way. The same Bot can list what is
-  standing, change one, or delete one, all by being asked. There is no edit form.
+  standing, change one, or delete one, all by being asked. A scheduled routine's name, instruction,
+  schedule and time zone can also be changed with **Edit** on its own page
+  (`/routines/schedules/<id>/edit`).
 
 ### The box
 
@@ -130,17 +135,17 @@ the two calls New routine makes, so the same rules decide what kind of thing it 
 - A sentence that acts on a schedule is a **routine**.
 - One that acts on a schedule toward an outcome ("until the contract is signed") is a **goal on a
   schedule**: a goal that ends when met, with **Done when** the outcome, and a routine that runs it.
-- One that only tells you is a **check-in**, with how often it checks.
+- One that only tells you is a **proactive check**, with how often it checks.
 
 The schedule and time zone the sentence gave are written as given, so "every other Tuesday" or "9am
 Eastern" is not turned into the picker's nearest shape. When the Bot is not told where to post, a new
 conversation is made and named after the routine, as the form does. The line then says "*Bot* took
 "*name*" · *when it starts*", with when it starts in the words its row uses ("Weekdays at 09:00",
 with the time zone when it isn't the reader's), read from what the server made. It offers **Open**,
-which goes to the new routine, goal or check-in, and **Undo**.
+which goes to the new routine, goal or proactive check, and **Undo**.
 
 **Undo** deletes what was just made: the routine; a goal and the routine that runs it; or the
-check-in (`undoMadeMutationOptions`). The line then reads "Removed." Undo is offered only on that
+proactive check (`undoMadeMutationOptions`). The line then reads "Removed." Undo is offered only on that
 line; later, a routine is deleted from its own page as before.
 
 No line has a close button. A line goes when the next sentence is sent or the page is left.
@@ -163,14 +168,14 @@ own rules are refused in the line; the rules are the form's (`brokenRules`,
 
 **The refusals.** The line is amber, says why, and keeps the sentence in the box so it can be
 changed. The server refuses, each in a sentence of its own, what a routine can't do: running more
-often than every 15 minutes, a check-in that looks other than every hour, every 4 hours, twice a day
+often than every 15 minutes, a proactive check that looks other than every hour, every 4 hours, twice a day
 or once a day, a web page to watch, something once at a set time ("tomorrow at 9"), a schedule five
-cron fields can't say, an app the Bot can't read, and a check-in for a Bot that can't read any of
+cron fields can't say, an app the Bot can't read, and a proactive check for a Bot that can't read any of
 your apps yet. The last two come with **Connect**, which opens Connections. It never moves a
 sentence to the nearest thing allowed, because a moved time is a guessed time. The box refuses two
-more before it writes anything: an admin has turned check-ins off ("Your admin turned check-ins
-off, so *Bot* can only act for you."), and the Bot already has a check-in on that subject ("*Bot*
-already checks in on "*subject*"."). The 20-enabled cap and the 15-minute floor
+more before it writes anything: an admin has turned proactivity off ("Your admin turned proactivity
+off, so *Bot* can only act for you."), and the Bot already has a proactive check on that subject
+("*Bot* already watches "*subject*"."). The 20-enabled cap and the 15-minute floor
 (see below) still apply at the write, and so does taking back a goal whose schedule is refused. A
 write that fails says why and keeps the sentence. A write that may have been saved (its answer never
 came back, or a goal whose schedule was refused could not be taken back) says "It may have been

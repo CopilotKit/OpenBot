@@ -9,6 +9,9 @@ import type { AccountDeletionReceipt } from "./accountDeletionReceipt";
 export interface DeletedAccount {
   /** deleted. */
   status: string;
-  /** What the deletion did, per system: the same receipt getAccountDeletionReceipt answers by its id. Absent from a server from before receipts. */
+  /**
+   * Deprecated: the apps no longer show a receipt, and there is nothing to read instead. What the deletion did, per system: the same receipt getAccountDeletionReceipt answers by its id. Absent from a server from before receipts.
+   * @deprecated
+   */
   receipt?: AccountDeletionReceipt;
 }

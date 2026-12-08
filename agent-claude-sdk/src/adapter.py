@@ -111,6 +111,14 @@ def offered_names(tool_names):
 # search (code.claude.com/docs/en/mcp, "Mark a tool to load upfront or stay deferred").
 ALWAYS_LOAD = "anthropic/alwaysLoad"
 
+# OpenBot's screen guide: where in OpenBot a task is done, and the way a person shows a Bot how by
+# hand (the Recorder). Named after the settings app like an app action, so it stayed behind the search
+# with the rest of OpenBot settings, and the model saw it only if it searched for it. FOUND IN THE
+# END-TO-END TEST: asked to learn a task by watching the person, it never searched, and offered to
+# watch in its own browser in 8 runs of 8. The built-in engine sends it on every step too
+# (`SETTINGS_IN_FRONT` in the server's tool-search.ts).
+HOW_DO_I = "mcp__openbot-settings__how_do_i"
+
 
 def loaded_upfront(input_data):
     """The tools Claude Code is to hold from the start of the session instead of finding them.
@@ -123,8 +131,10 @@ def loaded_upfront(input_data):
       used on most turns.
     - Every tool this conversation has already called: what a follow-up is most likely to need.
     - Every tool OpenBot's own search found in this conversation (`found`).
+    - OpenBot's screen guide, `how_do_i` (`HOW_DO_I`).
 
-    An app's other actions, the hundreds, stay behind the search.
+    An app's other actions, the hundreds, stay behind the search, and so do OpenBot settings' other
+    tools.
     """
     names = {tool.name for tool in input_data.tools or []}
     called = {
@@ -136,7 +146,10 @@ def loaded_upfront(input_data):
     return {
         name
         for name in names
-        if not name.startswith("mcp__") or name in called or name in found(input_data)
+        if not name.startswith("mcp__")
+        or name == HOW_DO_I
+        or name in called
+        or name in found(input_data)
     }
 
 

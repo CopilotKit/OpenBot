@@ -8364,11 +8364,13 @@ fn show_setup<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String>
 }
 
 /// The setup screens' background in light and in dark, which the macOS title bar takes while they
-/// show. The same values as `--surface-main` in styles.css (OpenBot's `--sidebar`, in sRGB).
+/// show: `--surface-main` in styles.css (OpenBot's `--sidebar`, in sRGB), read from the palette
+/// `bun run tokens:generate` writes into `first_paint`, so the bar and the window's ground can't
+/// drift from the scheme or from each other.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-const SETUP_BACKGROUND: tauri::window::Color = tauri::window::Color(0xe9, 0xee, 0xf4, 0xff);
+const SETUP_BACKGROUND: tauri::window::Color = ground_color(first_paint::LIGHT);
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-const SETUP_BACKGROUND_DARK: tauri::window::Color = tauri::window::Color(0x07, 0x0d, 0x14, 0xff);
+const SETUP_BACKGROUND_DARK: tauri::window::Color = ground_color(first_paint::DARK);
 
 /// Whether `url` is the setup page rather than OpenBot.
 fn on_setup_page<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url) -> bool {
@@ -8404,7 +8406,7 @@ fn setup_palette<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> first_paint::P
 
 /// The setup screens' ground as a window colour.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-fn ground_color(palette: first_paint::Palette) -> tauri::window::Color {
+const fn ground_color(palette: first_paint::Palette) -> tauri::window::Color {
     let (red, green, blue) = palette.ground;
     tauri::window::Color(red, green, blue, 0xff)
 }
@@ -22569,12 +22571,20 @@ mod tests {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     #[test]
     fn the_windows_title_bar_is_dark_from_its_first_show_and_redrawn_on_every_change() {
+        // The caption is the setup ground from the scheme, as a COLORREF (0x00BBGGRR).
+        let caption = |dark: bool| {
+            let (red, green, blue) = first_paint::palette(dark).ground;
+            u32::from(red) | u32::from(green) << 8 | u32::from(blue) << 16
+        };
         let dark = title_bar_attributes(Some(true));
         assert_eq!(dark[0], (IMMERSIVE_DARK_MODE, 1), "{dark:?}");
-        assert!(dark.contains(&(CAPTION_COLOR, 0x0014_0d07)), "{dark:?}");
+        assert!(dark.contains(&(CAPTION_COLOR, caption(true))), "{dark:?}");
         let light = title_bar_attributes(Some(false));
         assert_eq!(light[0], (IMMERSIVE_DARK_MODE, 0), "{light:?}");
-        assert!(light.contains(&(CAPTION_COLOR, 0x00f4_eee9)), "{light:?}");
+        assert!(
+            light.contains(&(CAPTION_COLOR, caption(false))),
+            "{light:?}"
+        );
         // Windows's own colours, and the window's theme left to decide its dark or light.
         let own = title_bar_attributes(None);
         assert!(own

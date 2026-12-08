@@ -4,15 +4,11 @@
  *
  * The API deletes the account in the one request that asks for it (`requestAccountDeletion`, api/openapi.yaml).
  * The same request, sent again, finishes a deletion that stopped partway. The page for such a deletion is
- * ./deletion-gate.tsx. What the deletion did, per system, is its receipt (app/deletion-receipt.tsx).
+ * ./deletion-gate.tsx.
  *
  * Imports nothing that needs a phone, so it can be tested.
  */
-import type {
-  AccountDeletionBlocker,
-  AccountDeletionReceipt,
-  AccountDeletionReceiptSystem,
-} from "./api/generated/model";
+import type { AccountDeletionBlocker } from "./api/generated/model";
 
 /** The words the person types, as the API matches them: without regard to case or the spaces around them. */
 export const DELETE_PHRASE = "delete my account";
@@ -143,121 +139,6 @@ export function blockerWayOn(blocker: AccountDeletionBlocker): BlockerWayOn {
   return "leave";
 }
 
-/*
- * The receipt of an account deletion (getAccountDeletionReceipt): for each system that held something of the
- * person's, what became of it, in the server's own words. Read with no sign-in, by its random id, for 30 days after
- * the account is gone. Grouped as the web app groups it (app/src/lib/account-deletion/receipt.ts), under the same
- * headings; mobile/tests/account-deletion.test.ts holds the two together.
- */
-
-/** The groups a receipt's lines are shown under. An outcome this app doesn't know goes under `other`, never `deleted`. */
-export type ReceiptGroupKind =
-  | "pending"
-  | "deleted"
-  | "anonymized"
-  | "kept"
-  | "skipped"
-  | "other";
-
-export type ReceiptGroup = {
-  kind: ReceiptGroupKind;
-  title: string;
-  description: string;
-  systems: AccountDeletionReceiptSystem[];
-};
-
-const KNOWN_OUTCOMES: Record<string, ReceiptGroupKind> = {
-  deleted: "deleted",
-  anonymized: "anonymized",
-  kept: "kept",
-  pending: "pending",
-  skipped: "skipped",
-};
-
-/**
- * The heading and the sentence under it, for each group: the web app's, but for what is still being deleted, which
- * the phone reads again when it comes back to the front or on a pull, never on a timer (docs/app-guidelines.md).
- */
-export const RECEIPT_WORDS: Record<
-  ReceiptGroupKind,
-  { title: string; description: string }
-> = {
-  pending: {
-    title: "Still being deleted",
-    description:
-      "OpenBot is still deleting these. Pull down to see the latest.",
-  },
-  deleted: {
-    title: "Deleted",
-    description: "These are gone for good, or there was nothing to delete.",
-  },
-  anonymized: {
-    title: "Kept without your name",
-    description: "Other people still need these, so your name is taken off.",
-  },
-  kept: {
-    title: "Kept",
-    description:
-      "These are kept for a reason. Each one says why and for how long.",
-  },
-  skipped: {
-    title: "Not deleted",
-    description: "These weren't deleted. Each one says why.",
-  },
-  other: {
-    title: "Other",
-    description: "Each of these says what happened.",
-  },
-};
-
-/** Which group a line goes under: its outcome, or `other` for one this app doesn't know. */
-export function receiptGroupOf(system: { outcome: string }): ReceiptGroupKind {
-  return Object.hasOwn(KNOWN_OUTCOMES, system.outcome)
-    ? (KNOWN_OUTCOMES[system.outcome] as ReceiptGroupKind)
-    : "other";
-}
-
-/** Whether the account is gone: `deleted` only. A state this app doesn't know reads as still deleting, as the API says. */
-export function receiptFinished(receipt: { status: string }): boolean {
-  return receipt.status === "deleted";
-}
-
-/**
- * The receipt's lines under their headings, each group in the order the server listed its lines, empty groups left
- * out. While it is finishing, what is still being deleted comes first; once the account is gone, what was deleted.
- */
-export function receiptGroups(receipt: AccountDeletionReceipt): ReceiptGroup[] {
-  const order: ReceiptGroupKind[] = receiptFinished(receipt)
-    ? ["deleted", "anonymized", "kept", "pending", "skipped", "other"]
-    : ["pending", "deleted", "anonymized", "kept", "skipped", "other"];
-  return order
-    .map((kind) => ({
-      kind,
-      ...RECEIPT_WORDS[kind],
-      systems: receipt.systems.filter(
-        (system) => receiptGroupOf(system) === kind,
-      ),
-    }))
-    .filter((group) => group.systems.length > 0);
-}
-
-/**
- * The receipt id a refusal carries: a deletion that stopped partway (503), or one another request is finishing
- * (409). Undefined from an OpenBot from before receipts, and for every other refusal.
- */
-export function receiptIdOf(error: unknown): string | undefined {
-  if (typeof error !== "object" || error === null) return undefined;
-  const body = (error as { body?: unknown }).body;
-  if (typeof body !== "object" || body === null) return undefined;
-  const id = (body as { receiptId?: unknown }).receiptId;
-  return typeof id === "string" && id.length > 0 ? id : undefined;
-}
-
-/** The receipt page's address on the person's OpenBot, which opens in any browser with no sign-in. */
-export function receiptAddress(serverUrl: string, receiptId: string): string {
-  return `${serverUrl}/account-deletion-receipts/${encodeURIComponent(receiptId)}`;
-}
-
 /** How many times a deletion that stopped partway, or one another request is making, is sent again by itself. */
 export const DELETE_AGAIN_TIMES = 3;
 
@@ -272,17 +153,16 @@ export function deleteAgainAfterMs(
 /**
  * How sending the deletion ended, after sending it again by itself where the API says to:
  *
- * - `deleted`: the account is gone. `receipt` is what it did, absent from an OpenBot from before receipts.
+ * - `deleted`: the account is gone.
  * - `gone`: the sign-in ended with a request (the account went, another request finishing it, or an answer lost on
- *   the way back). `receiptId` is the receipt a refusal on the way carried, when one did.
- * - `finishing`: it still stops partway, or another request is still deleting it, and OpenBot keeps a receipt of
- *   it: the being-deleted page shows what is done and what is still being deleted.
- * - `refused`: anything else, for the screen to say: `kind` is what it needs next, `failure` what was thrown.
+ *   the way back).
+ * - `refused`: anything else, for the screen to say: `refusal` is what it needs next, `failure` what was thrown. A
+ *   deletion still stopping partway, or still being made by another request, ends here too: the person presses
+ *   Delete account again.
  */
 export type DeleteOutcome =
-  | { kind: "deleted"; receipt: AccountDeletionReceipt | undefined }
-  | { kind: "gone"; receiptId: string | undefined }
-  | { kind: "finishing"; receiptId: string }
+  | { kind: "deleted" }
+  | { kind: "gone" }
   | { kind: "refused"; refusal: RefusalKind; failure: unknown };
 
 /**
@@ -291,17 +171,14 @@ export type DeleteOutcome =
  * asked (`wait`), before the person is asked to do anything.
  */
 export async function deleteAccountSendingAgain(
-  send: () => Promise<{ receipt?: AccountDeletionReceipt } | undefined>,
+  send: () => Promise<unknown>,
   wait: (ms: number) => Promise<void>,
 ): Promise<DeleteOutcome> {
-  let receiptId: string | undefined;
   for (let attempt = 0; ; attempt += 1) {
     try {
-      const deleted = await send();
-      return { kind: "deleted", receipt: deleted?.receipt };
+      await send();
+      return { kind: "deleted" };
     } catch (failure) {
-      receiptId = receiptIdOf(failure) ?? receiptId;
-      rememberReceiptId(receiptId);
       const refusal = refusalKind(failure);
       const again = refusal === "incomplete" || refusal === "under-way";
       if (again && attempt < DELETE_AGAIN_TIMES) {
@@ -314,40 +191,10 @@ export async function deleteAccountSendingAgain(
         );
         continue;
       }
-      if (refusal === "gone") return { kind: "gone", receiptId };
-      if (again && receiptId) return { kind: "finishing", receiptId };
+      if (refusal === "gone") return { kind: "gone" };
       return { kind: "refused", refusal, failure };
     }
   }
-}
-
-/*
- * What the phone holds of a deletion's receipt between the request and the screen that shows it: the receipt an
- * answer carried, so the screen shows it without asking again once the sign-in is gone, and the id the last refusal
- * carried, so a deletion another request finished still has its receipt. In memory only.
- */
-const keptReceipts = new Map<string, AccountDeletionReceipt>();
-let lastReceiptId: string | undefined;
-
-/** Keep a receipt an answer carried, for the receipt screen. */
-export function keepReceipt(receipt: AccountDeletionReceipt): void {
-  keptReceipts.set(receipt.id, receipt);
-  lastReceiptId = receipt.id;
-}
-
-/** The receipt an answer carried, if this phone was given it. */
-export function keptReceipt(id: string): AccountDeletionReceipt | undefined {
-  return keptReceipts.get(id);
-}
-
-/** Keep the receipt id a refusal carried. Nothing to keep is kept as nothing. */
-export function rememberReceiptId(id: string | undefined): void {
-  if (id) lastReceiptId = id;
-}
-
-/** The last receipt id this phone was told. */
-export function rememberedReceiptId(): string | undefined {
-  return lastReceiptId;
 }
 
 /** Whether what the person typed is the organization's name, which deleting it waits for, as the web app does. */

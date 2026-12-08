@@ -59,6 +59,10 @@ const DRAWN_SAID =
   "Here's a budget you can change. Edit any cost to see the total.";
 const ASK = "Make “Weekend trip budget” an artifact.";
 const MADE_SAID = "It's an artifact now, so you can keep it and share it.";
+/** Where this deployment's artifacts host is: the address a Bot's artifact tools answer with. */
+const ARTIFACTS_HOST = "http://artifacts.openbot.test";
+/** The same answer, with the artifact's link in the Bot's words, as a Bot often writes it. */
+const MADE_LINKED = "It's an artifact now: open the [trip budget](LINK).";
 
 const BOT = {
   ...getGetBotResponseMock().bot,
@@ -125,7 +129,7 @@ const ref = (id: string, title: string, kind: string) => ({
   title,
   kind,
   version: 1,
-  url: `http://artifacts.openbot.test/${id}`,
+  url: `${ARTIFACTS_HOST}/${id}`,
   visibility: "private",
 });
 
@@ -271,6 +275,8 @@ type Scene = {
   runs: { messages: { role: string; content?: unknown }[] }[];
   /** The thread's history, as the platform's read returns it. */
   stored: unknown[];
+  /** What the Bot says once it has made the artifact. */
+  made?: string;
 };
 let scene: Scene;
 
@@ -364,7 +370,11 @@ function run(input: {
         toolCallId: "create-budget",
         content: answer,
       },
-      { id: "budget-made", role: "assistant", content: MADE_SAID },
+      {
+        id: "budget-made",
+        role: "assistant",
+        content: scene.made ?? MADE_SAID,
+      },
     ];
     return sse([
       started,
@@ -383,7 +393,7 @@ function run(input: {
         content: answer,
         role: "tool",
       },
-      ...said("budget-made", MADE_SAID),
+      ...said("budget-made", scene.made ?? MADE_SAID),
       finished,
     ]);
   }
@@ -458,6 +468,7 @@ async function answer(request: Request): Promise<Response | undefined> {
       authProviders: [],
       ssoConfigured: false,
       ssoRequired: false,
+      artifactsUrl: ARTIFACTS_HOST,
     });
   if (/\/conversations\/[^/]+\/(activity|signal-busy)$/.test(path))
     return new Response(null, { status: 204 });
@@ -734,3 +745,149 @@ describe.skipIf(!asked)("Make this an artifact, under a drawn answer", () => {
           }
         }, 90_000);
 });
+
+/**
+ * THE ARTIFACT IT MADE OPENS IN THE APP, SIGNED IN, FROM ITS CARD AND FROM A LINK IN THE BOT'S WORDS.
+ *
+ * David, on OpenBot Cloud in the web app: "Make this an artifact", then the artifact in the chat
+ * opened the artifacts host in a new tab, which said he wasn't signed in. Heidi, in OpenBot Desktop:
+ * the same link opened Chrome on the same wall. Both are the person's own artifact, in the app
+ * where they are signed in, so both open it here: beside the conversation, with no new tab and no
+ * request to the artifacts host. The Desktop window runs Tauri's own opener script, word for word
+ * (tests/tauri-opener-script.ts), which sends a new-tab link to the system browser unless the
+ * app already took the click.
+ */
+const SURFACES = ["web app", "OpenBot Desktop"] as const;
+
+describe.skipIf(!asked)(
+  "the artifact Make this an artifact made opens in the app",
+  () => {
+    for (const engine of engines)
+      for (const surface of SURFACES)
+        test(`from its card and from the Bot's link, in ${surface}, ${engine}`, async () => {
+          const { TAURI_OPENER_INIT_SCRIPT } = await import(
+            "./tauri-opener-script"
+          );
+          scene = {
+            runs: [],
+            stored: [...HISTORY],
+            made: MADE_LINKED.replace("LINK", `${ARTIFACTS_HOST}/${BUDGET_ID}`),
+          };
+          const browser = browsers.get(engine);
+          if (!browser) throw new Error(`no ${engine}`);
+          const context = await browser.newContext({
+            viewport: { width: 1280, height: 900 },
+            reducedMotion: "reduce",
+          });
+          /*
+           * Every visit to the artifacts host's page, in this tab or another: none should happen. A
+           * page artifact's glimpse frames its content from the host with a signed ticket, as it
+           * always has; that frame is not a visit, so it goes where it always went.
+           */
+          const hostVisits: string[] = [];
+          await context.route(`${ARTIFACTS_HOST}/**`, (route) => {
+            const request = route.request();
+            if (
+              !request.isNavigationRequest() ||
+              request.frame().parentFrame() !== null
+            )
+              return route.fallback();
+            hostVisits.push(request.url());
+            return route.fulfill({
+              contentType: "text/html",
+              body: "<p>This artifact isn't there, or it hasn't been shared with you.</p>",
+            });
+          });
+          if (surface === "OpenBot Desktop") {
+            await context.addInitScript(() => {
+              const sent: string[] = [];
+              (window as unknown as { systemBrowser: string[] }).systemBrowser =
+                sent;
+              (
+                window as unknown as { __TAURI_INTERNALS__: unknown }
+              ).__TAURI_INTERNALS__ = {
+                transformCallback: () => 0,
+                unregisterCallback: () => {},
+                invoke: async (command: string, args?: { url?: unknown }) => {
+                  if (command === "plugin:opener|open_url")
+                    sent.push(String(args?.url));
+                  return null;
+                },
+              };
+            });
+            await context.addInitScript(TAURI_OPENER_INIT_SCRIPT);
+          }
+          const page = await context.newPage();
+          // Any tab opened after this one: a link that left the app.
+          const tabs: string[] = [];
+          context.on("page", (opened) => tabs.push(opened.url()));
+          page.on("pageerror", (error) => console.error(error));
+          const systemBrowser = () =>
+            page.evaluate(
+              () =>
+                (window as unknown as { systemBrowser?: string[] })
+                  .systemBrowser ?? [],
+            );
+          const name = (step: string) =>
+            `make-artifact-open-${step}-${surface.replace(/ /g, "-")}-${engine}`;
+          try {
+            await page.goto(`${origin}/channel/${CONVERSATION}`);
+            await page.getByText("Packing list").waitFor({ timeout: 15_000 });
+            const box = page.getByRole("textbox", { name: "Message" });
+            await box.click();
+            await box.fill(ASKED);
+            await page.getByRole("button", { name: "Send message" }).click();
+            await page.getByText("Total $430").waitFor({ timeout: 15_000 });
+            await page
+              .getByRole("button", { name: "Send message" })
+              .waitFor({ timeout: 15_000 });
+            await actionIn(page, "budget-surface").click();
+            const card = page.locator('[data-slot="artifact-card"]', {
+              hasText: "Weekend trip budget",
+            });
+            await card.waitFor({ timeout: 15_000 });
+            const link = page.getByRole("link", { name: "trip budget" });
+            await link.waitFor({ timeout: 15_000 });
+            await page
+              .getByRole("button", { name: "Send message" })
+              .waitFor({ timeout: 15_000 });
+            await shoot(page, name("1-made"));
+            // Still the artifact's own address, for Copy link and a link pasted somewhere else.
+            expect(await link.getAttribute("href")).toBe(
+              `${ARTIFACTS_HOST}/${BUDGET_ID}`,
+            );
+
+            // Its card's Open: beside the conversation.
+            await card
+              .getByRole("button", { name: "Open Weekend trip budget" })
+              .click();
+            await page.waitForURL(
+              (url) => url.searchParams.get("artifact") === BUDGET_ID,
+              { timeout: 10_000 },
+            );
+            await shoot(page, name("2-card-opened"));
+
+            // Back to the conversation alone, then the link in the Bot's words: the same.
+            await page.goto(`${origin}/channel/${CONVERSATION}`);
+            await link.waitFor({ timeout: 15_000 });
+            await page
+              .getByRole("button", { name: "Send message" })
+              .waitFor({ timeout: 15_000 });
+            await link.click();
+            await page.waitForURL(
+              (url) => url.searchParams.get("artifact") === BUDGET_ID,
+              { timeout: 10_000 },
+            );
+            await shoot(page, name("3-link-opened"));
+            expect(new URL(page.url()).pathname).toBe(
+              `/channel/${CONVERSATION}`,
+            );
+            expect(tabs).toEqual([]);
+            expect(hostVisits).toEqual([]);
+            expect(await systemBrowser()).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        }, 90_000);
+  },
+);

@@ -12,7 +12,6 @@ import {
   DELETE_PHRASE,
   deleteAccountSendingAgain,
   deleteAgainSaid,
-  keepReceipt,
   typedRight,
 } from "../src/account-deletion";
 import { rereadOrganizations } from "../src/api";
@@ -37,12 +36,6 @@ import { IconArchive, IconTrash, type TablerIcon } from "../src/icons";
 import { useLoad } from "../src/use-load";
 
 const TITLE = "Delete account";
-
-/** A deleted account's receipt, in place of this sheet (app/deletion-receipt.tsx). */
-function openReceipt(id: string) {
-  router.dismissAll();
-  router.push({ pathname: "/deletion-receipt", params: { id } });
-}
 
 /** What happens to one kind of thing: its glyph, the word for it, and each thing it covers on a line of its own. */
 function Outcome({
@@ -76,19 +69,16 @@ function Outcome({
  * an account in. It has the same steps and words as the web app's (Settings, General, Delete account).
  *
  * The person types their email address and the phrase. Delete account works only when both match, and one press
- * deletes the account at once. OpenBot ends every sign-in of the account with it. Then the app shows its receipt
- * (what was deleted, kept and why, per system: app/deletion-receipt.tsx) and forgets its own sign-in; Done there goes
- * on to the sign-in screen. An OpenBot from before receipts is told as before: an alert, then sign-in.
+ * deletes the account at once. OpenBot ends every sign-in of the account with it. Then the app forgets its own
+ * sign-in, says that the account is deleted, and shows the sign-in screen.
  *
  * OpenBot takes the request only from a sign-in of the last ten minutes. An older one is refused, and Sign in
  * again opens the sign-in once more, which makes a new one. An organization that the person still has to deal
  * with stops the deletion. The sheet lists each one, with the way on from it where the phone has one.
  *
  * Two refusals are answered by sending the request again: the deletion stopped partway, or another request deletes
- * the account now. The app sends it again by itself, 3 times. Still refused, with a receipt, the sheet closes and the
- * being-deleted page shows what is done and what is still being deleted; without one (an OpenBot from before
- * receipts), the person presses Delete account again, told in the app's own words. Every other refusal is said in
- * the server's own words. The being-deleted page (src/deletion-gate.tsx) opens this same sheet from its Finish
+ * the account now. The app sends it again by itself, 3 times. Still refused, the person presses Delete account
+ * again, told in the app's own words. Every other refusal is said in the server's own words. The being-deleted page (src/deletion-gate.tsx) opens this same sheet from its Finish
  * deleting button.
  */
 export default function DeleteAccount() {
@@ -135,29 +125,15 @@ export default function DeleteAccount() {
       );
       if (outcome.kind === "deleted") {
         // Any answer that is not a refusal means that the account is gone (an OpenBot older than 1.2.4 answers 202).
-        // Its receipt opens first, then the phone forgets its sign-in, which OpenBot ended with the account: the
-        // receipt screen is outside the signed-in screens, so it stays.
-        if (outcome.receipt) {
-          keepReceipt(outcome.receipt);
-          openReceipt(outcome.receipt.id);
-          await authClient.signedOutByOpenBot();
-          return;
-        }
+        // OpenBot ended every sign-in with it, so the phone forgets its own, and the sign-in screen is next.
         await authClient.signedOutByOpenBot();
         Alert.alert("Your account is deleted.");
         return;
       }
       // The sign-in ended with the request, as it does once the account is gone, for example after an answer was lost
-      // on the way back, or another request finished it: its receipt when one is known.
+      // on the way back, or another request finished it.
       if (outcome.kind === "gone") {
-        if (outcome.receiptId) openReceipt(outcome.receiptId);
         await authClient.signedOutByOpenBot();
-        return;
-      }
-      // Still finishing after being sent again: the being-deleted page shows what is done and what is still being
-      // deleted, from its receipt. Nothing more to type here.
-      if (outcome.kind === "finishing") {
-        router.back();
         return;
       }
       const { refusal, failure } = outcome;

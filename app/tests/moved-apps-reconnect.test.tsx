@@ -702,6 +702,7 @@ class FakeServer {
       narration: null,
       skin: "openbot",
       proactive: "on",
+      modelPicker: null,
     });
   }
 }

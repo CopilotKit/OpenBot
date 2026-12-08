@@ -127,3 +127,11 @@ export function providerChangeAddress(id: string, owner?: string): string {
 }
 
 export const PROVIDERS_ADDRESS = "/settings/providers";
+
+/**
+ * Where another AI is connected in Settings, as a plain address (providerAddress): the chooser for
+ * the organization's list, or with `?owner=personal` for a person's own.
+ */
+export function connectProviderAddress(scope: ConnectionScope): string {
+  return `${PROVIDERS_ADDRESS}/new${scope === "personal" ? "?owner=personal" : ""}`;
+}

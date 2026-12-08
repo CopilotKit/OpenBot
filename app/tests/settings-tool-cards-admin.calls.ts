@@ -56,13 +56,14 @@ const SETTINGS: Change = {
     { label: "Action Recording", before: "Off", after: "On" },
     {
       label: "Daily limit",
-      before: "Up to 24 check-ins a day per Bot for each person",
-      after: "Up to 6 check-ins a day per Bot for each person",
+      before: "Up to 24 checks a day per Bot for each person",
+      after: "Up to 6 checks a day per Bot for each person",
     },
-    { label: "Check-ins · Members", before: "Inherit", after: "Off" },
+    { label: "Proactivity · Members", before: "Inherit", after: "Off" },
   ],
   affected: {
-    summary: "Everyone in Northwind Freight (14 people). 11 people lose access",
+    summary:
+      "Everyone in Northwind Freight (14 people). 11 people lose access.",
     count: 14,
     people: [
       { ...SAM, effect: "loses" },
@@ -80,7 +81,7 @@ const PROMOTE: Change = {
   summary: "Make Sam Ortiz an admin of Northwind Freight",
   changes: [{ label: "Sam Ortiz's role", before: "Member", after: "Admin" }],
   affected: {
-    summary: "Sam Ortiz can manage everything in Admin",
+    summary: "Sam Ortiz can manage everything in Admin.",
     count: 1,
     people: [{ ...SAM, effect: "gains" }],
   },
@@ -101,7 +102,7 @@ const INVITE: Change = {
     { label: "Invitation", before: null, after: "Member of Northwind Freight" },
   ],
   affected: {
-    summary: "lena.koch@northwind.example is invited",
+    summary: "lena.koch@northwind.example is invited.",
     count: 1,
     people: [
       {
@@ -119,7 +120,7 @@ const MOVE: Change = {
   summary: "Move Sales EMEA under Sales",
   changes: [{ label: "Sits under", before: "Top level", after: "Sales" }],
   affected: {
-    summary: "Everyone in Sales EMEA (3 people). They get what Sales is given",
+    summary: "Everyone in Sales EMEA (3 people). They get what Sales is given.",
     count: 3,
     people: [
       { ...PRIYA, effect: "changes" },
@@ -135,7 +136,7 @@ const ADD: Change = {
   summary: "Add Tom Becker to Sales",
   changes: [{ label: "Tom Becker", before: null, after: "Maintainer" }],
   affected: {
-    summary: "Tom Becker gets what Sales is given",
+    summary: "Tom Becker gets what Sales is given.",
     count: 1,
     people: [{ ...TOM, effect: "joins" }],
   },

@@ -120,6 +120,7 @@ and the fix would not be available.
 | `COPILOTKIT_LICENSE_TOKEN` | optional. Managed Intelligence issues none; set it for a self-hosted Intelligence, which needs the same license on its own deployment too |
 | a model key | `OPENAI_API_KEY`, or the provider you configured |
 | `EMBEDDED_ENGINE` | `off` to run no engine in the container. On by default. See below |
+| `EMBEDDED_COMPUTER` | `off` to run no browser in the container, so the server reaches a computer elsewhere through `AGENT_COMPUTER_URL` or a supervisor. On by default |
 
 **A license, or a key Intelligence accepts, is required.** The server checks before it starts. With
 `COPILOTKIT_LICENSE_TOKEN` set, the license must be valid and current; one that is not refuses to

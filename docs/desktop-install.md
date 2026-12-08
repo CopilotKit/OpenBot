@@ -37,7 +37,10 @@ The access token and the organisation the person picked are added only to reques
 API (`/api/...` and `/.well-known/...`); the app's pages and files, and anything else the same host
 name serves, such as another service's socket, are passed on without them. The relay answers only its own `127.0.0.1:<port>`, only to the
 window (a secret made for each run, carried in a cookie the relay sets), and never follows a
-redirect to another host.
+redirect to another host. It listens at the port it had last time, kept in `relay.json` beside
+`connection.json`, so the window's origin, and the settings the app keeps in the browser's storage
+there, stay the same through a quit and an update; only when another program has that port does it
+take a new one, which it keeps from then on.
 
 What is about OpenBot on this computer is not there while the app is connected:
 

@@ -3,6 +3,10 @@ import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { frameBrief } from "@openbot/shared/orchestration";
+import {
+  TURN_ORIGIN_ACTIVITY,
+  turnOriginMessageId,
+} from "@openbot/shared/turn-origin";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -243,6 +247,56 @@ test("a step the app draws as its own card folds too, and what is drawn for the 
   const folds = foldTurnWork(items, false);
   expect([...folds.inside]).toEqual(["bash"]);
   expect(folds.at.get("bash")?.askId).toBe("brief");
+});
+
+/*
+ * NOTHING IN THE PERSON'S NAME THEY DIDN'T TYPE (David, 2026-12-08). A task started by Work on it
+ * keeps no message of the person's: its thread opens with the app's line naming the item. That line
+ * starts the turn, and the server names the turn by the instruction it answered, which the line is
+ * written under, so the work still folds into one row the server times.
+ */
+test("a task started by Work on it, with no message of the person's, folds its work under the turn the server names", () => {
+  const turnId = "openbot-instruction:task-task-1";
+  const items: TranscriptItem[] = [
+    {
+      kind: "activity",
+      id: turnOriginMessageId(turnId),
+      message: {
+        id: turnOriginMessageId(turnId),
+        role: "activity",
+        activityType: TURN_ORIGIN_ACTIVITY,
+        content: {
+          kind: "item",
+          itemId: "item-1",
+          title: "Check tonight's doors time",
+        },
+      },
+    },
+    {
+      kind: "text",
+      id: "picking-up",
+      role: "assistant",
+      text: "I'm picking up tonight's doors time.",
+    },
+    {
+      kind: "tool",
+      id: "call-fetch",
+      toolCall: {
+        id: "call-fetch",
+        type: "function",
+        function: {
+          name: "mcp__web__fetch",
+          arguments: '{"url":"https://venue.example/tonight"}',
+        },
+      },
+      result: "Doors 7:00 p.m.",
+    },
+    { kind: "text", id: "answer", role: "assistant", text: ANSWER },
+  ] as TranscriptItem[];
+  const folds = foldTurnWork(items, false);
+  const [work] = [...folds.at.values()];
+  expect(work?.askId).toBe(turnId);
+  expect([...folds.inside]).toEqual(["picking-up", "call-fetch"]);
 });
 
 test("a run of steps holding one still waiting on the person stays out of the fold, so its approval card is there to answer", () => {

@@ -43,6 +43,8 @@ export const getDeploymentResponseSecurityMinimumClientsMobileRegExp =
 export const getDeploymentResponseSecurityMinimumClientsRecorderRegExp =
   new RegExp("^\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}(-[0-9A-Za-z.-]{1,64})?$");
 
+export const getDeploymentResponseArtifactsUrlMax = 2048;
+
 export const GetDeploymentResponse = zod
   .object({
     edition: zod
@@ -65,6 +67,12 @@ export const GetDeploymentResponse = zod
       .boolean()
       .describe("Whether a person can dictate a message."),
     voice: zod.boolean().describe("Whether a person can talk to a Bot."),
+    bugReports: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a person can report a bug from an app (createBugReport). A report goes to OpenBot by CopilotKit, the people who make OpenBot, and nowhere else. False where whoever runs this OpenBot has switched bug reporting off: an app then offers no way to report a bug, and createBugReport answers 404 with BUG_REPORTS_OFF. Absent from a server older than it, where a person can report a bug.",
+      ),
     runStop: zod
       .boolean()
       .optional()
@@ -82,6 +90,12 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "Whether an app's sign-in page can send the person back to a page that closes the window it ran in (returnTo window on connectApp, connectSharedApp and authorizeAction), so OpenBot embedded in another app's page can open the sign-in in a window of its own and stay where it is. Absent from a server older than it.",
+      ),
+    hostTokenApps: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an administrator can mark a server added by its address to be reached as the signed-in person through the app OpenBot is part of (hostToken on replaceApp): embedded sign-in is set up and the deployment has the key it signs its assertions with (OPENBOT_EMBED_HOST_TOKEN_KEY). A client offers the token endpoint only where it is true. An organization that requires single sign-on still refuses it. Absent from a server older than it.",
       ),
     durableHistory: zod
       .boolean()
@@ -186,6 +200,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether a Bot can read the whole of an attached text file or document, page by page, past the first 120000 characters it is shown with the message. Absent or false, as from an older OpenBot, a Bot reads only those first 120000 characters.",
       ),
+    attachmentsSentWithMessage: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the files a person holds for their next message in a conversation (uploaded with uploadConversationAttachment, or in parts, with no uploadGroup) go to the Bots with the message sendConversationMessage sends there. Absent or false, as from an older OpenBot, sendConversationMessage sends the text alone and the files stay where they are, so an app that sends messages with it doesn't offer attaching files.",
+      ),
     api: zod
       .array(zod.string().regex(getDeploymentResponseApiItemRegExp))
       .min(1)
@@ -266,6 +286,13 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "The model providers whose sign-in OpenBot Desktop runs on the person's computer and this OpenBot then serves model calls on (replaceAiConnection with the login oauth). OpenBot Desktop offers a provider's sign-in only where it is named here, so a Desktop newer than the OpenBot it started never signs a person in to a provider whose calls would then be refused. Empty where this OpenBot is not run by OpenBot Desktop. Absent from a release before it was published, which serves xai alone: a client then offers xai's sign-in as it did, and no other.",
+      ),
+    artifactsUrl: zod
+      .url()
+      .max(getDeploymentResponseArtifactsUrlMax)
+      .optional()
+      .describe(
+        "The artifacts host's address, where an artifact's link opens (https://artifacts.open.bot on OpenBot Cloud, http://127.0.0.1:3011 in OpenBot Desktop): an origin, with no path. A client opens a link to an artifact on it in its own window, as the person who is signed in there, rather than sending it to a browser that may not know them. Absent where this OpenBot has no artifacts host, where an artifact's link is the app's own address, and from a server older than it.",
       ),
     dataChanged: zod
       .array(zod.string())
@@ -426,7 +453,7 @@ export const GetOrganizationSettingsResponse = zod
     modelSelection: zod
       .boolean()
       .describe(
-        "Whether people may pick the model a built-in Bot answers on, per conversation.",
+        "Deprecated, and it changes nothing: people can always pick the model a built-in Bot answers on, per conversation. A value sent is saved and read back, and has no effect. To limit which models people may pick, set modelAllowlist (or a team's models, replaceTeamModels) instead.",
       ),
   })
   .describe(
@@ -607,7 +634,7 @@ export const UpdateOrganizationSettingsBody = zod
       .boolean()
       .optional()
       .describe(
-        "Whether people may pick the model a built-in Bot answers on, per conversation.",
+        "Deprecated, and it changes nothing: people can always pick the model a built-in Bot answers on, per conversation. A value sent is saved and read back, and has no effect. To limit which models people may pick, set modelAllowlist (or a team's models, replaceTeamModels) instead.",
       ),
   })
   .describe(
@@ -755,7 +782,7 @@ export const UpdateOrganizationSettingsResponse = zod
     modelSelection: zod
       .boolean()
       .describe(
-        "Whether people may pick the model a built-in Bot answers on, per conversation.",
+        "Deprecated, and it changes nothing: people can always pick the model a built-in Bot answers on, per conversation. A value sent is saved and read back, and has no effect. To limit which models people may pick, set modelAllowlist (or a team's models, replaceTeamModels) instead.",
       ),
   })
   .describe(

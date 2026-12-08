@@ -1360,6 +1360,15 @@ components:
         voice:
           type: boolean
           description: Whether a person can talk to a Bot.
+        bugReports:
+          type: boolean
+          description: >-
+            Whether a person can report a bug from an app (createBugReport).
+            A report goes to OpenBot by CopilotKit, the people who make
+            OpenBot, and nowhere else. False where whoever runs this OpenBot has switched
+            bug reporting off: an app then offers no way to report a bug, and
+            createBugReport answers 404 with BUG_REPORTS_OFF. Absent from a
+            server older than it, where a person can report a bug.
         runStop:
           type: boolean
           description: >-
@@ -1379,6 +1388,16 @@ components:
             connectSharedApp and authorizeAction), so OpenBot embedded in
             another app's page can open the sign-in in a window of its own and
             stay where it is. Absent from a server older than it.
+        hostTokenApps:
+          type: boolean
+          description: >-
+            Whether an administrator can mark a server added by its address to
+            be reached as the signed-in person through the app OpenBot is part
+            of (hostToken on replaceApp): embedded sign-in is set up and the
+            deployment has the key it signs its assertions with
+            (OPENBOT_EMBED_HOST_TOKEN_KEY). A client offers the token endpoint
+            only where it is true. An organization that requires single sign-on
+            still refuses it. Absent from a server older than it.
         durableHistory:
           type: boolean
           description: Whether conversations are kept between restarts.
@@ -1526,6 +1545,16 @@ components:
             document, page by page, past the first 120000 characters it is
             shown with the message. Absent or false, as from an older OpenBot,
             a Bot reads only those first 120000 characters.
+        attachmentsSentWithMessage:
+          type: boolean
+          description: >-
+            Whether the files a person holds for their next message in a
+            conversation (uploaded with uploadConversationAttachment, or in
+            parts, with no uploadGroup) go to the Bots with the message
+            sendConversationMessage sends there. Absent or false, as from an
+            older OpenBot, sendConversationMessage sends the text alone and
+            the files stay where they are, so an app that sends messages with
+            it doesn't offer attaching files.
         api:
           type: array
           description: >-
@@ -1572,6 +1601,19 @@ components:
           items:
             type: string
             x-extensible-enum: [xai, cloudflare]
+        artifactsUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: >-
+            The artifacts host's address, where an artifact's link opens
+            (https://artifacts.open.bot on OpenBot Cloud, http://127.0.0.1:3011
+            in OpenBot Desktop): an origin, with no path. A client opens a link
+            to an artifact on it in its own window, as the person who is signed
+            in there, rather than sending it to a browser that may not know
+            them. Absent where this OpenBot has no artifacts host, where an
+            artifact's link is the app's own address, and from a server older
+            than it.
         dataChanged:
           type: array
           description: >-
@@ -1719,7 +1761,15 @@ components:
           description: How many check-ins each Bot may run for one person in a day.
         modelSelection:
           type: boolean
-          description: Whether people may pick the model a built-in Bot answers on, per conversation.
+          deprecated: true
+          x-deprecation-date: 2026-12-07
+          x-sunset: 2027-12-08
+          description: >-
+            Deprecated, and it changes nothing: people can always pick the
+            model a built-in Bot answers on, per conversation. A value sent is
+            saved and read back, and has no effect. To limit which models
+            people may pick, set modelAllowlist (or a team's models,
+            replaceTeamModels) instead.
     AppsSetting:
       type: object
       description: >-
@@ -2817,6 +2867,7 @@ components:
         selfHostBanner: false
         transcription: true
         voice: false
+        bugReports: true
         durableHistory: true
         authProviders: [google, microsoft]
         ssoConfigured: true
@@ -2835,12 +2886,14 @@ components:
           fileBytes: 104857600
         attachmentUploadsInParts: true
         attachmentsReadWhole: true
+        attachmentsSentWithMessage: true
         api: [v2]
         minimumClients:
           desktop: 1.2.0
         launcherApi: 1
         extensionApi: 1
         desktopSignIns: []
+        artifactsUrl: https://artifacts.example.com
     OrganizationSettingsExample:
       summary: The settings, with what an administrator needs beside them.
       value:

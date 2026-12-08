@@ -16,7 +16,6 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
-  useParams,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -30,7 +29,6 @@ import {
   DeleteAccountSection,
   ResumeAccountDeletion,
 } from "@/components/settings/delete-account";
-import { DeletionReceiptPage } from "@/components/settings/deletion-receipt";
 import { Toaster } from "@/components/ui/toast";
 import {
   forgetBeingDeleted,
@@ -43,7 +41,6 @@ import type { AccountDeletionBlocker } from "@/lib/api/generated/model";
 import { getDeployment } from "@/lib/api/generated/organization-settings/organization-settings";
 import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import {
-  GetAccountDeletionReceiptResponse,
   GetAccountDeletionResponse,
   RequestAccountDeletionBody,
   RequestAccountDeletionHeader,
@@ -57,7 +54,6 @@ import {
   setCurrentOrganization,
 } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
-import { queryClock } from "./query-clock";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -67,8 +63,9 @@ import { settleReactWork } from "./settle-react-work";
  * account opens a dialog (and sends nothing) that asks for the person's email address and the
  * phrase, GitHub style, and its one Delete account waits for both. A session too old to delete is
  * sent through sign-in and back to the dialog. A deletion that stopped partway, or one another
- * request is making, says so and the same button sends it again. While a deletion is unfinished the
- * app is only the page that says the account is being deleted, with Finish deleting and Sign out.
+ * request is making, is sent again by itself, then says so and the same button sends it again. While
+ * a deletion is unfinished the app is only the page that says the account is being deleted, with
+ * Finish deleting and Sign out. Once it is deleted, the app says so, and Done signs out. No receipt.
  *
  * The server answers at the API's addresses, in the API's shapes, each request and answer checked
  * against the schemas generated from the spec. The screens are the real ones, on the app's one
@@ -132,15 +129,13 @@ let server: {
   /** How many deletion requests in a row are refused that way. */
   refuseTimes: number;
   /**
-   * The server speaks receipts: a deletion answers with its receipt, the 503 and 409 carry its id,
-   * getAccountDeletion names it while deleting, and the receipt is read at its address as nobody.
-   * Off: an OpenBot from before receipts.
+   * The server still speaks receipts, as one from 1.2.13 does: a deletion answers with its receipt,
+   * the 503 and 409 carry its id, getAccountDeletion names it while deleting, and it answers at its
+   * address. The app shows none of it and never asks for it. Off: an OpenBot from before receipts.
    */
   receipts: boolean;
   /** Under way: the other request finishes the deletion while this one is being refused. */
   otherRequestFinishes: boolean;
-  /** Finishing: the server finishes the deletion by itself once the receipt has been read this often. */
-  finishesAfterReads: number | null;
   /** The operation isn't served: an OpenBot older than it. */
   older: boolean;
   /** Dana's role in each organization, where it isn't owner. */
@@ -154,44 +149,25 @@ let server: {
 let requests: string[];
 let deletions: { body: unknown; key: string | null }[];
 let opened: string[];
-/** Each read of the receipt, and whether it carried the page's cookies. */
-let receiptReads: { credentials: RequestCredentials | undefined }[];
+/** Each read of a receipt. The app makes none. */
+let receiptReads: string[];
 
 const RECEIPT_ID = "3q2-7wEXAMPLEreceipt0g";
-const RECEIPT_PATH = `/api/v2/account-deletion-receipts/${RECEIPT_ID}`;
 
-/** The receipt as the server has it now: still finishing, or done once the account is gone. */
+/** The receipt a server from 1.2.13 answers a deletion with, in the API's shape. */
 function receiptNow() {
-  const finished = server.deleted;
-  return GetAccountDeletionReceiptResponse.parse({
+  return {
     id: RECEIPT_ID,
-    status: finished ? "deleted" : "deleting",
+    status: "deleted",
     startedAt: "2026-12-06T18:00:00Z",
-    finishedAt: finished ? "2026-12-06T18:00:04Z" : null,
-    expiresAt: finished ? "2027-01-05T18:00:04Z" : null,
+    finishedAt: "2026-12-06T18:00:04Z",
+    expiresAt: "2027-01-05T18:00:04Z",
     systems: [
       {
         system: "account",
         name: "Your OpenBot account",
-        outcome: finished ? "deleted" : "pending",
-        detail: finished
-          ? "Your account, sign-ins and API keys are deleted."
-          : "Your account is deleted once everything below is.",
-      },
-      {
-        system: "conversations",
-        name: "Conversations",
-        outcome: "anonymized",
-        detail:
-          "Conversations only you were in are deleted. In 2 conversations others are in, what you said stays for them, shown as from Deleted user.",
-      },
-      {
-        system: "memory",
-        name: "Memory",
-        outcome: finished ? "deleted" : "pending",
-        detail: finished
-          ? "Your memories, Learning and threads are erased."
-          : "Erasing your memories, Learning and threads.",
+        outcome: "deleted",
+        detail: "Your account, sign-ins and API keys are deleted.",
       },
       {
         system: "stripe",
@@ -200,21 +176,8 @@ function receiptNow() {
         detail:
           "Customer deleted. Invoices and payments are kept for as long as tax law requires.",
       },
-      {
-        system: "posthog",
-        name: "PostHog (product analytics)",
-        outcome: "skipped",
-        detail: "Not done: this service hasn't been asked to delete your data.",
-      },
-      // An outcome a later OpenBot added, which this app doesn't know.
-      {
-        system: "archive_vault",
-        name: "Archive vault",
-        outcome: "sealed",
-        detail: "Sealed for 7 days, then destroyed.",
-      },
     ],
-  });
+  };
 }
 /** Each sign-in started again at the provider, as Better Auth would be asked to start it. */
 let started: Parameters<typeof reauthenticationDeps.start>[0][];
@@ -264,28 +227,11 @@ async function answer(
   if (path === "/api/auth/sign-out" && method === "POST")
     return Response.json({ success: true });
   // Nobody signs in to read a receipt: answered to anybody, the account gone or not.
-  if (
-    path.startsWith("/api/v2/account-deletion-receipts/") &&
-    method === "GET"
-  ) {
+  if (path.startsWith("/api/v2/account-deletion-receipts/")) {
+    receiptReads.push(path);
     if (!server.receipts)
       return Response.json({ error: "not served" }, { status: 404 });
-    receiptReads.push({ credentials: init?.credentials });
-    if (path !== RECEIPT_PATH)
-      return problem(
-        404,
-        "NOT_FOUND",
-        "This receipt isn't here. Receipts are kept for 30 days.",
-      );
-    const receipt = receiptNow();
-    if (
-      server.finishesAfterReads !== null &&
-      receiptReads.length >= server.finishesAfterReads
-    ) {
-      server.deleting = false;
-      server.deleted = true;
-    }
-    return Response.json(receipt);
+    return Response.json(receiptNow());
   }
   if (path.startsWith(DELETION) && (server.older || server.edition !== "team"))
     return Response.json({ error: "not served" }, { status: 404 });
@@ -487,7 +433,6 @@ beforeEach(() => {
     refuseTimes: 1,
     receipts: false,
     otherRequestFinishes: false,
-    finishesAfterReads: null,
     older: false,
     roles: {},
     edition: "team",
@@ -586,12 +531,6 @@ async function open(start = "/settings") {
         path: "/sign",
         component: () => <p>Sign in</p>,
       }),
-      // Outside the signed-in app, as routes/account-deletion-receipts.$receiptId.tsx is.
-      createRoute({
-        getParentRoute: () => rootRoute,
-        path: "/account-deletion-receipts/$receiptId",
-        component: ReceiptRoute,
-      }),
     ]),
   });
   const view = render(
@@ -603,13 +542,26 @@ async function open(start = "/settings") {
   return { view, router, person };
 }
 
-/** The receipt page at its address, as the app's route draws it. */
-function ReceiptRoute() {
-  const { receiptId } = useParams({ strict: false }) as { receiptId: string };
-  return <DeletionReceiptPage receiptId={receiptId} />;
-}
-
 type App = Awaited<ReturnType<typeof open>>;
+
+/**
+ * The account is deleted: in place of the app, the page that says so, signed out only once the
+ * person presses Done there, which goes to sign-in.
+ */
+async function doneAfterDeleted(app: App) {
+  const heading = await app.view.findByRole(
+    "heading",
+    { level: 1, name: "Your account is deleted." },
+    { timeout: 4000 },
+  );
+  expect(app.view.queryByRole("main")).toBeNull();
+  expect(app.view.queryByRole("dialog")).toBeNull();
+  expect(opened).toEqual([]);
+  await app.person.click(app.view.getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(opened).toEqual(["/sign"]));
+  expect(requests).toContain("POST /api/auth/sign-out");
+  return heading;
+}
 
 /** Presses Settings' Delete account, which only opens the dialog. */
 async function openDialog(app: App) {
@@ -835,7 +787,7 @@ describe("deleting your account", () => {
     expect(deletions).toEqual([]);
   });
 
-  test("Settings' Delete account opens the dialog and sends nothing; confirming deletes at once with the email, the phrase and immediate, then signs out to sign-in", async () => {
+  test("Settings' Delete account opens the dialog and sends nothing; confirming deletes at once with the email, the phrase and immediate, says it is deleted, then signs out to sign-in", async () => {
     const app = await open();
     const { dialog, remove, email, phrase } = await openDialog(app);
     expect(deletions).toEqual([]);
@@ -850,7 +802,7 @@ describe("deleting your account", () => {
     await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false));
     await app.person.click(remove);
 
-    await waitFor(() => expect(opened).toEqual(["/sign"]));
+    await doneAfterDeleted(app);
     expect(deletions).toHaveLength(1);
     expect(deletions[0]?.body).toEqual({
       confirmEmail: "Dana@Example.com",
@@ -858,9 +810,43 @@ describe("deleting your account", () => {
       immediate: true,
     });
     expect(deletions[0]?.key).toMatch(/^[0-9a-f]{32}$/);
-    expect(requests).toContain("POST /api/auth/sign-out");
-    // No page about a deletion: the account is gone, and sign-in is next.
+    // No page about a deletion still finishing: the account is gone, and sign-in is next.
     expect(app.view.queryByText("Your account is being deleted.")).toBeNull();
+  });
+
+  test("deleting your account says it is deleted and signs you out, with no receipt, though the server sends one", async () => {
+    server.receipts = true;
+    const app = await open();
+    const { remove } = await confirmIn(app);
+    await app.person.click(remove);
+
+    const heading = await app.view.findByRole("heading", {
+      level: 1,
+      name: "Your account is deleted.",
+    });
+    // One sentence and Done: no receipt, its lines, its link or its Copy.
+    expect(heading).toBeTruthy();
+    expect(
+      app.view.getAllByRole("heading").map((one) => one.textContent),
+    ).toEqual(["Your account is deleted."]);
+    expect(
+      app.view.getAllByRole("button").map((one) => one.textContent?.trim()),
+    ).toEqual(["Done"]);
+    expect(app.view.queryByRole("link")).toBeNull();
+    expect(app.view.queryByText(/receipt/i)).toBeNull();
+    expect(app.view.queryByText("Your OpenBot account")).toBeNull();
+    expect(app.view.queryByRole("button", { name: /copy/i })).toBeNull();
+    // In place of the app where it was deleted, with no receipt's address to go to.
+    expect(app.router.state.location.pathname).toBe("/settings");
+
+    await doneAfterDeleted(app);
+    // Never asked for: not after deleting, not on the way to sign-in.
+    expect(receiptReads).toEqual([]);
+    // And the app has no receipt page at all.
+    const routes = await Bun.file(
+      new URL("../src/routeTree.gen.ts", import.meta.url),
+    ).text();
+    expect(routes).not.toContain("account-deletion-receipts");
   });
 
   test("a deletion that stops partway is sent again by itself, each time its own request, and finishes", async () => {
@@ -869,7 +855,7 @@ describe("deleting your account", () => {
     const { remove } = await confirmIn(app);
     await app.person.click(remove);
     // One press: the app sends it again by itself, as the API says to, and nothing asks the person.
-    await waitFor(() => expect(opened).toEqual(["/sign"]));
+    await doneAfterDeleted(app);
     expect(deletions).toHaveLength(2);
     expect(deletions[1]?.key).not.toBe(deletions[0]?.key);
     expect(deletions[1]?.body).toEqual(deletions[0]?.body);
@@ -898,7 +884,7 @@ describe("deleting your account", () => {
     expect(remove.hasAttribute("disabled")).toBe(false);
 
     await app.person.click(remove);
-    await waitFor(() => expect(opened).toEqual(["/sign"]));
+    await doneAfterDeleted(app);
     expect(deletions).toHaveLength(5);
     // Each request is its own.
     expect(new Set(deletions.map((one) => one.key)).size).toBe(5);
@@ -933,7 +919,7 @@ describe("deleting your account", () => {
     const app = await open();
     const { remove } = await confirmIn(app);
     await app.person.click(remove);
-    await waitFor(() => expect(opened).toEqual(["/sign"]));
+    await doneAfterDeleted(app);
     expect(deletions).toHaveLength(2);
   });
 
@@ -949,212 +935,19 @@ describe("deleting your account", () => {
     ).toBe("Your account is already being deleted. Try again in a moment.");
     await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false));
     await app.person.click(remove);
-    await waitFor(() => expect(opened).toEqual(["/sign"]));
+    await doneAfterDeleted(app);
     expect(deletions).toHaveLength(5);
   });
 
-  test("deleting shows its receipt in this window: each line under what became of it, in the server's words, an outcome it doesn't know never as deleted, and the address to keep; Done signs out to sign-in", async () => {
-    server.receipts = true;
-    const app = await open();
-    const { remove } = await confirmIn(app);
-    await app.person.click(remove);
-
-    const heading = await app.view.findByRole("heading", {
-      level: 1,
-      name: "Your account is deleted",
-    });
-    expect(heading).toBeTruthy();
-    expect(app.router.state.location.pathname).toBe(
-      `/account-deletion-receipts/${RECEIPT_ID}`,
-    );
-    // Not signed out yet: a sign-out that leaves the page (OpenBot Desktop, a hosted OpenBot) would
-    // take the receipt with it. Shown from the answer; read again only as nobody.
-    expect(requests).not.toContain("POST /api/auth/sign-out");
-    expect(opened).toEqual([]);
-    expect(receiptReads.every((read) => read.credentials === "omit")).toBe(
-      true,
-    );
-
-    // A section by its title, which its count follows.
-    const section = (title: string) =>
-      (
-        app.view
-          .getByRole("heading", {
-            level: 2,
-            name: new RegExp(`^${title}\\s*\\d*$`),
-          })
-          .closest("section") as HTMLElement
-      ).textContent ?? "";
-    expect(section("Deleted")).toContain("Your OpenBot account");
-    expect(section("Deleted")).toContain(
-      "Your memories, Learning and threads are erased.",
-    );
-    expect(section("Kept without your name")).toContain(
-      "In 2 conversations others are in, what you said stays for them, shown as from Deleted user.",
-    );
-    // Kept, with why and for how long, as the server says it.
-    expect(section("Kept")).toContain(
-      "Invoices and payments are kept for as long as tax law requires.",
-    );
-    expect(section("Not deleted")).toContain(
-      "Not done: this service hasn't been asked to delete your data.",
-    );
-    // An outcome this app doesn't know: shown with its detail, never under Deleted.
-    expect(section("Other")).toContain("Sealed for 7 days, then destroyed.");
-    expect(section("Deleted")).not.toContain("Archive vault");
-    // Nothing is still being deleted, so there is no such group.
-    expect(
-      app.view.queryByRole("heading", {
-        level: 2,
-        name: /^Still being deleted/,
-      }),
-    ).toBeNull();
-    // The address to keep, and until when.
-    expect(section("Keep this receipt")).toContain(
-      `http://openbot.invalid/account-deletion-receipts/${RECEIPT_ID}`,
-    );
-    expect(section("Keep this receipt")).toContain("without signing in");
-
-    await app.person.click(app.view.getByRole("button", { name: "Done" }));
-    await waitFor(() => expect(opened).toEqual(["/sign"]));
-    expect(requests).toContain("POST /api/auth/sign-out");
-  });
-
-  test("a receipt's address opens with no sign-in, asked as nobody, with no Done; one that isn't there says so", async () => {
-    server.receipts = true;
-    server.deleted = true;
-    const app = await open(`/account-deletion-receipts/${RECEIPT_ID}`);
-    expect(
-      await app.view.findByRole("heading", {
-        level: 1,
-        name: "Your account is deleted",
-      }),
-    ).toBeTruthy();
-    // Asked without the page's cookies: a dead session's cookie is not what reading it turns on.
-    expect(receiptReads).toEqual([{ credentials: "omit" }]);
-    // Opened from its address, it signs nobody out.
-    expect(app.view.queryByRole("button", { name: "Done" })).toBeNull();
-    cleanup();
-
-    queryClient.clear();
-    const missing = await open("/account-deletion-receipts/not-a-receipt");
-    expect(await missing.view.findByText("Receipt not found")).toBeTruthy();
-    expect(
-      missing.view.getByText(
-        "This receipt isn't here. Receipts are kept for 30 days.",
-      ),
-    ).toBeTruthy();
-    // A receipt that isn't there stays not there: asked once, never again.
-    expect(receiptReads.filter((_, index) => index > 0)).toHaveLength(1);
-  });
-
-  test("a deletion still finishing after being sent again: the page shows what is done and what is still being deleted, reads it again by itself, and says the account is deleted once it is", async () => {
-    server.receipts = true;
-    server.refuse = "incomplete";
-    server.refuseTimes = 4;
-    // The server finishes it by itself between the first and the second read.
-    server.finishesAfterReads = 1;
-    const app = await open();
-    const { remove } = await confirmIn(app);
-    // TanStack's own timers on a clock moved by hand: sending it again, and reading it again.
-    const clock = queryClock();
-    try {
-      await app.person.click(remove);
-      // No dialog to press again: the being-deleted page is the receipt, still finishing.
-      for (
-        let turn = 0;
-        turn < 50 &&
-        !app.view.queryByRole("heading", {
-          level: 1,
-          name: "Your account is being deleted",
-        });
-        turn += 1
-      )
-        await clock.pass(100);
-      await receiptStillFinishing(app, clock);
-    } finally {
-      clock.stop();
-    }
-    await app.person.click(app.view.getByRole("button", { name: "Done" }));
-    await waitFor(() => expect(opened).toEqual(["/sign"]));
-  }, 20_000);
-
-  /** The being-deleted page as the receipt of a deletion still finishing, until it finishes. */
-  async function receiptStillFinishing(
-    app: App,
-    clock: ReturnType<typeof queryClock>,
-  ) {
-    expect(
-      app.view.getByRole("heading", {
-        level: 1,
-        name: "Your account is being deleted",
-      }),
-    ).toBeTruthy();
-    expect(app.view.queryByRole("dialog")).toBeNull();
-    expect(deletions).toHaveLength(4);
-    const pending = (
-      app.view
-        .getByRole("heading", { level: 2, name: /^Still being deleted/ })
-        .closest("section") as HTMLElement
-    ).textContent;
-    expect(pending).toContain("Erasing your memories, Learning and threads.");
-    expect(pending).toContain(
-      "Your account is deleted once everything below is.",
-    );
-    // Done so far, under its own heading.
-    expect(
-      app.view.getByRole("heading", {
-        level: 2,
-        name: /^Kept without your name/,
-      }),
-    ).toBeTruthy();
-    expect(
-      app.view
-        .getAllByRole("button")
-        .map((button) => button.textContent?.trim())
-        .filter((name) => name === "Finish deleting" || name === "Sign out"),
-    ).toEqual(["Finish deleting", "Sign out"]);
-
-    // Read again by itself, 3 seconds on: the server finished, and the page says so, with Done.
-    const reads = receiptReads.length;
-    await clock.pass(3_000);
-    expect(receiptReads.length).toBe(reads + 1);
-    expect(
-      await app.view.findByRole("heading", {
-        level: 1,
-        name: "Your account is deleted",
-      }),
-    ).toBeTruthy();
-    expect(
-      app.view.queryByRole("heading", {
-        level: 2,
-        name: /^Still being deleted/,
-      }),
-    ).toBeNull();
-    // Nothing is left to finish, so it is never read again.
-    await clock.pass(10 * 60_000);
-    expect(receiptReads.length).toBe(reads + 1);
-  }
-
-  test("another request finished deleting it, ending this sign-in: its receipt opens, not sign-in", async () => {
+  test("another request finished deleting it, ending this sign-in: sent to sign-in, never to a receipt", async () => {
     server.receipts = true;
     server.refuse = "underWay";
     server.otherRequestFinishes = true;
     const app = await open();
     const { remove } = await confirmIn(app);
     await app.person.click(remove);
-    expect(
-      await app.view.findByRole(
-        "heading",
-        { level: 1, name: "Your account is deleted" },
-        { timeout: 4000 },
-      ),
-    ).toBeTruthy();
-    expect(app.router.state.location.pathname).toBe(
-      `/account-deletion-receipts/${RECEIPT_ID}`,
-    );
-    expect(opened).toEqual([]);
-    expect(receiptReads).toEqual([{ credentials: "omit" }]);
+    await waitFor(() => expect(opened).toEqual(["/sign"]), { timeout: 4000 });
+    expect(receiptReads).toEqual([]);
   });
 
   test("a sign-in that is too old signs in again at its provider, never signed out, and comes back to the dialog", async () => {
@@ -1365,7 +1158,7 @@ describe("deleting your account", () => {
     expect(app.view.queryByRole("main")).toBeNull();
   });
 
-  test("Finish deleting on the being-deleted page: the same typed confirmation, deleted at once, then sent to sign-in", async () => {
+  test("Finish deleting on the being-deleted page: the same typed confirmation, deleted at once, says it is deleted, then sent to sign-in", async () => {
     server.deleting = true;
     const app = await open("/");
     showBeingDeleted();
@@ -1393,14 +1186,14 @@ describe("deleting your account", () => {
     );
     await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false));
     await app.person.click(remove);
-    await waitFor(() => expect(opened).toEqual(["/sign"]));
+    await doneAfterDeleted(app);
+    expect(app.view.queryByText("Your account is being deleted.")).toBeNull();
     expect(deletions).toHaveLength(1);
     expect(deletions[0]?.body).toEqual({
       confirmEmail: EMAIL,
       confirmPhrase: PHRASE,
       immediate: true,
     });
-    expect(requests).toContain("POST /api/auth/sign-out");
   });
 
   test("a sign-in too old to finish deleting from the being-deleted page signs in again at its provider, and comes back to it with the dialog open", async () => {

@@ -54,6 +54,8 @@ export type ArtifactToolView =
     }
   /** An artifact renamed: the name it had and the one it has now, at the version it was already at. */
   | { view: "rename"; artifact: ArtifactRef; from: string }
+  /** An artifact pinned or unpinned for the person: on their Pinned list on Artifacts, or off it. */
+  | { view: "pin"; artifact: ArtifactRef; pinned: boolean }
   | { view: "list"; artifacts: ArtifactRef[]; search?: string }
   | {
       view: "versions";
@@ -244,6 +246,8 @@ export function artifactToolView({
     return { view: "export", artifact: answer.artifact, file: answer.file };
   if ("shared" in answer)
     return { view: "share", artifact: answer.artifact, shared: answer.shared };
+  if ("pinned" in answer)
+    return { view: "pin", artifact: answer.artifact, pinned: answer.pinned };
   if ("renamed" in answer)
     return {
       view: "rename",

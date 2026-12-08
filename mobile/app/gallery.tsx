@@ -3,6 +3,7 @@ import { Button } from "heroui-native/button";
 import { type ReactNode, useEffect, useState } from "react";
 import { View } from "react-native";
 import { Uniwind, useUniwind } from "uniwind";
+import type { CheckInItem } from "../src/api";
 import type { AppAccess } from "../src/app-access";
 import {
   approvalCaption,
@@ -10,6 +11,7 @@ import {
   DECISION_WORDS,
   decisionLabel,
 } from "../src/approval-words";
+import { ItemCard } from "../src/check-ins";
 import {
   BotOrb,
   BotTile,
@@ -64,6 +66,7 @@ import {
   IconMessages,
   IconPlayerPause,
   IconPlug,
+  IconRadar,
   IconSettings,
   IconTool,
   IconTrash,
@@ -102,6 +105,71 @@ const CARDS: DrawnSetting = {
   }),
   botName: (id) => BOTS.find((bot) => bot.id === id)?.name,
 };
+
+/** What a Chief of Staff's first look raises, made up: a Decision still open, an Action started, a note hidden. */
+const GALLERY_ITEMS: CheckInItem[] = [
+  {
+    id: "sample-decision",
+    botId: "chief-of-staff",
+    title: "Reply to Acme about the renewal discount",
+    detail:
+      "Decision: Acme asked for 10% off the renewal. I drafted a reply that offers 5% for a two-year term.",
+    checkInId: "sample",
+    sourceRef: null,
+    pingId: null,
+    deliveredAt: null,
+    resolvedAt: null,
+    sourceApp: "Gmail",
+    sourceLink: "https://mail.google.com/",
+    status: "open",
+    createdAt: "2026-12-07T08:00:00.000Z",
+    originBots: [
+      { id: "research", name: "Research" },
+      { id: "analyst", name: "Analyst" },
+    ],
+    feedback: null,
+  },
+  {
+    id: "sample-action",
+    botId: "chief-of-staff",
+    title: "Move Thursday's design review",
+    detail: "Action: Two of four people declined. Friday 10:00 works for all.",
+    checkInId: "sample",
+    sourceRef: null,
+    pingId: null,
+    deliveredAt: null,
+    resolvedAt: null,
+    sourceApp: "Google Calendar",
+    sourceLink: null,
+    status: "started",
+    createdAt: "2026-12-07T08:00:00.000Z",
+    originBots: [{ id: "engineer", name: "Engineer" }],
+    feedback: {
+      verdict: "useful",
+      reasons: [],
+      ownWords: null,
+      at: "2026-12-07T08:05:00.000Z",
+    },
+  },
+  {
+    id: "sample-information",
+    botId: "chief-of-staff",
+    title: "Q4 pipeline closed above target",
+    detail:
+      "For information: 112% of target, led by two late enterprise deals.",
+    checkInId: "sample",
+    sourceRef: null,
+    pingId: null,
+    deliveredAt: null,
+    resolvedAt: null,
+    sourceApp: null,
+    sourceLink: null,
+    status: "dismissed",
+    createdAt: "2026-12-07T08:00:00.000Z",
+    originBots: [{ id: "analyst", name: "Analyst" }],
+    feedback: null,
+  },
+];
 
 /** One part of the gallery, shown unless `only` names another. */
 function Part({
@@ -484,6 +552,19 @@ export default function Gallery() {
               }))}
               onSubmit={() => {}}
             />
+          </View>
+        </Part>
+
+        <Part only={params.only} title="Proactivity cards">
+          {/* A Chief of Staff's first look ends in these: open, then what became of each, as on the web app. */}
+          <View className="gap-4">
+            <MessageEvent
+              icon={IconRadar}
+              text="Looking across your apps and Bots for what needs you."
+            />
+            {GALLERY_ITEMS.map((item) => (
+              <ItemCard key={item.id} item={item} botName="Chief of Staff" />
+            ))}
           </View>
         </Part>
 

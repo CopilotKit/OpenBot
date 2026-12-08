@@ -317,15 +317,15 @@ export const PHONE_PROVIDERS: readonly PhoneProvider[] = [
   },
   {
     id: "privatemode",
-    name: "Privatemode",
+    name: "Privatemode AI",
     summary:
-      "Use a Privatemode API key for models run in confidential computing.",
+      "Use a Privatemode AI API key for models run in confidential computing.",
     login: "endpoint",
     preset: {
       baseUrl: "https://proxyless-api.privatemode.ai/v1",
       model: "glm-latest",
       keyUrl: "https://portal.privatemode.ai",
-      keyLink: "Get a Privatemode API key",
+      keyLink: "Get a Privatemode AI API key",
     },
   },
   {

@@ -34,3 +34,26 @@ test("Mastra's mark is drawn like the other single-colour marks", () => {
   expect(svg).toContain('width="1em"');
   expect(svg).toContain("<title>Mastra</title>");
 });
+
+/*
+ * Privatemode AI supplied its own mark for this use (`logo-pmai-bare.svg`, 2026-12-07). The file
+ * keeps that path exactly as supplied and this pins it, so a later edit can't quietly redraw it.
+ */
+const PRIVATEMODE_AI_PATH_SHA256 =
+  "822c179f56de1f7fa72b00c5916d15455a3dde2f0c45b4ec9bef54d0ea6074a3";
+
+const privatemode = await Bun.file(
+  `${import.meta.dir}/marks/privatemode.svg`,
+).text();
+
+test("Privatemode AI's mark is the one Privatemode AI supplied, drawn like the other single-colour marks", () => {
+  const paths = [...privatemode.matchAll(/\sd="([^"]+)"/g)].map((m) => m[1]);
+  expect(paths).toHaveLength(1);
+  const hash = createHash("sha256")
+    .update(paths[0] ?? "")
+    .digest("hex");
+  expect(hash).toBe(PRIVATEMODE_AI_PATH_SHA256);
+  expect(privatemode).toContain('fill="currentColor"');
+  expect(privatemode).toContain('width="1em"');
+  expect(privatemode).toContain("<title>Privatemode AI</title>");
+});

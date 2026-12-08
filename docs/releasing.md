@@ -22,8 +22,9 @@ step involves a terminal, a tag pushed by hand, or an image built on somebody's 
    at `vX.Y.Z` before it merges, with their release files (`ghcr.io/copilotkit/openbot:charts-vX.Y.Z`),
    which carry the two Helm charts and the name of the last migration. Tauri reads its version directly from the root `package.json`.
 5. Merge it. That is the publish. After a stable release, the publish workflow opens a PR that puts
-   `main` back in `backend-images.env`, so main runs the images built from main again; merge it
-   once its checks pass.
+   `main` back in `backend-images.env`, so main runs the images built from main again. A PR opened
+   by a workflow starts no CI, so push an empty commit to its `main-images/vX.Y.Z` branch, or close
+   and reopen it, and merge it once its checks pass.
 
 Merging is the trigger, so a release is always a reviewed commit: on `main` for a stable release,
 and on `release/X.Y` for a candidate, beta or final.
@@ -590,9 +591,10 @@ Afterwards the publish workflow opens a PR titled "Merge release/X.Y back into m
 the changelog section and every fix made on the release branch exist only there until it merges.
 
 The PR comes from `merge-back/vX.Y.Z`, not from `release/X.Y`. The workflow makes that branch at the
-tip of `release/X.Y`, and puts main's `desktop/intelligence-cli.json` back on it when the two
-differ. The candidate pinned the CLI to an exact version for the release only, so main keeps its
-own choice, such as `latest`. A push to `merge-back/vX.Y.Z` is not a release.
+tip of `release/X.Y`, and puts main's `desktop/intelligence-cli.json` and `backend-images.env`
+back on it when they differ. The candidate pinned the CLI to an exact version and the OpenBot images
+to the release's tag for the release only, so main keeps its own choices, such as `latest` and
+`main`. A push to `merge-back/vX.Y.Z` is not a release.
 
 A PR opened by a workflow does not start CI, so push an empty commit to `merge-back/vX.Y.Z` or close
 and reopen the PR before merging. If the merge conflicts, a person resolves it.
@@ -1045,7 +1047,9 @@ Then, in order:
   every one of those
 - the commit is tagged and a GitHub Release is created, carrying the changelog section as its notes
   (for a candidate or beta, what is under `## Unreleased`), `container-images.json`, the source
-  archive, the `openbot` and `openbot-bundle` chart packages and the release manifest as assets. A candidate or beta is marked as a
+  archive, the `openbot` and `openbot-bundle` chart packages, the release manifest,
+  `release-charts.json` (both charts with their addresses and checksums) and the provenance bundle
+  (`release-provenance.sigstore.json`) as assets. A candidate or beta is marked as a
   prerelease and never Latest. A stable release is published not Latest, with no installers yet
 - [Desktop macOS signing](#signed-mac-builds-and-the-updater) is dispatched on the tag straight
   away. It waits for a `macos-signing` reviewer, then builds both Macs and attaches the signed `.dmg`
@@ -1131,12 +1135,15 @@ A job added to `ci.yml` is covered by it without anybody updating a list.
 | `API spec` | a bundled spec that is not what its sources bundle to, a broken API convention, a generated client that is not the committed one, or, on a pull request, a breaking change to the API or the live channels |
 | `native types` | a type error in the `mobile` app, which installs from its own npm lockfile |
 | `app (real browser)`, `app (real browser, Chromium) (shard N of 3)`, `app (real browser, WebKit) (shard N of 3)`, `app (real browser, desktop setup window)` | the app and desktop setup window behavior only a real browser shows, such as layout, and following the system's light or dark, in Chromium and in WebKit, the engine the Mac window draws with: the cross-browser list runs in three shards for each engine, and all six must pass |
-| `tests` | a decision made wrongly, in isolation |
+| `tests`, `tests (shard N of 5)` | a decision made wrongly, in isolation: the suite runs in five shards, and `tests` passes only when every shard did and their counts reach the floor |
+| `tests (changed files)` | the same, for a pull request that changes only tests: the changed test files and every test that names one, run on their own |
+| `typescript langgraph engine` | a type error or a failing test in the TypeScript LangGraph engine, the default Bot engine |
 | `python harness (agent-crewai)` and one per harness | a provider-boundary regression in that Python Bot harness |
 | `compose config` | a Compose file an older Compose cannot read |
 | `startup (macos-latest)`, `startup (windows-latest)` | the app's serve-or-build cache deciding wrongly on macOS or Windows |
 | `build` | the app not compiling |
 | `component list`, `component dockerfile (<image>)` | a Dockerfile the publish list has stopped covering, or one a release would publish that no longer builds, one check per image |
+| `release note` | on a pull request only: a change to `CHANGELOG.md`, a description with no note, or a deprecation the note doesn't name with its sunset |
 
 None of these runs the OpenBot server. It comes as published images, which a release pins by digest
 and refuses to publish without (see [What merging does](#what-merging-does)).
@@ -1201,10 +1208,11 @@ on another run instead.
 The release PR's own CI run is as small, for the same reason
 ([`scripts/ci-changes.ts`](../scripts/ci-changes.ts)). A PR labelled `release`, from this repository's
 `release/publish/v*` branch, whose diff from main is the release files alone, each version file
-changed only by its version, runs `format, lint, types` and the tests that name `CHANGELOG.md` or
+changed only by its version, runs `format, lint, types`, `API spec` (whose 12-month support window
+counts a new deprecation from this release) and the tests that name `CHANGELOG.md` or
 `release-policy.json`, and builds no Desktop app. Everything else is skipped, and `verify` reads a
-skipped check as a pass. Main's CI on the merge commit still runs every check, which is the run the
-publish gate waits for.
+skipped check as a pass. When it merges, the publish gate above decides what runs again on the
+release commit.
 
 **No secrets are required to release.** CI and **Create release PR** use only the built-in
 `GITHUB_TOKEN`. Signed desktop builds are the exception: they read the `macos-signing` and
@@ -1242,7 +1250,7 @@ schedule or by hand on `main`, never on a pull request.
 Each provider needs its key as a repository secret: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
 `GEMINI_API_KEY` (Google, also used for Antigravity) and `XAI_API_KEY`. A provider without one is
 reported as skipped, not failed, and the summary names the missing secrets. TrustedRouter, a
-gateway in front of many providers, is excluded from this check. So is Privatemode, whose model
+gateway in front of many providers, is excluded from this check. So is Privatemode AI, whose model
 list needs a key.
 
 **When it fails**, read the provider's words in the table:

@@ -202,27 +202,110 @@ const BIG_BOTS = [
 const BIG_ROWS =
   5 + INBOX_QUESTIONS + MORE_BOTS.reduce((sum, bot) => sum + bot.questions, 0);
 
+/*
+ * WHAT PROACTIVITY FOUND, under a Chief of Staff. Found in the end-to-end test: the Chief of Staff's
+ * check-in had its own name as its subject, so its header read "Chief of Staff · watching Chief of
+ * Staff". Here it has that subject still (as a Chief of Staff set up before the fix does), the Inbox
+ * Bot's check-in watches only its own name, and the Ops Bot's watches a thing of its own.
+ */
+const CHIEF = { ...BOT, id: "chief", name: "Chief of Staff" };
+const OPS = { ...BOT, id: "ops", name: "Ops Bot" };
+const MERGED = "Move Friday's review to make room for the launch";
+const checkIn = (id: string, botId: string, subject: string) => ({
+  id,
+  botId,
+  conversationId: `c-${botId}`,
+  focus: "",
+  subject,
+  sourceLink: null,
+  enabled: true,
+  intervalMinutes: 60,
+  nextRunAt: NOW,
+  lastRunAt: null,
+  lastStatus: "idle",
+  lastError: null,
+  lastRun: null,
+  createdAt: NOW,
+  updatedAt: NOW,
+});
+const found = (
+  id: string,
+  botId: string,
+  checkInId: string,
+  title: string,
+  rest: Record<string, unknown> = {},
+) => ({
+  id,
+  botId,
+  checkInId,
+  title,
+  detail: `${title}. Dana asked this morning.`,
+  sourceApp: "Gmail",
+  sourceRef: "gmail/list_messages",
+  sourceLink: null,
+  status: "open",
+  pingId: null,
+  deliveredAt: null,
+  resolvedAt: null,
+  createdAt: NOW,
+  ...rest,
+});
+const PROACTIVITY = {
+  checkIns: [
+    checkIn("check-in-chief", "chief", "Chief of Staff"),
+    checkIn("check-in-inbox", "inbox", "Inbox Bot"),
+    checkIn("check-in-ops", "ops", "the launch doc"),
+  ],
+  checkInItems: [
+    found("i-chief", "chief", "check-in-chief", MERGED, {
+      sourceRef: "openbot_read_bot_findings",
+      originBots: [
+        { id: "inbox", name: "Inbox Bot" },
+        { id: "ops", name: "Ops Bot" },
+      ],
+    }),
+    found("i-inbox", "inbox", "check-in-inbox", "Send Dana the Q3 numbers"),
+    found("i-ops", "ops", "check-in-ops", "The launch doc lost its owner"),
+  ],
+};
+const CHIEF_OF_STAFF = {
+  chiefOfStaff: {
+    botId: "chief",
+    name: "Chief of Staff",
+    conversationId: "c-chief",
+    checkInId: "check-in-chief",
+    createdAt: NOW,
+    lastRun: null,
+    nextSweepAt: NOW,
+    covered: 2,
+  },
+  off: null,
+};
+
 /** The API's answer to one request, as the routes of a real server would give it. */
 async function answer(
   url: string,
   method: string,
   big = false,
+  proactive = false,
 ): Promise<{ status: number; body: string } | undefined> {
   const path = pathOf(url);
   const json = (value: unknown) => ({
     status: 200,
     body: JSON.stringify(value),
   });
+  const bots = big ? BIG_BOTS : proactive ? [BOT, OPS, CHIEF] : [BOT];
   // The Bots on the board, read by id (readBots): a read, though a POST.
-  if (method === "POST" && path.endsWith("/bots/read"))
-    return json({ bots: big ? BIG_BOTS : [BOT] });
+  if (method === "POST" && path.endsWith("/bots/read")) return json({ bots });
   if (method !== "GET") return json({});
   if (path === TASKS) return json({ tasks: TASK_LIST, nextCursor: null });
   if (path === CONVERSATIONS_PATH) return json(conversationPage([]));
+  if (path === `${ORGANIZATION}/people/me/chief-of-staff`)
+    return json(proactive ? CHIEF_OF_STAFF : { chiefOfStaff: null, off: null });
   const served =
     approvalInboxResponse(url, big ? BIG_INBOX : INBOX) ??
-    answerScheduleLists(url, { method }) ??
-    answerBotsList(url, { method }, { visible: big ? BIG_BOTS : [BOT] }) ??
+    answerScheduleLists(url, { method }, proactive ? PROACTIVITY : {}) ??
+    answerBotsList(url, { method }, { visible: bots }) ??
     answerBotAttention(
       url,
       { method },
@@ -350,7 +433,7 @@ async function open(
   engine: string,
   theme: Theme,
   width: number,
-  { big = false, folded = false } = {},
+  { big = false, folded = false, proactive = false } = {},
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -370,7 +453,12 @@ async function open(
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
-      const served = await answer(url, route.request().method(), big);
+      const served = await answer(
+        url,
+        route.request().method(),
+        big,
+        proactive,
+      );
       return served
         ? route.fulfill({
             status: served.status,
@@ -385,7 +473,16 @@ async function open(
     });
   });
   await page.goto(`${ORIGIN}${path}`);
-  if (folded) {
+  if (proactive) {
+    // Every Bot's finds, under its header, once the Bots' names and the Chief of Staff have come.
+    await page.getByText(REPORT, { exact: true }).first().waitFor();
+    await page.getByText(MERGED, { exact: true }).first().waitFor();
+    await unfold(page);
+    await page
+      .getByText("· looking across your Bots", { exact: true })
+      .first()
+      .waitFor();
+  } else if (folded) {
     // The board as it first opens, once its Bots' names have come: a Bot's first rows.
     await page.getByText(REPORT, { exact: true }).first().waitFor();
     await page
@@ -736,6 +833,80 @@ describe.skipIf(!asked)("a long Needs you board", () => {
             await page.close();
           }
         }, 180_000);
+});
+
+/*
+ * What proactivity found, under each Bot's header: what its check-ins watch, never the Bot's own name
+ * again, and the Chief of Staff's says it looks across the person's Bots. Each header's note reads
+ * whole beside its Bot's name, at a phone's width and a desktop window's.
+ */
+describe.skipIf(!asked)("what proactivity found on the Needs you board", () => {
+  for (const engine of engines)
+    for (const width of [390, 1280])
+      test(`names what each Bot watches, never the Bot again, on the bots-page in ${engine} at ${width}px`, async () => {
+        for (const theme of shots ? THEMES : (["light"] as const)) {
+          const page = await open("/bots", engine, theme, width, {
+            proactive: true,
+          });
+          try {
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await wholePage(page, width);
+              await page.screenshot({
+                path: join(
+                  shots,
+                  `proactivity-bots-page-${engine}-${theme}-${width}.png`,
+                ),
+                fullPage: true,
+              });
+            }
+            const headers = await page.evaluate(() =>
+              [...document.querySelectorAll("[data-needs-you-bot]")].map(
+                (card) => {
+                  const head = card.firstElementChild as HTMLElement;
+                  const [name, note] = [
+                    ...head.querySelectorAll<HTMLElement>("span"),
+                  ].slice(-2);
+                  return {
+                    bot: card.getAttribute("data-needs-you-bot"),
+                    name: name?.textContent ?? "",
+                    note: note?.textContent ?? "",
+                    noteCut: note
+                      ? note.scrollWidth > note.clientWidth + 1
+                      : false,
+                  };
+                },
+              ),
+            );
+            const of = (bot: string) =>
+              headers.filter((header) => header.bot === bot);
+            expect(of("chief")).toEqual([
+              {
+                bot: "chief",
+                name: "Chief of Staff",
+                note: "· looking across your Bots",
+                noteCut: false,
+              },
+            ]);
+            expect(of("ops")).toEqual([
+              {
+                bot: "ops",
+                name: "Ops Bot",
+                note: "· watching the launch doc",
+                noteCut: false,
+              },
+            ]);
+            // The Inbox Bot's check-in watches only its own name: its finds say where they're from.
+            expect(of("inbox").map((header) => header.note)).toContain(
+              "· from its proactivity",
+            );
+            for (const header of headers)
+              expect(header.note).not.toContain(`watching ${header.name}`);
+          } finally {
+            await page.close();
+          }
+        }
+      }, 120_000);
 });
 
 /*

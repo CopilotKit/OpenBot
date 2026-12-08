@@ -1,0 +1,352 @@
+import { Redirect, router, Stack } from "expo-router";
+import { useState } from "react";
+import { View } from "react-native";
+import { ME, ORGANIZATION_ID } from "../src/api";
+import {
+  setUpChiefOfStaff,
+  updateChiefOfStaffCoverage,
+} from "../src/api/generated/chief-of-staff/chief-of-staff";
+import type {
+  ChiefOfStaff,
+  ChiefOfStaffCoverageChange,
+  ChiefOfStaffCoveredBot,
+} from "../src/api/generated/model";
+import { authClient } from "../src/auth";
+import { CoverageRows, ProactivityOffNotice } from "../src/chief-of-staff";
+import {
+  EmptyState,
+  Notice,
+  PrimaryButton,
+  Row,
+  Rows,
+  ScrollScreen,
+  Section,
+  Text,
+} from "../src/components";
+import {
+  IconCheck,
+  IconEyeOff,
+  IconFileText,
+  IconRadar,
+  IconUsersGroup,
+} from "../src/icons";
+import {
+  closedLine,
+  firstLine,
+  instructionsTitle,
+  lastRunLine,
+  NEW_BOTS_JOIN,
+  nextSweepLine,
+  WHAT_IT_DOES,
+  WHAT_IT_IS,
+} from "../src/proactivity";
+import { KINDS, queries } from "../src/queries";
+import { readAgain } from "../src/query-client";
+import { useAction } from "../src/use-action";
+import { useLoad } from "../src/use-load";
+import { usePull } from "../src/use-pull";
+
+/**
+ * The Chief of Staff, as the web app's page: setting it up while there is none, and its page once there is. Opened
+ * from Notifications in Settings and from its own Bot's page.
+ */
+export default function ChiefOfStaffScreen() {
+  const { data: session, isPending } = authClient.useSession();
+  const signedIn = Boolean(session);
+  const state = useLoad(queries.chiefOfStaff(), signedIn);
+  const coverage = useLoad(queries.chiefOfStaffCoverage(), signedIn);
+  const pull = usePull(state.refresh, coverage.refresh);
+  if (!session && !isPending) return <Redirect href="/" />;
+  const set = state.data?.chiefOfStaff;
+  const off = state.data?.off ?? null;
+  return (
+    <ScrollScreen
+      refreshing={pull.refreshing}
+      onRefresh={pull.onRefresh}
+      className="gap-6"
+    >
+      <Stack.Screen options={{ title: set?.name || "Chief of Staff" }} />
+      <Notice message={state.error} />
+      {state.data === undefined ? null : set ? (
+        <Overview chiefOfStaff={set} off={off} coverage={coverage} />
+      ) : (
+        <SetUp off={off} coverage={coverage} />
+      )}
+    </ScrollScreen>
+  );
+}
+
+type CoverageLoad = {
+  data?: ChiefOfStaffCoveredBot[];
+  error?: string;
+  refresh: () => Promise<void>;
+};
+
+/** What it is, said under the title before setup and after. */
+function WhatItIs() {
+  return (
+    <View className="gap-2 px-1">
+      <Text className="text-[15px] leading-[21px]">{WHAT_IT_IS}</Text>
+      <Text tone="muted" className="text-sm leading-5">
+        {WHAT_IT_DOES}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * Setting it up: every Bot the person uses, each switched on and reporting to it, for them to change before they press
+ * Set up, which sends only what differs. Then its conversation opens, where its first look runs live and ends with
+ * what it can take care of.
+ */
+function SetUp({
+  off,
+  coverage,
+}: {
+  off: string | null;
+  coverage: CoverageLoad;
+}) {
+  const action = useAction();
+  const [changes, setChanges] = useState<
+    ReadonlyMap<string, ChiefOfStaffCoverageChange>
+  >(new Map());
+  const locked = off !== null || Boolean(action.busy);
+  const bots = coverage.data ?? [];
+
+  const pick = (bot: ChiefOfStaffCoveredBot) => {
+    const change = changes.get(bot.botId);
+    return {
+      enabled: change?.enabled ?? bot.enabled,
+      route: change?.route ?? bot.route,
+    };
+  };
+  const change = (
+    bot: ChiefOfStaffCoveredBot,
+    next: Partial<ChiefOfStaffCoverageChange>,
+  ) =>
+    setChanges((current) => {
+      const merged = { ...current.get(bot.botId), ...next, botId: bot.botId };
+      // Back to how it was offered is no change at all.
+      const same =
+        (merged.enabled ?? bot.enabled) === bot.enabled &&
+        (merged.route ?? bot.route) === bot.route;
+      const out = new Map(current);
+      if (same) out.delete(bot.botId);
+      else out.set(bot.botId, merged);
+      return out;
+    });
+  const submit = () =>
+    void action.run("setUp", async () => {
+      const state = await setUpChiefOfStaff(ORGANIZATION_ID, ME, {
+        coverage: [...changes.values()],
+      });
+      readAgain(KINDS.needsYou);
+      const made = state.chiefOfStaff;
+      if (made)
+        router.replace({
+          pathname: "/conversation",
+          params: { channelId: made.conversationId, agentId: made.botId },
+        });
+    });
+  const on = bots.filter((bot) => pick(bot).enabled).length;
+
+  return (
+    <>
+      <WhatItIs />
+      <ProactivityOffNotice off={off} />
+      <Section
+        title={coverage.data ? `Bots it covers · ${on}` : "Bots it covers"}
+      >
+        <Text tone="muted" className="px-1 text-sm">
+          {NEW_BOTS_JOIN}
+        </Text>
+        <Notice message={coverage.error} />
+        {coverage.data && bots.length === 0 ? (
+          <EmptyState
+            icon={IconUsersGroup}
+            title="No Bots yet"
+            description="Bots you start using join here, switched on."
+          />
+        ) : (
+          <CoverageRows
+            bots={bots}
+            disabled={locked}
+            off={off}
+            pick={pick}
+            onEnabled={(bot, enabled) => change(bot, { enabled })}
+            onRoute={(bot, route) => change(bot, { route })}
+          />
+        )}
+      </Section>
+      <Notice message={action.error} />
+      <PrimaryButton disabled={locked || !coverage.data} onPress={submit}>
+        {action.busy ? "Setting up…" : "Set up"}
+      </PrimaryButton>
+    </>
+  );
+}
+
+/**
+ * Its page once set up: its conversation, when it last looked and looks next, its instructions, the Bots it covers
+ * (each change saved at once, as a switch is), what it has learned, and what it closed of what the Bots reported.
+ */
+function Overview({
+  chiefOfStaff,
+  off,
+  coverage,
+}: {
+  chiefOfStaff: ChiefOfStaff;
+  off: string | null;
+  coverage: CoverageLoad;
+}) {
+  const action = useAction();
+  const instructions = useLoad(queries.chiefOfStaffInstructions());
+  const closed = useLoad(queries.closedItems());
+  const [pending, setPending] = useState<ChiefOfStaffCoverageChange>();
+  const bots = coverage.data ?? [];
+  const said = instructions.data;
+  const raised = (closed.data ?? []).filter(
+    (one) => one.outcome === "raised",
+  ).length;
+
+  const pick = (bot: ChiefOfStaffCoveredBot) => {
+    const change = pending?.botId === bot.botId ? pending : undefined;
+    return {
+      enabled: change?.enabled ?? bot.enabled,
+      route: change?.route ?? bot.route,
+    };
+  };
+  const update = (change: ChiefOfStaffCoverageChange) =>
+    void action.run("coverage", async () => {
+      setPending(change);
+      try {
+        await updateChiefOfStaffCoverage(ORGANIZATION_ID, ME, {
+          bots: [change],
+        });
+        await coverage.refresh();
+        readAgain(KINDS.needsYou);
+      } finally {
+        setPending(undefined);
+      }
+    });
+  const nameOf = (botId: string) =>
+    bots.find((bot) => bot.botId === botId)?.name ?? "A Bot";
+
+  return (
+    <>
+      <WhatItIs />
+      <PrimaryButton
+        onPress={() =>
+          router.push({
+            pathname: "/conversation",
+            params: {
+              channelId: chiefOfStaff.conversationId,
+              agentId: chiefOfStaff.botId,
+            },
+          })
+        }
+      >
+        Open conversation
+      </PrimaryButton>
+      <ProactivityOffNotice off={off} />
+      <Section title="Each morning">
+        <Rows iconless>
+          <Row
+            title="Last look"
+            description={
+              lastRunLine(chiefOfStaff.lastRun) ??
+              "Not yet. Its first look runs in its conversation."
+            }
+          />
+          <Row
+            title="Next morning sweep"
+            description={nextSweepLine(chiefOfStaff.nextSweepAt)}
+          />
+        </Rows>
+      </Section>
+      <Section title="Instructions">
+        <Rows>
+          <Row
+            icon={IconFileText}
+            title={
+              said ? instructionsTitle(said) : "How it decides what needs you"
+            }
+            description={
+              instructions.error ?? (said ? firstLine(said.text) : undefined)
+            }
+            onPress={() => router.push("/chief-of-staff-instructions")}
+          />
+          <Row
+            icon={IconRadar}
+            title="What it has learned"
+            description="What is and isn't worth raising for you"
+            onPress={() =>
+              router.push({
+                pathname: "/bot-proactivity",
+                params: { botId: chiefOfStaff.botId },
+              })
+            }
+          />
+        </Rows>
+      </Section>
+      <Section
+        title={
+          coverage.data
+            ? `Bots it covers · ${bots.filter((bot) => pick(bot).enabled).length}`
+            : "Bots it covers"
+        }
+      >
+        <Text tone="muted" className="px-1 text-sm">
+          {NEW_BOTS_JOIN}
+        </Text>
+        <Notice message={coverage.error} />
+        {coverage.data && bots.length === 0 ? (
+          <EmptyState
+            icon={IconUsersGroup}
+            title="No Bots yet"
+            description="Bots you start using join here, switched on."
+          />
+        ) : (
+          <CoverageRows
+            bots={bots}
+            disabled={off === "admin" || Boolean(action.busy)}
+            off={off}
+            pick={pick}
+            onEnabled={(bot, enabled) => update({ botId: bot.botId, enabled })}
+            onRoute={(bot, route) => update({ botId: bot.botId, route })}
+          />
+        )}
+        <Notice message={action.error} />
+      </Section>
+      <Section title="What it closed">
+        <Text tone="muted" className="px-1 text-sm">
+          {closed.data?.length
+            ? `Raised ${raised}, held back ${closed.data.length - raised}, in the last 30 days.`
+            : "What the Bots it covers report, raised to you or held back, in the last 30 days."}
+        </Text>
+        <Notice message={closed.error} />
+        {closed.data?.length ? (
+          <Rows>
+            {closed.data.map((entry) => (
+              <Row
+                key={entry.item.id}
+                icon={entry.outcome === "raised" ? IconCheck : IconEyeOff}
+                title={entry.item.title}
+                description={`${nameOf(entry.item.botId)} · ${closedLine(entry)}`}
+                onPress={
+                  entry.raisedAsItemId
+                    ? () =>
+                        router.push({
+                          pathname: "/check-in-item",
+                          params: { itemId: entry.raisedAsItemId ?? "" },
+                        })
+                    : undefined
+                }
+              />
+            ))}
+          </Rows>
+        ) : null}
+      </Section>
+    </>
+  );
+}

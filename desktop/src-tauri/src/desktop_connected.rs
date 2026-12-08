@@ -1607,19 +1607,27 @@ fn show<R: tauri::Runtime>(
     let host = session.host().to_owned();
     let listening = app.clone();
     let listening_host = host.clone();
-    let relay = relay::Relay::start(session.clone(), organization, move |why| match why {
-        relay::Ended::SessionEnded => session_ended(&listening, &listening_host),
-        relay::Ended::Unreachable => {
-            let _ = listening.emit(
-                ENDED_EVENT,
-                Notice {
-                    kind: Kind::Unreachable.id(),
-                    message: Some(Kind::Unreachable.said(&listening_host)),
-                },
-            );
-        }
-        relay::Ended::WindowLostItsCookie => window_lost_its_cookie(&listening),
-    })
+    // The one before is stopped first, so the new relay can listen at the port it had: the
+    // window's origin, and what the webview keeps for it, stays the same (`relay`'s WHY).
+    stop_relay(app);
+    let relay = relay::Relay::start_remembering(
+        config_dir(app).as_deref(),
+        session.clone(),
+        organization,
+        move |why| match why {
+            relay::Ended::SessionEnded => session_ended(&listening, &listening_host),
+            relay::Ended::Unreachable => {
+                let _ = listening.emit(
+                    ENDED_EVENT,
+                    Notice {
+                        kind: Kind::Unreachable.id(),
+                        message: Some(Kind::Unreachable.said(&listening_host)),
+                    },
+                );
+            }
+            relay::Ended::WindowLostItsCookie => window_lost_its_cookie(&listening),
+        },
+    )
     .map_err(|detail| {
         Problem::with(
             "OpenBot couldn't open its connection on this computer. Try again.",
@@ -1628,7 +1636,6 @@ fn show<R: tauri::Runtime>(
     })?;
     let origin = relay.origin();
     let entry = relay.entry_to(to);
-    stop_relay(app);
     stop_window(app);
     *state(app).connected.live.lock().unwrap() = Some(Live {
         relay,
@@ -2005,7 +2012,13 @@ reads the variable.
 pub fn connect_at_launch_for_test<R: tauri::Runtime>(app: &tauri::AppHandle<R>, address: String) {
     let app = app.clone();
     std::thread::spawn(move || {
-        let signed_in = chosen(&app).window_origin().is_some();
+        // Signed in already: at the window's own origin, or with a sign-in of this app's own that
+        // the relay shows.
+        let on_record = chosen(&app);
+        let signed_in = on_record.window_origin().is_some()
+            || on_record
+                .connected_to()
+                .is_some_and(|at| store(&app).get(at).is_ok_and(|kept| kept.is_some()));
         log::info!("[connect] a test launch, signed in already: {signed_in}");
         let shown = if signed_in {
             show_connected_now(&app)
