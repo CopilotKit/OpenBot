@@ -32,6 +32,7 @@ export * from "./follow-ups/follow-ups";
 export * from "./goals/goals";
 export * from "./host-access/host-access";
 export * from "./identity-providers/identity-providers";
+export * from "./imports/imports";
 export * from "./learning/learning";
 export * from "./linked-accounts/linked-accounts";
 export * from "./memory/memory";
