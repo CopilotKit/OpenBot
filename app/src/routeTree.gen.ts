@@ -44,6 +44,7 @@ import { Route as AuthedAdminBoundariesRouteImport } from './routes/_authed/admi
 import { Route as AuthedAdminComputersRouteImport } from './routes/_authed/admin/computers'
 import { Route as AuthedAdminCredentialsRouteImport } from './routes/_authed/admin/credentials'
 import { Route as AuthedAdminEnterpriseRouteImport } from './routes/_authed/admin/enterprise'
+import { Route as AuthedAdminHistorySyncRouteImport } from './routes/_authed/admin/history-sync'
 import { Route as AuthedAdminIdentityProvidersRouteImport } from './routes/_authed/admin/identity-providers'
 import { Route as AuthedAdminLearningRouteImport } from './routes/_authed/admin/learning'
 import { Route as AuthedAdminManagementRouteImport } from './routes/_authed/admin/management'
@@ -107,6 +108,7 @@ import { Route as AuthedAdminBoundariesNewRouteImport } from './routes/_authed/a
 import { Route as AuthedAdminComponentsIndexRouteImport } from './routes/_authed/admin/components/index'
 import { Route as AuthedAdminComponentsNameRouteImport } from './routes/_authed/admin/components/$name'
 import { Route as AuthedAdminCredentialsNewRouteImport } from './routes/_authed/admin/credentials_.new'
+import { Route as AuthedAdminHistorySyncSourceRouteImport } from './routes/_authed/admin/history-sync_.$source'
 import { Route as AuthedAdminPermissionsDescribeRouteImport } from './routes/_authed/admin/permissions_.describe'
 import { Route as AuthedAdminPluginsIndexRouteImport } from './routes/_authed/admin/plugins/index'
 import { Route as AuthedAdminPluginsKeyRouteImport } from './routes/_authed/admin/plugins/$key'
@@ -341,6 +343,11 @@ const AuthedAdminCredentialsRoute = AuthedAdminCredentialsRouteImport.update({
 const AuthedAdminEnterpriseRoute = AuthedAdminEnterpriseRouteImport.update({
   id: '/enterprise',
   path: '/enterprise',
+  getParentRoute: () => AuthedAdminRouteRoute,
+} as any)
+const AuthedAdminHistorySyncRoute = AuthedAdminHistorySyncRouteImport.update({
+  id: '/history-sync',
+  path: '/history-sync',
   getParentRoute: () => AuthedAdminRouteRoute,
 } as any)
 const AuthedAdminIdentityProvidersRoute =
@@ -676,6 +683,12 @@ const AuthedAdminCredentialsNewRoute =
   AuthedAdminCredentialsNewRouteImport.update({
     id: '/credentials_/new',
     path: '/credentials/new',
+    getParentRoute: () => AuthedAdminRouteRoute,
+  } as any)
+const AuthedAdminHistorySyncSourceRoute =
+  AuthedAdminHistorySyncSourceRouteImport.update({
+    id: '/history-sync_/$source',
+    path: '/history-sync/$source',
     getParentRoute: () => AuthedAdminRouteRoute,
   } as any)
 const AuthedAdminPermissionsDescribeRoute =
@@ -1063,6 +1076,7 @@ export interface FileRoutesByFullPath {
   '/admin/computers': typeof AuthedAdminComputersRoute
   '/admin/credentials': typeof AuthedAdminCredentialsRoute
   '/admin/enterprise': typeof AuthedAdminEnterpriseRoute
+  '/admin/history-sync': typeof AuthedAdminHistorySyncRoute
   '/admin/identity-providers': typeof AuthedAdminIdentityProvidersRoute
   '/admin/learning': typeof AuthedAdminLearningRoute
   '/admin/management': typeof AuthedAdminManagementRoute
@@ -1120,6 +1134,7 @@ export interface FileRoutesByFullPath {
   '/admin/boundaries/new': typeof AuthedAdminBoundariesNewRoute
   '/admin/components/$name': typeof AuthedAdminComponentsNameRoute
   '/admin/credentials/new': typeof AuthedAdminCredentialsNewRoute
+  '/admin/history-sync/$source': typeof AuthedAdminHistorySyncSourceRoute
   '/admin/permissions/describe': typeof AuthedAdminPermissionsDescribeRoute
   '/admin/plugins/$key': typeof AuthedAdminPluginsKeyRoute
   '/admin/plugins/arcade': typeof AuthedAdminPluginsArcadeRoute
@@ -1218,6 +1233,7 @@ export interface FileRoutesByTo {
   '/admin/computers': typeof AuthedAdminComputersRoute
   '/admin/credentials': typeof AuthedAdminCredentialsRoute
   '/admin/enterprise': typeof AuthedAdminEnterpriseRoute
+  '/admin/history-sync': typeof AuthedAdminHistorySyncRoute
   '/admin/identity-providers': typeof AuthedAdminIdentityProvidersRoute
   '/admin/learning': typeof AuthedAdminLearningRoute
   '/admin/management': typeof AuthedAdminManagementRoute
@@ -1275,6 +1291,7 @@ export interface FileRoutesByTo {
   '/admin/boundaries/new': typeof AuthedAdminBoundariesNewRoute
   '/admin/components/$name': typeof AuthedAdminComponentsNameRoute
   '/admin/credentials/new': typeof AuthedAdminCredentialsNewRoute
+  '/admin/history-sync/$source': typeof AuthedAdminHistorySyncSourceRoute
   '/admin/permissions/describe': typeof AuthedAdminPermissionsDescribeRoute
   '/admin/plugins/$key': typeof AuthedAdminPluginsKeyRoute
   '/admin/plugins/arcade': typeof AuthedAdminPluginsArcadeRoute
@@ -1377,6 +1394,7 @@ export interface FileRoutesById {
   '/_authed/admin/computers': typeof AuthedAdminComputersRoute
   '/_authed/admin/credentials': typeof AuthedAdminCredentialsRoute
   '/_authed/admin/enterprise': typeof AuthedAdminEnterpriseRoute
+  '/_authed/admin/history-sync': typeof AuthedAdminHistorySyncRoute
   '/_authed/admin/identity-providers': typeof AuthedAdminIdentityProvidersRoute
   '/_authed/admin/learning': typeof AuthedAdminLearningRoute
   '/_authed/admin/management': typeof AuthedAdminManagementRoute
@@ -1436,6 +1454,7 @@ export interface FileRoutesById {
   '/_authed/admin/boundaries_/new': typeof AuthedAdminBoundariesNewRoute
   '/_authed/admin/components/$name': typeof AuthedAdminComponentsNameRoute
   '/_authed/admin/credentials_/new': typeof AuthedAdminCredentialsNewRoute
+  '/_authed/admin/history-sync_/$source': typeof AuthedAdminHistorySyncSourceRoute
   '/_authed/admin/permissions_/describe': typeof AuthedAdminPermissionsDescribeRoute
   '/_authed/admin/plugins/$key': typeof AuthedAdminPluginsKeyRoute
   '/_authed/admin/plugins/arcade': typeof AuthedAdminPluginsArcadeRoute
@@ -1538,6 +1557,7 @@ export interface FileRouteTypes {
     | '/admin/computers'
     | '/admin/credentials'
     | '/admin/enterprise'
+    | '/admin/history-sync'
     | '/admin/identity-providers'
     | '/admin/learning'
     | '/admin/management'
@@ -1595,6 +1615,7 @@ export interface FileRouteTypes {
     | '/admin/boundaries/new'
     | '/admin/components/$name'
     | '/admin/credentials/new'
+    | '/admin/history-sync/$source'
     | '/admin/permissions/describe'
     | '/admin/plugins/$key'
     | '/admin/plugins/arcade'
@@ -1693,6 +1714,7 @@ export interface FileRouteTypes {
     | '/admin/computers'
     | '/admin/credentials'
     | '/admin/enterprise'
+    | '/admin/history-sync'
     | '/admin/identity-providers'
     | '/admin/learning'
     | '/admin/management'
@@ -1750,6 +1772,7 @@ export interface FileRouteTypes {
     | '/admin/boundaries/new'
     | '/admin/components/$name'
     | '/admin/credentials/new'
+    | '/admin/history-sync/$source'
     | '/admin/permissions/describe'
     | '/admin/plugins/$key'
     | '/admin/plugins/arcade'
@@ -1851,6 +1874,7 @@ export interface FileRouteTypes {
     | '/_authed/admin/computers'
     | '/_authed/admin/credentials'
     | '/_authed/admin/enterprise'
+    | '/_authed/admin/history-sync'
     | '/_authed/admin/identity-providers'
     | '/_authed/admin/learning'
     | '/_authed/admin/management'
@@ -1910,6 +1934,7 @@ export interface FileRouteTypes {
     | '/_authed/admin/boundaries_/new'
     | '/_authed/admin/components/$name'
     | '/_authed/admin/credentials_/new'
+    | '/_authed/admin/history-sync_/$source'
     | '/_authed/admin/permissions_/describe'
     | '/_authed/admin/plugins/$key'
     | '/_authed/admin/plugins/arcade'
@@ -2233,6 +2258,13 @@ declare module '@tanstack/react-router' {
       path: '/enterprise'
       fullPath: '/admin/enterprise'
       preLoaderRoute: typeof AuthedAdminEnterpriseRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
+    '/_authed/admin/history-sync': {
+      id: '/_authed/admin/history-sync'
+      path: '/history-sync'
+      fullPath: '/admin/history-sync'
+      preLoaderRoute: typeof AuthedAdminHistorySyncRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
     '/_authed/admin/identity-providers': {
@@ -2676,6 +2708,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAdminCredentialsNewRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
+    '/_authed/admin/history-sync_/$source': {
+      id: '/_authed/admin/history-sync_/$source'
+      path: '/history-sync/$source'
+      fullPath: '/admin/history-sync/$source'
+      preLoaderRoute: typeof AuthedAdminHistorySyncSourceRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
     '/_authed/admin/permissions_/describe': {
       id: '/_authed/admin/permissions_/describe'
       path: '/permissions/describe'
@@ -3107,6 +3146,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminComputersRoute: typeof AuthedAdminComputersRoute
   AuthedAdminCredentialsRoute: typeof AuthedAdminCredentialsRoute
   AuthedAdminEnterpriseRoute: typeof AuthedAdminEnterpriseRoute
+  AuthedAdminHistorySyncRoute: typeof AuthedAdminHistorySyncRoute
   AuthedAdminIdentityProvidersRoute: typeof AuthedAdminIdentityProvidersRoute
   AuthedAdminLearningRoute: typeof AuthedAdminLearningRoute
   AuthedAdminManagementRoute: typeof AuthedAdminManagementRoute
@@ -3126,6 +3166,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminBoundariesNewRoute: typeof AuthedAdminBoundariesNewRoute
   AuthedAdminComponentsNameRoute: typeof AuthedAdminComponentsNameRoute
   AuthedAdminCredentialsNewRoute: typeof AuthedAdminCredentialsNewRoute
+  AuthedAdminHistorySyncSourceRoute: typeof AuthedAdminHistorySyncSourceRoute
   AuthedAdminPermissionsDescribeRoute: typeof AuthedAdminPermissionsDescribeRoute
   AuthedAdminPluginsKeyRoute: typeof AuthedAdminPluginsKeyRoute
   AuthedAdminPluginsArcadeRoute: typeof AuthedAdminPluginsArcadeRoute
@@ -3154,6 +3195,7 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminComputersRoute: AuthedAdminComputersRoute,
   AuthedAdminCredentialsRoute: AuthedAdminCredentialsRoute,
   AuthedAdminEnterpriseRoute: AuthedAdminEnterpriseRoute,
+  AuthedAdminHistorySyncRoute: AuthedAdminHistorySyncRoute,
   AuthedAdminIdentityProvidersRoute: AuthedAdminIdentityProvidersRoute,
   AuthedAdminLearningRoute: AuthedAdminLearningRoute,
   AuthedAdminManagementRoute: AuthedAdminManagementRoute,
@@ -3173,6 +3215,7 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminBoundariesNewRoute: AuthedAdminBoundariesNewRoute,
   AuthedAdminComponentsNameRoute: AuthedAdminComponentsNameRoute,
   AuthedAdminCredentialsNewRoute: AuthedAdminCredentialsNewRoute,
+  AuthedAdminHistorySyncSourceRoute: AuthedAdminHistorySyncSourceRoute,
   AuthedAdminPermissionsDescribeRoute: AuthedAdminPermissionsDescribeRoute,
   AuthedAdminPluginsKeyRoute: AuthedAdminPluginsKeyRoute,
   AuthedAdminPluginsArcadeRoute: AuthedAdminPluginsArcadeRoute,
