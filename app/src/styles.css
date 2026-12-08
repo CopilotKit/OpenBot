@@ -633,6 +633,21 @@
 }
 
 /*
+ * A Card a Bot draws is a card: it stands on the card surface, as the gallery's charts and every card
+ * in the app do. CopilotKit's Card fills itself only when the Bot names a background, so a Card in
+ * the conversation was transparent, a border round the panel's colour, and in the side panel it
+ * looked like a hole. A background the Bot names is an inline style and still wins; a Card drawn as
+ * a section or a transparent one, and a Card inside another, stay unfilled.
+ */
+.a2ui-surface
+[data-a2ui-card="top"]:not(
+  [data-a2ui-card-variant="section"],
+  [data-a2ui-card-variant="transparent"]
+) {
+  background-color: var(--card);
+}
+
+/*
  * Markdown and code in an interface a Bot generates are drawn by a reply's renderer (see
  * lib/copilot/a2ui-markdown.tsx), inside a surface that also carries CopilotKit's own stylesheet.
  * That stylesheet is in no layer, so its heading sizes, and the `color: inherit` it gives every
@@ -652,10 +667,13 @@
 
 /*
  * The frame CopilotKit draws around an interface in the conversation has a fixed light grey border,
- * which in the dark theme was a bright ring around the card. It takes the app's border colour.
+ * which in the dark theme was a bright ring around the card. It takes the app's border colour, and
+ * stands on the card surface as the gallery's charts and cards beside it do, rather than showing the
+ * panel through.
  */
 [data-generative-ui-chat-surface] {
   border-color: var(--border);
+  background-color: var(--card);
 }
 
 /*

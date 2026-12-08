@@ -41,6 +41,7 @@ import {
   type SetupCheckRow,
 } from "./organization-tool-results";
 import type { SettingsToolCardProps } from "./registry";
+import { openScreen } from "./screen-link";
 import { SettingsReadCard } from "./settings-read-card";
 
 /*
@@ -75,7 +76,7 @@ function ProviderTile(props: {
  * Setup does (a pill for each row, and the screen that fixes it).
  *
  * Each change is a before and after with who it reaches. A revoked key and a reset computer say
- * they can't be undone, and a rename says what the server notes about it.
+ * they can't be undone, once, in who it reaches, and a rename says what the server notes about it.
  */
 
 type IconLike = ComponentType<{ className?: string }>;
@@ -135,11 +136,14 @@ function askedTitle(args: Record<string, unknown>): string {
   }
 }
 
-/** What can't be taken back, for the changes that can't be. */
+/**
+ * What a change takes that can't be given back, said on the card beyond the server's words. That it
+ * can't be undone is the server's "who it reaches" sentence, which Slack and the phone show too, so
+ * the card never says it again (said twice before the end-to-end check, 7 Dec 2026).
+ */
 function cantUndoOf(action: string): string | undefined {
-  if (action === "revoke_key") return "Revoking a key can't be undone.";
   if (action === "reset_computer")
-    return "Resetting can't be undone. Every Bot on it is signed out of everything.";
+    return "Every Bot on it is signed out of everything.";
   return undefined;
 }
 
@@ -257,7 +261,7 @@ function OrganizationListCard({
     state,
     title: read.title,
     ...(screen
-      ? { link: { to: screen.path, label: `Open ${screen.label}` } }
+      ? { link: { to: screen.path, label: openScreen(screen.label) } }
       : {}),
     ...(reason ? { reason } : {}),
   };

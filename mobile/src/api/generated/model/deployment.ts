@@ -22,6 +22,8 @@ export interface Deployment {
   transcription: boolean;
   /** Whether a person can talk to a Bot. */
   voice: boolean;
+  /** Whether a person can report a bug from an app (createBugReport). A report goes to OpenBot by CopilotKit, the people who make OpenBot, and nowhere else. False where whoever runs this OpenBot has switched bug reporting off: an app then offers no way to report a bug, and createBugReport answers 404 with BUG_REPORTS_OFF. Absent from a server older than it, where a person can report a bug. */
+  bugReports?: boolean;
   /** Whether a person can stop a Bot's run from an app with stopConversationRun. Absent from a server older than it. */
   runStop?: boolean;
   /** Whether an app's sign-in page can send the person back to OpenBot Mobile (returnTo mobile on connectApp), so the phone can connect their apps. Absent from a server older than it. */
@@ -63,6 +65,8 @@ export interface Deployment {
   attachmentUploadsInParts?: boolean;
   /** Whether a Bot can read the whole of an attached text file or document, page by page, past the first 120000 characters it is shown with the message. Absent or false, as from an older OpenBot, a Bot reads only those first 120000 characters. */
   attachmentsReadWhole?: boolean;
+  /** Whether the files a person holds for their next message in a conversation (uploaded with uploadConversationAttachment, or in parts, with no uploadGroup) go to the Bots with the message sendConversationMessage sends there. Absent or false, as from an older OpenBot, sendConversationMessage sends the text alone and the files stay where they are, so an app that sends messages with it doesn't offer attaching files. */
+  attachmentsSentWithMessage?: boolean;
   /**
    * The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can't use it: when they are all newer than the app's, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.
    * @minItems 1
@@ -84,6 +88,11 @@ export interface Deployment {
   extensionApi?: number;
   /** The model providers whose sign-in OpenBot Desktop runs on the person's computer and this OpenBot then serves model calls on (replaceAiConnection with the login oauth). OpenBot Desktop offers a provider's sign-in only where it is named here, so a Desktop newer than the OpenBot it started never signs a person in to a provider whose calls would then be refused. Empty where this OpenBot is not run by OpenBot Desktop. Absent from a release before it was published, which serves xai alone: a client then offers xai's sign-in as it did, and no other. */
   desktopSignIns?: string[];
+  /**
+   * The artifacts host's address, where an artifact's link opens (https://artifacts.open.bot on OpenBot Cloud, http://127.0.0.1:3011 in OpenBot Desktop): an origin, with no path. A client opens a link to an artifact on it in its own window, as the person who is signed in there, rather than sending it to a browser that may not know them. Absent where this OpenBot has no artifacts host, where an artifact's link is the app's own address, and from a server older than it.
+   * @maxLength 2048
+   */
+  artifactsUrl?: string;
   /** The kinds of change this OpenBot sends as a hint on the conversation events socket (dataChanged in api/asyncapi.yaml), to a socket opened with the capability data-changed. A client may stop polling a list whose kind is named here and read it again on the hint instead; a list whose kind is missing is polled as before, slowly. Absent from a release before it was published: a client then takes none as sent. */
   dataChanged?: string[];
 }

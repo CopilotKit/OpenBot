@@ -61,7 +61,8 @@ copy, and the copies are written, never edited:
 | `desktop/src-tauri/src/first_paint.rs` (the window's color before the page draws) | RGB |
 | `mobile/src/scheme.ts` (OpenBot Mobile's old screens) | Hex, since React Native draws no `oklch()` |
 | `mobile/global.css` (OpenBot Mobile, under HeroUI Native's names) | CSS custom properties, light under `@variant light` and dark under `@variant dark` |
-| `app/public/manifest.webmanifest` (the web app on a phone's home screen or installed) | Hex, the light `background` only |
+| `app/public/manifest.webmanifest`, `app/public/manifest-staging.webmanifest` (the web app on a phone's home screen or installed) | Hex, the light `background` only |
+| `app/src/lib/artifacts/tokens.css` (the page a Bot builds as an artifact, which has none of the app's stylesheets) | CSS custom properties, light in `:root` and dark in `.dark`, with the app's `--radius` |
 
 To change a color: change it in `tokens/src/scheme.ts`, run `bun run tokens:generate`, and commit
 the scheme with every copy it rewrites. A copy inside a hand-written file sits between two marker
@@ -226,7 +227,8 @@ Native's, and builds its own only when neither fits. The development build shows
   it reaches. `src/icons.ts` imports each icon the app uses from its own file.
 - **HeroUI Native from its own paths:** `heroui-native/button`, never `heroui-native`, for the same
   reason.
-- **The look is the web app's.** Inter, Tabler at a 1.75 line, buttons as rounded rectangles
+- **The look is the web app's, in its own type and icons.** Inter and Tabler at a 1.75 line (the
+  web app and OpenBot Desktop use Figtree and Hugeicons), buttons as rounded rectangles
   rather than HeroUI's pills, rows as one card with hairline dividers and 32px icon tiles, the
   person's messages in a quiet bubble and a Bot's as plain text, and the message box the one
   control that lights while someone types.

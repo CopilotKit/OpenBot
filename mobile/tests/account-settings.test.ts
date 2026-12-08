@@ -33,6 +33,22 @@ test("every row on Account opens a screen the app has", () => {
     expect(existsSync(app(`${route.slice(1)}.tsx`))).toBe(true);
 });
 
+test("Report a problem is offered unless this OpenBot has bug reporting switched off", async () => {
+  const { offersBugReports } = await import("../src/bug-reports");
+  // The answers a server gives: switched off, on, and one older than the switch that doesn't say.
+  expect(offersBugReports({ bugReports: false })).toBe(false);
+  expect(offersBugReports({ bugReports: true })).toBe(true);
+  expect(offersBugReports({})).toBe(true);
+  expect(offersBugReports(undefined)).toBe(true);
+  // The row is drawn only where it is offered.
+  expect(account).toMatch(
+    /const reportable = offersBugReports\(\s*useLoad\(queries\.deployment\(\)/,
+  );
+  expect(account).toMatch(
+    /\{reportable \? \(\s*<SettingRow\s+icon=\{IconBug\}\s+title="Report a problem"/,
+  );
+});
+
 test("Notifications is a tab, and the tab bar has no More", () => {
   const tabs = readFileSync(app("(tabs)", "_layout.tsx"), "utf8");
   expect(tabs).toContain('name="(notifications)"');

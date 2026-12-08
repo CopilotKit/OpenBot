@@ -47,6 +47,21 @@ export function artifactsHostOrganization(
   return organization ? organization : null;
 }
 
+/**
+ * How somebody signs in on this host, from the mark's `data-sign-in`: `hand-off` (the default) is
+ * the app's address vouching for whoever is signed in there (server: artifacts/sharing/host-sign-in.ts);
+ * `none` is an OpenBot with nobody to sign in, OpenBot Desktop's, where the person's OpenBot is the
+ * app on this computer and only its own window is them.
+ */
+export type HostSignIn = "hand-off" | "none";
+
+export function artifactsHostSignIn(doc: Document): HostSignIn {
+  const meta = doc.querySelector(`meta[name="${ARTIFACTS_HOST_META}"]`);
+  return meta?.getAttribute("data-sign-in")?.trim() === "none"
+    ? "none"
+    : "hand-off";
+}
+
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
 const artifactRoute = createRoute({
@@ -63,6 +78,7 @@ function HostArtifact() {
   return (
     <ArtifactsHostPage
       artifactId={artifactId}
+      signIn={artifactsHostSignIn(document)}
       onVersionChange={(next) =>
         void navigate({ replace: true, search: { version: next } } as never)
       }

@@ -42,7 +42,7 @@ export function formatValue(
       case "percent":
         return new Intl.NumberFormat(locale, {
           style: "percent",
-          ...digits(Math.abs(value) < 0.1 ? 1 : 0),
+          ...digits(1),
         }).format(value);
       case "compact":
         return new Intl.NumberFormat(locale, {
@@ -67,7 +67,7 @@ export function formatCompact(
     if (format === "percent") {
       return new Intl.NumberFormat(locale, {
         style: "percent",
-        maximumFractionDigits: 0,
+        maximumFractionDigits: 1,
       }).format(value);
     }
     if (format === "currency") {
@@ -87,11 +87,14 @@ export function formatCompact(
   }
 }
 
-/** A change written with its sign: +12%, −5%. */
+/**
+ * A change written with its sign and up to one decimal: +12%, −34.6%. One decimal at any size, so
+ * −34.59% reads −34.6% on a card, as it does in the table beside it, and never −35%.
+ */
 export function formatChange(change: number, locale?: string): string {
   const text = new Intl.NumberFormat(locale, {
     style: "percent",
-    maximumFractionDigits: Math.abs(change) < 0.1 ? 1 : 0,
+    maximumFractionDigits: 1,
     signDisplay: "exceptZero",
   }).format(change);
   return text.replace("-", "−");

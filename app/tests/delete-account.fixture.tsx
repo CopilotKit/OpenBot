@@ -4,9 +4,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
-  Outlet,
   RouterProvider,
-  useParams,
 } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 import { createRoot } from "react-dom/client";
@@ -15,11 +13,7 @@ import { GroupChat } from "@/components/channels/group-chat";
 import { OrganizationSettingsPage } from "@/components/organizations/organization-settings-page";
 import { PeopleTypeahead } from "@/components/teams/people-typeahead";
 import { ThemeProvider } from "@/components/theme-provider";
-import { DeletionReceiptPage } from "@/components/settings/deletion-receipt";
-import {
-  showBeingDeleted,
-  signOutAfterReceipt,
-} from "@/lib/account-deletion/being-deleted";
+import { showBeingDeleted } from "@/lib/account-deletion/being-deleted";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { organizationKeys } from "@/lib/organizations/queries";
@@ -41,11 +35,8 @@ import { answerGroupRead, type GroupFixture } from "./conversations-api";
  *  - `incomplete`: as clear, and the deletion stops partway when she confirms (503);
  *  - `deleting`: a deletion of her account stopped partway, and the app is only the page that
  *    says it is being deleted;
- *  - `receipt-finishing`: as deleting, from an OpenBot that keeps a receipt: the page is the
- *    receipt, what is done and what is still being deleted;
- *  - `after-delete`: as clear, and the deletion goes through with its receipt, which opens;
- *  - `receipt`: the receipt page right after deleting, with Done; `receipt-missing`: a receipt's
- *    address with nothing there.
+ *  - `after-delete`: as clear, and the deletion goes through when she confirms: the app is only
+ *    the page that says her account is deleted.
  *
  * The server's answers come from a fetch here, as the API gives them, so nothing is asked of a
  * server.
@@ -111,101 +102,7 @@ const MEMBERS = [
   deactivated,
 }));
 
-if (state === "deleting" || state === "receipt-finishing") showBeingDeleted();
-// Right after deleting from this page: the receipt's Done signs out.
-if (state === "receipt") signOutAfterReceipt();
-
-const RECEIPT_ID = "3q2-7wEXAMPLEreceipt0g";
-
-/**
- * A receipt as OpenBot Cloud would answer it: every outcome, an outcome this app doesn't know, a
- * name and a detail long enough to wrap on a phone, and an outside service still finishing.
- */
-function receiptFor(finished: boolean) {
-  return {
-    id: RECEIPT_ID,
-    status: finished ? "deleted" : "deleting",
-    startedAt: "2026-12-06T18:00:00Z",
-    finishedAt: finished ? "2026-12-06T18:00:04Z" : null,
-    expiresAt: finished ? "2027-01-05T18:00:04Z" : null,
-    systems: [
-      {
-        system: "account",
-        name: "Your OpenBot account",
-        outcome: finished ? "deleted" : "pending",
-        detail: finished
-          ? "Your account, sign-ins and API keys are deleted."
-          : "Your account is deleted once everything below is.",
-      },
-      {
-        system: "plan",
-        name: "Your plan",
-        outcome: "deleted",
-        detail: "Your plan is cancelled. You won't be charged again.",
-      },
-      {
-        system: "bots",
-        name: "Bots",
-        outcome: "deleted",
-        detail: "3 Bots only you used are deleted.",
-      },
-      {
-        system: "memory",
-        name: "Memory",
-        outcome: finished ? "deleted" : "pending",
-        detail: finished
-          ? "Your memories, Learning and threads are erased."
-          : "Erasing your memories, Learning and threads.",
-      },
-      {
-        system: "conversations",
-        name: "Conversations",
-        outcome: "anonymized",
-        detail:
-          "Conversations only you were in are deleted. In 2 conversations others are in, what you said stays for them, shown as from Deleted user.",
-      },
-      {
-        system: "connected_apps",
-        name: "Apps",
-        outcome: "kept",
-        detail:
-          "Your app connections are ended in OpenBot. Slack may still list OpenBot as allowed. Remove it in its own settings, under Manage apps, then Installed apps, then OpenBot.",
-      },
-      {
-        system: "stripe",
-        name: "Stripe (payments)",
-        outcome: "kept",
-        detail:
-          "Customer deleted. Invoices and payments are kept for as long as tax law requires.",
-      },
-      {
-        system: "hubspot",
-        name: "HubSpot (email list and support history kept by OpenBot by CopilotKit's sales team)",
-        outcome: "pending",
-        detail:
-          "Asked to delete your contact, its emails and its support tickets. Waiting for HubSpot to confirm.",
-      },
-      {
-        system: "posthog",
-        name: "PostHog (product analytics)",
-        outcome: "skipped",
-        detail: "Not done: this service hasn't been asked to delete your data.",
-      },
-      {
-        system: "archive_vault",
-        name: "Archive vault",
-        outcome: "sealed",
-        detail: "Sealed for 7 days, then destroyed.",
-      },
-      {
-        system: "backups",
-        name: "Backups",
-        outcome: "kept",
-        detail: "Backups keep a copy for up to 35 days, then it's deleted.",
-      },
-    ],
-  };
-}
+if (state === "deleting") showBeingDeleted();
 
 /**
  * A conversation with a Bot that Dana shares with Sam, where Priya said something before she
@@ -310,40 +207,36 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   }
   if (path === "/api/v2/organizations/default/invitations")
     return Response.json({ invitations: [], nextCursor: null });
-  if (path.startsWith("/api/v2/account-deletion-receipts/"))
-    return path.endsWith(`/${RECEIPT_ID}`)
-      ? Response.json(receiptFor(state !== "receipt-finishing"))
-      : Response.json(
-          {
-            type: "https://open.bot/errors/not-found",
-            title: "Not found.",
-            status: 404,
-            detail: "This receipt isn't here. Receipts are kept for 30 days.",
-            code: "NOT_FOUND",
-            category: "not_found",
-            retryable: false,
-            requestId: "req_example",
-            traceId: "trace_example",
-          },
-          {
-            status: 404,
-            headers: { "content-type": "application/problem+json" },
-          },
-        );
   if (path === "/api/v2/people/me/account-deletion" && method === "GET")
     return Response.json(
       state === "deleting"
         ? { status: "deleting", blockers: [] }
-        : state === "receipt-finishing"
-          ? { status: "deleting", blockers: [], receiptId: RECEIPT_ID }
-          : { status: "none", blockers: state === "blockers" ? BLOCKERS : [] },
+        : { status: "none", blockers: state === "blockers" ? BLOCKERS : [] },
     );
+  // Deleted, answered as a server from 1.2.13 answers it, with a receipt the app doesn't show.
   if (
     path === "/api/v2/people/me/account-deletion" &&
     method === "POST" &&
     state === "after-delete"
   )
-    return Response.json({ status: "deleted", receipt: receiptFor(true) });
+    return Response.json({
+      status: "deleted",
+      receipt: {
+        id: "3q2-7wEXAMPLEreceipt0g",
+        status: "deleted",
+        startedAt: "2026-12-06T18:00:00Z",
+        finishedAt: "2026-12-06T18:00:04Z",
+        expiresAt: "2027-01-05T18:00:04Z",
+        systems: [
+          {
+            system: "account",
+            name: "Your OpenBot account",
+            outcome: "deleted",
+            detail: "Your account, sign-ins and API keys are deleted.",
+          },
+        ],
+      },
+    });
   if (
     path === "/api/v2/people/me/account-deletion" &&
     method === "POST" &&
@@ -419,26 +312,15 @@ const Page =
       : state === "ghost"
         ? Ghost
         : General;
-/** The receipt page at its address, outside the signed-in app as the app's route has it. */
-function Receipt() {
-  const { receiptId } = useParams({ strict: false }) as { receiptId: string };
-  return (
-    <div className="min-h-dvh bg-background text-foreground">
-      <DeletionReceiptPage receiptId={receiptId} />
-    </div>
-  );
-}
-const opensAt =
-  state === "receipt"
-    ? `/account-deletion-receipts/${RECEIPT_ID}`
-    : state === "receipt-missing"
-      ? "/account-deletion-receipts/not-a-receipt"
-      : "/";
 const rootRoute = createRootRoute({
   component: () => (
     <div className="bg-background text-foreground">
       <ThemeProvider>
-        <Outlet />
+        <BeingDeletedGate>
+          <div className="flex h-svh flex-col">
+            <Page />
+          </div>
+        </BeingDeletedGate>
       </ThemeProvider>
     </div>
   ),
@@ -448,21 +330,10 @@ const router = createRouter({
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/",
-      component: () => (
-        <BeingDeletedGate>
-          <div className="flex h-svh flex-col">
-            <Page />
-          </div>
-        </BeingDeletedGate>
-      ),
-    }),
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/account-deletion-receipts/$receiptId",
-      component: Receipt,
+      component: () => null,
     }),
   ]),
-  history: createMemoryHistory({ initialEntries: [opensAt] }),
+  history: createMemoryHistory({ initialEntries: ["/"] }),
 });
 
 const root = document.getElementById("root");

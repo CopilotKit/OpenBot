@@ -758,6 +758,7 @@ jobs:
       - run: |
           # One file per line, sorted: pull requests that each add a file then merge cleanly.
           files=(
+            app/tests/a2ui-bi.test.tsx
             app/tests/a2ui-canvas.test.tsx
             app/tests/a2ui-table-links.test.tsx
             app/tests/access-requests-layout.test.tsx
@@ -796,6 +797,7 @@ jobs:
             app/tests/artifacts-screens-layout-3.test.tsx
             app/tests/artifacts-screens-layout-4.test.tsx
             app/tests/artifacts-screens.test.tsx
+            app/tests/audit-try-a-change-browser.test.tsx
             app/tests/board-row-layout.test.tsx
             app/tests/boot-screen.test.ts
             app/tests/bot-file-links-browser.test.tsx
@@ -803,6 +805,7 @@ jobs:
             app/tests/bot-owner-lists-layout.test.tsx
             app/tests/bot-screen-sharp.test.tsx
             app/tests/bot-sharing-teams-layout.test.tsx
+            app/tests/bot-templates-library.test.tsx
             app/tests/bots-panel-start-conversation.test.tsx
             app/tests/bots-panel-waiting-arcs.test.tsx
             app/tests/browse-apps-pages.test.tsx

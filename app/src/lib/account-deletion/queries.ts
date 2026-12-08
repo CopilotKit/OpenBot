@@ -2,18 +2,13 @@ import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import type {
   AccountDeletion,
   AccountDeletionBlocker,
-  AccountDeletionReceipt,
 } from "@/lib/api/generated/model";
-import {
-  getAccountDeletion,
-  getAccountDeletionReceipt,
-} from "@/lib/api/generated/people/people";
+import { getAccountDeletion } from "@/lib/api/generated/people/people";
 import { ClientError } from "@/lib/client";
 import {
   type DeploymentCapabilities,
   deploymentCapabilitiesQueryOptions,
 } from "@/lib/deployment/queries";
-import { receiptReadAgainMs } from "./receipt";
 
 /**
  * Where deleting the person's own account stands (getAccountDeletion, api/openapi/accounts.yaml):
@@ -28,32 +23,7 @@ export type { AccountDeletion, AccountDeletionBlocker };
 export const accountDeletionKeys = {
   all: ["account-deletion"] as const,
   mine: ["account-deletion", "mine"] as const,
-  receipt: (receiptId: string) =>
-    ["account-deletion", "receipt", receiptId] as const,
 };
-
-/**
- * A deletion's receipt (getAccountDeletionReceipt): what it did, per system. Asked as nobody, with
- * none of the page's cookies: the account is gone by the time it is read, or soon will be, and a
- * dead session's cookie must not be what the answer turns on. Read again by itself while there is
- * something left to finish (`receiptReadAgainMs`), and never retried on a 404: a receipt that isn't
- * there (never was, or its 30 days are over) stays not there.
- */
-export function accountDeletionReceiptQueryOptions(receiptId: string) {
-  return queryOptions({
-    queryKey: accountDeletionKeys.receipt(receiptId),
-    queryFn: ({ signal }): Promise<AccountDeletionReceipt> =>
-      getAccountDeletionReceipt(receiptId, {
-        signal,
-        credentials: "omit",
-        fallback: "Couldn't load this receipt. Try again in a moment.",
-      }),
-    refetchInterval: (query) =>
-      receiptReadAgainMs(query.state.data, query.state.dataUpdateCount),
-    retry: (failures, error) =>
-      !(error instanceof ClientError && error.status === 404) && failures < 3,
-  });
-}
 
 /** The words the person types to confirm, as the API checks them. */
 export const DELETE_PHRASE = "delete my account";

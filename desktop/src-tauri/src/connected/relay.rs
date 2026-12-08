@@ -11,7 +11,9 @@ passed on without either.
 
 What keeps it to that:
 
-- It listens on `127.0.0.1` only, at a port the system picks. Never `0.0.0.0`, never `[::1]`.
+- It listens on `127.0.0.1` only. Never `0.0.0.0`, never `[::1]`. The port is the one the relay
+  listened on last time (`PORT_FILE`, beside `connection.json`), or one the system picks when there
+  is none or somebody else has it, which is then remembered in its place (`Relay::start_remembering`).
 - A request whose `Host` is not exactly its own `127.0.0.1:<port>` is refused (421): a name that
   resolves here (DNS rebinding) is not this relay.
 - A request from another site is refused (403): an `Origin` other than its own, or
@@ -39,6 +41,15 @@ What keeps it to that:
   URL, no CONNECT), and a redirect is handed back to the page, never followed.
 - On the way out it drops `Origin`, `Cookie`, `Referer`, `Forwarded` and `X-Forwarded-*`, and any
   `Authorization` the page sent. On the way back it drops `Set-Cookie`.
+
+WHY the port is remembered. The window's origin is `http://127.0.0.1:<port>`, and what the webview
+keeps for the app (`localStorage`, IndexedDB, cookies) is kept by origin, port included. A port the
+system picked afresh at every launch was a new origin at every launch, and every update relaunches
+the app: the app's own settings (the model picker's mode, for one) were gone each time, as if wiped
+(OpenBot Desktop 1.2.12, connected to OpenBot Cloud). Listening where the last relay listened keeps
+the origin, so the webview keeps the app's storage, as it does for an OpenBot on this computer at
+its fixed `APP_PORT` (`openbot_env::Ports::for_start`). The port is still the system's pick the
+first time, never a well-known one, and is never taken from a program that already answers on it.
 
 It adds this app to the `OpenBot-Client` header the page sent, or sends this app's alone, so the
 OpenBot knows which apps a request came through (`client_version`).
@@ -71,6 +82,7 @@ use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -81,6 +93,73 @@ pub const ENTER_PATH: &str = "/.openbot-relay/enter";
 const OWN_PREFIX: &str = "/.openbot-relay/";
 /// The cookie that carries the run's secret from the window.
 pub const COOKIE: &str = "openbot-relay";
+
+/// The file, in the app's configuration folder beside `connection.json`, that keeps the port the
+/// relay last listened on: `{ "port": 49731 }`. Never a secret.
+pub const PORT_FILE: &str = "relay.json";
+
+/// How long a relay waits for the port the last one listened on while it is still held, before it
+/// takes another. Within a run, the relay before lets the port go a moment after it is stopped (its
+/// threads end on their own); an app that relaunches for an update can start before the one before
+/// it has quit. Somebody else's program on the port costs this wait once: the new port is
+/// remembered in its place.
+const REMEMBERED_PORT_PATIENCE: Duration = Duration::from_secs(2);
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Remembered {
+    port: u16,
+}
+
+/// The port the relay last listened on, as `PORT_FILE` in `config_dir` keeps it. None when there is
+/// no file, or it holds no port a relay could have had (one below 1024 is never the system's pick).
+pub fn remembered_port(config_dir: &Path) -> Option<u16> {
+    std::fs::read(config_dir.join(PORT_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Remembered>(&bytes).ok())
+        .map(|remembered| remembered.port)
+        .filter(|port| *port >= 1024)
+}
+
+/// Keep `port` as the one the relay listens on next time, replacing the file whole.
+pub fn remember_port(config_dir: &Path, port: u16) -> std::io::Result<()> {
+    std::fs::create_dir_all(config_dir)?;
+    let partial = config_dir.join(format!("{PORT_FILE}.partial"));
+    std::fs::write(&partial, serde_json::to_vec(&Remembered { port })?)?;
+    std::fs::rename(&partial, config_dir.join(PORT_FILE))
+}
+
+/**
+Listen on `127.0.0.1`, at `preferred` when there is one and it can be had within `patience`, else at
+a port the system picks. Never at a port something already answers on: on the Mac a bind to
+`127.0.0.1` succeeds beside another program's listener on every address (`SO_REUSEADDR`, which the
+standard library sets), and Windows lets it too, so that program's own connections would come here.
+*/
+fn listen(preferred: Option<u16>, patience: Duration) -> std::io::Result<std::net::TcpListener> {
+    if let Some(port) = preferred.filter(|port| *port != 0) {
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let deadline = Instant::now() + patience;
+        loop {
+            let answering =
+                std::net::TcpStream::connect_timeout(&address, Duration::from_millis(250)).is_ok();
+            let bound = if answering {
+                Err(std::io::ErrorKind::AddrInUse.into())
+            } else {
+                std::net::TcpListener::bind(address)
+            };
+            match bound {
+                Ok(listener) => return Ok(listener),
+                Err(error) if Instant::now() >= deadline => {
+                    log::info!(
+                        "[relay] the port it listened on last, {port}, is taken ({error}); listening on another"
+                    );
+                    break;
+                }
+                Err(_) => std::thread::sleep(Duration::from_millis(100)),
+            }
+        }
+    }
+    std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+}
 
 /// What the entry answers, with the cookie: a page that sends the window on to the app at once,
 /// from the relay's own origin, so the next request carries the `SameSite=Strict` cookie. A
@@ -237,15 +316,48 @@ pub struct Relay {
 
 impl Relay {
     /// Start a relay for `session`, on `127.0.0.1` at a port the system picks, naming
-    /// `organization` on every request when there is one.
+    /// `organization` on every request when there is one. Nothing is remembered: what the app runs
+    /// is `start_remembering`.
     pub fn start(
+        session: Arc<Session>,
+        organization: Option<&str>,
+        on_ended: impl Fn(Ended) + Send + Sync + 'static,
+    ) -> Result<Self, String> {
+        Self::start_on(None, session, organization, on_ended)
+    }
+
+    /**
+    `start`, at the port the relay listened on last (`PORT_FILE` in `config_dir`), so the window's
+    origin, and what the webview keeps for it, is the same as at the last launch. When that port is
+    taken, or none is remembered, at one the system picks, which is remembered from then on. With no
+    `config_dir`, as `start`. A port that can't be remembered is said in the log, and the relay runs.
+    */
+    pub fn start_remembering(
+        config_dir: Option<&Path>,
+        session: Arc<Session>,
+        organization: Option<&str>,
+        on_ended: impl Fn(Ended) + Send + Sync + 'static,
+    ) -> Result<Self, String> {
+        let remembered = config_dir.and_then(remembered_port);
+        let relay = Self::start_on(remembered, session, organization, on_ended)?;
+        let port = relay.address.port();
+        if let (Some(dir), false) = (config_dir, remembered == Some(port)) {
+            if let Err(error) = remember_port(dir, port) {
+                log::warn!("[relay] could not remember the port it listens on: {error}");
+            }
+        }
+        Ok(relay)
+    }
+
+    fn start_on(
+        preferred: Option<u16>,
         session: Arc<Session>,
         organization: Option<&str>,
         on_ended: impl Fn(Ended) + Send + Sync + 'static,
     ) -> Result<Self, String> {
         let organization = Arc::new(Mutex::new(organization_header(organization)));
         let upstream = reqwest::Url::parse(session.address()).map_err(|error| error.to_string())?;
-        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        let listener = listen(preferred, REMEMBERED_PORT_PATIENCE)
             .and_then(|listener| listener.set_nonblocking(true).map(|()| listener))
             .map_err(|error| format!("could not listen on 127.0.0.1: {error}"))?;
         let address = listener.local_addr().map_err(|error| error.to_string())?;
@@ -1238,6 +1350,138 @@ mod tests {
         }
         assert_ne!(rig.relay.address().port(), second.address().port());
         assert_ne!(rig.relay.entry(), second.entry());
+    }
+
+    /// A relay as a launch of the app starts it (`start_remembering`), with `config` as the app's
+    /// configuration folder.
+    fn launch(rig: &Rig, config: &Path) -> Relay {
+        Relay::start_remembering(Some(config), rig.session.clone(), None, |_| {}).unwrap()
+    }
+
+    /**
+    Quit and open again, or an update's relaunch: the relay listens where the last one did, so the
+    window is on the same origin and the webview still has what the app kept there. Before, each
+    launch listened at a port the system picked afresh, a new origin every time, and the app's
+    settings were gone after every update (1.2.12, connected to OpenBot Cloud).
+
+    The secret is still the run's own. The cookie the window kept from the run before is refused
+    and never reaches OpenBot; the entry gives the window this run's in its place, and it gets in.
+    */
+    #[test]
+    fn a_relay_started_again_listens_where_the_last_one_did_so_the_window_keeps_its_origin() {
+        let rig = rig();
+        let config = crate::test_support::temp_root("relay-port-kept");
+
+        let first = launch(&rig, &config);
+        assert_eq!(remembered_port(&config), Some(first.address().port()));
+        let before = enter(&first);
+        before.echo(before.get(ECHO));
+        let (origin, entry) = (first.origin(), first.entry());
+        drop(first);
+
+        // The next launch, at once, as an update relaunches.
+        let second = launch(&rig, &config);
+        assert_eq!(second.origin(), origin);
+        assert_eq!(
+            second.address().ip(),
+            std::net::IpAddr::V4(Ipv4Addr::LOCALHOST)
+        );
+        assert_ne!(second.entry(), entry, "a new run has a new secret");
+        assert_eq!(remembered_port(&config), Some(second.address().port()));
+
+        // The window comes back with the cookie it kept from the run before: refused, and not
+        // passed on, until it goes through this run's entry.
+        let echoes = rig.echoes();
+        let stale = before.get(ECHO).send().unwrap();
+        assert_eq!(stale.status(), 403);
+        assert_eq!(rig.echoes(), echoes);
+        let after = enter(&second);
+        assert_ne!(after.cookie, before.cookie);
+        assert_eq!(
+            after.cookie.split_once('=').unwrap().0,
+            before.cookie.split_once('=').unwrap().0,
+            "the same cookie, so the entry's replaces the one kept"
+        );
+        after.echo(after.get(ECHO));
+        // A webview that still sends both is let in on this run's.
+        after.echo(
+            after
+                .get(ECHO)
+                .header("cookie", format!("{}; {}", before.cookie, after.cookie)),
+        );
+        drop(second);
+
+        // A third launch, the same again.
+        let third = launch(&rig, &config);
+        assert_eq!(third.origin(), origin);
+        drop(third);
+        let _ = std::fs::remove_dir_all(config);
+    }
+
+    /// A remembered port that somebody else's program has by the next launch is left to it, on
+    /// `127.0.0.1` or on every address: the relay listens at a port the system picks, and remembers
+    /// that one for the launch after.
+    #[test]
+    fn a_remembered_port_somebody_else_has_is_left_to_them_and_the_new_one_remembered() {
+        let rig = rig();
+        for stranger_at in [Ipv4Addr::LOCALHOST, Ipv4Addr::UNSPECIFIED] {
+            let config = crate::test_support::temp_root("relay-port-taken");
+            let stranger = std::net::TcpListener::bind((stranger_at, 0)).unwrap();
+            let taken = stranger.local_addr().unwrap().port();
+            remember_port(&config, taken).unwrap();
+
+            let relay = launch(&rig, &config);
+            let moved = relay.address().port();
+            assert_ne!(moved, taken, "{stranger_at}");
+            assert_eq!(
+                relay.address().ip(),
+                std::net::IpAddr::V4(Ipv4Addr::LOCALHOST)
+            );
+            assert_eq!(remembered_port(&config), Some(moved), "{stranger_at}");
+            // The stranger still has its own connections, and the relay its own.
+            // (Past the relay's own looks, which connected and closed at once.)
+            let reaches = std::net::TcpStream::connect((Ipv4Addr::LOCALHOST, taken)).unwrap();
+            let mine = reaches.local_addr().unwrap();
+            assert!(
+                (0..100).any(|_| stranger.accept().unwrap().1 == mine),
+                "{stranger_at}"
+            );
+            let window = enter(&relay);
+            window.echo(window.get(ECHO));
+            drop(relay);
+
+            // The next launch is at the new one.
+            let again = launch(&rig, &config);
+            assert_eq!(again.address().port(), moved, "{stranger_at}");
+            let _ = std::fs::remove_dir_all(config);
+        }
+    }
+
+    /// No file, a file that holds no port, or one no relay could have had: the system picks one,
+    /// and it is remembered.
+    #[test]
+    fn a_missing_or_unusable_remembered_port_is_a_new_one_remembered() {
+        let rig = rig();
+        for kept in [
+            None,
+            Some("not json"),
+            Some(r#"{"port":0}"#),
+            Some(r#"{"port":80}"#),
+        ] {
+            let config = crate::test_support::temp_root("relay-port-none");
+            if let Some(kept) = kept {
+                std::fs::create_dir_all(&config).unwrap();
+                std::fs::write(config.join(PORT_FILE), kept).unwrap();
+            }
+            assert_eq!(remembered_port(&config), None, "{kept:?}");
+            let relay = launch(&rig, &config);
+            assert!(relay.address().port() >= 1024);
+            assert_eq!(remembered_port(&config), Some(relay.address().port()));
+            let file: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(config.join(PORT_FILE)).unwrap()).unwrap();
+            assert_eq!(file, serde_json::json!({ "port": relay.address().port() }));
+            let _ = std::fs::remove_dir_all(config);
+        }
     }
 
     /// A name that resolves to this computer is not this relay: only its own `127.0.0.1:<port>`.

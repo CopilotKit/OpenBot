@@ -132,6 +132,18 @@ function nativeText(path: string, word = WORD): string[] {
   return found;
 }
 
+/**
+ * "Business Intelligence" is a field of work, the name of a Bot template a person picks, and never
+ * OpenBot's backend: a person reads it as the analytics they already know. Allowed in the templates
+ * alone, where it is a template's name; anywhere else, the word is still caught.
+ */
+const FIELD_OF_WORK = {
+  file: "shared/bot-templates.ts",
+  /** One file per template, each read as the list above is. */
+  dir: "shared/bot-templates",
+  text: /\bBusiness Intelligence\b/g,
+};
+
 function shown(word = WORD): string[] {
   const found = [
     ...["desktop/src", "app/src", "extension/src"].flatMap((root) => [
@@ -139,6 +151,15 @@ function shown(word = WORD): string[] {
     ]),
     join(REPO, "shared/recorder-disclosure.ts"),
   ].flatMap((path) => scriptText(path, word));
+  // The templates' names, summaries, descriptions and examples are shown on the Templates tab.
+  found.push(
+    ...[
+      join(REPO, FIELD_OF_WORK.file),
+      ...files(join(REPO, FIELD_OF_WORK.dir), /\.ts$/),
+    ]
+      .flatMap((path) => scriptText(path, word))
+      .filter((hit) => word.test(hit.replace(FIELD_OF_WORK.text, ""))),
+  );
   found.push(
     ...[...files(join(REPO, "desktop/src-tauri/src"), /\.rs$/)].flatMap(
       (path) => nativeText(path, word),

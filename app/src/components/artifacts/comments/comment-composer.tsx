@@ -1,7 +1,8 @@
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId } from "react";
 import { IconX } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { useCommentDraft } from "@/lib/artifacts/comments/draft";
 import type { CommentAnchor } from "@/lib/artifacts/comments/queries";
 import { AnchorQuote } from "./comment-parts";
 
@@ -12,8 +13,13 @@ export const MOST_COMMENT_CHARACTERS = 4000;
  * Where a person writes a comment: a new thread (with the words or element they picked on the
  * artifact above it, which they can drop) or a reply. Enter with Cmd or Ctrl sends; Enter alone is a
  * new line, since a comment may run to a few.
+ *
+ * The words are kept under `draft` (lib/artifacts/comments/draft.ts), not in the box: the viewer
+ * draws its Comments tab again each time it is opened, and full screen draws the comments in two
+ * places, so a box that held them itself lost an unsent comment to a look at Preview.
  */
 export function CommentComposer({
+  draft,
   label,
   placeholder,
   anchor,
@@ -25,6 +31,8 @@ export function CommentComposer({
   autoFocus,
   onCancel,
 }: {
+  /** What the words are written to (`newCommentDraft`, `replyDraft`): kept there until sent. */
+  draft: string;
   /** What the box is, for a screen reader. */
   label: string;
   placeholder: string;
@@ -39,7 +47,7 @@ export function CommentComposer({
   autoFocus?: boolean;
   onCancel?: () => void;
 }) {
-  const [body, setBody] = useState("");
+  const [body, setBody] = useCommentDraft(draft);
   const id = useId();
   const blank = body.trim() === "";
   const clear = () => setBody("");

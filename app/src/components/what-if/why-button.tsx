@@ -48,7 +48,13 @@ export function WhyButton({ event }: { event: AuditEvent }) {
 
   const show = async () => {
     setOpen(true);
-    if (answer || loading) return;
+    if (answer) {
+      // Handed over again as it opens: its link then names an action the tab has, however many
+      // other rows' Why? were opened since.
+      setTryChange(handOver(answer.action, answer.labels));
+      return;
+    }
+    if (loading) return;
     setProblem(null);
     setLoading(true);
     try {

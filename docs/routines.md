@@ -19,7 +19,8 @@ a taller rectangle, a few lines high, and it is Home's message box with only its
 Bot with **@**; with no @, OpenBot picks the Bot as Home does (see [The box](#the-box)). Below the
 box are the person's routines, goals and check-ins in one group per Bot (`BotGroupSection`). A page
 with no routine on it also offers three example sentences; pressing one only types it into the box.
-The page has no title row and no New routine button: the box is how a routine is made. If one of
+The page has the usual heading ("Give your Bots some work" while it is empty) and no New routine
+button: the box is how a routine is made. If one of
 the reads fails, the groups that did load stay and a line above them says which part is missing
 ("Couldn't load your goals").
 
@@ -94,7 +95,9 @@ Three ways, and either of the first two writes a routine or a goal with the same
   the screen says why its schedule was refused.
 - **Ask a Bot**, in a conversation: "every weekday at 9, post the standup notes here." Anything the
   form's schedules do not cover ("every other Tuesday") goes this way. The same Bot can list what is
-  standing, change one, or delete one, all by being asked. There is no edit form.
+  standing, change one, or delete one, all by being asked. A scheduled routine's name, instruction,
+  schedule and time zone can also be changed with **Edit** on its own page
+  (`/routines/schedules/<id>/edit`).
 
 ### The box
 

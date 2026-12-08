@@ -166,6 +166,105 @@ test("a link to a file the conversation was never sent is its words, with no mar
   }
 });
 
+/**
+ * FOUND IN DOGFOODING. A Bot sent two versions of a HubSpot cleanup CSV, each called
+ * hubspot-cleanup.csv, from original/ and revised/, and linked each by its folder: "Original" and
+ * "Revised". Both links downloaded the revised file, because a link was matched by the file's name
+ * alone and the later send of that name won. Each card downloaded its own file. A link names a place,
+ * so it is the file sent from that place, as an annotated `sandbox:/mnt/data/…` path is in ChatGPT.
+ */
+const ORIGINAL = "0b6f3e1a-7c42-4d9e-8a15-2f9c4b7d1e01";
+const REVISED = "9e2d7c4b-1a3f-4b8e-b6c5-7d1f0a9e3c02";
+const CSV = "hubspot-cleanup.csv";
+
+function sentTwoThenSaid(reply: string): Message[] {
+  const send = (id: string, path: string) => ({
+    id,
+    type: "function" as const,
+    function: { name: SEND_FILE_TOOL, arguments: JSON.stringify({ path }) },
+  });
+  const answer = (attachmentId: string, sizeBytes: number) =>
+    JSON.stringify({
+      ok: true,
+      file: {
+        attachmentId,
+        name: CSV,
+        mimeType: "text/csv",
+        sizeBytes,
+        url: `/api/attachments/${attachmentId}`,
+      },
+    });
+  return [
+    { id: "u1", role: "user", content: "Attach both versions of the cleanup." },
+    {
+      id: "a1",
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        send("call_original", `original/${CSV}`),
+        send("call_revised", `revised/${CSV}`),
+      ],
+    },
+    {
+      id: "r1",
+      role: "tool",
+      toolCallId: "call_original",
+      content: answer(ORIGINAL, 412),
+    },
+    {
+      id: "r2",
+      role: "tool",
+      toolCallId: "call_revised",
+      content: answer(REVISED, 530),
+    },
+    { id: "a2", role: "assistant", content: reply },
+  ];
+}
+
+test("two sent files of the same name in different folders: each link is the file from its own folder", async () => {
+  const original = attachmentAddress(`/api/attachments/${ORIGINAL}`);
+  const revised = attachmentAddress(`/api/attachments/${REVISED}`);
+  for (const [first, second] of [
+    [`original/${CSV}`, `revised/${CSV}`],
+    // The same places, written the other ways a Bot writes a place on its computer.
+    [`./original/${CSV}`, `/home/bot/workspace/revised/${CSV}`],
+    [`sandbox:/mnt/data/original/${CSV}`, `file:///workspace/revised/${CSV}`],
+    [`Original/HubSpot-Cleanup.csv`, `REVISED/${CSV}`],
+  ]) {
+    const view = draw(
+      sentTwoThenSaid(`[Original](${first}) and [Revised](${second}).`),
+    );
+    await settleReactWork();
+    const reply = replyIn(view);
+    const href = (name: string) =>
+      [...reply.querySelectorAll("a")]
+        .find((each) => each.textContent === name)
+        ?.getAttribute("href");
+    expect(href("Original"), first).toBe(original);
+    expect(href("Revised"), second).toBe(revised);
+    cleanup();
+  }
+});
+
+test("a link to a folder no file was sent from is never another folder's file of the same name", async () => {
+  const view = draw(
+    sentTwoThenSaid(`I left [the draft](drafts/${CSV}) on my computer.`),
+  );
+  await settleReactWork();
+  const reply = replyIn(view);
+  expect(reply.textContent).toContain("I left the draft on my computer.");
+  expect(reply.querySelector("a")).toBeNull();
+});
+
+test("a link by the bare name of two same-named files is the later one, as before", async () => {
+  const view = draw(sentTwoThenSaid(`[The cleanup](${CSV}).`));
+  await settleReactWork();
+  const link = replyIn(view).querySelector("a");
+  expect(link?.getAttribute("href")).toBe(
+    attachmentAddress(`/api/attachments/${REVISED}`),
+  );
+});
+
 test("a dangerous link is never a link, even when it names the sent file", async () => {
   for (const markdown of [
     "[Open it](javascript:alert(1))",

@@ -68,6 +68,8 @@ mock.module("expo-web-browser", () => ({
     };
   },
 }));
+// The phone's platform: iOS, whose sign-in session is private (sign-out-browser.check.ts covers Android's).
+mock.module("react-native", () => ({ Platform: { OS: "ios" } }));
 mock.module("expo-constants", () => ({
   default: { expoConfig: appConfig },
 }));
