@@ -1,5 +1,8 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import type { Message } from "@ag-ui/core";
+import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { TURN_ORIGIN_ACTIVITY } from "@openbot/shared/turn-origin";
 import {
   environmentManager,
   focusManager,
@@ -25,6 +28,7 @@ import { delay, HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import type { ReactNode } from "react";
 import { Streamdown } from "streamdown";
+import { ChatTranscript } from "@/components/channels/chat-transcript";
 import {
   MessageReactions,
   SentFromBot,
@@ -435,6 +439,45 @@ test("a task's brief links back to the conversation that asked for it, and a che
   );
   await checkIn.findByText("Sent from General Assistant");
   expect(checkIn.queryByRole("link")).toBeNull();
+});
+
+/*
+ * A task's thread now opens with the app's own line for it, not the brief in the person's name
+ * (David, 2026-12-08). That line still says which Bot sent the task and leads back to where it was
+ * asked for, as the brief's label did; the end-to-end journeys follow it into a task's thread.
+ */
+test("a task's thread opens with the app's own line, which still says which Bot sent it and leads back", async () => {
+  task = { ...task, origin: "delegated", originConversationId: "channel_main" };
+  const messages = [
+    {
+      id: "turn-origin:task",
+      role: "activity",
+      activityType: TURN_ORIGIN_ACTIVITY,
+      content: {
+        kind: "task",
+        title: "Order heirloom tomato seeds",
+        taskId: "task-1",
+      },
+    },
+    { id: "reply-1", role: "assistant", content: "Ordering them now." },
+  ] as Message[];
+  const view = draw(
+    <CopilotKitProvider runtimeUrl="http://openbot.invalid/api/copilotkit">
+      <ChatTranscript messages={messages} />
+    </CopilotKitProvider>,
+  );
+  const link = await view.findByRole("link", {
+    name: "Sent from General Assistant",
+  });
+  expect(link.getAttribute("href")).toBe("/channel/channel_main");
+  const line = view.container.querySelector(
+    '[data-slot="turn-origin"][data-kind="task"]',
+  );
+  expect(line?.textContent).toContain("Order heirloom tomato seeds");
+  // Nothing in the person's name.
+  expect(view.container.querySelector('[data-role="user"]')).toBeNull();
+  link.click();
+  await view.findByText("the thread");
 });
 
 /** An ISO time this many seconds before now, as the server stamps a task. */

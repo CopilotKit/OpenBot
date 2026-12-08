@@ -3581,6 +3581,12 @@ components:
         title:
           type: string
           description: For an item, the item's title. For a task, the task's title.
+        taskId:
+          type: string
+          description: >-
+            For a task, the task's id, so the line can name the Bot that sent
+            it and lead back to the conversation that asked for it. Absent from
+            a server older than this field.
         instruction:
           type: string
           description: For a routine or a goal, what the person wrote for it.

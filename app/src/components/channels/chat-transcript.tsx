@@ -81,6 +81,7 @@ import {
   MessageReactions,
   SentFromBot,
   TaskReport,
+  TaskSentFrom,
 } from "@/components/tasks/task-thread";
 import {
   publishThreadWork,
@@ -1277,7 +1278,14 @@ function TurnOriginLine({ origin }: { origin: TurnOrigin }) {
         <OriginWithChip
           icon={IconCornerDownRight}
           kind="task"
-          label="Handed off from your conversation"
+          // Which Bot sent it, and the way back to where it was asked for, as its brief's label had.
+          label={
+            origin.taskId ? (
+              <TaskSentFrom taskId={origin.taskId} />
+            ) : (
+              "Handed off from your conversation"
+            )
+          }
           text={origin.title}
         />
       );
@@ -1323,7 +1331,7 @@ function OriginWithChip({
 }: {
   icon: typeof IconRadar;
   kind: TurnOrigin["kind"];
-  label: string;
+  label: ReactNode;
   text: string;
 }) {
   return (

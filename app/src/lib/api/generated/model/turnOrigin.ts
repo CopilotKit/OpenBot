@@ -12,6 +12,8 @@ export interface TurnOrigin {
   itemId?: string;
   /** For an item, the item's title. For a task, the task's title. */
   title?: string;
+  /** For a task, the task's id, so the line can name the Bot that sent it and lead back to the conversation that asked for it. Absent from a server older than this field. */
+  taskId?: string;
   /** For a routine or a goal, what the person wrote for it. */
   instruction?: string;
   /** For a handoff, the name of the Bot that asked. */

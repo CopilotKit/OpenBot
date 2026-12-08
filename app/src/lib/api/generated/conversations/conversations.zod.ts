@@ -1242,6 +1242,12 @@ export const ListConversationMessagesResponse = zod.object({
               .describe(
                 "For an item, the item's title. For a task, the task's title.",
               ),
+            taskId: zod
+              .string()
+              .optional()
+              .describe(
+                "For a task, the task's id, so the line can name the Bot that sent it and lead back to the conversation that asked for it. Absent from a server older than this field.",
+              ),
             instruction: zod
               .string()
               .optional()

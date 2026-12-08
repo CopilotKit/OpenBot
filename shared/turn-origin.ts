@@ -26,7 +26,9 @@ export const TURN_ORIGIN_ACTIVITY = "openbot-turn-origin";
  * - `item`: the person pressed Work on it on an item a Bot raised. `title` is the item's title.
  * - `routine`: one of the person's routines ran. `instruction` is what they wrote for it.
  * - `task`: their Bot handed a piece of work out of their conversation into a task of its own.
- *   `title` is the task's title. The brief the Bot wrote is its instruction, never theirs.
+ *   `title` is the task's title, and `taskId` the task, so the line names the Bot that sent it and
+ *   leads back to the conversation that asked (absent from a server before it). The brief the Bot
+ *   wrote is its instruction, never theirs.
  * - `handoff`: another Bot asked this one for something on their behalf. `from` names the Bot that
  *   asked, and `task` is what it asked for.
  * - `follow-up`: a follow-up the Bot scheduled for itself came due. `reason` is its own reason.
@@ -36,7 +38,7 @@ export const TURN_ORIGIN_ACTIVITY = "openbot-turn-origin";
 export type TurnOrigin =
   | { kind: "item"; itemId: string; title: string }
   | { kind: "routine"; instruction: string }
-  | { kind: "task"; title: string }
+  | { kind: "task"; title: string; taskId?: string }
   | { kind: "handoff"; from: string; task: string }
   | { kind: "follow-up"; reason: string }
   | { kind: "goal"; goalId: string; instruction: string; trigger: string };
@@ -81,7 +83,10 @@ export function readTurnOrigin(content: unknown): TurnOrigin | null {
     }
     case "task": {
       const title = said("title");
-      return title ? { kind: "task", title } : null;
+      const taskId = said("taskId");
+      return title
+        ? { kind: "task", title, ...(taskId ? { taskId } : {}) }
+        : null;
     }
     case "handoff": {
       const from = said("from");
