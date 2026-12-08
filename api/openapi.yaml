@@ -52316,6 +52316,10 @@ components:
           type: string
           minLength: 1
           description: 'Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn''t allow it. Absent for an app the person signs in to again.'
+        importedFrom:
+          type: string
+          minLength: 1
+          description: Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.
     CarriedApp:
       type: object
       description: 'A connection to an app made with a key, which moves connected: the key travels sealed to the import''s recipientKey, and the import connects the app with it on OpenBot Cloud and gives it back to the Bots that used it. Never carries the key itself.'

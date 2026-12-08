@@ -30,4 +30,9 @@ export interface ReconnectApp {
    * @minLength 1
    */
   reason?: string;
+  /**
+   * Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.
+   * @minLength 1
+   */
+  importedFrom?: string;
 }
