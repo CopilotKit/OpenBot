@@ -33115,6 +33115,7 @@ components:
             - claude-agent-sdk
             - openai-agents-sdk
             - strands
+            - strands-harness
             - ag2
             - langroid
             - mastra
@@ -51654,6 +51655,7 @@ components:
         - claude-agent-sdk
         - openai-agents-sdk
         - strands
+        - strands-harness
         - ag2
         - langroid
         - mastra
