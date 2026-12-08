@@ -5255,6 +5255,7 @@ var BRIEF_PREFIXES = [
 `));
 
 var UPDATE_PLAN_TOOL = "update_plan";
+
 var PLAN_STEP_STATUSES = [
   "pending",
   "in_progress",
@@ -5272,7 +5273,7 @@ var UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Keep a short checklist of a long job, which the person sees fill in while you work.",
   "Use it only for a job of three or more distinct steps, such as reading several things and then writing from them. Never for a question you can answer in one or two steps.",
   "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time; each finished step completed; and a step you could not do failed, then say why in your answer.",
-  "Write the plan before the first step. Then update it in the same step as your next call, not as a step of its own.",
+  "Write the plan before the first step. Then keep it current as you go: the moment a step is done, mark it completed and the next one in_progress, in the same step as your next call, not as a step of its own. Never save the ticks for the end.",
   "Mark the last step completed only once it is really done, checked where it can be.",
   "Do not repeat the list in your words: the person can see it."
 ].join(" ");
