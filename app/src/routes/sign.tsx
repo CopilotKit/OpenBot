@@ -246,9 +246,8 @@ function SignScreen() {
     ...(prefersReducedMotion ? {} : { transform: "translateY(0px)" }),
   };
 
-  // Preview the real route on a hosted dev deployment while the starter launch is reviewed.
+  // The opt-in lets staging verify the hosted flow in a production build.
   if (
-    import.meta.env.DEV &&
     import.meta.env.VITE_OPENBOT_FIRST_TASK_PREVIEW === "1" &&
     hosted &&
     resumeUrl === window.location.origin &&
