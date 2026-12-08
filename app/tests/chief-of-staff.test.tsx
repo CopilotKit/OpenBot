@@ -24,7 +24,7 @@ import { settleReactWork } from "./settle-react-work";
  * The Chief of Staff in Settings: set up from a list of every Bot the person uses, each switched on
  * and reporting to it, then opening its conversation, where its first look runs live. Once set up,
  * its page: the Bots it covers, changed at once, what it closed, and its instructions, with their
- * history and a way back to the default. While Proactivity is off it says who turned it off.
+ * history and a way back to the default. While proactivity is off it says who turned it off.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -72,7 +72,8 @@ const SET_UP = {
   checkInId: "chk_cos",
   createdAt: "2026-12-07T09:00:00Z",
   lastRun: null,
-  nextSweepAt: "2026-12-08T15:00:00Z",
+  // Null while proactivity is off for the person.
+  nextSweepAt: "2026-12-08T15:00:00Z" as string | null,
   covered: 2,
 };
 
@@ -259,26 +260,30 @@ test("Set up with nothing changed sends no coverage: every Bot as offered", asyn
   expect(await view.findByText("Conversation conv_cos")).toBeTruthy();
 });
 
-test("while an admin has Proactivity off, setup says so and nothing can be changed", async () => {
+test("while an admin has proactivity off, setup says so and nothing can be changed", async () => {
   const writes = serving({ state: { chiefOfStaff: null, off: "admin" } });
   const { view } = drawn("/settings/chief-of-staff");
   expect(
-    await view.findByText("Your admin turned off Proactivity for you."),
+    await view.findByText("Your admin turned off proactivity for you."),
   ).toBeTruthy();
   await view.findByText("Sales");
   expect(
     view.getByRole("button", { name: "Set up" }).hasAttribute("disabled"),
   ).toBe(true);
   expect(switchFor(view, "Sales").hasAttribute("data-disabled")).toBe(true);
+  // No Bot of theirs looks while it is off, so none says Proactivity on under the notice.
+  expect(view.queryByText("Proactivity on")).toBeNull();
   // The admin's choice is theirs: no way to it from here.
   expect(view.queryByRole("button", { name: "Notifications" })).toBeNull();
   expect(writes).toHaveLength(0);
 });
 
-test("while the person has Proactivity off, setup says so and links to where they turn it on", async () => {
+test("while the person has proactivity off, setup says so and links to where they turn it on", async () => {
   serving({ state: { chiefOfStaff: null, off: "person" } });
   const { view } = drawn("/settings/chief-of-staff");
-  expect(await view.findByText("You turned off Proactivity.")).toBeTruthy();
+  expect(await view.findByText("You turned off proactivity.")).toBeTruthy();
+  await view.findByText("Sales");
+  expect(view.queryByText("Proactivity on")).toBeNull();
   // A Button drawn as a link, as every such button in the app is.
   const link = view.getByRole("button", { name: "Notifications" });
   expect(link.getAttribute("href")).toBe("/settings/notifications");
@@ -288,13 +293,13 @@ test("a refused setup says the server's own sentence", async () => {
   serving({
     state: { chiefOfStaff: null, off: null },
     setUp: () =>
-      problemResponse(403, "Your admin turned off Proactivity for you."),
+      problemResponse(403, "Your admin turned off proactivity for you."),
   });
   const { view } = drawn("/settings/chief-of-staff");
   await view.findByText("Sales");
   fireEvent.click(view.getByRole("button", { name: "Set up" }));
   expect(
-    await view.findByText("Your admin turned off Proactivity for you."),
+    await view.findByText("Your admin turned off proactivity for you."),
   ).toBeTruthy();
 });
 
@@ -376,6 +381,26 @@ test("once set up, its page links its conversation, says when it looks next, and
       "false",
     ),
   );
+});
+
+/*
+ * The admin switched proactivity off for everybody after the person set it up. The page said "Your
+ * admin turned off Proactivity for you." at the top and still marked its Bots "Proactivity on" below:
+ * every notice and line says proactivity in lower case mid-sentence, as a Bot's own page does, and no
+ * Bot claims it is on.
+ */
+test("once set up, while an admin has proactivity off, the page says so once and no Bot says Proactivity on", async () => {
+  serving({
+    state: { chiefOfStaff: { ...SET_UP, nextSweepAt: null }, off: "admin" },
+  });
+  const { view } = drawn("/settings/chief-of-staff");
+  expect(
+    await view.findByText("Your admin turned off proactivity for you."),
+  ).toBeTruthy();
+  expect(view.getByText("None while proactivity is off.")).toBeTruthy();
+  await view.findByText("Sales");
+  expect(view.queryByText("Proactivity on")).toBeNull();
+  expect(view.container.textContent).not.toMatch(/[a-z,.] Proactivity/);
 });
 
 test("Notifications has a row that sets it up, or opens it", async () => {

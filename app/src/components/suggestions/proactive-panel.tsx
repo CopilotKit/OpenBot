@@ -147,10 +147,28 @@ export function SuggestionsInbox({
  * admin turned check-ins off for them, or they turned them off for all their Bots.
  */
 export function useCheckInsBlocked(): string | null {
+  return blockedLabel(useProactivityOff());
+}
+
+/** Who turned proactivity off for a person: their admin, or they themselves; null while it is on. */
+export type ProactivityOff = "admin" | "self" | null;
+
+/**
+ * Who turned proactivity off for this person, whatever each Bot's own setting says, or null while it
+ * is on: their admin, or they themselves for all their Bots in Notifications.
+ */
+export function useProactivityOff(): ProactivityOff {
   const allowed = useQuery(proactiveAllowedQueryOptions());
   const preferences = useUserPreferences();
-  if (allowed.data === false) return "Turned off by your admin";
-  if (preferences.data?.proactive === "off") return "Off for all your Bots";
+  if (allowed.data === false) return "admin";
+  if (preferences.data?.proactive === "off") return "self";
+  return null;
+}
+
+/** What a proactive check's row says in place of when it runs next, while proactivity is off. */
+export function blockedLabel(off: ProactivityOff): string | null {
+  if (off === "admin") return "Turned off by your admin";
+  if (off === "self") return "Off for all your Bots";
   return null;
 }
 

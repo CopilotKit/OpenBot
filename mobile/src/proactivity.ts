@@ -218,7 +218,7 @@ export function coveredCount(draft: CoverageDraft): number {
 }
 
 /**
- * Who turned Proactivity off, as the web app's notice says it: the Chief of Staff doesn't run, and can't be set up,
+ * Who turned proactivity off, as the web app's notice says it: the Chief of Staff doesn't run, and can't be set up,
  * until it is back on. An admin's choice is only said; the person's own has the way back beside it.
  */
 export function offLine(off: ChiefOfStaffOffBy | string): {
@@ -228,12 +228,12 @@ export function offLine(off: ChiefOfStaffOffBy | string): {
 } {
   return off === "admin"
     ? {
-        title: "Your admin turned off Proactivity for you.",
+        title: "Your admin turned off proactivity for you.",
         detail: "Your Chief of Staff can't run until they turn it back on.",
         mine: false,
       }
     : {
-        title: "You turned off Proactivity.",
+        title: "You turned off proactivity.",
         detail:
           "Turn it back on in Notifications for your Chief of Staff to run.",
         mine: true,
@@ -270,9 +270,9 @@ export function lastRunLine(
   }
 }
 
-/** When the morning sweep runs next, or that it doesn't while Proactivity is off. */
+/** When the morning sweep runs next, or that it doesn't while proactivity is off. */
 export function nextSweepLine(at: string | null | undefined, now = new Date()) {
-  return at ? momentWhen(at, now) : "None while Proactivity is off.";
+  return at ? momentWhen(at, now) : "None while proactivity is off.";
 }
 
 /** A covered Bot's line: whose it is, and when the person last used it. */
@@ -284,6 +284,17 @@ export function usedLine(
   if (!bot.lastUsedAt) return `${whose} · Not used yet`;
   const when = shortWhen(bot.lastUsedAt, now);
   return `${whose} · Used ${when === "Yesterday" ? "yesterday" : when}`;
+}
+
+/**
+ * Whether a covered Bot's row says "Proactivity on": only when the Bot has it on of its own and proactivity isn't off for
+ * the person. While their admin or they turned it off, no Bot of theirs looks, so the notice above says why, once.
+ */
+export function showsProactivityOn(
+  bot: Pick<ChiefOfStaffCoveredBot, "proactive">,
+  off: string | null,
+): boolean {
+  return bot.proactive && off === null;
 }
 
 /** The longest learned note the server keeps, in characters. */

@@ -40,10 +40,13 @@ const originalFetch = global.fetch;
 let delegationMode: "self" | "orchestrate" = "self";
 /** Whether the Bot's Proactivity paused for the person because nothing it raised got an answer. */
 let proactivityPaused = false;
+/** Whether an admin lets this person's Bots be proactive, as the check-ins list answers. */
+let checkInsAllowed = true;
 afterEach(() => {
   global.fetch = originalFetch;
   delegationMode = "self";
   proactivityPaused = false;
+  checkInsAllowed = true;
 });
 
 const BOT: AgentProfile = {
@@ -85,6 +88,7 @@ function serving(
     );
     if (listed) return listed;
     const schedules = answerScheduleLists(input, init, {
+      allowed: checkInsAllowed,
       routines: [{ id: "r1", botId: "expenses" }],
       goals: [
         { id: "g1", botId: "expenses", status: "active" },
@@ -303,6 +307,15 @@ test("a Bot whose Proactivity paused for the person says so on its row", async (
   expect(view.getByText("Proactivity").closest("a")?.getAttribute("href")).toBe(
     "/bots/expenses/proactivity",
   );
+});
+
+test("while an admin has proactivity off, a Bot's Proactivity row says so first, never that it learned or paused", async () => {
+  proactivityPaused = true;
+  checkInsAllowed = false;
+  serving("user");
+  const view = draw(BOT);
+  expect(await view.findByText("Turned off by your admin")).toBeTruthy();
+  expect(view.queryByText("Paused")).toBeNull();
 });
 
 /*

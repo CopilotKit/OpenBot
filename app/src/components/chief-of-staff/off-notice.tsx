@@ -9,7 +9,7 @@ import {
 import { Button } from "@/components/ui/button";
 
 /**
- * Who turned Proactivity off, when it is off: the Chief of Staff doesn't run, and can't be set up,
+ * Who turned proactivity off, when it is off: the Chief of Staff doesn't run, and can't be set up,
  * until it is back on. An admin's choice is theirs to change, so it is only said; the person's own has
  * the way back beside it.
  */
@@ -21,8 +21,8 @@ export function ProactivityOffNotice({ off }: { off: string | null }) {
       <IconInfoCircle />
       <AlertTitle>
         {byAdmin
-          ? "Your admin turned off Proactivity for you."
-          : "You turned off Proactivity."}
+          ? "Your admin turned off proactivity for you."
+          : "You turned off proactivity."}
       </AlertTitle>
       <AlertDescription>
         {byAdmin

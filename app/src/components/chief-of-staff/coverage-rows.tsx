@@ -56,10 +56,14 @@ export function useBotNames() {
 }
 
 /**
- * One Bot the Chief of Staff can cover: its avatar and name, whether it already has Proactivity on of
+ * One Bot the Chief of Staff can cover: its avatar and name, whether it already has proactivity on of
  * its own, whose it is and when the person last used it, then where what it raises goes and a switch.
  *
  * The route is only asked while the Bot is covered: a Bot switched off reports nowhere.
+ *
+ * While proactivity is off for the person (`off`, by their admin or by them), no Bot of theirs looks,
+ * whatever its own setting says, so no row says it is on: the notice at the top of the page says why,
+ * once.
  */
 export function CoverageRow({
   bot,
@@ -67,6 +71,7 @@ export function CoverageRow({
   route,
   seed,
   disabled,
+  off,
   onEnabled,
   onRoute,
 }: {
@@ -75,6 +80,7 @@ export function CoverageRow({
   route: Route;
   seed: string;
   disabled: boolean;
+  off: string | null;
   onEnabled: (enabled: boolean) => void;
   onRoute: (route: Route) => void;
 }) {
@@ -90,7 +96,7 @@ export function CoverageRow({
       <ItemContent>
         <ItemTitle>
           <span className="truncate">{bot.name}</span>
-          {bot.proactive ? (
+          {bot.proactive && off === null ? (
             <Badge variant="success">Proactivity on</Badge>
           ) : null}
         </ItemTitle>
@@ -132,12 +138,15 @@ export function CoverageRow({
 export function CoverageRows({
   bots,
   disabled,
+  off,
   pick,
   onEnabled,
   onRoute,
 }: {
   bots: readonly CoveredBot[];
   disabled: (bot: CoveredBot) => boolean;
+  /** Who turned proactivity off for the person, or null while it is on (`ProactivityOffNotice`). */
+  off: string | null;
   /** The Bot as the row shows it: as saved, or with the person's change on top. */
   pick: (bot: CoveredBot) => { enabled: boolean; route: Route };
   onEnabled: (bot: CoveredBot, enabled: boolean) => void;
@@ -155,6 +164,7 @@ export function CoverageRows({
               bot={bot}
               disabled={disabled(bot)}
               enabled={shown.enabled}
+              off={off}
               onEnabled={(next) => onEnabled(bot, next)}
               onRoute={(next) => onRoute(bot, next)}
               route={shown.route}
