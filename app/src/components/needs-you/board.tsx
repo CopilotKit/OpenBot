@@ -14,10 +14,12 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { botsByIdQueryOptions } from "@/lib/agents/queries";
+import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { isHeld, loadFailure, unavailableSaid } from "@/lib/load-failure";
 import {
   type ProactiveSetting,
   proactiveSettingsQueryOptions,
+  watchedSubject,
 } from "@/lib/proactive";
 import type { ReadFailure } from "@/lib/read-failure";
 import { relativeTime } from "@/lib/relative-time";
@@ -56,6 +58,8 @@ const BOTS_SHOWN = 3;
  */
 export function NeedsYouBoard({ agentId }: { agentId?: string }) {
   const settings = useQuery(proactiveSettingsQueryOptions());
+  const chiefOfStaffId = useQuery(chiefOfStaffQueryOptions()).data?.chiefOfStaff
+    ?.botId;
   const list = useNeedsYou(agentId);
   // A question or an action waiting in a task's own conversation is that task waiting: one row.
   const waiting = useWaitingByBot(
@@ -238,11 +242,22 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
         {found.size ? (
           <Half title="From proactivity">
             {[...found].map(([botId, items]) => {
+              /*
+               * What its check-ins watch, never the Bot's own name again: the Chief of Staff's
+               * check-in once had its name as its subject, and the header read "Chief of Staff ·
+               * watching Chief of Staff". The Chief of Staff watches no one thing; it looks across
+               * the person's Bots, and says so.
+               */
               const watched = [
                 ...new Set(
                   items
-                    .map((item) => settingOf(item.checkInId)?.subject)
-                    .filter((subject): subject is string => Boolean(subject)),
+                    .map((item) =>
+                      watchedSubject(
+                        settingOf(item.checkInId)?.subject,
+                        bot(botId)?.name,
+                      ),
+                    )
+                    .filter(Boolean),
                 ),
               ];
               return (
@@ -252,9 +267,11 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
                   items={items}
                   key={botId}
                   note={
-                    watched.length
-                      ? `watching ${watched.join(", ")}`
-                      : "from its proactivity"
+                    botId === chiefOfStaffId
+                      ? "looking across your Bots"
+                      : watched.length
+                        ? `watching ${watched.join(", ")}`
+                        : "from its proactivity"
                   }
                   settingOf={settingOf}
                 />

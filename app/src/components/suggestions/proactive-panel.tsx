@@ -51,6 +51,7 @@ import {
   proactiveAllowedQueryOptions,
   proactiveSettingsQueryOptions,
   proactiveSuggestionsQueryOptions,
+  watchedSubject,
 } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { CHECK_IN_INTERVALS, intervalLabel } from "@/lib/routines/merged";
@@ -502,6 +503,7 @@ export function SettingRow({
   const summary = `${intervalLabel(setting.intervalMinutes)} · Tells you · ${checkInStatus(setting, blocked)}`;
   const last = lastCheckInLine(setting.lastRun);
   const outcome = setting.lastRun?.outcome;
+  const subject = watchedSubject(setting.subject, botName);
   return (
     <Item
       render={
@@ -516,7 +518,7 @@ export function SettingRow({
       <ItemContent>
         {/* What it watches leads, where it watches one thing; the Bot is who watches it. */}
         <ItemTitle>
-          {setting.subject || botName}
+          {subject || botName}
           {label ? (
             <span className="font-normal text-muted-foreground text-xs">
               {label}
@@ -524,7 +526,7 @@ export function SettingRow({
           ) : null}
         </ItemTitle>
         <ItemDescription>
-          {setting.subject && showBot ? `${botName} · ${summary}` : summary}
+          {subject && showBot ? `${botName} · ${summary}` : summary}
         </ItemDescription>
         {last && (outcome === "skipped" || outcome === "failed") ? (
           <ItemDescription
