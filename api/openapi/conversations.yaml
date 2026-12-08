@@ -2854,6 +2854,8 @@ components:
             when the conversation is read by its id.
           items:
             $ref: '#/components/schemas/ConversationWork'
+        importedFrom:
+          $ref: './imports.yaml#/components/schemas/ConversationImportedFrom'
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot
@@ -3010,6 +3012,8 @@ components:
         busy:
           type: boolean
           description: Present and true while a Bot is working in it.
+        importedFrom:
+          $ref: './imports.yaml#/components/schemas/ConversationImportedFrom'
     ConversationPage:
       type: object
       required:

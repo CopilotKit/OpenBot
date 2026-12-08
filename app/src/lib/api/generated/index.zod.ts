@@ -32,6 +32,7 @@ export * from "./follow-ups/follow-ups.zod";
 export * from "./goals/goals.zod";
 export * from "./host-access/host-access.zod";
 export * from "./identity-providers/identity-providers.zod";
+export * from "./imports/imports.zod";
 export * from "./learning/learning.zod";
 export * from "./linked-accounts/linked-accounts.zod";
 export * from "./memory/memory.zod";

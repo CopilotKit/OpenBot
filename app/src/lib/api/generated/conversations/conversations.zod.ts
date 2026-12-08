@@ -288,6 +288,25 @@ export const ListConversationsResponse = zod.object({
           .boolean()
           .optional()
           .describe("Present and true while a Bot is working in it."),
+        importedFrom: zod
+          .object({
+            source: zod
+              .string()
+              .describe(
+                "Where an import came from, as ImportSourceInput lists them. A later OpenBot may add a source; show sourceName for one you don't know.",
+              ),
+            sourceName: zod
+              .string()
+              .min(1)
+              .describe("The assistant as a person reads it, such as ChatGPT."),
+            importedAt: zod.iso
+              .datetime({ offset: true })
+              .describe("When it was last brought in or brought up to date."),
+          })
+          .optional()
+          .describe(
+            'Where a conversation came from, when it was imported from another assistant: shown on it as "Imported from ChatGPT". Absent from a conversation started in OpenBot.',
+          ),
       })
       .describe("A conversation as the caller's list shows it."),
   ),
@@ -416,6 +435,25 @@ export const CreateConversationResponse = zod.object({
         .optional()
         .describe(
           "What a Bot is still working on in the conversation. Present when the conversation is read by its id.",
+        ),
+      importedFrom: zod
+        .object({
+          source: zod
+            .string()
+            .describe(
+              "Where an import came from, as ImportSourceInput lists them. A later OpenBot may add a source; show sourceName for one you don't know.",
+            ),
+          sourceName: zod
+            .string()
+            .min(1)
+            .describe("The assistant as a person reads it, such as ChatGPT."),
+          importedAt: zod.iso
+            .datetime({ offset: true })
+            .describe("When it was last brought in or brought up to date."),
+        })
+        .optional()
+        .describe(
+          'Where a conversation came from, when it was imported from another assistant: shown on it as "Imported from ChatGPT". Absent from a conversation started in OpenBot.',
         ),
     })
     .describe("A conversation between the caller and one or more Bots."),
@@ -583,6 +621,25 @@ export const GetConversationResponse = zod.object({
         .optional()
         .describe(
           "What a Bot is still working on in the conversation. Present when the conversation is read by its id.",
+        ),
+      importedFrom: zod
+        .object({
+          source: zod
+            .string()
+            .describe(
+              "Where an import came from, as ImportSourceInput lists them. A later OpenBot may add a source; show sourceName for one you don't know.",
+            ),
+          sourceName: zod
+            .string()
+            .min(1)
+            .describe("The assistant as a person reads it, such as ChatGPT."),
+          importedAt: zod.iso
+            .datetime({ offset: true })
+            .describe("When it was last brought in or brought up to date."),
+        })
+        .optional()
+        .describe(
+          'Where a conversation came from, when it was imported from another assistant: shown on it as "Imported from ChatGPT". Absent from a conversation started in OpenBot.',
         ),
     })
     .describe("A conversation between the caller and one or more Bots."),
