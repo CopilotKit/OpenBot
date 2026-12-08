@@ -72,6 +72,12 @@ export type QueuedMessage = {
    * The others stay parked and go together after it, as they would have.
    */
   next?: true;
+  /**
+   * Handed to the Bot for its next step (`lib/channels/mid-turn.ts`): it may read it before the turn
+   * ends, and then it is in the transcript and leaves the queue (`read`). Taken back before it goes
+   * any other way, so it is never sent twice.
+   */
+  handed?: true;
 };
 
 export type QueueAction =
@@ -110,7 +116,17 @@ export type QueueAction =
    * stops the turn, and `settle` runs the marked messages alone before the rest. The turn's work so
    * far stays in the conversation: Stop keeps it, and the next turn is sent with all of it.
    */
-  | { type: "sendNow"; id: string; busy: boolean };
+  | { type: "sendNow"; id: string; busy: boolean }
+  /** Handed to the Bot for its next step: still queued, and drawn so, until it reads it. */
+  | { type: "handed"; id: string }
+  /**
+   * THE BOT READ THESE AT ONE OF ITS STEPS: they are in the conversation now, where it read them, so
+   * they leave the queue. Not a removal: nothing they carry is let go of (a handed message carries
+   * no files), and they are not sent again.
+   */
+  | { type: "read"; ids: ReadonlySet<string> }
+  /** Taken back unread: an ordinary queued message again, which goes with the next turn. */
+  | { type: "returned"; ids: ReadonlySet<string> };
 
 export type QueueTransition = {
   /** The queue afterwards. The same array when nothing moved, so a render can be skipped. */
@@ -392,6 +408,57 @@ export function reduceQueue(
         queue: queue.filter((message) => message.id !== action.id),
         run: null,
         droppedAttachments: removed.flatMap((message) => message.attachments),
+        restoreIfRunFails: [],
+      };
+    }
+
+    case "handed": {
+      if (!queue.some((message) => message.id === action.id && !message.handed))
+        return {
+          queue,
+          run: null,
+          droppedAttachments: [],
+          restoreIfRunFails: [],
+        };
+      return {
+        queue: queue.map((message) =>
+          message.id === action.id ? { ...message, handed: true } : message,
+        ),
+        run: null,
+        droppedAttachments: [],
+        restoreIfRunFails: [],
+      };
+    }
+
+    case "read": {
+      const left = queue.filter((message) => !action.ids.has(message.id));
+      return {
+        // The same array when the Bot read none of these, so nothing redraws.
+        queue: left.length === queue.length ? queue : left,
+        run: null,
+        droppedAttachments: [],
+        restoreIfRunFails: [],
+      };
+    }
+
+    case "returned": {
+      if (
+        !queue.some((message) => message.handed && action.ids.has(message.id))
+      )
+        return {
+          queue,
+          run: null,
+          droppedAttachments: [],
+          restoreIfRunFails: [],
+        };
+      return {
+        queue: queue.map((message) => {
+          if (!message.handed || !action.ids.has(message.id)) return message;
+          const { handed: _handed, ...rest } = message;
+          return rest;
+        }),
+        run: null,
+        droppedAttachments: [],
         restoreIfRunFails: [],
       };
     }
