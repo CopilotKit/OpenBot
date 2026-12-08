@@ -6,6 +6,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { useBotLook } from "@/components/agents/bot-look";
 import {
@@ -21,9 +22,17 @@ import {
   type DroppedAttachments,
   type QueueAction,
   type QueuedMessage,
+  type QueueTransition,
   reduceQueue,
 } from "@/components/channels/composer";
 import { StillWorkingError } from "@/components/channels/composer/queue";
+import {
+  onQueuedInChanged,
+  queuedIn,
+  queueShown,
+  setQueuedIn,
+  showingQueue,
+} from "@/components/channels/composer/queue-store";
 import { ComposerColumn } from "@/components/channels/conversation-columns";
 import {
   NotifyPrompt,
@@ -32,6 +41,10 @@ import {
 import { StarPrompt } from "@/components/star-prompt/star-prompt";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import {
+  onTurnFinishedAway,
+  turnsGoingAway,
+} from "@/lib/channels/turns-finished-away";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import type { Failure } from "@/lib/load-failure";
 import { useNotificationPermission } from "@/lib/notifications/permission";
@@ -69,6 +82,7 @@ export function ConversationView({
   reconnecting = false,
   stoppable,
   queueWhileBusy = false,
+  queueKey,
   freeToSend,
   restoring = false,
   readOnly = false,
@@ -171,6 +185,13 @@ export function ConversationView({
    */
   queueWhileBusy?: boolean;
   /**
+   * Which conversation the queue belongs to (`composer/queue-store.ts`). With it, what is queued
+   * stays queued when the person looks at another conversation and comes back, or reloads, and goes
+   * once the turn ends, from here or, while they are elsewhere, from this view as it closed. Without
+   * it the queue is this view's own and goes when the view does.
+   */
+  queueKey?: string;
+  /**
    * Whether the conversation is free for the next message, asked before what is queued goes:
    * `true` or `false` when the answer is known here, a promise when the server has to be asked
    * (after a Stop, while the stopped run may still be going there). Answered `false`, the queue
@@ -222,12 +243,19 @@ export function ConversationView({
    * is where the person has to be able to see that it landed. This is the nearest thing that owns
    * them both, and putting the list in either one would mean handing it straight back out again.
    *
-   * See `composer/queue.ts` for what this state is worth: it is memory in one tab, it does not
-   * survive a reload, and it is not an outbox.
+   * The list itself is kept by conversation (`composer/queue-store.ts`), so it outlives this view:
+   * see `queueKey`.
    */
   const orbs = useBotLook() === "orb";
-  const [queued, setQueued] = useState<readonly QueuedMessage[]>([]);
-  const queuedRef = useRef<readonly QueuedMessage[]>(queued);
+  const [ownKey] = useState(() => `view:${newId()}`);
+  const key = queueKey ?? ownKey;
+  const queued = useSyncExternalStore(
+    useCallback(
+      (changed: () => void) => onQueuedInChanged(key, changed),
+      [key],
+    ),
+    () => queuedIn(key),
+  );
 
   /**
    * Files the queue left behind AND the reason it did, forwarded to the composer so it can say so
@@ -275,11 +303,12 @@ export function ConversationView({
   const inFlight = pending || running;
 
   /**
-   * Every change to the queue goes through here, so the ref and the state can never disagree.
+   * Every change to the queue goes through here.
    *
-   * The ref is what the decisions read. React state is a render behind, and both callers below have
-   * to know what is actually queued at the moment they are called rather than at the moment they
-   * were last rendered — one of them is an effect firing on the same commit that emptied the list.
+   * The store is what the decisions read (`queuedIn`), not `queued`. React state is a render behind,
+   * and both callers below have to know what is actually queued at the moment they are called rather
+   * than at the moment they were last rendered — one of them is an effect firing on the same commit
+   * that emptied the list.
    *
    * THE WHOLE TRANSITION COMES BACK, NOT JUST THE RUN. It used to hand back `next.run` alone, which
    * was every caller's whole interest until a failed run became something either of them had to
@@ -287,92 +316,92 @@ export function ConversationView({
    * contributed, and that is on the transition beside it. Recomputing it out here would mean
    * re-deriving from a queue this function has already emptied.
    */
-  const apply = useCallback((action: QueueAction) => {
-    const next = reduceQueue(queuedRef.current, action);
-    queuedRef.current = next.queue;
-    setQueued(next.queue);
-    // Only on an actual drop, so a settle or a remove that let go of nothing does not hand the
-    // composer a fresh empty array it has no reason to react to.
-    if (next.droppedAttachments.length > 0) {
-      /*
-       * THE ACTION IS WHAT SAYS WHICH OF THE TWO CAUSES THIS WAS, and this is the only place that
-       * has both halves. `reduceQueue` reports the same `Attachment[]` whether the files were
-       * bumped off a merged draft by the cap or carried out of the queue by a message somebody
-       * removed, so the cause cannot be recovered downstream — and the composer's sentence for one
-       * of them is false about the other.
-       */
-      for (const attachment of next.droppedAttachments) {
-        releaseStagedAttachment(attachment);
+  const apply = useCallback(
+    (action: QueueAction) => {
+      const next = applyToQueue(key, action, queueKey !== undefined);
+      // Only on an actual drop, so a settle or a remove that let go of nothing does not hand the
+      // composer a fresh empty array it has no reason to react to.
+      if (next.droppedAttachments.length > 0) {
+        /*
+         * THE ACTION IS WHAT SAYS WHICH OF THE TWO CAUSES THIS WAS, and this is the only place that
+         * has both halves. `reduceQueue` reports the same `Attachment[]` whether the files were
+         * bumped off a merged draft by the cap or carried out of the queue by a message somebody
+         * removed, so the cause cannot be recovered downstream — and the composer's sentence for one
+         * of them is false about the other.
+         */
+        setDroppedAttachments({
+          attachments: next.droppedAttachments,
+          cause:
+            action.type === "remove"
+              ? "queued-message-removed"
+              : "merged-over-cap",
+        });
       }
-      setDroppedAttachments({
-        attachments: next.droppedAttachments,
-        cause:
-          action.type === "remove"
-            ? "queued-message-removed"
-            : "merged-over-cap",
-      });
-    }
-    return next;
-  }, []);
+      return next;
+    },
+    [key, queueKey],
+  );
 
   /**
-   * WALKING AWAY WITH SOMETHING STILL PARKED IS THE THIRD WAY A ROW LOSES ITS LAST REFERENCE, and
-   * until this it was the one way that said nothing and gave nothing back.
+   * LEAVING WITH SOMETHING QUEUED.
    *
-   * IT USED TO BE THE FOURTH, and the one that went was a way a row should never have lost its last
-   * reference at all: a drained turn whose send failed used to release everything it was carrying.
-   * That one is now a restore — the messages go back in the queue, still holding their rows — so
-   * the ways out are the two in `apply` above, a removal and the cap's excess, and this.
+   * A queue of the conversation's own (`queueKey`) stays queued, files and all: the turn it waits
+   * for goes on in this tab after the view closes, so the person comes back to it still queued, and
+   * if that turn ends while they are elsewhere it goes then, sent by this view as it closed, the way
+   * Claude Code sends what was queued in a session moved to the background
+   * (`sendQueuedWhenTurnEndsAway`). Its staged rows are not released: a queued message still holds
+   * them.
    *
-   * The other two go through `apply` above. This one goes through React:
-   * `queue.ts` is candid that the queue "lives and dies with the component holding it" and that
-   * switching channels "takes anything parked in it with it" — but that paragraph is about the
-   * person's WORDS, which they watched land on screen and can retype. It was never a statement
-   * about the staged rows underneath them, and `releaseStagedAttachment` is explicit that a parked
-   * entry holds the only reference anything has to those.
-   *
-   * WHAT IT COSTS TO SKIP, stated because it is smaller than the other two and the fix should be
-   * priced honestly: the upload cap is scoped by `uploadGroup`, minted per composer mount, so this
-   * orphan does not refuse anybody's next pick the way a removal's would — the composer that staged
-   * it is gone and its group with it. It is storage held for up to a day by
-   * `cull-staged-attachments.ts`, not a 409. Worth releasing anyway, because the row is bytes in a
-   * table nobody will ever ask for again and the release is two lines.
-   *
-   * BEST-EFFORT IN THE STRICTEST SENSE. This runs during teardown, so the requests go out into a
-   * component that is already gone and nothing here could act on an answer even in principle —
-   * which is exactly what `releaseStagedAttachment` already is. A tab CLOSING is not this path at
-   * all and is not chased: the page is going, `fetch` on the way out is not reliable, and the
-   * sweeper is the honest answer for that one.
-   *
-   * The ref rather than the state, for the reason `apply` records: on an unmount that follows a
-   * transition in the same commit, the state is a render behind and the ref is not. Empty on
-   * StrictMode's development double-mount, which makes that pass a no-op.
+   * A queue of this view's own goes with it, and its staged rows are released, since nothing else
+   * holds them. Best-effort: the requests go out from a view that is already gone, and a tab
+   * closing is left to the sweeper (`cull-staged-attachments.ts`).
    */
-  useEffect(
-    () => () => {
-      for (const message of queuedRef.current) {
-        for (const attachment of message.attachments) {
-          releaseStagedAttachment(attachment);
+  const leaving = useRef({ channelId, disabled, idle: true });
+  leaving.current = {
+    channelId,
+    disabled,
+    idle: !(pending || running) && !disabled,
+  };
+  useEffect(() => {
+    const shown = showingQueue(key);
+    cancelSendWhenTurnEndsAway(key);
+    return () => {
+      shown();
+      if (queueKey === undefined) {
+        for (const message of queuedIn(key)) {
+          for (const attachment of message.attachments) {
+            releaseStagedAttachment(attachment);
+          }
         }
+        setQueuedIn(key, [], { keep: false });
+        return;
       }
-    },
-    [],
-  );
+      const { channelId: conversation, disabled: off, idle } = leaving.current;
+      if (conversation === undefined || off || queuedIn(key).length === 0)
+        return;
+      sendQueuedWhenTurnEndsAway({
+        channelId: conversation,
+        idle,
+        key,
+        send: (draft) => startRef.current(draft),
+      });
+    };
+  }, [key, queueKey]);
 
   /**
    * A RUN BUILT OUT OF THIS QUEUE FAILED, SO THE DRAIN WAITS FOR A TURN BEFORE TRYING AGAIN.
    *
-   * Without it the restore below is a spin. The drain effect reads `queuedRef` rather than the
-   * state, so the restored messages are visible to it the instant `apply` writes them — and the
+   * Without it the restore below is a spin. The drain effect reads the store (`queuedIn`) rather than
+   * the state, so the restored messages are visible to it the instant `apply` writes them — and the
    * commit that clears `running` schedules that effect with no ordering guarantee against the
    * rejection that restores. The two land in either order, so on a server that is refusing every
    * request the queue could be re-sent immediately, fail, restore, and be re-sent again, as fast as
    * the round trip allows. A retry the person did not ask for is not a retry, it is a loop.
    *
-   * A REF AND NOT STATE, for the reason `queuedRef` is one: the effect that reads this runs on the
-   * commit that clears `running`, and a state update made in the rejection is a render behind. It
-   * also must not itself cause a render — nothing on screen changes when a queue is held back; the
-   * entries are drawn as parked either way.
+   * A REF AND NOT STATE, for the reason the queue is read from the store: the effect that reads
+   * this runs on the commit that clears `running`, and a state update made in the rejection is a
+   * render behind. It also must not itself cause a render — nothing on screen changes when a queue
+   * is held back; the entries are drawn as parked either way.
    */
   const heldBack = useRef(false);
 
@@ -631,7 +660,7 @@ export function ConversationView({
   );
   const pressMakeArtifact = (ask: string) => {
     if (artifactAskSending === ask) return;
-    if (queuedRef.current.some((message) => message.text === ask)) return;
+    if (queuedIn(key).some((message) => message.text === ask)) return;
     if (stopIfNeedsCard()) return;
     const started = submit(
       {
@@ -695,7 +724,7 @@ export function ConversationView({
       disabled ||
       heldBack.current ||
       askingFree.current ||
-      queuedRef.current.length === 0 ||
+      queuedIn(key).length === 0 ||
       Date.now() < tryNotBefore.current
     ) {
       return;
@@ -763,7 +792,15 @@ export function ConversationView({
        */
       restoreFailedRun(carried, error);
     });
-  }, [apply, disabled, inFlight, restoreFailedRun, tryAgainSoon, busyRetry]);
+  }, [
+    apply,
+    disabled,
+    inFlight,
+    key,
+    restoreFailedRun,
+    tryAgainSoon,
+    busyRetry,
+  ]);
 
   return (
     <div className="flex flex-col flex-1 min-h-0">
@@ -908,9 +945,8 @@ export function ConversationView({
            * back, and then it would hold slots that nothing occupies — the same refusal, now issued
            * by their own client with no round trip to blame it on.
            *
-           * `queued` and not `queuedRef`: this is a render, so the state is the value React is
-           * drawing from, and the ref exists for the callbacks that cannot wait a render. They
-           * agree here anyway — `apply` writes both on the same line.
+           * `queued` and not `queuedIn`: this is a render, so the snapshot is the value React is
+           * drawing from, and the store read exists for the callbacks that cannot wait a render.
            */
           queuedAttachmentCount={queued.reduce(
             (total, message) => total + message.attachments.length,
@@ -927,6 +963,119 @@ export function ConversationView({
       </ComposerColumn>
     </div>
   );
+}
+
+/**
+ * One change to a conversation's queue: the store written, and whatever it let go of released.
+ * `keep` writes the queue where a reload finds it (`queue-store.ts`).
+ */
+function applyToQueue(
+  key: string,
+  action: QueueAction,
+  keep: boolean,
+): QueueTransition {
+  const next = reduceQueue(queuedIn(key), action);
+  setQueuedIn(key, next.queue, { keep });
+  for (const attachment of next.droppedAttachments) {
+    releaseStagedAttachment(attachment);
+  }
+  return next;
+}
+
+/** How many times a send away from the conversation goes again while the Bot is still busy. */
+const AWAY_TRIES = 6;
+
+/** The send waiting for a turn to end while its conversation is not on screen, by queue. */
+const awayDrains = new Map<string, () => void>();
+
+/** The conversation is on screen again: it sends its own queue from here on. */
+function cancelSendWhenTurnEndsAway(key: string): void {
+  awayDrains.get(key)?.();
+}
+
+/**
+ * SEND WHAT IS QUEUED WHEN THE TURN ENDS, WITH THE CONVERSATION CLOSED.
+ *
+ * The turn goes on in this tab after its view closes (`turns-finished-away.ts`), and says so when it
+ * ends. Then what is queued goes as the one follow-up turn, as it would have with the conversation
+ * open, through the closed view's own send: that turn is counted as going on away from its view
+ * too, so the conversation opened meanwhile says the Bot is working and streams it in. A send the
+ * Bot is still too busy for goes again shortly, a few times; any other failure puts the messages
+ * back, queued, for the conversation to send when it is opened again. Not while a view of the
+ * conversation is on screen: that one sends.
+ *
+ * A turn that is not this tab's (the server carrying it on after an approval) tells nothing here
+ * when it ends, so what waits on it goes when the conversation is opened again.
+ */
+function sendQueuedWhenTurnEndsAway({
+  channelId,
+  idle,
+  key,
+  send,
+}: {
+  channelId: string;
+  /** No turn was going as the view closed: try at once rather than wait for one to end. */
+  idle: boolean;
+  key: string;
+  send: (draft: ComposerDraft) => Promise<void>;
+}): void {
+  cancelSendWhenTurnEndsAway(key);
+  let tries = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let sending = false;
+  const stop = () => {
+    off();
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    if (awayDrains.get(key) === stop) awayDrains.delete(key);
+  };
+  const again = () => {
+    const wait = Math.min(
+      STILL_WORKING_RETRY_MS * 2 ** tries,
+      STILL_WORKING_RETRY_MAX_MS,
+    );
+    tries += 1;
+    timer = setTimeout(drain, wait);
+  };
+  const drain = () => {
+    timer = undefined;
+    if (sending) return;
+    if (queueShown(key) || queuedIn(key).length === 0) {
+      stop();
+      return;
+    }
+    // Another of its turns is still going: its end comes here too.
+    if (turnsGoingAway(channelId) > 0) return;
+    const next = applyToQueue(key, { type: "settle" }, true);
+    if (!next.run) {
+      stop();
+      return;
+    }
+    const carried = next.restoreIfRunFails;
+    sending = true;
+    void send(next.run).then(
+      () => {
+        sending = false;
+        stop();
+      },
+      (error: unknown) => {
+        sending = false;
+        applyToQueue(key, { messages: carried, type: "restore" }, true);
+        if (
+          error instanceof StillWorkingError &&
+          tries < AWAY_TRIES &&
+          awayDrains.get(key) === stop
+        ) {
+          again();
+          return;
+        }
+        stop();
+      },
+    );
+  };
+  const off = onTurnFinishedAway(channelId, drain);
+  awayDrains.set(key, stop);
+  if (idle) again();
 }
 
 /**
