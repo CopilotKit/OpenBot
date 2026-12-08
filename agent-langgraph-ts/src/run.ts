@@ -82,6 +82,8 @@ import {
 import { clearTriggerFor } from "../../shared/context-window.ts";
 import {
   clearsOnServer,
+  conversationTokens,
+  harderTrigger,
   LAST_STAGE,
   RECALL,
   recall,
@@ -183,8 +185,13 @@ export type RunContext = {
    */
   room: {
     stage: number;
-    /** Where stage 0 clears: late on the run's model's window, where the server said it. */
+    /**
+     * Where every stage clears: late on the run's model's window, where the server said it, and
+     * lowered by a refusal (`harderTrigger`).
+     */
     trigger: number;
+    /** The largest request of the turn the provider took, in tokens of conversation. */
+    accepted: number;
   };
   /**
    * The run asked Claude for its progress updates, so a thinking block with text is a line for the
@@ -221,19 +228,30 @@ export type RunContext = {
  * the first request of 293 of them. A new message from the person starts the thread at 0 again.
  * Held for the most recent threads only; a thread forgotten starts at 0, as every run once did.
  */
-const stages = new Map<string, number>();
+const stages = new Map<string, RunContext["room"]>();
 const MOST_THREADS = 1_000;
 
-function startingStage(input: RunAgentInput): number {
+/**
+ * Where a run starts: the stage its thread's turn last needed, and the trigger that stage lowered
+ * (`harderTrigger`), never above the run's own.
+ */
+function startingRoom(
+  input: RunAgentInput,
+  trigger: number,
+): RunContext["room"] {
   const latest = input.messages?.at(-1);
-  if (!input.threadId || !latest || latest.role === "user") return 0;
-  return stages.get(input.threadId) ?? 0;
+  if (!input.threadId || !latest || latest.role === "user")
+    return { stage: 0, trigger, accepted: 0 };
+  const kept = stages.get(input.threadId);
+  return kept
+    ? { ...kept, trigger: Math.min(kept.trigger, trigger) }
+    : { stage: 0, trigger, accepted: 0 };
 }
 
-function keepStage(threadId: string, stage: number): void {
+function keepStage(threadId: string, room: RunContext["room"]): void {
   if (!threadId) return;
   stages.delete(threadId);
-  if (stage > 0) stages.set(threadId, stage);
+  if (room.stage > 0 || room.accepted > 0) stages.set(threadId, { ...room });
   if (stages.size > MOST_THREADS) {
     const oldest = stages.keys().next().value;
     if (oldest !== undefined) stages.delete(oldest);
@@ -708,6 +726,13 @@ async function answer(state: StateType, config: RunnableConfig) {
       : messages;
     try {
       const message = await streamStep(model, asked, run, carry);
+      // The provider took this request: its window is at least this big. Not on Anthropic's own
+      // clearing, whose request goes whole and is cleared on Anthropic's side.
+      if (!(run.room.stage === 0 && clearsOnServer(run.model)))
+        run.room.accepted = Math.max(
+          run.room.accepted,
+          conversationTokens(room, toolChars),
+        );
       if (tries.count > 0)
         run.log.warn(
           JSON.stringify({
@@ -764,7 +789,13 @@ async function answer(state: StateType, config: RunnableConfig) {
       if (words === undefined) throw error;
       // Everything earlier is already cleared and cut: what is too long is the latest message.
       if (run.room.stage >= LAST_STAGE) throw new MessageTooLongError(words);
+      // Past the largest request taken (or a quarter of this one) from here on, held (context-room.ts).
       run.room.stage += 1;
+      run.room.trigger = harderTrigger(
+        run.room.trigger,
+        conversationTokens(room, toolChars),
+        run.room.accepted,
+      );
     }
   }
 }
@@ -1011,10 +1042,7 @@ export async function runAgent(
       usage,
       log,
       answersRecall: !offered.some((tool) => tool.name === RECALL),
-      room: {
-        stage: startingStage(input),
-        trigger: clearTriggerFor(choice.contextWindow),
-      },
+      room: startingRoom(input, clearTriggerFor(choice.contextWindow)),
       progressUpdates: showsProgressUpdates(model),
       reminder: reminderForm(model),
     };
@@ -1030,7 +1058,7 @@ export async function runAgent(
         signal: options.signal,
       },
     );
-    keepStage(input.threadId, run.room.stage);
+    keepStage(input.threadId, run.room);
     // No MESSAGES_SNAPSHOT: the step's events already built every message it added, in the
     // caller's thread (see the module comment). But for a step asked again after a try that broke
     // while it was writing a call: that call is in the caller's thread, half written, and only a

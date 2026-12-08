@@ -337,11 +337,11 @@ test("OpenAI: a conversation past the model's window keeps going, old results cl
     assert.deepEqual(whole, [
       "call_0",
       "call_1",
-      ...Array.from({ length: 20 }, (_, i) => `call_${40 + i}`),
+      ...Array.from({ length: 19 }, (_, i) => `call_${41 + i}`),
     ]);
     assert.deepEqual(
       notes,
-      Array.from({ length: 38 }, (_, i) => `call_${2 + i}`),
+      Array.from({ length: 39 }, (_, i) => `call_${2 + i}`),
     );
     // Every call still has its result, so no provider sees an orphan.
     assert.deepEqual(
@@ -369,7 +369,7 @@ test("OpenAI: a conversation past the model's window keeps going, old results cl
     const second = shape(provider.requests[1]!.body);
     assert.ok(second.whole.includes("call_new"));
     assert.deepEqual(second.notes, notes);
-    assert.equal(second.whole.length, 23);
+    assert.equal(second.whole.length, 22);
 
     // Only what was sent was cut: the thread the caller holds after the run is whole.
     const stored = (
@@ -486,8 +486,8 @@ test("Claude behind a proxy that refuses context editing: cleared here instead, 
         ),
       );
       const { whole, notes } = shape(request.body);
-      assert.equal(whole.length, 22);
-      assert.equal(notes.length, 38);
+      assert.equal(whole.length, 21);
+      assert.equal(notes.length, 39);
     }
   } finally {
     await provider.close();
@@ -508,24 +508,22 @@ test("A smaller window: the refused call is retried cleared harder, and the run 
     // run after the hand-back starts there and is not refused first: a long task carried on step
     // after step is refused once, not once a step.
     assert.equal(provider.requests.length, 3);
-    assert.equal(shape(provider.requests[0]!.body).whole.length, 22);
+    assert.equal(shape(provider.requests[0]!.body).whole.length, 21);
     const retried = shape(provider.requests[1]!.body);
-    assert.deepEqual(retried.whole, [
-      "call_0",
-      "call_1",
-      "call_57",
-      "call_58",
-      "call_59",
-    ]);
+    // The latest three whole, the rest cleared past a quarter of what was refused.
+    assert.deepEqual(retried.whole.slice(0, 2), ["call_0", "call_1"]);
+    for (const id of ["call_57", "call_58", "call_59"])
+      assert.ok(retried.whole.includes(id), `${id} whole`);
+    /*
+     * The run that carries the turn on starts at that stage and trigger, so it is not refused, and
+     * is replayed like any other: what the retry cleared stays cleared, in the same words, and only
+     * a stretch past it is cleared once the lower trigger is passed again. This window holds about
+     * three of these results, so here that is on the next step; on a 200-step task it is rare (the
+     * test below).
+     */
     const next = shape(provider.requests[2]!.body);
-    assert.deepEqual(next.whole, [
-      "call_0",
-      "call_1",
-      "call_58",
-      "call_59",
-      "call_new",
-    ]);
-    assert.equal(next.notes.length, RESULTS - 2 - 2);
+    for (const id of retried.notes) assert.ok(next.notes.includes(id), id);
+    assert.ok(next.whole.includes("call_new"));
     assert.equal(
       second.events
         .filter((event) => event.type === "TEXT_MESSAGE_CONTENT")
@@ -760,6 +758,98 @@ test("A 200-step task: the cleared prefix changes only when the trigger is passe
     const last = shape(provider.requests.at(-1)!.body).results;
     for (let i = STEPS - 10; i < STEPS; i += 1)
       assert.equal(last.get(`call_${i}`), body(i));
+  } finally {
+    await provider.close();
+  }
+});
+
+/*
+ * AND AFTER A REFUSAL TOO. FOUND ON OPENBOT CLOUD, 8 Dec 2026: once a provider refused a step as too
+ * long, every later step of the turn cleared every result but the last three, one more each step, so
+ * a long task refused once rewrote the provider's cache on every call for the rest of the turn. Now
+ * the turn clears past the largest request the provider took, held between clearings like any other.
+ */
+test("A 200-step task refused once: the prefix still changes only when the lower trigger is passed again", async () => {
+  const STEPS = 200;
+  // About 210,000 characters: under where the run first clears, so the provider refuses once.
+  const provider = await fakeProvider(
+    behindWindow(70_000, OPENAI_TOO_LONG, () => ({ text: "ok" })),
+  );
+  const body = (i: number) =>
+    `PAGE_${i} ${"register row with an id, a status and a note; ".repeat(40 + ((i * 37) % 200))}`;
+  const base = conversation();
+  const thread: Record<string, unknown>[] = [
+    ...(base.messages as Record<string, unknown>[]).slice(0, 2),
+    { id: "u1", role: "user", content: "Read every page of the register." },
+  ];
+  try {
+    await withEngine({ env: openAIEnv(provider.base) }, async (engine) => {
+      for (let i = 0; i < STEPS; i += 1) {
+        thread.push(
+          {
+            id: `a${i}`,
+            role: "assistant",
+            content: "",
+            toolCalls: [
+              {
+                id: `call_${i}`,
+                type: "function",
+                function: {
+                  name: "lookup",
+                  arguments: JSON.stringify({ q: `page ${i}` }),
+                },
+              },
+            ],
+          },
+          {
+            id: `t${i}`,
+            role: "tool",
+            toolCallId: `call_${i}`,
+            content: body(i),
+          },
+        );
+        const result = await run(
+          engine,
+          conversation({
+            // A thread of its own: what a thread's turn learned is kept by thread.
+            threadId: "thread-refused-once",
+            runId: `run-${i}`,
+            messages: [...thread],
+            tools: [LOOKUP],
+            forwardedProps: { openbotModel: OPENAI_MODEL },
+          }),
+        );
+        assert.equal(runEnd(result.events).type, "RUN_FINISHED");
+      }
+    });
+    const refused = provider.requests.filter(
+      (request) => fakeTokens(request.body) > 70_000,
+    );
+    /*
+     * Refused once, or twice where what fitted before holds more calls and notes than the estimate
+     * counts by now; never once a step.
+     */
+    assert.ok(
+      refused.length >= 1 && refused.length <= 2,
+      `refused ${refused.length} times`,
+    );
+    const sent = provider.requests
+      .filter((request) => fakeTokens(request.body) <= 70_000)
+      .map((request) => request.body.messages as Block[]);
+    assert.equal(sent.length, STEPS);
+    let changed = 0;
+    for (let step = 1; step < STEPS; step += 1) {
+      const before = sent[step - 1]!;
+      const now = sent[step]!;
+      if (
+        !before.every(
+          (message, index) =>
+            JSON.stringify(message) === JSON.stringify(now[index]),
+        )
+      )
+        changed += 1;
+    }
+    assert.ok(changed <= STEPS / 10, `the prefix changed on ${changed} steps`);
   } finally {
     await provider.close();
   }
