@@ -71,8 +71,13 @@ function record(location: TrailLocation, pushed: boolean) {
   save();
 }
 
-/** Starts writing down the router's steps. Called once, where the router is made. */
+/**
+ * Starts writing down the router's steps. Called once, where the router is made. A router made
+ * with no window (a test that imports it before its page exists) has no history yet, and there is
+ * nothing to follow.
+ */
 export function followHistory(router: AnyRouter): () => void {
+  if (!router.history) return () => {};
   load(router.history.location);
   record(router.history.location, false);
   return router.history.subscribe(
