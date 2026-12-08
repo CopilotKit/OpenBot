@@ -9,7 +9,7 @@ import {
   useCopilotKit,
 } from "@copilotkit/react-core/v2";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Observable } from "rxjs";
 import {
@@ -43,6 +43,13 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
  * conversation starts from its stored history.
  *
  * `?theme=dark` draws it in the dark theme.
+ *
+ * TWO WAYS THE SCREEN COUNTS A RUN LIVE LATER THAN THE RUN STARTS, as a real screen can:
+ *
+ * - `?lag=<ms>`: the screen's own state says the Bot is working, and that it stopped, this long after
+ *   it did. A busy screen renders late, and a stock agent's first surface comes 15ms into its run.
+ * - `?carried`: the screen holds the conversation as history being replayed, nothing live, until
+ *   `window.__carry()`, as a join does until it finds the Bot still answering in it.
  */
 type Entry = Record<string, unknown> | { gate: true };
 type Page = Window & {
@@ -53,6 +60,7 @@ type Page = Window & {
   __messages: () => Message[];
   __seed?: Message[];
   __running: () => boolean;
+  __carry: () => void;
 };
 const page = window as unknown as Page;
 setCurrentOrganization("default");
@@ -60,8 +68,10 @@ page.__turns = [];
 page.__inputs = [];
 
 const THREAD = "thread-canvas";
+const query = new URLSearchParams(location.search);
+const LAG = Number(query.get("lag") ?? 0);
 
-if (new URLSearchParams(location.search).get("theme") === "dark") {
+if (query.get("theme") === "dark") {
   document.documentElement.classList.add("dark");
 }
 
@@ -116,12 +126,24 @@ function Conversation() {
   const [messages, setMessages] = useState<Message[]>(() => [...bot.messages]);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
+  // `replaying` as of now, as the conversation screen keeps it, for the canvas to ask at any moment.
+  const replaying = useRef(query.has("carried"));
+  const [, setReplaying] = useState(replaying.current);
+  const live = useCallback(() => bot.isRunning && !replaying.current, []);
   useEffect(() => {
+    const working = (now: boolean) => {
+      if (LAG > 0) setTimeout(() => setBusy(now), LAG);
+      else setBusy(now);
+    };
     const subscription = bot.subscribe({
-      onRunInitialized: () => setBusy(true),
-      onRunFinalized: () => setBusy(false),
+      onRunInitialized: () => working(true),
+      onRunFinalized: () => working(false),
       onMessagesChanged: ({ messages: now }) => setMessages([...now]),
     });
+    page.__carry = () => {
+      replaying.current = false;
+      setReplaying(false);
+    };
     page.__ask = async (text: string) => {
       bot.addMessage({
         id: `asked-${Date.now()}`,
@@ -138,7 +160,7 @@ function Conversation() {
     <CanvasContext.Provider value={canvas}>
       <CanvasHost
         agentId="bot"
-        live={busy}
+        live={live}
         messages={messages}
         onOpen={canvas.open}
         threadId={THREAD}

@@ -150,6 +150,8 @@ import { Route as AuthedAppBotsAgentIdRoutinesRouteImport } from './routes/_auth
 import { Route as AuthedAppBotsAgentIdSetupRouteImport } from './routes/_authed/_app/bots.$agentId.setup'
 import { Route as AuthedAppBotsAgentIdSharingRouteImport } from './routes/_authed/_app/bots.$agentId.sharing'
 import { Route as AuthedAppBotsAgentIdSkillsRouteImport } from './routes/_authed/_app/bots.$agentId.skills'
+import { Route as AuthedAppBotsTemplatesIndexRouteImport } from './routes/_authed/_app/bots.templates.index'
+import { Route as AuthedAppBotsTemplatesTemplateIdRouteImport } from './routes/_authed/_app/bots.templates.$templateId'
 import { Route as AuthedAppConnectionsBrowseArcadeRouteImport } from './routes/_authed/_app/connections.browse.arcade'
 import { Route as AuthedAppConnectionsBrowseComposioRouteImport } from './routes/_authed/_app/connections.browse.composio'
 import { Route as AuthedAppRoutinesCheckInsCheckInIdRouteImport } from './routes/_authed/_app/routines_.check-ins.$checkInId'
@@ -929,6 +931,18 @@ const AuthedAppBotsAgentIdSkillsRoute =
     path: '/bots/$agentId/skills',
     getParentRoute: () => AuthedAppRoute,
   } as any)
+const AuthedAppBotsTemplatesIndexRoute =
+  AuthedAppBotsTemplatesIndexRouteImport.update({
+    id: '/bots/templates/',
+    path: '/bots/templates/',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppBotsTemplatesTemplateIdRoute =
+  AuthedAppBotsTemplatesTemplateIdRouteImport.update({
+    id: '/bots/templates/$templateId',
+    path: '/bots/templates/$templateId',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
 const AuthedAppConnectionsBrowseArcadeRoute =
   AuthedAppConnectionsBrowseArcadeRouteImport.update({
     id: '/connections/browse/arcade',
@@ -1188,6 +1202,7 @@ export interface FileRoutesByFullPath {
   '/bots/$agentId/setup': typeof AuthedAppBotsAgentIdSetupRoute
   '/bots/$agentId/sharing': typeof AuthedAppBotsAgentIdSharingRoute
   '/bots/$agentId/skills': typeof AuthedAppBotsAgentIdSkillsRoute
+  '/bots/templates/$templateId': typeof AuthedAppBotsTemplatesTemplateIdRoute
   '/connections/browse/arcade': typeof AuthedAppConnectionsBrowseArcadeRoute
   '/connections/browse/composio': typeof AuthedAppConnectionsBrowseComposioRoute
   '/routines/check-ins/$checkInId': typeof AuthedAppRoutinesCheckInsCheckInIdRoute
@@ -1202,6 +1217,7 @@ export interface FileRoutesByFullPath {
   '/settings/vault/new': typeof AuthedSettingsPersonalVaultNewRoute
   '/settings/providers/$provider/change': typeof AuthedSettingsProvidersProviderChangeRoute
   '/bots/$agentId/': typeof AuthedAppBotsAgentIdIndexRoute
+  '/bots/templates/': typeof AuthedAppBotsTemplatesIndexRoute
   '/bots/$agentId/setup/$field': typeof AuthedAppBotsAgentIdSetupFieldRoute
   '/bots/$agentId/setup/key': typeof AuthedAppBotsAgentIdSetupKeyRoute
   '/connections/$key/bots/$agentId': typeof AuthedAppConnectionsKeyBotsAgentIdRoute
@@ -1346,6 +1362,7 @@ export interface FileRoutesByTo {
   '/bots/$agentId/setup': typeof AuthedAppBotsAgentIdSetupRoute
   '/bots/$agentId/sharing': typeof AuthedAppBotsAgentIdSharingRoute
   '/bots/$agentId/skills': typeof AuthedAppBotsAgentIdSkillsRoute
+  '/bots/templates/$templateId': typeof AuthedAppBotsTemplatesTemplateIdRoute
   '/connections/browse/arcade': typeof AuthedAppConnectionsBrowseArcadeRoute
   '/connections/browse/composio': typeof AuthedAppConnectionsBrowseComposioRoute
   '/routines/check-ins/$checkInId': typeof AuthedAppRoutinesCheckInsCheckInIdRoute
@@ -1360,6 +1377,7 @@ export interface FileRoutesByTo {
   '/settings/vault/new': typeof AuthedSettingsPersonalVaultNewRoute
   '/settings/providers/$provider/change': typeof AuthedSettingsProvidersProviderChangeRoute
   '/bots/$agentId': typeof AuthedAppBotsAgentIdIndexRoute
+  '/bots/templates': typeof AuthedAppBotsTemplatesIndexRoute
   '/bots/$agentId/setup/$field': typeof AuthedAppBotsAgentIdSetupFieldRoute
   '/bots/$agentId/setup/key': typeof AuthedAppBotsAgentIdSetupKeyRoute
   '/connections/$key/bots/$agentId': typeof AuthedAppConnectionsKeyBotsAgentIdRoute
@@ -1510,6 +1528,7 @@ export interface FileRoutesById {
   '/_authed/_app/bots/$agentId/setup': typeof AuthedAppBotsAgentIdSetupRoute
   '/_authed/_app/bots/$agentId/sharing': typeof AuthedAppBotsAgentIdSharingRoute
   '/_authed/_app/bots/$agentId/skills': typeof AuthedAppBotsAgentIdSkillsRoute
+  '/_authed/_app/bots/templates/$templateId': typeof AuthedAppBotsTemplatesTemplateIdRoute
   '/_authed/_app/connections/browse/arcade': typeof AuthedAppConnectionsBrowseArcadeRoute
   '/_authed/_app/connections/browse/composio': typeof AuthedAppConnectionsBrowseComposioRoute
   '/_authed/_app/routines_/check-ins/$checkInId': typeof AuthedAppRoutinesCheckInsCheckInIdRoute
@@ -1524,6 +1543,7 @@ export interface FileRoutesById {
   '/_authed/settings/_personal/vault_/new': typeof AuthedSettingsPersonalVaultNewRoute
   '/_authed/settings/providers_/$provider_/change': typeof AuthedSettingsProvidersProviderChangeRoute
   '/_authed/_app/bots/$agentId/': typeof AuthedAppBotsAgentIdIndexRoute
+  '/_authed/_app/bots/templates/': typeof AuthedAppBotsTemplatesIndexRoute
   '/_authed/_app/bots/$agentId/setup_/$field': typeof AuthedAppBotsAgentIdSetupFieldRoute
   '/_authed/_app/bots/$agentId/setup_/key': typeof AuthedAppBotsAgentIdSetupKeyRoute
   '/_authed/_app/connections/$key_/bots/$agentId': typeof AuthedAppConnectionsKeyBotsAgentIdRoute
@@ -1672,6 +1692,7 @@ export interface FileRouteTypes {
     | '/bots/$agentId/setup'
     | '/bots/$agentId/sharing'
     | '/bots/$agentId/skills'
+    | '/bots/templates/$templateId'
     | '/connections/browse/arcade'
     | '/connections/browse/composio'
     | '/routines/check-ins/$checkInId'
@@ -1686,6 +1707,7 @@ export interface FileRouteTypes {
     | '/settings/vault/new'
     | '/settings/providers/$provider/change'
     | '/bots/$agentId/'
+    | '/bots/templates/'
     | '/bots/$agentId/setup/$field'
     | '/bots/$agentId/setup/key'
     | '/connections/$key/bots/$agentId'
@@ -1830,6 +1852,7 @@ export interface FileRouteTypes {
     | '/bots/$agentId/setup'
     | '/bots/$agentId/sharing'
     | '/bots/$agentId/skills'
+    | '/bots/templates/$templateId'
     | '/connections/browse/arcade'
     | '/connections/browse/composio'
     | '/routines/check-ins/$checkInId'
@@ -1844,6 +1867,7 @@ export interface FileRouteTypes {
     | '/settings/vault/new'
     | '/settings/providers/$provider/change'
     | '/bots/$agentId'
+    | '/bots/templates'
     | '/bots/$agentId/setup/$field'
     | '/bots/$agentId/setup/key'
     | '/connections/$key/bots/$agentId'
@@ -1993,6 +2017,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/bots/$agentId/setup'
     | '/_authed/_app/bots/$agentId/sharing'
     | '/_authed/_app/bots/$agentId/skills'
+    | '/_authed/_app/bots/templates/$templateId'
     | '/_authed/_app/connections/browse/arcade'
     | '/_authed/_app/connections/browse/composio'
     | '/_authed/_app/routines_/check-ins/$checkInId'
@@ -2007,6 +2032,7 @@ export interface FileRouteTypes {
     | '/_authed/settings/_personal/vault_/new'
     | '/_authed/settings/providers_/$provider_/change'
     | '/_authed/_app/bots/$agentId/'
+    | '/_authed/_app/bots/templates/'
     | '/_authed/_app/bots/$agentId/setup_/$field'
     | '/_authed/_app/bots/$agentId/setup_/key'
     | '/_authed/_app/connections/$key_/bots/$agentId'
@@ -3016,6 +3042,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAppBotsAgentIdSkillsRouteImport
       parentRoute: typeof AuthedAppRoute
     }
+    '/_authed/_app/bots/templates/': {
+      id: '/_authed/_app/bots/templates/'
+      path: '/bots/templates'
+      fullPath: '/bots/templates/'
+      preLoaderRoute: typeof AuthedAppBotsTemplatesIndexRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/bots/templates/$templateId': {
+      id: '/_authed/_app/bots/templates/$templateId'
+      path: '/bots/templates/$templateId'
+      fullPath: '/bots/templates/$templateId'
+      preLoaderRoute: typeof AuthedAppBotsTemplatesTemplateIdRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
     '/_authed/_app/connections/browse/arcade': {
       id: '/_authed/_app/connections/browse/arcade'
       path: '/connections/browse/arcade'
@@ -3417,12 +3457,14 @@ interface AuthedAppRouteChildren {
   AuthedAppBotsAgentIdSetupRoute: typeof AuthedAppBotsAgentIdSetupRoute
   AuthedAppBotsAgentIdSharingRoute: typeof AuthedAppBotsAgentIdSharingRoute
   AuthedAppBotsAgentIdSkillsRoute: typeof AuthedAppBotsAgentIdSkillsRoute
+  AuthedAppBotsTemplatesTemplateIdRoute: typeof AuthedAppBotsTemplatesTemplateIdRoute
   AuthedAppConnectionsBrowseArcadeRoute: typeof AuthedAppConnectionsBrowseArcadeRoute
   AuthedAppConnectionsBrowseComposioRoute: typeof AuthedAppConnectionsBrowseComposioRoute
   AuthedAppRoutinesCheckInsCheckInIdRoute: typeof AuthedAppRoutinesCheckInsCheckInIdRoute
   AuthedAppRoutinesGoalsGoalIdRoute: typeof AuthedAppRoutinesGoalsGoalIdRoute
   AuthedAppRoutinesSchedulesRoutineIdRoute: typeof AuthedAppRoutinesSchedulesRoutineIdRoute
   AuthedAppBotsAgentIdIndexRoute: typeof AuthedAppBotsAgentIdIndexRoute
+  AuthedAppBotsTemplatesIndexRoute: typeof AuthedAppBotsTemplatesIndexRoute
   AuthedAppBotsAgentIdSetupFieldRoute: typeof AuthedAppBotsAgentIdSetupFieldRoute
   AuthedAppBotsAgentIdSetupKeyRoute: typeof AuthedAppBotsAgentIdSetupKeyRoute
   AuthedAppConnectionsKeyBotsAgentIdRoute: typeof AuthedAppConnectionsKeyBotsAgentIdRoute
@@ -3486,6 +3528,7 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppBotsAgentIdSetupRoute: AuthedAppBotsAgentIdSetupRoute,
   AuthedAppBotsAgentIdSharingRoute: AuthedAppBotsAgentIdSharingRoute,
   AuthedAppBotsAgentIdSkillsRoute: AuthedAppBotsAgentIdSkillsRoute,
+  AuthedAppBotsTemplatesTemplateIdRoute: AuthedAppBotsTemplatesTemplateIdRoute,
   AuthedAppConnectionsBrowseArcadeRoute: AuthedAppConnectionsBrowseArcadeRoute,
   AuthedAppConnectionsBrowseComposioRoute:
     AuthedAppConnectionsBrowseComposioRoute,
@@ -3495,6 +3538,7 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppRoutinesSchedulesRoutineIdRoute:
     AuthedAppRoutinesSchedulesRoutineIdRoute,
   AuthedAppBotsAgentIdIndexRoute: AuthedAppBotsAgentIdIndexRoute,
+  AuthedAppBotsTemplatesIndexRoute: AuthedAppBotsTemplatesIndexRoute,
   AuthedAppBotsAgentIdSetupFieldRoute: AuthedAppBotsAgentIdSetupFieldRoute,
   AuthedAppBotsAgentIdSetupKeyRoute: AuthedAppBotsAgentIdSetupKeyRoute,
   AuthedAppConnectionsKeyBotsAgentIdRoute:

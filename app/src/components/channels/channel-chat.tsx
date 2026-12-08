@@ -2378,6 +2378,16 @@ export function ChannelChat({
   );
   const carriedByServerRef = useRef(carriedByServer);
   carriedByServerRef.current = carriedByServer;
+  /*
+   * Whether the Bot is working on a turn now, as of now: the canvas asks it the moment a surface
+   * changes, which CopilotKit reads off the agent before the next render (see `CanvasHost`).
+   */
+  const liveNow = useCallback(
+    () =>
+      (agentRef.current.isRunning && !replayingRef.current) ||
+      carriedByServerRef.current,
+    [],
+  );
   // The last of the server's runs this conversation followed, which says how its carried turn ended.
   const lastCarriedRun = useRef<string | null>(null);
   useEffect(() => {
@@ -3824,7 +3834,7 @@ export function ChannelChat({
             <CanvasHost
               agentId={localAgentId}
               // Opened by a drawing only while a turn goes: a replayed history opens nothing.
-              live={(agent.isRunning && !replaying) || carriedByServer}
+              live={liveNow}
               messages={transcript}
               onOpen={canvas.open}
               threadId={channel.threadId}

@@ -4,6 +4,7 @@ import { IconMessageCircle } from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-shell";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { onArtifactActivity, onArtifactResync } from "@/lib/artifacts/activity";
+import { newCommentDraft } from "@/lib/artifacts/comments/draft";
 import { createCommentThreadMutationOptions } from "@/lib/artifacts/comments/mutations";
 import {
   type CommentAnchor,
@@ -129,6 +130,7 @@ export function CommentsPanel({
       </div>
       <CommentComposer
         anchor={anchor}
+        draft={newCommentDraft(artifactId)}
         extra={(body, clear) => (
           <SendToBotButton
             defaultBotId={artifactBotId}
