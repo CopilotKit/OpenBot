@@ -347,10 +347,26 @@ function NearScreenRows({
 }) {
   // Where the list starts in what scrolls: the title, the description and the search are above it.
   const scrollMargin = useOffsetIn(rows, scroller);
+  /*
+   * How tall a row was while the list was drawn whole, read before this replaces it: the rows not
+   * measured yet are guessed at that, so the rows above the screen come to the height they were and
+   * what the person is looking at stays where it was as the list turns into this one.
+   */
+  const [rowHeight] = useState(() => {
+    const drawn = rows.current?.querySelectorAll("[data-slot=item]").length;
+    const height = rows.current?.offsetHeight;
+    return drawn && height ? height / drawn : 120;
+  });
   const virtualizer = useVirtualizer({
     count: memories.length,
     getScrollElement: () => scroller,
-    estimateSize: () => 120,
+    /*
+     * Where the page is scrolled to now. The list turns into this one as a page lands, with the
+     * person part way down it, and the virtualizer starts by scrolling to where it is told it is:
+     * left at its default of the top, it threw the person back to the top of the list.
+     */
+    initialOffset: () => scroller.scrollTop,
+    estimateSize: () => rowHeight,
     overscan: 8,
     scrollMargin,
     getItemKey: (index) => memories[index]?.id ?? index,
