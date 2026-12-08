@@ -33318,6 +33318,11 @@ components:
             x-extensible-enum:
               - xai
               - cloudflare
+        artifactsUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: 'The artifacts host''s address, where an artifact''s link opens (https://artifacts.open.bot on OpenBot Cloud, http://127.0.0.1:3011 in OpenBot Desktop): an origin, with no path. A client opens a link to an artifact on it in its own window, as the person who is signed in there, rather than sending it to a browser that may not know them. Absent where this OpenBot has no artifacts host, where an artifact''s link is the app''s own address, and from a server older than it.'
         dataChanged:
           type: array
           description: 'The kinds of change this OpenBot sends as a hint on the conversation events socket (dataChanged in api/asyncapi.yaml), to a socket opened with the capability data-changed. A client may stop polling a list whose kind is named here and read it again on the hint instead; a list whose kind is missing is polled as before, slowly. Absent from a release before it was published: a client then takes none as sent.'
@@ -62595,6 +62600,7 @@ components:
         launcherApi: 1
         extensionApi: 1
         desktopSignIns: []
+        artifactsUrl: https://artifacts.example.com
     OrganizationSettingsExample:
       summary: The settings, with what an administrator needs beside them.
       value:

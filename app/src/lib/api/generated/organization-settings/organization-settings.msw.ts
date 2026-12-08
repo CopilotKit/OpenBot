@@ -52,6 +52,7 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   launcherApi: 1,
   extensionApi: 1,
   desktopSignIns: [],
+  artifactsUrl: "https://artifacts.example.com",
 });
 
 export const getGetOrganizationSettingsResponseMock =

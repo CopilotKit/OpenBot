@@ -23,6 +23,10 @@ import {
   IconPresentation,
   IconTable,
 } from "@/components/icons";
+import {
+  artifactClickTarget,
+  openArtifactInApp,
+} from "@/lib/artifacts/artifact-links";
 import { attachmentAddress } from "@/lib/channels/attachments";
 import { apiUrl } from "@/lib/embed/config";
 import { MarkdownTable, TABLE_EXPORT_SKIP } from "@/lib/markdown-table";
@@ -37,7 +41,8 @@ import {
  * Shared markdown rendering for Bot prose and tool results.
  *
  * Links open in a new tab with `noreferrer` because content can come from a model or remote MCP
- * server. A link to a page of the app itself, such as a task thread, opens in place.
+ * server. A link to a page of the app itself, such as a task thread, opens in place, and so does a
+ * link to one of this OpenBot's artifacts (lib/artifacts/artifact-links.ts).
  */
 
 /**
@@ -158,9 +163,39 @@ function AppLink({
           event.altKey
         )
           return;
+        // The app's own link to an artifact (`/?artifact=<id>`) opens it where the person is.
+        const artifact = artifactClickTarget(event, path);
         event.preventDefault();
-        void router.navigate({ to: path });
+        if (artifact) openArtifactInApp(router, artifact);
+        else void router.navigate({ to: path });
       }}
+    >
+      {children}
+    </a>
+  );
+}
+
+/**
+ * A link that leaves the app, in a new tab, unless it is to one of this OpenBot's artifacts: then a
+ * plain click opens the artifact here (lib/artifacts/artifact-links.ts), where the person is signed
+ * in. OpenBot Desktop sends a new-tab link to the system browser, which is not.
+ */
+function OutsideLink({ href, children, ...rest }: ComponentProps<"a">) {
+  const router = useRouter({ warn: false });
+  return (
+    <a
+      {...rest}
+      className="underline underline-offset-2 hover:no-underline"
+      href={href}
+      onClick={(event) => {
+        if (!router) return;
+        const artifact = artifactClickTarget(event, href);
+        if (!artifact) return;
+        event.preventDefault();
+        openArtifactInApp(router, artifact);
+      }}
+      rel="noreferrer noopener"
+      target="_blank"
     >
       {children}
     </a>
@@ -410,15 +445,9 @@ export const markdownComponents = {
     }
 
     return (
-      <a
-        {...rest}
-        className="underline underline-offset-2 hover:no-underline"
-        href={href}
-        rel="noreferrer noopener"
-        target="_blank"
-      >
+      <OutsideLink {...rest} href={href}>
         {children}
-      </a>
+      </OutsideLink>
     );
   },
 };
