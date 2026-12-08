@@ -1731,6 +1731,8 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   },
 
   // The person's own signed-in browser, through OpenBot Recorder. Every step says whose browser it is.
+  // Deprecated (8 Dec 2026): no Bot is offered these any more; kept so a call already in a
+  // conversation still reads in words.
   openbot_own_browser_open: {
     running: "Opening a page in your browser",
     done: "Opened a page in your browser",

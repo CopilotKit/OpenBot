@@ -14,6 +14,9 @@ import { type OwnBrowserPage, readableAddress } from "@/lib/own-browser/answer";
  * Drawn from the call's stored answer alone, so a reopened conversation draws the same card. One card
  * the width of the column up to a comfortable reading width, with the border, fill and corners a sent
  * file's card has (`SentFileCard`), its parts stacked for the narrow column.
+ *
+ * @deprecated No Bot is offered the own-browser tools any more (lib/own-browser/answer.ts). Kept only
+ * to draw a call a conversation already holds.
  */
 export function OwnBrowserPageCard({
   page,

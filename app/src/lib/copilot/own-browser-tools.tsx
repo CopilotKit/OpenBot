@@ -26,6 +26,11 @@ import {
  * Nothing here registers a tool or decides anything. While OpenBot asks about a step, its approval
  * card is drawn in its place, and the card comes back once it is decided. Drawn from the stored
  * answer, so a reload draws the same card.
+ *
+ * DEPRECATED (David, 8 Dec 2026): OpenBot is doing nothing more with the browser Recorder extension,
+ * and no Bot is offered these tools any more (the server's `OWN_BROWSER_TOOLS_OFFERED` is off).
+ * Still mounted only so a conversation that already holds one of these calls draws it, not a raw
+ * line. Never build on it.
  */
 const parameters = z.object({
   url: z.string().optional(),
