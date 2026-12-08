@@ -239,30 +239,6 @@ const NETWORK = [
   },
 ];
 
-const report = (
-  id: string,
-  number: number,
-  status: string,
-  whatHappened: string,
-  name: string,
-  createdAt: string,
-) => ({
-  id,
-  number,
-  status,
-  whatHappened,
-  expected: null,
-  pageUrl: "/",
-  reporter: {
-    id: name,
-    name,
-    email: `${name.split(" ")[0]?.toLowerCase()}@northwind.example`,
-  },
-  attachments: [],
-  createdAt,
-  updatedAt: createdAt,
-});
-
 /** What the API answers for one read, or undefined for an address these screens never ask. */
 function answer(path: string): unknown {
   if (path === `${ORGANIZATION}/deployment`)
@@ -327,28 +303,6 @@ function answer(path: string): unknown {
         },
       ],
       canCreate: true,
-      nextCursor: null,
-    };
-  if (path === `${ORGANIZATION}/bug-reports`)
-    return {
-      bugReports: [
-        report(
-          "0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f",
-          42,
-          "looked-at",
-          "The Bot stopped answering halfway through and the page showed a red error.",
-          "Travis Example",
-          "2026-12-02T18:04:11.000Z",
-        ),
-        report(
-          "1c7a4d2f-8e3b-4a6c-9d0f-2b3c4d5e6f70",
-          41,
-          "fixed",
-          "Gmail asked me to reconnect every morning.",
-          "Sam Ortiz",
-          "2026-11-30T10:00:00.000Z",
-        ),
-      ],
       nextCursor: null,
     };
   return undefined;
@@ -504,11 +458,6 @@ const SCREENS: Screen[] = [
     name: "admin-computers-network",
     path: "/admin/computers",
     ready: (page) => page.getByText(/Organization allowlist only/).waitFor(),
-  },
-  {
-    name: "admin-bug-reports",
-    path: "/admin/bug-reports",
-    ready: (page) => page.getByText("Report #42", { exact: false }).waitFor(),
   },
   {
     name: "bot-activity",

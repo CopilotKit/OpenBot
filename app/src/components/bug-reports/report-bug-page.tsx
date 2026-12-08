@@ -1,19 +1,13 @@
 import { useMutation } from "@tanstack/react-query";
-import { Link, useLocation } from "@tanstack/react-router";
+import { useLocation } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
 import {
-  IconChevronRight,
   IconCircleCheck,
   IconFileText,
   IconPhoto,
   IconX,
 } from "@/components/icons";
-import {
-  PageCard,
-  PageRows,
-  PageSection,
-  PageShell,
-} from "@/components/layout/page-shell";
+import { PageCard, PageRows, PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -32,6 +26,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import type { BugReport } from "@/lib/api/generated/model";
 import { idempotencyKey } from "@/lib/api/request";
 import {
   ATTACHMENT_ACCEPT,
@@ -45,8 +40,8 @@ import {
   createBugReportMutationOptions,
 } from "@/lib/bug-reports/mutations";
 import { reportName } from "@/lib/bug-reports/words";
+import { useOffersBugReports } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
-import { queryClient } from "@/query-client";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -61,60 +56,56 @@ export const MAX_TEXT = 4000;
 /**
  * Report a bug: what went wrong, what the person expected, and a screenshot or a file if they have
  * one. Nothing else to fill in. OpenBot adds its version and the app's recent failed requests itself
- * (lib/bug-reports/mutations.ts), and the server adds the rest.
+ * (lib/bug-reports/mutations.ts), and the server adds the rest. The report goes to CopilotKit and
+ * nowhere else, and OpenBot keeps no copy to list, so once sent the screen says where it went and
+ * CopilotKit's issue for it. Where bug reporting is switched off, the screen says so in place of
+ * the form.
  *
  * Help carries the source page. The error screen also supplies a summary and a text attachment
  * that the person can inspect or remove before sending.
  */
 export function ReportBugPage({ from }: { from?: string }) {
-  const create = useMutation(createBugReportMutationOptions(queryClient));
+  const create = useMutation(createBugReportMutationOptions());
   const sourceError = useLocation({
     select: (location) => location.state.reportError,
   });
   const [anotherReport, setAnotherReport] = useState(false);
+  const offered = useOffersBugReports();
   const sent = create.data;
   return (
     <PageShell
-      description="Tell the OpenBot team what went wrong, and they'll look into it."
+      description="Tell OpenBot by CopilotKit what went wrong, and they'll look into it."
       title="Report a bug"
     >
-      {sent ? (
+      {!offered && !sent ? (
+        <PageCard>
+          <p className="text-muted-foreground text-sm">
+            Bug reporting is turned off for this OpenBot.
+          </p>
+        </PageCard>
+      ) : sent ? (
         /* In the card the form was in, so the answer reads as the form's own. */
         <PageCard
           footer={
-            <>
-              <Button
-                onClick={() => {
-                  setAnotherReport(true);
-                  create.reset();
-                }}
-                variant="outline"
-              >
-                Report another bug
-              </Button>
-              <Button
-                render={(props) => (
-                  <Link
-                    {...props}
-                    params={{ reportId: sent.id }}
-                    to="/bug-reports/$reportId"
-                  />
-                )}
-              >
-                See the report
-              </Button>
-            </>
+            <Button
+              onClick={() => {
+                setAnotherReport(true);
+                create.reset();
+              }}
+              variant="outline"
+            >
+              Report another bug
+            </Button>
           }
         >
           <div className="flex items-start gap-3" role="status">
             <IconCircleCheck className="mt-0.5 size-4 shrink-0 text-success" />
             <div className="flex flex-col gap-1">
-              <h2 className="font-medium text-sm">
-                {`${reportName(sent.number)} is saved`}
-              </h2>
+              <h2 className="font-medium text-sm">{sentHeading(sent)}</h2>
               <p className="text-muted-foreground text-sm">
-                The OpenBot team will look at it. You can see where it stands in
-                Your bug reports.
+                {sent.issue
+                  ? `The OpenBot team will look into it. Its reference is ${sent.issue}.`
+                  : "The OpenBot team will look into it."}
               </p>
             </div>
           </div>
@@ -128,23 +119,18 @@ export function ReportBugPage({ from }: { from?: string }) {
           sending={create.isPending}
         />
       )}
-      <PageSection>
-        <PageRows>
-          <Item render={<Link to="/bug-reports" />} size="sm">
-            <ItemContent>
-              <ItemTitle>Your bug reports</ItemTitle>
-              <ItemDescription>
-                See the bugs you've reported and where each one stands.
-              </ItemDescription>
-            </ItemContent>
-            <ItemActions>
-              <IconChevronRight className="size-4 text-muted-foreground" />
-            </ItemActions>
-          </Item>
-        </PageRows>
-      </PageSection>
     </PageShell>
   );
+}
+
+/**
+ * Where the report went, as the server says. An OpenBot from before reports went to CopilotKit
+ * answers no `sentTo`: it kept the report itself, under its number.
+ */
+function sentHeading(sent: BugReport): string {
+  return sent.sentTo === "copilotkit"
+    ? "Sent to OpenBot by CopilotKit"
+    : `${reportName(sent.number)} is sent`;
 }
 
 function ReportForm({
