@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * OpenBot can't keep or read bug reports just now, such as while its file storage is unreachable.
+ * OpenBot can't send or read bug reports just now, such as while CopilotKit can't be reached. Nothing is kept; send the report again later.
  */
 export type BugReportsUnavailableResponse = Problem;

@@ -67,6 +67,12 @@ export const GetDeploymentResponse = zod
       .boolean()
       .describe("Whether a person can dictate a message."),
     voice: zod.boolean().describe("Whether a person can talk to a Bot."),
+    bugReports: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a person can report a bug from an app (createBugReport). A report goes to CopilotKit, the people who make OpenBot, and nowhere else. False where whoever runs this OpenBot has switched bug reporting off: an app then offers no way to report a bug, and createBugReport answers 404 with BUG_REPORTS_OFF. Absent from a server older than it, where a person can report a bug.",
+      ),
     runStop: zod
       .boolean()
       .optional()
