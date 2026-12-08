@@ -4,7 +4,8 @@
  *
  * NOTHING IN A PERSON'S NAME THEY DIDN'T TYPE, NOTHING IN A BOT'S NAME IT DIDN'T SAY (David,
  * 2026-12-08). A routine's firing, Work on it, a task a Bot handed off, another Bot's ask, a
- * follow-up and a goal each start a turn without the person writing a message. The Bot is told what to do in the run's own input, which is never stored, so the
+ * follow-up, a goal, what a Bot passes on to its task, and a task carrying on once the person has
+ * acted each start a turn without the person writing a message. The Bot is told what to do in the run's own input, which is never stored, so the
  * conversation holds only what the Bot then says. What started the turn is said once, above it, by
  * the app: an AG-UI activity message, which AG-UI keeps for the app to draw and never sends to an
  * agent (https://docs.ag-ui.com/concepts/messages). The server writes it when the turn begins; the
@@ -34,6 +35,13 @@ export const TURN_ORIGIN_ACTIVITY = "openbot-turn-origin";
  * - `follow-up`: a follow-up the Bot scheduled for itself came due. `reason` is its own reason.
  * - `goal`: one of their goals ran. `instruction` is what they wrote for it, and `trigger` what set
  *   it off, as `source/type`.
+ * - `passed-on`: their Bot passed something more on to a task it started, from the conversation
+ *   that asked for it (`follow_up`). `message` is what the Bot passed on, and `taskId` the task, so
+ *   the line names the Bot that sent it and leads back, as a task's opening does.
+ * - `carried-on`: a task that stopped for the person carries on now they have acted. `why` says
+ *   what they did: `app-ready` (the app it stopped for is ready for its Bot, named in `app`),
+ *   `handed-back` (they took over the Bot's browser and handed it back), `declined` (they chose
+ *   not to take it over) or `typed-secret` (they typed what it asked for into the page).
  */
 export type TurnOrigin =
   | { kind: "item"; itemId: string; title: string }
@@ -41,7 +49,19 @@ export type TurnOrigin =
   | { kind: "task"; title: string; taskId?: string }
   | { kind: "handoff"; from: string; task: string }
   | { kind: "follow-up"; reason: string }
-  | { kind: "goal"; goalId: string; instruction: string; trigger: string };
+  | { kind: "goal"; goalId: string; instruction: string; trigger: string }
+  | { kind: "passed-on"; message: string; taskId?: string }
+  | { kind: "carried-on"; why: CarriedOnWhy; app?: string };
+
+/** What the person did that lets a task carry on: see `carried-on` on {@link TurnOrigin}. */
+export const CARRIED_ON_WHY = [
+  "app-ready",
+  "handed-back",
+  "declined",
+  "typed-secret",
+] as const;
+
+export type CarriedOnWhy = (typeof CARRIED_ON_WHY)[number];
 
 const ORIGIN_ID_PREFIX = "turn-origin:";
 
@@ -103,6 +123,20 @@ export function readTurnOrigin(content: unknown): TurnOrigin | null {
       return typeof value.goalId === "string" && instruction && trigger
         ? { kind: "goal", goalId: value.goalId, instruction, trigger }
         : null;
+    }
+    case "passed-on": {
+      const message = said("message");
+      const taskId = said("taskId");
+      return message
+        ? { kind: "passed-on", message, ...(taskId ? { taskId } : {}) }
+        : null;
+    }
+    case "carried-on": {
+      const why = CARRIED_ON_WHY.find((known) => known === value.why);
+      const app = said("app");
+      // The app is what the line names, so one that is ready without a name says nothing.
+      if (!why || (why === "app-ready" && !app)) return null;
+      return { kind: "carried-on", why, ...(app ? { app } : {}) };
     }
     default:
       return null;

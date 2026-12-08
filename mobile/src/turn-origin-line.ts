@@ -1,13 +1,15 @@
-import type { TurnOrigin } from "./api/generated/model";
+import type { Bot, Task, TurnOrigin } from "./api/generated/model";
 
 /**
  * What the phone app draws for what started a turn nobody typed (`origin` on a message), as the web
  * app draws it (`TurnOriginLine` in app/src/components/channels/chat-transcript.tsx): the app's own
  * line, never a message in the person's name or the Bot's (David, 2026-12-08).
  *
- * - `chip`: a line, and under it the thing it names (the item, the task, what another Bot asked for)
- *   as a chip, so a long title wraps in the narrow column.
- * - `event`: one muted line with the clock, as a routine's firing is drawn.
+ * - `chip`: a line, and under it the thing it names (the item, the task, what another Bot asked for,
+ *   what a Bot passed on) as a chip, so a long title wraps in the narrow column. `taskId`, when
+ *   there is one, names the task whose Bot sent it: the line then says "Sent from" that Bot and
+ *   leads back to the conversation that asked ({@link sentFrom}), as on the web app.
+ * - `event`: one muted line with its icon, as a routine's firing is drawn.
  *
  * Null for a kind this app does not know, or one missing what it needs: nothing is drawn.
  */
@@ -17,8 +19,9 @@ export type OriginLine =
       icon: "radar" | "task" | "handoff";
       label: string;
       text: string;
+      taskId?: string;
     }
-  | { kind: "event"; icon: "clock"; text: string };
+  | { kind: "event"; icon: "clock" | "plug" | "browser"; text: string };
 
 const said = (text: string | undefined): text is string =>
   typeof text === "string" && text.trim() !== "";
@@ -30,10 +33,45 @@ function describeTrigger(trigger: string): string {
   return `${source} · ${type}`;
 }
 
+/** What the person did that lets a task carry on, and where it goes on from, as the web app says it. */
+function carriedOn(origin: TurnOrigin): OriginLine | null {
+  switch (origin.why) {
+    case "app-ready":
+      return said(origin.app)
+        ? {
+            kind: "event",
+            icon: "plug",
+            text: `${origin.app} is ready for this Bot. The task carries on from the step that needed it.`,
+          }
+        : null;
+    case "handed-back":
+      return {
+        kind: "event",
+        icon: "browser",
+        text: "You handed the Bot's browser back. The task carries on from the page as it is now.",
+      };
+    case "declined":
+      return {
+        kind: "event",
+        icon: "browser",
+        text: "You chose not to take over the Bot's browser. The task carries on without it.",
+      };
+    case "typed-secret":
+      return {
+        kind: "event",
+        icon: "browser",
+        text: "You typed what it asked for into the page. The task carries on from the page as it is now.",
+      };
+    default:
+      return null;
+  }
+}
+
 export function originLine(
   origin: TurnOrigin | null | undefined,
 ): OriginLine | null {
   if (!origin) return null;
+  const task = said(origin.taskId) ? { taskId: origin.taskId } : {};
   switch (origin.kind) {
     case "item":
       return said(origin.title)
@@ -59,6 +97,7 @@ export function originLine(
             icon: "task",
             label: "Handed off from your conversation",
             text: origin.title,
+            ...task,
           }
         : null;
     case "handoff":
@@ -86,7 +125,38 @@ export function originLine(
             text: `Worked on a goal. Trigger: ${describeTrigger(origin.trigger)}. ${origin.instruction}`,
           }
         : null;
+    case "passed-on":
+      return said(origin.message)
+        ? {
+            kind: "chip",
+            icon: "task",
+            label: "Passed on from your conversation",
+            text: origin.message,
+            ...task,
+          }
+        : null;
+    case "carried-on":
+      return carriedOn(origin);
     default:
       return null;
   }
+}
+
+/**
+ * Which Bot sent a task, on the line that opens its conversation, as the web app's `SentFromLabel`
+ * (app/src/components/tasks/task-thread.tsx): "Sent from" the Bot, the conversation that asked for
+ * it to go back to, and the agent it went to when it went to one. Before the task is read, the Bot
+ * reads as "your Bot" and there is nowhere to go yet; a check-in's task has no conversation that
+ * asked.
+ */
+export function sentFrom(
+  task: Pick<Task, "botId" | "originConversationId" | "agent"> | undefined,
+  bots: readonly Pick<Bot, "id" | "name">[] | undefined,
+): { label: string; to: string; conversationId: string | null } {
+  const name = bots?.find((bot) => bot.id === task?.botId)?.name;
+  return {
+    label: `Sent from ${name ?? "your Bot"}`,
+    to: task?.agent?.name ? ` to ${task.agent.name}` : "",
+    conversationId: task?.originConversationId ?? null,
+  };
 }

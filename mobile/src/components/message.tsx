@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import { View } from "react-native";
 import type { TablerIcon } from "../icons";
 import { BotMarkdown } from "./bot-markdown";
@@ -103,7 +103,8 @@ export const MessageItemOrigin = memo(function MessageItemOrigin({
   title,
 }: {
   icon: TablerIcon;
-  label?: string;
+  /** The line over the chip: words, or words with a link in them ("Sent from" a Bot). */
+  label?: ReactNode;
   title: string;
 }) {
   return (

@@ -1230,7 +1230,7 @@ export const ListConversationMessagesResponse = zod.object({
             kind: zod
               .string()
               .describe(
-                "item, the person pressed Work on it on an item; routine, one of their routines ran; task, their Bot handed a piece of work out of their conversation into a task; handoff, another Bot asked this one for something on their behalf; follow-up, a follow-up the Bot scheduled for itself came due; goal, one of their goals ran. A client draws nothing for a kind it does not know.",
+                "item, the person pressed Work on it on an item; routine, one of their routines ran; task, their Bot handed a piece of work out of their conversation into a task; handoff, another Bot asked this one for something on their behalf; follow-up, a follow-up the Bot scheduled for itself came due; goal, one of their goals ran; passed-on, their Bot passed something more on to a task it started; carried-on, a task that stopped for the person carries on now they have acted. A client draws nothing for a kind it does not know.",
               ),
             itemId: zod
               .string()
@@ -1246,7 +1246,23 @@ export const ListConversationMessagesResponse = zod.object({
               .string()
               .optional()
               .describe(
-                "For a task, the task's id, so the line can name the Bot that sent it and lead back to the conversation that asked for it. Absent from a server older than this field.",
+                "For a task, or what a Bot passed on to one, the task's id, so the line can name the Bot that sent it and lead back to the conversation that asked for it. Absent from a server older than this field.",
+              ),
+            message: zod
+              .string()
+              .optional()
+              .describe("For passed-on, what the Bot passed on to the task."),
+            why: zod
+              .string()
+              .optional()
+              .describe(
+                "For carried-on, what the person did: app-ready, the app the task stopped for is ready for its Bot; handed-back, they took over the Bot's browser and handed it back; declined, they chose not to take it over; typed-secret, they typed what it asked for into the page. A client draws nothing for a value it does not know.",
+              ),
+            app: zod
+              .string()
+              .optional()
+              .describe(
+                "For carried-on when the app is ready, the app's name.",
               ),
             instruction: zod
               .string()
@@ -1281,7 +1297,7 @@ export const ListConversationMessagesResponse = zod.object({
           })
           .optional()
           .describe(
-            "What started a turn nobody typed, on the line the app draws above it (role system): Work on it on an item a Bot raised, a routine that ran, a task a Bot handed off, another Bot's ask, a follow-up or a goal. It is the app's own line, never something the person or a Bot said. Absent on every other message, and from a server older than this field.",
+            "What started a turn nobody typed, on the line the app draws above it (role system): Work on it on an item a Bot raised, a routine that ran, a task a Bot handed off, another Bot's ask, a follow-up, a goal, what a Bot passed on to its task, or a task carrying on once the person acted. It is the app's own line, never something the person or a Bot said. Absent on every other message, and from a server older than this field.",
           ),
       })
       .describe(
