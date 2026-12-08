@@ -10,6 +10,7 @@ import {
 } from "@/lib/chunk-recovery";
 import { openLogFolderMutationOptions } from "@/lib/desktop/mutations";
 import { desktopStatusQueryOptions } from "@/lib/desktop/queries";
+import { useOffersBugReports } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { errorDetails } from "@/lib/error-details";
 import { queryClient } from "@/query-client";
@@ -72,6 +73,9 @@ function RouteErrorScreen({
     queryClient,
   );
   const logFolder = shell ? (status.data?.logFolder ?? null) : null;
+  const reportable =
+    useOffersBugReports(queryClient) &&
+    window.location.pathname !== "/report-a-bug";
   const openLogs = useMutation(openLogFolderMutationOptions(), queryClient);
   const [copied, setCopied] = useState<boolean | "failed">(false);
   const [at] = useState(() => new Date());
@@ -106,7 +110,7 @@ function RouteErrorScreen({
           >
             Reload
           </Button>
-          {window.location.pathname !== "/report-a-bug" && (
+          {reportable && (
             <Button
               className="h-10 flex-1 tracking-tight"
               render={
