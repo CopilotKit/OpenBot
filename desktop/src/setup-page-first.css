@@ -486,6 +486,12 @@ fieldset.first-task-choices {
   font-weight: 600;
 }
 
+.cloud-sign-in > .first-task-sign-in {
+  margin: 24px 0 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
 .first-task-mark {
   position: relative;
 }

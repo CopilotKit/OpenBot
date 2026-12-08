@@ -101,6 +101,26 @@ export function CloudSignIn({
   useEffect(() => {
     if (focus) connecting.action.current?.focus();
   }, [focus, connecting.action]);
+  const signInAction = (
+    <button
+      type="button"
+      className={showStarters ? "text-link inline-link" : undefined}
+      ref={connecting.action}
+      disabled={busy}
+      onClick={() => {
+        if (!trouble) attemptedStarter.current = undefined;
+        void connecting.submit(attemptedStarter.current);
+      }}
+    >
+      {trouble?.offer === "sign-in"
+        ? "Sign in again"
+        : trouble && trouble.offer !== "browser"
+          ? "Try again"
+          : showStarters
+            ? "Sign in"
+            : SIGN_IN_TO_CLOUD}
+    </button>
+  );
   return (
     <section className="cloud-sign-in" aria-label="OpenBot Cloud">
       <p className="lede">
@@ -142,32 +162,20 @@ export function CloudSignIn({
                   }}
                 />
               ) : null}
-              <div className="row">
-                {showStarters ? <span>Already have an account?</span> : null}
-                <button
-                  type="button"
-                  className={showStarters ? "text-link" : undefined}
-                  ref={connecting.action}
-                  disabled={busy}
-                  onClick={() => {
-                    if (!trouble) attemptedStarter.current = undefined;
-                    void connecting.submit(attemptedStarter.current);
-                  }}
-                >
-                  {trouble?.offer === "sign-in"
-                    ? "Sign in again"
-                    : trouble && trouble.offer !== "browser"
-                      ? "Try again"
-                      : showStarters
-                        ? "Sign in"
-                        : SIGN_IN_TO_CLOUD}
-                </button>
-                {trouble?.offer === "browser" && (
-                  <ExternalLink className="button-link" href={web}>
-                    Open in browser
-                  </ExternalLink>
-                )}
-              </div>
+              {showStarters ? (
+                <p className="first-task-sign-in">
+                  Already have an account? {signInAction}
+                </p>
+              ) : (
+                <div className="row">
+                  {signInAction}
+                  {trouble?.offer === "browser" && (
+                    <ExternalLink className="button-link" href={web}>
+                      Open in browser
+                    </ExternalLink>
+                  )}
+                </div>
+              )}
             </>
           )}
           {phase === "checking" ? (
