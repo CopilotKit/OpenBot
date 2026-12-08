@@ -1173,6 +1173,228 @@ export function useListCheckInItems<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getGetCheckInItemUrl = (
+  organizationId: string,
+  checkInItemId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/check-in-items/${encodeURIComponent(String(checkInItemId))}`;
+};
+
+/**
+ * Return one of the caller's items, open or not, with its status: open, started, hidden (dismissed) or cleared (superseded). For a card that shows an item where it was raised, such as in a conversation, and keeps showing what became of it. Somebody else's item is not found.
+ * @summary Get one item
+ */
+export const getCheckInItem = async (
+  organizationId: string,
+  checkInItemId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<CheckInItemResponse> => {
+  return apiRequest<CheckInItemResponse>(
+    getGetCheckInItemUrl(organizationId, checkInItemId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetCheckInItemQueryKey = (
+  organizationId: string,
+  checkInItemId: string,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/check-in-items/${checkInItemId}`,
+  ] as const;
+};
+
+export const getGetCheckInItemQueryOptions = <
+  TData = Awaited<ReturnType<typeof getCheckInItem>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInItemNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  checkInItemId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCheckInItem>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetCheckInItemQueryKey(organizationId, checkInItemId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getCheckInItem>>> = ({
+    signal,
+  }) =>
+    getCheckInItem(organizationId, checkInItemId, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      checkInItemId !== null &&
+      checkInItemId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getCheckInItem>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetCheckInItemQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getCheckInItem>>
+>;
+export type GetCheckInItemQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | CheckInItemNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useGetCheckInItem<
+  TData = Awaited<ReturnType<typeof getCheckInItem>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInItemNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  checkInItemId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCheckInItem>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCheckInItem>>,
+          TError,
+          Awaited<ReturnType<typeof getCheckInItem>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetCheckInItem<
+  TData = Awaited<ReturnType<typeof getCheckInItem>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInItemNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  checkInItemId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCheckInItem>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCheckInItem>>,
+          TError,
+          Awaited<ReturnType<typeof getCheckInItem>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetCheckInItem<
+  TData = Awaited<ReturnType<typeof getCheckInItem>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInItemNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  checkInItemId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCheckInItem>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get one item
+ */
+
+export function useGetCheckInItem<
+  TData = Awaited<ReturnType<typeof getCheckInItem>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInItemNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  checkInItemId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCheckInItem>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetCheckInItemQueryOptions(
+    organizationId,
+    checkInItemId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getStartCheckInItemUrl = (
   organizationId: string,
   checkInItemId: string,

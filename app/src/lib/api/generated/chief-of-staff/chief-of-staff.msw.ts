@@ -20,6 +20,7 @@ export const getGetChiefOfStaffResponseMock = (): ChiefOfStaffState => ({
   chiefOfStaff: {
     botId: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
     name: "Chief of Staff",
+    conversationId: "5a1e9c3b-7d2f-4e8a-b6c0-2f9d1a4e8c73",
     checkInId: "0b6f4e2a-9c1d-4a7e-8f3b-5d2c1e0a9b87",
     createdAt: "2026-12-07T09:00:00Z",
     lastRun: {
@@ -41,6 +42,7 @@ export const getSetUpChiefOfStaffResponseMock = (): ChiefOfStaffState => ({
   chiefOfStaff: {
     botId: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
     name: "Chief of Staff",
+    conversationId: "5a1e9c3b-7d2f-4e8a-b6c0-2f9d1a4e8c73",
     checkInId: "0b6f4e2a-9c1d-4a7e-8f3b-5d2c1e0a9b87",
     createdAt: "2026-12-07T09:00:00Z",
     lastRun: {

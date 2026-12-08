@@ -11,6 +11,8 @@ export interface ChiefOfStaff {
   botId: string;
   /** Its name. */
   name: string;
+  /** The person's conversation with it. Its first run after setup runs there, live, so the person can open it and watch; later runs are quiet. */
+  conversationId: string;
   /** The check-in it runs as, whose runs are its own. */
   checkInId: string;
   /** When the person set it up. */

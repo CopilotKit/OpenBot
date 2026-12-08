@@ -251,6 +251,31 @@ export const listCheckInItems = async (
   );
 };
 
+export const getGetCheckInItemUrl = (
+  organizationId: string,
+  checkInItemId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/check-in-items/${encodeURIComponent(String(checkInItemId))}`;
+};
+
+/**
+ * Return one of the caller's items, open or not, with its status: open, started, hidden (dismissed) or cleared (superseded). For a card that shows an item where it was raised, such as in a conversation, and keeps showing what became of it. Somebody else's item is not found.
+ * @summary Get one item
+ */
+export const getCheckInItem = async (
+  organizationId: string,
+  checkInItemId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<CheckInItemResponse> => {
+  return apiRequest<CheckInItemResponse>(
+    getGetCheckInItemUrl(organizationId, checkInItemId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
 export const getStartCheckInItemUrl = (
   organizationId: string,
   checkInItemId: string,

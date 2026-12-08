@@ -842,6 +842,46 @@ paths:
           $ref: ./common.yaml#/components/responses/ServerError
         default:
           $ref: ./common.yaml#/components/responses/UnexpectedError
+  /api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: "#/components/parameters/CheckInItemId"
+    get:
+      tags:
+        - Check-ins
+      operationId: getCheckInItem
+      summary: Get one item
+      description: "Return one of the caller's items, open or not, with its status:
+        open, started, hidden (dismissed) or cleared (superseded). For a card
+        that shows an item where it was raised, such as in a conversation, and
+        keeps showing what became of it. Somebody else's item is not found."
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      responses:
+        "200":
+          description: The item.
+          headers: *a1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckInItemResponse"
+        "400":
+          $ref: ./common.yaml#/components/responses/InvalidRequest
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: ./common.yaml#/components/responses/Forbidden
+        "404":
+          $ref: "#/components/responses/CheckInItemNotFound"
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
   /api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}/start:
     parameters:
       - $ref: ./common.yaml#/components/parameters/OrganizationId

@@ -42,6 +42,11 @@ export const GetChiefOfStaffResponse = zod
             .string()
             .describe("The Chief of Staff's own Bot, private to the person."),
           name: zod.string().describe("Its name."),
+          conversationId: zod
+            .string()
+            .describe(
+              "The person's conversation with it. Its first run after setup runs there, live, so the person can open it and watch; later runs are quiet.",
+            ),
           checkInId: zod
             .string()
             .describe("The check-in it runs as, whose runs are its own."),
@@ -214,6 +219,11 @@ export const SetUpChiefOfStaffResponse = zod
             .string()
             .describe("The Chief of Staff's own Bot, private to the person."),
           name: zod.string().describe("Its name."),
+          conversationId: zod
+            .string()
+            .describe(
+              "The person's conversation with it. Its first run after setup runs there, live, so the person can open it and watch; later runs are quiet.",
+            ),
           checkInId: zod
             .string()
             .describe("The check-in it runs as, whose runs are its own."),
