@@ -72,7 +72,7 @@ conversations.
 ### 5. It reads the sheet through an app
 
 An **app** is a service the Bot uses as you: Google Sheets, Gmail, Notion. You connect an app once,
-on the Connections page.
+on the Apps page.
 The Bot never sees your sign-in. A service that takes a key gets it from your vault.
 
 ### 6. It opens the dashboard on its computer
@@ -168,7 +168,7 @@ It remembers only while your Password manager is on, and **Forget** removes it.
 Each primitive can be set in two places, and nowhere else:
 
 - **Every Bot**: your default. An app you connect, a skill you write, a rule you set. What you make
-  and come back to (Routines, Memory, Skills, and apps on Connections) is in the main menu beside
+  and come back to (Routines, Memory, Skills and Apps) is in the main menu beside
   Bots. What you set once (Computer, Approvals, Activity) is in Settings.
 - **This Bot**: what one Bot has that the others don't, or what it is kept from. These are on the
   Bot's page.
@@ -200,7 +200,7 @@ there:
 | Routines | One list. Each has what, starts, does and until | Routines, in the main menu | Routines | Goals, Check-ins, responsibilities, triggers |
 | Memory | Facts about you, facts a Bot learned, which apps it learns from | Memory, in the main menu | Memory | Capabilities |
 | Skills | Skills you wrote, skills you taught, skills OpenBot proposed and their review | Skills, in the main menu | Skills | Learning, What it can do, Skills and access |
-| Apps | Connected accounts and their tools | Connections, in the main menu | Apps | plugins, connected accounts |
+| Apps | Connected accounts and their tools | Apps, in the main menu | Apps | Plugins, Connections, connected accounts |
 | Computer | Browser, files, commands, folders on your machine | Settings → Computer | Computer | Browsers, This computer |
 | Approvals | What always asks, your rules, auto-review | Settings → Approvals | Approvals | Approval rules, "Ask before making changes" |
 | Activity | Everything allowed, refused and failed | Settings → Activity, or Admin → Activity for a team | The Bot's page | Audit |
