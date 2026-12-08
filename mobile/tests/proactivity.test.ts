@@ -30,6 +30,7 @@ import {
   SUGGEST_NEXT_STEP_TOOL,
   showsProactivityOn,
   suggestedItemOf,
+  workOnMessage,
 } from "../src/proactivity";
 import { readLiveCheckIn } from "../src/shared-copy/tool-name";
 
@@ -312,6 +313,47 @@ describe("the first look, live", () => {
       "Looking across your apps and Bots for what needs you.",
     );
     expect(conversation).toContain("<NextStepCard itemId={raised}");
+  });
+
+  /*
+   * NOTHING IN A PERSON'S NAME THEY DIDN'T TYPE (David, 2026-12-08). The first look, Work on it and a routine send
+   * the Bot its instruction hidden; the conversation holds the Bot's words and the app's own line for what started a
+   * turn (`origin`), drawn as on the web app.
+   */
+  test("Work on it asks the server to start the Bot, and sends nothing as the person's when it did", () => {
+    const conversation = { id: "c1", message: "Reply to Acme." };
+    expect(
+      workOnMessage({
+        checkInItem: item(),
+        task: null,
+        conversation: { ...conversation, started: true },
+      }),
+    ).toBeNull();
+    // A server from before starts nothing: the item is still sent there, as the app always sent it.
+    expect(
+      workOnMessage({ checkInItem: item(), task: null, conversation }),
+    ).toBe("Reply to Acme.");
+    expect(
+      workOnMessage({
+        checkInItem: item(),
+        task: { id: "t1", conversationId: "c2" },
+        conversation: null,
+      } as never),
+    ).toBeNull();
+    const items = source("src", "check-ins.tsx");
+    expect(items).toContain("startInConversation: true");
+    expect(items).toContain("workOnMessage(work)");
+  });
+
+  test("what started a turn nobody typed is the app's own line: the item as a chip, or the routine that ran", () => {
+    // Each kind's words are pinned in turn-origin-line.test.ts; here, that the screen draws them.
+    const conversation = source("app", "conversation.tsx");
+    expect(conversation).toContain("originLine(message.origin)");
+    expect(conversation).toContain("<MessageItemOrigin");
+    expect(conversation).toContain("<MessageEvent icon={IconClock}");
+    expect(source("src", "components", "message.tsx")).toContain(
+      "You asked it to work on",
+    );
   });
 });
 

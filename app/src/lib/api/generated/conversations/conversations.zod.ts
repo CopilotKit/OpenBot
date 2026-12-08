@@ -1225,6 +1225,64 @@ export const ListConversationMessagesResponse = zod.object({
           .describe(
             "In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. Each is an attachment of the conversation, read at its attachment address by anyone in it.",
           ),
+        origin: zod
+          .object({
+            kind: zod
+              .string()
+              .describe(
+                "item, the person pressed Work on it on an item; routine, one of their routines ran; task, their Bot handed a piece of work out of their conversation into a task; handoff, another Bot asked this one for something on their behalf; follow-up, a follow-up the Bot scheduled for itself came due; goal, one of their goals ran. A client draws nothing for a kind it does not know.",
+              ),
+            itemId: zod
+              .string()
+              .optional()
+              .describe("For an item, the item's id."),
+            title: zod
+              .string()
+              .optional()
+              .describe(
+                "For an item, the item's title. For a task, the task's title.",
+              ),
+            taskId: zod
+              .string()
+              .optional()
+              .describe(
+                "For a task, the task's id, so the line can name the Bot that sent it and lead back to the conversation that asked for it. Absent from a server older than this field.",
+              ),
+            instruction: zod
+              .string()
+              .optional()
+              .describe(
+                "For a routine or a goal, what the person wrote for it.",
+              ),
+            from: zod
+              .string()
+              .optional()
+              .describe("For a handoff, the name of the Bot that asked."),
+            task: zod
+              .string()
+              .optional()
+              .describe("For a handoff, what the Bot that asked wanted."),
+            reason: zod
+              .string()
+              .optional()
+              .describe(
+                "For a follow-up, the reason the Bot gave when it scheduled it.",
+              ),
+            goalId: zod
+              .string()
+              .optional()
+              .describe("For a goal, the goal's id."),
+            trigger: zod
+              .string()
+              .optional()
+              .describe(
+                "For a goal, what set it off, as source/type (manual/requested, gmail/message_received).",
+              ),
+          })
+          .optional()
+          .describe(
+            "What started a turn nobody typed, on the line the app draws above it (role system): Work on it on an item a Bot raised, a routine that ran, a task a Bot handed off, another Bot's ask, a follow-up or a goal. It is the app's own line, never something the person or a Bot said. Absent on every other message, and from a server older than this field.",
+          ),
       })
       .describe(
         "One thing said in a conversation: a person's message, or one Bot's reply.",

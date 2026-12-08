@@ -19,6 +19,7 @@ import type {
   StartedCheckInItem,
   UpdateCheckInNoteRequest,
   UpdateCheckInRequest,
+  WorkOnCheckInItemRequest,
 } from "../model";
 
 export const getListCheckInsResponseMock = (): CheckInPage => ({
@@ -556,19 +557,25 @@ export const getWorkOnCheckInItemMockHandler = (
     | CheckInItemWork
     | ((
         info: Parameters<
-          HttpResponseResolver<{
-            organizationId: string;
-            checkInItemId: string;
-          }>
+          HttpResponseResolver<
+            { organizationId: string; checkInItemId: string },
+            WorkOnCheckInItemRequest
+          >
         >[0],
       ) => Promise<CheckInItemWork> | CheckInItemWork),
   options?: RequestHandlerOptions,
 ) => {
-  return http.post<{ organizationId: string; checkInItemId: string }>(
+  return http.post<
+    { organizationId: string; checkInItemId: string },
+    WorkOnCheckInItemRequest
+  >(
     "*/api/v2/organizations/:organizationId/check-in-items/:checkInItemId/work-on",
     async (
       info: Parameters<
-        HttpResponseResolver<{ organizationId: string; checkInItemId: string }>
+        HttpResponseResolver<
+          { organizationId: string; checkInItemId: string },
+          WorkOnCheckInItemRequest
+        >
       >[0],
     ) => {
       return HttpResponse.json(

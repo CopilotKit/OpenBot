@@ -953,7 +953,10 @@ paths:
         `conversation` names the caller's own conversation with the item's Bot
         (made if they have none yet) and the message to send there as the
         caller's own, so the Bot works on it in that conversation like any other
-        request. One that is no longer open, or is somebody else's, is refused."
+        request. Sent `startInConversation`, the server starts the Bot on the
+        item in that conversation itself, nothing is sent in the caller's
+        name, and `conversation.started` says so. One that is no longer open,
+        or is somebody else's, is refused."
       security:
         - webSession: []
         - appOAuth:
@@ -961,6 +964,16 @@ paths:
         - apiKey: []
       parameters:
         - $ref: ./common.yaml#/components/parameters/IdempotencyKey
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkOnCheckInItemRequest"
+            examples:
+              startInConversation:
+                value:
+                  startInConversation: true
       responses:
         "200":
           description: The item, started, with the task it became or the conversation to
@@ -3463,7 +3476,29 @@ components:
             message:
               type: string
               description: "The message to send in that conversation as the caller's own: the
-                item's title, its detail and where it was read."
+                item's title, its detail and where it was read. Not to be
+                sent when `started` is true."
+            started:
+              type: boolean
+              description: True when the server has already started the Bot on the item in
+                that conversation, because the request asked it to
+                (`startInConversation`). The caller then sends nothing and
+                opens the conversation, where the Bot speaks first. Absent or
+                false, the caller sends `message` as before.
+    WorkOnCheckInItemRequest:
+      type: object
+      additionalProperties: false
+      description: How to work on an item. Every field is optional; an empty body or
+        none works on it as before.
+      properties:
+        startInConversation:
+          type: boolean
+          description: Where the item goes to the caller's own conversation with its Bot,
+            start the Bot on it there now, with the item as the Bot's
+            instruction and nothing sent in the caller's name, and answer with
+            `conversation.started` true. Absent or false, the caller is answered
+            with the message to send, as before. Ignored where the item becomes
+            a task.
     CheckInUsage:
       type: object
       description: How check-ins are going, per Bot. Counts only.

@@ -1085,6 +1085,55 @@ test("between two runs of a turn the server carries, the conversation stays work
 }, 30_000);
 
 /*
+ * FOUND IN THE END-TO-END TEST of a Chief of Staff's first look. Set up opens its conversation, empty,
+ * and the server starts the check-in in it: a run nobody on this page started. The run finished on the
+ * server while the page stayed blank until a reload. The conversation's work lists the turn as it
+ * starts (the server's half of the fix), and the page joins the run from that: its working line, then
+ * the Bot's own words as they stream, with nothing in the person's name and no reload.
+ */
+test("an empty conversation the server starts a turn in shows it working, then the Bot's words as they stream, with no reload", async () => {
+  const OPENING = "Here are 2 things I can take care of:";
+  const view = render(app({ ...channel, lastMessageAt: null }));
+  // Opened, joined, and nothing in it yet.
+  await waitFor(
+    () => expect(view.getByRole("log").getAttribute("aria-busy")).toBe("false"),
+    { timeout: 15_000 },
+  );
+
+  // The server starts the check-in, and the conversation's work says so.
+  live = { runId: "first-look", events: [], followers: new Set() };
+  view.rerender(app({ ...CARRYING, lastMessageAt: null }));
+  await waitFor(() => expect(live?.followers.size ?? 0).toBeGreaterThan(0), {
+    timeout: 15_000,
+  });
+  // Working, as the app shows any run going.
+  expect(view.getByRole("log").getAttribute("aria-busy")).toBe("true");
+
+  // The Bot's words stream in while it still works.
+  for (const event of said("opening", OPENING)) emit(event);
+  expect(await view.findByText(OPENING, {}, { timeout: 15_000 })).toBeTruthy();
+  expect(view.getByRole("log").getAttribute("aria-busy")).toBe("true");
+
+  stored = [{ id: "opening", role: "assistant", content: OPENING }];
+  endings.set("first-look", "succeeded");
+  emit({
+    type: "RUN_FINISHED",
+    threadId: channel.threadId,
+    runId: "first-look",
+  });
+  endLive();
+  // Over: the conversation is free, and still shows what the Bot said.
+  view.rerender(app({ ...channel, lastMessageAt: null }));
+  await waitFor(
+    () => expect(view.getByRole("log").getAttribute("aria-busy")).toBe("false"),
+    { timeout: 15_000 },
+  );
+  expect(view.getByText(OPENING)).toBeTruthy();
+  // The page asked the Bot nothing itself: the run was the server's.
+  expect(runs).toHaveLength(0);
+}, 30_000);
+
+/*
  * FOUND ON OPENBOT CLOUD (Travis, dogfooding). The server running a turn went away: this page's next
  * request got no answer and the turn said "The Bot stopped before it finished because OpenBot's
  * backend stopped answering", with Carry on. Another server took the turn up (`carried-turn-claimed`)

@@ -1,4 +1,6 @@
-import { frameLiveCheckIn } from "@openbot/shared/live-check-in";
+import type { Message } from "@ag-ui/core";
+import { CopilotKitProvider } from "@copilotkit/react-core/v2";
+import { TURN_ORIGIN_ACTIVITY } from "@openbot/shared/turn-origin";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -273,24 +275,40 @@ function Column() {
           />,
         ]}
       </Group>
+      {/*
+       * The first look writes nothing in the person's name: the Bot's own message, then its cards.
+       * Work on it opens a turn with the item as the app's own chip, then the Bot picking it up.
+       */}
       <div data-slot="cos-transcript">
-        <ChatTranscript
-          messages={[
-            {
-              id: "live",
-              role: "user",
-              content: frameLiveCheckIn(
-                "Ask every Bot you cover what it found and raise what needs the person.",
-              ),
-            },
-            {
-              id: "reply",
-              role: "assistant",
-              content:
-                "I looked across Sales, Support and Finance. Here are 2 things I can take care of.",
-            },
-          ]}
-        />
+        <CopilotKitProvider runtimeUrl={`${location.origin}/api/copilotkit`}>
+          <ChatTranscript
+            messages={
+              [
+                {
+                  id: "reply",
+                  role: "assistant",
+                  content:
+                    "I looked across Sales, Support and Finance. Here are 2 things I can take care of.",
+                },
+                {
+                  id: "turn-origin:work",
+                  role: "activity",
+                  activityType: TURN_ORIGIN_ACTIVITY,
+                  content: {
+                    kind: "item",
+                    itemId: ITEMS.open.id,
+                    title: ITEMS.open.title,
+                  },
+                },
+                {
+                  id: "picked-up",
+                  role: "assistant",
+                  content: `I'm picking up "${ITEMS.open.title}" now.`,
+                },
+              ] as Message[]
+            }
+          />
+        </CopilotKitProvider>
       </div>
       {(Object.keys(ITEMS) as (keyof typeof ITEMS)[]).map((key) => (
         <NextStepCard

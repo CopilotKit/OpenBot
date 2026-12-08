@@ -61,6 +61,7 @@ import type {
   UpdateCheckInNoteRequest,
   UpdateCheckInRequest,
   WorkOnCheckInItemHeaders,
+  WorkOnCheckInItemRequest,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -1568,13 +1569,14 @@ export const getWorkOnCheckInItemUrl = (
 };
 
 /**
- * Start an item the way this server takes work on. Where the server runs tasks in conversations of their own, it becomes a task, as startCheckInItem makes one, and `task` names it. Where it does not, no task and no conversation is made: the item is started, and `conversation` names the caller's own conversation with the item's Bot (made if they have none yet) and the message to send there as the caller's own, so the Bot works on it in that conversation like any other request. One that is no longer open, or is somebody else's, is refused.
+ * Start an item the way this server takes work on. Where the server runs tasks in conversations of their own, it becomes a task, as startCheckInItem makes one, and `task` names it. Where it does not, no task and no conversation is made: the item is started, and `conversation` names the caller's own conversation with the item's Bot (made if they have none yet) and the message to send there as the caller's own, so the Bot works on it in that conversation like any other request. Sent `startInConversation`, the server starts the Bot on the item in that conversation itself, nothing is sent in the caller's name, and `conversation.started` says so. One that is no longer open, or is somebody else's, is refused.
  * @summary Work on an item
  */
 export const workOnCheckInItem = async (
   organizationId: string,
   checkInItemId: string,
   headers: WorkOnCheckInItemHeaders,
+  workOnCheckInItemRequest?: WorkOnCheckInItemRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<CheckInItemWork> => {
   const getHeaders = (
@@ -1603,7 +1605,12 @@ export const workOnCheckInItem = async (
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(workOnCheckInItemRequest),
     },
   );
 };
@@ -1650,12 +1657,13 @@ export const getWorkOnCheckInItemMutationOptions = <
     Awaited<ReturnType<typeof workOnCheckInItem>>,
     WorkOnCheckInItemMutationVariables
   > = (props) => {
-    const { organizationId, checkInItemId, headers } = props ?? {};
+    const { organizationId, checkInItemId, headers, data } = props ?? {};
 
     return workOnCheckInItem(
       organizationId,
       checkInItemId,
       headers,
+      data,
       requestOptions,
     );
   };
@@ -1666,7 +1674,9 @@ export const getWorkOnCheckInItemMutationOptions = <
 export type WorkOnCheckInItemMutationResult = NonNullable<
   Awaited<ReturnType<typeof workOnCheckInItem>>
 >;
-
+export type WorkOnCheckInItemMutationBody =
+  | WorkOnCheckInItemRequest
+  | undefined;
 export type WorkOnCheckInItemMutationError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
@@ -1681,6 +1691,7 @@ export type WorkOnCheckInItemMutationVariables = {
   organizationId: string;
   checkInItemId: string;
   headers: WorkOnCheckInItemHeaders;
+  data?: WorkOnCheckInItemRequest;
 };
 
 /**

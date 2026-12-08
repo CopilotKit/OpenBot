@@ -28,6 +28,7 @@ import {
   kindOf,
   offersFeedback,
   originWords,
+  workOnMessage,
 } from "./proactivity";
 import { KINDS, queries } from "./queries";
 import { readAgain } from "./query-client";
@@ -46,11 +47,15 @@ import { webLink } from "./web-link";
 /**
  * Work on an item and open the conversation the work goes on in. The server decides where: with task threads off, the
  * person's own conversation with the Bot that takes it on (the Bot it came from, or a Chief of Staff for what came from
- * several), where the item is sent as their message like any other request; with them on, a task's conversation of
- * its own. Already in that conversation (`here`), it is sent and the screen stays.
+ * several), where the server starts the Bot on it and nothing is sent in the person's name (David, 2026-12-08: the
+ * conversation shows the item as the app's own line, then the Bot picking it up); with them on, a task's conversation
+ * of its own. A server from before answers with the item as a message to send there as theirs, and it still is.
+ * Already in that conversation (`here`), the screen stays.
  */
 export async function startItem(item: CheckInItem, here?: string) {
-  const work = await workOnCheckInItem(ORGANIZATION_ID, item.id);
+  const work = await workOnCheckInItem(ORGANIZATION_ID, item.id, {
+    startInConversation: true,
+  });
   const channelId = work.conversation?.id ?? work.task?.conversationId;
   if (!channelId) return;
   let botId = item.botId;
@@ -59,12 +64,14 @@ export async function startItem(item: CheckInItem, here?: string) {
     const { conversation } = await getConversation(ORGANIZATION_ID, channelId);
     if (conversation.botIds.length === 1 && conversation.botIds[0])
       botId = conversation.botIds[0];
+  }
+  const asTheirs = workOnMessage(work);
+  if (asTheirs !== null)
     await sendConversationMessage(ORGANIZATION_ID, channelId, {
       id: Crypto.randomUUID(),
-      text: work.conversation.message,
+      text: asTheirs,
       botId,
     });
-  }
   if (channelId === here) return;
   router.push({
     pathname: "/conversation",

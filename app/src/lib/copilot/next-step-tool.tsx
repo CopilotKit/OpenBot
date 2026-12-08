@@ -169,7 +169,20 @@ export function NextStepCard({
   const conversation = useConversation();
   const act = useMutation(
     resolveSuggestionMutationOptions(queryClient, {
-      openConversation: ({ id: conversationId, message }) => {
+      openConversation: ({ id: conversationId, message, started }) => {
+        /*
+         * Started there by the server: nothing is sent in the person's name. The conversation lists
+         * the turn as its work, so one open on it (this one, for a Chief of Staff's own item) follows
+         * the Bot picking it up. A server from before answers with a message to send instead.
+         */
+        if (started) {
+          if (conversationId !== here)
+            void navigate({
+              to: "/channel/$channelId",
+              params: { channelId: conversationId },
+            });
+          return;
+        }
         // Already in it (a Chief of Staff's own item, in its own conversation): sent here.
         if (conversationId === here && conversation) {
           conversation.ask(message);

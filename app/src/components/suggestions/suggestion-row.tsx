@@ -37,8 +37,9 @@ import { OriginBots } from "./origin-bots";
  * about it.
  *
  * - Work on it hands it to the Bot. With task threads off (the server's choice, and the default) it
- *   opens the person's own conversation with the Bot and sends the item there as their message, so
- *   the Bot works on it inline like any other request. With them on, it becomes a task in a
+ *   opens the person's own conversation with the Bot, where the server has started the Bot on it:
+ *   the item shows there as a line of its own, never as a message they didn't write, and the Bot
+ *   says in its own words what it is picking up. With them on, it becomes a task in a
  *   conversation of its own, and its card takes the row's place.
  * - Useful and Not useful (thumbs, `item-feedback.tsx`) say whether it was worth raising, and for
  *   Not useful why. Each becomes a line in what the Bot has learned for the person, which its later
@@ -68,9 +69,13 @@ export function SuggestionRow({
   const navigate = useNavigate();
   const act = useMutation(
     resolveSuggestionMutationOptions(queryClient, {
-      // Sent as the first message of that conversation's screen, as the home composer sends one.
-      openConversation: ({ id, message }) => {
-        stashFirstMessage(id, message);
+      /*
+       * Started there by the server, the conversation shows the item and the Bot picking it up, and
+       * nothing is sent in the person's name. A server from before answers with a message to send as
+       * the first of that conversation's screen, as the home composer sends one.
+       */
+      openConversation: ({ id, message, started }) => {
+        if (!started) stashFirstMessage(id, message);
         void navigate({ to: "/channel/$channelId", params: { channelId: id } });
       },
     }),

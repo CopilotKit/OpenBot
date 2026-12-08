@@ -81,6 +81,7 @@ import {
   Message,
   MessageDay,
   MessageEvent,
+  MessageItemOrigin,
   MessageWorking,
   Notice,
   RefusalNotice,
@@ -109,8 +110,10 @@ import {
 } from "../src/hiding-header";
 import {
   IconAlertCircle,
+  IconArrowsExchange,
   IconChevronRight,
   IconClock,
+  IconCornerDownRight,
   IconRadar,
   IconTool,
 } from "../src/icons";
@@ -148,10 +151,18 @@ import { connectAiRouteFor } from "../src/setup";
 import { useShareDetails } from "../src/share-details";
 import { readLiveCheckIn } from "../src/shared-copy/tool-name";
 import { shownMessages } from "../src/shown-messages";
+import { originLine } from "../src/turn-origin-line";
 import { useLoad } from "../src/use-load";
 import { watchConversationLive } from "../src/watch-conversation";
 import { dayAndTime } from "../src/when";
 import { READING, sideRoom } from "../src/wide";
+
+/** The icon each origin's chip carries, as the web app's (`TurnOriginLine`). */
+const ORIGIN_ICONS = {
+  radar: IconRadar,
+  task: IconCornerDownRight,
+  handoff: IconArrowsExchange,
+} as const;
 
 /**
  * The conversation clear of the bars at the display's sides (iPhone Duo: the tab bar's rail and the status bar).
@@ -1608,6 +1619,22 @@ const MessageLine = memo(function MessageLine({
 }) {
   // The conversation this is, so Work on it on an item raised here sends here.
   const { channelId: here } = useLocalSearchParams<{ channelId?: string }>();
+  // What started a turn nobody typed (Work on it, a routine, a task handed off, another Bot's ask, a follow-up, a
+  // goal): the app's own line, as on the web app. The Bot was sent its instruction; nothing here is in the person's
+  // name (David, 2026-12-08).
+  const origin = originLine(message.origin);
+  if (origin?.kind === "chip")
+    return (
+      <MessageItemOrigin
+        icon={ORIGIN_ICONS[origin.icon]}
+        label={origin.label}
+        title={origin.text}
+      />
+    );
+  if (origin?.kind === "event")
+    return <MessageEvent icon={IconClock} text={origin.text} />;
+  // An origin this app does not know draws nothing, as a client should.
+  if (message.origin) return null;
   // A check-in the person watches (a Chief of Staff's first look) starts with the server's words to its Bot, which
   // nobody here wrote: drawn as the event it is, as on the web app.
   if (message.role === "person" && readLiveCheckIn(message.text) !== null)
