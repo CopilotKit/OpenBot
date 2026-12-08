@@ -1,0 +1,286 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { Browser, BrowserType, Page } from "playwright-core";
+import { compile } from "tailwindcss";
+import { test } from "./renderer-crash";
+
+/**
+ * A private sign-in handed to the person, in a real browser, in the app's stylesheet: the card in
+ * the conversation, its dialog, and the Bot's browser opened beside the conversation. Heidi's
+ * HubSpot account signs in with Google (8 December): the request was taken over, "Open the Bot's
+ * browser" left the conversation, and once the request's time passed the card had nothing to press.
+ * sign-in-take-over.test.tsx holds the behaviour; this drives it with a real mouse.
+ *
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/sign-in-take-over-layout.test.tsx
+ *
+ * Chromium by default, as CI has it. OPENBOT_APP_ENGINES=chromium,webkit adds WebKit. With
+ * OPENBOT_APP_SHOTS=<dir> each step is saved as sign-in-take-over-<step>-<engine>-<theme>-<width>.png.
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
+  .split(",")
+  .map((engine) => engine.trim())
+  .filter((engine) => engine === "chromium" || engine === "webkit") as (
+  | "chromium"
+  | "webkit"
+)[];
+
+const APP = join(import.meta.dir, "..");
+const ORIGIN = "http://openbot.test";
+const WIDTHS = {
+  desktop: { width: 1100, height: 760 },
+  phone: { width: 390, height: 844 },
+} as const;
+const GOOGLE =
+  "app-na2.hubspot.com signs you in with Google. Take over to finish signing in there.";
+const REFUSED =
+  "The site still shows a password field, so the login was probably not accepted.";
+
+async function bundle(): Promise<string> {
+  const built = await Bun.build({
+    entrypoints: [join(import.meta.dir, "sign-in-take-over.fixture.tsx")],
+    target: "browser",
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    plugins: [
+      {
+        name: "no-marks",
+        setup(build) {
+          build.onResolve({ filter: /^@\/lib\/marks$/ }, () => ({
+            path: "marks",
+            namespace: "no-marks",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "no-marks" }, () => ({
+            contents: "export const markFor = () => null;",
+            loader: "js",
+          }));
+        },
+      },
+    ],
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const script = built.outputs.find((output) => output.kind === "entry-point");
+  if (!script) throw new Error("bundle has no entry point");
+  return script.text();
+}
+
+function packageDir(name: string): string {
+  const dir = [
+    join(APP, "node_modules", name),
+    join(APP, "..", "node_modules", name),
+  ].find(existsSync);
+  if (!dir) throw new Error(`no package ${name}`);
+  return dir;
+}
+
+function packageStylesheet(id: string): string {
+  const parts = id.split("/");
+  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+  const dir = packageDir(name);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const subpath = `.${id.slice(name.length)}`;
+  const entry = pkg.exports?.[subpath];
+  const file =
+    typeof entry === "string"
+      ? entry
+      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
+  return join(dir, file);
+}
+
+async function stylesheet(classes: string[]): Promise<string> {
+  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
+  const entry = join(APP, "src", "styles.css");
+  const compiler = await compile(readFileSync(entry, "utf8"), {
+    base: dirname(entry),
+    loadStylesheet: async (id, base) => {
+      const path =
+        id === "tailwindcss"
+          ? join(tailwind, "index.css")
+          : id.startsWith(".")
+            ? join(base, id)
+            : packageStylesheet(id);
+      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+    },
+  });
+  return compiler.build(classes);
+}
+
+const browsers = new Map<string, Browser>();
+let script: string;
+
+beforeAll(async () => {
+  if (!asked) return;
+  script = await bundle();
+  const playwright = await import("playwright-core");
+  for (const engine of engines) {
+    const type: BrowserType = playwright[engine];
+    browsers.set(
+      engine,
+      await type.launch(engine === "chromium" ? { channel: "chromium" } : {}),
+    );
+  }
+}, 120_000);
+
+afterAll(async () => {
+  for (const browser of browsers.values()) await browser.close();
+});
+
+async function style(page: Page) {
+  const classes = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((element) => [
+      ...element.classList,
+    ]),
+  );
+  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(() =>
+    Promise.race([
+      Promise.all(
+        document
+          .getAnimations()
+          .map((motion) => motion.finished.catch(() => undefined)),
+      ),
+      new Promise((done) => setTimeout(done, 1_500)),
+    ]),
+  );
+}
+
+async function open(
+  engine: string,
+  theme: "light" | "dark",
+  width: keyof typeof WIDTHS,
+  state: "taken" | "refused" | "ended",
+): Promise<Page> {
+  const browser = browsers.get(engine);
+  if (!browser) throw new Error(`no ${engine}`);
+  const page = await browser.newPage({
+    viewport: WIDTHS[width],
+    colorScheme: theme,
+    reducedMotion: "reduce",
+  });
+  page.on("pageerror", (error) => console.error(error));
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  await page.route(`${ORIGIN}/**`, (route) => {
+    const at = new URL(route.request().url()).pathname;
+    if (at === "/sign-in-take-over.js")
+      return route.fulfill({ contentType: "text/javascript", body: script });
+    const font = join(figtree, at.split("/").pop() ?? "");
+    if (at.startsWith("/files/") && existsSync(font))
+      return route.fulfill({ path: font });
+    if (at.startsWith("/api/")) return route.fulfill({ status: 404 });
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/sign-in-take-over.js"></script></body></html>`,
+    });
+  });
+  await page.goto(`${ORIGIN}/?state=${state}&theme=${theme}`);
+  return page;
+}
+
+async function shoot(page: Page, step: string, name: string) {
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({
+    path: join(shots, `sign-in-take-over-${step}-${name}.png`),
+  });
+}
+
+const sideways = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+
+describe.skipIf(!asked)("A private sign-in handed to the person", () => {
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const width of ["desktop", "phone"] as const) {
+        const name = `${engine}-${theme}-${width}`;
+
+        test(`taken over for Google: the card keeps its control, and the Bot's browser opens beside the conversation, in ${name}`, async () => {
+          const page = await open(engine, theme, width, "taken");
+          try {
+            const openForm = page.getByRole("button", {
+              name: "Open private sign-in",
+            });
+            await openForm.waitFor({ timeout: 15_000 });
+            await style(page);
+            await shoot(page, "card", name);
+            expect(await sideways(page)).toBe(false);
+
+            await openForm.click();
+            const dialog = page.getByRole("dialog");
+            await dialog
+              .getByRole("button", { name: "I've signed in" })
+              .waitFor({ timeout: 10_000 });
+            await style(page);
+            await shoot(page, "dialog", name);
+            expect(await dialog.getByText(GOOGLE).count()).toBe(1);
+            for (const control of [
+              "Cancel",
+              "Open the Bot's browser",
+              "I've signed in",
+            ])
+              expect(
+                await dialog.getByRole("button", { name: control }).isVisible(),
+              ).toBe(true);
+
+            await dialog
+              .getByRole("button", { name: "Open the Bot's browser" })
+              .click();
+            await page
+              .getByRole("complementary", { name: "Computer" })
+              .waitFor({ timeout: 5_000 });
+            await dialog.waitFor({ state: "hidden", timeout: 5_000 });
+            await style(page);
+            await shoot(page, "browser-open", name);
+            // The conversation stays.
+            expect(new URL(page.url()).pathname).toBe("/");
+            expect(await page.getByText("The Bot's own page").count()).toBe(0);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+        test(`a refused login is said once in the dialog, in ${name}`, async () => {
+          const page = await open(engine, theme, width, "refused");
+          try {
+            await page
+              .getByRole("button", { name: "Open private sign-in" })
+              .click({ timeout: 15_000 });
+            const dialog = page.getByRole("dialog");
+            await dialog.getByLabel("Password").waitFor({ timeout: 10_000 });
+            // Styled before the press: unstyled, the dialog's inert layer lies over its buttons.
+            await style(page);
+            await dialog.getByLabel("Password").fill("wrong-password");
+            await dialog.getByRole("button", { name: /^Sign in$/ }).click();
+            // The refusal under the form comes back with the submit. The request already carries the
+            // same words as its outcome, so a second copy over the form would be drawn by then.
+            await dialog
+              .locator("form")
+              .getByRole("alert")
+              .waitFor({ timeout: 10_000 });
+            await style(page);
+            await shoot(page, "refused", name);
+            expect(await dialog.getByText(REFUSED).count()).toBe(1);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+        test(`a sign-in no longer open says it ended, with nothing left waiting, in ${name}`, async () => {
+          const page = await open(engine, theme, width, "ended");
+          try {
+            // Once the card has read the list, a request that is no longer open ends it.
+            await page.getByText("Sign-in ended").waitFor({ timeout: 15_000 });
+            await style(page);
+            await shoot(page, "ended", name);
+            expect(await page.getByText("Sign-in ended").count()).toBe(1);
+            expect(
+              await page.getByText("Waiting for you to sign in").count(),
+            ).toBe(0);
+            expect(await sideways(page)).toBe(false);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+      }
+});
