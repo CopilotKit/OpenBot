@@ -6,6 +6,8 @@
  *
  * `?theme=dark` draws it dark. The path picks the screen.
  */
+import "@copilotkit/react-core/v2/styles.css";
+import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
@@ -16,10 +18,13 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import type * as React from "react";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ReportBugPage } from "@/components/bug-reports/report-bug-page";
 import { ReportDetailPage } from "@/components/bug-reports/report-detail-page";
 import { ReportListPage } from "@/components/bug-reports/report-list-page";
+import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { RouteError } from "@/components/layout/route-error";
 import { CredentialsPage } from "@/components/manage/credentials-page";
 import { NewCredentialPage } from "@/components/manage/new-credential-page";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -118,30 +123,37 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(String(input), location.href);
   const path = url.pathname;
   if (!path.startsWith("/api/")) return original(input, init);
+  if (path === "/api/copilotkit/info")
+    return Response.json({
+      version: "fixture",
+      agents: {},
+      mode: "sse",
+      telemetryDisabled: true,
+    });
   if (path === REPORTS && init?.method === "POST") {
     const form = init.body as FormData;
     const files = form.getAll("attachments") as File[];
-    return Response.json(
-      {
-        id: "bug_15",
-        number: 15,
-        status: "received",
-        whatHappened: String(form.get("whatHappened")),
-        expected: form.get("expected") ? String(form.get("expected")) : null,
-        pageUrl: form.get("pageUrl") ? String(form.get("pageUrl")) : null,
-        reporter: REPORTER,
-        attachments: files.map((file, index) => ({
-          id: `file_${index}`,
-          name: file.name,
-          contentType: file.type,
-          bytes: file.size,
-          url: `${REPORTS}/bug_15/attachments/file_${index}`,
-        })),
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      } satisfies BugReport,
-      { status: 201 },
-    );
+    const number = REPORTS_HELD[0].number + 1;
+    const saved: BugReport = {
+      id: `bug_${number}`,
+      number,
+      status: "received",
+      whatHappened: String(form.get("whatHappened")),
+      expected: form.get("expected") ? String(form.get("expected")) : null,
+      pageUrl: form.get("pageUrl") ? String(form.get("pageUrl")) : null,
+      reporter: REPORTER,
+      attachments: files.map((file, index) => ({
+        id: `file_${index}`,
+        name: file.name,
+        contentType: file.type,
+        bytes: file.size,
+        url: `${REPORTS}/bug_${number}/attachments/file_${index}`,
+      })),
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    REPORTS_HELD.unshift(saved);
+    return Response.json(saved, { status: 201 });
   }
   if (path === REPORTS) {
     const everyone = url.searchParams.get("scope") === "organization";
@@ -207,6 +219,49 @@ function Panel({ children }: { children: React.ReactNode }) {
   );
 }
 
+function ReportConversation() {
+  const [stopped, setStopped] = useState(true);
+  return (
+    <CopilotKitProvider runtimeUrl="/api/copilotkit">
+      <ChatTranscript
+        threadId="thread-report-review"
+        messages={[
+          {
+            id: "request-1",
+            role: "user",
+            content: "When is the planning meeting?",
+          },
+          {
+            id: "reply-1",
+            role: "assistant",
+            content: "The planning meeting is at 10 on Tuesday.",
+          },
+          {
+            id: "request-2",
+            role: "user",
+            content: "Can you also check who is attending?",
+          },
+          ...(stopped
+            ? []
+            : [
+                {
+                  id: "reply-2",
+                  role: "assistant" as const,
+                  content: "Maya and Jordan are attending.",
+                },
+              ]),
+        ]}
+        stopped={
+          stopped
+            ? { message: "The Bot stopped before it finished." }
+            : undefined
+        }
+        onCarryOn={() => setStopped(false)}
+      />
+    </CopilotKitProvider>
+  );
+}
+
 const root = createRootRoute({ component: Outlet });
 const screen = (path: string, draw: () => React.ReactNode) =>
   createRoute({
@@ -216,7 +271,23 @@ const screen = (path: string, draw: () => React.ReactNode) =>
   });
 const router = createRouter({
   routeTree: root.addChildren([
-    screen("/report-a-bug", () => <ReportBugPage from="/channel/c_8f2a1d" />),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/channel/c_8f2a1d",
+      loader: () => {
+        throw new Error("The conversation could not be displayed.");
+      },
+      errorComponent: RouteError,
+    }),
+    screen("/channel/report-review", () => <ReportConversation />),
+    screen("/report-a-bug", () => (
+      <ReportBugPage
+        from={
+          new URLSearchParams(location.search).get("from") ??
+          "/channel/c_8f2a1d"
+        }
+      />
+    )),
     screen("/bug-reports", () => <ReportListPage scope="mine" />),
     screen("/bug-reports/$reportId", () => (
       <ReportDetailPage

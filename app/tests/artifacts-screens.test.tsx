@@ -912,6 +912,95 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
       await page.close();
     }
   }, 60_000);
+
+  /*
+   * REGRESSION (Alex Clarke, #openbot-dogfooding, 2026-12-08, OpenBot Desktop 1.2.12). Full screen
+   * in a narrow window, he typed a review note in the Comments tab, looked at Preview, and came back
+   * to an empty box with Comment greyed out. The tabs draw only the open one, so the box was drawn
+   * anew, and it had held the words itself. Wide, the same comments are a second box, in the column
+   * beside the artifact, which never had them either.
+   */
+  test("an unsent comment stays through Preview and back, across the wide column, and a reload", async () => {
+    const note =
+      "Can we confirm the baseline before we use this figure in the rollout notes?";
+    // Alex's window: full screen, narrower than the comments column beside the artifact needs.
+    const narrow = { width: 900, height: 900 };
+    const { page } = await open({
+      entry: "app",
+      path: `/artifacts/${PLAN_ID}`,
+      theme: "light",
+      window: narrow,
+      ready: (one) => one.getByRole("tab", { name: "Comments" }).waitFor(),
+    });
+    const box = () =>
+      page.getByRole("tabpanel").getByRole("textbox", { name: "New comment" });
+    const commentButton = () =>
+      page
+        .getByRole("tabpanel")
+        .getByRole("button", { name: "Comment", exact: true });
+    try {
+      await page.getByRole("tab", { name: "Comments" }).click();
+      await box().fill(note);
+      await restyle(page);
+      await shoot(page, "artifact-comment-typed-light-900");
+
+      // Preview, and back.
+      await page.getByRole("tab", { name: "Preview" }).click();
+      await inViewer(page).getByText("Q3 launch plan").first().waitFor();
+      await page.getByRole("tab", { name: "Comments" }).click();
+      expect(await box().inputValue()).toBe(note);
+      expect(await commentButton().isEnabled()).toBe(true);
+      await restyle(page);
+      await shoot(page, "artifact-comment-kept-light-900");
+      expect(await measured(page)).toEqual(HOLDS);
+
+      // Wide enough for the column beside the artifact: the same words are in its box.
+      await page.setViewportSize(WIDE);
+      const beside = page
+        .getByRole("complementary", { name: "Comments beside the artifact" })
+        .getByRole("textbox", { name: "New comment" });
+      await beside.waitFor();
+      expect(await beside.inputValue()).toBe(note);
+      await restyle(page);
+      await shoot(page, "artifact-comment-kept-light-1440");
+
+      // A reload keeps it too.
+      await page.setViewportSize(narrow);
+      await page.reload();
+      await page.getByRole("tab", { name: "Comments" }).waitFor();
+      await restyle(page);
+      await page.getByRole("tab", { name: "Comments" }).click();
+      await box().waitFor();
+      expect(await box().inputValue()).toBe(note);
+
+      // Sent, it is gone: the box is empty, and still empty after Preview and back.
+      await commentButton().click();
+      await page.waitForFunction(
+        (sent) =>
+          window.artifactsServer.asked.some(
+            (one) =>
+              one.method === "POST" &&
+              one.path.endsWith("/comment-threads") &&
+              (one.body as { body?: string } | undefined)?.body === sent,
+          ),
+        note,
+      );
+      await page.waitForFunction(
+        () =>
+          (
+            document.querySelector(
+              "[role=tabpanel] textarea",
+            ) as HTMLTextAreaElement | null
+          )?.value === "",
+      );
+      await page.getByRole("tab", { name: "Preview" }).click();
+      await page.getByRole("tab", { name: "Comments" }).click();
+      expect(await box().inputValue()).toBe("");
+      expect(await commentButton().isEnabled()).toBe(false);
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
 });
 
 describe.skipIf(!asked)("the artifacts host", () => {

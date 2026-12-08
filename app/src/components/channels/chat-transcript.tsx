@@ -127,7 +127,12 @@ import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
 import { readLiveCheckIn } from "@/lib/channels/live-check-in";
 import { readFiring } from "@/lib/channels/routine-firing";
 import { readOutcome } from "@/lib/computers/activity";
-import { fileSize, kindLabel, sentFileOf } from "@/lib/computers/sent-file";
+import {
+  fileSize,
+  kindLabel,
+  sentFileOf,
+  sentFromPath,
+} from "@/lib/computers/sent-file";
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import { foreignCodingCall } from "@/lib/copilot/coding-calls";
 import { ToolPlaceContext } from "@/lib/copilot/tool-place";
@@ -195,6 +200,7 @@ import {
   toVisibleChatItems,
 } from "./chat-messages";
 import { splitChatOrigin } from "./chat-origin";
+import { ChatReportAction } from "./chat-report-action";
 import type { QueuedMessage } from "./composer";
 import { transcriptColumn } from "./conversation-columns";
 import { makeArtifactAsks } from "./drawn-answers";
@@ -202,9 +208,9 @@ import { FileTypeIcon } from "./file-icon";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { mendedSends } from "./mended-sends";
-import { recoveredSteps } from "./recovered-steps";
 import { usePacedReveal } from "./paced-reveal";
 import { latestPlanPerTurn } from "./plan-turns";
+import { recoveredSteps } from "./recovered-steps";
 import { ResearchResults } from "./research-results";
 import { TeamBotConsentCard } from "./team-bot-consent";
 import {
@@ -619,12 +625,16 @@ const ESCAPE_BELONGS_TO =
   'input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
 function Stopped({
+  threadId,
+  messageId,
   reason,
   onCarryOn,
   onDismiss,
   notice,
 }: {
   reason: Failure;
+  threadId?: string;
+  messageId?: string;
   /** A turn cut off part way can be carried on from here. See `onCarryOn` on the transcript. */
   onCarryOn?: () => void;
   /** Puts the notice down. See `onDismissStopped` on the transcript. */
@@ -688,9 +698,17 @@ function Stopped({
        */}
       <ItemActions className="empty:hidden max-sm:order-last max-sm:basis-full">
         {held ? null : onCarryOn ? (
-          <Button onClick={onCarryOn} size="sm" variant="outline">
-            Carry on
-          </Button>
+          <>
+            <Button onClick={onCarryOn} size="sm" variant="outline">
+              Carry on
+            </Button>
+            <ChatReportAction
+              kind="stopped"
+              threadId={threadId}
+              messageId={messageId}
+              reason={reason.message}
+            />
+          </>
         ) : (
           <>
             {/* A run refused because the organization needs a card is answered where it was refused. */}
@@ -3076,7 +3094,10 @@ export function ChatTranscript({
     // A file from the Bot's computer, or one it sent with its contents: the same answer.
     if (!isSendFileTool(item.toolCall.function.name)) return [];
     const file = sentFileOf(readOutcome(item.result));
-    return file ? [{ name: file.name, url: file.url }] : [];
+    if (!file) return [];
+    // Where it was sent from, so a link to original/a.csv is never revised/a.csv.
+    const path = sentFromPath(item.toolCall.function.arguments);
+    return [{ name: file.name, url: file.url, ...(path ? { path } : {}) }];
   });
   const sentKey = JSON.stringify(sent);
   if (sentKey !== sentRef.current.key)
@@ -3786,6 +3807,12 @@ export function ChatTranscript({
                         stoppedDismissed ? null : (
                           <Stopped
                             notice={stoppedNotice}
+                            threadId={threadId}
+                            messageId={
+                              turnStart > 0
+                                ? turnOf(items[turnStart - 1])
+                                : undefined
+                            }
                             onCarryOn={onCarryOn}
                             onDismiss={onDismissStopped}
                             reason={stopped}

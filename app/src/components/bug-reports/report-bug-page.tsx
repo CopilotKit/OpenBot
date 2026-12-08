@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
 import {
   IconChevronRight,
@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { idempotencyKey } from "@/lib/api/request";
 import {
   ATTACHMENT_ACCEPT,
   ATTACHMENT_HINT,
@@ -39,7 +40,6 @@ import {
   fileSize,
   MAX_ATTACHMENTS,
 } from "@/lib/bug-reports/attachments";
-import { idempotencyKey } from "@/lib/api/request";
 import {
   type BugReportInput,
   createBugReportMutationOptions,
@@ -48,19 +48,30 @@ import { reportName } from "@/lib/bug-reports/words";
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    /** Kept on this navigation entry so the stack never goes in the URL. */
+    reportError?: { summary: string; details: string };
+  }
+}
+
 /** The most either text field takes, as the server does. */
 export const MAX_TEXT = 4000;
 
 /**
  * Report a bug: what went wrong, what the person expected, and a screenshot or a file if they have
  * one. Nothing else to fill in. OpenBot adds its version and the app's recent failed requests itself
- * (lib/bug-reports/mutations.ts), and the server adds the rest; the person never sees a log.
+ * (lib/bug-reports/mutations.ts), and the server adds the rest.
  *
- * Its own screen, reached from Help in the account menu with the page the person was on (`from`), so
- * the report can say where it happened.
+ * Help carries the source page. The error screen also supplies a summary and a text attachment
+ * that the person can inspect or remove before sending.
  */
 export function ReportBugPage({ from }: { from?: string }) {
   const create = useMutation(createBugReportMutationOptions(queryClient));
+  const sourceError = useLocation({
+    select: (location) => location.state.reportError,
+  });
+  const [anotherReport, setAnotherReport] = useState(false);
   const sent = create.data;
   return (
     <PageShell
@@ -72,7 +83,13 @@ export function ReportBugPage({ from }: { from?: string }) {
         <PageCard
           footer={
             <>
-              <Button onClick={() => create.reset()} variant="outline">
+              <Button
+                onClick={() => {
+                  setAnotherReport(true);
+                  create.reset();
+                }}
+                variant="outline"
+              >
                 Report another bug
               </Button>
               <Button
@@ -104,7 +121,8 @@ export function ReportBugPage({ from }: { from?: string }) {
         </PageCard>
       ) : (
         <ReportForm
-          from={from}
+          from={anotherReport && sourceError ? undefined : from}
+          sourceError={anotherReport ? undefined : sourceError}
           onSend={(input) => create.mutate(input)}
           error={create.error}
           sending={create.isPending}
@@ -134,16 +152,27 @@ function ReportForm({
   from,
   onSend,
   sending,
+  sourceError,
 }: {
   error: Error | null;
   from: string | undefined;
   onSend: (input: BugReportInput) => void;
   sending: boolean;
+  sourceError?: { summary: string; details: string };
 }) {
   const ids = useId();
-  const [whatHappened, setWhatHappened] = useState("");
+  const [whatHappened, setWhatHappened] = useState(sourceError?.summary ?? "");
   const [expected, setExpected] = useState("");
-  const [files, setFiles] = useState<File[]>([]);
+  const [diagnosticFile] = useState(() =>
+    sourceError
+      ? new File([sourceError.details], "error-details.txt", {
+          type: "text/plain",
+        })
+      : undefined,
+  );
+  const [files, setFiles] = useState<File[]>(
+    diagnosticFile ? [diagnosticFile] : [],
+  );
   const [refused, setRefused] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   /*
@@ -259,6 +288,16 @@ function ReportForm({
                       <ItemContent>
                         <ItemTitle className="break-all">{file.name}</ItemTitle>
                         <ItemDescription>{fileSize(file.size)}</ItemDescription>
+                        {file === diagnosticFile && sourceError && (
+                          <details className="text-sm">
+                            <summary className="cursor-pointer">
+                              View error details
+                            </summary>
+                            <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words text-xs">
+                              {sourceError.details}
+                            </pre>
+                          </details>
+                        )}
                       </ItemContent>
                       <ItemActions>
                         <Button

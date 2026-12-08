@@ -240,6 +240,64 @@ const picked = (name: string, mimeType: string, bytes: number) => ({
 });
 
 describe.skipIf(!asked)("Report a bug, in a real browser", () => {
+  for (const engine of engines) {
+    for (const source of ["stopped", "response"] as const) {
+      test(`a ${source} chat report identifies its message in ${engine}`, async () => {
+        const page = await open(engine, 390, "light", "/channel/report-review");
+        try {
+          if (source === "stopped") {
+            const notice = page.getByTestId("transcript-stopped");
+            await notice.getByRole("button", { name: "Carry on" }).waitFor();
+            await notice.getByRole("button", { name: "Report a bug" }).click();
+          } else {
+            await page
+              .getByRole("button", { name: "Response options" })
+              .click();
+            await page
+              .getByRole("menuitem", {
+                name: "Report a problem with this response",
+              })
+              .click();
+          }
+          await page.getByText("View error details").click();
+          const details = await page.locator("details pre").innerText();
+          expect(details).toContain("Thread: thread-report-review");
+          expect(details).toContain(
+            source === "response" ? "Message: reply-1" : "Message: request-2",
+          );
+          expect(details).not.toContain("planning meeting");
+          await page.getByRole("button", { name: "Send report" }).click();
+          await page.getByRole("button", { name: "See the report" }).click();
+          await page
+            .getByText("/channel/report-review", { exact: true })
+            .waitFor();
+        } finally {
+          await page.close();
+        }
+      }, 30000);
+    }
+    test(`a failed page carries its details into a report in ${engine}`, async () => {
+      const page = await open(
+        engine,
+        390,
+        "light",
+        "/channel/c_8f2a1d?private=value",
+      );
+      try {
+        const details = await page.getByLabel("Error details").textContent();
+        await page.getByRole("button", { name: "Report a bug" }).click();
+        await page.getByText("View error details").click();
+        expect(await page.locator("details pre").textContent()).toBe(details);
+        expect(page.url()).not.toContain("private");
+        await page.getByRole("button", { name: "Send report" }).click();
+        await page.getByRole("button", { name: "See the report" }).click();
+        await page.getByText("error-details.txt").waitFor();
+        await page.getByText("/channel/c_8f2a1d", { exact: true }).waitFor();
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+  }
   for (const engine of engines)
     for (const width of WIDTHS)
       for (const theme of THEMES) {

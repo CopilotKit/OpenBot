@@ -89,12 +89,18 @@ function AddCustomMcp() {
   );
 }
 
+/**
+ * A list's search row, stuck to the top as the list scrolls under it, with a count of what it
+ * shows and, beneath, any filters. The Apps pages draw it, and so does the Bots page's Templates
+ * tab, so a library's search reads the same wherever it is.
+ */
 export function AppsToolbar({
   search,
   onSearch,
   mayAdd,
   ref,
   count,
+  label = "Search apps",
   placeholder = "Search apps",
   children,
 }: {
@@ -103,6 +109,8 @@ export function AppsToolbar({
   mayAdd: boolean;
   ref?: React.Ref<HTMLDivElement>;
   count?: string;
+  /** What the search box is called to a screen reader. */
+  label?: string;
   placeholder?: string;
   children?: ReactNode;
 }) {
@@ -115,7 +123,7 @@ export function AppsToolbar({
           </InputGroupAddon>
           <InputGroupInput
             type="text"
-            aria-label="Search apps"
+            aria-label={label}
             placeholder={placeholder}
             value={search}
             onChange={(event) => onSearch(event.target.value)}
