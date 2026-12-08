@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { UPDATE_PLAN_TOOL } from "./plan-reminder";
 
 /**
  * The checklist a Bot keeps of a long job, which the person watches fill in as the job runs.
@@ -16,8 +17,14 @@ import { z } from "zod";
  * update is a call the model writes. So the description keeps it to jobs of three or more steps, a
  * short list in a few words a step, the whole list on each update, and updates made beside the
  * job's next call rather than as a step of their own.
+ *
+ * KEPT CURRENT AS THE JOB GOES. A model left to itself can tick every step at the end, so the
+ * description says to tick each one as it is done, and a Bot that leaves its plan untouched for a
+ * stretch is reminded of it (plan-reminder.ts).
  */
-export const UPDATE_PLAN_TOOL = "update_plan";
+
+// Named in plan-reminder.ts, which the engines' images copy alone; read from here everywhere else.
+export { UPDATE_PLAN_TOOL };
 
 export const PLAN_STEP_STATUSES = [
   "pending",
@@ -66,7 +73,7 @@ export const UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Keep a short checklist of a long job, which the person sees fill in while you work.",
   "Use it only for a job of three or more distinct steps, such as reading several things and then writing from them. Never for a question you can answer in one or two steps.",
   "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time; each finished step completed; and a step you could not do failed, then say why in your answer.",
-  "Write the plan before the first step. Then update it in the same step as your next call, not as a step of its own.",
+  "Write the plan before the first step. Then keep it current as you go: the moment a step is done, mark it completed and the next one in_progress, in the same step as your next call, not as a step of its own. Never save the ticks for the end.",
   "Mark the last step completed only once it is really done, checked where it can be.",
   "Do not repeat the list in your words: the person can see it.",
 ].join(" ");

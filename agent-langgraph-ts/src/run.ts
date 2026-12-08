@@ -116,7 +116,7 @@ import {
   type ReminderForm,
   refusesSystemReminder,
   reminderForm,
-  reminderPlaces,
+  remindersFor,
   stopSystemReminders,
   withReminders,
 } from "./progress-reminder.ts";
@@ -685,12 +685,13 @@ async function answer(state: StateType, config: RunnableConfig) {
   const offered = boundTools(run.tools);
   const toolChars = JSON.stringify(offered).length;
   // Read from the run's own thread, before anything is cleared for room: where a silent stretch
-  // ends, the model is reminded to say a line (progress-reminder.ts).
+  // ends, the model is reminded to say a line, and where its plan has gone stale, to tick it
+  // (progress-reminder.ts).
   const places = run.reminder
-    ? reminderPlaces(state.messages, (message) =>
+    ? remindersFor(state.messages, (message) =>
         saidLine(message, run.progressUpdates),
       )
-    : [];
+    : new Map<number, string>();
   // This step's tries, and what it has put on the person's screen across them (`retry.ts`).
   const tries = new Retries();
   const carry: Carry = {
@@ -798,7 +799,7 @@ async function answer(state: StateType, config: RunnableConfig) {
       // One that does not take a system message mid-thread: reminded in the person's turn instead.
       if (
         run.reminder === "system" &&
-        places.length > 0 &&
+        places.size > 0 &&
         refusesSystemReminder(error)
       ) {
         stopSystemReminders(run.model);

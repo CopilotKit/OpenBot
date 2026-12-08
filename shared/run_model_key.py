@@ -40,11 +40,16 @@ https://www.rfc-editor.org/rfc/rfc9700.html), so a refresh credential that leake
 This engine's own secret is `MANAGED_AGENT_TOKEN`, the token it checks on the server's runs: the
 renewal, and only the renewal, carries it as `x-openbot-agent-token`. An engine without one does
 not renew, and its caller gets the gateway's 401.
+
+AND EVERY OPENAI CALL OF A RUN CARRIES OPENAI'S PROMPT CACHE KEY FOR THE RUN'S THREAD, the key
+OpenBot's other Bots send, so a run's calls are read back from OpenAI's cache (see
+`with_prompt_cache_key` below).
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -341,6 +346,118 @@ async def _arenew(request, holder: RunPass, ask: Callable) -> str | None:
         return None
 
 
+# OPENAI'S PROMPT CACHE KEY, ON EVERY OPENAI CALL A RUN MAKES.
+#
+# OpenAI caches a prompt's prefix by itself, and reads it back only from the machine that wrote it,
+# which it picks by a hash of the prefix's start plus `prompt_cache_key` where a request sends one.
+# OpenAI's guide asks for a key that stays the same for requests that share a prefix
+# (https://developers.openai.com/api/docs/guides/prompt-caching, and "Prompt Caching 201",
+# https://developers.openai.com/cookbook/examples/prompt_caching_201), and the coding agents send one
+# per conversation: Codex its thread's (`PromptCacheKey::SessionDerived`, codex-rs), Pi its
+# session's (pi-ai, `openai-responses`). FOUND IN CODE, 8 DEC 2026: no Python harness OpenBot ships
+# sent one; only OpenBot's built-in Bots and its LangGraph (TypeScript) engine did. Here, where
+# every harness's HTTP requests already pass, rather than in each framework's own client.
+#
+# THE SAME KEY THEY SEND: `openbot-` and the first 32 hex characters of the SHA-256 of the run's
+# thread, so every call of a run, and every run of one conversation, carries the same key, no two
+# conversations share one, and the thread's id itself is never sent (`promptCacheKey` in the
+# server's toolkit and in agent-langgraph-ts/src/prompt-cache-key.ts).
+#
+# WHERE IT IS SENT, and only there, as the LangGraph engine sends it: OpenBot's model gateway, on
+# Chat Completions and the Responses API (the gateway hands it on to OpenAI's own API and a ChatGPT
+# plan and leaves it out for any other address, server `model-gateway/gateway.ts`), and OpenAI's own
+# API, for a harness given a key of its own. Never to another OpenAI-compatible address (Gemini's, a
+# local model server, a router), which may refuse a field it does not know. A key the framework set
+# itself is kept as it is.
+#
+# ONE THAT REFUSES IT ANYWAY (an older server's gateway that sends it on to such an address) answers
+# with a 4xx naming the field: the call is sent again as the framework made it, and that address is
+# sent no key again for the life of the process, as `prompt_cache.py` does with a refused cache mark.
+
+OPENAI_API_HOST = "api.openai.com"
+# The calls that read the key: Chat Completions and the Responses API.
+_KEYED_PATHS = ("/chat/completions", "/responses")
+
+# The thread of the run in progress, kept by `RunModelKey` for the run.
+_run_thread: ContextVar[str | None] = ContextVar("openbot_run_thread", default=None)
+# The addresses that refused the key, for the life of the process.
+_refused_key: set[str] = set()
+
+
+def prompt_cache_key(thread_id: str) -> str:
+    """The key a thread's calls carry: a hash of its id, the same on every step and run."""
+    return f"openbot-{hashlib.sha256(thread_id.encode('utf-8')).hexdigest()[:32]}"
+
+
+def thread_from(body: Any) -> str | None:
+    """The thread a run's AG-UI body names (`threadId`, or `thread_id`), or None."""
+    if not isinstance(body, dict):
+        return None
+    thread = body.get("threadId", body.get("thread_id"))
+    if not isinstance(thread, str):
+        return None
+    return thread.strip() or None
+
+
+def _address(request) -> str:
+    url = request.url
+    return f"{url.scheme}://{url.netloc.decode('ascii')}"
+
+
+def _takes_key(request) -> bool:
+    """A Chat Completions or Responses call to the gateway or to OpenAI's own API, not refused."""
+    if request.method != "POST":
+        return False
+    path = request.url.path
+    if not path.endswith(_KEYED_PATHS):
+        return False
+    if GATEWAY_PATH not in path and request.url.host != OPENAI_API_HOST:
+        return False
+    return _address(request) not in _refused_key
+
+
+def with_prompt_cache_key(request):
+    """`request` with the run's key in its body, or `request` itself where it takes none.
+
+    Itself also for a body that isn't held whole (a streamed one), isn't a JSON object, or already
+    names a key.
+    """
+    thread = _run_thread.get()
+    if not thread or not _takes_key(request):
+        return request
+    try:
+        content = request.content
+    except Exception:  # httpx's RequestNotRead: a streamed body, sent as it is.
+        return request
+    try:
+        body = json.loads(content)
+    except (ValueError, UnicodeDecodeError):
+        return request
+    if not isinstance(body, dict) or "prompt_cache_key" in body:
+        return request
+    sent = json.dumps({**body, "prompt_cache_key": prompt_cache_key(thread)}).encode("utf-8")
+    headers = request.headers.copy()
+    headers["content-length"] = str(len(sent))
+    return type(request)(
+        request.method,
+        request.url,
+        headers=headers,
+        content=sent,
+        extensions=request.extensions,
+    )
+
+
+def _refuses_key(request, status: int, body: bytes) -> bool:
+    """Whether an answer refuses the key: a 4xx naming it. If so, that address is sent none again."""
+    if not 400 <= status < 500 or status in (401, 403, 429):
+        return False
+    if b"prompt_cache_key" not in body:
+        return False
+    _refused_key.add(_address(request))
+    _log.warning("A model address refused prompt_cache_key; it is sent none from now on.")
+    return True
+
+
 _installed = False
 
 
@@ -368,7 +485,7 @@ def _patch(client, async_client) -> None:
     sync_send = client.send
     async_send = async_client.send
 
-    def send(self, request, *args, **kwargs):
+    def on_pass(self, request, args, kwargs):
         return send_on_pass(
             _run_key.get(),
             request,
@@ -376,13 +493,31 @@ def _patch(client, async_client) -> None:
             lambda renewal: sync_send(self, renewal),
         )
 
-    async def asend(self, request, *args, **kwargs):
+    def send(self, request, *args, **kwargs):
+        keyed = with_prompt_cache_key(request)
+        response = on_pass(self, keyed, args, kwargs)
+        if keyed is not request and 400 <= response.status_code < 500:
+            if _refuses_key(keyed, response.status_code, response.read()):
+                response.close()
+                return on_pass(self, request, args, kwargs)
+        return response
+
+    async def aon_pass(self, request, args, kwargs):
         return await asend_on_pass(
             _run_key.get(),
             request,
             lambda again: async_send(self, again, *args, **kwargs),
             lambda renewal: async_send(self, renewal),
         )
+
+    async def asend(self, request, *args, **kwargs):
+        keyed = with_prompt_cache_key(request)
+        response = await aon_pass(self, keyed, args, kwargs)
+        if keyed is not request and 400 <= response.status_code < 500:
+            if _refuses_key(keyed, response.status_code, await response.aread()):
+                await response.aclose()
+                return await aon_pass(self, request, args, kwargs)
+        return response
 
     client.send = send
     async_client.send = asend
@@ -452,9 +587,12 @@ class RunModelKey:
                     }
         holder = RunPass(token, refresh, engine_token()) if token else None
         reset = _run_key.set(holder)
+        # And the run's thread, which its OpenAI calls are keyed by (`with_prompt_cache_key`).
+        reset_thread = _run_thread.set(thread_from(parsed))
         try:
             await self.app(scope, _replay(body, receive), send)
         finally:
+            _run_thread.reset(reset_thread)
             _run_key.reset(reset)
 
 

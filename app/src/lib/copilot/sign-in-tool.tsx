@@ -1,8 +1,8 @@
-import { IconLock } from "@/components/icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { z } from "zod";
 import { ToolLine } from "@/components/channels/tool-line";
+import { IconLock } from "@/components/icons";
 import { SignInForm } from "@/components/passwords/sign-in-form";
 import { Button } from "@/components/ui/button";
 import {
@@ -147,6 +147,7 @@ export function SignInTool() {
           toolCallId={toolCallId}
           // A sign-in the server holds is waiting until its answer comes (`heldByServer`).
           running={status !== "complete" || isWaitingForPerson(outcome)}
+          held={status === "complete" && isWaitingForPerson(outcome)}
           outcome={isWaitingForPerson(outcome) ? {} : outcome}
         />
       );
@@ -159,18 +160,21 @@ function SignInCard({
   site,
   toolCallId,
   running,
+  held = false,
   outcome,
 }: {
   site: string;
   toolCallId?: string;
   running: boolean;
+  /** The server holds this call: it opened the request before the call stopped on it. */
+  held?: boolean;
   outcome: Outcome;
 }) {
   const [open, setOpen] = useState(false);
   // While the call waits there is no result to carry the id, so the open request that this call
   // asked for is looked up instead, polled until the handler has opened it.
   const lookup = running && !outcome.requestId && Boolean(toolCallId);
-  const { data: requests } = useQuery({
+  const { data: requests, isFetchedAfterMount } = useQuery({
     ...pendingSignInRequestsQueryOptions(),
     enabled: lookup,
     refetchInterval: (query) =>
@@ -183,18 +187,28 @@ function SignInCard({
     (lookup
       ? requests?.find((request) => request.toolCallId === toolCallId)?.id
       : undefined);
+  /*
+   * NEVER "WAITING FOR YOU" WITH NOTHING TO PRESS. A call the server holds had its request opened
+   * before it stopped, so a fresh list without it means the request has ended: answered, closed at
+   * its time, or left behind once the conversation went on. Its answer reaches the Bot from the
+   * server, and this card says it ended rather than waiting on a request that is gone.
+   */
+  const ended = held && lookup && isFetchedAfterMount && !requestId;
+  const waiting = running && !ended;
   return (
     <div className="flex flex-col gap-2">
       <ToolLine
         label={
-          running
-            ? "Waiting for you to sign in"
-            : outcome.signedIn
-              ? "Signed in"
-              : "Sign-in did not complete"
+          ended
+            ? "Sign-in ended"
+            : running
+              ? "Waiting for you to sign in"
+              : outcome.signedIn
+                ? "Signed in"
+                : "Sign-in did not complete"
         }
         detail={site}
-        running={running}
+        running={waiting}
         failed={!running && !outcome.signedIn}
       >
         {!running && (outcome.result ?? outcome.reason) ? (
@@ -204,7 +218,7 @@ function SignInCard({
         ) : undefined}
       </ToolLine>
       {/* Outside the line, so the one thing the person must do is not behind a disclosure. */}
-      {running && requestId ? (
+      {waiting && requestId ? (
         <div>
           <Button size="sm" onClick={() => setOpen(true)}>
             <IconLock />
@@ -219,7 +233,11 @@ function SignInCard({
                 </DialogDescription>
               </DialogHeader>
               <DialogBody className="mt-4 overflow-y-auto">
-                <SignInForm inDialog requestId={requestId} />
+                <SignInForm
+                  inDialog
+                  requestId={requestId}
+                  onOpenBrowser={() => setOpen(false)}
+                />
               </DialogBody>
             </DialogContent>
           </Dialog>

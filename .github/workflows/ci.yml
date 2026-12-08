@@ -889,6 +889,7 @@ jobs:
             app/tests/proactivity-page-layout.test.tsx
             app/tests/question-answer-prompt-browser.test.tsx
             app/tests/queue-send-now-layout.test.tsx
+            app/tests/queue-survives-switch-browser.test.tsx
             app/tests/queued-send-busy-browser.test.tsx
             app/tests/queued-send-locked-browser.test.tsx
             app/tests/reached-as-the-person-browser.test.tsx
@@ -927,6 +928,7 @@ jobs:
             app/tests/sign-in-app-disconnect-layout.test.tsx
             app/tests/sign-in-reconnect-layout.test.tsx
             app/tests/sign-in-returns-there.test.tsx
+            app/tests/sign-in-take-over-layout.test.tsx
             app/tests/sign-in-with-apple-layout.test.tsx
             app/tests/slider-look.test.tsx
             app/tests/staging-icon-browser.test.ts
