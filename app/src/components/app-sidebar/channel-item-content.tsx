@@ -18,9 +18,8 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
  * empty on such a row with nothing unread, so every row's dot is in one column, and the pin and the
  * age line up before it. The pin used to come after the dot, and on a pinned row pushed it out of
  * the column. A row whose orb says it keeps no place for a dot. A row under its Bot in the Bots
- * panel, which has no orb, says it with two short arcs in the dot's color instead, coming out of its
- * title at the first letter's upper-left corner (`.waiting-arcs-left` in styles.css), and keeps no
- * place for a dot either.
+ * panel, which has no orb, says it with its bold title alone, as its Bot's bold name says it above
+ * it, and keeps no place for a dot either.
  *
  * A conversation a routine spoke in last, with nothing written since (`routine`), has a small clock
  * drawn inside its Bot's orb (`BotOrb`'s `startedBy`), so a routine's conversations read apart from
@@ -71,7 +70,7 @@ export function ChannelItemContent({
   // Whether the row's orb says it is unread: one Bot's orb, drawn (a compact row under its Bot has none).
   const oneOrb = useOneOrb(participantIds);
   const onOrb = oneOrb && (view !== "compact" || avatar);
-  // Under its Bot (a compact row with no avatar), the arcs at the title's corner say it.
+  // Under its Bot (a compact row with no avatar), the bold title alone says it.
   const underItsBot = view === "compact" && !avatar;
   const unreadDot =
     onOrb || underItsBot ? null : unread ? (
@@ -144,20 +143,6 @@ export function ChannelItemContent({
          */}
         {avatar ? (
           <span className="sr-only" data-slot="bot-name">{`${name}, `}</span>
-        ) : null}
-        {/*
-         * Under its Bot, something new: the waiting arcs, at the title's upper-left corner, hung
-         * from a place of no width (its `-mr-2` gives back the row's gap), so the title keeps its
-         * column.
-         */}
-        {underItsBot && unread ? (
-          <span
-            aria-hidden="true"
-            className="relative -mr-2 w-0 self-stretch"
-            data-slot="unread-arcs"
-          >
-            <span className="waiting-arcs-left" />
-          </span>
         ) : null}
         <span
           className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-normal"}`}
