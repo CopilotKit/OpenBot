@@ -878,7 +878,6 @@ describe.skipIf(!asked)(
               (url) => url.searchParams.get("artifact") === BUDGET_ID,
               { timeout: 10_000 },
             );
-            await page.waitForTimeout(500);
             await shoot(page, name("3-link-opened"));
             expect(new URL(page.url()).pathname).toBe(
               `/channel/${CONVERSATION}`,
