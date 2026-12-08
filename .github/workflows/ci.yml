@@ -804,6 +804,7 @@ jobs:
             app/tests/boot-screen.test.ts
             app/tests/bot-file-links-browser.test.tsx
             app/tests/bot-long-instructions-layout.test.tsx
+            app/tests/bot-not-synced-browser.test.tsx
             app/tests/bot-owner-lists-layout.test.tsx
             app/tests/bot-screen-sharp.test.tsx
             app/tests/bot-sharing-teams-layout.test.tsx
