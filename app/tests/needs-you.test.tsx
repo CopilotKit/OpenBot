@@ -91,6 +91,8 @@ type Item = {
   sourceLink: string | null;
   pingId: string | null;
   createdAt: string;
+  /** The check-in that found it. */
+  checkInId?: string;
 };
 
 type Task = {
@@ -172,6 +174,10 @@ let requests: unknown[] = [];
 let stalled: ReturnType<typeof activityOf>["inProgress"] = [];
 /** Whether the server runs task threads (OPENBOT_TASK_THREADS). Off, as a server is by default. */
 let taskThreads = false;
+/** The person's check-ins, as listCheckIns answers them. */
+let checkIns: unknown[] = [];
+/** The person's Chief of Staff's Bot, when they set one up. */
+let chiefOfStaffBot: string | null = null;
 const sent: { method: string; path: string }[] = [];
 /** Every read waits for this while a test holds it: the reads a write starts behind the screen. */
 let readsHeld: Promise<void> | null = null;
@@ -305,12 +311,29 @@ function serving() {
       return Response.json(activityOf({ inProgress: stalled }));
     const waiting = answerBotAttention(input, init, { bots: waitingBots });
     if (waiting) return waiting;
-    const schedules = answerScheduleLists(input, init);
+    const schedules = answerScheduleLists(input, init, { checkIns });
     if (schedules) return schedules;
+    if (path === `${ORGANIZATION_PATH}/people/me/chief-of-staff`)
+      return Response.json({
+        chiefOfStaff: chiefOfStaffBot
+          ? {
+              botId: chiefOfStaffBot,
+              name: "Chief of Staff",
+              conversationId: "c-chief",
+              checkInId: "check-in-chief",
+              createdAt: now,
+              lastRun: null,
+              nextSweepAt: now,
+              covered: 2,
+            }
+          : null,
+        off: null,
+      });
     const bots = answerBotsList(input, init, {
       visible: [
         { id: "inbox", name: "Inbox Bot", mine: true },
         { id: "ops", name: "Ops Bot", mine: true },
+        { id: "chief", name: "Chief of Staff", mine: true },
       ],
       hidden: [],
     });
@@ -329,6 +352,8 @@ beforeEach(() => {
   stalled = [];
   requests = [];
   taskThreads = false;
+  checkIns = [];
+  chiefOfStaffBot = null;
   // Work on it, Dismiss and a task's actions invalidate the app's one cache, so the lists draw from it.
   queryClient.clear();
 });
@@ -443,6 +468,68 @@ test("an item says what it is, why, which Bot found it and where, with Work on i
   const open = bots.getByRole("link", { name: "Open mail.example.com" });
   expect(open.getAttribute("href")).toBe("https://mail.example.com/1");
   expect(open.getAttribute("target")).toBe("_blank");
+});
+
+/** A check-in of `botId`'s, watching `subject` ("" for everything it reads). */
+const checkIn = (id: string, botId: string, subject: string) => ({
+  id,
+  botId,
+  conversationId: `c-${botId}`,
+  focus: "",
+  subject,
+  sourceLink: null,
+  enabled: true,
+  intervalMinutes: 60,
+  nextRunAt: now,
+  lastRunAt: null,
+  lastStatus: "idle",
+  lastError: null,
+  lastRun: null,
+  createdAt: now,
+  updatedAt: now,
+});
+
+test("a Bot's header says what its check-ins watch, never its own name again; the Chief of Staff's says it looks across your Bots", async () => {
+  /*
+   * Found in the end-to-end test: the Chief of Staff's check-in had its own name as its subject, and
+   * its header read "Chief of Staff · watching Chief of Staff".
+   */
+  chiefOfStaffBot = "chief";
+  checkIns = [
+    checkIn("check-in-chief", "chief", "Chief of Staff"),
+    checkIn("check-in-inbox", "inbox", "Inbox Bot"),
+    checkIn("check-in-ops", "ops", "the launch doc"),
+  ];
+  items = [
+    item({
+      id: "s-chief",
+      botId: "chief",
+      title: "Move Friday's review to make room for the launch",
+      checkInId: "check-in-chief",
+    }),
+    item({
+      id: "s-inbox",
+      title: "Send Dana the Q3 numbers",
+      checkInId: "check-in-inbox",
+    }),
+    item({
+      id: "s-ops",
+      botId: "ops",
+      title: "The launch doc lost its owner",
+      checkInId: "check-in-ops",
+    }),
+  ];
+  serving();
+  const { view, region } = await drawAll();
+  await view.findAllByText("Send Dana the Q3 numbers");
+  const bots = region("Bots page");
+  await bots.findByText("· looking across your Bots");
+  expect(bots.queryByText(/watching Chief of Staff/)).toBeNull();
+  // A subject that is only the Bot's own name says nothing more.
+  expect(bots.queryByText(/watching Inbox Bot/)).toBeNull();
+  expect(bots.getByText("· from its proactivity")).toBeTruthy();
+  // A subject of its own still says what it watches.
+  expect(bots.getByText("· watching the launch doc")).toBeTruthy();
 });
 
 test("Open names the site its link goes to, never the app the Bot read it with", async () => {

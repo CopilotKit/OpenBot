@@ -10,6 +10,7 @@ import {
   IconWebhook,
 } from "@/components/icons";
 import { KIND_ICON, KIND_LABEL } from "@/components/responsibilities/triggers";
+import { watchedSubject } from "@/lib/proactive";
 import { cn } from "@/lib/utils";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
 import { SettingsChangeCard, settingsChangeOf } from "./settings-change-card";
@@ -348,10 +349,12 @@ function checkInOf(value: unknown): CheckInShown | null {
   const id = text(checkIn?.id);
   if (!checkIn || !id) return null;
   const last = object(checkIn.lastRun);
+  const bot = botName(checkIn.bot);
   return {
     id,
-    bot: botName(checkIn.bot),
-    subject: text(checkIn.subject) ?? "",
+    bot,
+    // Never the Bot's own name again, as its page doesn't (lib/proactive.ts).
+    subject: watchedSubject(text(checkIn.subject), bot),
     focus: text(checkIn.focus) ?? "",
     enabled: checkIn.enabled !== false,
     every: text(checkIn.every) ?? "",
