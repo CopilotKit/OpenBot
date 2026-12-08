@@ -78,6 +78,7 @@ import {
 import { FailureNotice, isHeld } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { SEARCH_MAX } from "@/lib/people/queries";
+import { ComputerRetentionNotice } from "./computer-retention-notice";
 import {
   RestoreComputerDialog,
   WorkspaceSnapshotsSection,
@@ -369,6 +370,17 @@ export function ComputersPage({
 
   const body = (
     <>
+      {/*
+        First on a Bot's page, under the card that says whether its computer is on: losing its files
+        is the most urgent thing the page can say, and the folders and lists below are a scroll away.
+      */}
+      {agentId ? (
+        <ComputerRetentionNotice
+          botId={agentId}
+          className="mt-4"
+          enabled={noComputers === false}
+        />
+      ) : null}
       <FailureNotice
         className="mt-4"
         error={problem}

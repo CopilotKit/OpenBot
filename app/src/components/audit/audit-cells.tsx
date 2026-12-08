@@ -1737,6 +1737,9 @@ const DECISIONS: Record<string, string> = {
   "computer.resumed": "Started again",
   // Not "Allowed": nobody asked. OpenBot replaced it, and its files and sign-ins are kept.
   "computer.replaced": "Replaced by OpenBot",
+  // Not "Allowed": nobody asked. No Bot had used it for the set number of days, so OpenBot removed
+  // its files and sign-ins; the next Bot that needs it starts on a fresh one.
+  "computer.removed_unused": "Removed after going unused",
   "computer.network_refused": "Blocked by the network rules",
   "computer.terminal_command": "Typed by a person in control",
   "computer.reports_dropped": "Some of the record was lost",
