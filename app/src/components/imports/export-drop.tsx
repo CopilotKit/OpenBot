@@ -1,0 +1,204 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useEffect, useId, useRef, useState } from "react";
+import { IconCloudUpload, IconFile } from "@/components/icons";
+import type { ImportSourceEntry } from "@/components/imports/sources";
+import { Button } from "@/components/ui/button";
+import {
+  Progress,
+  ProgressLabel,
+  ProgressValue,
+} from "@/components/ui/progress";
+import type { AssistantImport } from "@/lib/api/generated/model";
+import { fileSize } from "@/lib/bug-reports/attachments";
+import { uploadExportMutationOptions } from "@/lib/imports/mutations";
+import { importListQueryOptions } from "@/lib/imports/queries";
+import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
+import { cn } from "@/lib/utils";
+import { queryClient } from "@/query-client";
+
+/** Where the upload has got: which file of how many, and its bytes. */
+type Sending = {
+  file: File;
+  index: number;
+  count: number;
+  sent: number;
+};
+
+/**
+ * Where a person adds their export: dropped on the box or picked with Choose file.
+ *
+ * The file goes up a part at a time (`uploadExport`), with its progress drawn as it goes. Several
+ * files (a large Claude export comes as several zips) go one after another, each its own import.
+ * Once the last is in and started, the server brings it in by itself and the screen moves on to
+ * it; until then leaving would stop the upload, so the screen says so and the page asks before it
+ * closes. A failure says why, and Try again sends the rest of the same files: an upload that
+ * stopped carries on from the parts that arrived.
+ */
+export function ExportDrop({
+  source,
+  onSendingChange,
+}: {
+  source: ImportSourceEntry;
+  /** Told when an upload starts and ends, so the screen can hold its Back link meanwhile. */
+  onSendingChange?: (sending: boolean) => void;
+}) {
+  const id = useId();
+  const picker = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
+  const earlier = useQuery(importListQueryOptions());
+  const upload = useMutation(uploadExportMutationOptions(queryClient));
+  const [sending, setSending] = useState<Sending | null>(null);
+  const [failed, setFailed] = useState<{
+    files: File[];
+    failure: Failure;
+  } | null>(null);
+  const [over, setOver] = useState(false);
+
+  useEffect(() => {
+    onSendingChange?.(sending !== null);
+    if (!sending) return;
+    // Closing the tab mid-upload stops it: the browser asks first, as every uploader's page does.
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [sending, onSendingChange]);
+
+  const send = async (files: File[]) => {
+    if (files.length === 0 || sending) return;
+    setFailed(null);
+    const started: AssistantImport[] = [];
+    for (const [index, file] of files.entries()) {
+      setSending({ file, index, count: files.length, sent: 0 });
+      try {
+        started.push(
+          await upload.mutateAsync({
+            file,
+            source: source.id,
+            earlier: earlier.data ?? [],
+            onProgress: (sent) =>
+              setSending({ file, index, count: files.length, sent }),
+          }),
+        );
+      } catch (thrown) {
+        setSending(null);
+        setFailed({
+          files: files.slice(index),
+          failure: failureOf(thrown, "Couldn't upload your file. Try again."),
+        });
+        return;
+      }
+    }
+    setSending(null);
+    const [only] = started;
+    if (started.length === 1 && only)
+      await navigate({
+        to: "/settings/imports/$importId",
+        params: { importId: only.id },
+      });
+    else await navigate({ to: "/settings/import" });
+  };
+
+  if (sending) {
+    const percent = Math.floor((sending.sent / sending.file.size) * 100);
+    return (
+      <div
+        className="mt-2 flex flex-col gap-3 rounded-lg border border-border p-4"
+        data-slot="export-upload"
+      >
+        <Progress value={percent}>
+          <ProgressLabel className="flex min-w-0 items-center gap-2">
+            <IconFile className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 truncate">{sending.file.name}</span>
+          </ProgressLabel>
+          <ProgressValue />
+        </Progress>
+        <p className="text-muted-foreground text-sm text-pretty">
+          {sending.count > 1
+            ? `Uploading file ${sending.index + 1} of ${sending.count}, ${fileSize(sending.sent)} of ${fileSize(sending.file.size)}. `
+            : `Uploading ${fileSize(sending.sent)} of ${fileSize(sending.file.size)}. `}
+          Keep this page open until it's done. The import carries on by itself
+          after that.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-2 flex flex-col gap-3">
+      <label
+        className={cn(
+          "flex cursor-pointer flex-col items-center gap-3 rounded-lg border border-dashed border-border px-4 py-8 text-center transition-colors hover:bg-muted/40",
+          over && "border-primary bg-muted/60",
+        )}
+        data-slot="export-drop"
+        htmlFor={`${id}-file`}
+        onDragLeave={() => setOver(false)}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setOver(true);
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          setOver(false);
+          const dropped = [...event.dataTransfer.files];
+          void send(source.file?.multiple ? dropped : dropped.slice(0, 1));
+        }}
+      >
+        <span className="flex size-10 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+          <IconCloudUpload className="size-5" />
+        </span>
+        <span className="flex flex-col gap-1">
+          <span className="font-medium text-sm">
+            {source.file?.multiple
+              ? "Drop your zip files here"
+              : "Drop your zip file here"}
+          </span>
+          <span className="text-muted-foreground text-sm">
+            {source.file?.multiple
+              ? "Add them as they came. There's no need to unzip them."
+              : "Add it as it came. There's no need to unzip it."}
+          </span>
+        </span>
+        <Button
+          onClick={() => picker.current?.click()}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          {source.file?.multiple ? "Choose files" : "Choose file"}
+        </Button>
+      </label>
+      <input
+        accept={source.file?.accept}
+        className="sr-only"
+        id={`${id}-file`}
+        multiple={source.file?.multiple ?? false}
+        onChange={(event) => {
+          const picked = [...(event.target.files ?? [])];
+          // The same file can be picked again, to carry on after a failure.
+          event.target.value = "";
+          void send(picked);
+        }}
+        ref={picker}
+        tabIndex={-1}
+        type="file"
+      />
+      {failed ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <p className="text-destructive text-sm" role="alert">
+            {failureSaid(failed.failure)}
+          </p>
+          <Button
+            onClick={() => void send(failed.files)}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            Try again
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
