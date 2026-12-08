@@ -41826,6 +41826,7 @@ components:
               description: The task's own conversation.
     WorkOnCheckInItemRequest:
       type: object
+      additionalProperties: false
       description: How to work on an item. Every field is optional; an empty body or none works on it as before.
       properties:
         startInConversation:

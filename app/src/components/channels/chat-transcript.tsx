@@ -98,6 +98,7 @@ import {
   ItemContent,
   ItemDescription,
   ItemMedia,
+  ItemTitle,
 } from "@/components/ui/item";
 import {
   MessageContent,
@@ -1234,8 +1235,8 @@ function LiveCheckIn({ refused = false }: { refused?: boolean }) {
  * conversation never shows that in the person's name (David, 2026-12-08). So this line says what
  * happened, start-aligned and muted like a routine's firing, and the Bot's own words follow it.
  *
- * The item is a chip of its own, with Proactivity's radar as its card has, so it reads as the item
- * and never as a message. In the narrow column the chip goes under the label rather than beside it.
+ * The item is the app's own outlined row (Item, xs), with Proactivity's radar as its card has, so it
+ * reads as the item and never as a message. In the narrow column it goes under the label.
  */
 function TurnOriginLine({ origin }: { origin: TurnOrigin }) {
   if (origin.kind === "routine")
@@ -1247,13 +1248,16 @@ function TurnOriginLine({ origin }: { origin: TurnOrigin }) {
       data-slot="turn-origin"
     >
       <span className="font-medium">You asked it to work on</span>
-      <span className="inline-flex min-w-0 max-w-full items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-card-foreground shadow-xs">
-        <IconRadar
-          aria-hidden
-          className="size-4 shrink-0 text-muted-foreground"
-        />
-        <span className="min-w-0 [overflow-wrap:anywhere]">{origin.title}</span>
-      </span>
+      <Item className="w-fit max-w-full" size="xs" variant="outline">
+        <ItemMedia variant="icon">
+          <IconRadar aria-hidden />
+        </ItemMedia>
+        <ItemContent>
+          <ItemTitle className="line-clamp-2 text-foreground [overflow-wrap:anywhere]">
+            {origin.title}
+          </ItemTitle>
+        </ItemContent>
+      </Item>
     </div>
   );
 }
