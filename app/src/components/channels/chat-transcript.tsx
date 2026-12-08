@@ -119,7 +119,12 @@ import {
 import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
 import { readFiring } from "@/lib/channels/routine-firing";
 import { readOutcome } from "@/lib/computers/activity";
-import { fileSize, kindLabel, sentFileOf } from "@/lib/computers/sent-file";
+import {
+  fileSize,
+  kindLabel,
+  sentFileOf,
+  sentFromPath,
+} from "@/lib/computers/sent-file";
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import { foreignCodingCall } from "@/lib/copilot/coding-calls";
 import { ToolPlaceContext } from "@/lib/copilot/tool-place";
@@ -3003,7 +3008,10 @@ export function ChatTranscript({
     // A file from the Bot's computer, or one it sent with its contents: the same answer.
     if (!isSendFileTool(item.toolCall.function.name)) return [];
     const file = sentFileOf(readOutcome(item.result));
-    return file ? [{ name: file.name, url: file.url }] : [];
+    if (!file) return [];
+    // Where it was sent from, so a link to original/a.csv is never revised/a.csv.
+    const path = sentFromPath(item.toolCall.function.arguments);
+    return [{ name: file.name, url: file.url, ...(path ? { path } : {}) }];
   });
   const sentKey = JSON.stringify(sent);
   if (sentKey !== sentRef.current.key)
