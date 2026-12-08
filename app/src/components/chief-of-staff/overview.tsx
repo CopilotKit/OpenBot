@@ -145,7 +145,7 @@ function RunsSection({ chiefOfStaff }: { chiefOfStaff: Configured }) {
           value={
             chiefOfStaff.nextSweepAt
               ? sweepWhen(chiefOfStaff.nextSweepAt)
-              : "None while Proactivity is off."
+              : "None while proactivity is off."
           }
         />
       </PageRows>
@@ -241,6 +241,7 @@ function CoverageSection({ off }: { off: string | null }) {
         <CoverageRows
           bots={bots}
           disabled={() => off === "admin" || update.isPending}
+          off={off}
           onEnabled={(bot, enabled) =>
             update.mutate({ botId: bot.botId, enabled })
           }

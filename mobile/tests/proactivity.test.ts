@@ -22,10 +22,13 @@ import {
   itemOutcome,
   kindOf,
   lastRunLine,
+  nextSweepLine,
   notUsefulRequest,
   offersFeedback,
+  offLine,
   originWords,
   SUGGEST_NEXT_STEP_TOOL,
+  showsProactivityOn,
   suggestedItemOf,
   workOnMessage,
 } from "../src/proactivity";
@@ -392,6 +395,33 @@ describe("every way in", () => {
     expect(items).toContain('pathname: "/item-feedback"');
     expect(source("app", "item-feedback.tsx")).toContain(
       "notUsefulRequest(reasons, ownWords)",
+    );
+  });
+});
+
+/*
+ * The admin switched proactivity off for everybody: the Chief of Staff's notice said "Proactivity"
+ * mid-sentence while a Bot's own page said "proactivity", and the Bots it covers still said
+ * Proactivity on. Every off line reads as the web app's does, and no Bot says it is on.
+ */
+describe("while proactivity is off for the person", () => {
+  test("the notice and the sweep line say proactivity in lower case mid-sentence, as the web app does", () => {
+    expect(offLine("admin").title).toBe(
+      "Your admin turned off proactivity for you.",
+    );
+    expect(offLine("person").title).toBe("You turned off proactivity.");
+    expect(nextSweepLine(null)).toBe("None while proactivity is off.");
+  });
+
+  test("no covered Bot says Proactivity on, whoever turned it off", () => {
+    const own = { proactive: true };
+    expect(showsProactivityOn(own, null)).toBe(true);
+    expect(showsProactivityOn(own, "admin")).toBe(false);
+    expect(showsProactivityOn(own, "person")).toBe(false);
+    expect(showsProactivityOn({ proactive: false }, null)).toBe(false);
+    // The screen draws the badge from this rule, not from the Bot's own setting alone.
+    expect(source("src", "chief-of-staff.tsx")).toContain(
+      "showsProactivityOn(bot, off)",
     );
   });
 });

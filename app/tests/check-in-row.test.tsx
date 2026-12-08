@@ -18,10 +18,17 @@ import {
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type * as React from "react";
+import { RoutineRow } from "@/components/routines/routine-row";
 import { CheckInRoutePage } from "@/components/suggestions/check-in-page";
 import { ProactiveResearchSettings } from "@/components/suggestions/proactive-panel";
+import type { ProactiveSetting } from "@/lib/proactive";
 import { queryClient } from "@/query-client";
-import { PREFERENCES_PATH, preferencesResponse } from "./accounts-api";
+import {
+  ME_PATH,
+  meResponse,
+  PREFERENCES_PATH,
+  preferencesResponse,
+} from "./accounts-api";
 import { answerBotsList } from "./bots-api";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { CHECK_INS_PATH, pathOf } from "./schedules-api";
@@ -86,6 +93,9 @@ let afterRun: LastRun | null = null;
 const writes: string[] = [];
 /** The Bots the list answers: OpenBot's own by default. */
 let listedBots: Record<string, unknown>[] = [];
+/** Whether an admin lets this person's Bots be proactive, and the person's own switch for all of them. */
+let allowed = true;
+let own: "on" | "off" = "on";
 
 const channel = (id: string, summary: string, task: boolean) => ({
   id,
@@ -118,8 +128,13 @@ function serving() {
     if (pathOf(path) === CHECK_INS_PATH)
       return Response.json({
         checkIns: settings,
-        allowed: true,
+        allowed,
         nextCursor: null,
+      });
+    // Who is signed in: their preferences are read once that is known.
+    if (path === ME_PATH)
+      return meResponse({
+        user: { id: "me", role: "user", email: "me@example.test", name: "Me" },
       });
     if (path === PREFERENCES_PATH)
       return preferencesResponse({
@@ -128,7 +143,7 @@ function serving() {
           selfHostBannerDismissed: true,
           narration: null,
           skin: "openbot",
-          proactive: "on",
+          proactive: own,
         },
       });
     if (path.split("?")[0] === CONVERSATIONS_PATH)
@@ -149,6 +164,8 @@ beforeEach(() => {
   runAnswer = { queued: true };
   afterRun = null;
   listedBots = [{ id: "expenses", name: "Expenses", endpoint: null }];
+  allowed = true;
+  own = "on";
   serving();
   // The app's one cache, which Run now's answer refreshes, as it does in the app.
   queryClient.clear();
@@ -348,4 +365,73 @@ test("a check-in on OpenBot's own Bot says nothing of another agent, and Run now
   ).toBeTruthy();
   expect(view.queryByText("Looks with its own agent")).toBeNull();
   expect(view.queryByText(OWN_AGENT)).toBeNull();
+});
+
+/** A proactive check as the Routines page and a Bot's page draw it, in the shared routine row. */
+const routineRow = () =>
+  inRouter(
+    <RoutineRow
+      row={{
+        kind: "check-in",
+        id: "p1",
+        agentId: "expenses",
+        checkIn: setting() as unknown as ProactiveSetting,
+      }}
+    />,
+  );
+
+/*
+ * The admin switched proactivity off for everybody. The Routines page still said "Checks every hour ·
+ * Next run in 52 minutes" with the switch on, and the check-in's page said "It looks on its own" under
+ * a switch that was on: every place that shows a Bot's proactivity says it is off, the admin's switch
+ * locks the check's own off as the person's switch in Notifications is, and nothing promises a run.
+ */
+test("while an admin has proactivity off, a check's routine row and its page say so, and its switch is off and locked", async () => {
+  allowed = false;
+  const row = routineRow();
+  expect(
+    await row.findByText("Turned off by your admin · Checks every hour"),
+  ).toBeTruthy();
+  expect(row.queryByText(/Next run/)).toBeNull();
+  const rowSwitch = row.getByRole("switch", { name: "Everything it reads" });
+  expect(rowSwitch.getAttribute("aria-checked")).toBe("false");
+  expect(rowSwitch.hasAttribute("data-disabled")).toBe(true);
+  cleanup();
+
+  const details = page();
+  expect(await details.findByText("Turned off by your admin")).toBeTruthy();
+  expect(
+    details.getByText(
+      "It looks again once your admin turns proactivity back on.",
+    ),
+  ).toBeTruthy();
+  expect(
+    details.queryByText(
+      "It looks on its own, and tells you when something needs you.",
+    ),
+  ).toBeNull();
+  const pageSwitch = details.getByRole("switch", { name: "Proactivity on" });
+  expect(pageSwitch.getAttribute("aria-checked")).toBe("false");
+  expect(pageSwitch.hasAttribute("data-disabled")).toBe(true);
+  expect(writes).toEqual([]);
+});
+
+test("while the person has proactivity off for all their Bots, a check's row and page say so, and its own switch stays theirs", async () => {
+  own = "off";
+  const row = routineRow();
+  expect(
+    await row.findByText("Off for all your Bots · Checks every hour"),
+  ).toBeTruthy();
+  expect(row.queryByText(/Next run/)).toBeNull();
+  const rowSwitch = row.getByRole("switch", { name: "Everything it reads" });
+  expect(rowSwitch.getAttribute("aria-checked")).toBe("true");
+  expect(rowSwitch.hasAttribute("data-disabled")).toBe(false);
+  cleanup();
+
+  const details = page();
+  expect(
+    await details.findByText(
+      "It looks again once you turn proactivity back on in Notifications.",
+    ),
+  ).toBeTruthy();
 });

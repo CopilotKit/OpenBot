@@ -161,7 +161,7 @@ export const proactivityPauseQueryOptions = (botId: string) =>
       (
         await getCheckInPause(organizationId(), botId, {
           signal,
-          fallback: "Couldn't load this Bot's Proactivity",
+          fallback: "Couldn't load this Bot's proactivity",
         })
       ).pause ?? null,
     // A check-in that pauses moves the Bot's work on (`activity`): read again then.

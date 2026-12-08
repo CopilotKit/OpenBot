@@ -281,13 +281,13 @@ test("a refused live check-in is put back framed, so it is drawn as one after a 
         afterMessageId: null,
         initiator: "check_in",
         message: { id: "live-1", text: FRAMED },
-        detail: "Your admin turned off Proactivity for you.",
+        detail: "Your admin turned off proactivity for you.",
         createdAt: "2026-12-07T09:00:00Z",
       } as never,
     ],
   );
   expect(messages[0]?.content).toBe(FRAMED);
   expect(refusals.get("live-1")).toBe(
-    "Your admin turned off Proactivity for you.",
+    "Your admin turned off proactivity for you.",
   );
 });

@@ -8,6 +8,7 @@ import {
   IconUsersGroup,
 } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
+import { useCheckInsBlocked } from "@/components/suggestions/proactive-panel";
 import {
   Item,
   ItemActions,
@@ -86,6 +87,7 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
   const checkIns = useQuery(proactiveSettingsQueryOptions());
   const pause = useQuery(proactivityPauseQueryOptions(agent.id));
   const note = useQuery(proactivityNoteQueryOptions(agent.id));
+  const blocked = useCheckInsBlocked();
   const sources = useQuery({ ...memorySourcesQueryOptions(), enabled: memory });
   const plugins = useBotPlugins(agent.id);
   const approvals = useQuery(approvalSettingsOptions());
@@ -137,18 +139,24 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
       to: "/bots/$agentId/proactivity",
       title: "Proactivity",
       icon: IconBulb,
-      // Paused says so first: it is the one thing on that page the person has to act on.
-      summary: pause.data
-        ? "Paused"
-        : note.data
-          ? countLabel(
-              note.data.content.split("\n").filter((line) => line.trim())
-                .length,
-              "thing learned",
-              "things learned",
-              "Nothing learned yet",
-            )
-          : "",
+      /*
+       * Proactivity turned off for all the person's Bots, by their admin or by them, says so first:
+       * none of this Bot's looks run then, whatever else it has. Then paused, the one thing on that
+       * page the person has to act on.
+       */
+      summary: blocked
+        ? blocked
+        : pause.data
+          ? "Paused"
+          : note.data
+            ? countLabel(
+                note.data.content.split("\n").filter((line) => line.trim())
+                  .length,
+                "thing learned",
+                "things learned",
+                "Nothing learned yet",
+              )
+            : "",
     },
     ...(memory
       ? [
