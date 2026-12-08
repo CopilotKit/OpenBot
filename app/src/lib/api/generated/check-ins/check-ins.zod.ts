@@ -738,6 +738,19 @@ export const ListCheckInItemsResponse = zod.object({
           createdAt: zod.iso
             .datetime({ offset: true })
             .describe("When it was raised."),
+          originBots: zod
+            .array(
+              zod
+                .object({
+                  id: zod.string().describe("The Bot's id."),
+                  name: zod.string().describe("The Bot's name."),
+                })
+                .describe("A Bot an item came from."),
+            )
+            .optional()
+            .describe(
+              "The Bots it came from, on an item a Bot raised from what other Bots found, as a Chief of Staff does: one Bot, or several when the same matter showed up in each. Absent on an item a Bot raised from its own reading, and from a server before Chief of Staff.",
+            ),
         })
         .describe(
           "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -834,6 +847,19 @@ export const StartCheckInItemResponse = zod.object({
       createdAt: zod.iso
         .datetime({ offset: true })
         .describe("When it was raised."),
+      originBots: zod
+        .array(
+          zod
+            .object({
+              id: zod.string().describe("The Bot's id."),
+              name: zod.string().describe("The Bot's name."),
+            })
+            .describe("A Bot an item came from."),
+        )
+        .optional()
+        .describe(
+          "The Bots it came from, on an item a Bot raised from what other Bots found, as a Chief of Staff does: one Bot, or several when the same matter showed up in each. Absent on an item a Bot raised from its own reading, and from a server before Chief of Staff.",
+        ),
     })
     .describe(
       "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -927,6 +953,19 @@ export const WorkOnCheckInItemResponse = zod
         createdAt: zod.iso
           .datetime({ offset: true })
           .describe("When it was raised."),
+        originBots: zod
+          .array(
+            zod
+              .object({
+                id: zod.string().describe("The Bot's id."),
+                name: zod.string().describe("The Bot's name."),
+              })
+              .describe("A Bot an item came from."),
+          )
+          .optional()
+          .describe(
+            "The Bots it came from, on an item a Bot raised from what other Bots found, as a Chief of Staff does: one Bot, or several when the same matter showed up in each. Absent on an item a Bot raised from its own reading, and from a server before Chief of Staff.",
+          ),
       })
       .describe(
         "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -1042,6 +1081,19 @@ export const DismissCheckInItemResponse = zod.object({
       createdAt: zod.iso
         .datetime({ offset: true })
         .describe("When it was raised."),
+      originBots: zod
+        .array(
+          zod
+            .object({
+              id: zod.string().describe("The Bot's id."),
+              name: zod.string().describe("The Bot's name."),
+            })
+            .describe("A Bot an item came from."),
+        )
+        .optional()
+        .describe(
+          "The Bots it came from, on an item a Bot raised from what other Bots found, as a Chief of Staff does: one Bot, or several when the same matter showed up in each. Absent on an item a Bot raised from its own reading, and from a server before Chief of Staff.",
+        ),
     })
     .describe(
       "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
