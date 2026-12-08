@@ -121,9 +121,10 @@ function UploadNotice({
               <OutcomeLine skill={skill} />
             </li>
           ))}
-          {result.notes.map((note) => (
-            <li className="text-muted-foreground" key={note.code}>
-              {note.message}
+          {/* A note is the server's word on the upload (files it left out), never a failure. */}
+          {result.notes.map(({ code, message }) => (
+            <li className="text-muted-foreground" key={code}>
+              {message}
             </li>
           ))}
         </ul>
