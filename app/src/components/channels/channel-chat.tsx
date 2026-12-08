@@ -114,6 +114,7 @@ import {
   isTurnWork,
   letGoHere,
   serverCarriesTurn,
+  serverRunsHere,
   stopCarriedTurn,
   turnAnswered,
   waitsOnPerson,
@@ -156,6 +157,7 @@ import {
   unansweredToolCalls,
   withStoredAnswers,
 } from "@/lib/copilot/repair-history";
+import { holdPartOfHistory } from "@/lib/copilot/run-parts";
 import { releaseServerOwnedInterrupts } from "@/lib/copilot/server-owned-interrupts";
 import { watchSnapshotRemovals } from "@/lib/copilot/snapshot-removed";
 import {
@@ -179,7 +181,6 @@ import {
   TURN_INTERRUPTED,
   threadBusy,
 } from "@/lib/copilot/stopped-turn";
-import { holdPartOfHistory } from "@/lib/copilot/run-parts";
 import {
   HISTORY_PAGE,
   HISTORY_READ_CEILING_MS,
@@ -2390,13 +2391,25 @@ export function ChannelChat({
   );
   // The last of the server's runs this conversation followed, which says how its carried turn ended.
   const lastCarriedRun = useRef<string | null>(null);
+  /*
+   * A RUN NOBODY TYPED, STREAMED HERE AS A PERSON'S OWN TURN IS. Besides the turn above, the server
+   * runs a routine firing into this conversation, which its work lists as the routine it is. Found in
+   * the end-to-end test of the Chief of Staff: while the server ran a turn in an open conversation,
+   * the page showed at most that it was working.
+   */
+  const serverRuns = serverRunsHere(
+    channel.work?.filter((entry) => entry.key !== stoppedCarried),
+  );
+  const serverRunsRef = useRef(serverRuns);
+  serverRunsRef.current = serverRuns;
   useEffect(() => {
-    if (!carriedByServer || !isReady) return;
+    if (!serverRuns || !isReady) return;
     let current = true;
     void (async () => {
       // After the conversation has joined its thread: a run going then streams in through that join.
       await joinSettled();
-      while (current && carriedByServerRef.current) {
+      let waitMs = CARRY_ON_FIRST_LOOK_MS;
+      while (current && serverRunsRef.current) {
         const target = agentRef.current;
         // This tab's own turn follows the server's runs itself (`deliver`), and a join is a run.
         const busyHere = turnsRef.current > 0 || target.isRunning;
@@ -2410,14 +2423,24 @@ export function ChannelChat({
                 whileObserved(target, () => joinKept(copilotkit, target)),
               quietMs: quietRunPeriod.ms,
               stopped: () =>
-                !current || !carriedByServerRef.current || turnsRef.current > 0,
+                !current || !serverRunsRef.current || turnsRef.current > 0,
             });
+        if (!current) return;
         if (followed !== null) {
-          lastCarriedRun.current = followed;
+          if (carriedByServerRef.current) lastCarriedRun.current = followed;
+          waitMs = CARRY_ON_FIRST_LOOK_MS;
           continue;
         }
-        // Nothing going yet: asked again when the conversation's work next changes, or after a while.
-        await nextRosterChange(quietRunPeriod.ms);
+        /*
+         * NOTHING TO JOIN YET: ASKED AGAIN SOON. The server says it is running the turn as the turn
+         * starts, before the Bot is built and its run begins, so a page that asks at once hears that
+         * no run is going. It used to ask again only when the roster next changed or a quiet period
+         * (45 s) went by, and a Chief of Staff's whole first look could stream nothing for that long.
+         * Asked again soon and less often the longer none is, as the carry-on after an approval is,
+         * or at once when the roster changes.
+         */
+        await nextRosterChange(waitMs);
+        waitMs = Math.min(waitMs * 2, CARRY_ON_LOOK_CAP_MS);
       }
       // The turn is over: what the server wrote is read, its answer among it.
       if (current) pullHistoryRef.current?.();
@@ -2425,7 +2448,7 @@ export function ChannelChat({
     return () => {
       current = false;
     };
-  }, [carriedByServer, isReady, channel.id, copilotkit, joinSettled]);
+  }, [serverRuns, isReady, channel.id, copilotkit, joinSettled]);
   /*
    * A TURN CUT OFF HERE THAT THE SERVER CARRIED TO ITS ANSWER NO LONGER SAYS IT STOPPED. Its notice
    * is put away while the server works (`stoppedTurn`), and comes back once the server is done only
