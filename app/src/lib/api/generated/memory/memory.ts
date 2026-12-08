@@ -26,6 +26,8 @@ import type {
   DeleteMemorySourceHeaders,
   ForbiddenResponse,
   IdempotencyConflictResponse,
+  ImportMemoriesHeaders,
+  ImportMemoriesRequest,
   InvalidMemoryResponse,
   InvalidMemorySourceResponse,
   InvalidRequestResponse,
@@ -33,6 +35,7 @@ import type {
   ListMemorySourceToolsParams,
   ListMemorySourcesParams,
   Memory,
+  MemoryImport,
   MemoryListUnavailableResponse,
   MemoryNotFoundResponse,
   MemoryOwnOnlyResponse,
@@ -1733,6 +1736,167 @@ export const useSyncMemorySource = <
   TContext
 > => {
   return useMutation(getSyncMemorySourceMutationOptions(options), queryClient);
+};
+export const getImportMemoriesUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/memory-imports`;
+};
+
+/**
+ * Read what another assistant (ChatGPT, Claude, Gemini, Grok) answered to OpenBot's memory prompt, pasted in whole, and keep it: each fact about the person as a memory of theirs, and the instructions they gave it added to their standing instructions, under what they already wrote. The answer is read by the model the person's Bots answer on, and split by its lines where there is none or it fails. Imported memories are the person's own and reviewed, so every Bot of theirs recalls them at once. Sending the same answer again adds nothing: a memory already kept, in any case or spacing, or already forgotten, is left alone, and so are instructions already there. Instructions that would take standing instructions past 4,000 characters are kept as memories instead. Where OpenBot keeps no memory (a single-person OpenBot), the facts are added to standing instructions as a list instead, as far as they fit, and keptIn says so. Only the person themselves may import into their memory.
+ * @summary Bring in memories from another assistant
+ */
+export const importMemories = async (
+  organizationId: string,
+  personId: string,
+  importMemoriesRequest: ImportMemoriesRequest,
+  headers: ImportMemoriesHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<MemoryImport> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<MemoryImport>(
+    getImportMemoriesUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(importMemoriesRequest),
+    },
+  );
+};
+
+export const getImportMemoriesMutationKey = () => ["importMemories"] as const;
+
+export const getImportMemoriesMutationOptions = <
+  TError =
+    | InvalidMemoryResponse
+    | UnauthenticatedResponse
+    | MemoryOwnOnlyResponse
+    | MemoryNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof importMemories>>,
+    TError,
+    ImportMemoriesMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof importMemories>>,
+  TError,
+  ImportMemoriesMutationVariables,
+  TContext
+> => {
+  const mutationKey = getImportMemoriesMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof importMemories>>,
+    ImportMemoriesMutationVariables
+  > = (props) => {
+    const { organizationId, personId, data, headers } = props ?? {};
+
+    return importMemories(
+      organizationId,
+      personId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ImportMemoriesMutationResult = NonNullable<
+  Awaited<ReturnType<typeof importMemories>>
+>;
+export type ImportMemoriesMutationBody = ImportMemoriesRequest;
+export type ImportMemoriesMutationError =
+  | InvalidMemoryResponse
+  | UnauthenticatedResponse
+  | MemoryOwnOnlyResponse
+  | MemoryNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type ImportMemoriesMutationVariables = {
+  organizationId: string;
+  personId: string;
+  data: ImportMemoriesRequest;
+  headers: ImportMemoriesHeaders;
+};
+
+/**
+ * @summary Bring in memories from another assistant
+ */
+export const useImportMemories = <
+  TError =
+    | InvalidMemoryResponse
+    | UnauthenticatedResponse
+    | MemoryOwnOnlyResponse
+    | MemoryNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof importMemories>>,
+      TError,
+      ImportMemoriesMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof importMemories>>,
+  TError,
+  ImportMemoriesMutationVariables,
+  TContext
+> => {
+  return useMutation(getImportMemoriesMutationOptions(options), queryClient);
 };
 export const getListMemorySourceToolsUrl = (
   organizationId: string,
