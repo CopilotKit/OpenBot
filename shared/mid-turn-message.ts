@@ -106,6 +106,8 @@ export function forTheModel<
 export function asTheyWrote<
   M extends { id?: unknown; role?: unknown; content?: unknown },
 >(messages: M[]): M[] {
+  // Read on every step of a long turn: a conversation with none is not copied.
+  if (!messages.some((message) => isMidTurnMessage(message))) return messages;
   let changed = false;
   const kept = messages.map((message) => {
     if (
