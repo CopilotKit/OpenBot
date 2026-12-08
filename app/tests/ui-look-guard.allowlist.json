@@ -58,9 +58,6 @@
   "components/channels/conversation-intro.tsx": {
     "text": 1
   },
-  "components/channels/group-chat.tsx": {
-    "cornerStep": 1
-  },
   "components/channels/transcript-rail.tsx": {
     "cornerStep": 1
   },

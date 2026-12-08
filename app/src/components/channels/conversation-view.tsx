@@ -24,7 +24,10 @@ import {
   reduceQueue,
 } from "@/components/channels/composer";
 import { StillWorkingError } from "@/components/channels/composer/queue";
-import { ComposerColumn } from "@/components/channels/conversation-columns";
+import {
+  ComposerAttachment,
+  ComposerColumn,
+} from "@/components/channels/conversation-columns";
 import {
   NotifyPrompt,
   notifyPromptAnswered,
@@ -89,8 +92,7 @@ export function ConversationView({
   /** Shown above the composer. An error, or why this conversation is read-only. */
   notice?: ReactNode;
   /**
-   * A drawer on the composer's top edge, for what the next message answers: a little narrower than
-   * the composer, and tucked under it, so the two read as one control.
+   * A question card immediately above the composer, for what the next message answers.
    */
   attached?: ReactNode;
   /**
@@ -837,24 +839,13 @@ export function ConversationView({
           <StarPrompt />
         )}
         {/*
-         * THE DRAWER IS THE LAST THING ABOVE THE COMPOSER, AND THE STARTER TASKS STEP ASIDE FOR IT.
-         *
-         * It is tucked under the composer (`-mb-4`, no bottom border), so anything drawn between the
-         * two lands on its open bottom edge. The starter tasks and the notifications offer used to
-         * sit there, and the question the Bot was waiting on read as cut off behind them.
-         *
          * The starter tasks give way rather than move above the drawer: while the Bot waits on an
          * answer they cannot start anything (`channel-chat.tsx` disables them), they look the same
          * disabled, and in the Desktop's default window the room belongs to the question. They come
          * back when it is answered or dismissed.
          */}
         {attached ? (
-          <div
-            className="mx-5 -mb-4 rounded-t-xl border border-border border-b-0 bg-muted pb-4"
-            data-slot="composer-drawer"
-          >
-            {attached}
-          </div>
+          <ComposerAttachment>{attached}</ComposerAttachment>
         ) : (
           starterSuggestions
         )}

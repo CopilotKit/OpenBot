@@ -42,3 +42,15 @@ export function ComposerColumn({ children }: { children: ReactNode }) {
     </div>
   );
 }
+
+/** A question card above, and visually separate from, the composer that answers it. */
+export function ComposerAttachment({ children }: { children: ReactNode }) {
+  return (
+    <div
+      className="mb-2 rounded-xl border border-border bg-muted"
+      data-slot="composer-drawer"
+    >
+      {children}
+    </div>
+  );
+}
