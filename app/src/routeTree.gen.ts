@@ -92,6 +92,7 @@ import { Route as AuthedAppGroupChannelIdRouteImport } from './routes/_authed/_a
 import { Route as AuthedAppGroupNewRouteImport } from './routes/_authed/_app/group/new'
 import { Route as AuthedAppInvitationsIndexRouteImport } from './routes/_authed/_app/invitations.index'
 import { Route as AuthedAppInvitationsInvitationIdRouteImport } from './routes/_authed/_app/invitations.$invitationId'
+import { Route as AuthedAppMemoryImportRouteImport } from './routes/_authed/_app/memory_.import'
 import { Route as AuthedAppReconnectAppIdRouteImport } from './routes/_authed/_app/reconnect_.$appId'
 import { Route as AuthedAppRoutinesNewRouteImport } from './routes/_authed/_app/routines_.new'
 import { Route as AuthedAppSScreenRouteImport } from './routes/_authed/_app/s/$screen'
@@ -596,6 +597,11 @@ const AuthedAppInvitationsInvitationIdRoute =
     path: '/invitations/$invitationId',
     getParentRoute: () => AuthedAppRoute,
   } as any)
+const AuthedAppMemoryImportRoute = AuthedAppMemoryImportRouteImport.update({
+  id: '/memory_/import',
+  path: '/memory/import',
+  getParentRoute: () => AuthedAppRoute,
+} as any)
 const AuthedAppReconnectAppIdRoute = AuthedAppReconnectAppIdRouteImport.update({
   id: '/reconnect_/$appId',
   path: '/reconnect/$appId',
@@ -1106,6 +1112,7 @@ export interface FileRoutesByFullPath {
   '/group/$channelId': typeof AuthedAppGroupChannelIdRoute
   '/group/new': typeof AuthedAppGroupNewRoute
   '/invitations/$invitationId': typeof AuthedAppInvitationsInvitationIdRoute
+  '/memory/import': typeof AuthedAppMemoryImportRoute
   '/reconnect/$appId': typeof AuthedAppReconnectAppIdRoute
   '/routines/new': typeof AuthedAppRoutinesNewRoute
   '/s/$screen': typeof AuthedAppSScreenRoute
@@ -1261,6 +1268,7 @@ export interface FileRoutesByTo {
   '/group/$channelId': typeof AuthedAppGroupChannelIdRoute
   '/group/new': typeof AuthedAppGroupNewRoute
   '/invitations/$invitationId': typeof AuthedAppInvitationsInvitationIdRoute
+  '/memory/import': typeof AuthedAppMemoryImportRoute
   '/reconnect/$appId': typeof AuthedAppReconnectAppIdRoute
   '/routines/new': typeof AuthedAppRoutinesNewRoute
   '/s/$screen': typeof AuthedAppSScreenRoute
@@ -1422,6 +1430,7 @@ export interface FileRoutesById {
   '/_authed/_app/group/$channelId': typeof AuthedAppGroupChannelIdRoute
   '/_authed/_app/group/new': typeof AuthedAppGroupNewRoute
   '/_authed/_app/invitations/$invitationId': typeof AuthedAppInvitationsInvitationIdRoute
+  '/_authed/_app/memory_/import': typeof AuthedAppMemoryImportRoute
   '/_authed/_app/reconnect_/$appId': typeof AuthedAppReconnectAppIdRoute
   '/_authed/_app/routines_/new': typeof AuthedAppRoutinesNewRoute
   '/_authed/_app/s/$screen': typeof AuthedAppSScreenRoute
@@ -1581,6 +1590,7 @@ export interface FileRouteTypes {
     | '/group/$channelId'
     | '/group/new'
     | '/invitations/$invitationId'
+    | '/memory/import'
     | '/reconnect/$appId'
     | '/routines/new'
     | '/s/$screen'
@@ -1736,6 +1746,7 @@ export interface FileRouteTypes {
     | '/group/$channelId'
     | '/group/new'
     | '/invitations/$invitationId'
+    | '/memory/import'
     | '/reconnect/$appId'
     | '/routines/new'
     | '/s/$screen'
@@ -1896,6 +1907,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/group/$channelId'
     | '/_authed/_app/group/new'
     | '/_authed/_app/invitations/$invitationId'
+    | '/_authed/_app/memory_/import'
     | '/_authed/_app/reconnect_/$appId'
     | '/_authed/_app/routines_/new'
     | '/_authed/_app/s/$screen'
@@ -2569,6 +2581,13 @@ declare module '@tanstack/react-router' {
       path: '/invitations/$invitationId'
       fullPath: '/invitations/$invitationId'
       preLoaderRoute: typeof AuthedAppInvitationsInvitationIdRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/memory_/import': {
+      id: '/_authed/_app/memory_/import'
+      path: '/memory/import'
+      fullPath: '/memory/import'
+      preLoaderRoute: typeof AuthedAppMemoryImportRouteImport
       parentRoute: typeof AuthedAppRoute
     }
     '/_authed/_app/reconnect_/$appId': {
@@ -3324,6 +3343,7 @@ interface AuthedAppRouteChildren {
   AuthedAppGroupChannelIdRoute: typeof AuthedAppGroupChannelIdRoute
   AuthedAppGroupNewRoute: typeof AuthedAppGroupNewRoute
   AuthedAppInvitationsInvitationIdRoute: typeof AuthedAppInvitationsInvitationIdRoute
+  AuthedAppMemoryImportRoute: typeof AuthedAppMemoryImportRoute
   AuthedAppReconnectAppIdRoute: typeof AuthedAppReconnectAppIdRoute
   AuthedAppRoutinesNewRoute: typeof AuthedAppRoutinesNewRoute
   AuthedAppSScreenRoute: typeof AuthedAppSScreenRoute
@@ -3392,6 +3412,7 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppGroupChannelIdRoute: AuthedAppGroupChannelIdRoute,
   AuthedAppGroupNewRoute: AuthedAppGroupNewRoute,
   AuthedAppInvitationsInvitationIdRoute: AuthedAppInvitationsInvitationIdRoute,
+  AuthedAppMemoryImportRoute: AuthedAppMemoryImportRoute,
   AuthedAppReconnectAppIdRoute: AuthedAppReconnectAppIdRoute,
   AuthedAppRoutinesNewRoute: AuthedAppRoutinesNewRoute,
   AuthedAppSScreenRoute: AuthedAppSScreenRoute,

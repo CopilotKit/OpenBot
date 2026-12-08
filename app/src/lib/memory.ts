@@ -10,6 +10,7 @@ import {
   createMemorySource,
   deleteMemory as deleteMemoryOperation,
   deleteMemorySource,
+  importMemories as importMemoriesOperation,
   listMemories,
   listMemorySources,
   listMemorySourceTools,
@@ -21,9 +22,12 @@ import type {
   MemorySource as ApiMemorySource,
   MemorySourceTool as ApiMemorySourceTool,
   CreateMemorySourceRequest,
+  ImportMemoriesRequest,
   Memory,
+  MemoryImport,
   UpdateMemoryRequest,
 } from "@/lib/api/generated/model";
+import { settingsKeys } from "@/lib/settings/queries";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
@@ -191,6 +195,25 @@ export const deleteMemory = (id: string) =>
     { fallback: "Could not forget this memory" },
   );
 
+/** What an import kept, and where: the API's `MemoryImport`. */
+export type MemoryImportResult = MemoryImport;
+/** What another assistant answered to the memory prompt, and which assistant it was. */
+export type MemoryImportInput = ImportMemoriesRequest;
+
+/**
+ * Bring in what another assistant answered to the memory prompt: its facts into the person's
+ * memory (their standing instructions where OpenBot keeps no memory), its instructions under their
+ * standing instructions. Pressing it twice, or pasting the same answer again, adds nothing.
+ */
+export const importMemories = (input: MemoryImportInput) =>
+  importMemoriesOperation(
+    organizationId(),
+    ME,
+    input,
+    { "Idempotency-Key": idempotencyKey() },
+    { fallback: "Couldn't bring in that answer" },
+  );
+
 /** Start reading one of a Bot's connected apps' actions as a memory source, and read it once now. */
 export const addMemorySource = (input: CreateMemorySourceRequest) =>
   createMemorySource(
@@ -353,6 +376,23 @@ export const deleteMemoryMutationOptions = (queryClient: QueryClient) =>
         memories.filter((memory) => memory.id !== id),
       ),
     onSettled: () => refreshMemory(queryClient),
+  });
+
+/**
+ * Bring in another assistant's answer. Memory and standing instructions are both read again
+ * afterwards, since either may have changed.
+ */
+export const importMemoriesMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationFn: importMemories,
+    onSettled: () => {
+      refreshMemory(queryClient);
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: settingsKeys.instructions(),
+        }),
+      );
+    },
   });
 
 /** One source as the server answered it, in its place in the list, or added at the end. */

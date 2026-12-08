@@ -553,6 +553,7 @@ jobs:
             app/tests/large-picture-tile.test.tsx
             app/tests/maths-rendering.test.tsx
             app/tests/memory-card-layout.test.tsx
+            app/tests/memory-prompt-import-layout.test.tsx
             app/tests/model-picker-phone-layout.test.tsx
             app/tests/needs-you-board-layout.test.tsx
             app/tests/onboarding-orb-room.test.tsx

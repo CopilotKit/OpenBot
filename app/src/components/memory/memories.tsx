@@ -538,7 +538,7 @@ function NeedsReview() {
  * One memory: the fact itself, then where it came from. Whether Bots use it is a switch; editing
  * its words opens a dialog, and confirming or forgetting it are the buttons beneath.
  */
-function MemoryRow({
+export function MemoryRow({
   memory,
   botName,
   source,
@@ -582,6 +582,16 @@ function MemoryRow({
     imported && sourceName && memory.provenance.startsWith(`${sourceName}: `)
       ? memory.provenance.slice(sourceName.length + 2)
       : memory.provenance;
+  /*
+   * Brought from another assistant ("Imported from ChatGPT"): the first line already says where it
+   * came from, and there is no source to turn off or record to open, so no second line saying it
+   * again.
+   */
+  const saysWhereAlready =
+    !source &&
+    !memory.sourceLink &&
+    !!memory.sourceApp &&
+    memory.provenance.includes(memory.sourceApp);
   return (
     <Item size="sm">
       <ItemContent>
@@ -612,7 +622,7 @@ function MemoryRow({
           · {status}
           {needsReview ? <NeedsReview /> : null}
         </ItemDescription>
-        {imported && (
+        {imported && !saysWhereAlready && (
           <ItemDescription className="line-clamp-none">
             {source
               ? `Read in by ${botName} from ${source.title}`
