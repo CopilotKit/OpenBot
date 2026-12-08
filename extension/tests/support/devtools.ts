@@ -100,8 +100,10 @@ export async function launchChromium(dist: string): Promise<{
       "--no-first-run",
       "--no-default-browser-check",
       "--window-size=1280,860",
-      // Playwright's image runs as root, where Chromium's sandbox will not start.
-      ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []),
+      // No sandbox, as Playwright launches Chromium unless told otherwise (chromiumSandbox defaults
+      // to false): it will not start as root in Playwright's image, nor as the runner's user on
+      // Ubuntu 23.10 and later, where AppArmor holds back unprivileged user namespaces.
+      "--no-sandbox",
       "about:blank",
     ],
     { stdout: "ignore", stderr: "pipe" },
