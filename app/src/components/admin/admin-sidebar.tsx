@@ -16,6 +16,7 @@ import {
   SidebarMenuItem,
   SidebarRail,
 } from "@/components/ui/sidebar";
+import { useBackToApp } from "@/lib/history-trail";
 import { managePaths } from "@/lib/manage-paths";
 
 const appLinkOptions = { to: "/" } satisfies LinkOptions;
@@ -37,6 +38,8 @@ export function AdminSidebar({
    * open by `AccessRequestWatch`, which reads the same list on a timer and on focus.
    */
   const waiting = usePendingRequestCounts()?.total ?? 0;
+  // Back to the page Admin was opened from, through Settings too; Home without one.
+  const backToApp = useBackToApp();
   return (
     <Sidebar variant="inset" {...props}>
       {/*
@@ -53,7 +56,14 @@ export function AdminSidebar({
           <SidebarMenuItem>
             <SidebarMenuButton
               render={(props) => (
-                <Link {...appLinkOptions} {...props}>
+                <Link
+                  {...appLinkOptions}
+                  {...props}
+                  onClick={(event) => {
+                    backToApp(event);
+                    props.onClick?.(event);
+                  }}
+                >
                   <IconArrowLeft className="mr-2 h-4 w-4" />
                   Back to app
                 </Link>
