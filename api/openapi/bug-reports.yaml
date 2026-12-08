@@ -536,9 +536,9 @@ components:
           minLength: 1
           maxLength: 64
           description: >-
-            CopilotKit's issue for the report, such as FOR-123, in the
-            answer to createBugReport: the one to quote when talking to
-            CopilotKit about it. Absent from an OpenBot older than it.
+            The report's issue at OpenBot by CopilotKit, such as FOR-123, in
+            the answer to createBugReport: the one to quote about it. Absent
+            from an OpenBot older than it.
     BugReportPage:
       type: object
       required: [bugReports, nextCursor]

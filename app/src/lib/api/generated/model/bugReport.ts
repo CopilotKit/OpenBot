@@ -30,7 +30,7 @@ export interface BugReport {
   /** Where the report went, in the answer to createBugReport: copilotkit, the people who make OpenBot. Absent from an OpenBot older than it, which kept the report for the organization's admins. Read a value you don't know as sent. */
   sentTo?: string;
   /**
-   * CopilotKit's issue for the report, such as FOR-123, in the answer to createBugReport: the one to quote when talking to CopilotKit about it. Absent from an OpenBot older than it.
+   * The report's issue at OpenBot by CopilotKit, such as FOR-123, in the answer to createBugReport: the one to quote about it. Absent from an OpenBot older than it.
    * @minLength 1
    * @maxLength 64
    */

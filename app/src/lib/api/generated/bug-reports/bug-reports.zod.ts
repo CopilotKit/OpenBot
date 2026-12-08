@@ -229,7 +229,7 @@ export const CreateBugReportResponse = zod
       .max(createBugReportResponseIssueMax)
       .optional()
       .describe(
-        "CopilotKit's issue for the report, such as FOR-123, in the answer to createBugReport: the one to quote when talking to CopilotKit about it. Absent from an OpenBot older than it.",
+        "The report's issue at OpenBot by CopilotKit, such as FOR-123, in the answer to createBugReport: the one to quote about it. Absent from an OpenBot older than it.",
       ),
   })
   .describe(
@@ -379,7 +379,7 @@ export const ListBugReportsResponse = zod.object({
           .max(listBugReportsResponseBugReportsItemIssueMax)
           .optional()
           .describe(
-            "CopilotKit's issue for the report, such as FOR-123, in the answer to createBugReport: the one to quote when talking to CopilotKit about it. Absent from an OpenBot older than it.",
+            "The report's issue at OpenBot by CopilotKit, such as FOR-123, in the answer to createBugReport: the one to quote about it. Absent from an OpenBot older than it.",
           ),
       })
       .describe(
@@ -483,7 +483,7 @@ export const GetBugReportResponse = zod
       .max(getBugReportResponseIssueMax)
       .optional()
       .describe(
-        "CopilotKit's issue for the report, such as FOR-123, in the answer to createBugReport: the one to quote when talking to CopilotKit about it. Absent from an OpenBot older than it.",
+        "The report's issue at OpenBot by CopilotKit, such as FOR-123, in the answer to createBugReport: the one to quote about it. Absent from an OpenBot older than it.",
       ),
   })
   .describe(
