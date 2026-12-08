@@ -16,6 +16,10 @@ import { approvalInboxResponse } from "./approvals-api";
 import { botGrantsResponse } from "./bot-grants-api";
 import { answerTeamBots, teamBotOf } from "./bots-api";
 import {
+  installDesktopShell,
+  removeDesktopShell,
+} from "./desktop-shell.fixture";
+import {
   MEMORY,
   memoryContract,
   memorySourceBody,
@@ -354,6 +358,61 @@ test("the personal edition's Setup row names the Bot's framework, not the harnes
   const view = draw(ON_HARNESS);
   expect(await view.findByText("Runs on LangChain")).toBeTruthy();
   expect(view.queryByText("agent-harness:4206")).toBeNull();
+});
+
+/**
+ * OpenBot Desktop, and what the server says of folders on this computer: `desktop` is whether OpenBot
+ * Desktop runs this OpenBot, the one place a Bot is given folders.
+ */
+function inDesktop(desktop: boolean) {
+  installDesktopShell();
+  const served = global.fetch;
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input).endsWith("/people/me/host-access")
+      ? Response.json({
+          connected: desktop,
+          desktop,
+          grants: [],
+          pending: [],
+        })
+      : served(input, init)) as unknown as typeof fetch;
+}
+
+/*
+ * FOUND IN DOGFOODING (8 Dec 2026): in OpenBot Desktop connected to OpenBot Cloud, the row read
+ * "Folders on this computer, and its browser", and its page had no folders, because only an OpenBot
+ * that Desktop runs on the computer can reach it. Connected, the rows are the web's.
+ */
+test("in OpenBot Desktop connected to a server, a Bot's page offers no folders on this computer", async () => {
+  serving("user");
+  inDesktop(false);
+  try {
+    const view = draw(BOT);
+    expect(await view.findByText("Reaching you")).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(
+      view.queryByText("Folders on this computer, and its browser"),
+    ).toBeNull();
+    expect(view.container.querySelector('a[href$="/computer"]')).toBeNull();
+  } finally {
+    removeDesktopShell();
+  }
+});
+
+test("in OpenBot Desktop running OpenBot on this computer, a Bot's page offers its folders", async () => {
+  serving("user");
+  inDesktop(true);
+  try {
+    const view = draw(BOT);
+    expect(
+      await view.findByText("Folders on this computer, and its browser"),
+    ).toBeTruthy();
+    expect(view.getByText("Computer").closest("a")?.getAttribute("href")).toBe(
+      "/bots/expenses/computer",
+    );
+  } finally {
+    removeDesktopShell();
+  }
 });
 
 test("a team deployment's Setup row still shows the address", async () => {
