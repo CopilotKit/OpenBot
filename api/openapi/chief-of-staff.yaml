@@ -529,7 +529,7 @@ components:
     ChiefOfStaff:
       type: object
       description: A person's Chief of Staff and when it runs.
-      required: [botId, name, checkInId, createdAt, lastRun, nextSweepAt, covered]
+      required: [botId, name, conversationId, checkInId, createdAt, lastRun, nextSweepAt, covered]
       properties:
         botId:
           type: string
@@ -537,6 +537,12 @@ components:
         name:
           type: string
           description: Its name.
+        conversationId:
+          type: string
+          description: >-
+            The person's conversation with it. Its first run after setup runs
+            there, live, so the person can open it and watch; later runs are
+            quiet.
         checkInId:
           type: string
           description: The check-in it runs as, whose runs are its own.
@@ -850,6 +856,7 @@ components:
         chiefOfStaff:
           botId: agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e
           name: Chief of Staff
+          conversationId: 5a1e9c3b-7d2f-4e8a-b6c0-2f9d1a4e8c73
           checkInId: 0b6f4e2a-9c1d-4a7e-8f3b-5d2c1e0a9b87
           createdAt: '2026-12-07T09:00:00Z'
           lastRun:

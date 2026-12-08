@@ -768,6 +768,93 @@ export const ListCheckInItemsResponse = zod.object({
 });
 
 /**
+ * Return one of the caller's items, open or not, with its status: open, started, hidden (dismissed) or cleared (superseded). For a card that shows an item where it was raised, such as in a conversation, and keeps showing what became of it. Somebody else's item is not found.
+ * @summary Get one item
+ */
+
+export const getCheckInItemPathCheckInItemIdMax = 200;
+
+export const getCheckInItemPathCheckInItemIdRegExp = new RegExp("\\S");
+
+export const GetCheckInItemParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  checkInItemId: zod
+    .string()
+    .min(1)
+    .max(getCheckInItemPathCheckInItemIdMax)
+    .regex(getCheckInItemPathCheckInItemIdRegExp)
+    .describe("The item's id."),
+});
+
+export const GetCheckInItemResponse = zod.object({
+  checkInItem: zod
+    .object({
+      id: zod.string().describe("The item's id."),
+      botId: zod.string().describe("The Bot that raised it."),
+      checkInId: zod.string().describe("The check-in that found it."),
+      title: zod.string().describe("What to do, in plain words."),
+      detail: zod
+        .string()
+        .describe("Why it was raised and what the Bot found."),
+      sourceApp: zod
+        .string()
+        .nullable()
+        .describe("The app the Bot read it in, or null."),
+      sourceRef: zod
+        .string()
+        .nullable()
+        .describe("What the Bot read it with, or null."),
+      sourceLink: zod
+        .string()
+        .nullable()
+        .describe("Where it can be opened, or null."),
+      status: zod
+        .string()
+        .describe(
+          "open until the person starts or hides it. superseded is the Bot's own: a later check-in cleared it as no longer needed.",
+        ),
+      pingId: zod
+        .string()
+        .nullable()
+        .describe(
+          "The notice that told the person about it, or null while it waits for their next one.",
+        ),
+      deliveredAt: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When that notice went out, or null."),
+      resolvedAt: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When it was started, hidden or cleared."),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .describe("When it was raised."),
+      originBots: zod
+        .array(
+          zod
+            .object({
+              id: zod.string().describe("The Bot's id."),
+              name: zod.string().describe("The Bot's name."),
+            })
+            .describe("A Bot an item came from."),
+        )
+        .optional()
+        .describe(
+          "The Bots it came from, on an item a Bot raised from what other Bots found, as a Chief of Staff does: one Bot, or several when the same matter showed up in each. Absent on an item a Bot raised from its own reading, and from a server before Chief of Staff.",
+        ),
+    })
+    .describe(
+      "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
+    ),
+});
+
+/**
  * Start an item: its Bot takes it on as a task in a conversation of its own, as the caller's own turn, so anything it sends or changes still asks first. Starting an item that was started already answers the task the first start opened. One that is no longer open, or is somebody else's, is refused.
  * @summary Start an item as a task
  */

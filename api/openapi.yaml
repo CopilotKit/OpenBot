@@ -11985,6 +11985,47 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/CheckInItemId'
+    get:
+      tags:
+        - Check-ins
+      operationId: getCheckInItem
+      summary: Get one item
+      description: 'Return one of the caller''s items, open or not, with its status: open, started, hidden (dismissed) or cleared (superseded). For a card that shows an item where it was raised, such as in a conversation, and keeps showing what became of it. Somebody else''s item is not found.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The item.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckInItemResponse'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/CheckInItemNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}/start:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -41447,6 +41488,13 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    CheckInItemResponse:
+      type: object
+      required:
+        - checkInItem
+      properties:
+        checkInItem:
+          $ref: '#/components/schemas/CheckInItem'
     StartedCheckInItem:
       type: object
       required:
@@ -41508,13 +41556,6 @@ components:
             message:
               type: string
               description: 'The message to send in that conversation as the caller''s own: the item''s title, its detail and where it was read.'
-    CheckInItemResponse:
-      type: object
-      required:
-        - checkInItem
-      properties:
-        checkInItem:
-          $ref: '#/components/schemas/CheckInItem'
     BotCheckInUsage:
       type: object
       required:
@@ -53805,6 +53846,7 @@ components:
       required:
         - botId
         - name
+        - conversationId
         - checkInId
         - createdAt
         - lastRun
@@ -53817,6 +53859,9 @@ components:
         name:
           type: string
           description: Its name.
+        conversationId:
+          type: string
+          description: The person's conversation with it. Its first run after setup runs there, live, so the person can open it and watch; later runs are quiet.
         checkInId:
           type: string
           description: The check-in it runs as, whose runs are its own.
@@ -69148,6 +69193,7 @@ components:
         chiefOfStaff:
           botId: agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e
           name: Chief of Staff
+          conversationId: 5a1e9c3b-7d2f-4e8a-b6c0-2f9d1a4e8c73
           checkInId: 0b6f4e2a-9c1d-4a7e-8f3b-5d2c1e0a9b87
           createdAt: '2026-12-07T09:00:00Z'
           lastRun:
