@@ -66,7 +66,7 @@ function Home() {
         </div>
         <div className="mt-12 w-full max-w-3xl">
           <h2 className="font-semibold text-xl">Explore Bots</h2>
-          <div className="mt-5 grid min-h-56 grid-cols-1 content-start gap-0.5 sm:grid-cols-2">
+          <div className="mt-5 grid min-h-58 grid-cols-1 content-start gap-2 sm:grid-cols-2">
             <div className="h-28 rounded-lg border border-border bg-card" />
             <div className="h-28 rounded-lg border border-border bg-card" />
           </div>

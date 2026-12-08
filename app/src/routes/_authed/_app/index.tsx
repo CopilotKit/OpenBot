@@ -528,8 +528,9 @@ function RouteComponent() {
              * for two, measured on the column itself, since a skin's column can be a phone's width on
              * a wide window. A teaser under the composer, not the place to browse: the rest are one
              * "All Bots" away. Explore hangs below the centred heading and box, so none of its states
-             * can move them. The skeleton and the list take at least h-56, the room two rows of cards
-             * need, so a skeleton gives way to a list no shorter than it.
+             * can move them. The cards are 8px apart, as neighbouring cards are everywhere. The
+             * skeleton and the list take at least h-58, the room two rows of cards and the gap between
+             * them need, so a skeleton gives way to a list no shorter than it.
              */}
             <div
               className="@container mt-12 w-full max-w-3xl"
@@ -538,7 +539,7 @@ function RouteComponent() {
               {!personal && (loading || capabilities.isPending) ? (
                 <>
                   <h2 className="font-semibold text-xl">Explore Bots</h2>
-                  <Skeleton className="mt-5 h-56" />
+                  <Skeleton className="mt-5 h-58" />
                 </>
               ) : explore?.length ? (
                 // Wins over `failed`: a failed background refetch does not clear TanStack Query's
@@ -565,7 +566,7 @@ function RouteComponent() {
                       </Link>
                     ) : null}
                   </div>
-                  <ul className="mt-5 grid min-h-56 grid-cols-1 content-start gap-0.5 @xl:grid-cols-2">
+                  <ul className="mt-5 grid min-h-58 grid-cols-1 content-start gap-2 @xl:grid-cols-2">
                     {explore.slice(0, EXPLORE_SHOWN).map((agent) => (
                       <li className="min-w-0" key={agent.id}>
                         <Link search={{ agent: agent.id }} to="/channel/new">
@@ -584,7 +585,7 @@ function RouteComponent() {
                 // sentence here again read as two things wrong.
                 <>
                   <h2 className="font-semibold text-xl">Explore Bots</h2>
-                  <Skeleton className="mt-5 h-56" />
+                  <Skeleton className="mt-5 h-58" />
                 </>
               ) : failed && agents === undefined ? (
                 // `agents === undefined` narrows this to "the query has never once returned
@@ -601,8 +602,8 @@ function RouteComponent() {
                     className={
                       // OpenBot holding off for now is not a failure (lib/load-failure.tsx).
                       unavailableSaid(agentsError)
-                        ? "mt-5 h-56 border border-dashed"
-                        : "mt-5 h-56 border border-dashed border-destructive"
+                        ? "mt-5 h-58 border border-dashed"
+                        : "mt-5 h-58 border border-dashed border-destructive"
                     }
                   >
                     <EmptyHeader>
