@@ -1047,7 +1047,9 @@ Then, in order:
   every one of those
 - the commit is tagged and a GitHub Release is created, carrying the changelog section as its notes
   (for a candidate or beta, what is under `## Unreleased`), `container-images.json`, the source
-  archive, the `openbot` and `openbot-bundle` chart packages and the release manifest as assets. A candidate or beta is marked as a
+  archive, the `openbot` and `openbot-bundle` chart packages, the release manifest,
+  `release-charts.json` (both charts with their addresses and checksums) and the provenance bundle
+  (`release-provenance.sigstore.json`) as assets. A candidate or beta is marked as a
   prerelease and never Latest. A stable release is published not Latest, with no installers yet
 - [Desktop macOS signing](#signed-mac-builds-and-the-updater) is dispatched on the tag straight
   away. It waits for a `macos-signing` reviewer, then builds both Macs and attaches the signed `.dmg`

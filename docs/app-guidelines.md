@@ -223,7 +223,8 @@ Native's, and builds its own only when neither fits. The development build shows
   it reaches. `src/icons.ts` imports each icon the app uses from its own file.
 - **HeroUI Native from its own paths:** `heroui-native/button`, never `heroui-native`, for the same
   reason.
-- **The look is the web app's.** Inter, Tabler at a 1.75 line, buttons as rounded rectangles
+- **The look is the web app's, in its own type and icons.** Inter and Tabler at a 1.75 line (the
+  web app and OpenBot Desktop use Figtree and Hugeicons), buttons as rounded rectangles
   rather than HeroUI's pills, rows as one card with hairline dividers and 32px icon tiles, the
   person's messages in a quiet bubble and a Bot's as plain text, and the message box the one
   control that lights while someone types.
