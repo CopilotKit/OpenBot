@@ -15,6 +15,8 @@
 
 OpenBot forwards bounded usage events through the public `@copilotkit/shared` telemetry sender and the existing CopilotKit telemetry sink to PostHog. It adds no analytics database, migration, identity store, queue, replay service or administrator health endpoint. Local audit remains authoritative and independent of product analytics.
 
+Bug reports are separate from these events. From OpenBot 1.2.14, a report a person sends with Report a bug goes to CopilotKit; `OPENBOT_BUG_REPORTS=off` turns that off. See [Bug reports](configuration.md#bug-reports).
+
 ## Configuration and scope
 
 Set `OPENBOT_PRODUCT_TELEMETRY=1` to opt in on self-hosted, organization-hosted and local-evaluation servers. The desktop distribution follows its existing telemetry disclosure, and OpenBot Cloud, which CopilotKit runs, sends them by default; `OPENBOT_PRODUCT_TELEMETRY=0` disables these events. `DO_NOT_TRACK=1|true` or `COPILOTKIT_TELEMETRY_DISABLED=1|true` overrides collection everywhere. Existing `COPILOTKIT_TELEMETRY_URL` configuration still selects the shared sink.
