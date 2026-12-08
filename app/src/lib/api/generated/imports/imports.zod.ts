@@ -266,7 +266,7 @@ export const CreateAssistantImportResponse = zod.object({
       instructions: zod
         .string()
         .describe(
-          "added: custom instructions from there were added to the person's standing instructions. unchanged: they were there already. none: the file held none.",
+          "added: custom instructions from there were added to the person's standing instructions. unchanged: they were there already. none: the file held none. skipped: they came, but could go nowhere (this OpenBot keeps no memory, and they don't fit in standing instructions); a note says so.",
         ),
       apps: zod
         .object({
@@ -726,7 +726,7 @@ export const ListAssistantImportsResponse = zod.object({
           instructions: zod
             .string()
             .describe(
-              "added: custom instructions from there were added to the person's standing instructions. unchanged: they were there already. none: the file held none.",
+              "added: custom instructions from there were added to the person's standing instructions. unchanged: they were there already. none: the file held none. skipped: they came, but could go nowhere (this OpenBot keeps no memory, and they don't fit in standing instructions); a note says so.",
             ),
           apps: zod
             .object({
@@ -1121,7 +1121,7 @@ export const GetAssistantImportResponse = zod.object({
       instructions: zod
         .string()
         .describe(
-          "added: custom instructions from there were added to the person's standing instructions. unchanged: they were there already. none: the file held none.",
+          "added: custom instructions from there were added to the person's standing instructions. unchanged: they were there already. none: the file held none. skipped: they came, but could go nowhere (this OpenBot keeps no memory, and they don't fit in standing instructions); a note says so.",
         ),
       apps: zod
         .object({
@@ -1528,7 +1528,7 @@ export const UploadAssistantImportPartResponse = zod.object({
       instructions: zod
         .string()
         .describe(
-          "added: custom instructions from there were added to the person's standing instructions. unchanged: they were there already. none: the file held none.",
+          "added: custom instructions from there were added to the person's standing instructions. unchanged: they were there already. none: the file held none. skipped: they came, but could go nowhere (this OpenBot keeps no memory, and they don't fit in standing instructions); a note says so.",
         ),
       apps: zod
         .object({
@@ -1925,7 +1925,7 @@ export const StartAssistantImportResponse = zod.object({
       instructions: zod
         .string()
         .describe(
-          "added: custom instructions from there were added to the person's standing instructions. unchanged: they were there already. none: the file held none.",
+          "added: custom instructions from there were added to the person's standing instructions. unchanged: they were there already. none: the file held none. skipped: they came, but could go nowhere (this OpenBot keeps no memory, and they don't fit in standing instructions); a note says so.",
         ),
       apps: zod
         .object({

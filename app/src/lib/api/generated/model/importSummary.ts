@@ -15,7 +15,7 @@ export interface ImportSummary {
   routines: ImportApplyCount;
   skills: ImportApplyCount;
   memories: ImportApplyCount;
-  /** added: custom instructions from there were added to the person's standing instructions. unchanged: they were there already. none: the file held none. */
+  /** added: custom instructions from there were added to the person's standing instructions. unchanged: they were there already. none: the file held none. skipped: they came, but could go nowhere (this OpenBot keeps no memory, and they don't fit in standing instructions); a note says so. */
   instructions: string;
   apps: ImportApplyCount;
   /** The apps to connect again, one press each. No sign-in ever moves. */

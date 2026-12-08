@@ -541,11 +541,13 @@ components:
           $ref: '#/components/schemas/ImportApplyCount'
         instructions:
           type: string
-          x-extensible-enum: [added, unchanged, none]
+          x-extensible-enum: [added, unchanged, none, skipped]
           description: >-
             added: custom instructions from there were added to the person's
             standing instructions. unchanged: they were there already. none:
-            the file held none.
+            the file held none. skipped: they came, but could go nowhere (this
+            OpenBot keeps no memory, and they don't fit in standing
+            instructions); a note says so.
         apps:
           $ref: '#/components/schemas/ImportApplyCount'
         reconnect:
