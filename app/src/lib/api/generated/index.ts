@@ -18,6 +18,7 @@ export * from "./browsers/browsers";
 export * from "./bug-reports/bug-reports";
 export * from "./capabilities/capabilities";
 export * from "./check-ins/check-ins";
+export * from "./chief-of-staff/chief-of-staff";
 export * from "./components/components";
 export * from "./computers/computers";
 export * from "./connections/connections";

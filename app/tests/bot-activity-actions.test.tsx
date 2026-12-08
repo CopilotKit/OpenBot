@@ -107,7 +107,7 @@ test("says what it lists, and does not claim the Bot has done nothing", async ()
   expect(view.queryByText("Nothing has finished yet.")).toBeNull();
   expect(
     view.getByText(
-      "Tasks, routines and check-ins show up here once this Bot starts them.",
+      "Tasks, routines and proactive checks show up here once this Bot starts them.",
     ),
   ).toBeTruthy();
 });

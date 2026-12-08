@@ -422,7 +422,7 @@ test("a ready check-in the Bot already has makes no routine and says so", async 
   await user.keyboard("{Enter}");
 
   const line = await view.findByRole("status");
-  expect(line.textContent).toContain("Atlas already checks in on “Inbox”.");
+  expect(line.textContent).toContain("Atlas already watches “Inbox”.");
   expect(writes()).toEqual([`POST ${READ_PATH}`]);
 });
 

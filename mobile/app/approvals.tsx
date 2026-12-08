@@ -20,7 +20,7 @@ import {
   type PhoneDecision,
 } from "../src/approval-words";
 import { authClient } from "../src/auth";
-import { hideItem, ItemRow, startItem, TaskRow } from "../src/check-ins";
+import { ItemRow, TaskRow } from "../src/check-ins";
 import {
   BotOrb,
   cn,
@@ -379,20 +379,7 @@ export default function ApprovalsScreen() {
                 item={item}
                 botName={botName(item.botId) ?? "A Bot"}
                 seed={botSeed(item.botId)}
-                busy={action.busy}
-                onStart={() => {
-                  void action.run(`start:${item.id}`, async () => {
-                    await startItem(item);
-                    void items.refresh();
-                    void tasks.refresh();
-                  });
-                }}
-                onHide={() => {
-                  void action.run(`hide:${item.id}`, async () => {
-                    await hideItem(item);
-                    await items.refresh();
-                  });
-                }}
+                seedOf={botSeed}
               />
             );
           }
@@ -411,12 +398,12 @@ export default function ApprovalsScreen() {
 }
 
 const KIND_ASKED = "Approvals and questions";
-const KIND_FOUND = "From check-ins";
+const KIND_FOUND = "From proactivity";
 const KIND_TASKS = "Tasks";
 
 type Approval = NonNullable<ApprovalInbox["requests"]>[number];
 type Question = ApprovalInbox["questions"][number];
-type CheckInItem = Parameters<typeof startItem>[0];
+type CheckInItem = Parameters<typeof ItemRow>[0]["item"];
 type WaitingTask = Parameters<typeof TaskRow>[0]["task"];
 
 /** One row of what waits on the person, in the order the screen shows them. */

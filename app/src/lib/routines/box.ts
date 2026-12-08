@@ -91,14 +91,14 @@ export function lineForReading(
     return {
       kind: "refused",
       botId,
-      text: `Your admin turned check-ins off, so ${botName} can only act for you.`,
+      text: `Your admin turned proactivity off, so ${botName} can only act for you.`,
       fix: null,
     };
   if (messages.title === SAME_CHECK_IN)
     return {
       kind: "refused",
       botId,
-      text: `${botName} already checks in on “${checkInSubject(values)}”.`,
+      text: `${botName} already watches “${checkInSubject(values)}”.`,
       fix: null,
     };
   const [message] = Object.values(messages);

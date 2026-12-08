@@ -144,7 +144,7 @@ const titleKey = (title: string) =>
  * something needs them, without a title it cannot name.
  */
 export function pingNotice(
-  items: Pick<ProactiveSuggestion, "botId" | "title">[],
+  items: Pick<ProactiveSuggestion, "botId" | "title" | "originBots">[],
   botName: (agentId: string) => string | undefined,
 ): { title: string; body: string } {
   const seen = new Set<string>();
@@ -161,7 +161,12 @@ export function pingNotice(
     };
   const lines = once.slice(0, PING_LISTED).map((item) => {
     const bot = botName(item.botId);
-    return bot ? `${bot}: ${item.title}` : item.title;
+    // A Chief of Staff's item names the Bots it came from: "Chief of Staff, from Sales, Support: …".
+    const origins = item.originBots?.length
+      ? `from ${item.originBots.map((origin) => origin.name).join(", ")}`
+      : null;
+    const said = [bot, origins].filter(Boolean).join(", ");
+    return said ? `${said}: ${item.title}` : item.title;
   });
   const more = once.length - PING_LISTED;
   const body = [...lines, ...(more > 0 ? [`and ${more} more`] : [])].join("\n");
@@ -319,7 +324,7 @@ export function BotsNavBadge({ onIcon = false }: { onIcon?: boolean } = {}) {
         aria-label={
           bots.some((bot) => bot.unread > 0)
             ? "Unread messages"
-            : "Your check-ins found something"
+            : "Proactivity found something"
         }
         className={cn("size-2 rounded-full bg-primary", !onIcon && "ml-auto")}
         role="img"
