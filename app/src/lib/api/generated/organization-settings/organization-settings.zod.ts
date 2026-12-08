@@ -79,6 +79,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether a person can stop a Bot's run from an app with stopConversationRun. Absent from a server older than it.",
       ),
+    midTurnMessages: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then.",
+      ),
     mobileConnections: zod
       .boolean()
       .optional()
