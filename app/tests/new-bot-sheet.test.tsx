@@ -132,6 +132,8 @@ let mayConnect = false;
 let skillsThere: Skill[] = [];
 let skillsSaved: { slug: string; body: Record<string, unknown> }[] = [];
 let grantsSent: string[] = [];
+/** Slugs the server holds for skills this person can't see, so it refuses a write to them. */
+let skillsHeldUnseen: string[] = [];
 
 const SKILLS_PATH = "/api/v2/organizations/default/skills";
 
@@ -144,6 +146,26 @@ function answerSkillsApi(
     return Response.json({ skills: skillsThere, nextCursor: null });
   if (path.startsWith(`${SKILLS_PATH}/`) && init?.method === "PUT" && body) {
     const slug = decodeURIComponent(path.slice(SKILLS_PATH.length + 1));
+    /*
+     * A slug held by a skill this person can't see: somebody else's own, or one granted to a team
+     * they aren't in. The server refuses the write as it refuses changing somebody else's skill.
+     */
+    if (skillsHeldUnseen.includes(slug))
+      return Response.json(
+        {
+          type: "https://open.bot/errors/permission-denied",
+          title: "Permission denied.",
+          status: 403,
+          detail: `${slug} belongs to somebody else. Only an admin can change it.`,
+          code: "PERMISSION_DENIED",
+          category: "permission",
+          retryable: false,
+        },
+        {
+          status: 403,
+          headers: { "content-type": "application/problem+json" },
+        },
+      );
     skillsSaved.push({ slug, body });
     const skill: Skill = {
       slug,
@@ -211,6 +233,7 @@ beforeEach(() => {
   skillsThere = [];
   skillsSaved = [];
   grantsSent = [];
+  skillsHeldUnseen = [];
   global.fetch = Object.assign(
     async (path: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
@@ -1103,11 +1126,9 @@ test("a Bot started from the Business Intelligence template is made with its nam
   expect(
     view.getByText("From the Business Intelligence template"),
   ).toBeTruthy();
-  expect(
-    view.getByText(
-      "Give it the app that holds your data. It comes with the skill /explain-figure.",
-    ),
-  ).toBeTruthy();
+  expect(view.getByTestId("new-bot-template").textContent).toContain(
+    "Give it the app that holds your data. It comes with the skill /explain-figure.",
+  );
   // Their data app is on the form, ticked, as for any new Bot.
   expect(
     (await view.findByRole("checkbox", { name: "Sales data" })).getAttribute(
@@ -1192,28 +1213,126 @@ test("Remove takes back only what the template wrote, and the Bot is made with n
   expect(grantsSent).toEqual([]);
 });
 
+/*
+ * A TEMPLATE'S SKILLS ALWAYS REACH THE BOT, under the slugs New Bot names. A slug is one skill in an
+ * organization, and the example package and the person's own skills take common ones. A Deep Research
+ * Bot made where the example package's /whats-changed was already there came with /check-sources
+ * alone, while New Bot said it came with both. The other skill is never rewritten and never put on in
+ * the template's place: the template's is saved under the next free slug, and said.
+ */
+const DEEP_RESEARCH = (() => {
+  const template = botTemplate("deep-research");
+  if (!template) throw new Error("No Deep Research template.");
+  return template;
+})();
+
+/** The example package's /whats-changed: the organization's, granted to no team. */
+const EXAMPLE_WHATS_CHANGED: Skill = {
+  slug: "whats-changed",
+  title: "What changed recently",
+  summary: "List recently changed documents and say who changed them and when.",
+  instructions:
+    "List what has changed recently in the sources you can reach, newest first.",
+  tools: ["google-drive/list_recent_files"],
+  ownerId: null,
+  botIds: [],
+  usableOnYourBots: false,
+};
+
 test.each([
-  ["the person may use is offered as it is, never rewritten", true],
-  ["the person may not use is left out", false],
-] as const)("a skill already there that %s", async (_, usable) => {
+  ["the organization's, which the person may not put on a Bot", false],
+  ["the person's own, which they may", true],
+] as const)(
+  "a template skill whose slug is taken by another skill, %s, goes on under the next free slug, and New Bot says so",
+  async (_, usable) => {
+    const theirs = {
+      ...EXAMPLE_WHATS_CHANGED,
+      ownerId: usable ? "usr_me" : null,
+      usableOnYourBots: usable,
+    };
+    skillsThere = [theirs];
+    const { view, user } = await opened(undefined, DEEP_RESEARCH);
+    const note = view.getByTestId("new-bot-template");
+    await waitFor(() =>
+      expect(note.textContent).toContain(
+        "It comes with the skills /whats-changed-2, /check-sources. /whats-changed is taken, so this Bot's is /whats-changed-2.",
+      ),
+    );
+
+    await user.click(view.getByRole("button", { name: "Create Bot" }));
+    await waitFor(() =>
+      expect(grantsSent).toEqual([
+        "agent_new skill:whats-changed-2",
+        "agent_new skill:check-sources",
+      ]),
+    );
+    // Both are the template's own, saved as the person's; theirs is left exactly as it was.
+    const whatsChanged = DEEP_RESEARCH.skills[0];
+    expect(skillsSaved.map((saved) => saved.slug)).toEqual([
+      "whats-changed-2",
+      "check-sources",
+    ]);
+    expect(skillsSaved[0]?.body).toMatchObject({
+      title: whatsChanged?.title,
+      instructions: whatsChanged?.instructions,
+    });
+    expect(skillsThere[0]).toEqual(theirs);
+    // Said again once it is made, with the slug it went under.
+    expect(
+      (await view.findByTestId("new-bot-created-skills")).textContent,
+    ).toBe(
+      "It has /whats-changed-2 and /check-sources. /whats-changed is taken, so this Bot's is /whats-changed-2.",
+    );
+  },
+);
+
+test("a skill already there that is the template's own is put on as it is, not saved again", async () => {
+  const whatsChanged = DEEP_RESEARCH.skills[0];
+  if (!whatsChanged) throw new Error("No /whats-changed in Deep Research.");
+  // From a Deep Research Bot made before: the same instructions, the person's own.
   skillsThere = [
     {
-      slug: "explain-figure",
-      title: "Explain a figure (my own words)",
-      summary: "",
-      instructions: "Explain it my way.",
+      slug: "whats-changed",
+      title: whatsChanged.title,
+      summary: whatsChanged.summary,
+      instructions: whatsChanged.instructions,
       tools: [],
-      ownerId: usable ? "usr_me" : null,
-      botIds: [],
-      usableOnYourBots: usable,
+      ownerId: "usr_me",
+      botIds: ["agent_before"],
+      usableOnYourBots: true,
     },
   ];
+  const { view, user } = await opened(undefined, DEEP_RESEARCH);
+  await settle();
+  const note = view.getByTestId("new-bot-template").textContent;
+  expect(note).toContain(
+    "It comes with the skills /whats-changed, /check-sources.",
+  );
+  expect(note).not.toContain("taken");
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() =>
+    expect(grantsSent).toEqual([
+      "agent_new skill:whats-changed",
+      "agent_new skill:check-sources",
+    ]),
+  );
+  expect(skillsSaved.map((saved) => saved.slug)).toEqual(["check-sources"]);
+  // Nothing moved, so nothing more to say than the note did.
+  await settle();
+  expect(view.queryByTestId("new-bot-created-skills")).toBeNull();
+});
+
+test("a slug held by a skill the person can't see moves the template's to the next free one", async () => {
+  skillsHeldUnseen = ["explain-figure"];
   const { view, user } = await opened(undefined, BI);
   await user.click(view.getByRole("button", { name: "Create Bot" }));
-  await waitFor(() => expect(creates).toHaveLength(1));
-  await settle();
-  expect(skillsSaved).toEqual([]);
-  expect(grantsSent).toEqual(usable ? ["agent_new skill:explain-figure"] : []);
+  await waitFor(() =>
+    expect(grantsSent).toEqual(["agent_new skill:explain-figure-2"]),
+  );
+  expect(skillsSaved.map((saved) => saved.slug)).toEqual(["explain-figure-2"]);
+  expect((await view.findByTestId("new-bot-created-skills")).textContent).toBe(
+    "It has /explain-figure-2. /explain-figure is taken, so this Bot's is /explain-figure-2.",
+  );
 });
 
 /*

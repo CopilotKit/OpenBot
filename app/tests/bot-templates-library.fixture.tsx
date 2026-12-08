@@ -106,7 +106,17 @@ type Skill = {
   botIds: string[];
   usableOnYourBots: boolean;
 };
-const skills: Skill[] = [];
+/**
+ * What the organization already has before the page loads, set by the test (`window.seed`): skills
+ * such as the example package's /whats-changed, and Bots by name, for the Bots panel to list. With
+ * `holdGives`, giving a new Bot an app never answers.
+ */
+const seed = (
+  window as unknown as {
+    seed?: { skills?: Skill[]; bots?: string[]; holdGives?: boolean };
+  }
+).seed;
+const skills: Skill[] = [...(seed?.skills ?? [])];
 
 function botOf(id: string, body: Record<string, unknown>): Bot {
   return {
@@ -134,6 +144,9 @@ function botOf(id: string, body: Record<string, unknown>): Bot {
     framework: "OpenBot",
   };
 }
+
+for (const [index, name] of (seed?.bots ?? []).entries())
+  bots.push(botOf(`agent_seed_${index + 1}`, { name }));
 
 function grantOf(skill: Skill) {
   return {
@@ -226,17 +239,21 @@ async function answer(
     return Response.json({ skills, nextCursor: null });
   const skillPath = new RegExp(`^${BASE}/skills/([^/]+)$`).exec(path);
   if (skillPath && method === "PUT") {
+    const slug = decodeURIComponent(skillPath[1] ?? "");
+    // The slug is the skill: saving under one that is there rewrites it, keeping whose it is.
+    const there = skills.findIndex((each) => each.slug === slug);
     const skill: Skill = {
-      slug: decodeURIComponent(skillPath[1] ?? ""),
+      slug,
       title: body.title,
       summary: body.summary,
       instructions: body.instructions,
       tools: body.tools,
-      ownerId: "dana",
-      botIds: [],
-      usableOnYourBots: true,
+      ownerId: there === -1 ? "dana" : (skills[there]?.ownerId ?? null),
+      botIds: there === -1 ? [] : (skills[there]?.botIds ?? []),
+      usableOnYourBots: there === -1 ? true : !!skills[there]?.usableOnYourBots,
     };
-    skills.push(skill);
+    if (there === -1) skills.push(skill);
+    else skills[there] = skill;
     return Response.json(skill);
   }
   const grant = new RegExp(`^${BASE}/bots/([^/]+)/grants/([^/]+)$`).exec(path);
@@ -270,7 +287,10 @@ async function answer(
       nextCursor: null,
     });
   if (/\/apps\/[^/]+\/give$/.test(path) && method === "POST")
-    return Response.json({ given: [] });
+    // Held when asked, so New Bot's created view stays to be looked at: it hands over once given.
+    return seed?.holdGives
+      ? new Promise<Response>(() => {})
+      : Response.json({ given: [] });
 
   if (method === "GET" && path === `${BASE}/conversations`)
     return Response.json({ conversations: [], nextCursor: null });

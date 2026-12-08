@@ -20,10 +20,14 @@ import { test } from "./renderer-crash";
  * - Use template opens New Bot filled in from the template, and Create makes a Bot with its name,
  *   its instructions and its skills, through the ordinary writes. Two templates, one after another.
  * - New Bot opened from New Bot is blank, with Browse templates, which goes to the library.
+ * - The sidebar's Bots panel has Browse templates above its Bots, which goes to the library.
+ * - A template's skill whose slug the organization already uses goes on under the next free slug,
+ *   said on New Bot before and after Create; the other skill is never written.
  *
  * Then each screen, light and dark, on a desktop and a phone, drawn whole with nothing scrolling
- * sideways: the Bots page, the Templates tab, a template's details, New Bot filled in and blank, and
- * the Apps page the Templates tab is drawn after, to compare.
+ * sideways: the Bots page, the Templates tab, a template's details, New Bot filled in and blank, the
+ * Bots panel beside the Conversations panel, New Bot and its created view where a skill's slug is
+ * taken, and the Apps page the Templates tab is drawn after, to compare.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/bot-templates-library.test.tsx
  *
@@ -42,6 +46,30 @@ const WIDTHS = [1440, 390] as const;
 
 const BI = botTemplate("business-intelligence");
 const PLAN = botTemplate("plan-my-day");
+const DEEP_RESEARCH = botTemplate("deep-research");
+
+/**
+ * An organization that already has the example package's /whats-changed (examples/fintech): the
+ * organization's, granted to no team, with instructions of its own. Deep Research brings a
+ * /whats-changed too, and a few Bots for the Bots panel to list.
+ */
+const TAKEN: Seed = {
+  skills: [
+    {
+      slug: "whats-changed",
+      title: "What changed recently",
+      summary:
+        "List recently changed documents and say who changed them and when.",
+      instructions:
+        "List what has changed recently in the sources you can reach, newest first.",
+      tools: ["google-drive/list_recent_files"],
+      ownerId: null,
+      botIds: [],
+      usableOnYourBots: false,
+    },
+  ],
+  bots: ["Finance Ops", "Invoice Review", "Research"],
+};
 
 async function bundle(): Promise<string> {
   const built = await Bun.build({
@@ -141,11 +169,20 @@ async function style(page: Page) {
   await still(page);
 }
 
+/** What the organization already has when the page opens (the fixture's `window.seed`). */
+type Seed = {
+  skills?: Record<string, unknown>[];
+  bots?: string[];
+  /** Giving a new Bot an app never answers, so New Bot's created view stays to be looked at. */
+  holdGives?: boolean;
+};
+
 async function open(
   browser: Browser,
   path: string,
   theme: (typeof THEMES)[number],
   width: (typeof WIDTHS)[number],
+  seed: Seed = {},
 ): Promise<Page> {
   const page = await browser.newPage({
     viewport: { width, height: width < 768 ? 844 : 900 },
@@ -153,6 +190,9 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
+  await page.addInitScript((given) => {
+    (window as unknown as { seed: unknown }).seed = given;
+  }, seed);
   await page.route(`${ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/app.js")
@@ -433,16 +473,129 @@ for (const engine of engines)
       }
     }, 180_000);
 
+    /*
+     * From the sidebar to the library is Bots, then Browse templates. And a template's skill whose
+     * slug the organization already uses reaches the Bot under the next free slug, said before and
+     * after Create: on staging, Deep Research came with /check-sources alone where the example
+     * package's /whats-changed was there, while New Bot said both.
+     */
+    test("Browse templates in the Bots panel opens the library, and Deep Research where /whats-changed is taken makes a Bot with /whats-changed-2 and /check-sources", async () => {
+      if (!DEEP_RESEARCH) throw new Error("no template");
+      const page = await open(browser, "/bots", "light", 1440, TAKEN);
+      try {
+        // The panel's own row, above its Bots.
+        const browse = page.locator("[data-slot=bots-templates]");
+        await page.locator("[data-slot=bot-row]").first().waitFor();
+        expect(await browse.textContent()).toBe("Browse templates");
+        await browse.click();
+        await page.waitForURL(`${ORIGIN}/bots/templates`);
+        await showing(page, ids(BOT_TEMPLATES));
+
+        await page.getByTestId("template-deep-research").click();
+        await page.getByRole("button", { name: "Use template" }).click();
+        const note = page.getByTestId("new-bot-template");
+        await note
+          .getByText(
+            "/whats-changed is taken, so this Bot's is /whats-changed-2.",
+            { exact: false },
+          )
+          .waitFor();
+        expect(await note.textContent()).toContain(
+          "It comes with the skills /whats-changed-2, /check-sources.",
+        );
+
+        await style(page);
+        const before = (await writesOf(page)).length;
+        await page.getByRole("button", { name: "Create Bot" }).click();
+        const said = page.getByTestId("new-bot-created-skills");
+        await said.waitFor();
+        expect(await said.textContent()).toBe(
+          "It has /whats-changed-2 and /check-sources. /whats-changed is taken, so this Bot's is /whats-changed-2.",
+        );
+        await page.waitForURL(/\/bots\/agent_\d+$/, { timeout: 15_000 });
+        const agentId = new URL(page.url()).pathname.split("/").pop() ?? "";
+        const made = (await writesOf(page)).slice(before);
+        expect(granted(made, agentId)).toEqual([
+          "whats-changed-2",
+          "check-sources",
+        ]);
+        // The organization's /whats-changed is never written: the template's is saved beside it.
+        expect(
+          made
+            .filter((write) => write.path.includes("/skills/"))
+            .map((write) => `${write.method} ${write.path.split("/").pop()}`),
+        ).toEqual(["PUT whats-changed-2", "PUT check-sources"]);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
     for (const theme of THEMES)
       for (const width of WIDTHS) {
         const at = `${engine}-${theme}-${width}`;
-        test(`the Bots page, the Templates tab, a template's details, New Bot filled in and blank, and Apps, read whole, in ${theme} at ${width}px`, async () => {
+        test(`the Bots page, the Templates tab, a template's details, New Bot filled in and blank, the Bots panel beside Conversations, New Bot where a skill's slug is taken, and Apps, read whole, in ${theme} at ${width}px`, async () => {
           if (!BI) throw new Error("no template");
+          /** On a phone the sidebar is a sheet: opened, and on the section asked for. */
+          const sidebarOn = async (page: Page, section: "Bots" | null) => {
+            if (width >= 768) return;
+            await page.getByRole("button", { name: "Show sidebar" }).click();
+            const sheet = page.getByRole("dialog", { name: "Sidebar" });
+            await sheet.waitFor();
+            if (section)
+              await sheet
+                .getByRole("button", { name: new RegExp(`^${section}`) })
+                .click();
+          };
+          const collision = (page: Page) =>
+            page
+              .getByTestId("new-bot-template")
+              .getByText("/whats-changed is taken", { exact: false })
+              .waitFor();
           const screens: {
             file: string;
             path: string;
+            seed?: Seed;
             ready: (page: Page) => Promise<unknown>;
           }[] = [
+            {
+              file: "bots-panel",
+              path: "/bots",
+              seed: TAKEN,
+              ready: async (page) => {
+                await page.locator("[data-slot=bot-row]").first().waitFor();
+                await sidebarOn(page, "Bots");
+                await page.locator("[data-slot=bots-templates]").waitFor();
+              },
+            },
+            {
+              file: "conversations-panel",
+              path: "/",
+              seed: TAKEN,
+              ready: async (page) => {
+                await sidebarOn(page, null);
+                await page
+                  .getByRole("heading", { level: 2, name: "Conversations" })
+                  .waitFor();
+              },
+            },
+            {
+              file: "new-bot-collision",
+              path: `/bots/templates/deep-research?new=true`,
+              seed: TAKEN,
+              ready: collision,
+            },
+            {
+              file: "new-bot-created-collision",
+              path: `/bots/templates/deep-research?new=true`,
+              seed: { ...TAKEN, holdGives: true },
+              ready: async (page) => {
+                await collision(page);
+                // Styled first, so the sheet's own overlay lets the press through.
+                await style(page);
+                await page.getByRole("button", { name: "Create Bot" }).click();
+                await page.getByTestId("new-bot-created-skills").waitFor();
+              },
+            },
             {
               file: "bots",
               path: "/bots",
@@ -487,7 +640,13 @@ for (const engine of engines)
             },
           ];
           for (const screen of screens) {
-            const page = await open(browser, screen.path, theme, width);
+            const page = await open(
+              browser,
+              screen.path,
+              theme,
+              width,
+              screen.seed,
+            );
             try {
               await screen.ready(page).catch(async (error: unknown) => {
                 // Name what the stand-in server didn't answer: that is nearly always why.
@@ -506,7 +665,10 @@ for (const engine of engines)
                 screen: screen.file,
                 ...(await placed(page)),
               }).toEqual({ screen: screen.file, sideways: false, inside: [] });
-              if (screen.file.startsWith("new-bot")) {
+              if (
+                screen.file.startsWith("new-bot") &&
+                !screen.file.includes("created")
+              ) {
                 // Create Bot is in the sheet's footer, in view however long the form runs.
                 expect(
                   await page
@@ -519,6 +681,6 @@ for (const engine of engines)
               await page.close();
             }
           }
-        }, 180_000);
+        }, 300_000);
       }
   });

@@ -1,4 +1,7 @@
-import type { BotTemplate } from "@openbot/shared/bot-templates";
+import type {
+  BotTemplate,
+  BotTemplateSkill,
+} from "@openbot/shared/bot-templates";
 import {
   DEFAULT_BOT_ENGINE,
   OPENBOT_HARNESS_NAME,
@@ -98,7 +101,12 @@ import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { EASE_OUT } from "@/lib/motion";
 import { useOrganizationAudience } from "@/lib/organizations/queries";
 import { type PluginServer, pluginKeys } from "@/lib/plugins/queries";
-import { offerTemplateSkills } from "@/lib/skills/mutations";
+import {
+  offerTemplateSkills,
+  placeTemplateSkills,
+  type TemplateSkillPlace,
+} from "@/lib/skills/mutations";
+import { skillListQueryOptions } from "@/lib/skills/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
@@ -343,18 +351,26 @@ function NewBotFlow({
    * shows. The hand-over waits for them too, so the Bot's page opens with its apps on it.
    */
   const giving = useRef<Promise<unknown>>(Promise.resolve());
+  /**
+   * The template's skills as they went on the new Bot, said on the created view: a slug that was
+   * taken puts one under another slug than the note named, and the view says which.
+   */
+  const [offered, setOffered] = useState<TemplateSkillPlace[]>();
+  /** Whether the created view has something to say about the skills, once they are offered. */
+  const sayingOfSkills = useRef<Promise<boolean>>(Promise.resolve(false));
   useEffect(() => {
     if (!createdId) return;
     let cancelled = false;
-    const beat = new Promise((resolve) =>
-      window.setTimeout(
-        resolve,
-        reduceMotion ? CREATED_BEAT_REDUCED_MS : CREATED_BEAT_MS,
-      ),
+    const beatMs = reduceMotion ? CREATED_BEAT_REDUCED_MS : CREATED_BEAT_MS;
+    const wait = () =>
+      new Promise((resolve) => window.setTimeout(resolve, beatMs));
+    void Promise.all([wait(), giving.current, sayingOfSkills.current]).then(
+      async ([, , saying]) => {
+        // Held a beat longer when it says a skill moved or was left off, so it can be read.
+        if (saying && !cancelled) await wait();
+        if (!cancelled) onCreatedRef.current(createdId);
+      },
     );
-    void Promise.all([beat, giving.current]).then(() => {
-      if (!cancelled) onCreatedRef.current(createdId);
-    });
     return () => {
       cancelled = true;
     };
@@ -421,12 +437,23 @@ function NewBotFlow({
      * app it could be given with a switch each. So each is tried, none holds up the others, and none
      * stops the hand-over.
      */
+    const brought = template?.skills ?? [];
+    // The template's skills, offered on the new Bot as a person would on its Skills page.
+    const offering = offerTemplateSkills(queryClient, agent.id, brought)
+      // The list of skills not read: none went on, and the created view says so.
+      .catch((): TemplateSkillPlace[] => [])
+      .then((places) => {
+        setOffered(places);
+        return places;
+      });
+    sayingOfSkills.current = offering.then((places) =>
+      skillsToTell(brought.length, places),
+    );
     giving.current = Promise.allSettled([
       ...giveable
         .filter((app) => !leftOut.has(app.key))
         .map((app) => giveBotApp({ agentId: agent.id, app: app.key })),
-      // The template's skills, offered on the new Bot as a person would on its Skills page.
-      offerTemplateSkills(queryClient, agent.id, template?.skills ?? []),
+      offering,
     ]).then(() => queryClient.invalidateQueries({ queryKey: pluginKeys.all }));
     setCreatedId(agent.id);
   };
@@ -497,7 +524,11 @@ function NewBotFlow({
     return (
       <MotionConfig reducedMotion="user">
         <SheetTitle className="sr-only">New Bot</SheetTitle>
-        <CreatedView name={name.trim()} />
+        <CreatedView
+          brought={template?.skills ?? []}
+          name={name.trim()}
+          offered={offered}
+        />
       </MotionConfig>
     );
   }
@@ -758,7 +789,18 @@ const ORB_LAYOUT_ID = "new-bot-orb";
  * It is a status, announced once, with nothing to press: closing the sheet now leaves the Bot made
  * and on the roster, which is the same place the hand-over would have led.
  */
-function CreatedView({ name }: { name: string }) {
+function CreatedView({
+  name,
+  brought,
+  offered,
+}: {
+  name: string;
+  /** The skills of the template it was made from; none without one. */
+  brought: readonly BotTemplateSkill[];
+  /** Where each went on the Bot, once they have; undefined while they go on. */
+  offered: readonly TemplateSkillPlace[] | undefined;
+}) {
+  const said = offered ? createdSkillWords(brought, offered) : null;
   return (
     <div
       aria-live="polite"
@@ -796,10 +838,98 @@ function CreatedView({ name }: { name: string }) {
         <h2 className="break-words font-semibold text-xl tracking-tight">
           {name} is ready
         </h2>
+        {said ? (
+          <p
+            className="mt-1 text-pretty text-muted-foreground text-sm"
+            data-testid="new-bot-created-skills"
+          >
+            {said}
+          </p>
+        ) : null}
         <p className="mt-1 text-muted-foreground text-sm">Taking you to it…</p>
       </motion.div>
     </div>
   );
+}
+
+/** A template skill that went on under another slug than the template's own. */
+function moved(place: TemplateSkillPlace): boolean {
+  return place.slug !== place.wanted;
+}
+
+/**
+ * A skill's command as a person types it, on one line: a narrow column broke `/whats-changed` at
+ * its hyphen, and half a command reads as two words.
+ */
+function Command({ slug }: { slug: string }) {
+  return <span className="whitespace-nowrap">/{slug}</span>;
+}
+
+/** `/a`, `/a, /b` or, with `and`, `/a and /b`, `/a, /b and /c`. */
+function commandList(slugs: readonly string[], last: ", " | " and ") {
+  return slugs.map((slug, index) => (
+    <Fragment key={slug}>
+      {index === 0 ? null : index === slugs.length - 1 ? last : ", "}
+      <Command slug={slug} />
+    </Fragment>
+  ));
+}
+
+/** What the skills that took another slug are called on this Bot, one sentence each. */
+function movedWords(places: readonly TemplateSkillPlace[]) {
+  return places.filter(moved).map((place) => (
+    <Fragment key={place.wanted}>
+      {" "}
+      <Command slug={place.wanted} /> is taken, so this Bot's is{" "}
+      <Command slug={place.slug} />.
+    </Fragment>
+  ));
+}
+
+/**
+ * What the template's skills are on the Bot just made: the slugs they went under, any that took
+ * another slug because theirs was taken, and any that couldn't be put on. Null when there is
+ * nothing to say beyond what the note said before Create.
+ */
+function createdSkillWords(
+  brought: readonly BotTemplateSkill[],
+  offered: readonly TemplateSkillPlace[],
+): ReactNode {
+  if (!skillsToTell(brought.length, offered)) return null;
+  const missing = brought
+    .map((skill) => skill.slug)
+    .filter((slug) => !offered.some((place) => place.wanted === slug));
+  return (
+    <>
+      {offered.length > 0 ? (
+        <>
+          It has{" "}
+          {commandList(
+            offered.map((place) => place.slug),
+            " and ",
+          )}
+          .{movedWords(offered)}
+        </>
+      ) : null}
+      {missing.length > 0 ? (
+        <>
+          {offered.length > 0 ? " " : null}Couldn't add{" "}
+          {commandList(missing, " and ")}.
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Whether the created view has something to say about the skills: one went under another slug than
+ * the template's, which is said again once it has, or one couldn't be put on.
+ */
+function skillsToTell(
+  brought: number,
+  offered: readonly TemplateSkillPlace[],
+): boolean {
+  return offered.length < brought || offered.some(moved);
 }
 
 type Visibility = AgentFormValues["visibility"];
@@ -1009,7 +1139,19 @@ function TemplateNote({
   onRemove: () => void;
 }) {
   const Icon = templateIcon(template.icon);
-  const skills = template.skills.map((skill) => `/${skill.slug}`).join(", ");
+  /*
+   * Each skill by the slug it will go under: a slug already taken by another skill gives the
+   * template's the next free one (`placeTemplateSkills`), and the note names that one, not the
+   * template's. Until the skills are read, the template's own.
+   */
+  const known = useQuery(skillListQueryOptions()).data;
+  const places = known
+    ? placeTemplateSkills(known, template.skills)
+    : template.skills.map((skill) => ({
+        wanted: skill.slug,
+        slug: skill.slug,
+        reused: false,
+      }));
   return (
     <Item data-testid="new-bot-template" size="sm" variant="muted">
       <ItemMedia variant="icon">
@@ -1019,9 +1161,17 @@ function TemplateNote({
         <ItemTitle>From the {template.name} template</ItemTitle>
         <ItemDescription className="line-clamp-none text-pretty">
           {template.needs}
-          {template.skills.length > 0
-            ? ` It comes with ${template.skills.length === 1 ? "the skill" : "the skills"} ${skills}.`
-            : null}
+          {places.length > 0 ? (
+            <>
+              {" "}
+              It comes with {places.length === 1 ? "the skill" : "the skills"}{" "}
+              {commandList(
+                places.map((place) => place.slug),
+                ", ",
+              )}
+              .{movedWords(places)}
+            </>
+          ) : null}
         </ItemDescription>
       </ItemContent>
       <ItemActions>
