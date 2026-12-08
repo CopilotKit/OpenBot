@@ -546,10 +546,22 @@ for (const engine of engines)
             await page.getByRole("button", { name: "Show sidebar" }).click();
             const sheet = page.getByRole("dialog", { name: "Sidebar" });
             await sheet.waitFor();
-            if (section)
+            if (!section) return;
+            // Pressing the section that is already showing would hide its panel, so only another.
+            const heading = sheet
+              .getByRole("heading", {
+                level: 2,
+                name: /^(Conversations|Bots)$/,
+              })
+              .first();
+            await heading.waitFor();
+            if ((await heading.textContent()) !== section)
               await sheet
                 .getByRole("button", { name: new RegExp(`^${section}`) })
                 .click();
+            await sheet
+              .getByRole("heading", { level: 2, name: section })
+              .waitFor();
           };
           const collision = (page: Page) =>
             page
@@ -567,8 +579,9 @@ for (const engine of engines)
               path: "/bots",
               seed: TAKEN,
               ready: async (page) => {
-                await page.locator("[data-slot=bot-row]").first().waitFor();
+                // On a phone the panel is in the sidebar's sheet, so it is opened before it is read.
                 await sidebarOn(page, "Bots");
+                await page.locator("[data-slot=bot-row]").first().waitFor();
                 await page.locator("[data-slot=bots-templates]").waitFor();
               },
             },
