@@ -57,7 +57,7 @@ const KINDS: { kind: Kind; title: string; description: string }[] = [
   {
     kind: "attention",
     title: "Something needs you",
-    description: "What your Bots' check-ins found, at most once an hour.",
+    description: "What your Bots' proactivity found, at most once an hour.",
   },
 ];
 
@@ -163,7 +163,7 @@ export default function NotificationSettingsScreen() {
         <>
           <Rows iconless>
             <Row
-              title="Check-ins from all your Bots"
+              title="Proactivity from all your Bots"
               description={
                 !data.checkInsAllowed
                   ? "Turned off by your admin."
@@ -171,7 +171,7 @@ export default function NotificationSettingsScreen() {
               }
               trailing={
                 <Toggle
-                  label="Check-ins from all your Bots"
+                  label="Proactivity from all your Bots"
                   value={
                     data.checkInsAllowed && value("check-ins", data.checkIns)
                   }

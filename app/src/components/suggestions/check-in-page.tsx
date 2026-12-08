@@ -87,9 +87,10 @@ export function CheckInRoutePage({
   );
   const back = routinesOf(agentId);
   const setting = settings.data?.find((row) => row.id === checkInId);
-  const listed = [...(bots.data ?? []), ...(hidden.data ?? [])].find(
+  const listedBot = [...(bots.data ?? []), ...(hidden.data ?? [])].find(
     (bot) => bot.id === setting?.botId,
-  )?.name;
+  );
+  const listed = listedBot?.name;
   // A Bot neither list has is read on its own, so the page still says its real name.
   const alone = useQuery({
     ...agentQueryOptions(setting?.botId ?? ""),
@@ -111,11 +112,14 @@ export function CheckInRoutePage({
       />
     );
   const botName = listed ?? alone.data?.name ?? "A Bot";
+  // A Bot at an AG-UI address looks with its own agent there.
+  const ownAgent = Boolean(listedBot?.endpoint ?? alone.data?.endpoint);
   return (
     <CheckInPage
       back={back}
       blocked={blocked}
       botName={botName}
+      ownAgent={ownAgent}
       key={setting.id}
       setting={setting}
     />
@@ -131,9 +135,15 @@ export function CheckInPage({
   botName,
   blocked,
   back,
+  ownAgent = false,
 }: {
   setting: ProactiveSetting;
   botName: string;
+  /**
+   * Whether the Bot runs at an AG-UI address somebody connected: it looks with its own agent there,
+   * whose own tools OpenBot can't hold to reads, and the page says so.
+   */
+  ownAgent?: boolean;
   /** Why no check-in runs for this person right now, or null. */
   blocked: string | null;
   /** The Routines list it came from. */
@@ -165,7 +175,7 @@ export function CheckInPage({
       description={[setting.subject ? botName : null, setting.focus]
         .filter(Boolean)
         .join(" · ")}
-      title={setting.subject || `${botName}'s check-ins`}
+      title={setting.subject || `${botName}'s proactivity`}
     >
       {/* What can be done to it now. The page title names it, so this section has no heading. */}
       <PageSection>
@@ -175,7 +185,7 @@ export function CheckInPage({
               <ItemTitle>{checkInStatus(setting, blocked)}</ItemTitle>
               {onItsWay ? (
                 <ItemDescription>
-                  Queued. It checks in within a minute.
+                  Queued. It looks within a minute.
                 </ItemDescription>
               ) : last ? (
                 <ItemDescription
@@ -189,6 +199,20 @@ export function CheckInPage({
               ) : null}
             </ItemContent>
           </Item>
+          {ownAgent ? (
+            <>
+              <Separator />
+              <Item size="sm">
+                <ItemContent>
+                  <ItemTitle>Looks with its own agent</ItemTitle>
+                  <ItemDescription className="line-clamp-none">
+                    OpenBot can't stop that agent's own tools from making
+                    changes. Anything it raises still needs your approval.
+                  </ItemDescription>
+                </ItemContent>
+              </Item>
+            </>
+          ) : null}
           <Separator />
           <Item size="sm">
             <ItemContent>
@@ -202,7 +226,7 @@ export function CheckInPage({
             <ItemActions>
               {/* Binary and immediate: it takes effect when switched, there is no save. */}
               <Switch
-                aria-label="Check-ins on"
+                aria-label="Proactivity on"
                 checked={setting.enabled}
                 disabled={change.isPending}
                 onCheckedChange={(next) => {
@@ -234,9 +258,11 @@ export function CheckInPage({
                   : "Run now"}
               </ItemTitle>
               <ItemDescription>
-                {setting.enabled
-                  ? "Looks now, instead of waiting for the next time. It only reads."
-                  : "It's paused. Turn it on first."}
+                {!setting.enabled
+                  ? "It's paused. Turn it on first."
+                  : ownAgent
+                    ? "Looks now, instead of waiting for the next time."
+                    : "Looks now, instead of waiting for the next time. It only reads."}
               </ItemDescription>
             </ItemContent>
           </Item>
@@ -281,7 +307,7 @@ export function CheckInPage({
               change.reset();
               setConfirming(true);
             }}
-            title="Remove check-in"
+            title="Remove proactive check"
           />
         </PageRows>
         {change.error && !confirming ? (
@@ -294,7 +320,7 @@ export function CheckInPage({
       <Dialog onOpenChange={setConfirming} open={confirming}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Remove this check-in?</DialogTitle>
+            <DialogTitle>Remove this proactive check?</DialogTitle>
             <DialogDescription>
               {botName} stops looking at this for good. You can't undo this.
             </DialogDescription>

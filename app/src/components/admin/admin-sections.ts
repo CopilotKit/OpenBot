@@ -58,7 +58,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
       {
         title: primitive("routines").label,
         description:
-          "Turn check-ins on or off, limit them, and see how often people start what Bots raise.",
+          "Turn proactivity on or off, limit it, and see how often people start what Bots raise.",
         icon: primitive("routines").icon,
         linkOptions: { to: "/admin/proactive" },
       },

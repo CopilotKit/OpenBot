@@ -67,7 +67,7 @@ function routine(overrides: Partial<RoutineRecord>): RoutineRecord {
 /** The routines and the Bots list in the shapes the server sends them. */
 function draw(element: React.ReactNode, page: RoutinesPage) {
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    // The same list draws goals and check-ins; none here.
+    // The same list draws goals and proactive checks; none here.
     const schedules = answerScheduleLists(input, init, page);
     if (schedules) return schedules;
     return (

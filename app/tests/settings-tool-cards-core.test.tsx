@@ -262,7 +262,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               Role: "Admin",
               "Standing instructions":
                 "Reply in British English. Lead with the decision, then the detail.",
-              "Check-ins from all your Bots": "On",
+              "Proactivity from all your Bots": "On",
               Progress: "Every way you can be reached",
               Decisions: "Push, Slack",
               "Something needs you": "Only in OpenBot",
@@ -315,7 +315,8 @@ describe.skipIf(!asked)("the settings read cards", () => {
               "Require SSO": "Off",
               "Action recording": "On",
               "Skill sharing": "On",
-              "Check-ins daily limit": "Up to 48 a day per Bot for each person",
+              "Proactivity daily limit":
+                "Up to 48 a day per Bot for each person",
               "Stop inactive computers": "After 7 days without use",
               "Only allowed models":
                 "On: anthropic/claude-sonnet-4-5, openai/gpt-5.5, google/gemini-3-pro",

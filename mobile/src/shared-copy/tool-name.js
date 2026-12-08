@@ -4965,6 +4965,8 @@ var ARTIFACT_TOOL_PARAMETERS = {
   [ARTIFACT_PIN_TOOL]: artifactPinParameters
 };
 
+var READ_BOT_FINDINGS_TOOL = "openbot_read_bot_findings";
+
 var OFFER_CHECK_IN_TOOL = "offer_check_in";
 
 var CURRENT_TIME_TOOL = "openbot_current_time";
@@ -5726,6 +5728,10 @@ var OWN_TOOLS = {
   ask_person: { running: "Asking you", done: "Asked you" },
   message_bot: { running: "Asking another Bot", done: "Asked another Bot" },
   [SUBAGENT_TOOL]: { running: "Working on a subtask", done: "Ran a subtask" },
+  [READ_BOT_FINDINGS_TOOL]: {
+    running: "Reading what your Bots found",
+    done: "Read what your Bots found"
+  },
   [DELEGATE_TOOL]: { running: "Starting a task", done: "Started a task" },
   [FOLLOW_UP_TOOL]: {
     running: "Telling a task more",

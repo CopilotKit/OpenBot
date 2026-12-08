@@ -433,8 +433,8 @@ test("an item says what it is, why, which Bot found it and where, with Work on i
     bots.getByText("Dana asked for the Q3 numbers by Friday."),
   ).toBeTruthy();
   // Under its Bot's header, from the app it was read with.
-  expect(bots.getByText("From check-ins")).toBeTruthy();
-  expect(bots.getByText("· from its check-ins")).toBeTruthy();
+  expect(bots.getByText("From proactivity")).toBeTruthy();
+  expect(bots.getByText("· from its proactivity")).toBeTruthy();
   expect(bots.getByText("Gmail")).toBeTruthy();
   expect(bots.getByRole("button", { name: "Work on it" })).toBeTruthy();
   expect(
@@ -1430,7 +1430,7 @@ test("a board with well over a hundred waiting items draws a few rows per Bot, a
 });
 
 /*
- * A board drawn from three reads: questions and approvals, tasks, and check-in findings. One failing
+ * A board drawn from three reads: questions and approvals, tasks, and what proactivity found. One failing
  * must not hide what the others loaded, and must not read as "nothing waiting".
  */
 const APPROVALS = APPROVALS_PATH;
@@ -1446,7 +1446,7 @@ async function botPage() {
 const notice = (page: ReturnType<typeof within>, what: string) =>
   page.queryByText(`Couldn't load ${what}. Some may be missing here.`);
 
-test("approvals failing leaves the check-in findings on the board, with a notice and Retry", async () => {
+test("approvals failing leaves what proactivity found on the board, with a notice and Retry", async () => {
   items = [item({ id: "i1", title: "Reply to Dana" })];
   failing = new Set([APPROVALS]);
   serving();
@@ -1457,7 +1457,7 @@ test("approvals failing leaves the check-in findings on the board, with a notice
     { timeout: 3000 },
   );
   expect(notice(page, "tasks")).toBeNull();
-  expect(notice(page, "check-in findings")).toBeNull();
+  expect(notice(page, "what your Bots found")).toBeNull();
 });
 
 test("check-ins failing leaves the questions on the board, with a notice", async () => {
@@ -1475,7 +1475,7 @@ test("check-ins failing leaves the questions on the board, with a notice", async
   const page = await botPage();
   await page.findByText(/Which folder\?/);
   await waitFor(
-    () => expect(notice(page, "check-in findings")).not.toBeNull(),
+    () => expect(notice(page, "what your Bots found")).not.toBeNull(),
     { timeout: 3000 },
   );
   expect(notice(page, "questions and approvals")).toBeNull();
@@ -1491,7 +1491,7 @@ test("tasks alone failing says so, and says nothing about the rest", async () =>
     timeout: 3000,
   });
   expect(notice(page, "questions and approvals")).toBeNull();
-  expect(notice(page, "check-in findings")).toBeNull();
+  expect(notice(page, "what your Bots found")).toBeNull();
 });
 
 test("everything failing shows each notice, and never an empty board", async () => {
@@ -1502,7 +1502,7 @@ test("everything failing shows each notice, and never an empty board", async () 
     () => {
       expect(notice(page, "questions and approvals")).not.toBeNull();
       expect(notice(page, "tasks")).not.toBeNull();
-      expect(notice(page, "check-in findings")).not.toBeNull();
+      expect(notice(page, "what your Bots found")).not.toBeNull();
     },
     { timeout: 3000 },
   );
@@ -1552,7 +1552,7 @@ test("a refetch that fails after a good read keeps the rows and adds the notice"
   await queryClient.refetchQueries({ queryKey: ["proactive"] }).catch(() => {});
 
   await waitFor(
-    () => expect(notice(page, "check-in findings")).not.toBeNull(),
+    () => expect(notice(page, "what your Bots found")).not.toBeNull(),
     { timeout: 3000 },
   );
   expect(page.getByText("Reply to Dana")).toBeDefined();

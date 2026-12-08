@@ -290,7 +290,7 @@ function answer(
     capabilities: [
       {
         capability: "proactive",
-        title: "Check-ins",
+        title: "Proactivity",
         description:
           "Bots check people's apps in the background and tell them when something needs them.",
         default: true,
