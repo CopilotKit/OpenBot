@@ -46,6 +46,13 @@ zeroize = { version = "1", features = ["serde"] }
 # already proposes. See `onepassword/site.rs`.
 psl = "2"
 tar = "0.4"
+# Reading Cursor's chats out of its own SQLite database, read-only, by key: Cursor keeps them in
+# `state.vscdb` and documents no other way. `bundled`: the SQLite compiled in, the same on every
+# platform. See `agent_sync/cursor.rs`.
+rusqlite = { version = "0.43", features = ["bundled"] }
+# Codex's `config.toml`, whose MCP servers the coding agents' sync carries (cleaned of every key).
+# The version the build already has through Tauri. See `agent_sync/codex.rs`.
+toml = "1"
 # Comparing the app's release with its deployment's. See `follow.rs`.
 semver = "1"
 # Verifying the signed security floor, strictly (RFC 8032, no malleable signatures). Default

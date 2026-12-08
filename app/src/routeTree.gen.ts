@@ -124,6 +124,7 @@ import { Route as AuthedSettingsPersonalActivityRouteImport } from './routes/_au
 import { Route as AuthedSettingsChiefOfStaffInstructionsRouteImport } from './routes/_authed/settings/chief-of-staff_.instructions'
 import { Route as AuthedSettingsComponentsGalleryIndexRouteImport } from './routes/_authed/settings/components-gallery/index'
 import { Route as AuthedSettingsComponentsGalleryNameRouteImport } from './routes/_authed/settings/components-gallery/$name'
+import { Route as AuthedSettingsComputerCodingAgentsRouteImport } from './routes/_authed/settings/computer_.coding-agents'
 import { Route as AuthedSettingsConnectedAccountsIndexRouteImport } from './routes/_authed/settings/connected-accounts/index'
 import { Route as AuthedSettingsConnectedAccountsKeyRouteImport } from './routes/_authed/settings/connected-accounts/$key'
 import { Route as AuthedSettingsCredentialsNewRouteImport } from './routes/_authed/settings/credentials_.new'
@@ -772,6 +773,12 @@ const AuthedSettingsComponentsGalleryNameRoute =
     path: '/components-gallery/$name',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
+const AuthedSettingsComputerCodingAgentsRoute =
+  AuthedSettingsComputerCodingAgentsRouteImport.update({
+    id: '/computer_/coding-agents',
+    path: '/computer/coding-agents',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
 const AuthedSettingsConnectedAccountsIndexRoute =
   AuthedSettingsConnectedAccountsIndexRouteImport.update({
     id: '/connected-accounts/',
@@ -1141,6 +1148,7 @@ export interface FileRoutesByFullPath {
   '/settings/activity': typeof AuthedSettingsPersonalActivityRoute
   '/settings/chief-of-staff/instructions': typeof AuthedSettingsChiefOfStaffInstructionsRoute
   '/settings/components-gallery/$name': typeof AuthedSettingsComponentsGalleryNameRoute
+  '/settings/computer/coding-agents': typeof AuthedSettingsComputerCodingAgentsRoute
   '/settings/connected-accounts/$key': typeof AuthedSettingsConnectedAccountsKeyRoute
   '/settings/credentials/new': typeof AuthedSettingsCredentialsNewRoute
   '/settings/providers/$provider': typeof AuthedSettingsProvidersProviderRoute
@@ -1297,6 +1305,7 @@ export interface FileRoutesByTo {
   '/settings/activity': typeof AuthedSettingsPersonalActivityRoute
   '/settings/chief-of-staff/instructions': typeof AuthedSettingsChiefOfStaffInstructionsRoute
   '/settings/components-gallery/$name': typeof AuthedSettingsComponentsGalleryNameRoute
+  '/settings/computer/coding-agents': typeof AuthedSettingsComputerCodingAgentsRoute
   '/settings/connected-accounts/$key': typeof AuthedSettingsConnectedAccountsKeyRoute
   '/settings/credentials/new': typeof AuthedSettingsCredentialsNewRoute
   '/settings/providers/$provider': typeof AuthedSettingsProvidersProviderRoute
@@ -1459,6 +1468,7 @@ export interface FileRoutesById {
   '/_authed/settings/_personal/activity': typeof AuthedSettingsPersonalActivityRoute
   '/_authed/settings/chief-of-staff_/instructions': typeof AuthedSettingsChiefOfStaffInstructionsRoute
   '/_authed/settings/components-gallery/$name': typeof AuthedSettingsComponentsGalleryNameRoute
+  '/_authed/settings/computer_/coding-agents': typeof AuthedSettingsComputerCodingAgentsRoute
   '/_authed/settings/connected-accounts/$key': typeof AuthedSettingsConnectedAccountsKeyRoute
   '/_authed/settings/credentials_/new': typeof AuthedSettingsCredentialsNewRoute
   '/_authed/settings/providers_/$provider': typeof AuthedSettingsProvidersProviderRoute
@@ -1619,6 +1629,7 @@ export interface FileRouteTypes {
     | '/settings/activity'
     | '/settings/chief-of-staff/instructions'
     | '/settings/components-gallery/$name'
+    | '/settings/computer/coding-agents'
     | '/settings/connected-accounts/$key'
     | '/settings/credentials/new'
     | '/settings/providers/$provider'
@@ -1775,6 +1786,7 @@ export interface FileRouteTypes {
     | '/settings/activity'
     | '/settings/chief-of-staff/instructions'
     | '/settings/components-gallery/$name'
+    | '/settings/computer/coding-agents'
     | '/settings/connected-accounts/$key'
     | '/settings/credentials/new'
     | '/settings/providers/$provider'
@@ -1936,6 +1948,7 @@ export interface FileRouteTypes {
     | '/_authed/settings/_personal/activity'
     | '/_authed/settings/chief-of-staff_/instructions'
     | '/_authed/settings/components-gallery/$name'
+    | '/_authed/settings/computer_/coding-agents'
     | '/_authed/settings/connected-accounts/$key'
     | '/_authed/settings/credentials_/new'
     | '/_authed/settings/providers_/$provider'
@@ -2807,6 +2820,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsComponentsGalleryNameRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/computer_/coding-agents': {
+      id: '/_authed/settings/computer_/coding-agents'
+      path: '/computer/coding-agents'
+      fullPath: '/settings/computer/coding-agents'
+      preLoaderRoute: typeof AuthedSettingsComputerCodingAgentsRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/connected-accounts/': {
       id: '/_authed/settings/connected-accounts/'
       path: '/connected-accounts'
@@ -3263,6 +3283,7 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsIndexRoute: typeof AuthedSettingsIndexRoute
   AuthedSettingsChiefOfStaffInstructionsRoute: typeof AuthedSettingsChiefOfStaffInstructionsRoute
   AuthedSettingsComponentsGalleryNameRoute: typeof AuthedSettingsComponentsGalleryNameRoute
+  AuthedSettingsComputerCodingAgentsRoute: typeof AuthedSettingsComputerCodingAgentsRoute
   AuthedSettingsConnectedAccountsKeyRoute: typeof AuthedSettingsConnectedAccountsKeyRoute
   AuthedSettingsCredentialsNewRoute: typeof AuthedSettingsCredentialsNewRoute
   AuthedSettingsProvidersProviderRoute: typeof AuthedSettingsProvidersProviderRoute
@@ -3299,6 +3320,8 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
     AuthedSettingsChiefOfStaffInstructionsRoute,
   AuthedSettingsComponentsGalleryNameRoute:
     AuthedSettingsComponentsGalleryNameRoute,
+  AuthedSettingsComputerCodingAgentsRoute:
+    AuthedSettingsComputerCodingAgentsRoute,
   AuthedSettingsConnectedAccountsKeyRoute:
     AuthedSettingsConnectedAccountsKeyRoute,
   AuthedSettingsCredentialsNewRoute: AuthedSettingsCredentialsNewRoute,
