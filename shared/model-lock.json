@@ -1198,6 +1198,27 @@
           "refused": {}
         }
       }
+    },
+    "agent-strands-harness": {
+      "clients": {
+        "litellm": "1.105.7",
+        "openai": "2.54.0",
+        "strands-agents": "1.69.0"
+      },
+      "providers": {
+        "anthropic": {
+          "verified": [],
+          "refused": {}
+        },
+        "google": {
+          "verified": [],
+          "refused": {}
+        },
+        "openai": {
+          "verified": [],
+          "refused": {}
+        }
+      }
     }
   }
 }
