@@ -868,6 +868,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CheckInItemResponse"
+              examples:
+                answer:
+                  $ref: "#/components/examples/CheckInItemResponseExample"
         "400":
           $ref: ./common.yaml#/components/responses/InvalidRequest
         "401":
