@@ -141,6 +141,90 @@ test("Work on it opens with the item as a chip of the app's, then the Bot's own 
   expect(view.container.querySelector('[data-role="user"]')).toBeNull();
 });
 
+/*
+ * The rest of decision 19's turns nobody typed (David, 2026-12-08): a task the Bot handed off, an
+ * ask from another Bot, a follow-up the Bot scheduled and a goal. Each used to open with a bubble in
+ * the person's name holding the Bot's brief or the server's words to the model; the e2e run showed a
+ * delegated task opening with one. Now each opens with the app's own line, and the Bot speaks next.
+ */
+test("a task handed off, another Bot's ask, a follow-up and a goal each open with the app's own line, never a bubble in the person's name", async () => {
+  const messages: Message[] = [
+    {
+      id: "turn-origin:task",
+      role: "activity",
+      activityType: TURN_ORIGIN_ACTIVITY,
+      content: { kind: "task", title: "Watch the inbox for the venue's reply" },
+    },
+    { id: "reply-1", role: "assistant", content: "I'm watching the inbox." },
+    {
+      id: "turn-origin:handoff",
+      role: "activity",
+      activityType: TURN_ORIGIN_ACTIVITY,
+      content: {
+        kind: "handoff",
+        from: "Chief of Staff",
+        task: "Find the venue's opening times for Friday",
+      },
+    },
+    { id: "reply-2", role: "assistant", content: "Doors open at 7." },
+    {
+      id: "turn-origin:follow-up",
+      role: "activity",
+      activityType: TURN_ORIGIN_ACTIVITY,
+      content: { kind: "follow-up", reason: "Check whether Dana replied." },
+    },
+    {
+      id: "reply-3",
+      role: "assistant",
+      content: "Dana replied: Friday works.",
+    },
+    {
+      id: "turn-origin:goal",
+      role: "activity",
+      activityType: TURN_ORIGIN_ACTIVITY,
+      content: {
+        kind: "goal",
+        goalId: "goal-1",
+        instruction: "Keep my calendar clear on Fridays.",
+        trigger: "manual/requested",
+      },
+    },
+    { id: "reply-4", role: "assistant", content: "Friday is clear." },
+  ] as Message[];
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
+        <ChatTranscript messages={messages} />
+      </CopilotKitProvider>
+    </QueryClientProvider>,
+  );
+  await settleReactWork();
+  const line = (kind: string) =>
+    view.container.querySelector(
+      `[data-slot="turn-origin"][data-kind="${kind}"]`,
+    )?.textContent ?? "";
+  expect(line("task")).toContain("Handed off from your conversation");
+  expect(line("task")).toContain("Watch the inbox for the venue's reply");
+  expect(line("handoff")).toContain(
+    "Chief of Staff asked for this on your behalf",
+  );
+  expect(line("handoff")).toContain(
+    "Find the venue's opening times for Friday",
+  );
+  expect(line("follow-up")).toContain("Follow-up ran.");
+  expect(line("follow-up")).toContain("Check whether Dana replied.");
+  expect(line("goal")).toContain("Worked on a goal. Trigger: manual");
+  expect(line("goal")).toContain("Keep my calendar clear on Fridays.");
+  for (const said of [
+    "I'm watching the inbox.",
+    "Doors open at 7.",
+    "Dana replied: Friday works.",
+    "Friday is clear.",
+  ])
+    expect(view.getByText(said)).toBeTruthy();
+  expect(view.container.querySelector('[data-role="user"]')).toBeNull();
+});
+
 test("a message that only quotes the frame is the person's own", () => {
   expect(isPersonSentMessage("user", LIVE_CHECK_IN_FRAME[0])).toBe(true);
   expect(isPersonSentMessage("user", FRAMED)).toBe(false);

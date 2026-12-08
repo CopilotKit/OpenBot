@@ -343,11 +343,11 @@ describe("the first look, live", () => {
   });
 
   test("what started a turn nobody typed is the app's own line: the item as a chip, or the routine that ran", () => {
+    // Each kind's words are pinned in turn-origin-line.test.ts; here, that the screen draws them.
     const conversation = source("app", "conversation.tsx");
-    expect(conversation).toContain('message.origin?.kind === "item"');
+    expect(conversation).toContain("originLine(message.origin)");
     expect(conversation).toContain("<MessageItemOrigin");
-    expect(conversation).toContain('message.origin?.kind === "routine"');
-    expect(conversation).toContain("Routine ran. ");
+    expect(conversation).toContain("<MessageEvent icon={IconClock}");
     expect(source("src", "components", "message.tsx")).toContain(
       "You asked it to work on",
     );

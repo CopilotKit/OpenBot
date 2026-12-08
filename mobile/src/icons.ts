@@ -29,6 +29,7 @@ export { default as IconCircle } from "@tabler/icons-react-native/IconCircle";
 export { default as IconCircleCheckFilled } from "@tabler/icons-react-native/IconCircleCheckFilled";
 export { default as IconClock } from "@tabler/icons-react-native/IconClock";
 export { default as IconCopy } from "@tabler/icons-react-native/IconCopy";
+export { default as IconCornerDownRight } from "@tabler/icons-react-native/IconCornerDownRight";
 export { default as IconCpu } from "@tabler/icons-react-native/IconCpu";
 export { default as IconDeviceDesktop } from "@tabler/icons-react-native/IconDeviceDesktop";
 export { default as IconDeviceMobile } from "@tabler/icons-react-native/IconDeviceMobile";

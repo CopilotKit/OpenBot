@@ -3,8 +3,8 @@
  * something the person said, never as something the Bot said.
  *
  * NOTHING IN A PERSON'S NAME THEY DIDN'T TYPE, NOTHING IN A BOT'S NAME IT DIDN'T SAY (David,
- * 2026-12-08). A routine's firing and Work on it each start a turn without the person writing a
- * message. The Bot is told what to do in the run's own input, which is never stored, so the
+ * 2026-12-08). A routine's firing, Work on it, a task a Bot handed off, another Bot's ask, a
+ * follow-up and a goal each start a turn without the person writing a message. The Bot is told what to do in the run's own input, which is never stored, so the
  * conversation holds only what the Bot then says. What started the turn is said once, above it, by
  * the app: an AG-UI activity message, which AG-UI keeps for the app to draw and never sends to an
  * agent (https://docs.ag-ui.com/concepts/messages). The server writes it when the turn begins; the
@@ -25,10 +25,21 @@ export const TURN_ORIGIN_ACTIVITY = "openbot-turn-origin";
  *
  * - `item`: the person pressed Work on it on an item a Bot raised. `title` is the item's title.
  * - `routine`: one of the person's routines ran. `instruction` is what they wrote for it.
+ * - `task`: their Bot handed a piece of work out of their conversation into a task of its own.
+ *   `title` is the task's title. The brief the Bot wrote is its instruction, never theirs.
+ * - `handoff`: another Bot asked this one for something on their behalf. `from` names the Bot that
+ *   asked, and `task` is what it asked for.
+ * - `follow-up`: a follow-up the Bot scheduled for itself came due. `reason` is its own reason.
+ * - `goal`: one of their goals ran. `instruction` is what they wrote for it, and `trigger` what set
+ *   it off, as `source/type`.
  */
 export type TurnOrigin =
   | { kind: "item"; itemId: string; title: string }
-  | { kind: "routine"; instruction: string };
+  | { kind: "routine"; instruction: string }
+  | { kind: "task"; title: string }
+  | { kind: "handoff"; from: string; task: string }
+  | { kind: "follow-up"; reason: string }
+  | { kind: "goal"; goalId: string; instruction: string; trigger: string };
 
 const ORIGIN_ID_PREFIX = "turn-origin:";
 
@@ -53,18 +64,42 @@ export function readTurnOrigin(content: unknown): TurnOrigin | null {
   if (!content || typeof content !== "object" || Array.isArray(content))
     return null;
   const value = content as Record<string, unknown>;
-  if (
-    value.kind === "item" &&
-    typeof value.itemId === "string" &&
-    typeof value.title === "string" &&
-    value.title.trim()
-  )
-    return { kind: "item", itemId: value.itemId, title: value.title };
-  if (
-    value.kind === "routine" &&
-    typeof value.instruction === "string" &&
-    value.instruction.trim()
-  )
-    return { kind: "routine", instruction: value.instruction };
-  return null;
+  const said = (field: string): string | null => {
+    const text = value[field];
+    return typeof text === "string" && text.trim() ? text : null;
+  };
+  switch (value.kind) {
+    case "item": {
+      const title = said("title");
+      return typeof value.itemId === "string" && title
+        ? { kind: "item", itemId: value.itemId, title }
+        : null;
+    }
+    case "routine": {
+      const instruction = said("instruction");
+      return instruction ? { kind: "routine", instruction } : null;
+    }
+    case "task": {
+      const title = said("title");
+      return title ? { kind: "task", title } : null;
+    }
+    case "handoff": {
+      const from = said("from");
+      const task = said("task");
+      return from && task ? { kind: "handoff", from, task } : null;
+    }
+    case "follow-up": {
+      const reason = said("reason");
+      return reason ? { kind: "follow-up", reason } : null;
+    }
+    case "goal": {
+      const instruction = said("instruction");
+      const trigger = said("trigger");
+      return typeof value.goalId === "string" && instruction && trigger
+        ? { kind: "goal", goalId: value.goalId, instruction, trigger }
+        : null;
+    }
+    default:
+      return null;
+  }
 }

@@ -59,10 +59,12 @@ import {
 } from "@/components/gallery/streaming";
 import {
   IconAlertTriangle,
+  IconArrowsExchange,
   IconArrowsMaximize,
   IconBox,
   IconChevronDown,
   IconClock,
+  IconCornerDownRight,
   IconDownload,
   IconPhoto,
   IconRadar,
@@ -1249,7 +1251,8 @@ function LiveCheckIn({ refused = false }: { refused?: boolean }) {
 
 /**
  * What started a turn nobody typed, drawn as the event it is (`shared/turn-origin.ts`): the item the
- * person pressed Work on it on, or the routine that ran. The Bot was sent its instruction, and the
+ * person pressed Work on it on, the routine that ran, the task their Bot handed off, what another Bot
+ * asked for on their behalf, a follow-up or a goal. The Bot was sent its instruction, and the
  * conversation never shows that in the person's name (David, 2026-12-08). So this line says what
  * happened, start-aligned and muted like a routine's firing, and the Bot's own words follow it.
  *
@@ -1257,25 +1260,119 @@ function LiveCheckIn({ refused = false }: { refused?: boolean }) {
  * reads as the item and never as a message. In the narrow column it goes under the label.
  */
 function TurnOriginLine({ origin }: { origin: TurnOrigin }) {
-  if (origin.kind === "routine")
-    return <RoutineFiring instruction={origin.instruction} />;
+  switch (origin.kind) {
+    case "routine":
+      return <RoutineFiring instruction={origin.instruction} />;
+    case "item":
+      return (
+        <OriginWithChip
+          icon={IconRadar}
+          kind="item"
+          label="You asked it to work on"
+          text={origin.title}
+        />
+      );
+    case "task":
+      return (
+        <OriginWithChip
+          icon={IconCornerDownRight}
+          kind="task"
+          label="Handed off from your conversation"
+          text={origin.title}
+        />
+      );
+    case "handoff":
+      return (
+        <OriginWithChip
+          icon={IconArrowsExchange}
+          kind="handoff"
+          label={`${origin.from} asked for this on your behalf`}
+          text={origin.task}
+        />
+      );
+    case "follow-up":
+      return (
+        <OriginWithClock
+          kind="follow-up"
+          label="Follow-up ran."
+          text={origin.reason}
+        />
+      );
+    case "goal":
+      return (
+        <OriginWithClock
+          kind="goal"
+          label="Worked on a goal."
+          note={`Trigger: ${describeTrigger(origin.trigger)}`}
+          text={origin.instruction}
+        />
+      );
+  }
+}
+
+/**
+ * An origin that names something the person can recognise (the item, the task, what another Bot
+ * asked for): the label, then the thing as the app's own outlined row (Item, xs), so it reads as that
+ * thing and never as a message. Stacked, for the narrow column.
+ */
+function OriginWithChip({
+  icon: Icon,
+  kind,
+  label,
+  text,
+}: {
+  icon: typeof IconRadar;
+  kind: TurnOrigin["kind"];
+  label: string;
+  text: string;
+}) {
   return (
     <div
       className="flex min-w-0 flex-col items-start gap-1.5 text-muted-foreground text-sm"
-      data-kind="item"
+      data-kind={kind}
       data-slot="turn-origin"
     >
-      <span className="font-medium">You asked it to work on</span>
+      <span className="font-medium [overflow-wrap:anywhere]">{label}</span>
       <Item className="w-fit max-w-full" size="xs" variant="outline">
         <ItemMedia variant="icon">
-          <IconRadar aria-hidden />
+          <Icon aria-hidden />
         </ItemMedia>
         <ItemContent>
           <ItemTitle className="line-clamp-2 text-foreground [overflow-wrap:anywhere]">
-            {origin.title}
+            {text}
           </ItemTitle>
         </ItemContent>
       </Item>
+    </div>
+  );
+}
+
+/** An origin that ran on a clock (a follow-up, a goal), drawn as a routine's firing is. */
+function OriginWithClock({
+  kind,
+  label,
+  note,
+  text,
+}: {
+  kind: TurnOrigin["kind"];
+  label: string;
+  note?: string;
+  text: string;
+}) {
+  return (
+    <div
+      className="flex min-w-0 items-baseline gap-2 text-muted-foreground text-sm"
+      data-kind={kind}
+      data-slot="turn-origin"
+    >
+      <IconClock aria-hidden className="size-4 shrink-0 translate-y-0.5" />
+      <div className="min-w-0">
+        <p>
+          <span className="font-medium">{label}</span>
+          {note ? ` ${note}` : null}
+        </p>
+        <p className="whitespace-pre-wrap break-words">{text}</p>
+      </div>
     </div>
   );
 }

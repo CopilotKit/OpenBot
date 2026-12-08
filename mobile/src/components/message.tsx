@@ -92,21 +92,24 @@ export const MessageEvent = memo(function MessageEvent({
 });
 
 /**
- * The item a person pressed Work on it on, said where the Bot's turn on it starts, as the web app draws it: the app's
- * own line and the item as a chip with Proactivity's radar, never a message in the person's name (David, 2026-12-08).
- * The chip goes under the line, so a long title wraps in the narrow column.
+ * What started a Bot's turn, said where the turn starts, as the web app draws it: the app's own line and the thing it
+ * names (the item a person pressed Work on it on, the task their Bot handed off, what another Bot asked for) as a
+ * chip, never a message in the person's name (David, 2026-12-08). The chip goes under the line, so a long title wraps
+ * in the narrow column.
  */
 export const MessageItemOrigin = memo(function MessageItemOrigin({
   icon,
+  label = "You asked it to work on",
   title,
 }: {
   icon: TablerIcon;
+  label?: string;
   title: string;
 }) {
   return (
     <View className="items-start gap-1.5 self-stretch py-0.5">
       <Text variant="caption" tone="muted" className="font-medium">
-        You asked it to work on
+        {label}
       </Text>
       <View className="max-w-full flex-row items-center gap-2 rounded-md border border-border bg-surface px-2.5 py-1.5">
         <Icon icon={icon} size={14} color="accent-muted" />
