@@ -2,6 +2,12 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import {
   cleanup,
   fireEvent,
   render,
@@ -154,10 +160,17 @@ function serving() {
   }) as unknown as typeof fetch;
 }
 
+// In a router, as on the app's page: the inbox's rows and the check list carry links.
 function draw() {
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: createRootRoute({
+      component: () => <ProactivityPage agentId={BOT} />,
+    }),
+  });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ProactivityPage agentId={BOT} />
+      <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
 }
