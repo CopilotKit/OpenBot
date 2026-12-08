@@ -247,9 +247,11 @@ function SignScreen() {
   };
 
   // The opt-in lets staging verify the hosted flow in a production build.
+  // A bare browser build (such as a test fixture) may omit Vite's env object.
   if (
-    import.meta.env.VITE_OPENBOT_FIRST_TASK_PREVIEW === "1" &&
     hosted &&
+    import.meta.env &&
+    import.meta.env.VITE_OPENBOT_FIRST_TASK_PREVIEW === "1" &&
     resumeUrl === window.location.origin &&
     !inDesktopCookieMode()
   ) {
