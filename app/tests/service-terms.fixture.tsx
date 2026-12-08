@@ -10,6 +10,7 @@ import {
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@/components/theme-provider";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { surviveTranslators } from "@/lib/page-translators";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
@@ -23,8 +24,10 @@ import { Route as TermsRoute } from "@/routes/_authed/terms";
  * gate are pages that say their names: this is about getting there. What the server answers comes
  * from the test's routes.
  *
- * Started in `default`, the organization those routes answer for, as every test does.
+ * Started in `default`, the organization those routes answer for, as every test does. And ready for
+ * a page translator before anything draws, as the app's own start (main.tsx) is.
  */
+surviveTranslators();
 setCurrentOrganization("default");
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
