@@ -1909,10 +1909,17 @@ export function frameworkGuidance(name: string): string {
  * the time of day in UTC). The offset is said beside the zone's name, so a time a result gives in UTC
  * is turned into the person's without the Bot recalling the zone's rules.
  *
- * To the hour and not the minute, so the prompt changes once an hour at most: Anthropic's prompt
- * cache matches the exact prefix, and a run's whole conversation sits after this line, so a line
- * that changed on every run would have every turn written to the cache again instead of read from
- * it. Last in the prompt for the same reason: everything before it stays a stable prefix.
+ * To the hour and not the minute, so a turn's note changes once an hour at most.
+ *
+ * NOT IN THE SYSTEM PROMPT. It used to be the prompt's last section, and so the prompt changed every
+ * hour: a provider's prompt cache matches a request's start word for word, and the whole
+ * conversation sits after the prompt, so each new hour wrote all of it to the cache again instead of
+ * reading it, and mid-turn on a Bot whose every step is a request of its own. The deployment now
+ * says it in the conversation, on the person's message that began the turn, where it differs from
+ * the last one said, and keeps it so every later request says it again in the same words. Claude
+ * Code does the same: what changes goes in the next message, never the system prompt
+ * (code.claude.com/docs/en/prompt-caching), and Codex keeps the date and zone in a message of the
+ * turn (openai/codex PR 12947).
  */
 export function todayGuidance(now: Date, timeZone?: string): string {
   const local = timeZone ? clockIn(now, timeZone) : undefined;
