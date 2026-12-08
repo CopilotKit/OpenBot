@@ -192,6 +192,7 @@ tags:
   - { name: Chief of Staff, description: "A person's Chief of Staff: one Bot of their own that looks across the Bots they use and brings them what matters. Which Bots it covers, whether each reports to it or reaches the person directly, its instructions and their history, and what it closed. Each person's is theirs alone." }
   - { name: Token usage, description: "How many tokens the organization's model calls used, by person, team, Bot or model, over days, weeks or months, and the same as a CSV file. Counts only, never what was written or answered. An administrator reads everybody's; anybody else reads their own." }
   - { name: Imports, description: "Bringing a person's history in from another assistant, such as ChatGPT, Claude or Grok: uploading what they exported there, importing it, and reading what came in. Importing again later adds what is new and updates what changed, and nothing is ever made twice. No sign-in, key or password ever comes across." }
+  - { name: Enterprise history sync, description: "An organization's Claude Enterprise or ChatGPT Enterprise conversations brought into OpenBot and kept in step every hour, read with an admin's compliance key. Each member's history goes to the person with the same verified email; projects become Bots. Only an admin connects, pauses or disconnects one, and the key never comes back out." }
 paths:
   /api/v2/organizations/{organizationId}/reactions: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reactions' }
   /api/v2/organizations/{organizationId}/bots: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots' }
@@ -680,6 +681,11 @@ paths:
   /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}/parts/{partNumber}: { $ref: './imports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1assistant-imports~1{assistantImportId}~1parts~1{partNumber}' }
   /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}/start: { $ref: './imports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1assistant-imports~1{assistantImportId}~1start' }
   /api/v2/organizations/{organizationId}/import-reminder: { $ref: './imports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1import-reminder' }
+  /api/v2/organizations/{organizationId}/import-syncs: { $ref: './import-sync.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1import-syncs' }
+  /api/v2/organizations/{organizationId}/import-syncs/{source}: { $ref: './import-sync.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1import-syncs~1{source}' }
+  /api/v2/organizations/{organizationId}/import-syncs/{source}/pause: { $ref: './import-sync.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1import-syncs~1{source}~1pause' }
+  /api/v2/organizations/{organizationId}/import-syncs/{source}/resume: { $ref: './import-sync.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1import-syncs~1{source}~1resume' }
+  /api/v2/organizations/{organizationId}/import-syncs/{source}/runs: { $ref: './import-sync.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1import-syncs~1{source}~1runs' }
 components:
   securitySchemes:
     webSession:

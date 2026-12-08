@@ -570,6 +570,7 @@ export * from "./imageModelOption";
 export * from "./importSource";
 export * from "./importMemoriesRequest";
 export * from "./importMemoriesRequestAssistant";
+export * from "./importSyncSource";
 export * from "./inactiveComputersStopped";
 export * from "./invalidAiConnectionResponse";
 export * from "./invalidAppChangeResponse";
