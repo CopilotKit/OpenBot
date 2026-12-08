@@ -1,4 +1,6 @@
+import { QueryClientContext } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
+import { useContext } from "react";
 import { IconBug, IconDots } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,13 +18,26 @@ type ChatReport =
 /**
  * The report identifies the turn without copying the person's message or the Bot's answer. Not
  * offered where whoever runs this OpenBot switched bug reporting off; the response's options menu
- * holds nothing else, so it goes too.
+ * holds nothing else, so it goes too. Drawn where no query client is provided (an answer shown on
+ * its own), it is offered, as it is before the server has said.
  */
 export function ChatReportAction(report: ChatReport) {
   const router = useRouter({ warn: false });
-  const offered = useOffersBugReports();
-  if (!router || !offered) return null;
+  const client = useContext(QueryClientContext);
+  if (!router) return null;
   const path = router.state.location.pathname;
+  return client ? (
+    <OfferedReportAction path={path} report={report} />
+  ) : (
+    <ReportAction path={path} report={report} />
+  );
+}
+
+function OfferedReportAction(props: { path: string; report: ChatReport }) {
+  return useOffersBugReports() ? <ReportAction {...props} /> : null;
+}
+
+function ReportAction({ path, report }: { path: string; report: ChatReport }) {
   const stopped = report.kind === "stopped";
   const link = (
     <Link
