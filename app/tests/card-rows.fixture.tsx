@@ -14,13 +14,15 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { SectionProvider } from "@/lib/sections";
 import { queryClient } from "@/query-client";
+import { Route as BotRoute } from "@/routes/_authed/_app/bots.$agentId.index";
 import { Route as GeneralRoute } from "@/routes/_authed/settings/index";
 
 /**
- * Settings → General, as a page of its own for card-rows-browser.test.tsx to bundle and load in a
- * browser: the app's own route, at its own address, in Settings' frame, its rows the cards
- * `PageRows` draws. What the server answers comes from the test.
+ * Settings → General and a Bot's page, as pages of their own for card-rows-browser.test.tsx to
+ * bundle and load in a browser: the app's own routes, at their own addresses, General in Settings'
+ * frame, their rows the cards `PageRows` draws. What the server answers comes from the test.
  */
 setCurrentOrganization("default");
 
@@ -44,11 +46,34 @@ const settingsRoute = createRoute({
   ),
 });
 
+const appRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  id: "_app",
+  component: () => (
+    <SectionProvider>
+      <div className="flex h-svh flex-col overflow-hidden bg-background">
+        <Outlet />
+      </div>
+    </SectionProvider>
+  ),
+});
+
 const router = createRouter({
   history: createBrowserHistory(),
   context: { queryClient },
   routeTree: rootRoute.addChildren([
     authedRoute.addChildren([
+      appRoute.addChildren([
+        (
+          BotRoute as unknown as {
+            update: (options: unknown) => never;
+          }
+        ).update({
+          id: "/bots/$agentId/",
+          path: "/bots/$agentId",
+          getParentRoute: () => appRoute,
+        }),
+      ]),
       settingsRoute.addChildren([
         (
           GeneralRoute as unknown as {

@@ -392,7 +392,7 @@ changes, for every screen at once, in a change agreed first.
    Nothing else has a shadow, and none is written by hand.
 6. **Sizes.** Heights, padding and spacing come from the primitives and `PageShell`. A screen
    writes no size by hand (`h-[43px]`); it uses the nearest Tailwind step, never a smaller one.
-7. **Rows and sections.** Each row of a list is a card of its own, 2px from the next
+7. **Rows and sections.** Each row of a list is a card of its own, 8px from the next
    (`PageRows`, which makes every row in it `Item variant="card"`): the card's fill and hairline,
    `rounded-lg`, 20px in from its edges, about 90px tall with a one-line description and 66px
    with its name alone. Under the pointer a row that opens something takes `muted`. A setting's

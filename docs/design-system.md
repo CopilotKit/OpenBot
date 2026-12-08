@@ -59,7 +59,7 @@ sidebar's lines are the same value. It is about 1.24:1 on a card and fainter on 
 line never carries a control on its own.
 
 - **Choose the level by what the thing is,** never by the shade you want. A form is a card, and
-  so is each row of a list: the rows sit on the panel 2px apart, each a card of its own, with no
+  so is each row of a list: the rows sit on the panel 8px apart, each a card of its own, with no
   card around them. If a card looks wrong where you put it, the layout is wrong, not the token.
 - **In the page, the level is the color. Above it, the level is the shadow.** Nothing in the page
   has a shadow, and a shadow never decorates: it says how far something floats.

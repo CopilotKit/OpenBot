@@ -42,7 +42,7 @@ function ItemSeparator({
  * `card` is a row that is a card of its own, as the design draws a list of settings: the card's fill
  * and hairline, 20px in from its edges, a 16px semibold title over a 12px description, and a 44px
  * tile for its icon. Every row in a `PageRows` list is one (`ItemListVariant`), so the rows of a list
- * are cards 2px apart. It goes beside shadcn's three, which keep their look.
+ * are cards 8px apart. It goes beside shadcn's three, which keep their look.
  */
 const itemVariants = cva(
   "group/item flex w-full flex-wrap items-center rounded-lg border text-sm transition-colors duration-100 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [a,button]:hover:bg-muted",
@@ -205,6 +205,11 @@ function ItemDescription({ className, ...props }: React.ComponentProps<"p">) {
         "line-clamp-2 text-left text-sm font-normal text-muted-foreground [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
         // Under a card's 16px title it is 12px, as the design draws it.
         "group-data-[variant=card]/item:text-xs",
+        /*
+         * A row with nothing to say under its name (a built-in Bot's Setup) takes no line for it: the
+         * gap above an empty one lifted the name off the row's middle.
+         */
+        "empty:hidden",
         className,
       )}
       {...props}

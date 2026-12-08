@@ -265,11 +265,11 @@ export function PageSection({
 }
 
 /**
- * The rows of a list: each row a card of its own, 2px from the next, as the design draws a list of
+ * The rows of a list: each row a card of its own, 8px from the next, as the design draws a list of
  * settings.
  *
  * Rows are `<Item size="sm">` with a `<Separator />` between them, as before: every row here takes
- * `Item`'s `card` variant unless it names its own, and a divider between two rows is the 2px between
+ * `Item`'s `card` variant unless it names its own, and a divider between two rows is the 8px between
  * two cards. The cards span the column, so their edges line up with the section's title above them.
  * Rendering nothing when there is nothing is deliberate — an empty list reads as nothing to see yet.
  *
@@ -297,11 +297,11 @@ export function PageRows({
          * A divider between rows is the gap between two cards, at any depth: a screen may wrap each
          * row and its divider, as Admin does to stagger them in. A line inside a row stays a line.
          */
-        "[&_[data-slot=separator][data-orientation=horizontal]:not([data-slot=item]_*)]:h-0.5 [&_[data-slot=separator][data-orientation=horizontal]:not([data-slot=item]_*)]:bg-transparent",
-        // Two rows a screen puts side by side with no divider are 2px apart too.
-        "[&_[data-slot=item]+[data-slot=item]]:mt-0.5",
-        // A list right under another reads as one: its first card 2px under the last.
-        "[[data-slot=page-rows]+&]:mt-0.5",
+        "[&_[data-slot=separator][data-orientation=horizontal]:not([data-slot=item]_*)]:h-2 [&_[data-slot=separator][data-orientation=horizontal]:not([data-slot=item]_*)]:bg-transparent",
+        // Two rows a screen puts side by side with no divider are 8px apart too.
+        "[&_[data-slot=item]+[data-slot=item]]:mt-2",
+        // A list right under another reads as one: its first card 8px under the last.
+        "[[data-slot=page-rows]+&]:mt-2",
         className,
       )}
       data-slot="page-rows"

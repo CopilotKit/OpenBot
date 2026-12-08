@@ -1,7 +1,20 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import { INSTRUCTIONS_PATH, ME_PATH, PREFERENCES_PATH } from "./accounts-api";
+import { DEPLOYMENT_PATH, deploymentBody } from "./admin-settings-api";
+import { approvalInboxResponse } from "./approvals-api";
 import { bundle } from "./artifacts-screens.harness";
+import {
+  activityResponse,
+  answerBotAttention,
+  answerBotsList,
+  botOperationPath,
+  botPath,
+  botResponse,
+  handoffResponse,
+  lifecycleOf,
+  lifecycleResponse,
+} from "./bots-api";
 import { launchBrowserEngines } from "./browser-engines";
 import {
   engines,
@@ -18,10 +31,11 @@ import { test } from "./renderer-crash";
  * General through its own route, in Settings' frame, in a real browser, light and dark.
  *
  * - Each row in `PageRows` is `Item`'s `card`: the card's fill, its hairline, 20px in from its
- *   edges, and two rows are 2px apart.
+ *   edges, and two rows are 8px apart.
  * - Its name is 16px semibold over a 12px description; the section's title, 16px semibold too,
  *   sits 12px above its first card.
  * - A row that opens something takes `muted` under the pointer.
+ * - A row with nothing under its name, a built-in Bot's Setup, has its name in the row's middle.
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/card-rows-browser.test.tsx
  *
@@ -52,14 +66,59 @@ const browserOf = (engine: string) => {
   return browser;
 };
 
-/** What Settings → General reads, as the API answers it. Nothing is written. */
-class GeneralServer extends HeldServer {
+/** The Personal Assistant, built in: its Setup row has nothing to say under its name. */
+const ASSISTANT = {
+  id: "pa",
+  name: "Personal Assistant",
+  title: "Everyday life agent",
+  roleDescription: "Help with email, your calendar and everyday errands.",
+  avatarSeed: "Personal Assistant",
+  visibility: "private",
+  endpoint: null,
+  builtIn: true,
+  systemOwned: true,
+  canManage: true,
+  mine: false,
+  assignedToMe: false,
+  runsOnOpenBotModel: false,
+  keyFromOpenBot: false,
+  hasAuth: false,
+  hasCallbackToken: false,
+  isolated: false,
+  isolationActive: false,
+  isolationOffReason: null,
+  hidden: false,
+  pinned: false,
+  lastConversationAt: null,
+};
+
+/** What Settings → General and the Personal Assistant's page read, as the API answers it. */
+class CardRowsServer extends HeldServer {
   write() {
     return undefined;
   }
 
-  read(url: URL) {
+  read(url: URL, body?: unknown) {
+    const init = body
+      ? { method: "POST", body: JSON.stringify(body) }
+      : { method: "GET" };
+    const bots =
+      answerBotsList(url, init, { visible: [ASSISTANT] }) ??
+      answerBotAttention(url, init, { bots: [] }) ??
+      approvalInboxResponse(url.toString(), {});
+    if (bots) return bots;
+    if (url.pathname === botPath(ASSISTANT.id)) return botResponse(ASSISTANT);
+    if (url.pathname === botOperationPath(ASSISTANT.id, "lifecycle"))
+      return lifecycleResponse(lifecycleOf(ASSISTANT.id));
+    if (url.pathname === botOperationPath(ASSISTANT.id, "activity"))
+      return activityResponse();
+    if (url.pathname === botOperationPath(ASSISTANT.id, "handoff"))
+      return handoffResponse();
     switch (url.pathname) {
+      case DEPLOYMENT_PATH:
+        return Response.json(
+          deploymentBody({ generativeUi: true, edition: "personal" }),
+        );
       case ME_PATH:
         return Response.json({
           user: {
@@ -106,13 +165,16 @@ class GeneralServer extends HeldServer {
   }
 }
 
-async function open(engine: string, theme: Theme): Promise<Page> {
+async function open(
+  engine: string,
+  theme: Theme,
+  where = { path: "/settings", ready: "Standing instructions" },
+): Promise<Page> {
   return openScreen({
     browser: browserOf(engine),
     script,
-    server: new GeneralServer(),
-    path: "/settings",
-    ready: "Standing instructions",
+    server: new CardRowsServer(),
+    ...where,
     theme,
   });
 }
@@ -139,7 +201,7 @@ const row = (page: Page, title: string) =>
 describe.skipIf(!asked)("each row of a list is a card of its own", () => {
   for (const engine of engines)
     for (const theme of THEMES)
-      test(`Settings → General: its rows are cards 2px apart, under the pointer muted, in ${engine}, ${theme}`, async () => {
+      test(`Settings → General: its rows are cards 8px apart, under the pointer muted, in ${engine}, ${theme}`, async () => {
         const page = await open(engine, theme);
         try {
           const name = row(page, "Name");
@@ -172,7 +234,7 @@ describe.skipIf(!asked)("each row of a list is a card of its own", () => {
           const first = await name.boundingBox();
           const second = await instructions.boundingBox();
           if (!first || !second) throw new Error("a row is not drawn");
-          expect(Math.round(second.y - (first.y + first.height))).toBe(2);
+          expect(Math.round(second.y - (first.y + first.height))).toBe(8);
 
           const words = await name.evaluate((element) => {
             const title = element.querySelector("[data-slot=item-title]");
@@ -219,4 +281,28 @@ describe.skipIf(!asked)("each row of a list is a card of its own", () => {
           await page.close();
         }
       });
+
+  for (const engine of engines)
+    test(`a Bot's page: a row with nothing under its name has it in the row's middle, in ${engine}`, async () => {
+      const page = await open(engine, "light", {
+        path: "/bots/pa",
+        ready: "Setup",
+      });
+      try {
+        const setup = row(page, "Setup");
+        expect(await setup.getAttribute("data-variant")).toBe("card");
+        const off = await setup.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const title = element.querySelector("[data-slot=item-title]");
+          if (!title) throw new Error("the row has no title");
+          const words = title.getBoundingClientRect();
+          return Math.abs(
+            words.top + words.height / 2 - (box.top + box.height / 2),
+          );
+        });
+        expect(off).toBeLessThan(1);
+      } finally {
+        await page.close();
+      }
+    });
 });

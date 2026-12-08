@@ -46,7 +46,7 @@ Four components make the frame. They compose in this order and nest no other way
 ```
 PageShell        the page: header (title, one-sentence description, action, backButton) then children
   PageSection    a group of unrelated decisions under its 16px semibold title, 36px above it
-    PageRows     the list: each row a card of its own, 2px from the next
+    PageRows     the list: each row a card of its own, 8px from the next
       Item       one row, size="sm", a card (PageRows gives it variant="card"), <Separator /> between
     PageEmpty    what a section says when it has nothing to list
 ```
@@ -77,7 +77,7 @@ components above; a screen that sets its own is drifting.
 | Controls stacked inside a section | 12px | the screen, with `gap-3` |
 | A row in `PageRows` | a card, 20px in from its edges: about 90px with a description, 66px without | `Item variant="card"` (`p-5`) |
 | Card edge → column edge | 0px: the cards span the column, under the section's title | `PageRows` |
-| Between two rows | 2px | `PageRows`, on every horizontal `Separator` between rows |
+| Between two rows | 8px | `PageRows`, on every horizontal `Separator` between rows |
 
 The 32px under the title is deliberately tighter than the 36px between sections: the title belongs
 to the page it introduces. Those `PageShell` selectors outrank the first child's own `mt-*`, so a
@@ -134,7 +134,7 @@ button.
    self-evident, a one-sentence `description`.
 4. Give each section one `PageRows`. Rows go inside it as `Item size="sm"`, with `<Separator />`
    between them and none after the last. `PageRows` makes each row a card of its own
-   (`Item variant="card"`) and each `Separator` between rows the 2px between two cards: never a
+   (`Item variant="card"`) and each `Separator` between rows the 8px between two cards: never a
    `gap-*` of the screen's own, and never a card drawn around the list.
 5. Read `admin/plugins/index.tsx` for the whole pattern end to end, and
    `admin/plugins/$key.tsx` or `admin/components/$name.tsx` for a screen with several sections and
@@ -281,7 +281,7 @@ is actually on screen. The root was once 15px, and every constant taken from the
 | Signal | What it means | Do instead |
 |--------|---------------|------------|
 | A hand-written `rounded-lg border border-border bg-card` div wrapping rows | A card around a list of cards | Use `PageRows`: each row is the card |
-| Rows separated by `gap-*` instead of `<Separator />` | A spacing of the screen's own between the cards | `<Separator />` between rows, none after the last: `PageRows` draws it as the 2px |
+| Rows separated by `gap-*` instead of `<Separator />` | A spacing of the screen's own between the cards | `<Separator />` between rows, none after the last: `PageRows` draws it as the 8px |
 | `ItemMedia variant="icon"` on the rows of a list of things (skills, keys, people) | A tile that repeats the title, where the rows are things rather than settings | No media; keep tiles for settings rows, app marks and file kinds |
 | A settings row with no icon where the design draws one | A card row missing its mark, so its column of tiles has a hole | `ItemMedia variant="icon"` with the design's glyph |
 | A page or section description of two or more sentences | A paragraph between the title and the rows | One sentence; the rest in `learnMore` |
