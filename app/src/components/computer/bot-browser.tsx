@@ -140,7 +140,7 @@ export function BotBrowserBar({
         />
       ) : (
         // The tabs' row before there are tabs: the window's own controls, in the frame's colour.
-        <div className="flex min-w-0 flex-wrap items-center gap-2 border-border border-b bg-sidebar px-2 py-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 border-border border-b bg-secondary px-2 py-1.5">
           {start}
           <span className="min-w-0 flex-1" />
           <span className="relative z-20 flex items-center gap-2">
@@ -381,7 +381,7 @@ function BotToolbar({
   ]);
   return (
     <>
-      <div className="flex flex-wrap items-center gap-x-2 border-border border-b bg-background pr-3">
+      <div className="flex flex-wrap items-center gap-x-2 border-border border-b bg-card pr-3">
         {address}
         {/* Record and Take control work without the wheel: above the layer that offers it (computer-view.tsx). */}
         <div className="relative z-20 ml-auto flex items-center gap-2 py-1.5 pl-2">

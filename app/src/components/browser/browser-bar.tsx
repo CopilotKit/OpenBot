@@ -172,19 +172,19 @@ export function TabStrip({
     act();
   };
   /*
-   * Drawn as a desktop browser's tabs: the strip is the window's frame colour, and the tab that shows is the page's own
-   * colour, open at the bottom into the toolbar beneath it, so the two read as one sheet the tab sits on. The others are
-   * quieter until hovered.
+   * Drawn as a desktop browser's tabs: the strip is the window's frame colour (`secondary`, as the design draws it),
+   * and the tab that shows is the toolbar's own colour (`card`), open at the bottom into the toolbar beneath it, so the
+   * two read as one sheet the tab sits on. The others are quieter until hovered.
    */
   return (
-    <div className="flex min-w-0 items-end gap-1 border-border border-b bg-sidebar px-2 pt-1.5">
+    <div className="flex min-w-0 items-end gap-1 border-border border-b bg-secondary px-2 pt-3">
       {/*
        * What sits beside the tabs (`start`, + and `end`) shares the tab's band on the row's floor, `-mb-px` as the tabs
        * have it, so each is centred on the tab's label. Centred on the whole row and lifted by a padding under it, they
        * sat 3 to 5px above it.
        */}
       {start ? (
-        <div className="-mb-px flex h-8 shrink-0 items-center self-end">
+        <div className="-mb-px flex h-9 shrink-0 items-center self-end">
           {start}
         </div>
       ) : null}
@@ -199,9 +199,9 @@ export function TabStrip({
             <div
               key={tab.id}
               className={cn(
-                "group/tab flex h-8 w-52 min-w-24 shrink items-center gap-1 rounded-t-[10px] border border-transparent border-b-0 pl-2.5 transition-colors",
+                "group/tab flex h-9 w-65 min-w-24 shrink items-center gap-1 rounded-t-lg border border-transparent border-b-0 pl-2.5 transition-colors",
                 tab.active
-                  ? "border-border bg-background text-foreground"
+                  ? "border-border bg-card text-foreground"
                   : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
               )}
             >
@@ -213,7 +213,7 @@ export function TabStrip({
                 aria-controls={panelId(ids)}
                 aria-keyshortcuts="Delete"
                 aria-selected={tab.active}
-                className="min-w-0 flex-1 truncate rounded-md py-1 pr-1 text-left text-[0.8rem] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className="min-w-0 flex-1 truncate rounded-md py-1 pr-1 text-left text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 disabled={disabled}
                 id={tabId(ids, tab.id)}
                 onClick={() => {
@@ -254,19 +254,20 @@ export function TabStrip({
           );
         })}
       </div>
-      <Button
-        aria-label="New tab"
-        // Its 28px in the tab's 32px band, as `start` and `end` are: 1px off the row's floor, the band's `-mb-px` taken back.
-        className="mb-px self-end"
-        disabled={disabled}
-        onClick={onNew}
-        size="icon-sm"
-        variant="ghost"
-      >
-        <IconPlus />
-      </Button>
+      {/* In the tab's band, as `start` and `end` are, so it is centred on the tab's label. */}
+      <div className="-mb-px flex h-9 shrink-0 items-center self-end">
+        <Button
+          aria-label="New tab"
+          disabled={disabled}
+          onClick={onNew}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <IconPlus />
+        </Button>
+      </div>
       {end ? (
-        <div className="-mb-px ml-auto flex h-8 shrink-0 items-center gap-1 self-end pl-2">
+        <div className="-mb-px ml-auto flex h-9 shrink-0 items-center gap-1 self-end pl-2">
           {end}
         </div>
       ) : null}
@@ -357,7 +358,7 @@ export function AddressBar({
     <form
       aria-label="Address bar"
       className={cn(
-        "flex items-center gap-0.5 border-border border-b bg-background px-2 py-1.5",
+        "flex items-center gap-0.5 border-border border-b bg-card px-2 py-1.5",
         className,
       )}
       onSubmit={(event) => {
@@ -410,8 +411,11 @@ export function AddressBar({
           <IconEraser />
         </Button>
       ) : null}
-      {/* A pill in the window's frame colour, as a desktop browser's address bar is, lit like a field while typed in. */}
-      <InputGroup className="ml-1.5 h-8 min-w-0 flex-1 rounded-full border-transparent bg-muted/70 text-sm shadow-none transition-colors has-[[data-slot=input-group-control]:focus-visible]:bg-background dark:bg-input/40">
+      {/*
+       * A field with no edge of its own on the page's colour (`background`), a step off the toolbar's `card`, as the design
+       * draws it: the control's own corner, as every field has, lit with the field's ring while typed in.
+       */}
+      <InputGroup className="ml-1.5 min-w-0 flex-1 border-transparent bg-background text-sm shadow-none">
         <InputGroupInput
           aria-label="Address"
           ref={input}

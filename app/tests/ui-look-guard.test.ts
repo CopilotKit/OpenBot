@@ -236,6 +236,9 @@ const CLEAN = [
   // Bots.
   "routes/_authed/_app/bots.index.tsx",
   "components/bots/bot-roster.tsx",
+  // Teach a Bot's browser, and the bar a Bot's browser shares with it.
+  "components/browser/browser-screen.tsx",
+  "components/browser/browser-bar.tsx",
   // Settings.
   "routes/_authed/settings/index.tsx",
 ];

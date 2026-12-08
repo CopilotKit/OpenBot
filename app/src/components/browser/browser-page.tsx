@@ -8,12 +8,13 @@ import { Link, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { ComputerBlocked } from "@/components/computer/computer-blocked";
 import { PageEmpty, PageShell } from "@/components/layout/page-shell";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { openBrowserMutationOptions } from "@/lib/browser/mutations";
 import { browserStateQueryOptions } from "@/lib/browser/queries";
 import { settledRefusal } from "@/lib/computers/refusal";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { recorderKeys } from "@/lib/recorder/queries";
+import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import { TEACH_A_BOT } from "./browser-nav-item";
 import {
@@ -34,8 +35,9 @@ const DESCRIPTION =
  */
 function LearnedLink() {
   return (
+    // A link in the words' own colour and a button's weight, as Home's All Bots is.
     <Link
-      className="text-muted-foreground text-sm underline-offset-4 hover:text-foreground hover:underline"
+      className={cn(buttonVariants({ variant: "link" }), "h-auto px-0")}
       to="/skills"
     >
       See what your Bots learned

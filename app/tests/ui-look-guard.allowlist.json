@@ -29,17 +29,6 @@
   "components/bot-profile/sharing.tsx": {
     "cornerStep": 2
   },
-  "components/browser/browser-bar.tsx": {
-    "corner": 1,
-    "text": 1,
-    "darkColor": 1
-  },
-  "components/browser/browser-screen.tsx": {
-    "corner": 1,
-    "shadow": 2,
-    "shadowStep": 1,
-    "darkColor": 1
-  },
   "components/browser/teach-steps.tsx": {
     "cornerStep": 2,
     "shadowStep": 2,

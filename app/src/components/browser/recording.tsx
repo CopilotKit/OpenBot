@@ -538,7 +538,11 @@ export function RecordingBar({
         className={buttonVariants({ size: "sm", variant })}
         disabled={recording.starting}
       >
-        <IconPlayerRecordFilled data-icon="inline-start" />
+        {/* Red, as a recorder's mark is, and as the mark of a recording that runs (`RecordingMark`). */}
+        <IconPlayerRecordFilled
+          className="text-destructive"
+          data-icon="inline-start"
+        />
         {recording.starting ? "Starting…" : words.button}
       </PopoverTrigger>
       <PopoverContent
