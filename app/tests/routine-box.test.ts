@@ -148,7 +148,7 @@ describe("lineForReading", () => {
     ).toEqual({
       kind: "refused",
       botId: "b1",
-      text: "Your admin turned check-ins off, so Ada can only act for you.",
+      text: "Your admin turned proactivity off, so Ada can only act for you.",
       fix: null,
     });
   });
@@ -174,7 +174,7 @@ describe("lineForReading", () => {
     ).toEqual({
       kind: "refused",
       botId: "b1",
-      text: "Ada already checks in on “Inbox”.",
+      text: "Ada already watches “Inbox”.",
       fix: null,
     });
   });
@@ -204,7 +204,7 @@ describe("lineForReading", () => {
       ),
     ).toMatchObject({
       kind: "refused",
-      text: "Ada already checks in on “Look at the inbox”.",
+      text: "Ada already watches “Look at the inbox”.",
     });
   });
 

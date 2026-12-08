@@ -13,7 +13,7 @@ Start with [How OpenBot works](how-openbot-works.md): what a Bot has, and where 
 - [Bots](coworkers.md): durable Bot profiles, conversations, visibility, deletion, and external AG-UI registration.
 - [Connect your agent's framework](agent-frameworks.md): the few lines a LangGraph, Pydantic AI, Mastra, CrewAI, Claude Agent SDK, Agno, CopilotKit, AWS Strands or A2A agent needs so its model is told the Bot's role and tool guidance.
 - [Approvals](approvals.md): which actions a Bot asks before, the order that decides it, and what an admin can close.
-- [Routines](routines.md): the one list of routines, goals and check-ins, how the server fires them, and who they run as.
+- [Routines](routines.md): the one list of routines, goals and proactive checks, how the server fires them, and who they run as.
 - [Automatic Learning](automatic-learning.md): which Bots contribute conversations to a Learning container, and receive its published skills.
 - [Public-web research](web-research.md): search and page reading through Parallel, Exa or Firecrawl.
 - Plugins, one connector per page — what an administrator registers, what each person consents to, and what the failures mean:

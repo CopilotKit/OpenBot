@@ -133,7 +133,7 @@ export function SuggestionsInbox({
         </PageRows>
       ) : (
         <PageEmpty icon={IconBulb} title="Nothing needs you right now">
-          When a Bot's check-in finds something that needs you, it shows up
+          When a Bot's proactivity finds something that needs you, it shows up
           here.
         </PageEmpty>
       )}
@@ -186,18 +186,18 @@ export function ProactiveResearchSettings({
         canAdd ? (
           <Button onClick={() => setAdding(true)} size="sm" variant="ghost">
             <IconPlus />
-            Turn on check-ins
+            Turn on proactivity
           </Button>
         ) : null
       }
-      description="A Bot offers a check-in when you look at something together that keeps changing, like a document or your inbox. It reads that once a day, or as often as you choose, and tells you when something there needs you. It can only read: it can't send messages, change anything in an app, or use a browser or computer."
-      title="Check-ins"
+      description="A Bot offers to be proactive when you look at something together that keeps changing, like a document or your inbox. It reads that once a day, or as often as you choose, and tells you when something there needs you. It can only read: it can't send messages, change anything in an app, or use a browser or computer."
+      title="Proactivity"
     >
       {blocked ? (
         <p className="mt-1 max-w-prose text-muted-foreground text-sm">
           {blocked === "Off for all your Bots" ? (
             <>
-              You turned off check-ins for all your Bots in{" "}
+              You turned off proactivity for all your Bots in{" "}
               <Link
                 className="underline underline-offset-4"
                 to="/settings/notifications"
@@ -207,7 +207,7 @@ export function ProactiveResearchSettings({
               .
             </>
           ) : (
-            "Your admin turned off check-ins for you."
+            "Your admin turned off proactivity for you."
           )}
         </p>
       ) : null}
@@ -220,11 +220,11 @@ export function ProactiveResearchSettings({
           action={
             <Button onClick={() => setAdding(true)} size="sm" variant="outline">
               <IconPlus />
-              Turn on check-ins
+              Turn on proactivity
             </Button>
           }
           icon={IconRadar}
-          title="No check-ins yet"
+          title="No proactive checks yet"
         />
       ) : (
         <PageRows>
@@ -289,7 +289,7 @@ export function TurnOnResearchDialog({
     <Dialog onOpenChange={(next) => !next && onClose()} open>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Turn on check-ins</DialogTitle>
+          <DialogTitle>Turn on proactivity</DialogTitle>
           <DialogDescription>
             It reads the apps it can use in this conversation and tells you when
             something needs you.
@@ -419,7 +419,7 @@ export function TurnOnResearchDialog({
             size="sm"
             type="submit"
           >
-            Turn on check-ins
+            Turn on proactivity
           </Button>
         </DialogFooter>
       </DialogContent>
