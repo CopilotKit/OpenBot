@@ -18,6 +18,7 @@ import {
   updatePreferences,
 } from "../src/api/generated/people/people";
 import { authClient } from "../src/auth";
+import { ChiefOfStaffSection } from "../src/chief-of-staff";
 import {
   Notice,
   Row,
@@ -180,6 +181,7 @@ export default function NotificationSettingsScreen() {
               }
             />
           </Rows>
+          <ChiefOfStaffSection />
           {data.transports.length === 0 ? (
             <Text tone="muted" className="px-1 text-sm">
               Updates stay in OpenBot until your admin sets up push, Slack,

@@ -18,6 +18,7 @@ export * from "./browsers/browsers.zod";
 export * from "./bug-reports/bug-reports.zod";
 export * from "./capabilities/capabilities.zod";
 export * from "./check-ins/check-ins.zod";
+export * from "./chief-of-staff/chief-of-staff.zod";
 export * from "./components/components.zod";
 export * from "./computers/computers.zod";
 export * from "./connections/connections.zod";

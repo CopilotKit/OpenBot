@@ -22,10 +22,18 @@ import {
   getBotLifecycle,
 } from "./api/generated/bots/bots";
 import {
+  getCheckInItem,
   getCheckInNote,
   getCheckInPause,
   listCheckInItems,
 } from "./api/generated/check-ins/check-ins";
+import {
+  getChiefOfStaff,
+  getChiefOfStaffInstructions,
+  listChiefOfStaffClosedItems,
+  listChiefOfStaffCoverage,
+  listChiefOfStaffInstructionVersions,
+} from "./api/generated/chief-of-staff/chief-of-staff";
 import {
   getConversation,
   listConversations,
@@ -54,6 +62,22 @@ export const KINDS = {
 
 /** getRoutine's answer for a routine that isn't there, or isn't the person's. */
 const ROUTINE_NOT_FOUND = "ROUTINE_NOT_FOUND";
+
+/** The answer of a person with no Chief of Staff yet, where a part of it is asked for. */
+const CHIEF_OF_STAFF_NOT_FOUND = "CHIEF_OF_STAFF_NOT_FOUND";
+
+/**
+ * Whether a read was refused because this OpenBot doesn't have the address at all: one from before Chief of Staff, or
+ * before what a Bot learned and pausing. It answers 404 or 405 with no code of the feature's own (`known`), and the
+ * phone then leaves the feature off rather than saying something failed.
+ */
+export function notOffered(error: unknown, known: readonly string[] = []) {
+  return (
+    error instanceof ApiError &&
+    (error.status === 404 || error.status === 405) &&
+    !(error.code && known.includes(error.code))
+  );
+}
 
 /** How long the Bots' list is shown as it is when a screen opens on it: the socket says when it changes. */
 const BOTS_FRESH_MS = 10 * 60_000;
@@ -217,29 +241,105 @@ export const queries = {
       ).filter((item) => item.botId === botId),
   }),
   /**
-   * What one Bot has learned is and isn't worth raising for the person, read-only here (the web edits it). An OpenBot
-   * from before Proactivity learned has no such address (404): nothing learned.
+   * One item, open or not, as it stands now: the card a conversation draws for it and the screen a notification opens
+   * show what became of it. Under `needsYou`, so it is read again when what waits on the person changes.
    */
-  proactivityNote: (botId: string) => ({
-    queryKey: [...KINDS.needsYou, "proactivityNote", botId],
+  checkInItem: (itemId: string) => ({
+    queryKey: [...KINDS.needsYou, "item", itemId],
+    queryFn: async () =>
+      (await getCheckInItem(ORGANIZATION_ID, itemId)).checkInItem,
+  }),
+  /**
+   * The person's Chief of Staff and whether Proactivity is off for them, or null where this OpenBot has none (one from
+   * before Chief of Staff): every way to it is left off there. Under `needsYou`, with what it raises.
+   */
+  chiefOfStaff: () => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff"],
     queryFn: async () => {
       try {
-        return (await getCheckInNote(ORGANIZATION_ID, botId)).checkInNote
-          .content;
+        return await getChiefOfStaff(ORGANIZATION_ID, ME);
       } catch (error) {
-        if (error instanceof ApiError && error.status === 404) return "";
+        if (notOffered(error, ["ORGANIZATION_NOT_FOUND"])) return null;
         throw error;
       }
     },
   }),
-  /** Whether one Bot's Proactivity paused for the person, and why, or null. An older OpenBot never pauses (404). */
-  proactivityPause: (botId: string) => ({
-    queryKey: [...KINDS.needsYou, "proactivityPause", botId],
+  /** Every Bot the person uses, and how the Chief of Staff covers each: what setting it up would cover, before it is. */
+  chiefOfStaffCoverage: () => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff", "coverage"],
+    queryFn: () =>
+      everyPage(
+        (page) => listChiefOfStaffCoverage(ORGANIZATION_ID, ME, page),
+        (page) => page.coverage,
+      ),
+  }),
+  /** The instructions the Chief of Staff works to now. */
+  chiefOfStaffInstructions: () => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff", "instructions"],
+    queryFn: () => getChiefOfStaffInstructions(ORGANIZATION_ID, ME),
+  }),
+  /** Every version of its instructions, newest first. */
+  chiefOfStaffVersions: () => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff", "versions"],
+    queryFn: () =>
+      everyPage(
+        (page) =>
+          listChiefOfStaffInstructionVersions(ORGANIZATION_ID, ME, page),
+        (page) => page.versions,
+      ),
+  }),
+  /**
+   * What the Chief of Staff closed of the Bots' items in the last 30 days, every Bot's or one Bot's: raised to the
+   * person as its own, or held back. Empty for a person with no Chief of Staff, or an OpenBot without one.
+   */
+  closedItems: (botId?: string) => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff", "closed", botId ?? "every"],
+    queryFn: async () => {
+      try {
+        return await everyPage(
+          (page) =>
+            listChiefOfStaffClosedItems(ORGANIZATION_ID, ME, {
+              ...page,
+              ...(botId ? { botId } : {}),
+            }),
+          (page) => page.items,
+        );
+      } catch (error) {
+        if (
+          (error instanceof ApiError &&
+            error.code === CHIEF_OF_STAFF_NOT_FOUND) ||
+          notOffered(error, ["ORGANIZATION_NOT_FOUND"])
+        )
+          return [];
+        throw error;
+      }
+    },
+  }),
+  /**
+   * What one Bot has learned is and isn't worth raising for the person, or null where this OpenBot doesn't keep it
+   * (one from before it): the note is left off there.
+   */
+  checkInNote: (botId: string) => ({
+    queryKey: [...KINDS.needsYou, "note", botId],
+    queryFn: async () => {
+      try {
+        return (await getCheckInNote(ORGANIZATION_ID, botId)).checkInNote;
+      } catch (error) {
+        if (notOffered(error, ["BOT_NOT_FOUND", "ORGANIZATION_NOT_FOUND"]))
+          return null;
+        throw error;
+      }
+    },
+  }),
+  /** Whether one Bot's Proactivity paused for the person because nothing it raised got an answer: null while it runs. */
+  checkInPause: (botId: string) => ({
+    queryKey: [...KINDS.needsYou, "pause", botId],
     queryFn: async () => {
       try {
         return (await getCheckInPause(ORGANIZATION_ID, botId)).pause;
       } catch (error) {
-        if (error instanceof ApiError && error.status === 404) return null;
+        if (notOffered(error, ["BOT_NOT_FOUND", "ORGANIZATION_NOT_FOUND"]))
+          return null;
         throw error;
       }
     },

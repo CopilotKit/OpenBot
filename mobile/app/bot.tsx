@@ -14,7 +14,6 @@ import {
   unhideBot,
   unpinBot,
 } from "../src/api/generated/bots/bots";
-import { deleteCheckInPause } from "../src/api/generated/check-ins/check-ins";
 import { updateBotNotificationSettings } from "../src/api/generated/notification-settings/notification-settings";
 import {
   pauseRoutine,
@@ -32,14 +31,7 @@ import {
   resetLines,
   sharingSummary,
 } from "../src/bot-settings";
-import {
-  askWhyNotUseful,
-  hideItem,
-  ItemRow,
-  notUsefulItem,
-  startItem,
-  usefulItem,
-} from "../src/check-ins";
+import { ItemRow } from "../src/check-ins";
 import {
   BotOrb,
   CardRow,
@@ -68,12 +60,14 @@ import {
   IconDeviceMobile,
   IconEdit,
   IconEyeOff,
+  IconHierarchy2,
   IconHistory,
   IconMessages,
   IconPin,
   IconPlayerPause,
   IconPlug,
   IconPlus,
+  IconRadar,
   IconRefresh,
   IconSettings,
   IconTrash,
@@ -115,9 +109,10 @@ export default function BotScreen() {
   // This Bot's routines and check-in items, asked of the server by Bot.
   const routines = useLoad(queries.botRoutines(botId), signedIn);
   const items = useLoad(queries.botCheckIns(botId), signedIn);
-  // What it has learned is worth raising for the person, and whether its Proactivity paused for them.
-  const note = useLoad(queries.proactivityNote(botId), signedIn);
-  const proactivityPause = useLoad(queries.proactivityPause(botId), signedIn);
+  // Whether its Proactivity paused for the person, and whether it is their Chief of Staff: both null on an OpenBot
+  // from before them.
+  const proactivityPause = useLoad(queries.checkInPause(botId), signedIn);
+  const chiefOfStaff = useLoad(queries.chiefOfStaff(), signedIn);
   const activity = useBotActivity(botId, signedIn);
   const context = useBotContext(signedIn);
   const published = useLoad(
@@ -135,8 +130,8 @@ export default function BotScreen() {
     conversations.refresh,
     routines.refresh,
     items.refresh,
-    note.refresh,
     proactivityPause.refresh,
+    chiefOfStaff.refresh,
     activity.refresh,
     published.refresh,
     reach.refresh,
@@ -423,85 +418,9 @@ export default function BotScreen() {
                         key={item.id}
                         item={item}
                         botName={name}
-                        busy={action.busy}
                         className="px-3"
-                        onStart={() => {
-                          void action.run(`start:${item.id}`, async () => {
-                            await startItem(item);
-                            void items.refresh();
-                          });
-                        }}
-                        onHide={() => {
-                          void action.run(`hide:${item.id}`, async () => {
-                            await hideItem(item);
-                            await items.refresh();
-                          });
-                        }}
-                        onUseful={() => {
-                          void action.run(`useful:${item.id}`, async () => {
-                            await usefulItem(item);
-                            await items.refresh();
-                            void note.refresh();
-                          });
-                        }}
-                        onNotUseful={() =>
-                          askWhyNotUseful((reasons) => {
-                            void action.run(
-                              `not-useful:${item.id}`,
-                              async () => {
-                                await notUsefulItem(item, reasons);
-                                await items.refresh();
-                                void note.refresh();
-                              },
-                            );
-                          })
-                        }
                       />
                     ))}
-                  </Rows>
-                </Section>
-              ) : null}
-              {proactivityPause.data || note.data ? (
-                <Section title="Proactivity">
-                  <Rows>
-                    {proactivityPause.data ? (
-                      <Row
-                        icon={IconPlayerPause}
-                        title="Paused"
-                        description={proactivityPause.data.why}
-                        wrap
-                        chevron={false}
-                        trailing={
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            isDisabled={Boolean(action.busy)}
-                            onPress={() => {
-                              void action.run("turn-back-on", async () => {
-                                await deleteCheckInPause(
-                                  ORGANIZATION_ID,
-                                  botId,
-                                );
-                                await proactivityPause.refresh();
-                              });
-                            }}
-                          >
-                            {action.busy === "turn-back-on"
-                              ? "Turning on…"
-                              : "Turn back on"}
-                          </Button>
-                        }
-                      />
-                    ) : null}
-                    {note.data ? (
-                      <Row
-                        icon={IconBrain}
-                        title="What it has learned"
-                        description={note.data}
-                        wrap
-                        chevron={false}
-                      />
-                    ) : null}
                   </Rows>
                 </Section>
               ) : null}
@@ -563,6 +482,31 @@ export default function BotScreen() {
                       })
                     }
                   />
+                  {chiefOfStaff.data?.chiefOfStaff?.botId === botId ? (
+                    <Row
+                      icon={IconHierarchy2}
+                      title="Chief of Staff"
+                      description="Which Bots it covers, its instructions, and its last look"
+                      onPress={() => router.push("/chief-of-staff")}
+                    />
+                  ) : null}
+                  {chiefOfStaff.data ? (
+                    <Row
+                      icon={IconRadar}
+                      title="Proactivity"
+                      description={
+                        proactivityPause.data
+                          ? "Paused. Turn it back on here."
+                          : "What it has learned is worth raising for you"
+                      }
+                      onPress={() =>
+                        router.push({
+                          pathname: "/bot-proactivity",
+                          params: { botId },
+                        })
+                      }
+                    />
+                  ) : null}
                 </Rows>
               </Section>
               <Section title="Routines">
