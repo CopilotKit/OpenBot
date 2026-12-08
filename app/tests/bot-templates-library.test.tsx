@@ -302,12 +302,10 @@ async function createFromTemplate(page: Page, id: string) {
   expect(
     await page.getByRole("textbox", { name: /^Instructions/ }).inputValue(),
   ).toBe(template.instructions);
-  expect(
-    await page
-      .getByTestId("new-bot-template")
-      .getByText(`From the ${template.name} template`)
-      .isVisible(),
-  ).toBe(true);
+  await page
+    .getByTestId("new-bot-template")
+    .getByText(`From the ${template.name} template`)
+    .waitFor();
   const before = (await writesOf(page)).length;
   await page.getByRole("button", { name: "Create Bot" }).click();
   await page.waitForURL(/\/bots\/agent_\d+$/, { timeout: 15_000 });
@@ -368,13 +366,20 @@ for (const engine of engines)
         // A category narrows them to its own, and pressed again shows them all.
         const research = page.getByRole("button", { name: "Research" });
         await research.click();
-        expect(await research.getAttribute("aria-pressed")).toBe("true");
+        // Wait for the press to land: read straight after the click, it can still be false (the
+        // merge queue saw it twice).
+        await page
+          .locator('button[aria-pressed="true"]', { hasText: "Research" })
+          .waitFor();
         await showing(
           page,
           ids(matchingTemplates(BOT_TEMPLATES, "", "Research")),
         );
-        expect(page.url()).toContain("category=Research");
+        await page.waitForURL(/[?&]category=Research(&|$)/);
         await research.click();
+        await page
+          .locator('button[aria-pressed="false"]', { hasText: "Research" })
+          .waitFor();
         await showing(page, ids(BOT_TEMPLATES));
 
         // Every card opens its details, and Back returns to the library.
@@ -397,9 +402,7 @@ for (const engine of engines)
               `/${skill.slug}`,
             ]),
           ])
-            expect(
-              await page.getByText(text, { exact: true }).first().isVisible(),
-            ).toBe(true);
+            await page.getByText(text, { exact: true }).first().waitFor();
           await page.getByRole("button", { name: "Templates" }).click();
           await showing(page, ids(BOT_TEMPLATES));
         }
@@ -484,34 +487,36 @@ for (const engine of engines)
       const page = await open(browser, "/bots", "light", 1440, TAKEN);
       try {
         // The panel's own row, above its Bots.
-        const browse = page.locator("[data-slot=bots-templates]");
+        const browse = page
+          .locator("[data-slot=bots-templates]")
+          .filter({ hasText: "Browse templates" });
         await page.locator("[data-slot=bot-row]").first().waitFor();
-        expect(await browse.textContent()).toBe("Browse templates");
+        await browse.waitFor();
         await browse.click();
         await page.waitForURL(`${ORIGIN}/bots/templates`);
         await showing(page, ids(BOT_TEMPLATES));
 
         await page.getByTestId("template-deep-research").click();
         await page.getByRole("button", { name: "Use template" }).click();
-        const note = page.getByTestId("new-bot-template");
-        await note
-          .getByText(
-            "/whats-changed is taken, so this Bot's is /whats-changed-2.",
-            { exact: false },
-          )
+        // Waited for, not read: the note names the free slug once the skills are read.
+        await page
+          .getByTestId("new-bot-template")
+          .filter({
+            hasText:
+              "It comes with the skills /whats-changed-2, /check-sources. /whats-changed is taken, so this Bot's is /whats-changed-2.",
+          })
           .waitFor();
-        expect(await note.textContent()).toContain(
-          "It comes with the skills /whats-changed-2, /check-sources.",
-        );
 
         await style(page);
         const before = (await writesOf(page)).length;
         await page.getByRole("button", { name: "Create Bot" }).click();
-        const said = page.getByTestId("new-bot-created-skills");
-        await said.waitFor();
-        expect(await said.textContent()).toBe(
-          "It has /whats-changed-2 and /check-sources. /whats-changed is taken, so this Bot's is /whats-changed-2.",
-        );
+        await page
+          .getByTestId("new-bot-created-skills")
+          .filter({
+            hasText:
+              "It has /whats-changed-2 and /check-sources. /whats-changed is taken, so this Bot's is /whats-changed-2.",
+          })
+          .waitFor();
         await page.waitForURL(/\/bots\/agent_\d+$/, { timeout: 15_000 });
         const agentId = new URL(page.url()).pathname.split("/").pop() ?? "";
         const made = (await writesOf(page)).slice(before);
@@ -670,11 +675,9 @@ for (const engine of engines)
                 !screen.file.includes("created")
               ) {
                 // Create Bot is in the sheet's footer, in view however long the form runs.
-                expect(
-                  await page
-                    .getByRole("button", { name: "Create Bot" })
-                    .isVisible(),
-                ).toBe(true);
+                await page
+                  .getByRole("button", { name: "Create Bot" })
+                  .waitFor({ state: "visible" });
               }
               await shoot(page, `${screen.file}-${at}.png`);
             } finally {
