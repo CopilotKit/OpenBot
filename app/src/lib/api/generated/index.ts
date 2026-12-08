@@ -28,6 +28,7 @@ export * from "./credentials/credentials";
 export * from "./deliveries/deliveries";
 export * from "./destinations/destinations";
 export * from "./devices/devices";
+export * from "./enterprise-history-sync/enterprise-history-sync";
 export * from "./follow-ups/follow-ups";
 export * from "./goals/goals";
 export * from "./host-access/host-access";

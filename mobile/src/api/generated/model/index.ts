@@ -564,6 +564,7 @@ export * from "./hostCommandPolicy";
 export * from "./idempotencyConflictResponse";
 export * from "./idempotencyKeyParameter";
 export * from "./imageModelOption";
+export * from "./importSyncSource";
 export * from "./inactiveComputersStopped";
 export * from "./invalidAiConnectionResponse";
 export * from "./invalidAppChangeResponse";
