@@ -189,6 +189,8 @@ export * from "./appTeamGrantsInput";
 export * from "./appTool";
 export * from "./appToolEffect";
 export * from "./appToolPage";
+export * from "./appVisibility";
+export * from "./appVisibilityAnswer";
 export * from "./appWithdrawnGrant";
 export * from "./artifact";
 export * from "./artifactAccessRequest";
