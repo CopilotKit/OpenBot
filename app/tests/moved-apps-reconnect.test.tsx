@@ -42,6 +42,7 @@ import {
   membersResponse,
   organizationMember,
 } from "./organizations-api";
+import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
@@ -1893,7 +1894,7 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
           for (const window of [WIDE, PHONE]) {
             await page.emulateMedia({ colorScheme: theme });
             await page.setViewportSize(window);
-            await page.waitForTimeout(200);
+            await still(page);
             expect(await measured(page)).toEqual(FINE);
             await shoot(page, "imported-list", engine, theme, window);
           }
@@ -1970,7 +1971,7 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
           for (const window of [WIDE, PHONE]) {
             await page.emulateMedia({ colorScheme: theme });
             await page.setViewportSize(window);
-            await page.waitForTimeout(200);
+            await still(page);
             expect(await measured(page)).toEqual(FINE);
             await shoot(
               page,
