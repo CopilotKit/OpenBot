@@ -5,6 +5,7 @@ import {
   importedMessageId,
   notInExportLine,
 } from "@openbot/shared/imported-files";
+import { readToolName } from "@openbot/shared/tool-name";
 import { cleanup, render } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { settleReactWork } from "./settle-react-work";
@@ -168,4 +169,22 @@ test("a Bot's message carrying a picture ChatGPT drew shows its words and the pi
   );
   // On the Bot's side of the conversation, not the person's.
   expect(picture.closest('[data-align="start"]')).not.toBeNull();
+});
+
+/*
+ * The step that made it, named as the import names it (the backend's imports/tool-steps.ts): read
+ * as what was done, where it once read "T2uay3k.sj1i4kz", ChatGPT's id for its picture tool.
+ */
+test("an imported tool call reads as what was done", () => {
+  for (const [name, label] of [
+    ["made_a_picture", "Made a picture"],
+    ["ran_code", "Ran code"],
+    ["searched_the_web", "Searched the web"],
+    ["read_a_file", "Read a file"],
+    ["saved_a_memory", "Saved a memory"],
+    ["used_a_tool", "Used a tool"],
+  ] as const) {
+    expect(readToolName(name).label).toBe(label);
+    expect(readToolName(name, true).label).toBe(label);
+  }
 });
