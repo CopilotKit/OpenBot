@@ -1031,6 +1031,7 @@ async fn answer(
                     "authProviders": ["google"],
                     "ssoConfigured": false,
                     "ssoRequired": false,
+                    "artifactsUrl": "https://artifacts.openbot.example",
                 }),
             ),
         },

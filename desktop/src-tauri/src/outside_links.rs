@@ -14,6 +14,8 @@
 //! the window's guard is asked about every frame's navigation, not only the page's, so it would
 //! have sent the calendar and its parts to the browser and left an empty frame. Those hosts load
 //! in their frames (`loads_in_a_frame`); OpenBot never sends the window itself to any of them.
+//! The same goes for an artifact's page, which OpenBot frames from the artifacts host of the
+//! OpenBot the window shows (`an_artifacts_page`).
 //! Links in the calendar open new windows, and a new window from this one opens in the browser
 //! (`new_window`).
 
@@ -83,6 +85,48 @@ pub fn loads_in_a_frame(destination: &tauri::Url) -> bool {
                 || within(host, "recaptcha.net")
                 || matches!(host, "js.stripe.com" | "m.stripe.network")
         })
+}
+
+/**
+Whether `destination` is an artifact's page on `artifacts`, the origin the OpenBot the window shows
+serves them from (`connected::address::artifacts_origin`): `/<id>/content` or `/<id>/v/<n>/content`,
+what the artifact viewer and the Artifacts list frame with `sandbox="allow-scripts"`.
+
+It loads in its frame. Before, connected to OpenBot Cloud, every page artifact was taken for the
+window leaving (macOS asks the guard about each frame's navigation, with no word of which frame):
+it opened in the person's browser with its ticket, and the viewer stayed empty. Only the page
+itself: the host's other addresses (an artifact's link, `/<id>`, its sign-in) are for the browser.
+The page can't move the window from its frame (the sandbox has no `allow-top-navigation`), and the
+host frames it only into OpenBot's own pages (`frame-ancestors`).
+*/
+pub fn an_artifacts_page(destination: &tauri::Url, artifacts: Option<&str>) -> bool {
+    let Some(artifacts) = artifacts else {
+        return false;
+    };
+    if destination.origin().ascii_serialization() != artifacts {
+        return false;
+    }
+    let id = |part: &str| {
+        (16..=64).contains(&part.len())
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+    };
+    let parts: Vec<&str> = destination
+        .path()
+        .trim_start_matches('/')
+        .split('/')
+        .collect();
+    match parts.as_slice() {
+        [artifact, "content"] => id(artifact),
+        [artifact, "v", version, "content"] => {
+            id(artifact)
+                && !version.is_empty()
+                && version.len() <= 9
+                && version.bytes().all(|byte| byte.is_ascii_digit())
+        }
+        _ => false,
+    }
 }
 
 /// A new window asked for from the desktop window (a link meant for a new tab, or `window.open`,
