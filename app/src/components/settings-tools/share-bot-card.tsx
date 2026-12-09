@@ -17,6 +17,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { addressForOutside, usePublicAppAddress } from "@/lib/public-address";
 import {
   AffectedRows,
   CardLabel,
@@ -94,7 +95,8 @@ function publishedTo(result: ShareBotResult): string {
 /** The Link row: opens a private conversation with it, and copies the whole address. */
 function LinkRow({ path }: { path: string }) {
   const [copied, setCopied] = useState<boolean | null>(null);
-  const address = `${window.location.origin}${path}`;
+  // On this OpenBot's own web address: OpenBot Desktop's page may be served from this computer.
+  const address = addressForOutside(path, usePublicAppAddress());
   return (
     <>
       <Item size="sm">

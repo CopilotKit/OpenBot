@@ -23,6 +23,7 @@ import {
  *   ?surface=gallery      the markdown in a card's text, as a Bot's card draws it
  *   ?surface=a2ui         the markdown in an interface a Bot generates
  *   ?reply=wrapping       a table with one cell that wraps to many lines, rather than links
+ *   ?reply=app-links      a table with a link to a page of the app (`/routines`) and a full address
  *   ?theme=dark           the dark theme
  */
 const params = new URLSearchParams(location.search);
@@ -50,7 +51,23 @@ const WRAPPING = [
   "| Fabrikam | 12 | Linus Pauling |",
 ].join("\n");
 
-const REPLY = params.get("reply") === "wrapping" ? WRAPPING : LINKS;
+/** A link to a page of the app beside the same page's full address on OpenBot Cloud. */
+const APP_LINKS = [
+  "Here are your routines.",
+  "",
+  "| Where | Link |",
+  "|---|---|",
+  "| In the app | [Routines](/routines) |",
+  "| On the web | [Routines on the web](https://my.open.bot/routines) |",
+  "| Plain | no link here |",
+].join("\n");
+
+const REPLY =
+  params.get("reply") === "wrapping"
+    ? WRAPPING
+    : params.get("reply") === "app-links"
+      ? APP_LINKS
+      : LINKS;
 
 const messages: Message[] = [
   { id: "u1", role: "user", content: "A table, please." },

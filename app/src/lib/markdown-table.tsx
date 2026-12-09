@@ -16,6 +16,11 @@ import {
   tableDataToTSV,
   defaultTranslations as words,
 } from "streamdown";
+import {
+  addressForOutside,
+  publicAppAddress,
+  usePublicAppAddress,
+} from "@/lib/public-address";
 import { cn } from "@/lib/utils";
 
 /**
@@ -69,7 +74,7 @@ function markdownLink(text: string, address: string): string {
   return `[${label}](${destination})`;
 }
 
-function readCell(cell: Element): Cell {
+function readCell(cell: Element, publicAddress: string | null): Cell {
   let markdown = "";
   let text = "";
   const walk = (node: Node) => {
@@ -88,11 +93,16 @@ function readCell(cell: Element): Cell {
       return;
     }
     // The address the link opens, written in full: a page of the app is a path on screen, and a file
-    // is read somewhere else, where only the whole address leads back.
-    const address =
-      element instanceof HTMLAnchorElement && element.getAttribute("href")
-        ? element.href
+    // is read somewhere else, where only the whole address leads back. That is this OpenBot's own
+    // web address, never the page's: in OpenBot Desktop the page is served from this computer, and
+    // `/routines` was written as `http://127.0.0.1:62378/routines` (OpenBot Desktop 1.2.14).
+    const href =
+      element instanceof HTMLAnchorElement
+        ? element.getAttribute("href")
         : null;
+    const address = href
+      ? addressForOutside(href, publicAddress, element.baseURI)
+      : null;
     if (address) {
       const said = linkWords(element);
       markdown += markdownLink(said, address);
@@ -109,12 +119,29 @@ function readCell(cell: Element): Cell {
   };
 }
 
-function readTable(table: HTMLTableElement) {
-  const headers = [...table.querySelectorAll("thead th")].map(readCell);
+function readTable(table: HTMLTableElement, publicAddress: string | null) {
+  const read = (cell: Element) => readCell(cell, publicAddress);
+  const headers = [...table.querySelectorAll("thead th")].map(read);
   const rows = [...table.querySelectorAll("tbody tr")].map((row) =>
-    [...row.querySelectorAll("th, td")].map(readCell),
+    [...row.querySelectorAll("th, td")].map(read),
   );
   return { headers, rows };
+}
+
+/** The table as HTML for the copy's rich form, its links written as {@link readCell} writes them. */
+export function tableHtml(
+  table: HTMLTableElement,
+  publicAddress: string | null,
+): string {
+  const copy = table.cloneNode(true) as HTMLTableElement;
+  for (const link of copy.querySelectorAll("a[href]")) {
+    const href = link.getAttribute("href") ?? "";
+    link.setAttribute(
+      "href",
+      addressForOutside(href, publicAddress, table.baseURI),
+    );
+  }
+  return copy.outerHTML;
 }
 
 function toMarkdown(headers: string[], rows: string[][]): string {
@@ -133,13 +160,18 @@ function toMarkdown(headers: string[], rows: string[][]): string {
   ].join("\n");
 }
 
-/** The table, written out in a format, links and all. */
+/**
+ * The table, written out in a format, links and all. A link to a page of the app is written on
+ * `publicAddress`, this OpenBot's own web address (lib/public-address.ts), or as a path where it
+ * has none.
+ */
 export function writeTable(
   table: HTMLTableElement,
   format: Format,
   separator: CSVSeparator = ",",
+  publicAddress: string | null = publicAppAddress(undefined),
 ): string {
-  const { headers, rows } = readTable(table);
+  const { headers, rows } = readTable(table, publicAddress);
   if (format === "markdown")
     return toMarkdown(
       headers.map((cell) => cell.markdown),
@@ -286,6 +318,7 @@ const ICONS = {
 function CopyMenu() {
   const { isAnimating, controls } = useContext(StreamdownContext);
   const { open, setOpen, ref } = useMenu();
+  const publicAddress = usePublicAppAddress();
   const [copied, setCopied] = useState(false);
   const timer = useRef(0);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -294,12 +327,19 @@ function CopyMenu() {
     const table = tableOf(ref.current);
     if (!table || !navigator.clipboard?.write) return;
     try {
-      const text = writeTable(table, format, csvSeparator(controls));
+      const text = writeTable(
+        table,
+        format,
+        csvSeparator(controls),
+        publicAddress,
+      );
       await navigator.clipboard.write([
         new ClipboardItem({
           "text/plain": new Blob([text], { type: "text/plain" }),
           // The rich form is the table itself, which keeps its links as links.
-          "text/html": new Blob([table.outerHTML], { type: "text/html" }),
+          "text/html": new Blob([tableHtml(table, publicAddress)], {
+            type: "text/html",
+          }),
         }),
       ]);
       setCopied(true);
@@ -357,6 +397,7 @@ function CopyMenu() {
 function DownloadMenu() {
   const { isAnimating, controls } = useContext(StreamdownContext);
   const { open, setOpen, ref } = useMenu();
+  const publicAddress = usePublicAppAddress();
 
   const download = (format: "markdown" | "csv") => {
     const table = tableOf(ref.current);
@@ -364,7 +405,7 @@ function DownloadMenu() {
     const csv = format === "csv";
     save(
       `${filename(controls)}.${csv ? "csv" : "md"}`,
-      writeTable(table, format, csvSeparator(controls)),
+      writeTable(table, format, csvSeparator(controls), publicAddress),
       csv ? "text/csv" : "text/markdown",
     );
     setOpen(false);
