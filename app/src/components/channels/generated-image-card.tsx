@@ -48,10 +48,21 @@ const ASPECT_SIZE: Record<ImageAspect, readonly [number, number]> = {
 /**
  * The card's width. A sent file's card is up to 24rem across; a tall picture at that width would
  * stand taller than a phone's screen, so a picture is never more than 28rem high and its card narrows
- * with it.
+ * with it, but never below 18rem, the narrowest card its caption and Download button fit in. A
+ * picture narrower than that at 28rem high (1:4, a bookmark) stands centred in its frame.
  */
+const TALLEST_REM = 28;
+const NARROWEST_REM = 18;
+
 function cardWidth(ratio: number): CSSProperties {
-  return { maxWidth: `min(24rem, ${(28 * ratio).toFixed(3)}rem)` };
+  return {
+    maxWidth: `min(24rem, ${Math.max(NARROWEST_REM, TALLEST_REM * ratio).toFixed(3)}rem)`,
+  };
+}
+
+/** The frame's shape: the picture's own, or the narrowest card's at its tallest. */
+function frameRatio(ratio: number): number {
+  return Math.max(ratio, NARROWEST_REM / TALLEST_REM);
 }
 
 /** What the card says above the reason when no picture was made. */
@@ -354,14 +365,20 @@ function Picture({
     image?.width && image.height
       ? ([image.width, image.height] as const)
       : natural;
+  // The frame takes the picture's own shape once it has loaded, so a size given wrongly never leaves
+  // an empty band beside it; until then the size given, or the shape asked for.
   const [wide, high] =
+    natural ??
     given ??
     // Only a shape the card knows: anything else is square until it is known.
     (Object.hasOwn(ASPECT_SIZE, aspect ?? "")
       ? ASPECT_SIZE[aspect as ImageAspect]
       : ASPECT_SIZE.square);
   const ratio = wide / high;
-  const aspectRatio = `${wide} / ${high}`;
+  const aspectRatio =
+    frameRatio(ratio) === ratio
+      ? `${wide} / ${high}`
+      : `${NARROWEST_REM} / ${TALLEST_REM}`;
   const [loaded, setLoaded] = useState(false);
   const [failedToLoad, setFailedToLoad] = useState(false);
   const landed = useCallback((element: HTMLImageElement) => {
@@ -418,8 +435,15 @@ function Picture({
             <IconPhotoAi className="absolute top-1/2 left-1/2 size-8 -translate-x-1/2 -translate-y-1/2 text-muted-foreground/40" />
           </div>
         ) : null}
+        {/*
+         * The picture fills the frame, scaled to fit and centred, whatever its own size: the button
+         * that opens it covers the frame, and the picture covers the button. Left to size itself, the
+         * button shrank to the picture's own pixels, so a 64 × 64 picture sat at 64 pixels in the
+         * top left corner of an empty frame (found in use, with a picture imported from ChatGPT).
+         */}
         {image && address ? (
           <AttachmentLightbox
+            fill
             filename={image.name}
             rounded="rounded-none"
             url={address}
@@ -427,14 +451,13 @@ function Picture({
             <img
               alt={askedFor || image.name}
               className={cn(
-                "block w-full object-contain transition-opacity duration-500",
+                "block size-full object-contain transition-opacity duration-500",
                 loaded ? "opacity-100" : "opacity-0",
               )}
               onError={() => setFailedToLoad(true)}
               onLoad={(event) => landed(event.currentTarget)}
               ref={seeIfLoaded}
               src={address}
-              style={{ aspectRatio }}
             />
           </AttachmentLightbox>
         ) : null}
