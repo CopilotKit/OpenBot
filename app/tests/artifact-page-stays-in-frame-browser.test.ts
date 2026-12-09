@@ -1,7 +1,8 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Frame, Page } from "playwright-core";
+import { test } from "./renderer-crash";
 
 /**
  * An artifact's page opens a site only when the person asks, whatever its HTML does.
