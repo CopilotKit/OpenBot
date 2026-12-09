@@ -220,7 +220,7 @@ paths:
         - Bots
       operationId: listBots
       summary: List Bots
-      description: 'Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment (orderBy=name orders them by name instead). search and group narrow the list, and leaving them out lists every Bot as before. To read some Bots by id, use readBots. Somebody else''s private Bot is never among them, an admin''s list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people''s private Bots included, for an admin''s screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else''s private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot''s withheld). Every Bot a person owns comes with its owner there (see the Bot''s owner). A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment (orderBy=name orders them by name instead, and orderBy=newest newest first). search and group narrow the list, and leaving them out lists every Bot as before. To read some Bots by id, use readBots. Somebody else''s private Bot is never among them, an admin''s list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people''s private Bots included, for an admin''s screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else''s private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot''s withheld). Every Bot a person owns comes with its owner there (see the Bot''s owner). A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -261,12 +261,13 @@ paths:
               - included
         - name: orderBy
           in: query
-          description: created, oldest first and by id among Bots made at the same moment; name, by name without regard to case and then by id, so the copies of one Bot each person has come together.
+          description: created, oldest first and by id among Bots made at the same moment; name, by name without regard to case and then by id, so the copies of one Bot each person has come together; newest, the Bot made last first and by id, last first, among Bots made at the same moment, so a Bot somebody just made heads its list.
           schema:
             type: string
             enum:
               - created
               - name
+              - newest
             default: created
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
