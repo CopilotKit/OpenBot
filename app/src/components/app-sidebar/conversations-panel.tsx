@@ -259,6 +259,7 @@ function ChannelRow({
         }
         pinned={channel.pinned}
         canRename={channel.canRename ?? false}
+        task={channel.task === true}
         unread={unread}
         routine={routineSpokeLast(channel)}
         importedFrom={channel.importedFrom?.sourceName}

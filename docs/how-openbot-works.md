@@ -102,6 +102,31 @@ Bot, the Personal Assistant, which can do a bit of everything. Make another Bot 
 sources, its own schedule or its own rules. A Bot with one job builds memory and skills for that job,
 so you explain it once.
 
+### Moving a conversation to another Bot
+
+A conversation that started with one Bot can go on with another. Right-click the conversation in the
+list, or open the Bot's panel beside it and find **This conversation**, then choose **Move to…** and
+pick the Bot. It moves at once. You can also ask any Bot: "move this conversation to the Sales Bot".
+It shows a card with the Bot it found, and the conversation moves only when you press **Move to** on
+it. The Bot never moves it by itself.
+
+The Bot you move it to gets everything said so far, and answers from then on with its own
+instructions, apps and memory. This is how ChatGPT's **Move to project** and Claude's **Move chat**
+work: the chat keeps its history and takes on the new place's instructions and files.
+
+- **Who can move it.** The person who started the conversation. Anybody else in it sees it move with
+  them, and keeps everything said so far.
+- **Which Bots.** Any Bot you can use, your own or one shared with you or your team. A Bot you can't
+  use isn't listed, and the server refuses it. A Bot connected over AG-UI is moved to exactly as a
+  built-in one is.
+- **What stays.** A group conversation keeps the Bots it was started with, and a task's conversation
+  stays with the Bot doing the task. Start a new conversation to talk to another Bot there.
+- **A Bot still working.** The conversation moves once its reply is done. Stop it first to move it
+  now.
+- **Files and the computer.** Files sent in the conversation go with it. What the first Bot made on
+  its computer stays there: Bots that share your computer see it, and a Bot with its own computer
+  keeps its files to itself. The first Bot's memory stays with that Bot.
+
 ## Your vault
 
 The eight are things a Bot has. The **vault** is yours. It holds your saved logins and your keys, and
