@@ -31,6 +31,7 @@ import type {
   ImportSummary,
 } from "@/lib/api/generated/model";
 import { packFiles } from "@/lib/imports/pack";
+import { MEMORY_PROMPT } from "@/components/imports/sources/memory-prompt";
 import { PROJECT_PROMPT } from "@/lib/imports/project-prompt";
 import { personBody } from "./accounts-api";
 import { answerAppsApi } from "./apps-api";
@@ -1268,7 +1269,7 @@ describe.skipIf(!asked)("importing a ChatGPT export", () => {
 
         await missing.click();
         await heading(page, "ChatGPT project: Cabinet quotes");
-        expect(await page.getByLabel("The project prompt").inputValue()).toBe(
+        expect(await page.getByLabel("The project prompt").textContent()).toBe(
           PROJECT_PROMPT,
         );
         await shoot(page, "project", engine);
@@ -1387,9 +1388,9 @@ describe.skipIf(!asked)("importing a ChatGPT export", () => {
           has: page.getByRole("heading", { name: "Apps to connect again" }),
         });
         await apps.getByText(SECRETS_KEPT).waitFor();
-        expect(
-          await apps.getByText("Reconnect", { exact: true }).count(),
-        ).toBe(1);
+        expect(await apps.getByText("Reconnect", { exact: true }).count()).toBe(
+          1,
+        );
         expect(
           await page.locator("[data-note-code=secret-dropped]").count(),
         ).toBe(0);
@@ -1497,6 +1498,38 @@ describe.skipIf(!asked)("importing a ChatGPT export", () => {
                 screen,
                 ...FINE,
               });
+              /*
+               * Regression: the prompt sat in a box of fixed height that cut its last visible line
+               * in half ("END OF INSTRUCTIONS" clipped). A prompt to copy is shown whole, every
+               * line, nothing hidden behind a scroll.
+               */
+              if (screen === "project" || screen === "memory-prompt") {
+                const prompt = page.getByLabel(
+                  screen === "project"
+                    ? "The project prompt"
+                    : "The memory prompt",
+                );
+                const fit = await prompt.evaluate((element) => {
+                  // The box that holds the words: the block's own, or the old field itself.
+                  const box = element.querySelector("pre") ?? element;
+                  return {
+                    hidden: box.scrollHeight - box.clientHeight,
+                    wide: box.scrollWidth - box.clientWidth,
+                    text:
+                      box instanceof HTMLTextAreaElement
+                        ? box.value
+                        : box.textContent,
+                  };
+                });
+                expect({ screen, hidden: fit.hidden, wide: fit.wide }).toEqual({
+                  screen,
+                  hidden: 0,
+                  wide: 0,
+                });
+                expect(fit.text).toBe(
+                  screen === "project" ? PROJECT_PROMPT : MEMORY_PROMPT,
+                );
+              }
               await shoot(page, `look-${screen}`, engine, theme, window);
             } finally {
               await page.close();
