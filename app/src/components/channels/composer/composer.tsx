@@ -2437,6 +2437,15 @@ export function Composer({
     touchTyping
       ? "text-(length:--text-composer-touch)/(--text-composer-touch--line-height)"
       : "text-(length:--text-conversation)/(--text-conversation--line-height)",
+    /*
+     * A ONE-LINE BOX SAYS ITS EXAMPLE ON ONE LINE. prompt-area draws the placeholder over the
+     * editor, beside it rather than in it, so the box never grows for it: a sentence longer than
+     * the box wrapped and its second line was cut off under the box's edge ("9AM", on a phone, on
+     * Routines). Held to the editor's width, it ends in an ellipsis instead, as the other
+     * assistants keep their placeholders to one line.
+     */
+    oneLine &&
+      "[&_.prompt-area-editor+[aria-hidden=true]]:right-0 [&_.prompt-area-editor+[aria-hidden=true]]:truncate",
     editorClassName,
   );
 

@@ -98,10 +98,12 @@ beforeAll(async () => {
     "bot-profile",
     "suggestions",
     "responsibilities",
+    // The box: Home's message box, its frame in a `.ts` of its own.
+    "channels/composer",
   ]
     .flatMap((dir) =>
       readdirSync(join(APP, "src", "components", dir))
-        .filter((file) => file.endsWith(".tsx"))
+        .filter((file) => /\.tsx?$/.test(file))
         .map((file) => join(APP, "src", "components", dir, file)),
     )
     .flatMap((file) => readFileSync(file, "utf8").split(/[\s"'`]+/));
@@ -304,6 +306,37 @@ describe.skipIf(!asked)("Routines cards", () => {
           lines: 1,
           inside: true,
         });
+      } finally {
+        await page.close();
+      }
+    }
+  }, 120_000);
+
+  /*
+   * Reported by the design team on #3236: on a phone the box's example sentence wrapped onto a
+   * second line, and the box, one line tall, cut that line off ("9AM" under its edge). The example
+   * is drawn over the box rather than in it, so the box never grows for it.
+   */
+  test("on a phone, the box's example sentence stays on one line inside the box", async () => {
+    for (const [engine, browser] of engines) {
+      const page = await open(browser, "/routines", 390);
+      try {
+        const box = page.locator("[data-slot=composer]");
+        const example = box.getByText(/^@Assistant check my email/);
+        await example.waitFor();
+        const frame = await box.boundingBox();
+        const words = await example.boundingBox();
+        const lineHeight = await example.evaluate((element) =>
+          Number.parseFloat(getComputedStyle(element).lineHeight),
+        );
+        expect({
+          engine,
+          oneLine: words !== null && words.height <= lineHeight + 1,
+          inside:
+            frame !== null &&
+            words !== null &&
+            words.y + words.height <= frame.y + frame.height,
+        }).toEqual({ engine, oneLine: true, inside: true });
       } finally {
         await page.close();
       }
