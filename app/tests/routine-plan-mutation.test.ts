@@ -344,7 +344,7 @@ test("a refused write takes the new conversation back", async () => {
 
 test("a check-in the Bot already has is refused, says so, and takes the new conversation back", async () => {
   const same =
-    "This Bot already checks in on this. Give this one a different name, or change that one on its row.";
+    "This Bot already watches this. Give this one a different name, or change that one on its row.";
   const calls = stub({
     "POST /api/v2/organizations/default/check-ins?refuseExisting=true": {
       status: 409,

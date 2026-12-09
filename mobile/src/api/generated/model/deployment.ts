@@ -26,6 +26,10 @@ export interface Deployment {
   bugReports?: boolean;
   /** Whether a person can stop a Bot's run from an app with stopConversationRun. Absent from a server older than it. */
   runStop?: boolean;
+  /** Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId. */
+  conversationBotChange?: boolean;
+  /** Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then. */
+  midTurnMessages?: boolean;
   /** Whether an app's sign-in page can send the person back to OpenBot Mobile (returnTo mobile on connectApp), so the phone can connect their apps. Absent from a server older than it. */
   mobileConnections?: boolean;
   /** Whether an app's sign-in page can send the person back to a page that closes the window it ran in (returnTo window on connectApp, connectSharedApp and authorizeAction), so OpenBot embedded in another app's page can open the sign-in in a window of its own and stay where it is. Absent from a server older than it. */
@@ -50,6 +54,8 @@ export interface Deployment {
   isolatedBots: boolean;
   /** Whether this OpenBot has computers for Bots at all. False, a Bot has no computer, browser or sign-in to a website, and the computers answer 503 to every call. Not isolatedBots: an OpenBot whose Bots share one computer has computers (true) and cannot give a Bot one of its own (isolatedBots false). */
   botComputers: boolean;
+  /** Whether this OpenBot lists the sites a person signed a Bot's browser in to, and signs it out of one (listBotBrowserSignIns, signOutOfBotBrowserSite). Absent from a server older than it, where neither is offered. */
+  botBrowserSignIns?: boolean;
   /** Whether a computer step (runComputerStep) may be sent by reference: its run, its call and the call's arguments, without the conversation, which the server reads from what it kept of the run. Absent or false, send the whole conversation, as an OpenBot from before this answers any other body with VALIDATION_ERROR. */
   computerStepsByReference?: boolean;
   /** Whether a run sent to the chat runtime (`/api/copilotkit/agent/{botId}/run`), or a join of a conversation (`/api/copilotkit/agent/{botId}/connect`), may carry its large parts by reference: its tools, its context and its generative UI catalog (`forwardedProps.copilotkit.ui["1.0"].inlineCatalogs`), each named by the SHA-256, in hex, of its JSON. In that form `tools` is empty, the catalog is left out, and `context` is an object, not a list: `{ "openbotRunParts": { "tools": { "hash", "value"? }, "context": {...}, "catalog": {...} } }`, with each part's `value` while the server may not hold it yet. The server puts every part back before the run goes anywhere, so the run, and what each Bot is sent, is the run as it would have been sent whole. A request naming a part the server doesn't hold is answered 409 with the problem code RUN_PARTS_NEEDED (type https://open.bot/errors/run-parts-needed) and nothing runs: send it again with every part's value. Absent or false, send every run whole, as an OpenBot from before this refuses a run whose context is not a list (400). */

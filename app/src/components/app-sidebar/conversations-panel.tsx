@@ -261,6 +261,7 @@ function ChannelRow({
         canRename={channel.canRename ?? false}
         unread={unread}
         routine={routineSpokeLast(channel)}
+        importedFrom={channel.importedFrom?.sourceName}
         // A turn running, work the conversation waits on (a hop, a routine), or a task it handed out.
         busy={isWorking(channel, delegating)}
         status={workStatus(channel, delegating) ?? undefined}

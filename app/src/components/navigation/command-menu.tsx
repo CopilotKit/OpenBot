@@ -27,7 +27,12 @@ import {
   isChannelSearchable,
   newestRosterRows,
 } from "@/lib/channels/queries";
-import { formatHotkey, getHotkey, type HotkeyId } from "@/lib/hotkeys/hotkeys";
+import {
+  formatHotkey,
+  getHotkey,
+  type HotkeyId,
+  hotkeyCombos,
+} from "@/lib/hotkeys/hotkeys";
 import { useHotkey } from "@/lib/hotkeys/use-hotkey";
 import { loadFailure, loadFailureText } from "@/lib/load-failure";
 import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
@@ -102,7 +107,9 @@ export function HotkeyKeys({
 }) {
   return (
     <span aria-hidden="true" className={cn("flex gap-0.5", className)}>
-      {formatHotkey(getHotkey(hotkey).combo).map((part) => (
+      {formatHotkey(
+        hotkeyCombos(getHotkey(hotkey))[0] ?? getHotkey(hotkey).combo,
+      ).map((part) => (
         <kbd
           className="rounded border border-border bg-muted px-1 font-sans text-[10px] text-muted-foreground leading-4"
           key={part}

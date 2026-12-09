@@ -1,5 +1,9 @@
 import { isSendFileTool } from "@openbot/shared/send-file";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
+import {
+  TURN_ORIGIN_ACTIVITY,
+  turnOfOriginMessage,
+} from "@openbot/shared/turn-origin";
 import { isPlanStep } from "@/components/channels/plan-turns";
 import {
   asksThePerson,
@@ -54,19 +58,30 @@ export const NO_TURN_WORK: TurnWorkFolds = { at: new Map(), inside: new Set() };
 
 /**
  * Whether a call drawn on its own is a step of the work: Claude Code's own tools, the Bot computer's
- * (but not its requests to the person, nor a file it sent them), an app's call, a subtask. Finished,
- * and asking nothing.
+ * (but not its requests to the person, nor a file it sent them), a subtask, a plan. Finished, and
+ * asking nothing.
  *
  * A FILE SENT TO THE PERSON IS PART OF THE ANSWER, NOT A STEP. Folded with the rest, the card for
  * the CSV a task made sat behind "Worked for 13s", and the thread showed only the answer's words
  * (found by the end-to-end pass). A send that did not go through is a step like any other.
+ *
+ * A CARD DRAWN FOR THE PERSON IS PART OF THE ANSWER TOO, whichever Bot called its tool. Every call
+ * the app draws as a plain line is already in a run of lines (`tools`, from `groupToolSteps`), so a
+ * call that stands alone here is one the app draws itself: a guide, a settings or Routines card, an
+ * app's access card, a chart, a picture. Only the cards that show how the work went (a command and
+ * its terminal, a file changed, a page opened on the Bot's computer, a subtask, a plan) are steps.
+ * FOUND IN DOGFOODING: asked "how do I import from ChatGPT?", General Assistant drew the guide card
+ * with the steps and "Open Import", and once it answered the card was inside the closed "OpenBot
+ * settings worked through 1 step" line, under words that said "The steps are on the card". Every app
+ * call alone used to count as a step here. Claude and ChatGPT draw an app's card in the conversation
+ * above the words that follow it, and Cursor called its MCP widgets hidden in "Worked for" a bug.
  */
 function isWorkStep(item: Extract<TranscriptItem, { kind: "tool" }>): boolean {
   if (item.result === undefined || asksThePerson(item.result)) return false;
   const { name, arguments: args } = item.toolCall.function;
   if (isSendFileTool(name) && sentFileOf(readOutcome(item.result)))
     return false;
-  if (name.startsWith("mcp__") || name === SUBAGENT_TOOL) return true;
+  if (name === SUBAGENT_TOOL) return true;
   // A Bot's plan is how the work went, folded with it once the answer is in.
   if (isPlanStep(item)) return true;
   if (name.startsWith("computer_"))
@@ -93,6 +108,21 @@ function waitsOnThePerson(
       (step.result === undefined && !inFlight) ||
       asksThePerson(step.result),
   );
+}
+
+/*
+ * A TURN NOBODY TYPED STARTS AT ITS ORIGIN LINE. Work on it sends the Bot the item as its run's
+ * instruction and keeps nothing in the person's name (David, 2026-12-08), so a task's thread opens
+ * with the app's line naming the item, then the Bot's work. The turn answered that instruction, as
+ * the server names it, and the line is written under that turn's name.
+ */
+function originTurn(item: TranscriptItem): string | null {
+  if (
+    item.kind !== "activity" ||
+    item.message.activityType !== TURN_ORIGIN_ACTIVITY
+  )
+    return null;
+  return turnOfOriginMessage(item.id) ?? item.id;
 }
 
 function isPersons(item: TranscriptItem): boolean {
@@ -135,6 +165,11 @@ export function foldTurnWork(
   // Where each turn starts: just after what the person (or the brief) said.
   const starts: { askId: string; at: number; from: number }[] = [];
   items.forEach((item, index) => {
+    const origin = originTurn(item);
+    if (origin !== null) {
+      starts.push({ askId: origin, at: index, from: index + 1 });
+      return;
+    }
     if (!isPersons(item)) return;
     const previous = starts.at(-1);
     // A caption and its files are one ask: the turn answers the text, when there is text.
@@ -198,7 +233,51 @@ export function foldTurnWork(
      * its latest thought (`WorkLine`); once it has answered, the line says what it did and the answer
      * stands under it. Words before anything left out of the line (a chart, a card, a refusal) stay
      * beside it, in view.
+     *
+     * A TURN THAT ENDS ON STEPS HAS NO LAST WORDS TO STAND AS ITS ANSWER, SO NONE OF ITS WORDS FOLD.
+     * FOUND IN DOGFOODING: asked to total three receipts with a skill's script, a Bot wrote "Total:
+     * 22.85 (12.50 + 7.25 + 3.10)", then ran two more commands, said "I'll look for the script and
+     * run it with your amounts." and read the skill again, and the turn ended there. Its last words
+     * were taken for its answer and stood under "Worked through 9 steps"; the total was folded with
+     * the steps, as if it were a half-thought on the way. Claude Code collapses tool calls "with full
+     * text responses" and treats text hidden by a trailing tool call as a bug; ChatGPT and Cursor fold
+     * completed tool activity into "Worked for". So when a finished turn has a step after its last
+     * words, its words all stay in view, and each run of steps between them is a line of its own,
+     * where it ran.
      */
+    if (
+      scope === "conversation" &&
+      !inFlight &&
+      rows.some((row) => row.index > answer)
+    ) {
+      let run: TurnWork["rows"] = [];
+      const close = () => {
+        const [head] = run;
+        if (head) {
+          const work: TurnWork = {
+            id: `work:${head.item.id}`,
+            askId: start.askId,
+            rows: run,
+            running: false,
+          };
+          folds.at.set(head.item.id, work);
+          for (const row of run) folds.inside.add(row.item.id);
+        }
+        run = [];
+      };
+      for (const row of rows) {
+        const previous = run.at(-1);
+        // Words between two steps end one line and start the next.
+        if (
+          previous &&
+          said.some((at) => at > previous.index && at < row.index)
+        )
+          close();
+        run.push(row);
+      }
+      close();
+      return;
+    }
     if (scope === "conversation") {
       // Nothing done yet but words: they stand as words until the Bot takes a step.
       if (inFlight && rows.length === 0) return;
@@ -242,6 +321,44 @@ export function foldTurnWork(
     for (const row of rows) folds.inside.add(row.item.id);
   });
   return folds.at.size ? folds : NO_TURN_WORK;
+}
+
+/**
+ * Where a finished reply's actions (Copy) are drawn when its turn ends on a line of steps after its
+ * last words: by the id that line is drawn at, the id of the reply's last words, which `replyCopies`
+ * keys it on. A reply whose turn ends on words, or on anything but such a line, is not in it.
+ *
+ * AT THE END OF THE TURN, AS CLAUDE AND CHATGPT PUT IT. A turn that ends on steps keeps its words in
+ * view with a line for each run of steps between them (`foldTurnWork`), and the toolbar under its
+ * last words then sat mid-turn, with "Worked through 1 step" under it.
+ */
+export function actionsAfterSteps(
+  items: readonly TranscriptItem[],
+  replies: ReadonlyMap<string, string>,
+  folds: TurnWorkFolds,
+): Map<string, string> {
+  const after = new Map<string, string>();
+  if (folds.at.size === 0) return after;
+  for (const id of replies.keys()) {
+    const at = items.findIndex((item) => item.id === id);
+    if (at < 0) continue;
+    // The turn's last row: the one before the next ask, or the end.
+    let end = at + 1;
+    while (end < items.length) {
+      const item = items[end];
+      if (item && (isPersons(item) || originTurn(item) !== null)) break;
+      end += 1;
+    }
+    const last = items[end - 1];
+    if (!last || end - 1 === at || !folds.inside.has(last.id)) continue;
+    for (const [anchor, work] of folds.at)
+      if (
+        (work.rows[0]?.index ?? -1) > at &&
+        work.rows.some((row) => row.item.id === last.id)
+      )
+        after.set(anchor, id);
+  }
+  return after;
 }
 
 /** How many steps a fold holds: each tool call in it, a run of them counted call by call. */

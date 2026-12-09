@@ -6,6 +6,7 @@ import {
   IconBrain,
   IconBuilding,
   IconChartBar,
+  IconDownload,
   IconKey,
   IconLayoutGrid,
   IconListCheck,
@@ -22,7 +23,7 @@ import {
   menuSidebarLabelClassName,
 } from "@/components/layout/menu-sidebar";
 import { SIDEBAR_SLAB } from "@/components/layout/sidebar-shell";
-import { OtherSettingsRow } from "@/components/settings/other-settings-row";
+import { SettingsAreaSwitch } from "@/components/settings/settings-area-switch";
 import {
   Sidebar,
   SidebarContent,
@@ -38,6 +39,7 @@ import {
 import { AI_PROVIDERS_TITLE } from "@/lib/ai-connection/paths";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { useBackToApp } from "@/lib/history-trail";
 import { managePaths } from "@/lib/manage-paths";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { primitive, VAULT } from "@/lib/primitives";
@@ -80,7 +82,8 @@ type SettingsSidebarItem = {
  * Settings, for every Bot at once (`docs/how-openbot-works.md`), in three groups:
  *
  * - You: your account, where updates reach you, your Vault, the organization you work in and its
- *   teams, how many tokens your Bots used for you, and your API keys.
+ *   teams, how many tokens your Bots used for you, what you import from other assistants, and your
+ *   API keys.
  * - Every Bot: the AI they run on (AI providers), then what is set once for all of them, in the fixed
  *   order of `lib/primitives.ts`.
  *   Conversations is not here: it is where work happens, not something to set. Routines, Memory,
@@ -144,6 +147,13 @@ export const SETTINGS_SIDEBAR_ITEMS: SettingsSidebarItem[] = [
     icon: IconChartBar,
     tokenUsage: true,
     linkOptions: { to: "/settings/usage" },
+  },
+  {
+    /* Your conversations and setup from another assistant (ChatGPT, Claude, Grok), and again later. */
+    group: "you",
+    title: "Import",
+    icon: IconDownload,
+    linkOptions: { to: "/settings/import" },
   },
   {
     /* The keys you make for your own scripts and programs, which use OpenBot as you. */
@@ -240,6 +250,8 @@ export function SettingsSidebar({
       (!option.organization || hasOrganization) &&
       (!option.tokenUsage || capabilities?.tokenUsage === true),
   );
+  // Back to the page Settings was opened from, the conversation included; Home without one.
+  const backToApp = useBackToApp();
   return (
     // A slab on the window, as the app's sidebar is.
     <Sidebar className={SIDEBAR_SLAB} variant="inset" {...props}>
@@ -250,7 +262,14 @@ export function SettingsSidebar({
             <SidebarMenuButton
               className="hover:bg-sidebar-accent"
               render={(props) => (
-                <Link {...appLinkOptions} {...props}>
+                <Link
+                  {...appLinkOptions}
+                  {...props}
+                  onClick={(event) => {
+                    backToApp(event);
+                    props.onClick?.(event);
+                  }}
+                >
                   <MenuSidebarBack />
                 </Link>
               )}
@@ -260,7 +279,7 @@ export function SettingsSidebar({
       </SidebarHeader>
       <MenuSidebarPanel title="Settings">
         <SidebarContent>
-          <OtherSettingsRow to="admin" />
+          <SettingsAreaSwitch area="personal" />
           {/*
            * Group outside menu, as Admin has it. The other way round nests a list item inside a div
            * inside the `ul`, which is not markup a list is allowed to be made of.

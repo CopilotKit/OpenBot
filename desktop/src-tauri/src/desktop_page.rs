@@ -73,7 +73,7 @@ pub const PLUGIN: &str = "openbot-desktop";
 pub const QUIT_SHORTCUT_PAGE: &str = include_str!("quit-shortcut.js");
 
 /// The permissions a page needs for every command here.
-pub const PERMISSIONS: [&str; 47] = [
+pub const PERMISSIONS: [&str; 50] = [
     "openbot-desktop:allow-connection",
     "openbot-desktop:allow-sign-out",
     "openbot-desktop:allow-sign-in-refused",
@@ -121,6 +121,9 @@ pub const PERMISSIONS: [&str; 47] = [
     "openbot-desktop:allow-onepassword-available",
     "openbot-desktop:allow-onepassword-fill",
     "openbot-desktop:allow-show-download",
+    "openbot-desktop:allow-agent-sync",
+    "openbot-desktop:allow-set-agent-sync",
+    "openbot-desktop:allow-sync-agents-now",
 ];
 
 /**
@@ -733,6 +736,37 @@ pub async fn show_download<R: tauri::Runtime>(
     crate::show_download_now(app, id).await
 }
 
+/// Settings' Coding agents: which of Claude Code, Codex and Cursor are on this computer (only
+/// whether their folder is there), which the person turned on, and how each one's last sync went
+/// (`desktop_agent_sync`). Never a path, a file or a key.
+#[tauri::command]
+async fn agent_sync(app: tauri::AppHandle) -> crate::desktop_agent_sync::View {
+    crate::desktop_agent_sync::view(&app)
+}
+
+/// Turn a coding agent's sync on or off, or choose what it brings. Turning it on is the person's
+/// yes: it syncs at once, then every hour. Refused with a sentence for the page.
+#[tauri::command]
+async fn set_agent_sync(
+    app: tauri::AppHandle,
+    source: String,
+    on: Option<bool>,
+    conversations: Option<bool>,
+    setup: Option<bool>,
+) -> Result<crate::desktop_agent_sync::View, String> {
+    crate::desktop_agent_sync::set(&app, &source, on, conversations, setup)
+}
+
+/// Sync now: one coding agent, or every one that is on. It runs behind the page; the answer says
+/// which are syncing.
+#[tauri::command]
+async fn sync_agents_now(
+    app: tauri::AppHandle,
+    source: Option<String>,
+) -> Result<crate::desktop_agent_sync::View, String> {
+    crate::desktop_agent_sync::sync_now(&app, source.as_deref())
+}
+
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::new(PLUGIN)
         .invoke_handler(tauri::generate_handler![
@@ -782,7 +816,10 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             move_to_cloud,
             onepassword_available,
             onepassword_fill,
-            show_download
+            show_download,
+            agent_sync,
+            set_agent_sync,
+            sync_agents_now
         ])
         .build()
 }
@@ -819,7 +856,7 @@ mod tests {
     /// The two 1Password commands are the page's own, each with its permission, listed once.
     #[test]
     fn the_page_may_ask_the_two_1password_commands() {
-        assert_eq!(super::PERMISSIONS.len(), 47);
+        assert_eq!(super::PERMISSIONS.len(), 50);
         for permission in [
             "openbot-desktop:allow-onepassword-available",
             "openbot-desktop:allow-onepassword-fill",

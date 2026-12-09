@@ -12,7 +12,7 @@ import {
 } from "@/components/layout/menu-sidebar";
 import { SIDEBAR_SLAB } from "@/components/layout/sidebar-shell";
 import { usePendingRequestCounts } from "@/components/plugins/access-requests";
-import { OtherSettingsRow } from "@/components/settings/other-settings-row";
+import { SettingsAreaSwitch } from "@/components/settings/settings-area-switch";
 import {
   Sidebar,
   SidebarContent,
@@ -25,6 +25,7 @@ import {
   SidebarMenuItem,
   SidebarRail,
 } from "@/components/ui/sidebar";
+import { useBackToApp } from "@/lib/history-trail";
 import { managePaths } from "@/lib/manage-paths";
 
 const appLinkOptions = { to: "/" } satisfies LinkOptions;
@@ -46,6 +47,8 @@ export function AdminSidebar({
    * open by `AccessRequestWatch`, which reads the same list on a timer and on focus.
    */
   const waiting = usePendingRequestCounts()?.total ?? 0;
+  // Back to the page Admin was opened from, through Settings too; Home without one.
+  const backToApp = useBackToApp();
   return (
     // A slab on the window, as the app's sidebar is.
     <Sidebar className={SIDEBAR_SLAB} variant="inset" {...props}>
@@ -60,7 +63,14 @@ export function AdminSidebar({
             <SidebarMenuButton
               className="hover:bg-sidebar-accent"
               render={(props) => (
-                <Link {...appLinkOptions} {...props}>
+                <Link
+                  {...appLinkOptions}
+                  {...props}
+                  onClick={(event) => {
+                    backToApp(event);
+                    props.onClick?.(event);
+                  }}
+                >
                   <MenuSidebarBack />
                 </Link>
               )}
@@ -70,7 +80,7 @@ export function AdminSidebar({
       </SidebarHeader>
       <MenuSidebarPanel title="Admin">
         <SidebarContent>
-          <OtherSettingsRow to="settings" />
+          <SettingsAreaSwitch area="admin" />
           <SidebarGroup className={menuSidebarGroupClassName}>
             <SidebarMenu>
               <SidebarMenuItem>

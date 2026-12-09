@@ -223,6 +223,8 @@ import {
   Target02Icon,
   TeacherIcon,
   TextIcon,
+  ThumbsDownIcon,
+  ThumbsUpIcon,
   Tick02Icon,
   TickDouble02Icon,
   TimeScheduleIcon,
@@ -716,6 +718,8 @@ export const IconTarget = defineIcon("target", Target01Icon);
 export const IconTargetArrow = defineIcon("target-arrow", Target02Icon);
 export const IconTerminal2 = defineIcon("terminal-2", ComputerTerminal01Icon);
 export const IconTextCaption = defineIcon("text-caption", TextIcon);
+export const IconThumbDown = defineIcon("thumb-down", ThumbsDownIcon);
+export const IconThumbUp = defineIcon("thumb-up", ThumbsUpIcon);
 export const IconToggleRight = defineIcon("toggle-right", ToggleOnIcon);
 export const IconTool = defineIcon("tool", Wrench01Icon);
 export const IconTrash = defineIcon("trash", Delete02Icon);

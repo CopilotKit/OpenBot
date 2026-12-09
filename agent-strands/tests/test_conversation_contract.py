@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from harness_contract import (
+    check_prompt_cache_key,
     BOT,
     EARLIER_QUESTION,
     GRANTED_TOOLS,
@@ -215,6 +216,13 @@ def test_a_pass_that_runs_out_part_way_is_renewed_once(monkeypatch, wire):
     """See `check_pass_refresh` in shared/harness_contract.py."""
     check_pass_refresh(
         lambda environment: _app(monkeypatch, lambda _base: environment, None), wire, token=TOKEN
+    )
+
+
+def test_every_openai_call_is_keyed_by_its_thread(monkeypatch):
+    """See `check_prompt_cache_key` in shared/harness_contract.py."""
+    check_prompt_cache_key(
+        lambda environment: _app(monkeypatch, lambda _base: environment, None), token=TOKEN
     )
 
 

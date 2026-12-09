@@ -31,7 +31,7 @@ import {
   resetLines,
   sharingSummary,
 } from "../src/bot-settings";
-import { hideItem, ItemRow, startItem } from "../src/check-ins";
+import { ItemRow } from "../src/check-ins";
 import {
   BotOrb,
   CardRow,
@@ -60,12 +60,14 @@ import {
   IconDeviceMobile,
   IconEdit,
   IconEyeOff,
+  IconHierarchy2,
   IconHistory,
   IconMessages,
   IconPin,
   IconPlayerPause,
   IconPlug,
   IconPlus,
+  IconRadar,
   IconRefresh,
   IconSettings,
   IconTrash,
@@ -107,6 +109,10 @@ export default function BotScreen() {
   // This Bot's routines and check-in items, asked of the server by Bot.
   const routines = useLoad(queries.botRoutines(botId), signedIn);
   const items = useLoad(queries.botCheckIns(botId), signedIn);
+  // Whether its Proactivity paused for the person, and whether it is their Chief of Staff: both null on an OpenBot
+  // from before them.
+  const proactivityPause = useLoad(queries.checkInPause(botId), signedIn);
+  const chiefOfStaff = useLoad(queries.chiefOfStaff(), signedIn);
   const activity = useBotActivity(botId, signedIn);
   const context = useBotContext(signedIn);
   const published = useLoad(
@@ -124,6 +130,8 @@ export default function BotScreen() {
     conversations.refresh,
     routines.refresh,
     items.refresh,
+    proactivityPause.refresh,
+    chiefOfStaff.refresh,
     activity.refresh,
     published.refresh,
     reach.refresh,
@@ -410,20 +418,7 @@ export default function BotScreen() {
                         key={item.id}
                         item={item}
                         botName={name}
-                        busy={action.busy}
                         className="px-3"
-                        onStart={() => {
-                          void action.run(`start:${item.id}`, async () => {
-                            await startItem(item);
-                            void items.refresh();
-                          });
-                        }}
-                        onHide={() => {
-                          void action.run(`hide:${item.id}`, async () => {
-                            await hideItem(item);
-                            await items.refresh();
-                          });
-                        }}
                       />
                     ))}
                   </Rows>
@@ -487,6 +482,31 @@ export default function BotScreen() {
                       })
                     }
                   />
+                  {chiefOfStaff.data?.chiefOfStaff?.botId === botId ? (
+                    <Row
+                      icon={IconHierarchy2}
+                      title="Chief of Staff"
+                      description="Which Bots it covers, its instructions, and its last look"
+                      onPress={() => router.push("/chief-of-staff")}
+                    />
+                  ) : null}
+                  {chiefOfStaff.data ? (
+                    <Row
+                      icon={IconRadar}
+                      title="Proactivity"
+                      description={
+                        proactivityPause.data
+                          ? "Paused. Turn it back on here."
+                          : "What it has learned is worth raising for you"
+                      }
+                      onPress={() =>
+                        router.push({
+                          pathname: "/bot-proactivity",
+                          params: { botId },
+                        })
+                      }
+                    />
+                  ) : null}
                 </Rows>
               </Section>
               <Section title="Routines">

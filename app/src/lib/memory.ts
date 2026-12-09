@@ -10,6 +10,7 @@ import {
   createMemorySource,
   deleteMemory as deleteMemoryOperation,
   deleteMemorySource,
+  importMemories as importMemoriesOperation,
   listMemories,
   listMemorySources,
   listMemorySourceTools,
@@ -21,7 +22,9 @@ import type {
   MemorySource as ApiMemorySource,
   MemorySourceTool as ApiMemorySourceTool,
   CreateMemorySourceRequest,
+  ImportMemoriesRequest,
   Memory,
+  MemoryImport,
   UpdateMemoryRequest,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
@@ -34,6 +37,7 @@ import {
   optimisticallyAcross,
 } from "@/lib/optimistic-lists";
 import { everyPage } from "@/lib/routines/queries";
+import { settingsKeys } from "@/lib/settings/queries";
 
 /** Memory is always the signed-in person's own: the API addresses them as `me`. */
 const ME = "me";
@@ -43,6 +47,22 @@ const ME = "me";
  * it; `intelligence` is one held by CopilotKit Intelligence for this person, formed outside OpenBot.
  */
 export type MemoryRecord = Memory;
+/**
+ * The assistant a memory was brought over from (ChatGPT, Claude, Gemini, Grok), or null for one that
+ * wasn't. An import keeps every memory as "Imported from <assistant>", with the assistant as its app
+ * (the backend's imports/apply-memories.ts), whether it is the person's or one Bot's own. One Bot's
+ * own (a Claude project's, a Grok Bot's) is `formedBy: "bot"` only so that just that Bot uses it:
+ * the Bot formed none of it.
+ */
+export function importedFrom(
+  memory: Pick<MemoryRecord, "provenance" | "sourceApp">,
+): string | null {
+  return memory.sourceApp &&
+    memory.provenance === `Imported from ${memory.sourceApp}`
+    ? memory.sourceApp
+    : null;
+}
+
 /** One app action a Bot reads facts in from: the API's `MemorySource`, with the Bot as `botId`. */
 export type MemorySource = ApiMemorySource;
 /** One of a Bot's read actions it could read facts in from. */
@@ -189,6 +209,28 @@ export const deleteMemory = (id: string) =>
     id,
     { "Idempotency-Key": idempotencyKey() },
     { fallback: "Could not forget this memory" },
+  );
+
+/** What an import kept, and where: the API's `MemoryImport`. */
+export type MemoryImportResult = MemoryImport;
+/**
+ * What another assistant answered to the memory prompt, and which assistant it was, with the key of
+ * the paste: the same for every press of it, so a press again gets the first press's answer.
+ */
+export type MemoryImportInput = ImportMemoriesRequest & { key: string };
+
+/**
+ * Bring in what another assistant answered to the memory prompt: its facts into the person's
+ * memory (their standing instructions where OpenBot keeps no memory), its instructions under their
+ * standing instructions. Pressing it twice, or pasting the same answer again, adds nothing.
+ */
+export const importMemories = ({ key, ...input }: MemoryImportInput) =>
+  importMemoriesOperation(
+    organizationId(),
+    ME,
+    input,
+    { "Idempotency-Key": key },
+    { fallback: "Couldn't bring in that answer" },
   );
 
 /** Start reading one of a Bot's connected apps' actions as a memory source, and read it once now. */
@@ -353,6 +395,23 @@ export const deleteMemoryMutationOptions = (queryClient: QueryClient) =>
         memories.filter((memory) => memory.id !== id),
       ),
     onSettled: () => refreshMemory(queryClient),
+  });
+
+/**
+ * Bring in another assistant's answer. Memory and standing instructions are both read again
+ * afterwards, since either may have changed.
+ */
+export const importMemoriesMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationFn: importMemories,
+    onSettled: () => {
+      refreshMemory(queryClient);
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: settingsKeys.instructions(),
+        }),
+      );
+    },
   });
 
 /** One source as the server answered it, in its place in the list, or added at the end. */

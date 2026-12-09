@@ -62,10 +62,16 @@ export abstract class HeldServer {
   /** What a read answers. `body` is a read by POST's (`…/read`, such as readBots), else undefined. */
   abstract read(url: URL, body?: unknown): Response | undefined;
 
+  /**
+   * `headers` are the request's, lower-cased, for a server that reads them (an Idempotency-Key);
+   * `bytes` its body as sent, for one that isn't JSON (a part of an upload).
+   */
   async answer(
     method: string,
     url: URL,
     body: string | null,
+    _headers: Record<string, string> = {},
+    _bytes: Buffer | null = null,
   ): Promise<Response | undefined> {
     if (this.latency) await Bun.sleep(this.latency);
     const parsed = body ? JSON.parse(body) : undefined;
@@ -152,11 +158,19 @@ export async function openScreen(options: {
         request.method(),
         url,
         request.postData(),
+        request.headers(),
+        request.postDataBuffer(),
       );
       return response
         ? route
             .fulfill({
               status: response.status,
+              // The server's own headers too (Retry-After, Idempotent-Replayed).
+              headers: Object.fromEntries(
+                [...response.headers.entries()].filter(
+                  ([name]) => name !== "content-length",
+                ),
+              ),
               contentType:
                 response.headers.get("content-type") ?? "application/json",
               body: response.status === 204 ? "" : await response.text(),

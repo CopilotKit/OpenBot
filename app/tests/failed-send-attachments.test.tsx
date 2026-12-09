@@ -20,6 +20,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { forgetQueuedMessages } from "@/components/channels/composer/queue-store";
 import {
   attachmentUrl,
   MAX_ATTACHMENTS_PER_MESSAGE,
@@ -240,6 +241,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  // What one test left queued is that conversation's still; the next test opens a fresh tab.
+  forgetQueuedMessages();
   queryClient.clear();
   core = undefined;
 });

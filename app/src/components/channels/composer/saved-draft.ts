@@ -39,6 +39,11 @@ export type SavedStagedFile = {
   size?: number;
   /** When it was uploaded, to tell whether the server can still be holding it. */
   stagedAt: number;
+  /**
+   * A long paste's words (`pasted-text.ts`), so its tile can still put them back in the box. The same
+   * words a box holding the paste as typed text would have kept here.
+   */
+  pastedText?: string;
 };
 
 export type SavedDraft = {
@@ -59,7 +64,7 @@ export function savedDraftKey(draftKey: string): string | undefined {
 }
 
 /** `name` under `prefix`, for this person in this organization; undefined until both are known. */
-function personalKey(prefix: string, name: string): string | undefined {
+export function personalKey(prefix: string, name: string): string | undefined {
   const organization = currentOrganizationId();
   const person = queryClient.getQueryData<AuthenticatedUser>(
     authKeys.currentUser(),
@@ -177,6 +182,9 @@ export function toSavedStagedFile(
 ): SavedStagedFile | undefined {
   const attachmentId = stagedRowId(attachment);
   const { source } = attachment;
+  const pastedText = (
+    attachment.metadata as { pastedText?: unknown } | undefined
+  )?.pastedText;
   if (
     attachmentId === undefined ||
     attachment.status !== "ready" ||
@@ -190,6 +198,7 @@ export function toSavedStagedFile(
     ...(attachment.filename ? { filename: attachment.filename } : {}),
     ...(attachment.size !== undefined ? { size: attachment.size } : {}),
     stagedAt,
+    ...(typeof pastedText === "string" ? { pastedText } : {}),
   };
 }
 

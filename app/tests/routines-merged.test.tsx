@@ -257,7 +257,7 @@ test("a routine, a goal and a check-in are one list, each in four parts", async 
   const checkInRow = view
     .getByText("The launch brief")
     .closest("a, button") as HTMLElement;
-  expect(within(checkInRow).getByText("Check-in")).toBeTruthy();
+  expect(within(checkInRow).getByText("Proactive")).toBeTruthy();
   expect(checkInRow.textContent).toContain("Once a day · Tells you");
   // One list: no heading names a kind.
   expect(view.queryByRole("heading", { name: /Goals|Check-ins/ })).toBeNull();

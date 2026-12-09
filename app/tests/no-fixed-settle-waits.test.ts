@@ -23,6 +23,10 @@ const TESTS = import.meta.dir;
 
 /** File, under app/tests: the most fixed waits it may hold, and why they are fixed. */
 const ALLOWED: Record<string, { most: number; why: string }> = {
+  "admin-history-sync-layout.test.tsx": {
+    most: 1,
+    why: "proves the key and workspace filled the way a browser's autofill fills them send nothing until Connect is pressed",
+  },
   "approval-answer-carries-on-browser.test.tsx": {
     most: 1,
     why: "lets the conversation stay unchanged for longer than the follow rule's quiet second, as a card waiting on a person does",
@@ -30,6 +34,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
   "artifact-events-socket.test.ts": {
     most: 1,
     why: "lets the socket's retry clock run, to prove an address that isn't there is not asked again",
+  },
+  "back-navigation.test.tsx": {
+    most: 1,
+    why: "proves Back on the window's first page stays in OpenBot and does not go to the page before it",
   },
   "bots-panel-start-conversation.test.tsx": {
     most: 1,
@@ -46,6 +54,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
   "composer-keeps-draft-browser.test.tsx": {
     most: 1,
     why: "gives the browser's storage its write before the page reloads",
+  },
+  "composer-long-paste-browser.test.tsx": {
+    most: 1,
+    why: "gives the browser's storage its write of Home's held paste before the page reloads",
   },
   "composer-touch-return.test.tsx": {
     most: 1,

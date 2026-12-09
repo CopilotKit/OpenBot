@@ -202,8 +202,8 @@ test.each(["user", "admin"] as const)(
   async (role) => {
     const { view, user } = renderSidebar(role);
     const footer = await view.findByRole("navigation", { name: "Sections" });
-    // Every destination in the shared list's order, after Conversations: a section with a panel
-    // (Bots) as a button that switches the panel, any other as a link to its page.
+    // Every destination in the shared list's order, after Conversations, the one button (it switches
+    // its panel): each a link to its page, Bots too, which also shows its panel beside the page.
     const names = [
       ...footer.querySelectorAll<HTMLElement>("a[href], button"),
     ].map(
@@ -216,6 +216,7 @@ test.each(["user", "admin"] as const)(
     ]);
     expect(names).toContain("Apps");
     expect(links(footer).map(({ to }) => to)).toEqual([
+      "/bots",
       "/routines",
       "/memory",
       "/skills",
@@ -226,7 +227,7 @@ test.each(["user", "admin"] as const)(
     const badge = within(footer).getByRole("img", {
       name: "1 thing needs you",
     });
-    expect(badge.closest("button")?.textContent).toContain("Bots");
+    expect(badge.closest("a")?.textContent).toContain("Bots");
 
     await user.click(view.getByRole("button", { name: /Maya Chen/ }));
     const menu = await view.findByRole("menu");

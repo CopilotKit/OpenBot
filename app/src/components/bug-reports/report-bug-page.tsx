@@ -59,7 +59,7 @@ export const MAX_TEXT = 4000;
  * (lib/bug-reports/mutations.ts), and the server adds the rest. The report goes to CopilotKit and
  * nowhere else, and OpenBot keeps no copy to list, so once sent the screen says where it went and
  * CopilotKit's issue for it. Where bug reporting is switched off, the screen says so in place of
- * the form.
+ * the form, under the title alone.
  *
  * Help carries the source page. The error screen also supplies a summary and a text attachment
  * that the person can inspect or remove before sending.
@@ -72,12 +72,18 @@ export function ReportBugPage({ from }: { from?: string }) {
   const [anotherReport, setAnotherReport] = useState(false);
   const offered = useOffersBugReports();
   const sent = create.data;
+  // Where reporting is off, the page doesn't invite a report the next line says can't be sent.
+  const off = !offered && !sent;
   return (
     <PageShell
-      description="Tell OpenBot by CopilotKit what went wrong, and they'll look into it."
+      description={
+        off
+          ? undefined
+          : "Tell OpenBot by CopilotKit what went wrong, and they'll look into it."
+      }
       title="Report a bug"
     >
-      {!offered && !sent ? (
+      {off ? (
         <PageCard>
           <p className="text-muted-foreground text-sm">
             Bug reporting is turned off for this OpenBot.

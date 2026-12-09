@@ -990,51 +990,6 @@
 }
 
 /*
- * A conversation under its Bot in the Bots panel with something new in it (`ChannelItemContent`, a
- * row with no orb of its own): two short arcs, like a phone ringing, coming out of the title (a
- * Bot's own orb is bolded instead, but this row has none). They are drawn round a point in the title's first
- * letter (4.5px in, at the line's middle) and sit at that letter's upper-left corner, as the orb's
- * sit at the orb's: the same 60° about twenty past ten. Their shape is the orb's, scaled to the letter:
- * the near arc 2.25px clear of the letter's corner (6.6px out), as the orb's is of the orb's edge,
- * the far one 3px past it, so the pair reads as short as it does round an orb. Drawn at the orb's
- * radii, with no orb inside, they read long and flat, and from below the title's start, not out of
- * it. In the dot's color (`--primary`: near black in light, near white in dark), the far arc a
- * shade fainter and half the weight, both fading out at their ends as the orb's do. They reach
- * 1-2px above the line, into the row's own padding, and about 8px before the title, clear of the
- * Bot's guide line. The box hangs off a place of no width before the title.
- */
-.waiting-arcs-left {
-  /* How far the far arc reaches from the centre, which is the box's right foot. */
-  --arcs-reach: 12.85px;
-  position: absolute;
-  right: -4.5px;
-  top: calc(50% - var(--arcs-reach));
-  width: var(--arcs-reach);
-  height: var(--arcs-reach);
-  pointer-events: none;
-  background: radial-gradient(
-    circle at var(--arcs-reach) var(--arcs-reach),
-    transparent 8.35px,
-    var(--primary) 8.85px 9.85px,
-    transparent 10.35px 11.35px,
-    color-mix(in oklab, var(--primary) 75%, transparent) 11.85px 12.35px,
-    transparent var(--arcs-reach)
-  );
-  -webkit-mask-image: conic-gradient(
-    from 280deg at var(--arcs-reach) var(--arcs-reach),
-    transparent 0deg,
-    #000 9deg 51deg,
-    transparent 60deg
-  );
-  mask-image: conic-gradient(
-    from 280deg at var(--arcs-reach) var(--arcs-reach),
-    transparent 0deg,
-    #000 9deg 51deg,
-    transparent 60deg
-  );
-}
-
-/*
  * A Bot whose routine spoke last (`BotOrb`'s `startedBy` "routine"): a small clock inside its orb,
  * so a routine's conversation reads apart from the person's own. A pale, soft-edged dial breathed
  * into the middle of the orb, and one slim hand on a small pivot pointing at one o'clock, just past

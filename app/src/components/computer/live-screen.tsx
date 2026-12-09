@@ -97,6 +97,13 @@ function jpegBytes(base64: string): Uint8Array<ArrayBuffer> {
 /** How long a refused input is said on the screen. */
 const INPUT_PROBLEM_MS = 4_000;
 
+/**
+ * How long the paste field holds the keyboard for a paste that never comes, before it goes back to the screen. A paste
+ * comes in a moment; one that doesn't (a clipboard holding only a picture, a shortcut the browser kept) must not leave
+ * the next keys typed into a field nobody sees.
+ */
+const PASTE_WAIT_MS = 1_000;
+
 /** How far one line of a wheel reported in lines scrolls. */
 const LINE_PIXELS = 40;
 
@@ -203,6 +210,11 @@ type Props = {
    * Input is mapped through the picture's box, so either is driven the same way.
    */
   fit?: "width" | "contain";
+  /**
+   * Told the page's shape, width over height, as its frames say it and whenever it changes: a window around the screen
+   * sized for its page (the full-size view's) is sized for this one, not the browser's usual 1280 by 800.
+   */
+  onPageRatio?: (ratio: number) => void;
   ref?: Ref<LiveScreenHandle>;
 };
 
@@ -233,9 +245,12 @@ export function LiveScreen({
   label = "The Bot's screen. You have control. Click and type here.",
   autoFocus = false,
   fit = "width",
+  onPageRatio,
   ref,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  /** The text field a paste lands in, for the browsers that make no paste on the screen itself (`onKeyDown`). */
+  const pasteRef = useRef<HTMLTextAreaElement | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
   /** Keys sent down to the remote browser, by code, whose release goes there too, wherever the focus is by then. */
   const keysDown = useRef(new Map<string, ReturnType<typeof remoteKey>>());
@@ -271,6 +286,9 @@ export function LiveScreen({
   const sizedByScreen = useRef(false);
   /** The page's shape, width over height: the canvas is laid out at it, whatever size its pixels are. */
   const [pageRatio, setPageRatio] = useState(1280 / 800);
+  useEffect(() => {
+    onPageRatio?.(pageRatio);
+  }, [onPageRatio, pageRatio]);
   /** Latest validated encoded frame. Hidden tabs keep only this, never decoded bitmaps. */
   const latestFrame = useRef<FrameMessage | null>(null);
   /** Monotonic guard so a slow older decode cannot replace a newer frame. */
@@ -998,13 +1016,47 @@ export function LiveScreen({
     const canvas = canvasRef.current;
     if (!driving || !connected || !canvas) return;
     const held = keysDown.current;
+    const catcher = pasteRef.current;
+    /** The keyboard is on the screen: the canvas, or the text field a paste is on its way into. */
+    const onScreen = (target: EventTarget | null) =>
+      target === canvas || (catcher !== null && target === catcher);
+    /** How long the paste field may keep the keyboard when no paste comes (a clipboard holding only a picture). */
+    let pasteTimer: ReturnType<typeof setTimeout> | null = null;
+    const backToScreen = () => {
+      if (pasteTimer !== null) clearTimeout(pasteTimer);
+      pasteTimer = null;
+      if (catcher) catcher.value = "";
+      if (document.activeElement === catcher)
+        canvas.focus({ preventScroll: true });
+    };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.target !== canvas) return;
+      if (!onScreen(event.target)) return;
       if (event.key === "Escape") {
+        backToScreen();
         canvas.blur();
         return;
       }
-      if (isPasteShortcut(event)) return;
+      /*
+       * THE PASTE GOES THROUGH A TEXT FIELD. The shortcut is let through so the person's own browser pastes, which is
+       * how the clipboard's text arrives without asking for leave to read it, but WebKit (Safari, and OpenBot Desktop's
+       * Mac window) pastes only into something that can be typed in: with the keyboard on the screen its Paste is off,
+       * no paste event is made, and Command+V did nothing at all (WebKit bug 75891; reported from OpenBot Desktop 8 Dec
+       * 2026, a password that could not be pasted into a Google sign-in). So the keyboard goes to a hidden text field
+       * the moment the shortcut goes down, before the browser pastes, and the paste lands there, where every engine
+       * makes one; it comes straight back once the text is sent. A hidden text field is how editors drawn on a canvas
+       * take a paste in every browser (xterm.js, CodeMirror), and Guacamole's remote screen pastes through one too.
+       */
+      if (isPasteShortcut(event)) {
+        if (catcher && document.activeElement !== catcher) {
+          catcher.value = "";
+          catcher.focus({ preventScroll: true });
+          if (pasteTimer !== null) clearTimeout(pasteTimer);
+          pasteTimer = setTimeout(backToScreen, PASTE_WAIT_MS);
+        }
+        return;
+      }
+      // Any other key, the paste field's included, is the remote browser's, and the keyboard is the screen's again.
+      if (event.target === catcher) backToScreen();
       event.preventDefault();
       event.stopPropagation();
       // The first half of an accent typed in two keys. The browser reports the accented character on
@@ -1048,12 +1100,16 @@ export function LiveScreen({
             send({ type: "key", event: "up", ...key, modifiers: 0 });
           }
     };
-    /** Paste arrives as one block; CDP inserts it as text rather than key events. */
+    /**
+     * Paste arrives as one block; CDP inserts it as text rather than key events. On the screen itself (Chromium makes
+     * one there) or in the paste field (`onKeyDown`), and never left in the field: it goes to the Bot's page only.
+     */
     const onPaste = (event: ClipboardEvent) => {
-      if (event.target !== canvas) return;
-      const text = event.clipboardData?.getData("text");
-      if (!text) return;
+      if (!onScreen(event.target)) return;
       event.preventDefault();
+      const text = event.clipboardData?.getData("text");
+      backToScreen();
+      if (!text) return;
       send({ type: "text", text });
     };
 
@@ -1064,6 +1120,7 @@ export function LiveScreen({
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("paste", onPaste);
+      if (pasteTimer !== null) clearTimeout(pasteTimer);
       releaseKeys();
     };
   }, [driving, connected, send, releaseKeys]);
@@ -1133,6 +1190,26 @@ export function LiveScreen({
         aria-label={driving ? label : "The Bot's screen, live"}
         data-connected={connected}
       />
+      {driving ? (
+        /*
+         * Where a paste lands on its way to the Bot's page (`onKeyDown`): a text field, because WebKit pastes only into
+         * one. Never seen, never reached with Tab or the pointer, and hidden from screen readers, which are told of the
+         * screen; it holds the keyboard only between the paste shortcut and its paste. `inputMode` none, so a phone's
+         * keyboard does not open for it.
+         */
+        <textarea
+          ref={pasteRef}
+          aria-hidden="true"
+          tabIndex={-1}
+          inputMode="none"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          data-slot="paste-catcher"
+          className="pointer-events-none absolute top-0 left-0 size-px resize-none overflow-hidden border-0 p-0 opacity-0"
+        />
+      ) : null}
       {inputProblem ? (
         <span
           role="status"

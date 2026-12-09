@@ -45,7 +45,14 @@ test("website access comes with the install: <all_urls> is required, and nothing
   const manifest = buildManifest(base);
   expect(manifest.host_permissions).toEqual(["<all_urls>"]);
   expect(manifest.optional_host_permissions).toBeUndefined();
-  expect(manifest.optional_permissions).toBeUndefined();
+});
+
+test("naming a Bot's tab group is asked for on the person's Allow, never required at an update", () => {
+  // tabGroups carries an install warning of its own: required, an update adding it would disable the extension for
+  // everyone until they accept it. Optional, the consent page asks for it on the person's click.
+  const manifest = buildManifest(base);
+  expect(manifest.optional_permissions).toEqual(["tabGroups"]);
+  expect(manifest.permissions).not.toContain("tabGroups");
 });
 
 test.each(["1", "1.2", "0.2.0", "1.2.3.65535"])(

@@ -42,6 +42,7 @@ export const Channel = memo(function Channel({
   canRename,
   unread,
   routine = false,
+  importedFrom,
   busy,
   status,
   emphasis,
@@ -63,6 +64,8 @@ export const Channel = memo(function Channel({
   unread: boolean;
   /** Whether a routine spoke last and nobody has written since (`routineSpokeLast`). */
   routine?: boolean;
+  /** The assistant it was imported from ("ChatGPT"), for an imported conversation. */
+  importedFrom?: string;
   busy: boolean;
   /** What its Bot is doing while it works, said in place of its age. See `ChannelItemContent`. */
   status?: string;
@@ -137,6 +140,7 @@ export const Channel = memo(function Channel({
               status={status}
               unread={unread}
               routine={routine}
+              importedFrom={importedFrom}
               revealing={revealed.typing}
               view={view}
               avatar={avatar}

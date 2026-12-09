@@ -13,6 +13,7 @@ import {
 import type {
   RefusedTurn as ApiRefusedTurn,
   Conversation,
+  ConversationImportedFrom,
   ConversationSummary,
 } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
@@ -50,6 +51,11 @@ export type AgentChannel = {
    * Kept so an older event arriving late does not put back a list that has moved on.
    */
   workAt?: string;
+  /**
+   * Where the conversation came from, when it was imported from another assistant ("Imported from
+   * ChatGPT"). Absent from one started in OpenBot, and from a server that predates imports.
+   */
+  importedFrom?: ConversationImportedFrom;
 };
 
 /**

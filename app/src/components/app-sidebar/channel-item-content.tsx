@@ -1,5 +1,6 @@
 import { ChannelAvatar, useOneOrb } from "@/components/channels/avatar";
 import { IconPinFilled } from "@/components/icons";
+import { ImportedFromMark } from "@/components/imports/imported-from";
 import type { ConversationView } from "@/lib/settings/conversation-view";
 import type { MessageListEmphasis } from "@/lib/settings/message-list";
 
@@ -17,13 +18,16 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
  * the row ends in the unread dot instead. The dot has a place of its own at the row's end, kept
  * empty on such a row with nothing unread, so every row's dot is in one column, and the age lines up
  * before it. A row whose orb says it keeps no place for a dot. A row under its Bot in the Bots
- * panel, which has no orb, says it with two short arcs in the dot's color instead, coming out of its
- * title at the first letter's upper-left corner (`.waiting-arcs-left` in styles.css), and keeps no
- * place for a dot either.
+ * panel, which has no orb, says it with its bold title alone, as its Bot's bold name says it above
+ * it, and keeps no place for a dot either.
  *
  * A conversation a routine spoke in last, with nothing written since (`routine`), has a small clock
  * drawn inside its Bot's orb (`BotOrb`'s `startedBy`), so a routine's conversations read apart from
  * the person's own at a glance. Like the bold rim it needs a lone orb, and draws nothing elsewhere.
+ *
+ * A conversation imported from another assistant has a small import mark before its age, saying
+ * where it came from on hover and to a screen reader ("Imported from ChatGPT"). Before the age, not
+ * after it, so an imported row's age ends in the same column as every other row's.
  *
  * While its Bot works, the row says what the Bot is doing at the right, in place of the age, in
  * `in-progress`, as the design draws it: `status`, or "Working" while `busy`. It is work under way
@@ -47,6 +51,7 @@ export function ChannelItemContent({
   status,
   unread = false,
   routine = false,
+  importedFrom,
   revealing = false,
   view = "detailed",
   avatar = true,
@@ -63,6 +68,8 @@ export function ChannelItemContent({
   unread?: boolean;
   /** Whether a routine spoke last and nobody has written since: a clock in the orb. */
   routine?: boolean;
+  /** The assistant an imported conversation came from ("ChatGPT"): a small import mark before the age. */
+  importedFrom?: string;
   revealing?: boolean;
   view?: ConversationView;
   /** False where the row sits under its Bot already (the Bots panel), so the orb is not said twice. */
@@ -71,7 +78,7 @@ export function ChannelItemContent({
   // Whether the row's orb says it is unread: one Bot's orb, drawn (a compact row under its Bot has none).
   const oneOrb = useOneOrb(participantIds);
   const onOrb = oneOrb && (view !== "compact" || avatar);
-  // Under its Bot (a compact row with no avatar), the arcs at the title's corner say it.
+  // Under its Bot (a compact row with no avatar), the bold title alone says it.
   const underItsBot = view === "compact" && !avatar;
   const unreadDot =
     onOrb || underItsBot ? null : unread ? (
@@ -82,6 +89,9 @@ export function ChannelItemContent({
     ) : (
       <span aria-hidden="true" className="size-2 shrink-0" />
     );
+  const imported = importedFrom ? (
+    <ImportedFromMark importedFrom={{ sourceName: importedFrom }} />
+  ) : null;
   /*
    * While the Bot works, its status takes the age's place, in `in-progress`. The age is then only
    * said, not drawn.
@@ -135,20 +145,6 @@ export function ChannelItemContent({
         {avatar ? (
           <span className="sr-only" data-slot="bot-name">{`${name}, `}</span>
         ) : null}
-        {/*
-         * Under its Bot, something new: the waiting arcs, at the title's upper-left corner, hung
-         * from a place of no width (its `-mr-2` gives back the row's gap), so the title keeps its
-         * column.
-         */}
-        {underItsBot && unread ? (
-          <span
-            aria-hidden="true"
-            className="relative -mr-2 w-0 self-stretch"
-            data-slot="unread-arcs"
-          >
-            <span className="waiting-arcs-left" />
-          </span>
-        ) : null}
         <span
           className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-medium"}`}
           title={title}
@@ -156,6 +152,7 @@ export function ChannelItemContent({
           {displayedTitle}
           {caret}
         </span>
+        {imported}
         {time}
         {unreadDot}
       </div>
@@ -184,6 +181,7 @@ export function ChannelItemContent({
           >
             {name}
           </span>
+          {imported}
           {time}
           {unreadDot}
         </div>

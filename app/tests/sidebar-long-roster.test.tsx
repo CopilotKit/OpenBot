@@ -68,6 +68,16 @@ function roster(total: number, pinned: number, now: number) {
       canRename: true,
       task: false,
       work: [],
+      // A pinned row and a row under the pins came from ChatGPT: each has the import mark.
+      ...(n === 1 || n === 4
+        ? {
+            importedFrom: {
+              source: "chatgpt",
+              sourceName: "ChatGPT",
+              importedAt: at,
+            },
+          }
+        : {}),
     };
   });
 }
@@ -645,6 +655,9 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
    * panel: every row's age ends at the same distance from its row's right edge, and a pinned row's pin
    * is on its corner, whole: nothing that clips what it paints cuts it (the row's link clips to its
    * own box, `content-visibility`, so a pin inside the link would be cut).
+   *
+   * An imported conversation's mark (#3210) came after the age, which put the same step back: it
+   * stands before the age, so an imported row's age ends in the column too.
    */
   for (const view of ["compact", "detailed"] as const)
     test(`a pinned row's pin hangs on its corner, and every row's age ends in one column (${view})`, async () => {
@@ -690,6 +703,9 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
                 const age = row
                   .querySelector('[data-slot="last-used"]')
                   ?.getBoundingClientRect();
+                const mark = row
+                  .querySelector('[data-slot="imported-from"]')
+                  ?.getBoundingClientRect();
                 const pin = row.parentElement?.querySelector<HTMLElement>(
                   ':scope > [data-slot="pinned"]',
                 );
@@ -697,6 +713,7 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
                 return {
                   row: row.getAttribute("href") ?? "",
                   ageFromEdge: age ? half(box.right - age.right) : null,
+                  markBeforeAge: mark && age ? mark.right <= age.left : null,
                   pin:
                     pin && at
                       ? {
@@ -722,6 +739,10 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
             rows: rows.map((one) => ({
               row: one.row,
               ageFromEdge: edge ?? null,
+              markBeforeAge:
+                one.row === "/channel/p1" || one.row === "/channel/c1"
+                  ? true
+                  : null,
               pin: one.row.startsWith("/channel/p")
                 ? { above: 6, past: 5.5, size: 16, cut: false }
                 : null,

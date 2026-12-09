@@ -174,7 +174,7 @@ test("a change to the settings and switches names each one as its screen does, a
     await view.findByRole("region", { name: "Waiting for your approval" }),
   );
   expect(waiting.getByText("Action Recording")).toBeTruthy();
-  expect(waiting.getByText("Check-ins · Members")).toBeTruthy();
+  expect(waiting.getByText("Proactivity · Members")).toBeTruthy();
   expect(waiting.getAllByText("Loses access").length).toBe(4);
   expect(waiting.getByText("And 9 more people.")).toBeTruthy();
   const [done] = cardsOf(view.container);
