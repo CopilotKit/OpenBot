@@ -889,6 +889,7 @@ jobs:
             app/tests/offer-model-choice-card-layout.test.tsx
             app/tests/offline-conversation-layout.test.tsx
             app/tests/older-safari-build.test.ts
+            app/tests/one-card-per-artifact-browser.test.tsx
             app/tests/one-press-connect-layout.test.tsx
             app/tests/organization-held-actions.test.tsx
             app/tests/organization-held-recovery.test.tsx
