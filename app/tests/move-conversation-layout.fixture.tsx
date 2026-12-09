@@ -18,7 +18,8 @@ import { queryClient } from "@/query-client";
  * move-conversation-layout.test.tsx to bundle and load in a real browser: the conversation's row in
  * the list (right-click, Move to…), This conversation in the Bot's panel beside it, and the card a
  * Bot answers "move this conversation to the Sales Bot" with, running, offered and refused. Drawn as
- * the app draws them; the server is the test's, answered from outside the page (`page.route`).
+ * the app draws them; the server is the test's, answered from outside the page (`page.route`). And
+ * the card for a conversation the person named in another one, with the routines that go with it.
  */
 setCurrentOrganization("default");
 queryClient.setDefaultOptions({ queries: { retry: false } });
@@ -42,9 +43,25 @@ const OFFER = {
   total: 2,
 };
 
+/** A conversation the person named, asked about in this one: it isn't on the list's first page. */
+export const NAMED = "c-ceo";
+
+const NAMED_OFFER = {
+  ...OFFER,
+  conversationId: NAMED,
+  title: "CEO talks: board prep, Q1 hiring plan and the offsite agenda",
+  current: false,
+  routines: 2,
+};
+
 const CALLS: { part: string; args: unknown; result?: string }[] = [
   { part: "card-running", args: { bot: "sales bot" } },
   { part: "card-offer", args: { bot: "sales bot" }, result: answered(OFFER) },
+  {
+    part: "card-named",
+    args: { bot: "sales bot", conversation: "CEO talks" },
+    result: answered(NAMED_OFFER),
+  },
   {
     part: "card-refused",
     args: { bot: "sales bot" },

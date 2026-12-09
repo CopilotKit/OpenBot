@@ -19,7 +19,10 @@ import { test } from "./renderer-crash";
  * - **This conversation** in the Bot's panel: the same;
  * - the card a Bot answers "move this conversation to the Sales Bot" with. THE PERSON MOVES IT,
  *   NEVER THE BOT: the card offers the Bot named and nothing is sent until the person presses
- *   **Move to Sales Bot**, which is their own Move to….
+ *   **Move to Sales Bot**, which is their own Move to…;
+ * - the same card for a conversation the person named in another one ("move my CEO talks
+ *   conversation to the Sales Bot"), which the list's first page doesn't have: its name above the
+ *   Bots, its routines counted, and the press moving that conversation by its own id.
  *
  * Every move is updateConversation's botId as the person (PATCH, with an Idempotency-Key), and the
  * card, read again, says where the conversation went. In the app's stylesheet, light and dark, at a
@@ -45,6 +48,9 @@ const ORIGIN = "http://openbot.test";
 const CONVERSATION = "c-move";
 const ORGANIZATION = "/api/v2/organizations/default";
 const CONVERSATION_PATH = `${ORGANIZATION}/conversations/${CONVERSATION}`;
+/** A conversation the person named in this one, which the list's first page doesn't have. */
+const NAMED = "c-ceo";
+const NAMED_PATH = `${ORGANIZATION}/conversations/${NAMED}`;
 
 const BOTS = [
   { id: "inbox", name: "Inbox", avatarSeed: "inbox", title: "Email triage" },
@@ -160,19 +166,25 @@ afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
 });
 
-/** The server's side: the conversation's one Bot now, and every move it was sent. */
-type Server = {
+/** One conversation on the server's side: its one Bot now, and every move it was sent. */
+type Held = {
   botId: string;
   moves: { botId: string; key: string | null }[];
 };
 
-/** The conversation as the server reads it now. */
-function channelOf(server: Server) {
+/**
+ * The server's side: the conversation open here, and the one the person named in it, which the
+ * list's first page doesn't have.
+ */
+type Server = Held & { named: Held };
+
+/** A conversation as the server reads it now. */
+function channelOf(server: Held, id = CONVERSATION) {
   return {
-    id: CONVERSATION,
+    id,
     name: BOTS.find((bot) => bot.id === server.botId)?.name ?? "",
     agentIds: [server.botId],
-    threadId: `thread-${server.botId}`,
+    threadId: `thread-${id}-${server.botId}`,
     active: true,
     lastMessageAt: "2026-12-09T10:00:00.000Z",
     summary: "Q4 pipeline review",
@@ -203,18 +215,24 @@ async function answer(route: Route, server: Server) {
     });
   if (path === `${ORGANIZATION}/conversations` && method === "GET")
     return route.fulfill({ json: conversationPage([channelOf(server)]) });
-  if (path === CONVERSATION_PATH && method === "GET")
+  const [id, held] =
+    path === NAMED_PATH
+      ? [NAMED, server.named]
+      : path === CONVERSATION_PATH
+        ? [CONVERSATION, server]
+        : [null, null];
+  if (id && held && method === "GET")
     return route.fulfill({
-      json: { conversation: conversationOf(channelOf(server)) },
+      json: { conversation: conversationOf(channelOf(held, id)) },
     });
-  if (path === CONVERSATION_PATH && method === "PATCH") {
+  if (id && held && method === "PATCH") {
     const body = request.postDataJSON() as { botId: string };
-    server.moves.push({
+    held.moves.push({
       botId: body.botId,
       key: (await request.allHeaders())["idempotency-key"] ?? null,
     });
-    server.botId = body.botId;
-    const channel = channelOf(server);
+    held.botId = body.botId;
+    const channel = channelOf(held, id);
     return route.fulfill({
       json: {
         botIds: channel.agentIds,
@@ -263,6 +281,9 @@ async function open(
     .locator('[data-part="card-offer"] [data-move-card]:not([data-busy])')
     .waitFor({ timeout: 15_000 });
   await page
+    .locator('[data-part="card-named"] [data-move-card]:not([data-busy])')
+    .waitFor({ timeout: 15_000 });
+  await page
     .getByRole("button", { name: "Move conversation to another Bot…" })
     .waitFor({ timeout: 15_000 });
   await styled(page);
@@ -305,12 +326,28 @@ function cards(page: Page): Promise<Record<string, Drawn>> {
   }) as Promise<Record<string, Drawn>>;
 }
 
-/** The offered card's title, once it reads as `title`. */
-async function cardSays(page: Page, title: string) {
+/** A card's title, once it reads as `title`. */
+async function cardSays(page: Page, title: string, part = "card-offer") {
   await page
-    .locator('[data-part="card-offer"] figcaption p', { hasText: title })
+    .locator(`[data-part="${part}"] figcaption p`, { hasText: title })
     .first()
     .waitFor({ timeout: 15_000 });
+}
+
+/** Whether every part of a card sits inside the window, the conversation's name included. */
+function whole(page: Page, part: string): Promise<boolean> {
+  return page.evaluate(
+    (part) =>
+      [
+        ...document.querySelectorAll(
+          `[data-part="${part}"] [data-settings-card] *`,
+        ),
+      ].every((element) => {
+        const box = element.getBoundingClientRect();
+        return box.left >= 0 && box.right <= innerWidth + 0.5;
+      }),
+    part,
+  );
 }
 
 describe.skipIf(!asked)("moving a conversation to another Bot", () => {
@@ -321,11 +358,21 @@ describe.skipIf(!asked)("moving a conversation to another Bot", () => {
         { width: 390, height: 844 },
       ])
         test(`from the Bot's card, the list's Move to… and This conversation, in ${engine}, ${theme}, ${window.width}px`, async () => {
-          const server: Server = { botId: "inbox", moves: [] };
+          const server: Server = {
+            botId: "inbox",
+            moves: [],
+            named: { botId: "inbox", moves: [] },
+          };
           const page = await open(engine, theme, window, server);
           const shot = async (step: string) => {
             if (!shots) return;
             mkdirSync(shots, { recursive: true });
+            /*
+             * Back to the top, unless a menu is open: the list's rows skip painting while they are
+             * out of view (content-visibility), and WebKit's whole-page picture leaves them blank.
+             */
+            if ((await page.getByRole("menu").count()) === 0)
+              await page.evaluate(() => scrollTo(0, 0));
             await styled(page);
             await page.screenshot({
               path: join(
@@ -344,6 +391,7 @@ describe.skipIf(!asked)("moving a conversation to another Bot", () => {
             ).toBe(false);
             const drawn = await cards(page);
             expect(Object.keys(drawn).sort()).toEqual([
+              "card-named",
               "card-offer",
               "card-refused",
               "card-running",
@@ -363,6 +411,31 @@ describe.skipIf(!asked)("moving a conversation to another Bot", () => {
             expect(drawn["card-offer"]?.text).toContain("InboxNow");
             expect(drawn["card-offer"]?.text).toContain("Sales BotSuggested");
             expect(server.moves).toEqual([]);
+            // A conversation the person named: its name above the Bots, every part inside.
+            expect(drawn["card-named"]?.title).toBe("Move a conversation");
+            expect(
+              await page
+                .locator(
+                  `[data-part="card-named"] [data-move-conversation="${NAMED}"]`,
+                )
+                .count(),
+            ).toBe(1);
+            expect(await whole(page, "card-named")).toBe(true);
+            expect(server.named.moves).toEqual([]);
+
+            // 0. The person presses Move to Sales Bot on the named one: that one moves, once.
+            await page
+              .locator('[data-part="card-named"]')
+              .getByRole("button", { name: "Move to Sales Bot" })
+              .click();
+            await cardSays(page, "Moved to Sales Bot", "card-named");
+            expect(server.named.moves.map((move) => move.botId)).toEqual([
+              "sales",
+            ]);
+            expect(server.named.moves[0]?.key).toBeTruthy();
+            expect(server.moves).toEqual([]);
+            expect(await whole(page, "card-named")).toBe(true);
+            await shot("1b-named-moved");
 
             // 1. The person presses Move to Sales Bot on the card: it moves, once.
             await page

@@ -70,9 +70,18 @@ type Server = {
   botId: string;
   row: Partial<ChannelSummary>;
   moves: { botId: string; key: string | null }[];
+  /** Whether the list's first page has it. Absent, it does. */
+  listed?: boolean;
+  /** The server's refusal of a move, when it refuses one. */
+  refuses?: { status: number; detail: string; code: string };
 };
 
 function serving(server: Server) {
+  servingAll({ [CONVERSATION]: server });
+}
+
+/** Several conversations, each read by its own id and moved on its own. */
+function servingAll(conversations: Record<string, Server>) {
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const method = (init?.method ?? "GET").toUpperCase();
     const path = String(input).split("?")[0];
@@ -80,11 +89,11 @@ function serving(server: Server) {
       return Response.json({ edition: "team", conversationBotChange: true });
     const bots = answerBotsList(input, init, { visible: BOTS });
     if (bots) return bots;
-    const channel = {
-      id: CONVERSATION,
+    const channelOf = (id: string, server: Server) => ({
+      id,
       name: BOTS.find((bot) => bot.id === server.botId)?.name ?? "",
       agentIds: [server.botId],
-      threadId: `thread-${server.botId}`,
+      threadId: `thread-${id}-${server.botId}`,
       active: true,
       lastMessageAt: "2026-12-09T10:00:00.000Z",
       summary: "Q4 pipeline",
@@ -95,23 +104,40 @@ function serving(server: Server) {
       lastReadAt: null,
       canRename: true,
       ...server.row,
-    };
+    });
     if (method === "GET" && path === CONVERSATIONS_PATH)
-      return Response.json(conversationPage([channel]));
-    if (method === "GET" && path === conversationPath(CONVERSATION))
-      return Response.json({ conversation: conversationOf(channel) });
-    if (method === "PATCH" && path === conversationPath(CONVERSATION)) {
-      const body = JSON.parse(String(init?.body)) as { botId: string };
-      server.moves.push({
-        botId: body.botId,
-        key: new Headers(init?.headers).get("idempotency-key"),
-      });
-      server.botId = body.botId;
-      return Response.json({
-        botIds: [body.botId],
-        name: BOTS.find((bot) => bot.id === body.botId)?.name ?? "",
-        threadId: `thread-${body.botId}`,
-      });
+      return Response.json(
+        conversationPage(
+          Object.entries(conversations)
+            .filter(([, server]) => server.listed !== false)
+            .map(([id, server]) => channelOf(id, server)),
+        ),
+      );
+    for (const [id, server] of Object.entries(conversations)) {
+      if (path !== conversationPath(id)) continue;
+      if (method === "GET")
+        return Response.json({
+          conversation: conversationOf(channelOf(id, server)),
+        });
+      if (method === "PATCH") {
+        const body = JSON.parse(String(init?.body)) as { botId: string };
+        server.moves.push({
+          botId: body.botId,
+          key: new Headers(init?.headers).get("idempotency-key"),
+        });
+        if (server.refuses)
+          return problem(
+            server.refuses.status,
+            server.refuses.detail,
+            server.refuses.code,
+          );
+        server.botId = body.botId;
+        return Response.json({
+          botIds: [body.botId],
+          name: BOTS.find((bot) => bot.id === body.botId)?.name ?? "",
+          threadId: `thread-${id}-${body.botId}`,
+        });
+      }
     }
     return problem(404, "Not found.");
   }) as unknown as typeof fetch;
@@ -140,6 +166,15 @@ test("while the Bot asks, the card says it is reading", () => {
   const view = draw(undefined);
   expect(card(view).getAttribute("data-state")).toBe("running");
   expect(card(view).textContent).toContain("Move this conversation");
+});
+
+test("while the Bot asks about a conversation the person named, the card doesn't call it this one", () => {
+  serving({ botId: "inbox", row: {}, moves: [] });
+  const view = draw(undefined, { bot: "sales", conversation: "CEO talks" });
+  expect(card(view).getAttribute("data-state")).toBe("running");
+  expect(card(view).querySelector("figcaption p")?.textContent).toBe(
+    "Move a conversation",
+  );
 });
 
 test("the Bot's offer moves nothing; the person's press on Move to Sales Bot moves it, once", async () => {
@@ -242,6 +277,138 @@ test("Choose another Bot opens the search in place of the suggestion", async () 
     ),
   ).toBe("true");
   expect(server.moves).toEqual([]);
+});
+
+/*
+ * A CONVERSATION THE PERSON NAMED ("move my CEO talks conversation to the Sales Bot"), asked in
+ * another one. The tool says which (`title`, `current: false`) and how many routines go with it,
+ * and an older server says none of that, which reads as this conversation with no routines.
+ */
+const NAMED = "c-ceo";
+const NAMED_OFFER = {
+  ...OFFER,
+  conversationId: NAMED,
+  title: "CEO talks",
+  current: false,
+  routines: 2,
+};
+
+const title = (view: ReturnType<typeof draw>) =>
+  card(view).querySelector("figcaption p")?.textContent;
+
+test("an older server's offer, with no title, current or routines, reads as this conversation's", async () => {
+  serving({ botId: "inbox", row: {}, moves: [] });
+  const view = draw(answered(OFFER));
+  await view.findByRole("button", { name: "Move to Sales Bot" });
+  expect(title(view)).toBe("Move this conversation");
+  expect(card(view).querySelector("[data-move-conversation]")).toBeNull();
+  expect(card(view).textContent).not.toContain("routine");
+});
+
+test("a named conversation, not on the list's first page, is shown and moved by its own id, while this Bot is still replying here", async () => {
+  // This conversation is busy with the Bot's reply; the named one is nowhere in the list.
+  const here: Server = { botId: "inbox", row: { busy: true }, moves: [] };
+  const named: Server = { botId: "inbox", row: {}, moves: [], listed: false };
+  servingAll({ [CONVERSATION]: here, [NAMED]: named });
+  const view = draw(answered(NAMED_OFFER), {
+    bot: "sales",
+    conversation: "CEO talks",
+  });
+
+  const press = await view.findByRole("button", { name: "Move to Sales Bot" });
+  // The press doesn't wait on this Bot's reply in another conversation.
+  await waitFor(() => expect(press.hasAttribute("disabled")).toBe(false));
+  expect(title(view)).toBe("Move a conversation");
+  const line = card(view).querySelector(`[data-move-conversation="${NAMED}"]`);
+  expect(line?.textContent).toContain("CEO talks");
+  // Above the Bots: the conversation first, then where it is and where it goes.
+  expect(
+    [
+      ...card(view).querySelectorAll(
+        "[data-move-conversation], [data-move-bot]",
+      ),
+    ].map((one) => one.getAttribute("data-move-bot") ?? "conversation"),
+  ).toEqual(["conversation", "inbox", "sales"]);
+  expect(card(view).textContent).toContain("Its 2 routines go with it.");
+
+  fireEvent.click(press);
+  await waitFor(() => expect(named.moves).toHaveLength(1));
+  expect(named.moves[0]?.botId).toBe("sales");
+  expect(named.moves[0]?.key).toBeTruthy();
+  expect(here.moves).toEqual([]);
+
+  expect(await view.findByText("Moved to Sales Bot")).toBeTruthy();
+  expect(
+    card(view).querySelector(`[data-move-conversation="${NAMED}"]`),
+  ).toBeTruthy();
+  expect(card(view).textContent).toContain("Its 2 routines went with it.");
+});
+
+test("one routine that goes with it is said as one", async () => {
+  serving({ botId: "inbox", row: {}, moves: [] });
+  const view = draw(answered({ ...OFFER, current: true, routines: 1 }));
+  await view.findByRole("button", { name: "Move to Sales Bot" });
+  expect(card(view).textContent).toContain("Its routine goes with it.");
+});
+
+test("a named conversation with work running there waits for it, whatever this conversation is doing", async () => {
+  const here: Server = { botId: "inbox", row: {}, moves: [] };
+  const named: Server = {
+    botId: "inbox",
+    row: {
+      work: [
+        {
+          kind: "routine",
+          key: "r1",
+          routineId: "r1",
+          botId: "inbox",
+          botName: "Inbox",
+          since: "2026-12-09T10:00:00.000Z",
+        },
+      ],
+    },
+    moves: [],
+    listed: false,
+  };
+  servingAll({ [CONVERSATION]: here, [NAMED]: named });
+  const view = draw(answered(NAMED_OFFER));
+  await waitFor(() =>
+    expect(card(view).querySelector("[data-move-card-note]")?.textContent).toBe(
+      "You can move it once Inbox finishes its work there.",
+    ),
+  );
+  const press = view.getByRole("button", { name: "Move to Sales Bot" });
+  expect(press.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(press);
+  await settleReactWork();
+  expect(named.moves).toEqual([]);
+});
+
+test("a named conversation the server finds busy is refused in its words, and stays where it was", async () => {
+  const named: Server = {
+    botId: "inbox",
+    row: {},
+    moves: [],
+    listed: false,
+    refuses: {
+      status: 409,
+      detail:
+        "A Bot is still working in this conversation. Change its Bot once it's done.",
+      code: "CONFLICT",
+    },
+  };
+  servingAll({ [NAMED]: named });
+  const view = draw(answered(NAMED_OFFER));
+  const press = await view.findByRole("button", { name: "Move to Sales Bot" });
+  await waitFor(() => expect(press.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(press);
+  expect(
+    (await view.findByRole("alert")).textContent?.includes(
+      "A Bot is still working in this conversation.",
+    ),
+  ).toBe(true);
+  expect(named.moves.map((move) => move.botId)).toEqual(["sales"]);
+  expect(view.queryByText("Moved to Sales Bot")).toBeNull();
 });
 
 test("a refusal is said in the person's words, and nothing can be pressed", () => {
