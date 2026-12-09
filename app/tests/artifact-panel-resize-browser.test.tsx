@@ -79,16 +79,23 @@ describe.skipIf(!asked)("an artifact beside the conversation", () => {
       // The page's frame sits inside the pane, under the line's drag.
       expect(before.frame).toBeGreaterThan(0);
 
-      await dragBy(page, line(page), -240);
+      // Within the room the app's sidebar leaves: the conversation still has more than its floor.
+      await dragBy(page, line(page), -80);
       const after = await sides(page);
-      expect(after.pane).toBe(ARTIFACT_PANE + 240);
-      expect(after.conversation).toBe(before.conversation - 240);
-      expect(after.frame).toBe(before.frame + 240);
+      expect(after.pane).toBe(ARTIFACT_PANE + 80);
+      expect(after.conversation).toBe(before.conversation - 80);
+      expect(after.frame).toBe(before.frame + 80);
+
+      // As far as it goes: the conversation keeps its 400px beside the sidebar.
+      await dragBy(page, line(page), -WIDE.width);
+      const widest = await sides(page);
+      expect(widest.conversation).toBe(400);
+      expect(widest.pane).toBeGreaterThan(after.pane);
 
       await page.reload();
       await framed(page);
       await restyle(page);
-      expect((await sides(page)).pane).toBe(ARTIFACT_PANE + 240);
+      expect((await sides(page)).pane).toBe(widest.pane);
     } finally {
       await page.close();
     }
