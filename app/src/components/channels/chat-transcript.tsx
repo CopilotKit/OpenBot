@@ -89,7 +89,7 @@ import {
   publishThreadWork,
   threadWorkOf,
 } from "@/components/tasks/thread-work";
-import { foldTurnWork } from "@/components/tasks/turn-work";
+import { actionsAfterSteps, foldTurnWork } from "@/components/tasks/turn-work";
 import {
   isTaskThread,
   useWaitingToolCalls,
@@ -1521,6 +1521,37 @@ function ResponsibilityFiring({
 const ON_HOVER =
   "transition-opacity focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/message:opacity-100";
 
+/**
+ * A finished reply's actions (Copy), under the last row of its turn. Drawn by the reply's last words,
+ * or, when its turn ends on a line of steps after them, under that line (`actionsAfterSteps`).
+ */
+function ReplyActions({
+  copy,
+  messageId,
+  newestReply,
+  settled,
+  threadId,
+}: {
+  /** The reply's words, as `replyCopies` joins them. */
+  copy: string;
+  /** The reply's last words, which the toolbar is about. */
+  messageId: string;
+  newestReply: boolean;
+  settled: boolean;
+  threadId: string | undefined;
+}) {
+  return (
+    <div
+      aria-hidden={settled ? undefined : true}
+      className={cn("mt-3", !settled && "invisible", !newestReply && ON_HOVER)}
+      data-reply-actions=""
+      inert={!settled}
+    >
+      <ReplyToolbar messageId={messageId} text={copy} threadId={threadId} />
+    </div>
+  );
+}
+
 const TranscriptMessage = memo(function TranscriptMessage({
   commandLabels = "",
   copy,
@@ -1769,22 +1800,13 @@ const TranscriptMessage = memo(function TranscriptMessage({
            * Bot said its next line (step-rows-layout.test.tsx).
            */}
           {!isUser && copy !== undefined && (settled || streaming) ? (
-            <div
-              aria-hidden={settled ? undefined : true}
-              className={cn(
-                "mt-3",
-                !settled && "invisible",
-                !newestReply && ON_HOVER,
-              )}
-              data-reply-actions=""
-              inert={!settled}
-            >
-              <ReplyToolbar
-                messageId={messageId}
-                text={copy}
-                threadId={threadId}
-              />
-            </div>
+            <ReplyActions
+              copy={copy}
+              messageId={messageId}
+              newestReply={newestReply}
+              settled={settled}
+              threadId={threadId}
+            />
           ) : null}
           {isUser && threadId ? (
             <MessageReactions messageId={messageId} threadId={threadId} />
@@ -3337,6 +3359,9 @@ export function ChatTranscript({
   );
   // The latest reply's Copy stays shown; earlier ones show on hover (`TranscriptMessage`).
   const newestReply = [...replies.keys()].at(-1);
+  // A reply whose turn ends on a line of steps has its actions under that line, not its words.
+  const actionsAfter = actionsAfterSteps(items, replies, folds);
+  const actionsMoved = new Set(actionsAfter.values());
   /*
    * What "Make this an artifact" asks for each answer the Bot drew, by its row. The newest one's
    * stays shown, as the newest reply's Copy does; earlier ones show on hover.
@@ -3849,7 +3874,7 @@ export function ChatTranscript({
       <TranscriptMessage
         threadId={threadId}
         messageId={item.id}
-        copy={replies.get(item.id)}
+        copy={actionsMoved.has(item.id) ? undefined : replies.get(item.id)}
         newestReply={item.id === newestReply}
         settled={!busy || index < turnStart}
         commandLabels={commandLabels}
@@ -3882,13 +3907,23 @@ export function ChatTranscript({
   const rowGuard = readOnly ? READ_ONLY_ROW : LIVE_ROW;
   const renderRow = (item: TranscriptItem, index: number) => {
     const work = taskWork.folds.at.get(item.id);
+    // The reply this line ends, when its turn ends on it: its actions go under the line.
+    const replyEnded = work ? actionsAfter.get(item.id) : undefined;
+    const replyCopy =
+      replyEnded === undefined ? undefined : replies.get(replyEnded);
+    const opened = openingProps(item.id);
     if (work)
       return (
         <MessageScrollerItem
           key={work.id}
           messageId={work.id}
-          {...openingProps(item.id)}
+          {...opened}
           {...rowGuard}
+          // The actions show on hover over the turn's last row, as they do under its words.
+          className={cn(
+            opened.className,
+            replyCopy !== undefined && "group/message",
+          )}
         >
           <WorkedFor
             conversation={!taskThread}
@@ -3938,6 +3973,15 @@ export function ChatTranscript({
               );
             })}
           </WorkedFor>
+          {replyEnded !== undefined && replyCopy !== undefined ? (
+            <ReplyActions
+              copy={replyCopy}
+              messageId={replyEnded}
+              newestReply={replyEnded === newestReply}
+              settled={!busy || index < turnStart}
+              threadId={threadId}
+            />
+          ) : null}
         </MessageScrollerItem>
       );
     if (taskWork.folds.inside.has(item.id)) return null;

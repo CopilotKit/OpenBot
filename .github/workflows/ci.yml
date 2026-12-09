@@ -776,6 +776,7 @@ jobs:
             app/tests/agent-orb-zoom.test.tsx
             app/tests/ai-connection-at-once-browser.test.tsx
             app/tests/another-account-layout.test.tsx
+            app/tests/answer-after-steps-layout.test.tsx
             app/tests/app-access-press.test.tsx
             app/tests/app-account-presses-browser.test.tsx
             app/tests/app-error-reporting-browser.test.ts
@@ -814,6 +815,7 @@ jobs:
             app/tests/bot-owner-lists-layout.test.tsx
             app/tests/bot-screen-full-size-browser.test.tsx
             app/tests/bot-screen-sharp.test.tsx
+            app/tests/bot-setup-name-layout.test.tsx
             app/tests/bot-sharing-teams-layout.test.tsx
             app/tests/bot-templates-library.test.tsx
             app/tests/bots-panel-start-conversation.test.tsx

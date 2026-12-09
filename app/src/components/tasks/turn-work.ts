@@ -222,7 +222,51 @@ export function foldTurnWork(
      * its latest thought (`WorkLine`); once it has answered, the line says what it did and the answer
      * stands under it. Words before anything left out of the line (a chart, a card, a refusal) stay
      * beside it, in view.
+     *
+     * A TURN THAT ENDS ON STEPS HAS NO LAST WORDS TO STAND AS ITS ANSWER, SO NONE OF ITS WORDS FOLD.
+     * FOUND IN DOGFOODING: asked to total three receipts with a skill's script, a Bot wrote "Total:
+     * 22.85 (12.50 + 7.25 + 3.10)", then ran two more commands, said "I'll look for the script and
+     * run it with your amounts." and read the skill again, and the turn ended there. Its last words
+     * were taken for its answer and stood under "Worked through 9 steps"; the total was folded with
+     * the steps, as if it were a half-thought on the way. Claude Code collapses tool calls "with full
+     * text responses" and treats text hidden by a trailing tool call as a bug; ChatGPT and Cursor fold
+     * completed tool activity into "Worked for". So when a finished turn has a step after its last
+     * words, its words all stay in view, and each run of steps between them is a line of its own,
+     * where it ran.
      */
+    if (
+      scope === "conversation" &&
+      !inFlight &&
+      rows.some((row) => row.index > answer)
+    ) {
+      let run: TurnWork["rows"] = [];
+      const close = () => {
+        const [head] = run;
+        if (head) {
+          const work: TurnWork = {
+            id: `work:${head.item.id}`,
+            askId: start.askId,
+            rows: run,
+            running: false,
+          };
+          folds.at.set(head.item.id, work);
+          for (const row of run) folds.inside.add(row.item.id);
+        }
+        run = [];
+      };
+      for (const row of rows) {
+        const previous = run.at(-1);
+        // Words between two steps end one line and start the next.
+        if (
+          previous &&
+          said.some((at) => at > previous.index && at < row.index)
+        )
+          close();
+        run.push(row);
+      }
+      close();
+      return;
+    }
     if (scope === "conversation") {
       // Nothing done yet but words: they stand as words until the Bot takes a step.
       if (inFlight && rows.length === 0) return;
@@ -266,6 +310,44 @@ export function foldTurnWork(
     for (const row of rows) folds.inside.add(row.item.id);
   });
   return folds.at.size ? folds : NO_TURN_WORK;
+}
+
+/**
+ * Where a finished reply's actions (Copy) are drawn when its turn ends on a line of steps after its
+ * last words: by the id that line is drawn at, the id of the reply's last words, which `replyCopies`
+ * keys it on. A reply whose turn ends on words, or on anything but such a line, is not in it.
+ *
+ * AT THE END OF THE TURN, AS CLAUDE AND CHATGPT PUT IT. A turn that ends on steps keeps its words in
+ * view with a line for each run of steps between them (`foldTurnWork`), and the toolbar under its
+ * last words then sat mid-turn, with "Worked through 1 step" under it.
+ */
+export function actionsAfterSteps(
+  items: readonly TranscriptItem[],
+  replies: ReadonlyMap<string, string>,
+  folds: TurnWorkFolds,
+): Map<string, string> {
+  const after = new Map<string, string>();
+  if (folds.at.size === 0) return after;
+  for (const id of replies.keys()) {
+    const at = items.findIndex((item) => item.id === id);
+    if (at < 0) continue;
+    // The turn's last row: the one before the next ask, or the end.
+    let end = at + 1;
+    while (end < items.length) {
+      const item = items[end];
+      if (item && (isPersons(item) || originTurn(item) !== null)) break;
+      end += 1;
+    }
+    const last = items[end - 1];
+    if (!last || end - 1 === at || !folds.inside.has(last.id)) continue;
+    for (const [anchor, work] of folds.at)
+      if (
+        (work.rows[0]?.index ?? -1) > at &&
+        work.rows.some((row) => row.item.id === last.id)
+      )
+        after.set(anchor, id);
+  }
+  return after;
 }
 
 /** How many steps a fold holds: each tool call in it, a run of them counted call by call. */
