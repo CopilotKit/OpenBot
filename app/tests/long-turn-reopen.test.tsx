@@ -140,6 +140,15 @@ const RUNNING_NEWEST = `I read all ${MEETINGS} of this week's meeting recordings
  */
 const FOLLOW_MOST_ELEMENTS = 2_500;
 const FOLLOW_MOST_GROWTH = 300;
+/**
+ * HOW MUCH THE RENDERER MAY GROW WHILE IT FOLLOWS THE TURN: 400 MiB between a quarter of the way
+ * through what is still to come and near its end, and never past 3 GiB, short of the roughly 4 GiB a
+ * Chromium tab may take. Each event the page applies copies the thread it holds (AG-UI's apply), so
+ * the renderer settles at a size the engine and runner choose: about 1.4 GiB in Chromium on a Mac
+ * and 2.6 GiB on CI's Linux runners. What must not happen is growth with the turn.
+ */
+const FOLLOW_MOST_MEMORY_GROWTH = 400 * 1024 ** 2;
+const FOLLOW_MOST_MEMORY = 3 * 1024 ** 3;
 const LONG_NEWEST = `I read all ${MEETINGS} of last week's meeting recordings to the end and sent each organizer a DM with its decisions.`;
 const SHORT_NEWEST =
   "Both meetings are read, and their organizers have their notes.";
@@ -429,7 +438,12 @@ async function runTheRest(marks: [number, () => Promise<void>][]) {
     running.stored.push(event);
     for (const send of [...running.open])
       if (!(await send("ag_ui_event", event))) running.open.delete(send);
-    if (at % 20 === 19) await Bun.sleep(10);
+    /*
+     * A step's events (its call, arguments, end and result) every 100 ms: ten steps a second, five
+     * times the soak's Bots (about two a second), so the page follows the half of the turn still to
+     * come in about half a minute.
+     */
+    if (at % 7 === 6) await Bun.sleep(100);
     for (const [share, mark] of marks)
       if (at === Math.floor(toCome.length * share)) await mark();
   }
@@ -1320,7 +1334,8 @@ describe.skipIf(!asked)(
  * Opened half way through, as a reload into a running turn does (the gateway replays what is stored,
  * then streams the rest as it comes), and followed to its answer:
  *
- * - the page never crashes, and its renderer's memory peaks under {@link PEAK_BYTES};
+ * - the page never crashes, and its renderer grows by under {@link FOLLOW_MOST_MEMORY_GROWTH}
+ *   from a quarter of the way to near the end, and stays under {@link FOLLOW_MOST_MEMORY};
  * - it holds under {@link FOLLOW_MOST_ELEMENTS} elements at every moment, and its end holds under
  *   {@link FOLLOW_MOST_GROWTH} more than its middle: what is drawn does not grow with the turn;
  * - the turn's line, opened while it runs, lists the steps taken so far;
@@ -1337,12 +1352,16 @@ describe.skipIf(!asked)("a very long turn, followed while it runs", () => {
       });
       const memory = watchMemory(engine);
       let most = 0;
-      const sizes: { at: string; elements: number }[] = [];
+      const sizes: { at: string; elements: number; peakMiB: number }[] = [];
       const measure = async (at: string) => {
         if (crashed) return;
         const { elements } = await pageSize(page);
         most = Math.max(most, elements);
-        sizes.push({ at, elements });
+        sizes.push({
+          at,
+          elements,
+          peakMiB: Math.round(memory.peak() / 1024 ** 2),
+        });
       };
       try {
         await page.goto(`${origin()}/channel/running-turn`);
@@ -1384,7 +1403,7 @@ describe.skipIf(!asked)("a very long turn, followed while it runs", () => {
         await shoot(page, `followed-${engine}`);
         const peak = memory.stop();
         console.log(
-          `${engine}, followed: ${sizes.map((each) => `${each.at} ${each.elements}`).join(", ")} elements; renderer peak ${(peak / 1024 ** 2).toFixed(0)} MiB`,
+          `${engine}, followed: ${sizes.map((each) => `${each.at} ${each.elements} (peak so far ${each.peakMiB} MiB)`).join(", ")} elements; renderer peak ${(peak / 1024 ** 2).toFixed(0)} MiB`,
         );
         expect(crashed).toBe("");
         expect(most).toBeLessThan(FOLLOW_MOST_ELEMENTS);
@@ -1392,7 +1411,12 @@ describe.skipIf(!asked)("a very long turn, followed while it runs", () => {
         const nearEnd =
           sizes.find((each) => each.at === "near the end")?.elements ?? 0;
         expect(nearEnd - half).toBeLessThan(FOLLOW_MOST_GROWTH);
-        expect(peak).toBeLessThan(PEAK_BYTES);
+        const peakAt = (at: string) =>
+          (sizes.find((each) => each.at === at)?.peakMiB ?? 0) * 1024 ** 2;
+        expect(peakAt("near the end") - peakAt("a quarter")).toBeLessThan(
+          FOLLOW_MOST_MEMORY_GROWTH,
+        );
+        expect(peak).toBeLessThan(FOLLOW_MOST_MEMORY);
       } finally {
         memory.stop();
         running.finished = true;
