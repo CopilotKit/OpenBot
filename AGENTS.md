@@ -73,6 +73,17 @@ whoever gave you the task.
   later. Never give a built-in engine a private channel that a connected Bot can't use.
 - Prove it with a stock AG-UI agent, one that knows nothing about OpenBot, in the end-to-end test.
 
+**A feature isn't done until a Bot can explain it**
+
+- Every Bot answers "how do I..." about OpenBot from two places: the screen guide served by the
+  server (`how_do_i`: each screen, and its jobs click by click), and the docs under `docs/`
+  (`search_openbot_docs`). A Bot never guesses past them.
+- So a change that adds or changes something a person sees or does (a screen, a section, a button, a
+  flow) also adds or updates its passage in `docs/` in the same pull request, and its entry in the
+  screen guide served by the server. Name both in the pull request.
+- A test reads every route under `app/src/routes`: a screen with no screen-guide entry, and no
+  stated reason to have none, fails it.
+
 **Stay on the task**
 
 - Do what was asked, then stop. Never remove or cut a feature on your own reading of a rule; if a
