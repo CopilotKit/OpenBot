@@ -63,6 +63,12 @@ see which sites you signed a Bot in to, open the Bot's page, and under **Setting
 whenever you like. It doesn't sign the Bot out of Google or another account the site signed you in
 with. The list is there where your OpenBot gives Bots computers.
 
+You can also ask a Bot: "Which sites are you signed in to?" or "Sign Scout out of GitHub." It lists
+the sites in the conversation, and a sign-out shows you which sites go and waits for you to allow it,
+every time. A Bot never signs out on its own in a routine, a goal or a hand-off. Signing out of one
+site also signs it out of the other sites on the same domain (admin.example.com and www.example.com
+go together), and the card names each of them.
+
 ## Move around
 
 - **Back.** The back link at the top of a page goes back to where you came from. In OpenBot Desktop,
