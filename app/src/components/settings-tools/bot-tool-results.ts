@@ -1,4 +1,10 @@
 import type { Affected, ChangeLine } from "./admin-tool-results";
+import {
+  PROACTIVITY_ACTIONS,
+  type ProactivityAction,
+  type ProactivityShown,
+  proactivityOf,
+} from "./manage-bot-proactivity";
 
 /**
  * What `manage_bot` and `share_bot` answer with, read tolerantly: a field this app doesn't know is
@@ -19,7 +25,8 @@ export type ManageBotAction =
   | "reset"
   | "delete"
   | "allow_handoff"
-  | "stop_handoff";
+  | "stop_handoff"
+  | ProactivityAction;
 
 export type ManageBotResult = {
   kind: "bot";
@@ -34,7 +41,10 @@ export type ManageBotResult = {
     ownMemoriesKept: boolean;
   };
   handoff?: { to: BotRef; allowed: boolean; handoffsOn: boolean };
+  /** The Bot's Proactivity page for the person, for its Proactivity actions. */
+  proactivity?: ProactivityShown;
   screen: { label: string; path: string };
+  /** Empty on read_proactivity, which changes nothing. */
   summary: string;
   changes: ChangeLine[];
   affected?: Affected;
@@ -155,6 +165,7 @@ const MANAGE_ACTIONS = new Set<string>([
   "delete",
   "allow_handoff",
   "stop_handoff",
+  ...PROACTIVITY_ACTIONS,
 ]);
 
 export function manageBotResultOf(value: unknown): ManageBotResult | undefined {
@@ -198,6 +209,7 @@ export function manageBotResultOf(value: unknown): ManageBotResult | undefined {
       : undefined;
   const copy = botRefOf(value.copy);
   const affected = affectedOf(value.affected);
+  const proactivity = proactivityOf(value.proactivity);
   return {
     kind: "bot",
     action: action as ManageBotAction,
@@ -206,6 +218,7 @@ export function manageBotResultOf(value: unknown): ManageBotResult | undefined {
     ...(copy ? { copy } : {}),
     ...(reset ? { reset } : {}),
     ...(handoff ? { handoff } : {}),
+    ...(proactivity ? { proactivity } : {}),
     screen: screenOf(value.screen),
     summary: text(value.summary) ?? "",
     changes: changeLinesOf(value.changes),
