@@ -345,7 +345,9 @@ describe.skipIf(!asked)("Back goes back to where the person came from", () => {
         await page.getByRole("link", { name: "Open Research Bot" }).click();
         await on(page, "Research Bot");
         await shoot(page, "opened-from-conversation", name);
-        await page.getByRole("button", { name: "Research", exact: true }).click();
+        await page
+          .getByRole("button", { name: "Research", exact: true })
+          .click();
         expect(await on(page, "Research")).toBe("/channel/c-1");
         // Back through the history: Forward is the Bot's page again.
         await page.goForward();
@@ -359,7 +361,9 @@ describe.skipIf(!asked)("Back goes back to where the person came from", () => {
         expect(
           await page.getByRole("button", { name: "Research Bot" }).count(),
         ).toBe(0);
-        await page.getByRole("button", { name: "Research", exact: true }).click();
+        await page
+          .getByRole("button", { name: "Research", exact: true })
+          .click();
         expect(await on(page, "Research")).toBe("/channel/c-1");
 
         // The sidebar is not the conversation: the Bot's page it opens has no Back to it.
@@ -368,9 +372,11 @@ describe.skipIf(!asked)("Back goes back to where the person came from", () => {
           .click();
         await on(page, "Research Bot");
         await page.waitForTimeout(100);
-        expect(await page.getByRole("button", { name: "Research", exact: true }).count()).toBe(
-          0,
-        );
+        expect(
+          await page
+            .getByRole("button", { name: "Research", exact: true })
+            .count(),
+        ).toBe(0);
       } finally {
         await page.context().close();
       }
@@ -382,7 +388,9 @@ describe.skipIf(!asked)("Back goes back to where the person came from", () => {
         await on(page, "Research");
         await page.getByRole("link", { name: "Open Memory" }).click();
         await on(page, "Memory");
-        await page.getByRole("button", { name: "Research", exact: true }).click();
+        await page
+          .getByRole("button", { name: "Research", exact: true })
+          .click();
         expect(await on(page, "Research")).toBe("/channel/c-1");
       } finally {
         await page.context().close();
