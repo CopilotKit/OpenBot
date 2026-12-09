@@ -125,9 +125,10 @@ const skipped = (bot: BotCheckInMetrics) =>
   Object.values(bot.runs.skipped).reduce((sum, count) => sum + count, 0);
 
 /**
- * Admin, Routines: the check-ins switch and the daily limit, then how each Bot's check-ins went.
- * Routines and goals are each person's own and have nothing to set here; check-ins are the part an
- * admin sets for everybody, so they are this page's sections.
+ * Admin, Proactivity (under Routines in Admin's rail): the switch and the daily limit, then how each
+ * Bot's proactivity went. Routines and goals are each person's own and have nothing to set here, so
+ * the page is titled for what it holds; it was titled Routines and read as a page with no routines.
+ * The address stays /admin/proactive.
  *
  * The switch is the same "Check-ins" capability Permissions lists, at the organization's
  * scope; roles and groups are set there. The numbers are counts only: the server sends no titles
@@ -155,11 +156,11 @@ export function CheckInsPage() {
 
   return (
     <PageShell
-      description="People set their own Bots' routines and goals. Proactivity is set here, for everybody: Bots check the apps people connected and say when something needs them, at most once an hour, and never act without asking."
-      title="Routines"
+      description="Bots check the apps people connected and say when something needs them, without acting on their own."
+      title="Proactivity"
     >
       {edition === "personal" ? (
-        <PageSection title="Proactivity">
+        <PageSection title="For everybody">
           <ForATeam />
         </PageSection>
       ) : overview.isPending ? null : overview.error ? (
@@ -209,15 +210,14 @@ function CheckInSettings({ data }: { data: EnterpriseOverview }) {
     <PageSection
       description={
         <>
-          These apply to everybody. To change who gets proactivity by role or
-          group, use{" "}
+          To change who gets proactivity by role or group, use{" "}
           <Link className="underline" to="/admin/permissions">
             Permissions
           </Link>
           .
         </>
       }
-      title="Proactivity"
+      title="For everybody"
     >
       <PageRows>
         <Item size="sm">

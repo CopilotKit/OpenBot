@@ -347,7 +347,7 @@ test("Settings → Notifications: the Proactivity section and its switch", async
   expectNoCheckIn();
 });
 
-test("Admin → Routines: Proactivity for everybody, the daily limit, how it went, and one Bot's breakdown", async () => {
+test("Admin → Proactivity: Proactivity for everybody, the daily limit, how it went, and one Bot's breakdown", async () => {
   serving();
   const view = await screen(<CheckInsPage />);
   expect(

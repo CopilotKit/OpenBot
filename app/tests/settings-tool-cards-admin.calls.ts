@@ -185,7 +185,7 @@ export const CALLS: Call[] = [
       organization: ORGANIZATION,
       screens: [
         { label: "Activity", path: "/admin/audit" },
-        { label: "Routines", path: "/admin/proactive" },
+        { label: "Proactivity", path: "/admin/proactive" },
         { label: "Permissions", path: "/admin/permissions" },
       ],
     },
