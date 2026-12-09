@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
@@ -13,6 +13,7 @@ import {
   type Window,
 } from "./artifacts-screens.harness";
 import { launchBrowserEngines } from "./browser-engines";
+import { test } from "./renderer-crash";
 
 /**
  * Memory says a memory brought over from another assistant was imported, never that a Bot formed
