@@ -940,6 +940,7 @@ jobs:
             app/tests/settings-tool-cards-organization-layout.test.tsx
             app/tests/settings-tool-cards-personal.test.tsx
             app/tests/settings-tool-cards-skills-layout.test.tsx
+            app/tests/settings-tool-cards-usage-layout.test.tsx
             app/tests/sidebar-current-row.test.tsx
             app/tests/sidebar-long-roster.test.tsx
             app/tests/sidebar-window-buttons.test.tsx

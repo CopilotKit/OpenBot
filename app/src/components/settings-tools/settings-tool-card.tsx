@@ -39,6 +39,7 @@ import {
   skillsSettingsApprovalBodies,
   skillsSettingsToolCards,
 } from "./settings-tool-cards-skills";
+import { usageSettingsToolCards } from "./settings-tool-cards-usage";
 
 /** Every settings card, by tool name. */
 const CARDS: Readonly<Record<string, SettingsToolCard>> = {
@@ -52,6 +53,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...botSettingsToolCards,
   ...governanceSettingsToolCards,
   ...mineSettingsToolCards,
+  ...usageSettingsToolCards,
 };
 
 /** Every tool's own approval body, by tool name. */

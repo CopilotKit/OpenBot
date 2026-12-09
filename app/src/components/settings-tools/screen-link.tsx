@@ -23,11 +23,20 @@ export function openScreen(name: string): string {
  * underlined word is the app's link inside a sentence, and these stand on their own line.
  */
 export function ScreenLink({ to, label }: SettingsScreenLink) {
+  /*
+   * A screen opened on a view of its own (`/admin/usage?range=90d`): the router takes the path and
+   * the view apart, so the address's query is handed over as the screen's search.
+   */
+  const at = to.indexOf("?");
+  const path = at < 0 ? to : to.slice(0, at);
+  const search =
+    at < 0 ? undefined : Object.fromEntries(new URLSearchParams(to.slice(at)));
   return (
     <Link
       className="inline-flex items-center gap-0.5 self-start rounded-sm font-medium text-primary text-xs underline-offset-2 outline-none hover:underline focus-visible:underline focus-visible:ring-3 focus-visible:ring-ring"
       data-screen-link
-      to={to as never}
+      to={path as never}
+      {...(search ? { search: search as never } : {})}
     >
       {label}
       <IconChevronRight aria-hidden className="size-3.5" />
