@@ -79,6 +79,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether a person can stop a Bot's run from an app with stopConversationRun. Absent from a server older than it.",
       ),
+    conversationBotChange: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId.",
+      ),
     midTurnMessages: zod
       .boolean()
       .optional()

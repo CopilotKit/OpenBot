@@ -4,6 +4,7 @@ import * as React from "react";
 import {
   addCuratedServerMutationOptions,
   addDirectoryAppMutationOptions,
+  addServerByUrlMutationOptions,
 } from "@/lib/apps/mutations";
 import {
   appsQueryOptions,
@@ -32,9 +33,12 @@ import { ReconnectList } from "./reconnect";
  * - an entry of OpenBot's own catalogue, from the catalogue, or, where it needs its instance host or
  *   its access token typed first, on the catalogue entry's own page with that form open, which comes
  *   back here once it's added;
+ * - an app an import from another assistant named by its address, which OpenBot couldn't add then
+ *   (it couldn't be reached, say), at that address;
  * - anything else is a server the person added by its address on their computer: Add custom MCP,
  *   with its name filled in, which comes back to the list once it's added.
- * Anybody else, or an add that is refused, goes back to the list, whose row says what is needed.
+ * Anybody else, or an add that is refused, goes back to the list, whose row says what is needed,
+ * in the server's own words where it gave them.
  * Never an "App not found" page, and never home.
  *
  * A plain path with no search, because OpenBot Desktop opens it too, straight from its move screen,
@@ -55,6 +59,7 @@ function ReconnectOne() {
   const addCatalogue = useMutation(
     addCuratedServerMutationOptions(queryClient),
   );
+  const addAtAddress = useMutation(addServerByUrlMutationOptions(queryClient));
   const started = React.useRef(false);
 
   const here = apps.data ? cloudAppFor(appId, apps.data) : undefined;
@@ -62,10 +67,16 @@ function ReconnectOne() {
   // An admin adds it, and so does anybody while apps are open.
   const appsOpen = useAppsOpen();
   const mayAdd = admin || appsOpen === true;
+  const onList = moved.apps.find((app) => app.appId === appId);
   // The move's name for it, which the directory is searched by, and which the form fills in.
-  const name = moved.apps.find((app) => app.appId === appId)?.appName ?? appId;
+  const name = onList?.appName ?? appId;
+  /*
+   * The address an import named it by, where OpenBot couldn't add it then (it couldn't be reached,
+   * say): it is added at that address now, never looked for by its name again.
+   */
+  const address = onList?.address;
   // Asked only of somebody about to add an app the organization hasn't: is it one OpenBot lists?
-  const lookUp = apps.isSuccess && !here && mayAdd && moved.ready;
+  const lookUp = apps.isSuccess && !here && mayAdd && moved.ready && !address;
   const directory = useQuery({
     ...directoryAppsQueryOptions(name),
     enabled: lookUp,
@@ -74,11 +85,15 @@ function ReconnectOne() {
 
   React.useEffect(() => {
     if (started.current || apps.isPending || user.isPending) return;
-    const back = () =>
+    // Back to the list, whose row says why: the server's own words where it gave them.
+    const back = (said?: unknown) =>
       void navigate({
         to: "/reconnect",
         search: { notAdded: appId },
         replace: true,
+        ...(typeof said === "string" && said
+          ? { state: { reconnectRefused: said } }
+          : {}),
       });
     /*
      * With the connect started on arrival (`?connect=true`): one Reconnect is the whole press. The
@@ -109,7 +124,34 @@ function ReconnectOne() {
       started.current = true;
       return back();
     }
-    if (!moved.ready || directory.isPending || catalogue.isPending) return;
+    if (!moved.ready) return;
+    /*
+     * An app an import named by its address: added there now, and its page opened with its connect
+     * started. One that still can't be reached, or is refused, comes back to the list, whose row
+     * says why and offers Try again. A key it needs, or an allowlist that doesn't name it, is a step
+     * Add custom MCP offers, so that form opens with its name and address filled in.
+     */
+    if (address) {
+      started.current = true;
+      return addAtAddress.mutate(
+        { title: name, url: address },
+        {
+          onSuccess: (outcome) => {
+            if (outcome.added) return open(outcome.server.id);
+            if (outcome.serverId) return open(outcome.serverId);
+            if (outcome.code)
+              return void navigate({
+                to: "/connections/new",
+                search: { title: name, url: address, reconnect: appId },
+                replace: true,
+              });
+            back(outcome.error.message);
+          },
+          onError: back,
+        },
+      );
+    }
+    if (directory.isPending || catalogue.isPending) return;
     started.current = true;
     if (directory.error || catalogue.error) return back();
     const listed = directory.data.find(
@@ -165,6 +207,8 @@ function ReconnectOne() {
     name,
     add,
     addCatalogue,
+    addAtAddress,
+    address,
     appId,
     navigate,
   ]);

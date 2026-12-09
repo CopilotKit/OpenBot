@@ -10,6 +10,7 @@ import type {
   SkillPage,
   SkillTeamGrants,
   SkillTeamGrantsInput,
+  SkillUpload,
 } from "../model";
 
 export const getListSkillsResponseMock = (): SkillPage => ({
@@ -70,6 +71,26 @@ export const getGetSkillTeamGrantsResponseMock = (): SkillTeamGrants => ({
 
 export const getReplaceSkillTeamGrantsResponseMock = (): SkillTeamGrants => ({
   teams: ["Tm4Qx8LpV2nWc7RbY1sKd0Ze"],
+});
+
+export const getUploadSkillsResponseMock = (): SkillUpload => ({
+  skills: [
+    {
+      name: "pdf-tools",
+      slug: "pdf-tools",
+      title: "pdf-tools",
+      outcome: "added",
+    },
+    {
+      name: "deploy-helper",
+      slug: null,
+      title: "deploy-helper",
+      outcome: "refused",
+      reason:
+        "scripts/.env holds a key or a password. Take it out and upload the skill again.",
+    },
+  ],
+  notes: [],
 });
 
 export const getListSkillsMockHandler = (
@@ -259,6 +280,36 @@ export const getReplaceSkillTeamGrantsMockHandler = (
     options,
   );
 };
+
+export const getUploadSkillsMockHandler = (
+  overrideResponse?:
+    | SkillUpload
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, Blob | string>
+        >[0],
+      ) => Promise<SkillUpload> | SkillUpload),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string }, Blob | string>(
+    "*/api/v2/organizations/:organizationId/skill-uploads",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, Blob | string>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUploadSkillsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
 export const getSkillsMock = () => [
   getListSkillsMockHandler(),
   getGetSkillMockHandler(),
@@ -266,4 +317,5 @@ export const getSkillsMock = () => [
   getDeleteSkillMockHandler(),
   getGetSkillTeamGrantsMockHandler(),
   getReplaceSkillTeamGrantsMockHandler(),
+  getUploadSkillsMockHandler(),
 ];

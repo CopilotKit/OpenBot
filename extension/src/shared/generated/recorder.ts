@@ -492,6 +492,17 @@ export type RecorderProblem = Problem & {
 };
 
 /**
+ * Which history a sync reads.
+ */
+export type ImportSyncSource =
+  (typeof ImportSyncSource)[keyof typeof ImportSyncSource];
+
+export const ImportSyncSource = {
+  "claude-enterprise": "claude-enterprise",
+  "chatgpt-enterprise": "chatgpt-enterprise",
+} as const;
+
+/**
  * A parameter is malformed.
  */
 export type InvalidRequestResponse = Problem;

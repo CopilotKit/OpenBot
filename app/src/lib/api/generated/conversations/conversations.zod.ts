@@ -288,6 +288,25 @@ export const ListConversationsResponse = zod.object({
           .boolean()
           .optional()
           .describe("Present and true while a Bot is working in it."),
+        importedFrom: zod
+          .object({
+            source: zod
+              .string()
+              .describe(
+                "Where an import came from, as ImportSourceInput lists them. A later OpenBot may add a source; show sourceName for one you don't know.",
+              ),
+            sourceName: zod
+              .string()
+              .min(1)
+              .describe("The assistant as a person reads it, such as ChatGPT."),
+            importedAt: zod.iso
+              .datetime({ offset: true })
+              .describe("When it was last brought in or brought up to date."),
+          })
+          .optional()
+          .describe(
+            'Where a conversation came from, when it was imported from another assistant: shown on it as "Imported from ChatGPT". Absent from a conversation started in OpenBot.',
+          ),
       })
       .describe("A conversation as the caller's list shows it."),
   ),
@@ -416,6 +435,25 @@ export const CreateConversationResponse = zod.object({
         .optional()
         .describe(
           "What a Bot is still working on in the conversation. Present when the conversation is read by its id.",
+        ),
+      importedFrom: zod
+        .object({
+          source: zod
+            .string()
+            .describe(
+              "Where an import came from, as ImportSourceInput lists them. A later OpenBot may add a source; show sourceName for one you don't know.",
+            ),
+          sourceName: zod
+            .string()
+            .min(1)
+            .describe("The assistant as a person reads it, such as ChatGPT."),
+          importedAt: zod.iso
+            .datetime({ offset: true })
+            .describe("When it was last brought in or brought up to date."),
+        })
+        .optional()
+        .describe(
+          'Where a conversation came from, when it was imported from another assistant: shown on it as "Imported from ChatGPT". Absent from a conversation started in OpenBot.',
         ),
     })
     .describe("A conversation between the caller and one or more Bots."),
@@ -584,13 +622,32 @@ export const GetConversationResponse = zod.object({
         .describe(
           "What a Bot is still working on in the conversation. Present when the conversation is read by its id.",
         ),
+      importedFrom: zod
+        .object({
+          source: zod
+            .string()
+            .describe(
+              "Where an import came from, as ImportSourceInput lists them. A later OpenBot may add a source; show sourceName for one you don't know.",
+            ),
+          sourceName: zod
+            .string()
+            .min(1)
+            .describe("The assistant as a person reads it, such as ChatGPT."),
+          importedAt: zod.iso
+            .datetime({ offset: true })
+            .describe("When it was last brought in or brought up to date."),
+        })
+        .optional()
+        .describe(
+          'Where a conversation came from, when it was imported from another assistant: shown on it as "Imported from ChatGPT". Absent from a conversation started in OpenBot.',
+        ),
     })
     .describe("A conversation between the caller and one or more Bots."),
 });
 
 /**
- * Change what the conversation is called, whether the caller has it pinned, or both. Only the person who started a conversation may rename it; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. The answer holds what was changed.
- * @summary Rename or pin a conversation
+ * Change what the conversation is called, whether the caller has it pinned, which Bot carries it on, or any of them. Only the person who started a conversation may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can't use, and 409 with CONFLICT for a group conversation, a task's own conversation, or one a Bot is still answering in. A client offers it only where getDeployment says conversationBotChange.
+ * @summary Rename or pin a conversation, or change its Bot
  */
 
 export const updateConversationPathConversationIdRegExp = new RegExp("\\S");
@@ -623,6 +680,10 @@ export const UpdateConversationHeader = zod.object({
 
 export const updateConversationBodyTitleMax = 2000;
 
+export const updateConversationBodyBotIdMax = 200;
+
+export const updateConversationBodyBotIdRegExp = new RegExp("\\S");
+
 export const UpdateConversationBody = zod.object({
   title: zod
     .string()
@@ -635,6 +696,15 @@ export const UpdateConversationBody = zod.object({
     .boolean()
     .optional()
     .describe("Whether the caller has it pinned."),
+  botId: zod
+    .string()
+    .min(1)
+    .max(updateConversationBodyBotIdMax)
+    .regex(updateConversationBodyBotIdRegExp)
+    .optional()
+    .describe(
+      "The Bot that carries the conversation on from here, for a conversation with one Bot. The whole conversation so far becomes that Bot's own history, so every Bot, a Bot connected over AG-UI included, is sent everything said before as the messages of its next run. Naming the Bot it already has changes nothing.",
+    ),
 });
 
 export const UpdateConversationResponse = zod
@@ -649,6 +719,22 @@ export const UpdateConversationResponse = zod
       .boolean()
       .optional()
       .describe("Whether the caller has it pinned, when that was changed."),
+    botIds: zod
+      .array(zod.string())
+      .optional()
+      .describe("The Bots in the conversation now, when its Bot was changed."),
+    name: zod
+      .string()
+      .optional()
+      .describe(
+        "The name OpenBot gives it from its Bots now, when its Bot was changed.",
+      ),
+    threadId: zod
+      .string()
+      .optional()
+      .describe(
+        "The caller's own thread in the conversation now, when its Bot was changed. The new Bot's history is on it, so its messages, approvals and reactions name this one from here on.",
+      ),
   })
   .describe("What was changed, as it now stands.");
 

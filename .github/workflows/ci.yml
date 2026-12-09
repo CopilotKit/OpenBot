@@ -542,6 +542,7 @@ jobs:
             app/tests/checkbox-contrast.test.tsx
             app/tests/chief-of-staff-layout.test.tsx
             app/tests/compact-avatar-layout.test.tsx
+            app/tests/composer-bot-switcher-layout.test.tsx
             app/tests/composer-dictation-notice-layout.test.tsx
             app/tests/composer-keeps-draft-browser.test.tsx
             app/tests/connect-your-ai.test.tsx
@@ -553,6 +554,7 @@ jobs:
             app/tests/large-picture-tile.test.tsx
             app/tests/maths-rendering.test.tsx
             app/tests/memory-card-layout.test.tsx
+            app/tests/memory-prompt-import-layout.test.tsx
             app/tests/model-picker-phone-layout.test.tsx
             app/tests/needs-you-board-layout.test.tsx
             app/tests/onboarding-orb-room.test.tsx
@@ -766,6 +768,7 @@ jobs:
             app/tests/a2ui-table-links.test.tsx
             app/tests/access-requests-layout.test.tsx
             app/tests/add-custom-mcp-card-layout.test.tsx
+            app/tests/admin-history-sync-layout.test.tsx
             app/tests/admin-notion-one-press-layout.test.tsx
             app/tests/admin-path-layout.test.tsx
             app/tests/admin-request-notify-layout.test.tsx
@@ -861,11 +864,15 @@ jobs:
             app/tests/home-holds-still.test.tsx
             app/tests/home-no-answer.test.tsx
             app/tests/home-screen-connect-browser.test.tsx
+            app/tests/import-grok-steps-layout.test.tsx
+            app/tests/import-repeat-presses-browser.test.tsx
+            app/tests/import-screens-browser.test.tsx
             app/tests/long-conversation-browser.test.tsx
             app/tests/long-names-layout.test.tsx
             app/tests/long-turn-reopen.test.tsx
             app/tests/make-artifact-browser.test.tsx
             app/tests/member-rows-long-names.test.tsx
+            app/tests/memory-imported-origin-browser.test.tsx
             app/tests/memory-show-more-browser.test.tsx
             app/tests/model-picker-touch.test.tsx
             app/tests/move-to-cloud-settings.test.tsx
@@ -939,6 +946,7 @@ jobs:
             app/tests/sign-in-returns-there.test.tsx
             app/tests/sign-in-take-over-layout.test.tsx
             app/tests/sign-in-with-apple-layout.test.tsx
+            app/tests/skills-upload-layout.test.tsx
             app/tests/slider-look.test.tsx
             app/tests/staging-icon-browser.test.ts
             app/tests/stay-signed-in-browser.test.tsx

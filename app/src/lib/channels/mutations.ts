@@ -242,6 +242,60 @@ export function renameChannelMutationOptions(queryClient: QueryClient) {
 }
 
 /**
+ * Carry a conversation on with another Bot, which only the person who started it may.
+ *
+ * The server gives everything said so far to the new Bot as its own history and moves the
+ * conversation onto that Bot's thread, so the answer names a new thread. The conversation's screen
+ * reads it from the cache at once and starts over on the new Bot and thread, with the whole
+ * conversation in it. The lists show the Bot and the name it now has. `key` is the press's: the same
+ * change pressed again carries it, and is answered as the first was, never carried twice.
+ */
+export function changeChannelBotMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (variables: {
+      channelId: string;
+      botId: string;
+      key: string;
+    }) =>
+      updateConversation(
+        organizationId(),
+        variables.channelId,
+        { botId: variables.botId },
+        { "Idempotency-Key": variables.key },
+        { fallback: "Couldn't change this conversation's Bot." },
+      ),
+    onSuccess: (changed, { channelId }) => {
+      const { botIds, name, threadId } = changed;
+      if (botIds && threadId) {
+        queryClient.setQueryData<AgentChannel>(
+          channelKeys.detail(channelId),
+          (channel) =>
+            channel && {
+              ...channel,
+              agentIds: botIds,
+              threadId,
+              ...(name === undefined ? {} : { name }),
+            },
+        );
+        patchRows(queryClient, channelId, {
+          agentIds: botIds,
+          threadId,
+          ...(name === undefined ? {} : { name }),
+        });
+      }
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: channelKeys.detail(channelId),
+        }),
+        refreshRoster(queryClient),
+        queryClient.invalidateQueries({ queryKey: channelKeys.searches() }),
+        queryClient.invalidateQueries({ queryKey: channelKeys.byBots() }),
+      );
+    },
+  });
+}
+
+/**
  * Stamp a channel read for this member, patching the cache before the wire answers.
  *
  * Patched in onMutate rather than refetched on success: the dot must clear the instant the channel

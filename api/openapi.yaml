@@ -153,6 +153,10 @@ tags:
     description: 'A person''s Chief of Staff: one Bot of their own that looks across the Bots they use and brings them what matters. Which Bots it covers, whether each reports to it or reaches the person directly, its instructions and their history, and what it closed. Each person''s is theirs alone.'
   - name: Token usage
     description: How many tokens the organization's model calls used, by person, team, Bot or model, over days, weeks or months, and the same as a CSV file. Counts only, never what was written or answered. An administrator reads everybody's; anybody else reads their own.
+  - name: Imports
+    description: 'Bringing a person''s history in from another assistant, such as ChatGPT, Claude or Grok: uploading what they exported there, importing it, and reading what came in. Importing again later adds what is new and updates what changed, and nothing is ever made twice. No sign-in, key or password ever comes across.'
+  - name: Enterprise history sync
+    description: An organization's Claude Enterprise or ChatGPT Enterprise conversations brought into OpenBot and kept in step every hour, read with an admin's compliance key. Each member's history goes to the person with the same verified email; projects become Bots. Only an admin connects, pauses or disconnects one, and the key never comes back out.
 paths:
   /api/v2/organizations/{organizationId}/reactions:
     parameters:
@@ -3678,8 +3682,8 @@ paths:
       tags:
         - Conversations
       operationId: updateConversation
-      summary: Rename or pin a conversation
-      description: Change what the conversation is called, whether the caller has it pinned, or both. Only the person who started a conversation may rename it; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. The answer holds what was changed.
+      summary: Rename or pin a conversation, or change its Bot
+      description: Change what the conversation is called, whether the caller has it pinned, which Bot carries it on, or any of them. Only the person who started a conversation may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can't use, and 409 with CONFLICT for a group conversation, a task's own conversation, or one a Bot is still answering in. A client offers it only where getDeployment says conversationBotChange.
       security:
         - webSession: []
         - appOAuth:
@@ -10437,6 +10441,69 @@ paths:
           $ref: '#/components/responses/SkillOrTeamNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/skill-uploads:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Skills
+      operationId: uploadSkills
+      summary: Upload skills
+      description: 'Add skills in the Agent Skills format (agentskills.io): a folder whose SKILL.md starts with a name and a description, with any scripts, references and assets beside it. Send a zip of one skill folder (as Claude''s Download gives it), a zip of several, or one SKILL.md on its own. Each skill becomes one of the caller''s own, with its files. A Bot that offers it finds those files on its computer under skills/<slug>/, and is told the skill''s name and description so it opens SKILL.md when a task calls for it. Uploading the same skill again updates it in place, and one that did not change is left as it is; nothing is made twice. A name another person already uses gets a number after it (pdf-2). A skill the format forbids (no name or description, a name that isn''t lower-case letters, numbers and hyphens, a name that doesn''t match its folder) and one with a file that holds a key or a password is refused, and the answer says why. The body is at most 30 MiB, and each skill at most 30 MiB once unzipped. Recorded on the audit trail.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - skills:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/zip:
+            schema:
+              type: string
+              format: binary
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+          text/markdown:
+            schema:
+              type: string
+      responses:
+        '200':
+          description: What became of each skill in the upload. A refused skill is listed with its reason; the others were saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillUpload'
+              examples:
+                added:
+                  $ref: '#/components/examples/SkillUploadExample'
+        '400':
+          $ref: '#/components/responses/InvalidSkillUpload'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -25828,6 +25895,72 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/memory-imports:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    post:
+      tags:
+        - Memory
+      operationId: importMemories
+      summary: Bring in memories from another assistant
+      description: 'Read what another assistant (ChatGPT, Claude, Gemini, Grok) answered to OpenBot''s memory prompt, pasted in whole, and keep it: each fact about the person as a memory of theirs, and the instructions they gave it added to their standing instructions, under what they already wrote. The answer is read by the model the person''s Bots answer on, and split by its lines where there is none or it fails. Imported memories are the person''s own and reviewed, so every Bot of theirs recalls them at once. Sending the same answer again adds nothing: a memory already kept, in any case or spacing, or already forgotten, is left alone, and so are instructions already there. Instructions that would take standing instructions past 4,000 characters are kept as memories instead. Where OpenBot keeps no memory (a single-person OpenBot), the facts are added to standing instructions as a list instead, as far as they fit, and keptIn says so. Only the person themselves may import into their memory.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - memories:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportMemoriesRequest'
+            examples:
+              chatgpt:
+                value:
+                  assistant: chatgpt
+                  answer: |-
+                    ```
+                    ## Instructions
+                    - Always answer in British English.
+
+                    ## Memories
+                    - I have a dog called Biscuit.
+                    ```
+      responses:
+        '200':
+          description: What the import kept, and where.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemoryImport'
+              examples:
+                imported:
+                  $ref: '#/components/examples/MemoryImportExample'
+        '400':
+          $ref: '#/components/responses/InvalidMemory'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/MemoryOwnOnly'
+        '404':
+          $ref: '#/components/responses/MemoryNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/bots/{botId}/memory-source-tools:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -31618,6 +31751,734 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/assistant-imports:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Imports
+      operationId: createAssistantImport
+      summary: Start importing a file from another assistant
+      description: |-
+        Start an import of a file the caller exported from another assistant: a ChatGPT, Claude or Grok data export (the zip as it was downloaded, or a file from it), a Grok Bot's export, a SKILL.md folder as a zip, or, from OpenBot Desktop, a coding agent's folders as a zip. The answer says how big each part is; upload the file's parts with uploadAssistantImportPart, then start it with startAssistantImport. Everything imported belongs to the caller, in this organization only.
+
+        source is optional: without it, OpenBot tells the source from the file's contents when the import starts. Served everywhere: OpenBot Cloud, a self-hosted OpenBot and OpenBot Desktop. A file is at most maxFileBytes. A person starts at most 20 imports of files they upload a day; OpenBot Desktop's syncs of a coding agent (source claude-code, codex or cursor) have their own 30 a day for each source. Past either, the answer is 429 with Retry-After.
+      security:
+        - webSession: []
+        - appOAuth:
+            - assistant-imports:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssistantImportInput'
+            examples:
+              chatgpt:
+                $ref: '#/components/examples/AssistantImportInputExample'
+      responses:
+        '201':
+          description: The import, waiting for its file.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantImport'
+              examples:
+                waiting:
+                  $ref: '#/components/examples/AssistantImportWaitingExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    get:
+      tags:
+        - Imports
+      operationId: listAssistantImports
+      summary: List the caller's imports
+      description: 'List the imports the caller started in this organization, newest first, each with its summary once imported: what came in from where, and when. With source, only that source''s. Only the caller''s own.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - assistant-imports:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: source
+          in: query
+          required: false
+          description: Only the imports from this source.
+          schema:
+            $ref: '#/components/schemas/ImportSourceInput'
+      responses:
+        '200':
+          description: A page of imports.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantImportPage'
+              examples:
+                page:
+                  $ref: '#/components/examples/AssistantImportPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AssistantImportId'
+    get:
+      tags:
+        - Imports
+      operationId: getAssistantImport
+      summary: Read an import
+      description: 'Return where the caller''s import stands: which parts have arrived, how far importing has got, and once imported, the summary: how many conversations, Bots, routines, skills and memories were added, updated or already here, whether custom instructions were added, which apps to connect again, and notes on anything left out and why. Only the person who started it reads it.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - assistant-imports:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The import.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantImport'
+              examples:
+                importing:
+                  $ref: '#/components/examples/AssistantImportImportingExample'
+                imported:
+                  $ref: '#/components/examples/AssistantImportImportedExample'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/AssistantImportNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}/parts/{partNumber}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AssistantImportId'
+      - $ref: '#/components/parameters/AssistantImportPartNumber'
+    put:
+      tags:
+        - Imports
+      operationId: uploadAssistantImportPart
+      summary: Upload one part of the file
+      description: 'Upload one part of the file: the bytes from (partNumber - 1) * partBytes, partBytes long, the last part whatever is left. Parts go in any order. Uploading a part that already arrived changes nothing and answers 200 again, so after a drop an app sends whatever receivedParts doesn''t list. A part of the wrong size is refused with 400. At most 120 parts a minute for each person.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - assistant-imports:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: The part arrived (or had already arrived).
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantImport'
+              examples:
+                receiving:
+                  $ref: '#/components/examples/AssistantImportReceivingExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/AssistantImportNotFound'
+        '409':
+          $ref: '#/components/responses/AssistantImportConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}/start:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AssistantImportId'
+    post:
+      tags:
+        - Imports
+      operationId: startAssistantImport
+      summary: Import the uploaded file
+      description: |-
+        Once every part has arrived, import the file in the background. The source is told from the file's contents first (or taken from the import's source), and a file OpenBot can't read is refused with 422 and the code ASSISTANT_IMPORT_NOT_RECOGNIZED before anything changes. Read getAssistantImport until status is imported or failed. Starting again while it runs, or after it finished, changes nothing and answers where it stands; starting a failed import tries again from where it stopped, and nothing already imported is imported twice. A missing part answers 409 with ASSISTANT_IMPORT_INCOMPLETE.
+
+        Every conversation comes in marked with where it came from (Conversation.importedFrom), found by search, and goes on with the Bot its project became, or with the caller's own assistant. A conversation imported before is matched by its id there: changed since, it is updated in place; unchanged, it is left alone. The uploaded file is removed once the import is done.
+      security:
+        - webSession: []
+        - appOAuth:
+            - assistant-imports:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Importing, or where the import stands.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantImport'
+              examples:
+                importing:
+                  $ref: '#/components/examples/AssistantImportImportingExample'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/AssistantImportNotFound'
+        '409':
+          $ref: '#/components/responses/AssistantImportConflict'
+        '422':
+          $ref: '#/components/responses/AssistantImportNotRecognized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}/projects/{botId}/instructions:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AssistantImportId'
+      - name: botId
+        in: path
+        required: true
+        description: The Bot the project became, as summary.projects names it.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+    post:
+      tags:
+        - Imports
+      operationId: addImportedProjectInstructions
+      summary: Give an imported project its name and instructions
+      description: |-
+        Some exports hold a project's conversations but not its name or instructions (ChatGPT's). The import lists those projects in summary.projects, each a Bot of the caller's. The person opens a chat in the project there, pastes the project prompt, and sends its whole answer here: the Bot takes the project's name and instructions from it, word for word, as a Bot's instructions are kept (instructions over the role description's limit go on in a file on the Bot's computer). Sending again replaces them. Importing the same export again leaves them as they are.
+
+        The answer is read in the prompt's shape: a line PROJECT NAME:, then INSTRUCTIONS: on a line of its own, the instructions, and END OF INSTRUCTIONS. UNKNOWN for the name keeps the Bot's name; NONE for the instructions sets only the name. An answer not in that shape is refused with 422 and the code IMPORT_PROJECT_ANSWER_NOT_RECOGNIZED, and nothing changes. Answers with the import as it now stands.
+      security:
+        - webSession: []
+        - appOAuth:
+            - assistant-imports:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportedProjectInstructionsInput'
+            examples:
+              answer:
+                value:
+                  answer: |-
+                    ```
+                    PROJECT NAME: Kitchen remodel
+                    INSTRUCTIONS:
+                    You help me plan the kitchen remodel. Keep a running budget and flag anything over 500.
+                    END OF INSTRUCTIONS
+                    ```
+      responses:
+        '200':
+          description: The import, with the project's Bot named and its instructions added.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantImport'
+              examples:
+                imported:
+                  $ref: '#/components/examples/AssistantImportImportedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/AssistantImportNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '422':
+          $ref: '#/components/responses/ImportProjectAnswerNotRecognized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/import-reminder:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Imports
+      operationId: getImportReminder
+      summary: Read the reminder to import a fresh export
+      description: 'ChatGPT, Claude and Grok can''t be read by another app, so a person keeps OpenBot in step by uploading a fresh export now and then. This reminder says when, for each source they imported from: due lists the sources whose last import is older than everyDays. On by default once a person has imported, every 30 days. Only the caller''s own.'
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - assistant-imports:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The reminder.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportReminder'
+              examples:
+                due:
+                  $ref: '#/components/examples/ImportReminderExample'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Imports
+      operationId: updateImportReminder
+      summary: Turn the reminder on or off, or change how often
+      description: Turn the caller's reminder to import a fresh export on or off, or change how many days pass before it is due. A field left out stays as it is. Snoozing one source's reminder is done by importing it again.
+      security:
+        - webSession: []
+        - appOAuth:
+            - assistant-imports:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportReminderInput'
+            examples:
+              'off':
+                value:
+                  enabled: false
+      responses:
+        '200':
+          description: The reminder as it is now.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportReminder'
+              examples:
+                due:
+                  $ref: '#/components/examples/ImportReminderExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/import-syncs:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Enterprise history sync
+      operationId: listImportSyncs
+      summary: List the organization's history syncs
+      description: 'The organization''s connected history syncs, one for each source an admin connected (Claude Enterprise, ChatGPT Enterprise), with when each last ran, what it brought, and why it failed if it did. The key an admin gave is never in an answer: only its last four characters, as both vendors show a key. Only an admin of the organization reads them. A source that isn''t connected isn''t listed.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: The organization's history syncs.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportSyncPage'
+              examples:
+                connected:
+                  $ref: '#/components/examples/ImportSyncPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/import-syncs/{source}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ImportSyncSourceParameter'
+    get:
+      tags:
+        - Enterprise history sync
+      operationId: getImportSync
+      summary: Read one history sync
+      description: One source's history sync, as listImportSyncs answers it. A source that isn't connected answers 404 with the code IMPORT_SYNC_NOT_FOUND.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The history sync.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportSync'
+              examples:
+                succeeded:
+                  $ref: '#/components/examples/ImportSyncClaudeExample'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/ImportSyncNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    put:
+      tags:
+        - Enterprise history sync
+      operationId: connectImportSync
+      summary: Connect a history sync, or give it a new key
+      description: 'Connect the organization''s Claude Enterprise or ChatGPT Enterprise history with an admin''s key. OpenBot first asks the source with the key, and a key it refuses is not kept: the answer is 409 with the code IMPORT_SYNC_KEY_REFUSED and a sentence saying what to fix. A key it accepts is kept in the organization''s vault, encrypted, and is never sent back. The first sync starts at once and then runs every hour: each member''s conversations are matched to the person in OpenBot with the same verified email, and members without an OpenBot account are skipped and counted. Projects become Bots. Running a sync again never makes anything twice. Connecting a source that is already connected replaces its key and keeps where it had got to. For Claude Enterprise, apiKey is the Primary Owner''s Compliance Access Key with the scope read:compliance_user_data. For ChatGPT Enterprise or Edu, apiKey is a Compliance API key with access to conversation logs, and workspaceId is the ChatGPT workspace id (or an `org-` organization id); ChatGPT keeps its logs for 30 days, so the first sync reaches back that far.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportSyncInput'
+            examples:
+              claude:
+                value:
+                  apiKey: sk-ant-api01-example
+              chatgpt:
+                value:
+                  apiKey: sk-example
+                  workspaceId: 9f1c2e3a-0b1d-4c2e-8a3f-1122334455aa
+      responses:
+        '200':
+          description: The history sync, connected, its first sync on its way.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportSync'
+              examples:
+                connected:
+                  $ref: '#/components/examples/ImportSyncConnectedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '409':
+          $ref: '#/components/responses/ImportSyncKeyRefused'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '502':
+          $ref: '#/components/responses/ImportSyncSourceUnreachable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    delete:
+      tags:
+        - Enterprise history sync
+      operationId: disconnectImportSync
+      summary: Disconnect a history sync
+      description: 'Stop syncing this source and revoke the key in the vault. What it already brought stays: each person''s conversations and Bots are theirs. A source that isn''t connected answers 204 too.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The source isn't synced.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/import-syncs/{source}/pause:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ImportSyncSourceParameter'
+    post:
+      tags:
+        - Enterprise history sync
+      operationId: pauseImportSync
+      summary: Pause a history sync
+      description: Stop the hourly sync without forgetting the key or where it had got to. A sync running now finishes. Paused already, it changes nothing.
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The history sync, paused.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportSync'
+              examples:
+                paused:
+                  $ref: '#/components/examples/ImportSyncPausedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/ImportSyncNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/import-syncs/{source}/resume:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ImportSyncSourceParameter'
+    post:
+      tags:
+        - Enterprise history sync
+      operationId: resumeImportSync
+      summary: Resume a paused history sync
+      description: Start the hourly sync again from where it had got to. The next sync starts at once. Not paused, it changes nothing.
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The history sync, running again.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportSync'
+              examples:
+                resumed:
+                  $ref: '#/components/examples/ImportSyncConnectedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/ImportSyncNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/import-syncs/{source}/runs:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ImportSyncSourceParameter'
+    post:
+      tags:
+        - Enterprise history sync
+      operationId: runImportSync
+      summary: Sync now
+      description: Start a sync now instead of at the next hour. The answer comes at once; read getImportSync to follow it. A sync already running is left to finish. Paused, it answers 409 with the code IMPORT_SYNC_PAUSED.
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: The sync is on its way.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportSync'
+              examples:
+                started:
+                  $ref: '#/components/examples/ImportSyncConnectedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/ImportSyncNotFound'
+        '409':
+          $ref: '#/components/responses/ImportSyncPaused'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
 components:
   securitySchemes:
     webSession:
@@ -31750,6 +32611,8 @@ components:
             bug-reports:read: Read the signed-in person's bug reports and download their files, and for an administrator every bug report in the organization.
             bug-reports:write: Report a bug as the signed-in person.
             token-usage:read: Read how many tokens the signed-in person's model calls used, and for an administrator everybody's in the organization.
+            assistant-imports:read: Read the signed-in person's imports from other assistants and what each brought in, and their reminder to import a fresh export.
+            assistant-imports:write: Upload and import the signed-in person's exports from other assistants, and change their reminder to import a fresh export.
     apiKey:
       type: http
       scheme: bearer
@@ -32985,6 +33848,34 @@ components:
         maxLength: 200
         pattern: \S
       example: me
+    AssistantImportId:
+      name: assistantImportId
+      in: path
+      required: true
+      description: The import's id.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+        pattern: ^[A-Za-z0-9_-]+$
+      example: aim_0e1f2a3b4c5d6f1d
+    AssistantImportPartNumber:
+      name: partNumber
+      in: path
+      required: true
+      description: Which part of the file, counted from 1.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 10000
+      example: 1
+    ImportSyncSourceParameter:
+      name: source
+      in: path
+      required: true
+      description: 'Which history: claude-enterprise (Claude Enterprise''s Compliance API) or chatgpt-enterprise (ChatGPT Enterprise and Edu Compliance Logs).'
+      schema:
+        $ref: '#/components/schemas/ImportSyncSource'
   headers:
     PrivateNoStore:
       description: A Bot is private to the caller.
@@ -34481,6 +35372,9 @@ components:
         runStop:
           type: boolean
           description: Whether a person can stop a Bot's run from an app with stopConversationRun. Absent from a server older than it.
+        conversationBotChange:
+          type: boolean
+          description: Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId.
         midTurnMessages:
           type: boolean
           description: Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then.
@@ -36698,6 +37592,39 @@ components:
         routineId:
           type: string
           description: The routine, for a routine.
+    ImportSource:
+      type: string
+      x-extensible-enum:
+        - chatgpt
+        - claude
+        - grok
+        - grok-bot
+        - memory-prompt
+        - skill-upload
+        - claude-enterprise
+        - chatgpt-enterprise
+        - claude-code
+        - codex
+        - cursor
+      description: Where an import came from, as ImportSourceInput lists them. A later OpenBot may add a source; show sourceName for one you don't know.
+    ConversationImportedFrom:
+      type: object
+      required:
+        - source
+        - sourceName
+        - importedAt
+      description: 'Where a conversation came from, when it was imported from another assistant: shown on it as "Imported from ChatGPT". Absent from a conversation started in OpenBot.'
+      properties:
+        source:
+          $ref: '#/components/schemas/ImportSource'
+        sourceName:
+          type: string
+          minLength: 1
+          description: The assistant as a person reads it, such as ChatGPT.
+        importedAt:
+          type: string
+          format: date-time
+          description: When it was last brought in or brought up to date.
     ConversationSummary:
       type: object
       description: A conversation as the caller's list shows it.
@@ -36798,6 +37725,8 @@ components:
         busy:
           type: boolean
           description: Present and true while a Bot is working in it.
+        importedFrom:
+          $ref: '#/components/schemas/ConversationImportedFrom'
     ConversationPage:
       type: object
       required:
@@ -36875,6 +37804,8 @@ components:
           description: What a Bot is still working on in the conversation. Present when the conversation is read by its id.
           items:
             $ref: '#/components/schemas/ConversationWork'
+        importedFrom:
+          $ref: '#/components/schemas/ConversationImportedFrom'
     ConversationResponse:
       type: object
       required:
@@ -36950,6 +37881,12 @@ components:
         pinned:
           type: boolean
           description: Whether the caller has it pinned.
+        botId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: The Bot that carries the conversation on from here, for a conversation with one Bot. The whole conversation so far becomes that Bot's own history, so every Bot, a Bot connected over AG-UI included, is sent everything said before as the messages of its next run. Naming the Bot it already has changes nothing.
     UpdatedConversation:
       type: object
       description: What was changed, as it now stands.
@@ -36962,6 +37899,17 @@ components:
         pinned:
           type: boolean
           description: Whether the caller has it pinned, when that was changed.
+        botIds:
+          type: array
+          description: The Bots in the conversation now, when its Bot was changed.
+          items:
+            type: string
+        name:
+          type: string
+          description: The name OpenBot gives it from its Bots now, when its Bot was changed.
+        threadId:
+          type: string
+          description: The caller's own thread in the conversation now, when its Bot was changed. The new Bot's history is on it, so its messages, approvals and reactions name this one from here on.
     ConversationActivity:
       type: object
       additionalProperties: false
@@ -40931,6 +41879,19 @@ components:
             - string
             - 'null'
           description: Why it didn't run, when allowed is false. Null when it ran.
+    SkillFile:
+      type: object
+      required:
+        - path
+        - bytes
+      properties:
+        path:
+          type: string
+          description: Relative to the skill's folder, with forward slashes.
+          example: scripts/extract.py
+        bytes:
+          type: integer
+          minimum: 0
     Skill:
       type: object
       description: A named instruction a person runs with / in a conversation, on a Bot that offers it.
@@ -40975,6 +41936,25 @@ components:
         usableOnYourBots:
           type: boolean
           description: 'Whether the caller may put it on a Bot they own: it is their own, or it is granted to a team they are in. A Bot''s Skills page offers these.'
+        files:
+          type: array
+          description: The files that came with a skill in the Agent Skills format, SKILL.md first, by path inside the skill's folder. A Bot that offers the skill finds them on its computer under skills/<slug>/. Empty for a skill written here.
+          items:
+            $ref: '#/components/schemas/SkillFile'
+        importedFrom:
+          type:
+            - string
+            - 'null'
+          x-extensible-enum:
+            - skill-upload
+            - chatgpt
+            - claude
+            - grok
+            - grok-bot
+            - claude-code
+            - codex
+            - cursor
+          description: 'Where the skill was brought in from: skill-upload for an uploaded SKILL.md folder or zip, otherwise the assistant it came over from. Null for a skill written here. A later OpenBot may add a value; read one you don''t know as an import from elsewhere.'
     SkillPage:
       type: object
       required:
@@ -41052,6 +42032,71 @@ components:
             minLength: 1
             maxLength: 200
             pattern: ^[A-Za-z0-9_-]+$
+    SkillUploadOutcome:
+      type: object
+      required:
+        - name
+        - slug
+        - title
+        - outcome
+      properties:
+        name:
+          type: string
+          description: The name its SKILL.md gives, or its folder's where it gives none.
+        slug:
+          type:
+            - string
+            - 'null'
+          description: The skill's slug here, the command after /. It differs from name where another person already uses that name, or the name is longer than a slug may be. Null when it was refused.
+        title:
+          type: string
+        outcome:
+          type: string
+          x-extensible-enum:
+            - added
+            - updated
+            - unchanged
+            - refused
+          description: 'added: a new skill. updated: one uploaded before, changed now. unchanged: the same as last time. refused: not saved; reason says why. A later OpenBot may add a value; read one you don''t know as added.'
+        reason:
+          type: string
+          description: Why it was refused, in a sentence a person reads.
+    SkillUploadNote:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          x-extensible-enum:
+            - secret-dropped
+            - file-missing
+            - item-skipped
+            - format-unknown
+            - partial
+        message:
+          type: string
+        count:
+          type: integer
+          minimum: 0
+    SkillUpload:
+      type: object
+      description: What became of each skill in an upload, and anything said about it.
+      required:
+        - skills
+        - notes
+      properties:
+        skills:
+          type: array
+          description: In the order the upload holds them.
+          items:
+            $ref: '#/components/schemas/SkillUploadOutcome'
+        notes:
+          type: array
+          description: Anything about the upload as a whole, such as files left out.
+          items:
+            $ref: '#/components/schemas/SkillUploadNote'
     DevicePlatform:
       type: string
       enum:
@@ -41559,6 +42604,9 @@ components:
         gone:
           type: boolean
           description: Whether the conversation was deleted. Such a routine is shown, not hidden.
+        started:
+          type: boolean
+          description: False while the conversation is yet to begin, as for a routine an import brought. Its first run posts in the person's conversation with its Bot, begins one if they have none, and from then on `id` names it. Missing means true. Before then `id` opens nothing, and sent back unchanged as `conversationId` it keeps the routine as it is.
     RoutineLastRun:
       type: object
       required:
@@ -51751,6 +52799,75 @@ components:
       properties:
         enabled:
           type: boolean
+    ImportMemoriesRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - answer
+      properties:
+        answer:
+          type: string
+          minLength: 1
+          maxLength: 100000
+          pattern: \S
+          description: What the other assistant answered to OpenBot's memory prompt, pasted in whole.
+        assistant:
+          type: string
+          enum:
+            - chatgpt
+            - claude
+            - gemini
+            - grok
+            - copilot
+            - other
+          description: 'Which assistant it came from, for where each memory says it came from. Absent: another assistant.'
+    MemoryImport:
+      type: object
+      required:
+        - keptIn
+        - memories
+        - added
+        - unchanged
+        - skipped
+        - instructions
+        - notes
+      properties:
+        keptIn:
+          type: string
+          x-extensible-enum:
+            - memory
+            - instructions
+          description: 'Where the facts about the person went: their memory, or their standing instructions where OpenBot keeps no memory.'
+        memories:
+          type: array
+          description: The memories this import added or changed, so the person can see them and forget any. Empty where they went into standing instructions.
+          items:
+            $ref: '#/components/schemas/Memory'
+        added:
+          type: integer
+          minimum: 0
+          description: How many facts were added.
+        unchanged:
+          type: integer
+          minimum: 0
+          description: How many were already kept, or forgotten before, and left alone.
+        skipped:
+          type: integer
+          minimum: 0
+          description: How many could not be kept, such as facts that didn't fit in standing instructions.
+        instructions:
+          type: string
+          x-extensible-enum:
+            - added
+            - unchanged
+            - none
+            - skipped
+          description: 'What happened to the instructions in the answer: added (to standing instructions, or kept as memories when they didn''t fit), unchanged (already there), none (the answer had none) or skipped (they didn''t fit and there is no memory to keep them in).'
+        notes:
+          type: array
+          description: What didn't come over, and why, in sentences a person reads.
+          items:
+            type: string
     MemorySourceTool:
       type: object
       required:
@@ -52340,6 +53457,14 @@ components:
           type: string
           minLength: 1
           description: 'Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn''t allow it. Absent for an app the person signs in to again.'
+        importedFrom:
+          type: string
+          minLength: 1
+          description: Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.
+        address:
+          type: string
+          format: uri
+          description: 'The MCP server address of an app an import from another assistant named by its address and OpenBot couldn''t add yet: it couldn''t be reached, it needs a key, or the MCP allowlist doesn''t name it. Reconnect adds it at this address. `appId` is then the id it will have here once added. Absent for every other app.'
     CarriedApp:
       type: object
       description: 'A connection to an app made with a key, which moves connected: the key travels sealed to the import''s recipientKey, and the import connects the app with it on OpenBot Cloud and gives it back to the Bots that used it. Never carries the key itself.'
@@ -55497,6 +56622,492 @@ components:
             - string
             - 'null'
           description: Pass as cursor for the next page; null on the last.
+    ImportSourceInput:
+      type: string
+      enum:
+        - chatgpt
+        - claude
+        - grok
+        - grok-bot
+        - memory-prompt
+        - skill-upload
+        - claude-enterprise
+        - chatgpt-enterprise
+        - claude-code
+        - codex
+        - cursor
+      description: 'Where an import comes from. chatgpt, claude and grok: that assistant''s data export. grok-bot: the export a Grok Bot writes of its own setup. memory-prompt: another assistant''s answer to OpenBot''s memory prompt. skill-upload: a SKILL.md folder (the Agent Skills standard). claude-enterprise and chatgpt-enterprise: an organization''s history pulled through the vendor''s compliance API. claude-code, codex and cursor: a coding agent''s folders on the person''s computer, sent by OpenBot Desktop.'
+    AssistantImportProgress:
+      type: object
+      required:
+        - stage
+        - conversations
+      description: How far an import has got, while importing.
+      properties:
+        stage:
+          type: string
+          x-extensible-enum:
+            - reading
+            - skills
+            - apps
+            - bots
+            - memories
+            - conversations
+            - finishing
+          description: What it is bringing in now, in the order it goes. A later OpenBot may add a stage; show it as importing.
+        conversations:
+          type: integer
+          minimum: 0
+          description: How many conversations are in so far.
+        conversationsTotal:
+          type: integer
+          minimum: 0
+          description: How many conversations the file holds, once known.
+    ImportApplyCount:
+      type: object
+      required:
+        - added
+        - updated
+        - unchanged
+        - skipped
+      description: 'What an import did with one kind of thing: added new, updated in place because it changed there, left alone because it hadn''t, or skipped (notes say why).'
+      properties:
+        added:
+          type: integer
+          minimum: 0
+        updated:
+          type: integer
+          minimum: 0
+        unchanged:
+          type: integer
+          minimum: 0
+        skipped:
+          type: integer
+          minimum: 0
+    ImportNote:
+      type: object
+      required:
+        - code
+        - message
+      description: Something that came in differently, or not at all, and why, in a sentence a person reads.
+      properties:
+        code:
+          type: string
+          x-extensible-enum:
+            - secret-dropped
+            - file-missing
+            - branch-left
+            - item-skipped
+            - format-unknown
+            - partial
+          description: 'secret-dropped: a key, token or password was found and left behind. file-missing: the export names a file it doesn''t hold. branch-left: earlier versions of edited or regenerated answers were left out; the version last shown came. item-skipped: an item couldn''t be imported; message says which and why. format-unknown: part of the file wasn''t in a shape OpenBot knows. partial: some of the file couldn''t be read. A later OpenBot may add a code; show the message.'
+        message:
+          type: string
+          minLength: 1
+        count:
+          type: integer
+          minimum: 1
+          description: How many items the note is about.
+    ImportedProject:
+      type: object
+      required:
+        - botId
+        - name
+        - instructions
+      properties:
+        botId:
+          type: string
+          minLength: 1
+          description: The Bot the project became.
+        name:
+          type: string
+          minLength: 1
+          description: The Bot's name, as imported or as the answer set it.
+        instructions:
+          type: string
+          x-extensible-enum:
+            - missing
+            - added
+          description: 'missing: the Bot has no instructions from the project yet. added: they came from the project prompt''s answer. A later OpenBot may add a value; read one you don''t know as added.'
+    ImportSummary:
+      type: object
+      required:
+        - conversations
+        - bots
+        - routines
+        - skills
+        - memories
+        - instructions
+        - apps
+        - reconnect
+        - notes
+      description: What an import brought in, once it is done.
+      properties:
+        conversations:
+          $ref: '#/components/schemas/ImportApplyCount'
+        bots:
+          $ref: '#/components/schemas/ImportApplyCount'
+        routines:
+          $ref: '#/components/schemas/ImportApplyCount'
+          description: Routines always arrive switched off; the person turns each on.
+        skills:
+          $ref: '#/components/schemas/ImportApplyCount'
+        memories:
+          $ref: '#/components/schemas/ImportApplyCount'
+        instructions:
+          type: string
+          x-extensible-enum:
+            - added
+            - unchanged
+            - none
+            - skipped
+          description: 'added: custom instructions from there were added to the person''s standing instructions. unchanged: they were there already. none: the file held none. skipped: they came, but could go nowhere (this OpenBot keeps no memory, and they don''t fit in standing instructions); a note says so.'
+        apps:
+          $ref: '#/components/schemas/ImportApplyCount'
+        reconnect:
+          type: array
+          description: The apps to connect again, one press each. No sign-in ever moves.
+          items:
+            $ref: '#/components/schemas/ReconnectApp'
+        notes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportNote'
+        projects:
+          type: array
+          description: The projects that became Bots without their instructions, because the export doesn't hold them (ChatGPT's holds neither a project's name nor its instructions). Each takes them from the project prompt's answer (addImportedProjectInstructions). Absent when there are none.
+          items:
+            $ref: '#/components/schemas/ImportedProject'
+    AssistantImport:
+      type: object
+      required:
+        - id
+        - status
+        - createdAt
+        - sizeBytes
+        - partBytes
+        - partCount
+        - maxFileBytes
+        - receivedParts
+      properties:
+        id:
+          type: string
+          minLength: 1
+        status:
+          type: string
+          x-extensible-enum:
+            - waiting-for-file
+            - receiving
+            - ready
+            - importing
+            - imported
+            - failed
+          description: 'waiting-for-file: no part has arrived. receiving: some parts have arrived. ready: every part arrived; start it. importing: being imported. imported: done; read summary. failed: it stopped; error says why, and starting again goes on from there. A later OpenBot may add a status; read one you don''t know as importing.'
+        source:
+          $ref: '#/components/schemas/ImportSource'
+          description: Where it came from, once known (sent with the import, or told from the file when it starts).
+        sourceName:
+          type: string
+          minLength: 1
+          description: Where it came from as a person reads it, such as ChatGPT, once known.
+        fileName:
+          type: string
+        sizeBytes:
+          type: integer
+          minimum: 1
+        partBytes:
+          type: integer
+          minimum: 1
+          description: How many bytes each part holds; the last holds what is left.
+        partCount:
+          type: integer
+          minimum: 1
+        maxFileBytes:
+          type: integer
+          minimum: 1
+          description: The largest file this OpenBot takes.
+        receivedParts:
+          type: array
+          description: The numbers of the parts that arrived.
+          items:
+            type: integer
+            minimum: 1
+        progress:
+          $ref: '#/components/schemas/AssistantImportProgress'
+        summary:
+          $ref: '#/components/schemas/ImportSummary'
+          description: What came in, once imported.
+        reconnect:
+          type: array
+          description: Once imported, the apps to connect again (the same list as summary.reconnect), so the list of imports says what is still to connect without reading each one.
+          items:
+            $ref: '#/components/schemas/ReconnectApp'
+        error:
+          type: string
+          minLength: 1
+          description: What went wrong, when failed, in a sentence a person reads.
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+    AssistantImportPage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssistantImport'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null or absent on the last.
+    AssistantImportInput:
+      type: object
+      additionalProperties: false
+      required:
+        - sizeBytes
+      properties:
+        sizeBytes:
+          type: integer
+          minimum: 1
+          description: The file's size in bytes. At most maxFileBytes.
+        fileName:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The file's name as the person picked it, shown in the list of imports.
+        source:
+          $ref: '#/components/schemas/ImportSourceInput'
+          description: 'Where the file comes from, when the app knows: OpenBot Desktop sends claude-code, codex or cursor with a coding agent''s folders. Left out, the source is told from the file''s contents.'
+    ImportedProjectInstructionsInput:
+      type: object
+      additionalProperties: false
+      required:
+        - answer
+      properties:
+        answer:
+          type: string
+          minLength: 1
+          maxLength: 100000
+          description: The other assistant's whole answer to the project prompt, as pasted.
+    ImportReminderDue:
+      type: object
+      required:
+        - source
+        - sourceName
+        - lastImportedAt
+      properties:
+        source:
+          $ref: '#/components/schemas/ImportSource'
+        sourceName:
+          type: string
+          minLength: 1
+          description: The source as a person reads it, such as ChatGPT.
+        lastImportedAt:
+          type: string
+          format: date-time
+    ImportReminder:
+      type: object
+      required:
+        - enabled
+        - everyDays
+        - due
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the reminder is on.
+        everyDays:
+          type: integer
+          minimum: 1
+          maximum: 365
+          description: How many days after a source's last import it is due again.
+        due:
+          type: array
+          description: The sources due a fresh export now. Empty when the reminder is off.
+          items:
+            $ref: '#/components/schemas/ImportReminderDue'
+    ImportReminderInput:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+        everyDays:
+          type: integer
+          minimum: 1
+          maximum: 365
+    ImportSyncSourceAnswer:
+      type: string
+      x-extensible-enum:
+        - claude-enterprise
+        - chatgpt-enterprise
+      description: Which history a sync reads. A later OpenBot may add a source; skip a sync whose source you don't know.
+    ImportSyncCounts:
+      type: object
+      description: What one sync did. A later OpenBot may add a count.
+      required:
+        - people
+        - peopleSkipped
+        - conversationsAdded
+        - conversationsUpdated
+        - conversationsUnchanged
+        - conversationsSkipped
+        - botsAdded
+        - botsUpdated
+      properties:
+        people:
+          type: integer
+          minimum: 0
+          description: Members whose history changed and who have an OpenBot account.
+        peopleSkipped:
+          type: integer
+          minimum: 0
+          description: 'Members the sync has found who still have no OpenBot account in this organization with the same verified email, as of this sync: not only those with something new in it, so the number holds between syncs until they join. Nothing of theirs is brought; once they join, each conversation they carry on with there comes in whole at the next sync after it changes.'
+        conversationsAdded:
+          type: integer
+          minimum: 0
+        conversationsUpdated:
+          type: integer
+          minimum: 0
+        conversationsUnchanged:
+          type: integer
+          minimum: 0
+        conversationsSkipped:
+          type: integer
+          minimum: 0
+        botsAdded:
+          type: integer
+          minimum: 0
+        botsUpdated:
+          type: integer
+          minimum: 0
+    ImportSyncRun:
+      type: object
+      required:
+        - startedAt
+        - finishedAt
+        - outcome
+        - error
+        - counts
+      properties:
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        outcome:
+          type: string
+          x-extensible-enum:
+            - succeeded
+            - failed
+          description: 'succeeded: everything it read was brought. failed: it stopped, and error says why; the next sync starts from where this one started, so nothing is lost. A later OpenBot may add an outcome; read one you don''t know as failed.'
+        error:
+          type:
+            - string
+            - 'null'
+          description: Why it failed, in a sentence an admin reads, with what to do next. Never the key, never the source's own answer. Null when it succeeded.
+        counts:
+          $ref: '#/components/schemas/ImportSyncCounts'
+    ImportSync:
+      type: object
+      required:
+        - source
+        - state
+        - running
+        - keyHint
+        - workspaceId
+        - connectedAt
+        - nextSyncAt
+        - lastSync
+        - lastSucceededAt
+      properties:
+        source:
+          $ref: '#/components/schemas/ImportSyncSourceAnswer'
+        state:
+          type: string
+          x-extensible-enum:
+            - active
+            - paused
+          description: 'active: it syncs every hour. paused: an admin paused it; nothing runs until it is resumed. A later OpenBot may add a state; read one you don''t know as active.'
+        running:
+          type: boolean
+          description: True while a sync is running now.
+        keyHint:
+          type: string
+          description: The last four characters of the key in use, after an ellipsis ("…RxIA"), so an admin can tell which key it is. Never the key.
+        workspaceId:
+          type:
+            - string
+            - 'null'
+          description: The ChatGPT workspace or organization id it reads. Null for Claude Enterprise.
+        connectedAt:
+          type: string
+          format: date-time
+        nextSyncAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When the next sync starts. Null while paused. While a sync runs, an hour on from that run's start; when it ends, an hour on from its end. After failures in a row it is put off longer, up to six hours.
+        lastSucceededAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When a sync last finished with nothing wrong. Null before the first.
+        lastSync:
+          oneOf:
+            - $ref: '#/components/schemas/ImportSyncRun'
+            - type: 'null'
+          description: The last sync that finished, or null before the first.
+    ImportSyncPage:
+      type: object
+      required:
+        - syncs
+        - nextCursor
+      properties:
+        syncs:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportSync'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: The next page's cursor, or null on the last page.
+    ImportSyncSource:
+      type: string
+      enum:
+        - claude-enterprise
+        - chatgpt-enterprise
+      description: Which history a sync reads.
+    ImportSyncInput:
+      type: object
+      additionalProperties: false
+      required:
+        - apiKey
+      properties:
+        apiKey:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          writeOnly: true
+          description: 'The admin''s compliance key. Kept in the vault, encrypted, and never sent back: no answer includes it, now or later.'
+        workspaceId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: ^[A-Za-z0-9_-]+$
+          description: 'ChatGPT Enterprise only, and needed there: the ChatGPT workspace id, or an `org-` organization id. Ignored for Claude Enterprise.'
   responses:
     InvalidRequest:
       description: A parameter is malformed.
@@ -58666,6 +60277,27 @@ components:
                 detail: Couldn't find that team.
                 code: TEAM_NOT_FOUND
                 category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    InvalidSkillUpload:
+      description: 'The upload isn''t a zip or a SKILL.md, or holds no skill: no folder in it has a SKILL.md. A skill the format forbids is not this: it is listed as refused in a 200.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            noSkill:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: There's no SKILL.md in this file. Upload a skill's folder as a zip, or its SKILL.md.
+                code: VALIDATION_ERROR
+                category: validation
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
@@ -64506,6 +66138,174 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    AssistantImportNotFound:
+      description: The import doesn't exist, or isn't the caller's.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notFound:
+              value:
+                type: https://open.bot/errors/assistant-import-not-found
+                title: Import not found.
+                status: 404
+                detail: That import isn't here any more. Upload the file again.
+                code: ASSISTANT_IMPORT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    AssistantImportConflict:
+      description: 'The import can''t do that now: a part was sent after it started (ASSISTANT_IMPORT_STARTED), or it was started before every part arrived (ASSISTANT_IMPORT_INCOMPLETE).'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            incomplete:
+              value:
+                type: https://open.bot/errors/assistant-import-incomplete
+                title: The file hasn't all arrived.
+                status: 409
+                detail: Part 3 of 4 hasn't arrived yet. Upload it, then start the import.
+                code: ASSISTANT_IMPORT_INCOMPLETE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    AssistantImportNotRecognized:
+      description: The file isn't an export OpenBot can read.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notRecognized:
+              value:
+                type: https://open.bot/errors/assistant-import-not-recognized
+                title: OpenBot can't read this file.
+                status: 422
+                detail: This isn't a ChatGPT, Claude or Grok export. Upload the zip the assistant emailed you, as it came.
+                code: ASSISTANT_IMPORT_NOT_RECOGNIZED
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ImportProjectAnswerNotRecognized:
+      description: The pasted answer isn't in the project prompt's shape.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notRecognized:
+              value:
+                type: https://open.bot/errors/import-project-answer-not-recognized
+                title: OpenBot can't read that answer.
+                status: 422
+                detail: That answer doesn't have the project's instructions in it. Paste the prompt into a chat in the project, then paste its whole answer here.
+                code: IMPORT_PROJECT_ANSWER_NOT_RECOGNIZED
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ImportSyncNotFound:
+      description: This source isn't connected.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notConnected:
+              value:
+                type: https://open.bot/errors/import-sync-not-found
+                title: This history isn't connected.
+                status: 404
+                detail: Claude Enterprise isn't connected. Connect it with a key first.
+                code: IMPORT_SYNC_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ImportSyncKeyRefused:
+      description: The source refused the key, or the request named no ChatGPT workspace, or the Idempotency-Key was used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            refused:
+              value:
+                type: https://open.bot/errors/import-sync-key-refused
+                title: The key wasn't accepted.
+                status: 409
+                detail: Claude didn't accept the key. It may have been turned off or deleted. Add a new key to keep syncing.
+                code: IMPORT_SYNC_KEY_REFUSED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ImportSyncSourceUnreachable:
+      description: The source couldn't be reached to check the key.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            unreachable:
+              value:
+                type: https://open.bot/errors/import-sync-source-unreachable
+                title: The source didn't answer.
+                status: 502
+                detail: ChatGPT isn't answering right now. Try again in a moment.
+                code: IMPORT_SYNC_SOURCE_UNREACHABLE
+                category: dependency
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+    ImportSyncPaused:
+      description: The sync is paused.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            paused:
+              value:
+                type: https://open.bot/errors/import-sync-paused
+                title: This sync is paused.
+                status: 409
+                detail: This sync is paused. Resume it to sync now.
+                code: IMPORT_SYNC_PAUSED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
   examples:
     ReactionPageLast:
       summary: Every reaction in a conversation, on one page.
@@ -66970,6 +68770,20 @@ components:
       value:
         teams:
           - Tm4Qx8LpV2nWc7RbY1sKd0Ze
+    SkillUploadExample:
+      summary: One skill added, one refused.
+      value:
+        skills:
+          - name: pdf-tools
+            slug: pdf-tools
+            title: pdf-tools
+            outcome: added
+          - name: deploy-helper
+            slug: null
+            title: deploy-helper
+            outcome: refused
+            reason: scripts/.env holds a key or a password. Take it out and upload the skill again.
+        notes: []
     DevicePageLast:
       summary: A person's iPhone, on one page.
       value:
@@ -67099,6 +68913,7 @@ components:
               name: General Assistant
               title: Morning brief
               gone: false
+              started: true
             enabled: true
             nextRunAt: '2026-11-16T14:00:00.000Z'
             lastRun:
@@ -67123,6 +68938,7 @@ components:
             name: General Assistant
             title: Morning brief
             gone: false
+            started: true
           enabled: true
           nextRunAt: '2026-11-16T14:00:00.000Z'
           lastRun:
@@ -69643,6 +71459,29 @@ components:
         nextSyncAt: '2026-11-14T09:00:00.000Z'
         createdAt: '2026-11-10T12:00:00.000Z'
         updatedAt: '2026-11-14T08:45:00.000Z'
+    MemoryImportExample:
+      summary: A ChatGPT answer read into memory and standing instructions.
+      value:
+        keptIn: memory
+        memories:
+          - id: 0c7d1e2a-5b3f-4a6c-8d9e-2f1a3b4c5d6e
+            content: I have a dog called Biscuit.
+            provenance: Imported from ChatGPT
+            sourceId: null
+            enabled: true
+            reviewState: confirmed
+            formedBy: import
+            formedByBotId: null
+            sourceApp: ChatGPT
+            sourceLink: null
+            observedAt: '2026-12-08T10:00:00.000Z'
+            createdAt: '2026-12-08T10:00:00.000Z'
+            updatedAt: '2026-12-08T10:00:00.000Z'
+        added: 1
+        unchanged: 0
+        skipped: 0
+        instructions: added
+        notes: []
     MemorySourceToolPageExample:
       summary: The read actions one Bot holds.
       value:
@@ -70948,3 +72787,223 @@ components:
             raisedAsItemId: null
             closedAt: '2026-12-08T08:01:40Z'
         nextCursor: null
+    AssistantImportPageExample:
+      value:
+        items:
+          - id: aim_0e1f2a3b4c5d6f1d
+            status: imported
+            source: chatgpt
+            sourceName: ChatGPT
+            fileName: chatgpt-export.zip
+            sizeBytes: 73400320
+            partBytes: 33554432
+            partCount: 3
+            maxFileBytes: 10737418240
+            receivedParts:
+              - 1
+              - 2
+              - 3
+            createdAt: '2026-12-08T10:00:00Z'
+            finishedAt: '2026-12-08T10:04:00Z'
+        nextCursor: null
+    AssistantImportInputExample:
+      value:
+        sizeBytes: 73400320
+        fileName: chatgpt-export.zip
+    AssistantImportWaitingExample:
+      value:
+        id: aim_0e1f2a3b4c5d6f1d
+        status: waiting-for-file
+        fileName: chatgpt-export.zip
+        sizeBytes: 73400320
+        partBytes: 33554432
+        partCount: 3
+        maxFileBytes: 10737418240
+        receivedParts: []
+        createdAt: '2026-12-08T10:00:00Z'
+    AssistantImportImportingExample:
+      value:
+        id: aim_0e1f2a3b4c5d6f1d
+        status: importing
+        source: chatgpt
+        sourceName: ChatGPT
+        fileName: chatgpt-export.zip
+        sizeBytes: 73400320
+        partBytes: 33554432
+        partCount: 3
+        maxFileBytes: 10737418240
+        receivedParts:
+          - 1
+          - 2
+          - 3
+        progress:
+          stage: conversations
+          conversations: 412
+          conversationsTotal: 1280
+        createdAt: '2026-12-08T10:00:00Z'
+        startedAt: '2026-12-08T10:01:00Z'
+    AssistantImportImportedExample:
+      value:
+        id: aim_0e1f2a3b4c5d6f1d
+        status: imported
+        source: chatgpt
+        sourceName: ChatGPT
+        fileName: chatgpt-export.zip
+        sizeBytes: 73400320
+        partBytes: 33554432
+        partCount: 3
+        maxFileBytes: 10737418240
+        receivedParts:
+          - 1
+          - 2
+          - 3
+        summary:
+          conversations:
+            added: 12
+            updated: 3
+            unchanged: 1265
+            skipped: 0
+          bots:
+            added: 1
+            updated: 0
+            unchanged: 0
+            skipped: 0
+          routines:
+            added: 0
+            updated: 0
+            unchanged: 0
+            skipped: 0
+          skills:
+            added: 0
+            updated: 0
+            unchanged: 0
+            skipped: 0
+          memories:
+            added: 0
+            updated: 0
+            unchanged: 0
+            skipped: 0
+          instructions: added
+          apps:
+            added: 0
+            updated: 0
+            unchanged: 0
+            skipped: 0
+          reconnect: []
+          notes:
+            - code: branch-left
+              message: Earlier versions of 9 edited or regenerated answers were left out. The version you last saw came in.
+              count: 9
+          projects:
+            - botId: agt_kitchen_remodel
+              name: 'ChatGPT project: Cabinet quotes'
+              instructions: missing
+        createdAt: '2026-12-08T10:00:00Z'
+        startedAt: '2026-12-08T10:01:00Z'
+        finishedAt: '2026-12-08T10:04:00Z'
+    AssistantImportReceivingExample:
+      value:
+        id: aim_0e1f2a3b4c5d6f1d
+        status: receiving
+        fileName: chatgpt-export.zip
+        sizeBytes: 73400320
+        partBytes: 33554432
+        partCount: 3
+        maxFileBytes: 10737418240
+        receivedParts:
+          - 1
+          - 2
+        createdAt: '2026-12-08T10:00:00Z'
+    ImportReminderExample:
+      value:
+        enabled: true
+        everyDays: 30
+        due:
+          - source: chatgpt
+            sourceName: ChatGPT
+            lastImportedAt: '2026-11-02T10:04:00Z'
+    ImportSyncPageExample:
+      value:
+        syncs:
+          - source: claude-enterprise
+            state: active
+            running: false
+            keyHint: …k9Qa
+            workspaceId: null
+            connectedAt: '2026-12-08T09:00:00Z'
+            nextSyncAt: '2026-12-08T11:00:12Z'
+            lastSucceededAt: '2026-12-08T10:01:40Z'
+            lastSync:
+              startedAt: '2026-12-08T10:00:12Z'
+              finishedAt: '2026-12-08T10:01:40Z'
+              outcome: succeeded
+              error: null
+              counts:
+                people: 42
+                peopleSkipped: 3
+                conversationsAdded: 118
+                conversationsUpdated: 27
+                conversationsUnchanged: 0
+                conversationsSkipped: 2
+                botsAdded: 4
+                botsUpdated: 1
+        nextCursor: null
+    ImportSyncClaudeExample:
+      value:
+        source: claude-enterprise
+        state: active
+        running: false
+        keyHint: …k9Qa
+        workspaceId: null
+        connectedAt: '2026-12-08T09:00:00Z'
+        nextSyncAt: '2026-12-08T11:00:12Z'
+        lastSucceededAt: '2026-12-08T10:01:40Z'
+        lastSync:
+          startedAt: '2026-12-08T10:00:12Z'
+          finishedAt: '2026-12-08T10:01:40Z'
+          outcome: succeeded
+          error: null
+          counts:
+            people: 42
+            peopleSkipped: 3
+            conversationsAdded: 118
+            conversationsUpdated: 27
+            conversationsUnchanged: 0
+            conversationsSkipped: 2
+            botsAdded: 4
+            botsUpdated: 1
+    ImportSyncConnectedExample:
+      value:
+        source: chatgpt-enterprise
+        state: active
+        running: true
+        keyHint: …RxIA
+        workspaceId: 9f1c2e3a-0b1d-4c2e-8a3f-1122334455aa
+        connectedAt: '2026-12-08T09:00:00Z'
+        nextSyncAt: '2026-12-08T09:20:00Z'
+        lastSucceededAt: null
+        lastSync: null
+    ImportSyncPausedExample:
+      value:
+        source: chatgpt-enterprise
+        state: paused
+        running: false
+        keyHint: …RxIA
+        workspaceId: 9f1c2e3a-0b1d-4c2e-8a3f-1122334455aa
+        connectedAt: '2026-12-08T09:00:00Z'
+        nextSyncAt: null
+        lastSucceededAt: '2026-12-08T10:01:40Z'
+        lastSync:
+          startedAt: '2026-12-08T10:00:12Z'
+          finishedAt: '2026-12-08T10:01:40Z'
+          outcome: failed
+          error: ChatGPT didn't accept the key. It may have been turned off or deleted. Add a new key to keep syncing.
+          counts:
+            people: 0
+            peopleSkipped: 0
+            conversationsAdded: 0
+            conversationsUpdated: 0
+            conversationsUnchanged: 0
+            conversationsSkipped: 0
+            botsAdded: 0
+            botsUpdated: 0

@@ -1,5 +1,6 @@
 import { ChannelAvatar, useOneOrb } from "@/components/channels/avatar";
 import { IconPinFilled } from "@/components/icons";
+import { ImportedFromMark } from "@/components/imports/imported-from";
 import type { ConversationView } from "@/lib/settings/conversation-view";
 import type { MessageListEmphasis } from "@/lib/settings/message-list";
 
@@ -25,6 +26,9 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
  * drawn inside its Bot's orb (`BotOrb`'s `startedBy`), so a routine's conversations read apart from
  * the person's own at a glance. Like the bold rim it needs a lone orb, and draws nothing elsewhere.
  *
+ * A conversation imported from another assistant has a small import mark before the pin, saying
+ * where it came from on hover and to a screen reader ("Imported from ChatGPT").
+ *
  * While its Bot works, the row says what the Bot is doing at the right, in place of the age and in
  * the age's muted style: `status`, or "Working" while `busy`. No line is added, so a row keeps its
  * height when a Bot starts or stops and the rows under it don't move.
@@ -44,6 +48,7 @@ export function ChannelItemContent({
   status,
   unread = false,
   routine = false,
+  importedFrom,
   pinned = false,
   revealing = false,
   view = "detailed",
@@ -61,6 +66,8 @@ export function ChannelItemContent({
   unread?: boolean;
   /** Whether a routine spoke last and nobody has written since: a clock in the orb. */
   routine?: boolean;
+  /** The assistant an imported conversation came from ("ChatGPT"): a small import mark before the pin. */
+  importedFrom?: string;
   pinned?: boolean;
   revealing?: boolean;
   view?: ConversationView;
@@ -86,6 +93,9 @@ export function ChannelItemContent({
       className="size-3 shrink-0 text-muted-foreground"
       data-slot="pinned"
     />
+  ) : null;
+  const imported = importedFrom ? (
+    <ImportedFromMark importedFrom={{ sourceName: importedFrom }} />
   ) : null;
   /*
    * The age is for the row a person is looking at, so with a mouse it waits for the pointer or the
@@ -152,6 +162,7 @@ export function ChannelItemContent({
           {caret}
         </span>
         {time}
+        {imported}
         {pin}
         {unreadDot}
       </div>
@@ -181,6 +192,7 @@ export function ChannelItemContent({
             {name}
           </span>
           {time}
+          {imported}
           {pin}
           {unreadDot}
         </div>

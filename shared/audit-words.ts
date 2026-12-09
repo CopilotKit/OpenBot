@@ -312,6 +312,12 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "move.import_started": "Bring in Bots from a move",
   "move.imported": "Finish bringing in Bots",
   "move.import_failed": "Bring in Bots from a move",
+  // An organization's Claude Enterprise or ChatGPT Enterprise history, kept in step every hour.
+  "import_sync.connected": "Connect an enterprise history sync",
+  "import_sync.paused": "Pause an enterprise history sync",
+  "import_sync.resumed": "Resume an enterprise history sync",
+  "import_sync.disconnected": "Disconnect an enterprise history sync",
+  "import_sync.run_requested": "Sync enterprise history now",
   "team_bot.published": "Publish a Team Bot",
   "team_bot.unpublished": "Unpublish a Team Bot",
   "team_bot.assigned": "Assign a Team Bot",
@@ -323,6 +329,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "conversation.member_added": "Add a person to a conversation",
   "conversation.member_removed": "Remove a person from a conversation",
   "conversation.model_changed": "Choose a conversation's model",
+  "conversation.bot_changed": "Choose which Bot carries a conversation on",
   "attachment.deleted": "Remove a file from a message",
   // A person at the wheel of a Bot's browser: Activity says they drove it, never what they typed.
   "computer.browser_steered": "Use a Bot's browser",

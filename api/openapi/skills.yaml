@@ -198,6 +198,86 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/skill-uploads:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Skills]
+      operationId: uploadSkills
+      summary: Upload skills
+      description: >-
+        Add skills in the Agent Skills format (agentskills.io): a folder
+        whose SKILL.md starts with a name and a description, with any
+        scripts, references and assets beside it. Send a zip of one skill
+        folder (as Claude's Download gives it), a zip of several, or one
+        SKILL.md on its own. Each skill becomes one of the caller's own,
+        with its files. A Bot that offers it finds those files on its
+        computer under skills/<slug>/, and is told the skill's name and
+        description so it opens SKILL.md when a task calls for it.
+        Uploading the same skill again updates it in place, and one that
+        did not change is left as it is; nothing is made twice. A name
+        another person already uses gets a number after it (pdf-2). A
+        skill the format forbids (no name or description, a name that
+        isn't lower-case letters, numbers and hyphens, a name that doesn't
+        match its folder) and one with a file that holds a key or a
+        password is refused, and the answer says why. The body is at most
+        30 MiB, and each skill at most 30 MiB once unzipped. Recorded on
+        the audit trail.
+      security:
+        - webSession: []
+        - appOAuth: [skills:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/zip:
+            schema:
+              type: string
+              format: binary
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+          text/markdown:
+            schema:
+              type: string
+      responses:
+        '200':
+          description: >-
+            What became of each skill in the upload. A refused skill is
+            listed with its reason; the others were saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillUpload'
+              examples:
+                added:
+                  $ref: '#/components/examples/SkillUploadExample'
+        '400':
+          $ref: '#/components/responses/InvalidSkillUpload'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/skills/{skillId}/team-grants:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -357,6 +437,100 @@ components:
             Whether the caller may put it on a Bot they own: it is their own,
             or it is granted to a team they are in. A Bot's Skills page offers
             these.
+        files:
+          type: array
+          description: >-
+            The files that came with a skill in the Agent Skills format,
+            SKILL.md first, by path inside the skill's folder. A Bot that
+            offers the skill finds them on its computer under
+            skills/<slug>/. Empty for a skill written here.
+          items:
+            $ref: '#/components/schemas/SkillFile'
+        importedFrom:
+          type: [string, 'null']
+          x-extensible-enum:
+            - skill-upload
+            - chatgpt
+            - claude
+            - grok
+            - grok-bot
+            - claude-code
+            - codex
+            - cursor
+          description: >-
+            Where the skill was brought in from: skill-upload for an uploaded
+            SKILL.md folder or zip, otherwise the assistant it came over
+            from. Null for a skill written here. A later OpenBot may add a
+            value; read one you don't know as an import from elsewhere.
+    SkillFile:
+      type: object
+      required: [path, bytes]
+      properties:
+        path:
+          type: string
+          description: Relative to the skill's folder, with forward slashes.
+          example: scripts/extract.py
+        bytes:
+          type: integer
+          minimum: 0
+    SkillUpload:
+      type: object
+      description: What became of each skill in an upload, and anything said about it.
+      required: [skills, notes]
+      properties:
+        skills:
+          type: array
+          description: In the order the upload holds them.
+          items:
+            $ref: '#/components/schemas/SkillUploadOutcome'
+        notes:
+          type: array
+          description: Anything about the upload as a whole, such as files left out.
+          items:
+            $ref: '#/components/schemas/SkillUploadNote'
+    SkillUploadOutcome:
+      type: object
+      required: [name, slug, title, outcome]
+      properties:
+        name:
+          type: string
+          description: The name its SKILL.md gives, or its folder's where it gives none.
+        slug:
+          type: [string, 'null']
+          description: >-
+            The skill's slug here, the command after /. It differs from name
+            where another person already uses that name, or the name is
+            longer than a slug may be. Null when it was refused.
+        title:
+          type: string
+        outcome:
+          type: string
+          x-extensible-enum: [added, updated, unchanged, refused]
+          description: >-
+            added: a new skill. updated: one uploaded before, changed now.
+            unchanged: the same as last time. refused: not saved; reason
+            says why. A later OpenBot may add a value; read one you don't
+            know as added.
+        reason:
+          type: string
+          description: Why it was refused, in a sentence a person reads.
+    SkillUploadNote:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          x-extensible-enum:
+            - secret-dropped
+            - file-missing
+            - item-skipped
+            - format-unknown
+            - partial
+        message:
+          type: string
+        count:
+          type: integer
+          minimum: 0
     SkillInput:
       type: object
       additionalProperties: false
@@ -489,6 +663,30 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    InvalidSkillUpload:
+      description: >-
+        The upload isn't a zip or a SKILL.md, or holds no skill: no folder
+        in it has a SKILL.md. A skill the format forbids is not this: it is
+        listed as refused in a 200.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            noSkill:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: There's no SKILL.md in this file. Upload a skill's folder as a zip, or its SKILL.md.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     InvalidSkill:
       description: >-
         A field is missing, blank once trimmed or holds text that can't be
@@ -579,6 +777,20 @@ components:
             botIds: [general-assistant, research-assistant]
             usableOnYourBots: false
         nextCursor: null
+    SkillUploadExample:
+      summary: One skill added, one refused.
+      value:
+        skills:
+          - name: pdf-tools
+            slug: pdf-tools
+            title: pdf-tools
+            outcome: added
+          - name: deploy-helper
+            slug: null
+            title: deploy-helper
+            outcome: refused
+            reason: scripts/.env holds a key or a password. Take it out and upload the skill again.
+        notes: []
     SkillTeamGrantsExample:
       summary: Granted to one team.
       value:

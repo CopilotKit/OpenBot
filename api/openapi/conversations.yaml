@@ -683,12 +683,16 @@ paths:
       tags:
         - Conversations
       operationId: updateConversation
-      summary: Rename or pin a conversation
+      summary: Rename or pin a conversation, or change its Bot
       description: Change what the conversation is called, whether the caller has it
-        pinned, or both. Only the person who started a conversation may rename
-        it; title null, or blank, gives the name back to OpenBot to write. A pin
-        is the caller's own and moves nothing for anybody else. The answer holds
-        what was changed.
+        pinned, which Bot carries it on, or any of them. Only the person who
+        started a conversation may rename it or change its Bot; title null, or
+        blank, gives the name back to OpenBot to write. A pin is the caller's
+        own and moves nothing for anybody else. The answer holds what was
+        changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller
+        can't use, and 409 with CONFLICT for a group conversation, a task's own
+        conversation, or one a Bot is still answering in. A client offers it
+        only where getDeployment says conversationBotChange.
       security:
         - webSession: []
         - appOAuth:
@@ -3100,6 +3104,8 @@ components:
             when the conversation is read by its id.
           items:
             $ref: '#/components/schemas/ConversationWork'
+        importedFrom:
+          $ref: './imports.yaml#/components/schemas/ConversationImportedFrom'
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot
@@ -3256,6 +3262,8 @@ components:
         busy:
           type: boolean
           description: Present and true while a Bot is working in it.
+        importedFrom:
+          $ref: './imports.yaml#/components/schemas/ConversationImportedFrom'
     ConversationPage:
       type: object
       required:
@@ -3318,6 +3326,16 @@ components:
         pinned:
           type: boolean
           description: Whether the caller has it pinned.
+        botId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: The Bot that carries the conversation on from here, for a
+            conversation with one Bot. The whole conversation so far becomes
+            that Bot's own history, so every Bot, a Bot connected over AG-UI
+            included, is sent everything said before as the messages of its
+            next run. Naming the Bot it already has changes nothing.
     UpdatedConversation:
       type: object
       description: What was changed, as it now stands.
@@ -3331,6 +3349,20 @@ components:
         pinned:
           type: boolean
           description: Whether the caller has it pinned, when that was changed.
+        botIds:
+          type: array
+          description: The Bots in the conversation now, when its Bot was changed.
+          items:
+            type: string
+        name:
+          type: string
+          description: The name OpenBot gives it from its Bots now, when its Bot was
+            changed.
+        threadId:
+          type: string
+          description: The caller's own thread in the conversation now, when its Bot
+            was changed. The new Bot's history is on it, so its messages,
+            approvals and reactions name this one from here on.
     ConversationActivity:
       type: object
       additionalProperties: false
