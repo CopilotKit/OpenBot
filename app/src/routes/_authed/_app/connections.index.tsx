@@ -703,7 +703,8 @@ function RouteComponent() {
                 className="mt-3"
                 onClick={() => setSetupShown((was) => !was)}
                 size="sm"
-                variant="ghost"
+                // A button that looks like one, as the design team asked: it shows more of the list.
+                variant="secondary"
               >
                 {setupShown
                   ? "Hide apps that need setup"
