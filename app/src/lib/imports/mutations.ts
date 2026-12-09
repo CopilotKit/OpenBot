@@ -40,14 +40,23 @@ export function uploadExportMutationOptions(queryClient: QueryClient) {
   });
 }
 
-/** Starts an import again after it stopped. The server goes on from where it got to. */
+/**
+ * Starts an import again after it stopped. The server goes on from where it got to. `key` is the
+ * press's: Try again pressed again on the same stop is the same start.
+ */
 export function retryImportMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: (importId: string): Promise<AssistantImport> =>
+    mutationFn: ({
+      importId,
+      key,
+    }: {
+      importId: string;
+      key: string;
+    }): Promise<AssistantImport> =>
       startAssistantImport(
         organizationId(),
         importId,
-        { "Idempotency-Key": idempotencyKey() },
+        { "Idempotency-Key": key },
         { fallback: "Couldn't start the import again. Try again." },
       ),
     onSuccess: () => invalidateImports(queryClient),
@@ -85,7 +94,8 @@ export function updateImportReminderMutationOptions(queryClient: QueryClient) {
 /**
  * Gives a project that came over without them its name and instructions, from the answer the
  * project gave to the project prompt. The import comes back as it now stands, so its screen says
- * the project is done; the Bot's name changed, so the Bots and channels are read again.
+ * the project is done; the Bot's name changed, so the Bots and channels are read again. `key` is the
+ * paste's: every press of the same paste carries it, so a press again gets the first one's answer.
  */
 export function addProjectInstructionsMutationOptions(
   queryClient: QueryClient,
@@ -95,13 +105,14 @@ export function addProjectInstructionsMutationOptions(
       importId: string;
       botId: string;
       answer: string;
+      key: string;
     }): Promise<AssistantImport> =>
       addImportedProjectInstructions(
         organizationId(),
         input.importId,
         input.botId,
         { answer: input.answer },
-        { "Idempotency-Key": idempotencyKey() },
+        { "Idempotency-Key": input.key },
         { fallback: "Couldn't add the project's instructions. Try again." },
       ),
     onSuccess: (one) => {

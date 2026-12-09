@@ -213,16 +213,21 @@ export function renameChannelMutationOptions(queryClient: QueryClient) {
  * The server gives everything said so far to the new Bot as its own history and moves the
  * conversation onto that Bot's thread, so the answer names a new thread. The conversation's screen
  * reads it from the cache at once and starts over on the new Bot and thread, with the whole
- * conversation in it. The lists show the Bot and the name it now has.
+ * conversation in it. The lists show the Bot and the name it now has. `key` is the press's: the same
+ * change pressed again carries it, and is answered as the first was, never carried twice.
  */
 export function changeChannelBotMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (variables: { channelId: string; botId: string }) =>
+    mutationFn: async (variables: {
+      channelId: string;
+      botId: string;
+      key: string;
+    }) =>
       updateConversation(
         organizationId(),
         variables.channelId,
         { botId: variables.botId },
-        once(),
+        { "Idempotency-Key": variables.key },
         { fallback: "Couldn't change this conversation's Bot." },
       ),
     onSuccess: (changed, { channelId }) => {

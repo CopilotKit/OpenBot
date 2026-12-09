@@ -6,7 +6,11 @@ import {
   replaceSkill,
   uploadSkills,
 } from "@/lib/api/generated/skills/skills";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+import {
+  idempotencyKey,
+  idempotencyKeyFor,
+  organizationId,
+} from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { inBackground } from "@/lib/in-background";
 import { grantPlugin } from "@/lib/plugins/mutations";
@@ -289,7 +293,18 @@ export function uploadSkillsMutationOptions(queryClient: QueryClient) {
         return await uploadSkills(
           organizationId(),
           new Blob([file], { type }),
-          { "Idempotency-Key": idempotencyKey() },
+          /*
+           * One key for the file as it is: picked again (twice quickly, or in another tab) it is
+           * answered as the first upload was; changed on disk since, it is another upload.
+           */
+          {
+            "Idempotency-Key": idempotencyKeyFor(
+              "skill-upload",
+              file.name,
+              file.size,
+              file.lastModified,
+            ),
+          },
           {
             headers: { "Content-Type": type },
             fallback: "Couldn't upload the skill. Try again in a moment.",

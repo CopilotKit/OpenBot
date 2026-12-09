@@ -27,6 +27,7 @@ import { changeChannelBotMutationOptions } from "@/lib/channels/mutations";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { useChangesConversationBots } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
+import { useOnePress } from "@/lib/one-press";
 
 /**
  * Whether the person may change this conversation's Bot here: where the server offers it, for a
@@ -81,6 +82,11 @@ export function BotSwitcher({
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const change = useMutation(changeChannelBotMutationOptions(queryClient));
+  /*
+   * One change at a time: a Bot picked again, or a second Bot picked, before the first change has
+   * answered is not sent. The same change pressed again goes with the same key.
+   */
+  const once = useOnePress();
   const name = bot?.name ?? "Bot";
 
   return (
@@ -148,14 +154,23 @@ export function BotSwitcher({
             name="Search your Bots"
             onChoose={(one) => {
               if (!bot || one.id === bot.id || change.isPending) return;
-              change.mutate(
-                { channelId, botId: one.id },
-                {
-                  onSuccess: () => {
-                    setOpen(false);
-                    trigger.current?.focus();
+              once.press((done) =>
+                change.mutate(
+                  {
+                    channelId,
+                    botId: one.id,
+                    key: once.keyFor(
+                      `${channelId}\u001f${bot.id}\u001f${one.id}`,
+                    ),
                   },
-                },
+                  {
+                    onSuccess: () => {
+                      setOpen(false);
+                      trigger.current?.focus();
+                    },
+                    onSettled: done,
+                  },
+                ),
               );
             }}
             unavailable={(one) => (one.id === bot?.id ? "Current" : null)}
