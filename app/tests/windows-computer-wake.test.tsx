@@ -98,7 +98,22 @@ test("a waking computer shows Starting your Windows computer, and doesn't call i
     "[data-slot=computer-starting] [role=status]",
   );
   expect(status?.textContent).toContain("Starting your Windows computer");
+  expect(status?.textContent).toContain("Waking it takes a minute or two.");
   expect(status?.textContent).not.toContain("first start");
+});
+
+test("a computer still being created says it is being created, not waking", () => {
+  const view = draw({
+    ...computer("starting"),
+    machine: { provider: "azure", state: "creating", error: null },
+  });
+  const status = view.container.querySelector(
+    "[data-slot=computer-starting] [role=status]",
+  );
+  expect(status?.textContent).toContain(
+    "OpenBot is creating your Windows computer. This takes a few minutes.",
+  );
+  expect(status?.textContent).not.toContain("Waking");
 });
 
 test("a sleeping computer whose last wake failed says so next to Wake it", () => {

@@ -3,11 +3,12 @@ import { ComputerStarting } from "@/components/computer/computer-starting";
 import { IconDeviceDesktop } from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
+import { managedWords } from "@/components/windows-computer/connect-windows-computer";
 import { failureSaid } from "@/lib/load-failure";
 import { wakeWindowsComputerMutationOptions } from "@/lib/windows-computer/mutations";
 import type { WindowsComputer } from "@/lib/windows-computer/queries";
 
-/** Whether the Windows computer is asleep, or waking up, rather than gone or broken. */
+/** Whether the Windows computer is asleep, or waking up or still being created, rather than gone or broken. */
 export function asleepOrStarting(
   computer: Pick<WindowsComputer, "unavailableReason">,
 ): boolean {
@@ -26,11 +27,16 @@ export function WindowsComputerAsleep({
 }: {
   computer: Pick<WindowsComputer, "unavailableReason" | "machine">;
 }) {
+  // Starting also covers a computer still being created, which takes far longer than a wake: its own words for it.
   if (computer.unavailableReason === "starting")
     return (
       <ComputerStarting
         owner="your Windows"
-        said="Waking it takes a minute or two."
+        said={
+          computer.machine?.state === "creating"
+            ? managedWords(computer.machine).description
+            : "Waking it takes a minute or two."
+        }
       />
     );
 
