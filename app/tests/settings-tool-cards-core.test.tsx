@@ -223,6 +223,14 @@ describe.skipIf(!asked)("the settings read cards", () => {
                 ),
                 fullPage: true,
               });
+              // The guide's cards on their own, the by-hand line beside the robot line it matches.
+              for (const part of ["guide-done", "guide-by-hand"])
+                await page.locator(`[data-part="${part}"]`).screenshot({
+                  path: join(
+                    shots,
+                    `${part}-${engine}-${theme}-${window.width}.png`,
+                  ),
+                });
             }
             expect(
               await page.evaluate(
@@ -230,7 +238,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               ),
             ).toBe(false);
             const cards = await read(page);
-            expect(Object.keys(cards)).toHaveLength(11);
+            expect(Object.keys(cards)).toHaveLength(13);
             for (const card of Object.values(cards)) {
               expect(card.inside).toBe(true);
               expect(card.valuesInside).toBe(true);
@@ -254,7 +262,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               Role: "Admin",
               "Standing instructions":
                 "Reply in British English. Lead with the decision, then the detail.",
-              "Check-ins from all your Bots": "On",
+              "Proactivity from all your Bots": "On",
               Progress: "Every way you can be reached",
               Decisions: "Push, Slack",
               "Something needs you": "Only in OpenBot",
@@ -307,7 +315,8 @@ describe.skipIf(!asked)("the settings read cards", () => {
               "Require SSO": "Off",
               "Action recording": "On",
               "Skill sharing": "On",
-              "Check-ins daily limit": "Up to 48 a day per Bot for each person",
+              "Proactivity daily limit":
+                "Up to 48 a day per Bot for each person",
               "Stop inactive computers": "After 7 days without use",
               "Only allowed models":
                 "On: anthropic/claude-sonnet-4-5, openai/gpt-5.5, google/gemini-3-pro",
@@ -410,6 +419,53 @@ describe.skipIf(!asked)("the settings read cards", () => {
             );
             expect(member?.text).not.toContain("*");
 
+            // DAVID'S RULE: a job with no tool on purpose says so, and why, where the robot line
+            // would be, with the same type, colour and icon size as the lines beside it.
+            const byHand = cards["guide-by-hand"];
+            expect(byHand).toMatchObject({
+              state: "done",
+              title: "Connect your own AI, with a plan sign-in or an API key",
+              links: [
+                { text: "Open AI connection", href: "/settings/providers" },
+              ],
+            });
+            expect(byHand?.text).toContain(
+              "Your Bot can't do this, on purpose: it needs a key typed in, and keys never go through a conversation.",
+            );
+            expect(byHand?.text).not.toContain("Or ask your Bot");
+            const lines = await page.evaluate(() => {
+              const look = (selector: string) => {
+                const line = document.querySelector(selector);
+                const icon = line?.querySelector("svg");
+                if (!line || !icon) return null;
+                const style = getComputedStyle(line);
+                const box = icon.getBoundingClientRect();
+                return {
+                  size: style.fontSize,
+                  color: style.color,
+                  icon: [box.width, box.height],
+                  // Between the last step and the screen's link.
+                  afterSteps:
+                    line.previousElementSibling?.hasAttribute("data-steps") ??
+                    false,
+                };
+              };
+              return {
+                byHand: look('[data-part="guide-by-hand"] [data-by-hand]'),
+                botCan: look('[data-part="guide-done"] [data-bot-can]'),
+              };
+            });
+            expect(lines.byHand).not.toBeNull();
+            expect(lines.byHand).toEqual(lines.botCan);
+            expect(lines.byHand?.afterSteps).toBe(true);
+
+            // A tool only a Bot with a skill is given names which Bot can.
+            const skillTool = cards["guide-skill-tool"];
+            expect(skillTool?.text).toContain(
+              'A Bot with the "Make a Bot" skill can do it for you.',
+            );
+            expect(skillTool?.text).not.toContain("Or ask your Bot");
+
             expect(cards["guide-running"]).toMatchObject({
               state: "running",
               title: "Give Scout permission to send email",
@@ -442,6 +498,8 @@ describe.skipIf(!asked)("the settings read cards", () => {
               "Open Scout's Apps",
               "Open Scout's Approvals",
               "Open Connections",
+              "Open AI connection",
+              "Open Bots",
             ]);
             for (const link of links)
               expect(link).toMatchObject({

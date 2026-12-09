@@ -2221,6 +2221,61 @@ HTTPS_PROXY=http://proxy:8080
     }
 
     /**
+    An installation a Desktop from before the codes set up, whose token is in the window's history
+    as part of an entry address: the first Start of this Desktop gives the server a new one, and
+    every Start after it keeps that one. Every other minted secret is kept throughout, the
+    encryption key above all.
+    */
+    #[test]
+    fn a_token_that_went_in_an_address_is_replaced_once_and_the_rest_kept() {
+        let name = crate::install_token::NAME;
+        let root = std::env::temp_dir().join(format!(
+            "openbot-env-install-token-{}",
+            rand::random::<u64>()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let start = |kept: &BTreeMap<String, String>| {
+            compose(
+                &intelligence(),
+                &Model::default(),
+                &engine_status(None),
+                &Ports::default(),
+                &pinned(),
+                None,
+                kept,
+            )
+        };
+        let minted_by = |env: &BTreeMap<String, String>| -> BTreeMap<String, String> {
+            MINTED
+                .iter()
+                .map(|key| ((*key).to_string(), env[*key].clone()))
+                .collect()
+        };
+        // What a Desktop from before the codes minted and stored.
+        let before = minted_by(&start(&BTreeMap::new()));
+
+        // This Desktop's first Start: the token goes, the rest stays.
+        let mut kept = before.clone();
+        assert!(crate::install_token::kept_for_start(&root, &mut kept));
+        let first = start(&kept);
+        assert_ne!(
+            first.get(name),
+            before.get(name),
+            "the token in history still opens it"
+        );
+        for key in MINTED.iter().filter(|key| **key != name) {
+            assert_eq!(first.get(*key), before.get(*key), "{key} changed");
+        }
+        crate::install_token::mark_kept_out_of_addresses(&root).unwrap();
+
+        // Every Start after it keeps the new one.
+        let mut kept = minted_by(&first);
+        assert!(!crate::install_token::kept_for_start(&root, &mut kept));
+        assert_eq!(start(&kept).get(name), first.get(name));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /**
     The artifacts store's root credentials: minted by the first Start, in a shape an S3 signature
     and the store both take (hex, 20 and 40 characters), kept by every Start after it, and put in
     the credential store, never in `.env`. The store's data outlives a Start, so a key minted again

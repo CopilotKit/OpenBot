@@ -95,6 +95,34 @@ describe("the window", () => {
       "v1.1.0",
     ]);
   });
+
+  test("counts whole days from each release's UTC publish date, whatever the hour", () => {
+    const tags = (now: string) =>
+      windowReleases(releases, new Date(now)).map((release) => release.tagName);
+    // v0.3.4 was published at 22:36 UTC on 2026-11-08. It is served through the whole of its
+    // 365th day, 2027-11-08 UTC, late that evening included, and leaves the window at midnight.
+    expect(tags("2027-11-08T23:00:00Z")).toContain("v0.3.4");
+    expect(tags("2027-11-08T23:59:59Z")).toContain("v0.3.4");
+    expect(tags("2027-11-09T00:00:00Z")).not.toContain("v0.3.4");
+    // v0.3.0 was published at 00:44 UTC on 2026-11-06: the same day counts, not the hour.
+    expect(tags("2027-11-06T00:30:00Z")).toContain("v0.3.0");
+    expect(tags("2027-11-06T23:00:00Z")).toContain("v0.3.0");
+    expect(tags("2027-11-07T00:00:01Z")).not.toContain("v0.3.0");
+  });
+
+  test("ends on the same day as a deprecation whose sunset is 365 days after the release", () => {
+    // v1.1.0 was published at 09:57 UTC on 2026-11-17; a sunset of 2027-11-17 is its shortest
+    // allowed one, and its apps are served through that day too.
+    const served = new Map([["/x", new Date("2026-11-17T09:57:15Z")]]);
+    expect(
+      sunsetViolations([{ where: "/x", sunset: "2027-11-17" }], served),
+    ).toEqual([]);
+    expect(
+      windowReleases(releases, new Date("2027-11-17T18:00:00Z")).map(
+        (release) => release.tagName,
+      ),
+    ).toEqual(["v1.1.0"]);
+  });
 });
 
 describe("a minimum app version", () => {
@@ -131,7 +159,7 @@ describe("a minimum app version", () => {
   });
 
   // Each app's first release that calls /api/v2: 1.1.0 for all four. v1.0.3's web app, Desktop,
-  // phone app and Recorder call none of it, and the addresses they did call were retired in 1.1.0.
+  // OpenBot Mobile and Recorder call none of it, and the addresses they did call were retired in 1.1.0.
   const FIRST_ONE_API_RELEASES = {
     web: "1.1.0",
     desktop: "1.1.0",

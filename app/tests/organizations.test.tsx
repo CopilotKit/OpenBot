@@ -36,6 +36,7 @@ import { signedInUser } from "@/lib/auth/queries";
 import { channelKeys } from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { configureEmbed, resetEmbedForTests } from "@/lib/embed/config";
+import { AppHotkeys } from "@/lib/hotkeys/app-hotkeys";
 import {
   currentOrganizationId,
   organizationId,
@@ -322,6 +323,7 @@ async function open(start = "/") {
     component: () => (
       <OrganizationBoundary>
         <SidebarProvider>
+          <AppHotkeys />
           <AppSidebar />
           <NewOrganizationDialog />
           <Outlet />
@@ -342,6 +344,11 @@ async function open(start = "/") {
         getParentRoute: () => rootRoute,
         path: "/channel/$channelId",
         component: () => <main>An open conversation</main>,
+      }),
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/settings",
+        component: () => <main>Settings</main>,
       }),
     ]),
   });
@@ -374,6 +381,72 @@ async function open(start = "/") {
     },
   };
 }
+
+test.each([
+  { platform: "MacIntel", modifier: "Meta", label: "⌘,", desktop: true },
+  { platform: "Win32", modifier: "Control", label: "Ctrl+,", desktop: true },
+  { platform: "Win32", modifier: "Control", label: null, desktop: false },
+])(
+  "the Settings shortcut in $platform (Desktop: $desktop)",
+  async ({ platform, modifier, label, desktop }) => {
+    const originalPlatform = Object.getOwnPropertyDescriptor(
+      navigator,
+      "platform",
+    );
+    const shell = window as Window & { __TAURI_INTERNALS__?: unknown };
+    Object.defineProperty(navigator, "platform", {
+      configurable: true,
+      value: platform,
+    });
+    if (desktop) {
+      shell.__TAURI_INTERNALS__ = {
+        invoke: async () => null,
+        transformCallback: () => 1,
+      };
+    }
+    try {
+      const app = await open();
+      const menu = await app.openAccountMenu();
+      const settings = within(menu).getByRole("menuitem", { name: "Settings" });
+      expect(settings.getAttribute("aria-keyshortcuts")).toBe(
+        desktop ? `${modifier}+,` : null,
+      );
+      expect(
+        settings.querySelector('[data-slot="dropdown-menu-shortcut"]')
+          ?.textContent ?? null,
+      ).toBe(label);
+
+      await app.person.keyboard("{Escape}");
+      const otherModifier = modifier === "Meta" ? "Control" : "Meta";
+      await app.person.keyboard(`{${otherModifier}>},{/${otherModifier}}`);
+      expect(app.router.state.location.pathname).toBe("/");
+      await app.person.keyboard(`{${modifier}>},{/${modifier}}`);
+
+      if (desktop) {
+        await waitFor(() =>
+          expect(app.router.state.location.pathname).toBe("/settings"),
+        );
+      } else {
+        expect(app.router.state.location.pathname).toBe("/");
+        await app.person.click(
+          within(await app.openAccountMenu()).getByRole("menuitem", {
+            name: "Settings",
+          }),
+        );
+        await waitFor(() =>
+          expect(app.router.state.location.pathname).toBe("/settings"),
+        );
+      }
+    } finally {
+      delete shell.__TAURI_INTERNALS__;
+      if (originalPlatform) {
+        Object.defineProperty(navigator, "platform", originalPlatform);
+      } else {
+        Reflect.deleteProperty(navigator, "platform");
+      }
+    }
+  },
+);
 
 const menuWords = (menu: HTMLElement) =>
   [...menu.querySelectorAll("[role^=menuitem]")].map((item) =>

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parsesAsUrl } from "@/lib/older-browsers";
 
 /** An HTTP header's name: the characters a header name may hold, and nothing else. */
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
@@ -19,12 +20,12 @@ export const addServerFormSchema = z
       .trim()
       .min(1, "Enter the server's address.")
       .refine(
-        (value) => URL.canParse(value),
+        (value) => parsesAsUrl(value),
         "Enter the full address, starting with https://.",
       )
       .refine(
         (value) =>
-          !URL.canParse(value) || /^https?:$/.test(new URL(value).protocol),
+          !parsesAsUrl(value) || /^https?:$/.test(new URL(value).protocol),
         "Enter a web address that starts with https://.",
       ),
     token: z.string(),
@@ -35,8 +36,21 @@ export const addServerFormSchema = z
      * says so.
      */
     tokenHeader: z.string(),
+    /**
+     * The token endpoint of the app OpenBot is part of, for a server reached as the person asking
+     * through it (hostToken on replaceApp). Offered only to an admin where getDeployment says
+     * hostTokenApps; empty adds the server the usual way. The server checks the rest.
+     */
+    hostTokenEndpoint: z.string(),
   })
   .superRefine((value, context) => {
+    const endpoint = value.hostTokenEndpoint.trim();
+    if (endpoint && !parsesAsUrl(endpoint))
+      context.addIssue({
+        code: "custom",
+        path: ["hostTokenEndpoint"],
+        message: "Enter the full address, starting with https://.",
+      });
     const header = value.tokenHeader.trim();
     if (!value.token.trim() || !header) return;
     if (header.length > 100)
@@ -55,3 +69,19 @@ export const addServerFormSchema = z
   });
 
 export type AddServerFormValues = z.infer<typeof addServerFormSchema>;
+
+/**
+ * The token endpoint of the app OpenBot is part of, and the scope it is asked for, on an app's
+ * Reach as the person asking screen. The server checks the rest (origin, https, the scope's words).
+ */
+export const hostTokenFormSchema = z.object({
+  tokenEndpoint: z
+    .string()
+    .trim()
+    .min(1, "Enter the token endpoint.")
+    .refine(
+      (value) => parsesAsUrl(value),
+      "Enter the full address, starting with https://.",
+    ),
+  scope: z.string(),
+});

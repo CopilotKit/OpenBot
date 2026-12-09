@@ -4,7 +4,7 @@ The rule is `shared/progress_reminder.py`: after five tool steps in a row that s
 person, the next model call is sent a short reminder to say a line, right after the fifth step's
 results, once per silent stretch.
 
-It goes in through the same seam as the conversation rows in `system_prompt.py`, and as the library
+It goes in through the same seam as the conversation rows in `strands_system_prompt.py`, and as the library
 adds AG-UI context: a hook on `BeforeModelCallEvent` adds it to the turns the model is about to be
 sent, and one on `AfterModelCallEvent` takes it out again. So it is in each model call and nowhere
 else: not in the history the library keeps, the snapshots it sends the browser or what Intelligence
@@ -33,7 +33,7 @@ from progress_reminder import (
     SAID,
     reminder_places,
 )
-from src.system_prompt import _merge, _undo
+from strands_system_prompt import _merge, _undo
 
 # Where the reminders a model call added are kept until it ends, on the per-thread agent.
 _APPLIED = "_openbot_progress_reminders_applied"

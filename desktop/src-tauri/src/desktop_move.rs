@@ -583,17 +583,109 @@ fn signed_in<R: tauri::Runtime>(
     let session = match kept {
         Some(session) => session,
         None => {
+            // Counted before the sign-in starts: a sign-out begun from here on stops its report.
+            let sign_outs_then = crate::desktop_connected::sign_outs(app);
             let session = crate::desktop_connected::sign_in_for_move(app, address, opened)
                 .map_err(|mut problem| {
                     problem.kind = Some("sign-in");
                     problem
                 })?;
             *state(app).signed_in.lock().unwrap() = Some(session.clone());
+            report_installation(app, &session, sign_outs_then);
             session
         }
     };
     moving::Progress::done(told, Stage::SignIn);
     Ok(session)
+}
+
+/// A fresh sign-in's report of this installation to OpenBot Cloud, and what it is checked against
+/// just before it goes (`installation_wanted`).
+pub(crate) struct InstallationReport {
+    session: std::sync::Arc<openbot_desktop_lib::connected::sign_in::Session>,
+    /// The installation's usage-data id as it was at the sign-in.
+    installation_id: String,
+    /// Sign-outs begun before the sign-in started (`desktop_connected::sign_outs`).
+    sign_outs_then: u64,
+    /// The sign-in and `RECORD_INSTALLATION_WITHIN`: nothing goes out after it.
+    until: std::time::Instant,
+}
+
+/**
+After the move's own fresh sign-in, tell OpenBot Cloud which installation this is
+(`recordDesktopInstallation`), so usage data can join what the installation did before the sign-in
+with what the person does in OpenBot Cloud. On a thread of its own: the move never waits on it. A
+sign-in kept from earlier in this run has told it already, or resumed one, so only a fresh one comes
+here. Nothing at all when usage data is not shared now.
+*/
+fn report_installation<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    session: &std::sync::Arc<openbot_desktop_lib::connected::sign_in::Session>,
+    sign_outs_then: u64,
+) {
+    let until = std::time::Instant::now() + moving::RECORD_INSTALLATION_WITHIN;
+    let Some(installation_id) = crate::desktop_telemetry::installation_id(app) else {
+        return;
+    };
+    let report = InstallationReport {
+        session: session.clone(),
+        installation_id,
+        sign_outs_then,
+        until,
+    };
+    let app = app.clone();
+    let started = std::thread::Builder::new()
+        .name("record-installation".into())
+        .spawn(move || {
+            let base = report.session.address().to_owned();
+            send_installation(&app, &report, &base);
+        });
+    if let Err(error) = started {
+        log::warn!("[move] the installation wasn't recorded: {error}");
+    }
+}
+
+/**
+Whether the report is still wanted, just before it goes: the sign-in is to OpenBot Cloud itself
+(`cloud::links_installation`, never its staging copy or a company's OpenBot); the person still
+shares usage data, and under the same id; the sign-in has not ended; no sign-out has begun since
+it started; and its time (`until`) has not passed.
+*/
+pub(crate) fn installation_wanted<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    report: &InstallationReport,
+) -> bool {
+    openbot_desktop_lib::connected::cloud::links_installation(report.session.address())
+        && crate::desktop_telemetry::installation_id(app).as_deref()
+            == Some(report.installation_id.as_str())
+        && !report.session.has_ended()
+        && crate::desktop_connected::sign_outs(app) == report.sign_outs_then
+        && std::time::Instant::now() < report.until
+}
+
+/// The report sent once to `base` (the sign-in's own address) when it is still wanted, and its
+/// outcome logged by status alone. None when it was not wanted and nothing was sent.
+pub(crate) fn send_installation<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    report: &InstallationReport,
+    base: &str,
+) -> Option<Result<(), moving::RecordRefused>> {
+    if !installation_wanted(app, report) {
+        log::info!("[move] the installation wasn't recorded: not wanted now");
+        return None;
+    }
+    let sent = moving::record_desktop_installation(
+        base,
+        &moving::SignedIn(report.session.clone()),
+        &report.installation_id,
+        report.until,
+        &|| installation_wanted(app, report),
+    );
+    match &sent {
+        Ok(()) => log::info!("[move] the installation report was accepted"),
+        Err(refused) => log::info!("[move] the installation wasn't recorded: {refused}"),
+    }
+    Some(sent)
 }
 
 fn move_now<R: tauri::Runtime>(
@@ -979,4 +1071,221 @@ fn forget_root<R: tauri::Runtime>(app: &tauri::AppHandle<R>, root: &Path) {
         *shell.root.lock().unwrap() = None;
     }
     crate::refresh_menus(app);
+}
+
+#[cfg(test)]
+mod installation_report_tests {
+    use super::*;
+    use openbot_desktop_lib::connected::{address, credentials, sign_in};
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::sync::{Arc, Mutex};
+
+    /// A stand-in OpenBot on 127.0.0.1: any refresh is handed a token, a revocation is taken, and
+    /// the installation's report is answered 204. Keeps each request's path.
+    fn openbot() -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let paths: Arc<Mutex<Vec<String>>> = Arc::default();
+        let kept = paths.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                if reader.read_line(&mut line).is_err() {
+                    continue;
+                }
+                let mut length = 0;
+                loop {
+                    let mut header = String::new();
+                    if reader.read_line(&mut header).is_err() || header.trim().is_empty() {
+                        break;
+                    }
+                    if let Some((name, value)) = header.split_once(':') {
+                        if name.eq_ignore_ascii_case("content-length") {
+                            length = value.trim().parse().unwrap_or(0);
+                        }
+                    }
+                }
+                let mut body = vec![0; length];
+                let _ = reader.read_exact(&mut body);
+                let path = line
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or_default()
+                    .to_owned();
+                let (status, answer) = if path.ends_with("/token") {
+                    (
+                        "200 OK",
+                        r#"{"access_token":"a","refresh_token":"r","expires_in":3600}"#,
+                    )
+                } else if path.ends_with("/revoke") {
+                    ("200 OK", "{}")
+                } else {
+                    ("204 No Content", "")
+                };
+                kept.lock().unwrap().push(path);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                    answer.len()
+                );
+            }
+        });
+        (address, paths)
+    }
+
+    /// A sign-in at `address` whose tokens come from the stand-in at `local`: the address the gate
+    /// reads, while the report itself goes to the stand-in (`send_installation`'s `base`).
+    fn signed_in_at(
+        address: &str,
+        local: &str,
+        store: &credentials::Store,
+    ) -> Arc<sign_in::Session> {
+        let metadata = address::Metadata {
+            authorization_endpoint: format!("{local}/authorize"),
+            token_endpoint: format!("{local}/token"),
+            revocation_endpoint: Some(format!("{local}/revoke")),
+            end_session_endpoint: None,
+            scopes: vec![],
+            window: None,
+        };
+        store.set(address, "saved").unwrap();
+        Arc::new(sign_in::resume(address, &metadata, store.clone()).unwrap())
+    }
+
+    fn reports(paths: &Arc<Mutex<Vec<String>>>) -> usize {
+        paths
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|path| path.as_str() == moving::DESKTOP_INSTALLATIONS_PATH)
+            .count()
+    }
+
+    /**
+    The move's report of the installation goes only while every check holds just before it goes: a
+    sign-in to OpenBot Cloud itself, usage data still shared under the same id, the sign-in not
+    ended, no sign-out begun since it started, and within its 20 seconds (a deadline handed in, so
+    the test does not wait). Each failing check sends nothing at all; with all of them holding, one
+    report goes.
+    */
+    #[test]
+    fn the_moves_report_goes_only_while_every_check_holds() {
+        if crate::test_support::isolated_process(
+            "desktop_move::installation_report_tests::the_moves_report_goes_only_while_every_check_holds",
+        ) {
+            return;
+        }
+        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
+        std::env::remove_var("DO_NOT_TRACK");
+        openbot_desktop_lib::usage_data::set_off(false);
+        let app = tauri::test::mock_builder()
+            .manage(Shell::default())
+            .manage(crate::desktop_telemetry::DesktopTelemetry::for_tests(
+                crate::test_support::temp_root("move-report-telemetry"),
+                true,
+            ))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let store = credentials::Store::of(keyring_core::mock::Store::new().unwrap());
+        crate::desktop_connected::use_for_test(
+            app,
+            crate::test_support::temp_root("move-report-config"),
+            store.clone(),
+        );
+        let (local, paths) = openbot();
+        let id = crate::desktop_telemetry::installation_id(app).unwrap();
+        let report = |address: &str| InstallationReport {
+            session: signed_in_at(address, &local, &store),
+            installation_id: id.clone(),
+            sign_outs_then: crate::desktop_connected::sign_outs(app),
+            until: std::time::Instant::now() + moving::RECORD_INSTALLATION_WITHIN,
+        };
+        let send = |report: &InstallationReport| send_installation(app, report, &local);
+
+        // Every check holds: one report, recorded.
+        let cloud = report("https://api.open.bot");
+        assert_eq!(send(&cloud), Some(Ok(())));
+        assert_eq!(reports(&paths), 1);
+
+        // OpenBot Cloud's staging copy, and a company's OpenBot: nothing.
+        for elsewhere in [
+            "https://api-staging.open.bot",
+            "https://openbot.example.com",
+        ] {
+            assert_eq!(send(&report(elsewhere)), None, "{elsewhere}");
+        }
+        assert_eq!(reports(&paths), 1);
+
+        // Usage data turned off in Settings, or by either environment opt-out: nothing.
+        openbot_desktop_lib::usage_data::set_off(true);
+        assert_eq!(send(&cloud), None);
+        openbot_desktop_lib::usage_data::set_off(false);
+        for variable in ["COPILOTKIT_TELEMETRY_DISABLED", "DO_NOT_TRACK"] {
+            std::env::set_var(variable, "1");
+            assert_eq!(send(&cloud), None, "{variable}");
+            std::env::remove_var(variable);
+        }
+        assert_eq!(reports(&paths), 1);
+
+        // Another id than the one read at the sign-in (off and on again makes a new one): nothing.
+        let other_id = InstallationReport {
+            installation_id: "0b6e2d4f-1c88-4a35-8e1b-3f2c9a648c7d".into(),
+            ..report("https://api.open.bot")
+        };
+        assert_eq!(send(&other_id), None);
+
+        // Past its 20 seconds: nothing.
+        let late = InstallationReport {
+            until: std::time::Instant::now() - std::time::Duration::from_millis(1),
+            ..report("https://api.open.bot")
+        };
+        assert_eq!(send(&late), None);
+        assert_eq!(reports(&paths), 1);
+
+        // A sign-out begun since the sign-in started: nothing, and each one is counted.
+        let before = report("https://api.open.bot");
+        let counted = crate::desktop_connected::sign_outs(app);
+        crate::desktop_connected::sign_out_now(app);
+        assert_eq!(crate::desktop_connected::sign_outs(app), counted + 1);
+        assert_eq!(send(&before), None);
+        assert_eq!(reports(&paths), 1);
+
+        // The sign-in itself ended: nothing.
+        let ended = report("https://api.open.bot");
+        ended.session.sign_out(|_| Ok(())).unwrap();
+        assert!(ended.session.has_ended());
+        assert_eq!(send(&ended), None);
+        assert_eq!(reports(&paths), 1);
+
+        // And with every check holding again, it goes again: the checks above are what stopped it.
+        assert_eq!(send(&report("https://my.open.bot")), Some(Ok(())));
+        assert_eq!(reports(&paths), 2);
+    }
+
+    /// Only the move's own fresh sign-in reports the installation: a sign-in kept from earlier in
+    /// the run told it already, or was resumed, and never sends.
+    #[test]
+    fn only_the_moves_fresh_sign_in_reports_the_installation() {
+        let source = include_str!("desktop_move.rs");
+        let code = &source[..source.find("mod installation_report_tests").unwrap()];
+        assert_eq!(code.matches("report_installation(app, ").count(), 1);
+        let signed_in = &code[code.find("fn signed_in<").unwrap()..];
+        let signed_in = &signed_in[..signed_in.find("\n}\n").unwrap()];
+        let fresh = signed_in.find("None => {").unwrap();
+        let sign_in = signed_in
+            .find("sign_in_for_move(app, address, opened)")
+            .unwrap();
+        let reported = signed_in
+            .find("report_installation(app, &session, sign_outs_then);")
+            .unwrap();
+        assert!(fresh < sign_in && sign_in < reported);
+        let counted = signed_in
+            .find("let sign_outs_then = crate::desktop_connected::sign_outs(app);")
+            .unwrap();
+        assert!(fresh < counted && counted < sign_in);
+        assert!(!signed_in[..fresh].contains("report_installation"));
+    }
 }

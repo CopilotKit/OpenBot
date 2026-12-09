@@ -12,7 +12,6 @@ import {
   KEY_FOR_OWN_CALLS,
   PluginToolPage,
 } from "@/components/manage/plugin-tool-page";
-import { agentKeys } from "@/lib/agents/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { pluginKeys } from "@/lib/plugins/queries";
 import {
@@ -21,6 +20,7 @@ import {
   seedAppReads,
   type TodayServer,
 } from "./apps-api";
+import { answerBotsPage, listedBot } from "./bots-list-server";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -81,33 +81,25 @@ const fixture: AppsFixture = {
 };
 
 const bots = [
-  {
-    id: "connected",
+  listedBot("connected", {
     name: "Fernhill Ranger",
-    hidden: false,
+    mine: true,
+    withheld: false,
     endpoint: "http://127.0.0.1:20450/chat/",
-    builtIn: false,
-    keyFromOpenBot: false,
-    hasCallbackToken: false,
-  },
-  {
-    id: "in-openbot",
+  }),
+  listedBot("in-openbot", {
     name: "Personal Assistant",
-    hidden: false,
-    endpoint: null,
+    mine: true,
+    withheld: false,
     builtIn: true,
-    keyFromOpenBot: false,
-    hasCallbackToken: false,
-  },
-  {
-    id: "connected-with-key",
+  }),
+  listedBot("connected-with-key", {
     name: "Fernhill Warden",
-    hidden: false,
+    mine: true,
+    withheld: false,
     endpoint: "http://127.0.0.1:20451/",
-    builtIn: false,
-    keyFromOpenBot: false,
     hasCallbackToken: true,
-  },
+  }),
 ];
 
 const originalFetch = global.fetch;
@@ -119,6 +111,7 @@ function draw() {
   global.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
       answerAppsApi(input, init, fixture) ??
+      answerBotsPage(input, init, bots) ??
       new Response(null, { status: 404 }),
     { preconnect: originalFetch.preconnect },
   );
@@ -133,8 +126,6 @@ function draw() {
   });
   seedAppReads(client, fixture);
   client.setQueryData(pluginKeys.connections(), { connections: [] });
-  client.setQueryData(agentKeys.list(false), bots);
-  client.setQueryData(agentKeys.list(true), []);
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ["/"] }),
     routeTree: createRootRoute({

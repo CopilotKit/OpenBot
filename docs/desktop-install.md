@@ -37,7 +37,10 @@ The access token and the organisation the person picked are added only to reques
 API (`/api/...` and `/.well-known/...`); the app's pages and files, and anything else the same host
 name serves, such as another service's socket, are passed on without them. The relay answers only its own `127.0.0.1:<port>`, only to the
 window (a secret made for each run, carried in a cookie the relay sets), and never follows a
-redirect to another host.
+redirect to another host. It listens at the port it had last time, kept in `relay.json` beside
+`connection.json`, so the window's origin, and the settings the app keeps in the browser's storage
+there, stay the same through a quit and an update; only when another program has that port does it
+take a new one, which it keeps from then on.
 
 What is about OpenBot on this computer is not there while the app is connected:
 
@@ -147,6 +150,13 @@ including queues written by older desktop versions. The personal-edition runtime
 current UUID through `CPK_TELEMETRY_ID` when it starts. Only the native desktop launch selects the
 separate telemetry Compose override; shared Compose and Enterprise charts are unchanged. The handoff
 adds no readable PII or user content. Opaque account linking is pseudonymous, not anonymous.
+
+A sign-in to OpenBot Cloud, while the person shares usage data, also tells OpenBot Cloud the
+installation id (the UUID above) once: OpenBot Cloud's page sends it after the window's sign-in, and the desktop
+sends it after Move to Cloud's. It joins this installation's events with OpenBot Cloud's pseudonym
+for the person. Only OpenBot Cloud's own address is told, never a company's OpenBot or Cloud's
+staging copy, since sharing usage data is consent to CopilotKit
+([OpenBot Cloud sign-in link](../desktop/TELEMETRY.md#openbot-cloud-sign-in-link)).
 
 Nothing here can keep OpenBot from opening. Sign-in and Start never wait for `telemetry link`: Start
 hands the runtime the identity as it stands and links afterwards, so an account change found then

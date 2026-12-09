@@ -14,13 +14,19 @@ own repository:
 | `mastra.svg` | The glyph from Mastra's own favicon, [mastra.ai/favicon/new-brand/icon.svg](https://mastra.ai/favicon/new-brand/icon.svg) (downloaded 2026-11-18), the mark from its November 2025 [rebrand](https://mastra.ai/blog/rebrand). Its path is verbatim; the black tile behind it is dropped and the glyph drawn in `currentColor`, scaled into the 24-unit box, with a `<title>` and `1em` sizing. The lobehub set still has the old orb, so `shared/marks.test.ts` pins this path |
 | `kubernetes.svg` | The Kubernetes icon from the CNCF's own artwork repository, [`cncf/artwork`](https://github.com/cncf/artwork) `projects/kubernetes/icon/color/kubernetes-icon-color.svg`, verbatim apart from a `<title>`. Used under the Linux Foundation's trademark usage guidelines, to name the project |
 | `trustedrouter.svg` | TrustedRouter's own monochrome mark, `trustedrouter-mono.svg` from the public media kit at [trustedrouter.com/media-kit](https://trustedrouter.com/media-kit) (downloaded 2026-11-19), verbatim apart from a `<title>` and `1em` sizing. It is already drawn in `currentColor` in the 24-unit box |
-| `privatemode.svg` | Placeholder lock glyph pending Privatemode's own mark |
+| `privatemode.svg` | Privatemode AI's own mark, `logo-pmai-bare.svg`, supplied by Privatemode AI (Edgeless Systems) for this use on 2026-12-07. Its path is verbatim; the fill is `currentColor` and the view box is squared around it, with a `<title>` and `1em` sizing |
 
 The clouds on Desktop's OpenBot for Business choice come from that set too, as its colour marks:
 `aws.svg` (`aws-color.svg`), `azure.svg` (`azure-color.svg`) and `google-cloud.svg`
 (`googlecloud-color.svg`), all from `@lobehub/icons-static-svg@1.103.0`, verbatim. Each names a
 cloud OpenBot for Business can run on, beside the words "Your own cloud or on-prem", and nothing
-more: no badge, no claim of partnership.
+more: no badge, no claim of partnership. The web app's OpenBot Cloud sign-in shows the same four
+clouds under Self-hosted in one muted colour, so it draws their single-colour marks inline in
+`currentColor` (`app/src/components/edition/self-hosted-marks.tsx`, from Simple Icons, CC0): an
+`<img>` of these colour files can't take the text colour.
+
+`cloudflare.svg` is that set's single-colour Cloudflare mark (`cloudflare.svg`, same version),
+verbatim. It marks the Cloudflare row and its "Sign in with" button.
 
 Google has two from that set. `google.svg` is the single-colour G the model rows use.
 `google-color.svg` is the standard colour G, and it is the one that goes beside a sign-in: Google's

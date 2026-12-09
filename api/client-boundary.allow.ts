@@ -133,6 +133,11 @@ export const STAYS: { prefix: string; rule: Rule; why: string }[] = [
     why: "released Desktop shells, 1.0.2 and 1.0.3, hand a Recorder its connect code here",
   },
   {
+    prefix: "/api/me",
+    rule: "sign-in-protocol",
+    why: "who an app's access token belongs to, one of the four addresses outside /api/v2 the API's token scheme names (people:read), and the one that answers somebody in no organization",
+  },
+  {
     prefix: "/api/attachments",
     rule: "stored-format",
     why: "the form a sent message keeps its attachment in",
@@ -152,12 +157,24 @@ export const STAYS: { prefix: string; rule: Rule; why: string }[] = [
 
 /** What stays outside the generated client for good. */
 export const ALLOWED: Allowed[] = [
+  {
+    file: "app/src/components/manage/host-token-page.tsx",
+    what: "/.well-known/jwks.json",
+    rule: "before-sign-in",
+    why: "shown, never requested: where OpenBot publishes the key a host's token endpoint must trust",
+  },
   // The transports every request goes through.
   {
     file: "app/src/lib/client.ts",
     what: "fetch()",
     rule: "transport",
     why: "the app's one request function, which the generated client's mutator calls",
+  },
+  {
+    file: "app/src/lib/client.ts",
+    what: "new XMLHttpRequest()",
+    rule: "transport",
+    why: "the app's one request function, sending a request whose caller follows its upload's progress, which fetch reports in no browser",
   },
   {
     file: "app/serve.ts",
@@ -233,6 +250,30 @@ export const ALLOWED: Allowed[] = [
     why: "Better Auth's own address for the organization a session works in, which switching sets",
   },
   {
+    file: "mobile/src/auth.ts",
+    what: "fetch()",
+    rule: "sign-in-protocol",
+    why: "the phone's OAuth sign-in: the discovery document, the code's exchange, the refresh token's rotation and revocation at sign-out",
+  },
+  {
+    file: "mobile/src/oauth.ts",
+    what: "/.well-known/oauth-authorization-server/api/auth",
+    rule: "before-sign-in",
+    why: "OAuth's discovery document, which names the sign-in's addresses and scopes",
+  },
+  {
+    file: "mobile/src/oauth.ts",
+    what: "/api/auth/signed-out",
+    rule: "sign-in-protocol",
+    why: "the page OpenBot's backend serves to a browser coming back from ending its session, which the phone's sign-out on Android names as where to come back to (?app=1 sends it on to the app)",
+  },
+  {
+    file: "mobile/src/auth.ts",
+    what: "/api/me",
+    rule: "sign-in-protocol",
+    why: "who an access token belongs to, the address the API's token scheme names for an app's sign-in, asked once each time the phone signs in or opens",
+  },
+  {
     file: "app/src/artifacts-host/host-page.tsx",
     what: "/api/auth/artifacts-host/start?{}",
     rule: "sign-in-protocol",
@@ -289,8 +330,9 @@ export const ALLOWED: Allowed[] = [
   },
   {
     file: "app/src/lib/copilot/thread-messages.ts",
-    // The last slot is `&after=<id>` when the screen already has the history up to that message.
-    what: "/api/copilotkit/threads/{}/messages?agentId={}{}",
+    // `agentId`, then `after=<id>` when the screen already has the history up to that message, or
+    // `before=<id>` for an older page, and `limit` for a page of a long conversation.
+    what: "/api/copilotkit/threads/{}/messages?{}",
     rule: "runtime",
     why: "a conversation's stored runs, read back from the runtime to replay them",
   },
@@ -390,6 +432,12 @@ export const ALLOWED: Allowed[] = [
     why: "the model gateway Desktop gives every engine, which presents the gateway token",
   },
   {
+    file: "shared/model-pass.ts",
+    what: "/api/model-provider/",
+    rule: "machine-credential",
+    why: "the model gateway's root, where a TypeScript engine trades a run's refresh credential for a new pass (`/pass`)",
+  },
+  {
     file: "desktop/src-tauri/src/learning_model.rs",
     what: "/api/learning-model/v1",
     rule: "machine-credential",
@@ -403,9 +451,9 @@ export const ALLOWED: Allowed[] = [
   },
   {
     file: "desktop/src-tauri/src/move_to_cloud.rs",
-    what: /^\/api\/v2\/(people\/me\/organizations|organizations\/\{\}\{path\})$/,
+    what: /^\/api\/v2\/(people\/me\/(organizations|desktop-installations)|organizations\/\{\}\{path\})$/,
     rule: "hand-built-v2",
-    why: "the move to OpenBot Cloud, from Rust, which has no generated client: the export from the OpenBot on this computer and the import into OpenBot Cloud, in the organization each answers for the person",
+    why: "the move to OpenBot Cloud, from Rust, which has no generated client: the export from the OpenBot on this computer and the import into OpenBot Cloud, in the organization each answers for the person, and the installation told to OpenBot Cloud after the move's sign-in (recordDesktopInstallation, held to the spec by api/openapi-desktop-installations.test.ts)",
   },
   {
     file: "desktop/src-tauri/src/move_to_cloud/tests.rs",
@@ -519,6 +567,18 @@ export const ALLOWED: Allowed[] = [
     what: "fetch()",
     rule: "third-party",
     why: "GitHub's API, for a CI job's log, never OpenBot's server",
+  },
+  {
+    file: "scripts/flaky-tests.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "GitHub's API, for the open flaky-test issues that set a test aside, never OpenBot's server",
+  },
+  {
+    file: "scripts/flaky-tests-watch.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "GitHub's API, for the notes CI's test jobs left on a run, never OpenBot's server",
   },
   {
     file: "scripts/model-compat.ts",

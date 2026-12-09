@@ -90,6 +90,7 @@ test("a rebuilt but identical tool row is the same row", () => {
     inFlight: false,
     latest: false,
     spokeAfter: false,
+    recovered: new Set<string>(),
   };
   expect(
     sameToolRow(
@@ -126,6 +127,19 @@ test("a rebuilt but identical tool row is the same row", () => {
     sameToolRow(
       { ...props, inFlight: true, steps: [step("a")] },
       { ...props, steps: [step("a")] },
+    ),
+  ).toBe(false);
+  // A rebuilt set says nothing new; a step its turn has now got past does, and the row redraws.
+  expect(
+    sameToolRow(
+      { ...props, steps: [step("a", "done")] },
+      { ...props, recovered: new Set<string>(), steps: [step("a", "done")] },
+    ),
+  ).toBe(true);
+  expect(
+    sameToolRow(
+      { ...props, steps: [step("a", "done")] },
+      { ...props, recovered: new Set(["a"]), steps: [step("a", "done")] },
     ),
   ).toBe(false);
 });

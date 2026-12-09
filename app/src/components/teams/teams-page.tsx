@@ -97,7 +97,7 @@ function Teams({ paths }: { paths: TeamPaths }) {
         </p>
       ) : teams.length === 0 && query ? (
         <PageEmpty icon={IconSearch} title="No matches">
-          {`No team matches "${query}".`}
+          {`No team matches "${query}". Clear the search to see them all.`}
         </PageEmpty>
       ) : teams.length === 0 ? (
         <PageEmpty

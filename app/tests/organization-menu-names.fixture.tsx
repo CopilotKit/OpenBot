@@ -135,10 +135,7 @@ function StripWithAccount() {
                 </DropdownMenuItem>
                 <HelpMenu itemClassName={accountMenuItemClassName} />
                 <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className={accountMenuItemClassName}
-                  variant="destructive"
-                >
+                <DropdownMenuItem className={accountMenuItemClassName}>
                   <IconLogout />
                   Sign out
                 </DropdownMenuItem>

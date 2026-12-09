@@ -454,7 +454,7 @@ paths:
           in: query
           deprecated: true
           x-deprecation-date: 2026-12-01
-          x-sunset: 2027-12-01
+          x-sunset: 2027-12-02
           description: >-
             Deprecated: send the actions in a body with readBotApp (POST
             /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/read)

@@ -67,6 +67,7 @@ import {
   sentInvitationLine,
 } from "@/lib/organizations/words";
 import { SEARCH_MAX } from "@/lib/people/queries";
+import { usePublicAppAddress } from "@/lib/public-address";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
@@ -184,7 +185,7 @@ export function SentInvitationsSection({
         </p>
       ) : rows.length === 0 && query ? (
         <PageEmpty icon={IconSearch} title="No matches">
-          {`No invitation matches "${query}".`}
+          {`No invitation matches "${query}". Clear the search to see them all.`}
         </PageEmpty>
       ) : rows.length === 0 ? (
         <PageEmpty icon={IconMail} title="No invitations">
@@ -245,13 +246,15 @@ function SentInvitationRow({
 }) {
   const cancel = useMutation(cancelSentInvitationMutationOptions(queryClient));
   const [copyFailed, setCopyFailed] = useState(false);
-  const link = invitationLink(invitation.id);
+  const link = invitationLink(invitation.id, usePublicAppAddress());
   return (
     <>
       <Item size="sm">
         <ItemContent className="min-w-0">
-          <ItemTitle>
-            <span className="truncate">{invitation.email}</span>
+          <ItemTitle className="line-clamp-none">
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              {invitation.email}
+            </span>
           </ItemTitle>
           <ItemDescription>{sentInvitationLine(invitation)}</ItemDescription>
         </ItemContent>
@@ -482,7 +485,7 @@ function InvitationSent({
 }) {
   const [copyFailed, setCopyFailed] = useState(false);
   const { email, id } = sent.invitation;
-  const link = invitationLink(id);
+  const link = invitationLink(id, usePublicAppAddress());
   return (
     <>
       <DialogHeader>

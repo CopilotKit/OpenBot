@@ -4,14 +4,29 @@
 import type { Authoring } from "./authoring";
 import type { BoundariesInputLabels } from "./boundariesInputLabels";
 import type { BoundaryMode } from "./boundaryMode";
+import type { BoundaryRuleInput } from "./boundaryRuleInput";
 
+/**
+ * The boundaries to save. With `rules`, the rules are exactly those, in that order, and `deny`, `allow` and `labels` are ignored. Without it, `deny` and `allow` replace the rules that have a CEL form, and a rule that has none is kept as it is.
+ */
 export interface BoundariesInput {
   mode: BoundaryMode;
-  /** The deny rules, each a CEL expression. One added here must be one OpenBot can evaluate. */
+  /** Every rule, forbid and permit, in order. A rule added here must be one OpenBot can check. */
+  rules?: BoundaryRuleInput[];
+  /**
+   * Deprecated. Send `rules` instead. The deny rules, each a CEL expression. One added here must be one OpenBot can evaluate.
+   * @deprecated
+   */
   deny?: string[];
-  /** The allow rules, each a CEL expression. Empty permits nothing. */
+  /**
+   * Deprecated. Send `rules` instead. The allow rules, each a CEL expression. Empty permits nothing.
+   * @deprecated
+   */
   allow?: string[];
-  /** Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped. */
+  /**
+   * Deprecated. Send `rules` instead. Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.
+   * @deprecated
+   */
   labels?: BoundariesInputLabels;
   authoring?: Authoring;
 }

@@ -1,14 +1,10 @@
-import { Redirect, useLocalSearchParams } from "expo-router";
-import { useCallback, useState } from "react";
-import {
-  Alert,
-  Button,
-  Pressable,
-  Switch,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import MenuView from "@expo/ui/community/menu";
+import { Redirect, Stack, useLocalSearchParams } from "expo-router";
+import { Button } from "heroui-native/button";
+import { Input } from "heroui-native/input";
+import { TextField } from "heroui-native/text-field";
+import { useState } from "react";
+import { Alert, View } from "react-native";
 import {
   type ApprovalRule,
   BEHAVIOUR_LABELS,
@@ -25,51 +21,25 @@ import {
 } from "../src/api/generated/approvals/approvals";
 import { authClient } from "../src/auth";
 import {
-  card,
-  colors,
-  heading,
-  input,
-  muted,
-  Problem,
-  Screen,
+  ChoiceList,
+  Icon,
+  Notice,
+  Row,
+  Rows,
+  ScrollScreen,
   Section,
-  useAction,
-} from "../src/ui";
+  Text,
+  Toggle,
+} from "../src/components";
+import { IconSelector } from "../src/icons";
+import { useAction } from "../src/use-action";
+import { useFocusRefresh } from "../src/use-focus-refresh";
 import { useLoad } from "../src/use-load";
+import { usePull } from "../src/use-pull";
 
-const BEHAVIOURS = Object.keys(BEHAVIOUR_LABELS) as RuleBehaviour[];
-
-function BehaviourPicker({
-  value,
-  disabled,
-  onChange,
-}: {
-  value: RuleBehaviour;
-  disabled?: boolean;
-  onChange: (value: RuleBehaviour) => void;
-}) {
-  return (
-    <View accessibilityRole="radiogroup" style={{ gap: 6 }}>
-      {BEHAVIOURS.map((behaviour) => (
-        <Pressable
-          key={behaviour}
-          accessibilityRole="radio"
-          accessibilityState={{ checked: value === behaviour, disabled }}
-          disabled={disabled}
-          onPress={() => onChange(behaviour)}
-          style={{
-            borderWidth: value === behaviour ? 2 : 1,
-            borderColor: value === behaviour ? colors.link : colors.border,
-            borderRadius: 8,
-            padding: 10,
-          }}
-        >
-          <Text>{BEHAVIOUR_LABELS[behaviour]}</Text>
-        </Pressable>
-      ))}
-    </View>
-  );
-}
+const BEHAVIOURS = (Object.keys(BEHAVIOUR_LABELS) as RuleBehaviour[]).map(
+  (value) => ({ value, label: BEHAVIOUR_LABELS[value] }),
+);
 
 const describe = (rule: ApprovalRule) =>
   [
@@ -80,15 +50,26 @@ const describe = (rule: ApprovalRule) =>
     .filter(Boolean)
     .join(" · ");
 
-/** Custom rules: what a Bot may do without asking, and the ask-first switches. */
+/**
+ * Custom rules: what a Bot may do without asking, and the ask-first switches. Opened from a Bot, the header says
+ * "Custom rules"; opened from Account, for every Bot, it says "Approvals", as the web app's settings do. The page
+ * opens on the switches, then the team's rules, yours, and adding one.
+ * Each of your rules is a row that opens the platform's menu: what a Bot does with it, and Remove.
+ */
 export default function RulesScreen() {
   const { botId = "*" } = useLocalSearchParams<{ botId?: string }>();
   const { data: session, isPending } = authClient.useSession();
   const action = useAction();
   const [toolRef, setToolRef] = useState("");
   const [behaviour, setBehaviour] = useState<RuleBehaviour>("ask");
-  const load = useCallback(() => loadApprovalSettings(), []);
-  const settings = useLoad(load, Boolean(session));
+  const [rowWidth, setRowWidth] = useState(0);
+  const settings = useLoad(
+    { queryKey: ["approvalSettings"], queryFn: loadApprovalSettings },
+    Boolean(session),
+  );
+  const pull = usePull(settings.refresh);
+  // Rules change on the web app too, and no event says so: read again when the screen is back in view.
+  useFocusRefresh(settings.refresh);
   if (!session && !isPending) return <Redirect href="/" />;
   const data = settings.data;
   const rules = data?.rules.filter(
@@ -113,130 +94,189 @@ export default function RulesScreen() {
       await settings.refresh();
     });
 
+  const confirmRemove = (rule: ApprovalRule) =>
+    Alert.alert("Remove this rule?", describe(rule), [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Remove",
+        style: "destructive",
+        onPress: () => {
+          void action.run(rule.id, async () => {
+            await deletePersonApprovalRule(ORGANIZATION_ID, ME, rule.id);
+            await settings.refresh();
+          });
+        },
+      },
+    ]);
+
   return (
-    <Screen
-      refreshing={settings.pending}
-      onRefresh={() => void settings.refresh()}
-    >
-      <Text style={heading}>Custom rules</Text>
-      <Problem message={action.error || settings.error} />
-      {data?.preferences && (
-        <View style={card}>
-          <View
-            style={{
-              flexDirection: "row",
-              justifyContent: "space-between",
-              alignItems: "center",
-            }}
-          >
-            <Text style={{ flex: 1 }}>Ask before acting on my behalf</Text>
-            <Switch
-              accessibilityLabel="Ask before acting on my behalf"
-              value={data.preferences.enabled}
-              disabled={Boolean(action.busy)}
-              onValueChange={(enabled) => {
-                void setPreference({ enabled });
-              }}
-            />
-          </View>
-          <View
-            style={{
-              flexDirection: "row",
-              justifyContent: "space-between",
-              alignItems: "center",
-            }}
-          >
-            <Text style={{ flex: 1 }}>
-              Auto-review low-risk actions
-              {data.team?.enforceAutoReview ? " (required by your team)" : ""}
-            </Text>
-            <Switch
-              accessibilityLabel="Auto-review low-risk actions"
-              value={data.preferences.autoReview}
-              disabled={
-                Boolean(action.busy) || Boolean(data.team?.enforceAutoReview)
-              }
-              onValueChange={(autoReview) => {
-                void setPreference({ autoReview });
-              }}
-            />
-          </View>
-        </View>
-      )}
-      {teamRules && teamRules.length > 0 && (
+    <ScrollScreen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
+      <Stack.Screen
+        options={{ title: botId === "*" ? "Approvals" : "Custom rules" }}
+      />
+      <Notice message={action.error || settings.error || undefined} />
+      {data?.preferences ? (
+        <Rows iconless>
+          <Row
+            title="Ask before acting on my behalf"
+            trailing={
+              <Toggle
+                label="Ask before acting on my behalf"
+                value={data.preferences.enabled}
+                disabled={Boolean(action.busy)}
+                onValueChange={(enabled) => {
+                  void setPreference({ enabled });
+                }}
+              />
+            }
+          />
+          <Row
+            title="Auto-review low-risk actions"
+            description={
+              data.team?.enforceAutoReview ? "Required by your team" : undefined
+            }
+            trailing={
+              <Toggle
+                label="Auto-review low-risk actions"
+                value={data.preferences.autoReview}
+                disabled={
+                  Boolean(action.busy) || Boolean(data.team?.enforceAutoReview)
+                }
+                onValueChange={(autoReview) => {
+                  void setPreference({ autoReview });
+                }}
+              />
+            }
+          />
+        </Rows>
+      ) : null}
+      {teamRules && teamRules.length > 0 ? (
         <Section title="Team rules">
-          {teamRules.map((rule) => (
-            <View key={rule.id} style={card}>
-              <Text style={{ fontWeight: "600" }}>{describe(rule)}</Text>
-              <Text style={muted}>
-                {BEHAVIOUR_LABELS[rule.behaviour]} · set by your team
-              </Text>
-            </View>
-          ))}
+          <Rows iconless>
+            {teamRules.map((rule) => (
+              <Row
+                key={rule.id}
+                title={describe(rule)}
+                description={`${BEHAVIOUR_LABELS[rule.behaviour]} · Set by your team`}
+              />
+            ))}
+          </Rows>
         </Section>
-      )}
+      ) : null}
       <Section title="Your rules">
-        {!editable && (
-          <Text style={muted}>
+        {!editable ? (
+          <Text tone="muted" className="px-1 text-sm">
             Your workspace has switched custom rules off.
           </Text>
-        )}
-        {rules?.length === 0 && <Text style={muted}>No rules yet.</Text>}
-        {rules?.map((rule) => (
-          <View key={rule.id} style={card}>
-            <Text style={{ fontWeight: "600" }}>{describe(rule)}</Text>
-            {rule.botId === "*" && <Text style={muted}>Every Bot</Text>}
-            <BehaviourPicker
-              value={rule.behaviour}
-              disabled={!editable || Boolean(action.busy)}
-              onChange={(next) => {
-                if (next !== rule.behaviour) void changeRule(rule, next);
-              }}
-            />
-            <Button
-              title="Remove rule"
-              color={colors.error}
-              disabled={Boolean(action.busy)}
-              onPress={() =>
-                Alert.alert("Remove this rule?", describe(rule), [
-                  { text: "Cancel", style: "cancel" },
-                  {
-                    text: "Remove",
-                    style: "destructive",
-                    onPress: () => {
-                      void action.run(rule.id, async () => {
-                        await deletePersonApprovalRule(
-                          ORGANIZATION_ID,
-                          ME,
-                          rule.id,
-                        );
-                        await settings.refresh();
-                      });
-                    },
-                  },
-                ])
-              }
-            />
+        ) : null}
+        {rules?.length === 0 ? (
+          <Text tone="muted" className="px-1 text-sm">
+            No rules yet.
+          </Text>
+        ) : null}
+        {rules?.length ? (
+          <View
+            onLayout={(event) =>
+              // Inside the card's hairline border.
+              setRowWidth(event.nativeEvent.layout.width - 2)
+            }
+          >
+            <Rows iconless>
+              {rules.map((rule) => {
+                const row = (
+                  <Row
+                    title={describe(rule)}
+                    description={[
+                      BEHAVIOUR_LABELS[rule.behaviour],
+                      rule.botId === "*" ? "Every Bot" : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    trailing={
+                      editable ? (
+                        <Icon
+                          icon={IconSelector}
+                          size={16}
+                          color="accent-muted"
+                        />
+                      ) : undefined
+                    }
+                  />
+                );
+                if (!editable || action.busy)
+                  return <View key={rule.id}>{row}</View>;
+                return (
+                  <MenuView
+                    key={rule.id}
+                    title={describe(rule)}
+                    actions={[
+                      {
+                        id: "behaviour",
+                        title: "What a Bot does with it",
+                        displayInline: true,
+                        subactions: BEHAVIOURS.map((option) => ({
+                          id: option.value,
+                          title: option.label,
+                          state: option.value === rule.behaviour ? "on" : "off",
+                        })),
+                      },
+                      {
+                        id: "remove",
+                        title: "Remove rule",
+                        attributes: { destructive: true },
+                      },
+                    ]}
+                    onPressAction={({ nativeEvent }) => {
+                      const picked = nativeEvent.event;
+                      if (picked === "remove") return confirmRemove(rule);
+                      const next = BEHAVIOURS.find(
+                        (option) => option.value === picked,
+                      );
+                      if (next && next.value !== rule.behaviour)
+                        void changeRule(rule, next.value);
+                    }}
+                  >
+                    <View
+                      // The menu sizes itself to its trigger, so the row says its own width to reach the card's edge.
+                      style={rowWidth ? { width: rowWidth } : undefined}
+                      accessible
+                      accessibilityRole="button"
+                      accessibilityLabel={`${describe(rule)}, ${BEHAVIOUR_LABELS[rule.behaviour]}`}
+                      accessibilityHint="Change what a Bot does with it, or remove it"
+                    >
+                      {row}
+                    </View>
+                  </MenuView>
+                );
+              })}
+            </Rows>
           </View>
-        ))}
+        ) : null}
       </Section>
-      {editable && (
+      {editable ? (
         <Section title="Add a rule">
-          <View style={card}>
-            <TextInput
-              accessibilityLabel="Tool or app"
-              placeholder="Tool or app, such as gmail/send_email or *"
-              autoCapitalize="none"
-              autoCorrect={false}
-              value={toolRef}
-              onChangeText={setToolRef}
-              maxLength={300}
-              style={input}
+          <View className="gap-3">
+            <TextField>
+              <Input
+                accessibilityLabel="Tool or app"
+                placeholder="Tool or app: gmail/send_email, or * for any"
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={toolRef}
+                onChangeText={setToolRef}
+                maxLength={300}
+              />
+            </TextField>
+            <ChoiceList
+              label="What a Bot does with it"
+              options={BEHAVIOURS}
+              value={behaviour}
+              onChange={setBehaviour}
             />
-            <BehaviourPicker value={behaviour} onChange={setBehaviour} />
             <Button
-              title="Add rule"
-              disabled={Boolean(action.busy) || !toolRef.trim()}
+              size="sm"
+              className="self-end"
+              isDisabled={Boolean(action.busy) || !toolRef.trim()}
               onPress={() => {
                 void action.run("add", async () => {
                   await createPersonApprovalRule(ORGANIZATION_ID, ME, {
@@ -248,10 +288,12 @@ export default function RulesScreen() {
                   await settings.refresh();
                 });
               }}
-            />
+            >
+              {action.busy === "add" ? "Adding…" : "Add rule"}
+            </Button>
           </View>
         </Section>
-      )}
-    </Screen>
+      ) : null}
+    </ScrollScreen>
   );
 }

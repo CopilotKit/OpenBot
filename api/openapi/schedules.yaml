@@ -12,14 +12,18 @@ paths:
       operationId: listRoutines
       summary: List routines
       description: Return one page of the caller's own routines, newest first. A
-        routine that runs a goal names it in goalId. A missing cursor starts at
-        the first page and nextCursor null ends the list.
+        routine that runs a goal names it in goalId. With botId, only that
+        Bot's. A server from before botId answers every routine, so a client
+        keeps its own check on each routine's botId. A missing cursor starts at
+        the first page and nextCursor null ends the list. One routine by its id
+        is getRoutine.
       security:
         - webSession: []
         - appOAuth:
             - routines:read
         - apiKey: []
       parameters:
+        - $ref: "#/components/parameters/BotFilter"
         - $ref: ./common.yaml#/components/parameters/Limit
         - $ref: ./common.yaml#/components/parameters/Cursor
       responses:
@@ -60,7 +64,7 @@ paths:
         instruction on the schedule and posts in the conversation, which must be
         one the caller and the Bot share. With goalId it is the routine that
         runs that goal on a schedule. A person may have 20 routines switched on,
-        and a routine runs at most once an hour. updateRoutine changes one. A
+        and a routine runs at most every 15 minutes. updateRoutine changes one. A
         repeated request with the same Idempotency-Key and body returns the
         first result."
       security:
@@ -212,6 +216,46 @@ paths:
     parameters:
       - $ref: ./common.yaml#/components/parameters/OrganizationId
       - $ref: "#/components/parameters/RoutineId"
+    get:
+      tags:
+        - Routines
+      operationId: getRoutine
+      summary: Get a routine
+      description: Return one of the caller's routines as it stands now, with its
+        newest run in lastRun. lastRun with a null status is a run still going,
+        so a screen that follows its runs reads them while one is and stops
+        when none is. One that does not exist, or is somebody else's, is not
+        found.
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:read
+        - apiKey: []
+      responses:
+        "200":
+          description: The routine.
+          headers: *a1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoutineResponse"
+              examples:
+                answer:
+                  $ref: "#/components/examples/RoutineResponseExample"
+        "400":
+          $ref: ./common.yaml#/components/responses/InvalidRequest
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: ./common.yaml#/components/responses/Forbidden
+        "404":
+          $ref: "#/components/responses/RoutineNotFound"
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
     patch:
       tags:
         - Routines
@@ -460,8 +504,8 @@ paths:
         - Routines
       operationId: listRoutineRuns
       summary: List a routine's runs
-      description: "Return one page of the routine's newest runs, newest first: how
-        each ended and what started it. What a run said is not kept here: it is
+      description: "Return one page of the routine's runs, newest first, every run
+        it ever had a page at a time: how each ended and what started it. What a run said is not kept here: it is
         in the routine's conversation, where the Bot posted it. A missing cursor
         starts at the first page and nextCursor null ends the list."
       security:
@@ -759,15 +803,18 @@ paths:
       summary: List what check-ins found
       description: "Return one page of the open items the caller's Bots raised in
         their check-ins, newest first: what each is, why it was raised and where
-        the Bot read it. Starting or hiding an item takes it off this list. A
-        missing cursor starts at the first page and nextCursor null ends the
-        list."
+        the Bot read it. Starting or hiding an item takes it off this list. With
+        botId, only the items that Bot raised. A server from before botId
+        answers every Bot's, so a client keeps its own check on each item's
+        botId. A missing cursor starts at the first page and nextCursor null
+        ends the list."
       security:
         - webSession: []
         - appOAuth:
             - check-ins:read
         - apiKey: []
       parameters:
+        - $ref: "#/components/parameters/BotFilter"
         - $ref: ./common.yaml#/components/parameters/Limit
         - $ref: ./common.yaml#/components/parameters/Cursor
       responses:
@@ -789,6 +836,51 @@ paths:
           $ref: ./common.yaml#/components/responses/Forbidden
         "404":
           $ref: ./common.yaml#/components/responses/OrganizationNotFound
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
+  /api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: "#/components/parameters/CheckInItemId"
+    get:
+      tags:
+        - Check-ins
+      operationId: getCheckInItem
+      summary: Get one item
+      description: "Return one of the caller's items, open or not, with its status:
+        open, started, hidden (dismissed) or cleared (superseded). For a card
+        that shows an item where it was raised, such as in a conversation, and
+        keeps showing what became of it. Somebody else's item is not found."
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      responses:
+        "200":
+          description: The item.
+          headers: *a1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckInItemResponse"
+              examples:
+                fromSeveralBots:
+                  $ref: "#/components/examples/OpenCheckInItemFromBotsExample"
+                answer:
+                  $ref: "#/components/examples/CheckInItemResponseExample"
+        "400":
+          $ref: ./common.yaml#/components/responses/InvalidRequest
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: ./common.yaml#/components/responses/Forbidden
+        "404":
+          $ref: "#/components/responses/CheckInItemNotFound"
         "429":
           $ref: ./common.yaml#/components/responses/TooManyRequests
         "500":
@@ -861,7 +953,10 @@ paths:
         `conversation` names the caller's own conversation with the item's Bot
         (made if they have none yet) and the message to send there as the
         caller's own, so the Bot works on it in that conversation like any other
-        request. One that is no longer open, or is somebody else's, is refused."
+        request. Sent `startInConversation`, the server starts the Bot on the
+        item in that conversation itself, nothing is sent in the caller's
+        name, and `conversation.started` says so. One that is no longer open,
+        or is somebody else's, is refused."
       security:
         - webSession: []
         - appOAuth:
@@ -869,6 +964,16 @@ paths:
         - apiKey: []
       parameters:
         - $ref: ./common.yaml#/components/parameters/IdempotencyKey
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkOnCheckInItemRequest"
+            examples:
+              startInConversation:
+                value:
+                  startInConversation: true
       responses:
         "200":
           description: The item, started, with the task it became or the conversation to
@@ -939,6 +1044,240 @@ paths:
           $ref: ./common.yaml#/components/responses/Forbidden
         "404":
           $ref: "#/components/responses/CheckInItemNotFound"
+        "409":
+          $ref: ./common.yaml#/components/responses/IdempotencyConflict
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
+  /api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}/feedback:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: "#/components/parameters/CheckInItemId"
+    post:
+      tags:
+        - Check-ins
+      operationId: giveCheckInItemFeedback
+      summary: Say whether an item was useful
+      description: "Say whether an item was useful, and for Not useful, optionally
+        why. What was said becomes a line of the item's Bot's note for the
+        caller (getCheckInNote), which every later check-in of that Bot reads.
+        Useful leaves the item open. Not useful also hides it, as
+        dismissCheckInItem does. Saying it again replaces what was said
+        before. An item that is somebody else's is refused."
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: ./common.yaml#/components/parameters/IdempotencyKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckInItemFeedbackRequest"
+            examples:
+              notUseful:
+                $ref: "#/components/examples/CheckInItemFeedbackRequestExample"
+      responses:
+        "200":
+          description: The item, with what was said of it.
+          headers: *a1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckInItemResponse"
+              examples:
+                answer:
+                  $ref: "#/components/examples/CheckInItemFeedbackResponseExample"
+        "400":
+          $ref: ./common.yaml#/components/responses/InvalidRequest
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: ./common.yaml#/components/responses/Forbidden
+        "404":
+          $ref: "#/components/responses/CheckInItemNotFound"
+        "409":
+          $ref: ./common.yaml#/components/responses/IdempotencyConflict
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
+  /api/v2/organizations/{organizationId}/bots/{botId}/check-in-note:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: ./bots.yaml#/components/parameters/BotId
+    get:
+      tags:
+        - Check-ins
+      operationId: getCheckInNote
+      summary: Read what a Bot has learned
+      description: "Read the caller's note for one Bot: what is and isn't worth
+        raising for them, in plain lines. Each Useful, Not useful, hide and
+        start adds a line, and the caller may rewrite it. Every check-in of
+        that Bot for the caller reads it. Empty until something was said or
+        written."
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      responses:
+        "200":
+          description: The note.
+          headers: *a1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckInNoteResponse"
+              examples:
+                answer:
+                  $ref: "#/components/examples/CheckInNoteResponseExample"
+        "400":
+          $ref: ./common.yaml#/components/responses/InvalidRequest
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: ./common.yaml#/components/responses/Forbidden
+        "404":
+          $ref: "#/components/responses/CheckInBotNotFound"
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
+    patch:
+      tags:
+        - Check-ins
+      operationId: updateCheckInNote
+      summary: Rewrite what a Bot has learned
+      description: "Replace the caller's note for one Bot with their own words. The
+        next check-in of that Bot reads it as written. Later Useful, Not
+        useful, hide and start answers add lines after it. Empty clears it."
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: ./common.yaml#/components/parameters/IdempotencyKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCheckInNoteRequest"
+      responses:
+        "200":
+          description: The note, as saved.
+          headers: *a1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckInNoteResponse"
+              examples:
+                answer:
+                  $ref: "#/components/examples/CheckInNoteResponseExample"
+        "400":
+          $ref: ./common.yaml#/components/responses/InvalidRequest
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: ./common.yaml#/components/responses/Forbidden
+        "404":
+          $ref: "#/components/responses/CheckInBotNotFound"
+        "409":
+          $ref: ./common.yaml#/components/responses/IdempotencyConflict
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
+  /api/v2/organizations/{organizationId}/bots/{botId}/check-in-pause:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: ./bots.yaml#/components/parameters/BotId
+    get:
+      tags:
+        - Check-ins
+      operationId: getCheckInPause
+      summary: Read whether a Bot's check-ins are paused
+      description: "Whether this Bot's check-ins are paused for the caller because
+        nothing it raised got an answer for 14 days: no Useful, Not useful,
+        hide, start or work on it. A paused Bot doesn't check in until the
+        caller turns it back on (deleteCheckInPause). pause is null while it
+        isn't paused."
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      responses:
+        "200":
+          description: The pause, or null.
+          headers: *a1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckInPauseAnswer"
+              examples:
+                answer:
+                  $ref: "#/components/examples/CheckInPauseAnswerExample"
+        "400":
+          $ref: ./common.yaml#/components/responses/InvalidRequest
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: ./common.yaml#/components/responses/Forbidden
+        "404":
+          $ref: "#/components/responses/CheckInBotNotFound"
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
+    delete:
+      tags:
+        - Check-ins
+      operationId: deleteCheckInPause
+      summary: Turn a paused Bot's check-ins back on
+      description: "Turn back on a Bot's check-ins that were paused for the caller
+        because nothing it raised got an answer. They run on their own
+        schedules again, and the 14 days count from now. Nothing to turn back
+        on answers the same."
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: ./common.yaml#/components/parameters/IdempotencyKey
+      responses:
+        "204":
+          description: Its check-ins are back on.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        "400":
+          $ref: ./common.yaml#/components/responses/InvalidRequest
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: ./common.yaml#/components/responses/Forbidden
+        "404":
+          $ref: "#/components/responses/CheckInBotNotFound"
         "409":
           $ref: ./common.yaml#/components/responses/IdempotencyConflict
         "429":
@@ -1388,8 +1727,8 @@ paths:
         - Goals
       operationId: listGoalRuns
       summary: List a goal's runs
-      description: Return one page of the goal's newest runs, newest first, each with
-        how it ended and what the Bot said. A missing cursor starts at the first
+      description: Return one page of the goal's runs, newest first, every run it
+        ever had a page at a time, each with how it ended and what the Bot said. A missing cursor starts at the first
         page and nextCursor null ends the list.
       security:
         - webSession: []
@@ -2075,6 +2414,15 @@ components:
         minLength: 1
         maxLength: 200
         pattern: \S
+    BotFilter:
+      name: botId
+      in: query
+      description: Only this Bot's. Every Bot's when absent.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
   schemas:
     Routine:
       type: object
@@ -2173,6 +2521,13 @@ components:
           type: boolean
           description: Whether the conversation was deleted. Such a routine is shown, not
             hidden.
+        started:
+          type: boolean
+          description: False while the conversation is yet to begin, as for a routine an
+            import brought. Its first run posts in the person's conversation with its Bot,
+            begins one if they have none, and from then on `id` names it. Missing means
+            true. Before then `id` opens nothing, and sent back unchanged as
+            `conversationId` it keeps the routine as it is.
     RoutineLastRun:
       type: object
       required:
@@ -2252,7 +2607,7 @@ components:
           maxLength: 200
           pattern: \S
           description: "The schedule, as five cron fields: minute, hour, day of month,
-            month, day of week. At most once an hour."
+            month, day of week. At most every 15 minutes."
         timezone:
           type: string
           description: The IANA time zone the schedule is read in. UTC when absent.
@@ -2881,6 +3236,169 @@ components:
           type: string
           format: date-time
           description: When it was raised.
+        originBots:
+          type: array
+          description: "The Bots it came from, on an item a Bot raised from what other
+            Bots found, as a Chief of Staff does: one Bot, or several when the
+            same matter showed up in each. Absent on an item a Bot raised from
+            its own reading, and from a server before Chief of Staff."
+          items:
+            $ref: "#/components/schemas/CheckInItemOriginBot"
+        feedback:
+          oneOf:
+            - $ref: "#/components/schemas/CheckInItemFeedback"
+            - type: "null"
+          description: What the person said of it, Useful or Not useful, or null until
+            they said. A server from before feedback leaves it out.
+    CheckInItemOriginBot:
+      type: object
+      description: A Bot an item came from.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          description: The Bot's id.
+        name:
+          type: string
+          description: The Bot's name.
+    CheckInItemFeedback:
+      type: object
+      description: Whether the person found an item useful and, for Not useful, why.
+      required:
+        - verdict
+        - reasons
+        - ownWords
+        - at
+      properties:
+        verdict:
+          type: string
+          x-extensible-enum:
+            - useful
+            - not_useful
+          description: useful or not_useful.
+        reasons:
+          type: array
+          description: Why it wasn't useful, from the reasons offered. Empty for useful,
+            or when none was picked.
+          items:
+            type: string
+            x-extensible-enum:
+              - already_knew
+              - not_my_job
+              - too_small
+        ownWords:
+          type:
+            - string
+            - "null"
+          description: Why, in the person's own words, or null.
+        at:
+          type: string
+          format: date-time
+          description: When they said it.
+    CheckInItemFeedbackRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - verdict
+      properties:
+        verdict:
+          type: string
+          enum:
+            - useful
+            - not_useful
+          description: useful leaves the item open; not_useful also hides it.
+        reasons:
+          type: array
+          maxItems: 3
+          uniqueItems: true
+          description: For not_useful, why, from the reasons offered. Ignored for useful.
+          items:
+            type: string
+            enum:
+              - already_knew
+              - not_my_job
+              - too_small
+        ownWords:
+          type: string
+          maxLength: 280
+          description: For not_useful, why, in the person's own words. Ignored for useful.
+    CheckInNote:
+      type: object
+      description: "What one Bot has learned is and isn't worth raising for the
+        person: plain lines from their Useful, Not useful, hide and start
+        answers, and anything they wrote themselves."
+      required:
+        - botId
+        - content
+        - updatedAt
+        - editedAt
+      properties:
+        botId:
+          type: string
+          description: The Bot the note is for.
+        content:
+          type: string
+          maxLength: 2000
+          description: The note, one point per line. Empty when there is nothing yet.
+        updatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When it last changed, or null when it never has.
+        editedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When the person last rewrote it themselves, or null.
+    CheckInNoteResponse:
+      type: object
+      required:
+        - checkInNote
+      properties:
+        checkInNote:
+          $ref: "#/components/schemas/CheckInNote"
+    UpdateCheckInNoteRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - content
+      properties:
+        content:
+          type: string
+          maxLength: 2000
+          description: The whole note, in the person's words. Empty clears it.
+    CheckInPause:
+      type: object
+      description: A Bot's check-ins, paused because nothing it raised got an answer.
+      required:
+        - botId
+        - pausedAt
+        - why
+      properties:
+        botId:
+          type: string
+          description: The Bot whose check-ins are paused.
+        pausedAt:
+          type: string
+          format: date-time
+          description: When they were paused.
+        why:
+          type: string
+          description: Why, in one sentence written for the person.
+    CheckInPauseAnswer:
+      type: object
+      required:
+        - pause
+      properties:
+        pause:
+          oneOf:
+            - $ref: "#/components/schemas/CheckInPause"
+            - type: "null"
+          description: The pause, or null while the Bot's check-ins aren't paused.
     CheckInItemPage:
       type: object
       required:
@@ -2965,7 +3483,29 @@ components:
             message:
               type: string
               description: "The message to send in that conversation as the caller's own: the
-                item's title, its detail and where it was read."
+                item's title, its detail and where it was read. Not to be
+                sent when `started` is true."
+            started:
+              type: boolean
+              description: True when the server has already started the Bot on the item in
+                that conversation, because the request asked it to
+                (`startInConversation`). The caller then sends nothing and
+                opens the conversation, where the Bot speaks first. Absent or
+                false, the caller sends `message` as before.
+    WorkOnCheckInItemRequest:
+      type: object
+      additionalProperties: false
+      description: How to work on an item. Every field is optional; an empty body or
+        none works on it as before.
+      properties:
+        startInConversation:
+          type: boolean
+          description: Where the item goes to the caller's own conversation with its Bot,
+            start the Bot on it there now, with the item as the Bot's
+            instruction and nothing sent in the caller's name, and answer with
+            `conversation.started` true. Absent or false, the caller is answered
+            with the message to send, as before. Ignored where the item becomes
+            a task.
     CheckInUsage:
       type: object
       description: How check-ins are going, per Bot. Counts only.
@@ -3097,12 +3637,23 @@ components:
             open:
               type: integer
               minimum: 0
+            useful:
+              type: integer
+              minimum: 0
+              description: Items people said were useful. Counted beside where each stands.
+            notUseful:
+              type: integer
+              minimum: 0
+              description: Items people said were not useful. Counted beside where each
+                stands; each is hidden too.
         acceptance:
           type:
             - number
             - "null"
-          description: "Of the items people decided on, the share they started: started
-            divided by started plus hidden. Null until somebody decided one."
+          description: "Of the items people decided on, the share they took up: an item
+            said to be useful, or started and not said to be not useful, is taken
+            up; one said to be not useful, or hidden and not said to be useful, is
+            not. Null until somebody decided one."
         pinged:
           type: integer
           minimum: 0
@@ -3189,6 +3740,12 @@ components:
             - string
             - "null"
           description: What its newest run said, or null.
+        running:
+          type: boolean
+          description: Whether one of its runs is queued or running now. A screen that
+            follows its runs reads them while this is true and stops when it is
+            false. A run waiting on the person is not running. Absent from a
+            server that does not say, where a client reads the runs to know.
         subscriptions:
           type: array
           items:
@@ -3646,6 +4203,17 @@ components:
             - "null"
           description: The path on this server the sending service posts to, for webhook
             and provider kinds. Null for email and Slack.
+        url:
+          type:
+            - string
+            - "null"
+          format: uri
+          description: The whole address the sending service posts to, the one to show and
+            copy. It is `path` on the address this server gives programs, which can differ
+            from the one the app is open at (a deployment whose browser address checks for
+            bots gives programs one that doesn't). Null where `path` is, or where the server
+            doesn't know its own address. Absent from a server from before it. Where it is
+            null or absent, a client shows `path` on the address it reached this server at.
         address:
           type:
             - string
@@ -3771,6 +4339,16 @@ components:
           description: The path on this server to give the repository's webhook, with the
             source's secret. A client shows it on this server's own address and never
             builds it.
+        webhookUrl:
+          type:
+            - string
+            - "null"
+          format: uri
+          description: The whole address to give the repository's webhook, the one to show
+            and copy. It is `webhookPath` on the address this server gives programs, which
+            can differ from the one the app is open at. Null where the server doesn't know
+            its own address. Absent from a server from before it. Where it is null or
+            absent, a client shows `webhookPath` on the address it reached this server at.
     GithubEventSourcePage:
       type: object
       required:
@@ -3953,6 +4531,28 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    CheckInBotNotFound:
+      description: The Bot does not exist or is not one the caller can use, or the
+        organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: ./common.yaml#/components/schemas/Problem
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/bot-not-found
+                title: Bot not found.
+                status: 404
+                detail: This Bot could not be found.
+                code: BOT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     InvalidGoal:
       description: A field is missing or out of bounds, the Bot or the conversation is
         not one the caller can use, the goal both repeats and ends when met, the
@@ -4107,6 +4707,76 @@ components:
           deliveredAt: null
           resolvedAt: 2026-11-14T10:12:00.000Z
           createdAt: 2026-11-14T09:00:36.000Z
+    OpenCheckInItemFromBotsExample:
+      summary: An open item a Chief of Staff raised, naming the Bots it came from.
+      value:
+        checkInItem:
+          id: 4b2a1f0e-9d8c-4b7a-a6f5-e4d3c2b1a090
+          botId: agent_3c7e2d1a-8b4f-4a6e-9c0d-5f1e2a3b4c5d
+          checkInId: 7d6c5b4a-3f2e-4d1c-8b0a-9f8e7d6c5b4a
+          title: Move the launch sync
+          detail: Friday's review clashes with the launch sync, and Dana asked for
+            a decision today.
+          sourceApp: null
+          sourceRef: openbot_read_bot_findings
+          sourceLink: null
+          status: open
+          pingId: null
+          deliveredAt: null
+          resolvedAt: null
+          createdAt: 2026-11-14T07:02:10.000Z
+          originBots:
+            - id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+              name: Inbox
+            - id: agent_5e4d3c2b-1a09-4f8e-b7d6-c5b4a3928170
+              name: Calendar
+    CheckInItemFeedbackRequestExample:
+      summary: Not useful, because the person already knew.
+      value:
+        verdict: not_useful
+        reasons:
+          - already_knew
+        ownWords: The team already handles renewals.
+    CheckInItemFeedbackResponseExample:
+      summary: An item, said to be not useful, and so hidden.
+      value:
+        checkInItem:
+          id: 9e8d7c6b-5a4f-4e3d-2c1b-0a9f8e7d6c5b
+          botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+          title: Reply to the vendor about the renewal
+          detail: The vendor answered yesterday and asked for a decision by Friday.
+          sourceApp: Gmail
+          sourceRef: null
+          sourceLink: https://mail.google.com/mail/u/0/#inbox/18c2f0a1b2c3d4e5
+          status: dismissed
+          pingId: null
+          deliveredAt: null
+          resolvedAt: 2026-11-14T10:12:00.000Z
+          createdAt: 2026-11-14T09:00:36.000Z
+          feedback:
+            verdict: not_useful
+            reasons:
+              - already_knew
+            ownWords: The team already handles renewals.
+            at: 2026-11-14T10:12:00.000Z
+    CheckInNoteResponseExample:
+      summary: What a Bot has learned for the person.
+      value:
+        checkInNote:
+          botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          content: |-
+            - Not worth raising: "Reply to the vendor about the renewal" (already knew; "The team already handles renewals.")
+            - Worth raising: "Sign the contract before Friday"
+          updatedAt: 2026-11-14T10:12:00.000Z
+          editedAt: null
+    CheckInPauseAnswerExample:
+      summary: A Bot's check-ins, paused.
+      value:
+        pause:
+          botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          pausedAt: 2026-11-28T09:00:00.000Z
+          why: Nothing this Bot raised got an answer in 14 days, so it stopped checking.
     StartedCheckInItemExample:
       summary: An item, started as a task.
       value:
@@ -4242,6 +4912,7 @@ components:
             hasSecret: true
             enabled: true
             path: /api/events/triggers/2b7e1c90-4d5f-4a6b-9c8d-7e6f5a4b3c2d
+            url: https://api.openbot.example.com/api/events/triggers/2b7e1c90-4d5f-4a6b-9c8d-7e6f5a4b3c2d
             address: null
             createdAt: 2026-11-12T10:20:00.000Z
             updatedAt: 2026-11-12T10:20:00.000Z
@@ -4268,6 +4939,7 @@ components:
             repository: acme/storefront
             createdAt: 2026-11-12T10:30:00.000Z
             webhookPath: /api/events/github/6c5d4e3f-2a1b-4c9d-8e7f-0a1b2c3d4e5f
+            webhookUrl: https://api.openbot.example.com/api/events/github/6c5d4e3f-2a1b-4c9d-8e7f-0a1b2c3d4e5f
         nextCursor: null
     GithubEventSourceResponseExample:
       summary: A GitHub event source, as it was connected.
@@ -4278,6 +4950,7 @@ components:
           repository: acme/storefront
           createdAt: 2026-11-12T10:30:00.000Z
           webhookPath: /api/events/github/6c5d4e3f-2a1b-4c9d-8e7f-0a1b2c3d4e5f
+          webhookUrl: https://api.openbot.example.com/api/events/github/6c5d4e3f-2a1b-4c9d-8e7f-0a1b2c3d4e5f
     FollowUpCancelledExample:
       summary: A follow-up, cancelled.
       value:
@@ -4298,6 +4971,7 @@ components:
             name: General Assistant
             title: Morning brief
             gone: false
+            started: true
           enabled: true
           nextRunAt: 2026-11-16T14:00:00.000Z
           lastRun:
@@ -4377,6 +5051,7 @@ components:
           status: active
           progress: ""
           lastResult: null
+          running: false
           subscriptions: []
           recurring: true
           endsWhenMet: false

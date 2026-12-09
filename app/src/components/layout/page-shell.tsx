@@ -1,6 +1,12 @@
-import { Link, type LinkProps } from "@tanstack/react-router";
+import {
+  Link,
+  type LinkOptions,
+  type LinkProps,
+  useRouter,
+} from "@tanstack/react-router";
 import type * as React from "react";
 import { IconChevronLeft, IconPlus } from "@/components/icons";
+import { useBackTo } from "@/lib/history-trail";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
 import {
@@ -76,6 +82,13 @@ export function PageShell({
    */
   const showToggle = useSidebarToggleVisible();
   const bar = showToggle || !!backButton;
+  /*
+   * The address, without its search: another page opens at its top (`PageColumn`'s `page`). Read
+   * as the shell renders, which a new address always makes it do, and from no router at all where a
+   * page is drawn outside one (Desktop's setup window draws Settings pages that way): `useRouter`
+   * answers nothing there, where `useRouterState` would throw.
+   */
+  const page = useRouter({ warn: false })?.state.location.pathname;
 
   const header = (
     <PageHeader
@@ -87,21 +100,43 @@ export function PageShell({
     />
   );
 
+  /*
+   * The Back link is often a name somebody chose (a Bot's, on every page under it), and a name can
+   * be 80 characters. It takes the bar's width and no more, and gives way with an ellipsis, as a
+   * long name does in the sidebar; the link still says the whole name to a screen reader.
+   */
+  const backClass = "min-w-0 max-w-full shrink";
+  const backLabel = <span className="truncate">{backButton?.label}</span>;
+  /*
+   * Back is a link to the page it names. When that page is the one before this in the history, it
+   * goes back to it instead, so it comes back as it was left and Forward still returns here.
+   */
+  const backTo = useBackTo(backButton?.linkProps as LinkOptions | undefined);
   const barRow = bar ? (
     <div className="max-w-7xl w-full h-14 flex items-center gap-1 px-3">
       {showToggle ? <SidebarToggle /> : null}
       {!backButton ? null : backButton.disabled ? (
-        <Button disabled variant="ghost">
+        <Button className={backClass} disabled variant="ghost">
           <IconChevronLeft />
-          {backButton.label}
+          {backLabel}
         </Button>
       ) : (
         <Button
+          className={backClass}
           variant="ghost"
-          render={(props) => <Link {...backButton.linkProps} {...props} />}
+          render={(props) => (
+            <Link
+              {...backButton.linkProps}
+              {...props}
+              onClick={(event) => {
+                backTo?.(event);
+                props.onClick?.(event);
+              }}
+            />
+          )}
         >
           <IconChevronLeft />
-          {backButton.label}
+          {backLabel}
         </Button>
       )}
     </div>
@@ -128,7 +163,7 @@ export function PageShell({
   return (
     <>
       {barRow}
-      <PageColumn bar={bar} className={className}>
+      <PageColumn bar={bar} className={className} page={page}>
         {header}
         {children}
       </PageColumn>

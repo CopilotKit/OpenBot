@@ -14,8 +14,10 @@ export {
   type AttachmentLimits,
   type AttachmentPart,
   type AttachmentSource,
+  attachableFilesSentence,
   attachmentLimitsFrom,
   attachmentUrl,
+  claimedTypeOfName,
   classifyAttachment,
   DEFAULT_ATTACHMENT_LIMITS,
   documentKindInWords,
@@ -30,6 +32,7 @@ export {
   mayBeTruncatedForModel,
   mediaTypeOf,
   namesNoFormat,
+  refusalAfterName,
   shouldClaimPaste,
 } from "@openbot/shared/attachments";
 

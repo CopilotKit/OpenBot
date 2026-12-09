@@ -125,6 +125,18 @@ export const ListAppsResponse = zod.object({
             .describe(
               "The Microsoft Entra ID scope a server is reached with as the signed-in person, or null when it is reached with its own key.",
             ),
+          hostTokenEndpoint: zod
+            .string()
+            .nullable()
+            .describe(
+              "The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn't reached this way.",
+            ),
+          hostTokenScope: zod
+            .string()
+            .nullable()
+            .describe(
+              "The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.",
+            ),
           accountMode: zod
             .union([
               zod
@@ -468,6 +480,18 @@ export const CreateAppResponse = zod
       .describe(
         "The Microsoft Entra ID scope a server is reached with as the signed-in person, or null when it is reached with its own key.",
       ),
+    hostTokenEndpoint: zod
+      .string()
+      .nullable()
+      .describe(
+        "The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn't reached this way.",
+      ),
+    hostTokenScope: zod
+      .string()
+      .nullable()
+      .describe(
+        "The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.",
+      ),
     accountMode: zod
       .union([
         zod
@@ -592,7 +616,7 @@ export const CreateAppResponse = zod
   );
 
 /**
- * Return one app added here, as listApps answers it. Anybody signed in may read it.
+ * Return one app added here, as listApps answers it, with every action it offers. To read an app's actions a page at a time, or search them, use listAppTools. Anybody signed in may read it.
  * @summary Read one app
  */
 
@@ -693,6 +717,18 @@ export const GetAppResponse = zod
       .describe(
         "The Microsoft Entra ID scope a server is reached with as the signed-in person, or null when it is reached with its own key.",
       ),
+    hostTokenEndpoint: zod
+      .string()
+      .nullable()
+      .describe(
+        "The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn't reached this way.",
+      ),
+    hostTokenScope: zod
+      .string()
+      .nullable()
+      .describe(
+        "The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.",
+      ),
     accountMode: zod
       .union([
         zod
@@ -817,7 +853,7 @@ export const GetAppResponse = zod
   );
 
 /**
- * Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope keeps the one the server has, and null takes it away. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
+ * Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope), or one reached as the signed-in person through the host app that signs them in (hostToken). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope or hostToken keeps the one the server has, and null takes it away. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
  * @summary Add or replace a server at a chosen id
  */
 
@@ -866,6 +902,16 @@ export const replaceAppBodyCredentialIdRegExp = new RegExp("\\S");
 export const replaceAppBodyEntraScopeMax = 256;
 
 export const replaceAppBodyEntraScopeRegExp = new RegExp("^\\S+$");
+export const replaceAppBodyHostTokenOneTokenEndpointMax = 2048;
+
+export const replaceAppBodyHostTokenOneTokenEndpointRegExp = new RegExp(
+  "^\\S+$",
+);
+export const replaceAppBodyHostTokenOneScopeMax = 1024;
+
+export const replaceAppBodyHostTokenOneScopeRegExp = new RegExp(
+  "^[!#-\\[\\]-~]+( [!#-\\[\\]-~]+)*$",
+);
 export const replaceAppBodyTokenHeaderMax = 100;
 
 export const replaceAppBodyTokenHeaderRegExp = new RegExp(
@@ -904,6 +950,37 @@ export const ReplaceAppBody = zod.object({
     .nullish()
     .describe(
       "One Microsoft Entra ID scope, such as api://hr-api/.default, to reach the server with as the signed-in person. It needs Microsoft sign-in set up, and takes no credentialId. Null reaches the server with its credential again; absent keeps what the server has.",
+    ),
+  hostToken: zod
+    .union([
+      zod
+        .object({
+          tokenEndpoint: zod
+            .string()
+            .min(1)
+            .max(replaceAppBodyHostTokenOneTokenEndpointMax)
+            .regex(replaceAppBodyHostTokenOneTokenEndpointRegExp)
+            .describe(
+              "The host app's token endpoint: on the same origin as the deployment's embedded sign-in issuer, or one the deployment lists in OPENBOT_EMBED_HOST_TOKEN_ENDPOINTS. HTTPS; plain HTTP only on 127.0.0.1 or [::1] (never localhost), where the deployment allows loopback servers. Kept and answered in its normalized spelling, which is also the assertion's audience. No user, password, fragment, backslash or space, spaces around it included: an endpoint with a space or newline before or after it is refused, not trimmed. Written in ASCII: an endpoint with any other character in it (a zero-width space, a soft hyphen, fullwidth letters, 。, an accented letter in the path) is refused, not rewritten; write an internationalized host in its xn-- form and percent-encode anything else. So is one whose host a URL parser would read as another host (percent-encoded, or a short IPv4 form like 127.1).",
+            ),
+          scope: zod
+            .string()
+            .min(1)
+            .max(replaceAppBodyHostTokenOneScopeMax)
+            .regex(replaceAppBodyHostTokenOneScopeRegExp)
+            .nullish()
+            .describe(
+              "The scope to ask the token endpoint for, sent as scope: words of printable ASCII, with no quotes, backslashes or spaces in them, separated by single spaces (RFC 6749 §3.3). Null or absent asks for none.",
+            ),
+        })
+        .describe(
+          "Where OpenBot swaps an assertion about the signed-in person for an access token to the server, with the JWT bearer grant (RFC 7523).",
+        ),
+      zod.null(),
+    ])
+    .optional()
+    .describe(
+      "Reach the server as the signed-in person through the host app that signs them in (embedded sign-in). For each person, OpenBot signs a short assertion about them and swaps it at the host app's token endpoint for an access token, which it sends to the server as Authorization: Bearer. It needs embedded sign-in set up, and takes no credentialId, entraScope or tokenHeader, and no sign-in of the server's own. An organization that requires single sign-on refuses it, as it refuses entraScope. Null takes it away; absent keeps what the server has. Needs OPENBOT_EMBED_HOST_TOKEN_KEY set on the deployment. Where the deployment no longer has embedded sign-in or OPENBOT_EMBED_HOST_TOKEN_KEY, a server already marked can still be replaced by sending hostToken as null.",
     ),
   tokenHeader: zod
     .string()
@@ -991,6 +1068,18 @@ export const ReplaceAppResponse = zod
       .nullable()
       .describe(
         "The Microsoft Entra ID scope a server is reached with as the signed-in person, or null when it is reached with its own key.",
+      ),
+    hostTokenEndpoint: zod
+      .string()
+      .nullable()
+      .describe(
+        "The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn't reached this way.",
+      ),
+    hostTokenScope: zod
+      .string()
+      .nullable()
+      .describe(
+        "The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.",
       ),
     accountMode: zod
       .union([
@@ -1253,6 +1342,18 @@ export const UpdateAppResponse = zod
       .describe(
         "The Microsoft Entra ID scope a server is reached with as the signed-in person, or null when it is reached with its own key.",
       ),
+    hostTokenEndpoint: zod
+      .string()
+      .nullable()
+      .describe(
+        "The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn't reached this way.",
+      ),
+    hostTokenScope: zod
+      .string()
+      .nullable()
+      .describe(
+        "The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.",
+      ),
     accountMode: zod
       .union([
         zod
@@ -1417,6 +1518,124 @@ export const DeleteAppHeader = zod.object({
 export const DeleteAppResponse = zod.void();
 
 /**
+ * Return one page of the actions an app added here offers, each as getApp's tools hold it, with the Bots that may use it. An app can offer hundreds of actions, so this reads them a page at a time where getApp answers every one. Actions come by name, compared character by character, so capitals come before small letters. search narrows the list to actions whose name or description holds it, ignoring case. total says how many actions match across every page. Anybody signed in may read it. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search that made it, so changing the search starts again without one.
+ * @summary List one app's actions
+ */
+
+export const listAppToolsPathAppIdMax = 200;
+
+export const listAppToolsPathAppIdRegExp = new RegExp("\\S");
+
+export const ListAppToolsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  appId: zod
+    .string()
+    .min(1)
+    .max(listAppToolsPathAppIdMax)
+    .regex(listAppToolsPathAppIdRegExp)
+    .describe(
+      "The app's id, as listApps answers it. Percent-encode it in the path.",
+    ),
+});
+
+export const listAppToolsQuerySearchMax = 200;
+
+export const listAppToolsQuerySearchRegExp = new RegExp("^[^\\x00]*$");
+export const listAppToolsQueryLimitDefault = 50;
+export const listAppToolsQueryLimitMax = 100;
+
+export const listAppToolsQueryCursorMax = 4096;
+
+export const listAppToolsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+
+export const ListAppToolsQueryParams = zod.object({
+  search: zod
+    .string()
+    .max(listAppToolsQuerySearchMax)
+    .regex(listAppToolsQuerySearchRegExp)
+    .optional()
+    .describe(
+      "Part of an action's name or description, matched without regard to case. Leading and trailing spaces are ignored; empty lists every action.",
+    ),
+  limit: zod
+    .int()
+    .min(1)
+    .max(listAppToolsQueryLimitMax)
+    .default(listAppToolsQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(1)
+    .max(listAppToolsQueryCursorMax)
+    .regex(listAppToolsQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const listAppToolsResponseNextCursorMax = 4096;
+
+export const listAppToolsResponseNextCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+export const listAppToolsResponseTotalMin = 0;
+
+export const ListAppToolsResponse = zod.object({
+  tools: zod
+    .array(
+      zod
+        .object({
+          name: zod
+            .string()
+            .describe("The action's name, as the app lists it."),
+          ref: zod
+            .string()
+            .describe(
+              "The app's id and the action's name, joined by a slash. What a Bot is given.",
+            ),
+          description: zod
+            .string()
+            .describe("What the app says the action does."),
+          effect: zod
+            .enum(["read", "write"])
+            .describe(
+              "Whether the action only reads or may change something. Anything not known to be a read is a write.",
+            ),
+          destructive: zod
+            .boolean()
+            .describe(
+              "Whether the app warns that the action deletes or destroys something. False means the app made no such claim.",
+            ),
+          grantedTo: zod
+            .array(zod.string())
+            .describe("The ids of the Bots that may use the action."),
+        })
+        .describe("One action an app offers."),
+    )
+    .describe("By name, compared character by character."),
+  nextCursor: zod
+    .string()
+    .max(listAppToolsResponseNextCursorMax)
+    .regex(listAppToolsResponseNextCursorRegExp)
+    .nullable()
+    .describe(
+      "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+    ),
+  total: zod
+    .int()
+    .min(listAppToolsResponseTotalMin)
+    .describe(
+      "How many actions match this search across every page, so a screen can say how many there are while it reads only the first page.",
+    ),
+});
+
+/**
  * Ask the app what actions it offers now, replace the ones OpenBot has recorded, and answer the app. Where asking needs an account, it is asked with the administrator's own. An app that can't be asked still answers 200, with the reason in lastError and its actions as they were. Bots keep any action the app stopped offering, listed in withdrawn. Recorded on the audit trail when that changes. Only an administrator may.
  * @summary Ask an app what it offers now
  */
@@ -1529,6 +1748,18 @@ export const RefreshAppResponse = zod
       .nullable()
       .describe(
         "The Microsoft Entra ID scope a server is reached with as the signed-in person, or null when it is reached with its own key.",
+      ),
+    hostTokenEndpoint: zod
+      .string()
+      .nullable()
+      .describe(
+        "The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn't reached this way.",
+      ),
+    hostTokenScope: zod
+      .string()
+      .nullable()
+      .describe(
+        "The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.",
       ),
     accountMode: zod
       .union([

@@ -424,7 +424,7 @@ function TaskFrame({
     <div className="my-2 w-full max-w-md space-y-1.5" data-slot="task">
       <section
         aria-label={`Task: ${title}`}
-        className="w-full rounded-xl border border-border bg-card p-3 dark:border-transparent"
+        className="w-full rounded-xl border border-border bg-card p-3"
         data-slot="task-card"
         data-state={state}
         data-waiting={waiting}
@@ -596,9 +596,9 @@ export function TaskReport({
         kind === "needs"
           ? "border-warning/30 bg-warning/5"
           : stopped
-            ? "border-border bg-card dark:border-transparent"
+            ? "border-border bg-card"
             : "border-destructive/30 bg-destructive/5",
-        answered && "border-border bg-card opacity-80 dark:border-transparent",
+        answered && "border-border bg-card opacity-80",
       )}
       data-kind={kind}
       data-slot="task-report"
@@ -664,7 +664,7 @@ export function ThreadLinks({ threads }: { threads: LinkedThread[] }) {
   return (
     <ul
       aria-label="Task threads"
-      className="my-2 w-full max-w-md divide-y divide-border overflow-hidden rounded-xl border border-border bg-card dark:border-transparent"
+      className="my-2 w-full max-w-md divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
     >
       {threads.map((thread) => (
         <ThreadLink key={thread.taskId} thread={thread} />
@@ -712,37 +712,58 @@ export function SentFromBot({
   threadId: string | undefined;
   brief: string;
 }) {
-  const { data: bots } = useQuery(agentListQueryOptions());
   const { data: tasks } = useQuery(taskListQueryOptions());
   const task = tasks?.find((task) => task.threadId === threadId);
-  const name = bots?.find((bot) => bot.id === task?.agentId)?.name;
-  const label = `Sent from ${name ?? "your Bot"}`;
-  // The agent the Bot handed it to, when it handed it to one: said after the link, as plain words.
-  const to = task?.agent?.name ? ` to ${task.agent.name}` : "";
   return (
     <div
       className="flex w-full flex-col items-end gap-1"
       data-slot="task-brief"
     >
       <p className="text-muted-foreground text-xs">
-        {/* The way back to the conversation that asked for the task. A check-in's task has none. */}
-        {task?.originChannelId ? (
-          <Link
-            className="rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-            params={{ channelId: task.originChannelId }}
-            to="/channel/$channelId"
-          >
-            {label}
-          </Link>
-        ) : (
-          label
-        )}
-        {to ? <span data-slot="task-agent">{to}</span> : null}
+        <SentFromLabel task={task} />
       </p>
       <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-muted px-4 py-2.5 text-sm">
         {brief}
       </div>
     </div>
+  );
+}
+
+/**
+ * Which Bot sent a task, on the line that opens its thread: "Sent from" the Bot, the way back to the
+ * conversation that asked for it, and the agent it went to when it went to one.
+ *
+ * A task's thread now opens with the app's own line for it (`shared/turn-origin.ts`), not the brief
+ * in the person's name (David, 2026-12-08). The line keeps what the brief's label said and where it
+ * led, so the thread still reads as the Bot's and still leads back.
+ */
+export function TaskSentFrom({ taskId }: { taskId: string }) {
+  const { data: task } = useQuery(taskQueryOptions(taskId));
+  return <SentFromLabel task={task ?? undefined} />;
+}
+
+function SentFromLabel({ task }: { task: BotTask | undefined }) {
+  const { data: bots } = useQuery(agentListQueryOptions());
+  const name = bots?.find((bot) => bot.id === task?.agentId)?.name;
+  const label = `Sent from ${name ?? "your Bot"}`;
+  // The agent the Bot handed it to, when it handed it to one: said after the link, as plain words.
+  const to = task?.agent?.name ? ` to ${task.agent.name}` : "";
+  return (
+    <>
+      {/* The way back to the conversation that asked for the task. A check-in's task has none. */}
+      {task?.originChannelId ? (
+        <Link
+          className="rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          params={{ channelId: task.originChannelId }}
+          to="/channel/$channelId"
+        >
+          {label}
+        </Link>
+      ) : (
+        label
+      )}
+      {to ? <span data-slot="task-agent">{to}</span> : null}
+    </>
   );
 }
 
@@ -785,7 +806,7 @@ export function ReactionChips({ reactions }: { reactions: Reaction[] }) {
         return (
           <span
             aria-label={`${name} reacted ${reaction.emoji}`}
-            className="inline-flex h-6 items-center gap-1 rounded-full border border-border bg-card px-2 text-sm leading-none dark:border-transparent dark:bg-muted"
+            className="inline-flex h-6 items-center gap-1 rounded-full border border-border bg-card px-2 text-sm leading-none"
             key={`${reaction.agentId}:${reaction.emoji}`}
             role="img"
             title={`${name} reacted`}

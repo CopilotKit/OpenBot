@@ -168,7 +168,7 @@ export function ThisBrowser({
     } catch (error) {
       setAttempt({
         state: "failed",
-        failure: failureOf(error, "Couldn't connect this browser."),
+        failure: failureOf(error, "Couldn't connect this browser. Try again."),
       });
     }
   }

@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { everyPage } from "@/lib/api/every-page";
+import type { Skill as ApiSkill, SkillFile } from "@/lib/api/generated/model";
 import { listSkills } from "@/lib/api/generated/skills/skills";
-import type { Skill as ApiSkill } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
 
 /**
@@ -34,7 +34,38 @@ export type Skill = {
    * are in. The server's answer, so a Bot's Skills page offers exactly what the grant would allow.
    */
   usableOnYourBots: boolean;
+  /**
+   * The files that came with an uploaded or imported skill, SKILL.md first. A Bot that offers the
+   * skill finds them on its computer under `skills/<slug>/`. Empty for a skill written here.
+   */
+  files?: SkillFile[];
+  /**
+   * Where it was brought in from: `skill-upload` for a SKILL.md folder or zip, otherwise the
+   * assistant it came over from (`claude`, `chatgpt`, …). Null for a skill written here.
+   */
+  importedFrom?: string | null;
 };
+
+/** How a skill came to be, as its row and its page say it. */
+export type SkillOrigin = "written" | "uploaded" | "imported";
+
+/**
+ * Written here, uploaded as a SKILL.md folder or zip, or imported from another assistant. A source
+ * this app doesn't know yet is still an import (the API's enum grows).
+ */
+export function skillOrigin(skill: Pick<Skill, "importedFrom">): SkillOrigin {
+  if (!skill.importedFrom) return "written";
+  return skill.importedFrom === "skill-upload" ? "uploaded" : "imported";
+}
+
+/** The skill's files with SKILL.md first, whatever order they arrived in. */
+export function skillFiles(skill: Pick<Skill, "files">): SkillFile[] {
+  const files = skill.files ?? [];
+  return [
+    ...files.filter((file) => file.path === "SKILL.md"),
+    ...files.filter((file) => file.path !== "SKILL.md"),
+  ];
+}
 
 /**
  * Under the plugins root on purpose: a Bot's grant of a skill is written through the plugins grants,
@@ -46,7 +77,7 @@ export const skillKeys = {
 };
 
 /** One skill in the shape the screens read. */
-function skillRecord(skill: ApiSkill): Skill {
+export function skillRecord(skill: ApiSkill): Skill {
   return {
     id: skill.slug,
     slug: skill.slug,
@@ -57,6 +88,8 @@ function skillRecord(skill: ApiSkill): Skill {
     grantedTo: skill.botIds,
     tools: skill.tools,
     usableOnYourBots: skill.usableOnYourBots,
+    files: skill.files ?? [],
+    importedFrom: skill.importedFrom ?? null,
   };
 }
 

@@ -41,12 +41,15 @@ import type {
   ListOrganizationMembersParams,
   ListOrganizationsHeaders,
   ListOrganizationsParams,
+  MemberStaysResponse,
   OrganizationConflictResponse,
   OrganizationInvitationConflictResponse,
   OrganizationInvitationPage,
   OrganizationInvitationResponse,
   OrganizationMemberPage,
   OrganizationMemberResponse,
+  OrganizationMembers,
+  OrganizationMembersRequest,
   OrganizationNotAllowedResponse,
   OrganizationNotCreatedResponse,
   OrganizationNotDeletedResponse,
@@ -59,6 +62,7 @@ import type {
   OwnerOnlyResponse,
   OwnerStaysResponse,
   PersonNotFoundResponse,
+  ReadOrganizationMembersHeaders,
   RemoveOrganizationMemberHeaders,
   SeatRequiredResponse,
   ServerErrorResponse,
@@ -523,7 +527,7 @@ export const getListOrganizationMembersUrl = (
 };
 
 /**
- * Return one page of the organization's members, in the order they joined. Any member can read it. search narrows the list to the members whose name or address matches it, ignoring case, best matches first: those whose name, a word of their name (a first or a last name) or their address starts with it, then those whose name or address holds it, each group in alphabetical order of name, then address. A search finds only this organization's current members: never somebody it removed, somebody turned away from this OpenBot, or a member of another organization only. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search that made it, so changing the search starts again without one.
+ * Return one page of the organization's members, in the order they joined. Any member can read it. search narrows the list to the members whose name or address matches it, ignoring case, best matches first: those whose name, a word of their name (a first or a last name) or their address starts with it, then those whose name or address holds it, each group in alphabetical order of name, then address. A search finds only this organization's current members: never somebody it removed, somebody turned away from this OpenBot, or a member of another organization only. role narrows the list, or the search, to the members with any of the roles named, such as owner,admin for who to ask when only an admin can take a step, so nobody reads the whole organization to find them. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search and the roles that made it, so changing either starts again without one.
  * @summary List an organization's members
  */
 export const listOrganizationMembers = async (
@@ -913,7 +917,7 @@ export const getDeleteOrganizationUrl = (organizationId: string) => {
 };
 
 /**
- * Delete the organization and what is in it. Nobody can work in it again: its Bots stop, its computers are removed, the API keys made in it stop working, and it leaves every member's list of organizations. Its members keep their accounts and their other organizations. Only an owner of this organization can. A person's own organization and `default` stay, and are refused. A repeated request with the same Idempotency-Key returns the first result.
+ * Delete the organization and what is in it. Nobody can work in it again: its Bots stop, its computers are removed, the API keys made in it stop working, and it leaves every member's list of organizations. Its members keep their accounts and their other organizations. Only an owner of this organization can. A person's own organization and `default` stay, and are refused. So is one where OpenBot has made a Windows computer for somebody, with 409, until an admin removes or forgets it: OpenBot would otherwise lose track of a VM that goes on running. A repeated request with the same Idempotency-Key returns the first result.
  * @summary Delete an organization
  */
 export const deleteOrganization = async (
@@ -1052,6 +1056,165 @@ export const useDeleteOrganization = <
 > => {
   return useMutation(
     getDeleteOrganizationMutationOptions(options),
+    queryClient,
+  );
+};
+export const getReadOrganizationMembersUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/members/read`;
+};
+
+/**
+ * Return the members of the organization among the people named, by their ids, in the order they joined: what a screen needs to put a name to the people on the rows it shows, such as an audit trail's, without reading the whole organization. Somebody named who isn't a member now is left out. The ids travel in the body, never the address. Any member can read it, as they can the list. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the members again.
+ * @summary Read the members named, by their ids
+ */
+export const readOrganizationMembers = async (
+  organizationId: string,
+  organizationMembersRequest: OrganizationMembersRequest,
+  headers: ReadOrganizationMembersHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationMembers> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<OrganizationMembers>(
+    getReadOrganizationMembersUrl(organizationId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(organizationMembersRequest),
+    },
+  );
+};
+
+export const getReadOrganizationMembersMutationKey = () =>
+  ["readOrganizationMembers"] as const;
+
+export const getReadOrganizationMembersMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof readOrganizationMembers>>,
+    TError,
+    ReadOrganizationMembersMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof readOrganizationMembers>>,
+  TError,
+  ReadOrganizationMembersMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReadOrganizationMembersMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof readOrganizationMembers>>,
+    ReadOrganizationMembersMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return readOrganizationMembers(
+      organizationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReadOrganizationMembersMutationResult = NonNullable<
+  Awaited<ReturnType<typeof readOrganizationMembers>>
+>;
+export type ReadOrganizationMembersMutationBody = OrganizationMembersRequest;
+export type ReadOrganizationMembersMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type ReadOrganizationMembersMutationVariables = {
+  organizationId: string;
+  data: OrganizationMembersRequest;
+  headers: ReadOrganizationMembersHeaders;
+};
+
+/**
+ * @summary Read the members named, by their ids
+ */
+export const useReadOrganizationMembers = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof readOrganizationMembers>>,
+      TError,
+      ReadOrganizationMembersMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof readOrganizationMembers>>,
+  TError,
+  ReadOrganizationMembersMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getReadOrganizationMembersMutationOptions(options),
     queryClient,
   );
 };
@@ -1229,7 +1392,7 @@ export const getRemoveOrganizationMemberUrl = (
 };
 
 /**
- * End somebody's membership of the organization. An owner or an admin of it can remove anybody whose membership can end, and any such member can leave by naming themselves or `me`. The owner stays, so nobody leaves their own organization, and so does somebody this OpenBot's settings keep as an admin of it. The person keeps their account and their other organizations, and what they made here stays here. Removing somebody who is not a member answers the same as removing one.
+ * End somebody's membership of the organization. An owner or an admin of it can remove anybody whose membership can end, and any such member can leave by naming themselves or `me`. The owner stays, so nobody leaves their own organization, and so does somebody this OpenBot's settings keep as an admin of it. While OpenBot has made a Windows computer for the person in the organization, ending their membership, or leaving, is refused with 409 and the code WINDOWS_COMPUTER_STILL_THERE: an admin removes or forgets the computer first. The person keeps their account and their other organizations, and what they made here stays here. Removing somebody who is not a member answers the same as removing one.
  * @summary Remove a member, or leave an organization
  */
 export const removeOrganizationMember = async (
@@ -1278,7 +1441,7 @@ export const getRemoveOrganizationMemberMutationOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
-    | OwnerStaysResponse
+    | MemberStaysResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
@@ -1332,7 +1495,7 @@ export type RemoveOrganizationMemberMutationError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
-  | OwnerStaysResponse
+  | MemberStaysResponse
   | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
@@ -1351,7 +1514,7 @@ export const useRemoveOrganizationMember = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
-    | OwnerStaysResponse
+    | MemberStaysResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
@@ -1951,7 +2114,7 @@ export const getGetOrganizationPlanUrl = (organizationId: string) => {
 };
 
 /**
- * Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent is the caller's own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else.
+ * Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent and freeRunsUsed are the caller's own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else.
  * @summary Read an organization's plan
  */
 export const getOrganizationPlan = async (

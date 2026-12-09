@@ -1254,8 +1254,8 @@ test("Stop on a recording that held no actions says nothing was recorded and why
     await recordAndStop(view, "Look up Ada Lovelace");
     expect(await stopSays(view)).toBe(
       shape === "native"
-        ? "Look up Ada LovelaceNothing was recorded. The Recorder records the pages you open on websites and what you do there, with what each step saves, AI assistant conversations and your narration, in every tab you use while it records, except sites you leave out."
-        : "Nothing was recorded in “Look up Ada Lovelace”. The Recorder records the pages you open on websites and what you do there, with what each step saves, AI assistant conversations and your narration, in every tab you use while it records, except sites you leave out.",
+        ? "Look up Ada LovelaceNothing was recorded. The Recorder records the pages you open and what you do on them, with what each step saves. It also records AI assistant conversations and your narration. It works in every tab you use while it records, except sites you leave out."
+        : "Nothing was recorded in “Look up Ada Lovelace”. The Recorder records the pages you open and what you do on them, with what each step saves. It also records AI assistant conversations and your narration. It works in every tab you use while it records, except sites you leave out.",
     );
     expect(view.queryByText(/Saved/)).toBeNull();
   }
@@ -1291,8 +1291,8 @@ test("after a reload the page says what the last recording held as the Recorder 
       [
         { actions: 0, phrases: 0 },
         shape === "native"
-          ? "Look up Ada LovelaceNothing was recorded. The Recorder records the pages you open on websites and what you do there, with what each step saves, AI assistant conversations and your narration, in every tab you use while it records, except sites you leave out."
-          : "Nothing was recorded in “Look up Ada Lovelace”. The Recorder records the pages you open on websites and what you do there, with what each step saves, AI assistant conversations and your narration, in every tab you use while it records, except sites you leave out.",
+          ? "Look up Ada LovelaceNothing was recorded. The Recorder records the pages you open and what you do on them, with what each step saves. It also records AI assistant conversations and your narration. It works in every tab you use while it records, except sites you leave out."
+          : "Nothing was recorded in “Look up Ada Lovelace”. The Recorder records the pages you open and what you do on them, with what each step saves. It also records AI assistant conversations and your narration. It works in every tab you use while it records, except sites you leave out.",
       ],
       [
         { actions: 1, phrases: 2 },

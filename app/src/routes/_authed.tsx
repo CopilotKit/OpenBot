@@ -2,8 +2,10 @@ import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { BotLookProvider } from "../components/agents/bot-look";
+import { AppOpenedReport } from "../components/auth/app-opened";
 import { BeingDeletedGate } from "../components/auth/being-deleted-page";
 import { HeldOutGate } from "../components/auth/company-sign-in-page";
+import { SignedOutWatch } from "../components/auth/signed-out-watch";
 import { WebPushKeeper } from "../components/delivery/web-push-keeper";
 import { OpenFromApp } from "../components/desktop/open-from-app";
 import { TeamFeaturesDialog } from "../components/edition/team-features-dialog";
@@ -13,6 +15,7 @@ import { CommandMenu } from "../components/navigation/command-menu";
 import { NewOrganizationDialog } from "../components/organizations/new-organization-dialog";
 import { OrganizationBoundary } from "../components/organizations/organization-boundary";
 import { CardNeededDialog } from "../components/plan/card-needed-dialog";
+import { FreeRunsHeadsUpDialog } from "../components/plan/free-runs-heads-up-dialog";
 import { AccessRequestWatch } from "../components/plugins/access-request-watch";
 import { ResumeAccountDeletion } from "../components/settings/delete-account";
 import { showBeingDeleted } from "../lib/account-deletion/being-deleted";
@@ -32,6 +35,9 @@ import {
 import { signInReturnPath } from "../lib/auth/resume";
 import { fittedReturnPath } from "../lib/auth/return-address";
 import { forgetSignedIn, rememberSignedIn } from "../lib/auth/was-signed-in";
+import { CopilotProvider } from "../lib/copilot/provider";
+import { whenConnectionBack } from "../lib/desktop/connection-lost";
+import { noteUnreachable } from "../lib/desktop/reachability";
 import { embedConfig } from "../lib/embed/config";
 import {
   EMBED_REFUSED_DEFAULT_MESSAGE,
@@ -41,12 +47,10 @@ import {
   SIGNED_OUT,
   withoutEmbedRenewal,
 } from "../lib/embed/session";
-import { CopilotProvider } from "../lib/copilot/provider";
-import { whenConnectionBack } from "../lib/desktop/connection-lost";
-import { noteUnreachable } from "../lib/desktop/reachability";
 import { ReportedErrorComponent } from "../lib/error-reporting";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
 import { standingInWhileLoadingAgain } from "../lib/load-again";
+import { PickerModeAccountSync } from "../lib/models/picker-mode-account-sync";
 import { onboardingDestination } from "../lib/onboarding/destination";
 import {
   invitationIn,
@@ -342,12 +346,18 @@ function AuthedApp() {
          */}
         <SkinBotLook>
           <AppHotkeys />
+          {/* Nobody signed in any more, found out by a socket or a read refused: the gate again, so the tab signs in. */}
+          <SignedOutWatch />
+          {/* That the person opened the signed-in app, once per load, session new or kept. */}
+          <AppOpenedReport />
           {/* This browser's push subscription, saved again in each organization OpenBot starts in. */}
           <WebPushKeeper />
           {/* For an admin: requests for apps kept counted, and a notice for a new one while OpenBot is out of sight. */}
           <AccessRequestWatch />
           {/* The skin saved on the account, drawn over the browser's cached one once it loads. */}
           <SkinAccountSync />
+          {/* How the model picker offers models, kept on the account and drawn over this browser's copy. */}
+          <PickerModeAccountSync />
           {/* Opened by the "OpenBot for Business" entry (personal edition and OpenBot Cloud), from whichever skin draws it. */}
           <TeamFeaturesDialog />
           {/*
@@ -355,6 +365,11 @@ function AuthedApp() {
            * after that, from whichever skin it is tried in (components/plan/card-needed-dialog.tsx).
            */}
           <CardNeededDialog />
+          {/*
+           * Opened once at 100 free Bot runs to go and once at 50, on OpenBot Cloud: a heads-up that
+           * stops nothing (components/plan/free-runs-heads-up-dialog.tsx).
+           */}
+          <FreeRunsHeadsUpDialog />
           {/* Opened by New organization in the account menu, for somebody who may create one. */}
           <NewOrganizationDialog />
           {/* The command palette, from Cmd/Ctrl+K and from the skins' menus. */}

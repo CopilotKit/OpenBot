@@ -10,6 +10,8 @@ import type {
   WindowsComputerControl,
   WindowsComputerEnrollmentCode,
   WindowsComputerEnrollmentExchange,
+  WindowsComputerMachine,
+  WindowsComputerMachinePage,
   WindowsComputerRecording,
   WindowsComputerRecordingStart,
   WindowsComputerRecordingStop,
@@ -84,6 +86,45 @@ export const getExchangeWindowsComputerEnrollmentCodeResponseMock =
     credential: "obwc_Zk1-EXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEX0",
     computerId: "6f1d2c3b-4a5e-4f60-8b7a-9c0d1e2f3a4b",
     organizationId: "default",
+  });
+
+export const getListWindowsComputersResponseMock =
+  (): WindowsComputerMachinePage => ({
+    machines: [
+      {
+        personId: "person_example",
+        provider: "azure",
+        state: "ready",
+        stateSince: "2026-11-20T09:20:00.000Z",
+        error: null,
+        createdAt: "2026-11-20T09:12:00.000Z",
+        createdBy: "person_admin_example",
+      },
+    ],
+    nextCursor: null,
+    creation: "available",
+  });
+
+export const getCreatePersonWindowsComputerResponseMock =
+  (): WindowsComputerMachine => ({
+    personId: "person_example",
+    provider: "azure",
+    state: "creating",
+    stateSince: "2026-11-20T09:12:00.000Z",
+    error: null,
+    createdAt: "2026-11-20T09:12:00.000Z",
+    createdBy: "person_admin_example",
+  });
+
+export const getRemovePersonWindowsComputerResponseMock =
+  (): WindowsComputerMachine => ({
+    personId: "person_example",
+    provider: "azure",
+    state: "removing",
+    stateSince: "2026-11-20T09:12:00.000Z",
+    error: null,
+    createdAt: "2026-11-20T09:12:00.000Z",
+    createdBy: "person_admin_example",
   });
 
 export const getGetWindowsComputerMockHandler = (
@@ -304,6 +345,119 @@ export const getExchangeWindowsComputerEnrollmentCodeMockHandler = (
     options,
   );
 };
+
+export const getListWindowsComputersMockHandler = (
+  overrideResponse?:
+    | WindowsComputerMachinePage
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<WindowsComputerMachinePage> | WindowsComputerMachinePage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/windows-computers",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListWindowsComputersResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getCreatePersonWindowsComputerMockHandler = (
+  overrideResponse?:
+    | WindowsComputerMachine
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; personId: string }>
+        >[0],
+      ) => Promise<WindowsComputerMachine> | WindowsComputerMachine),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string; personId: string }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/windows-computer",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; personId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getCreatePersonWindowsComputerResponseMock(),
+        { status: 202 },
+      );
+    },
+    options,
+  );
+};
+
+export const getRemovePersonWindowsComputerMockHandler = (
+  overrideResponse?:
+    | WindowsComputerMachine
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; personId: string }>
+        >[0],
+      ) => Promise<WindowsComputerMachine> | WindowsComputerMachine),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ organizationId: string; personId: string }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/windows-computer",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; personId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getRemovePersonWindowsComputerResponseMock(),
+        { status: 202 },
+      );
+    },
+    options,
+  );
+};
+
+export const getForgetPersonWindowsComputerMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; personId: string }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string; personId: string }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/windows-computer/forget",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; personId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === "function") {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
 export const getWindowsComputerMock = () => [
   getGetWindowsComputerMockHandler(),
   getTakeWindowsComputerControlMockHandler(),
@@ -312,4 +466,8 @@ export const getWindowsComputerMock = () => [
   getStopWindowsComputerRecordingMockHandler(),
   getCreateWindowsComputerEnrollmentCodeMockHandler(),
   getExchangeWindowsComputerEnrollmentCodeMockHandler(),
+  getListWindowsComputersMockHandler(),
+  getCreatePersonWindowsComputerMockHandler(),
+  getRemovePersonWindowsComputerMockHandler(),
+  getForgetPersonWindowsComputerMockHandler(),
 ];

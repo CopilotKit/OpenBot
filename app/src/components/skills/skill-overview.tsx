@@ -1,28 +1,90 @@
+import { appKey } from "@openbot/shared/audit-filters";
 import { RESEARCH_ROLES } from "@openbot/shared/research";
 import { useQuery } from "@tanstack/react-query";
-import { PageCard } from "@/components/layout/page-shell";
+import { IconFile, IconFileText, IconTool } from "@/components/icons";
+import { PageRows, PageSection } from "@/components/layout/page-shell";
+import {
+  appVendorLogo,
+  appVendorMark,
+  GithubMark,
+  PluginLogo,
+} from "@/components/plugins/plugin-logo";
 import { toolTitle } from "@/components/skills/skill-tools";
+import { Card, CardTitle } from "@/components/ui/card";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
+import { Separator } from "@/components/ui/separator";
 import { appsQueryOptions } from "@/lib/apps/queries";
-import type { Skill } from "@/lib/skills/queries";
+import { fileSize } from "@/lib/computers/sent-file";
+import { type Skill, skillFiles, skillOrigin } from "@/lib/skills/queries";
 
 /**
  * The grey line under a skill's name: who made it, and the command that runs it. Only what the API
  * gives: a skill has an owner and a slug, and no date it was last changed.
  */
 export function skillByline(
-  skill: Pick<Skill, "ownerUserId" | "slug">,
+  skill: Pick<Skill, "ownerUserId" | "slug" | "importedFrom">,
   me: string | undefined,
   edition: "team" | "personal",
 ): string {
+  // Said as the row's mark says it on the Skills page: Written, Uploaded or Imported.
+  const made = {
+    written: "Written",
+    uploaded: "Uploaded",
+    imported: "Imported",
+  }[skillOrigin(skill)];
   const who =
     skill.ownerUserId === null
       ? edition === "personal"
-        ? "Written for every Bot"
-        : "Written by an admin for everyone"
+        ? `${made} for every Bot`
+        : `${made} by an admin for everyone`
       : skill.ownerUserId === me
-        ? "Written by you"
-        : "Written by someone in your organization";
+        ? `${made} by you`
+        : `${made} by someone in your organization`;
   return `${who} · /${skill.slug}`;
+}
+
+/**
+ * The files an uploaded or imported skill came with, SKILL.md first, each with its size. Read-only
+ * rows: the files are changed by uploading the skill again. Nothing for a skill written here.
+ */
+export function SkillFiles({ skill }: { skill: Skill }) {
+  const files = skillFiles(skill);
+  if (files.length === 0) return null;
+  return (
+    <PageSection
+      description={`Bots that use this skill find these files on their computer in skills/${skill.slug}/.`}
+      title="Files"
+    >
+      <PageRows>
+        {files.map((file, index) => (
+          <div key={file.path}>
+            {index > 0 ? <Separator /> : null}
+            <Item size="sm">
+              <ItemMedia variant="icon">
+                {file.path === "SKILL.md" ? <IconFileText /> : <IconFile />}
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle className="line-clamp-none break-all">
+                  {file.path}
+                </ItemTitle>
+              </ItemContent>
+              <ItemActions>
+                <span className="text-muted-foreground text-sm tabular-nums">
+                  {fileSize(file.bytes)}
+                </span>
+              </ItemActions>
+            </Item>
+          </div>
+        ))}
+      </PageRows>
+    </PageSection>
+  );
 }
 
 type ToolGroup = { title: string; tools: string[] };
@@ -64,7 +126,7 @@ function toolGroups(
   const list = (groups: Map<string, string[]>) =>
     [...groups].map(([title, tools]) => ({
       title,
-      tools: tools.filter(Boolean),
+      tools: [...new Set(tools.filter(Boolean))],
     }));
   return { connected: list(connected), missing: list(missing) };
 }
@@ -72,16 +134,39 @@ function toolGroups(
 function ToolGroups({ groups }: { groups: ToolGroup[] }) {
   return (
     <ul className="mt-2 flex flex-col gap-2 text-sm">
-      {groups.map((group) => (
-        <li key={group.title}>
-          <div className="font-medium">{group.title}</div>
-          {group.tools.length > 0 ? (
-            <div className="text-muted-foreground">
-              {group.tools.join(", ")}
+      {groups.map((group) => {
+        const vendor = appKey(group.title);
+        const mark = vendor === "github" ? GithubMark : appVendorMark(vendor);
+        return (
+          <li key={group.title}>
+            <div className="flex items-center gap-2 font-medium">
+              <span
+                aria-hidden="true"
+                className="flex size-5 shrink-0 items-center justify-center"
+              >
+                <PluginLogo
+                  logo={mark ?? appVendorLogo(vendor)}
+                  name={group.title}
+                />
+              </span>
+              {vendor === "googledrive" ? "Google Drive" : group.title}
             </div>
-          ) : null}
-        </li>
-      ))}
+            {group.tools.length > 0 && (
+              <ul className="mt-2 space-y-1 text-muted-foreground">
+                {group.tools.map((tool) => (
+                  <li key={tool} className="flex items-baseline gap-2">
+                    <IconTool
+                      aria-hidden="true"
+                      className="size-3.5 shrink-0 self-start mt-1"
+                    />
+                    <span>{tool}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -120,18 +205,22 @@ function SkillToolList({ refs }: { refs: string[] }) {
 export function SkillOverview({ skill }: { skill: Skill }) {
   return (
     <div className="@container">
-      <div className="flex flex-col gap-6 @2xl:flex-row-reverse @2xl:items-start">
-        <PageCard className="@2xl:w-48 @2xl:shrink-0">
-          <h2 className="font-medium text-sm">Tools it needs</h2>
+      <Card className="flex flex-col overflow-hidden @2xl:flex-row-reverse">
+        <section className="min-w-0 border-b bg-muted p-4 @2xl:w-56 @2xl:shrink-0 @2xl:border-b-0 @2xl:border-l">
+          <CardTitle>
+            <h2>Tools it needs</h2>
+          </CardTitle>
           <SkillToolList refs={skill.tools} />
-        </PageCard>
-        <section className="min-w-0 flex-1">
-          <h2 className="font-medium text-sm">Instructions</h2>
+        </section>
+        <section className="min-w-0 flex-1 p-4">
+          <CardTitle>
+            <h2>Instructions</h2>
+          </CardTitle>
           <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed">
             {skill.instructions}
           </p>
         </section>
-      </div>
+      </Card>
     </div>
   );
 }

@@ -3,6 +3,8 @@ import { agentKeys } from "@/lib/agents/queries";
 import { approvalKeys } from "@/lib/approvals";
 import { artifactKeys } from "@/lib/artifacts/queries";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { checkInItemKeys } from "@/lib/check-in-items/queries";
+import { chiefOfStaffKeys } from "@/lib/chief-of-staff/queries";
 import { componentKeys } from "@/lib/components/queries";
 import { computerKeys } from "@/lib/computers/queries";
 import { deliveryKeys } from "@/lib/delivery";
@@ -103,11 +105,15 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
             query.queryKey[1] === "list" || query.queryKey[1] === "one",
         },
         { queryKey: proactiveKeys.suggestions },
+        { queryKey: checkInItemKeys.all },
+        { queryKey: chiefOfStaffKeys.state },
+        { queryKey: chiefOfStaffKeys.closedAll },
         { queryKey: botLifecycleKeys.attention },
       ];
     case "bots":
       return [
         { queryKey: agentKeys.all },
+        { queryKey: chiefOfStaffKeys.coverage },
         { queryKey: teamBotKeys.all },
         {
           queryKey: ["bot-lifecycle", "lifecycle"],
@@ -124,6 +130,7 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
         },
         { queryKey: responsibilityKeys.all },
         { queryKey: proactiveKeys.settings },
+        { queryKey: chiefOfStaffKeys.state },
       ];
     case "routines":
       return [
@@ -173,6 +180,11 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
  * Mark stale what a hint says changed. Reads on screen are read again now, once; a read already under
  * way is let finish (`cancelRefetch: false`), since the server sends at most one hint a second and
  * gathers the rest into the next. Reads not on screen are only marked, and read when next shown.
+ *
+ * A READ UNDER WAY MAY PREDATE THE CHANGE. Joined, its answer was taken as the news and the hint was
+ * spent: the approvals queue could say a carried-on turn was still going after the server had said it
+ * was over, and the conversation stayed as it was until a reload (PX-45 in the parity runs). So a read
+ * that was under way when the hint came is read once more after it lands, which is after the change.
  */
 export function applyHint(queryClient: QueryClient, hint: Hint): void {
   const seen = new Set<string>();
@@ -181,13 +193,18 @@ export function applyHint(queryClient: QueryClient, hint: Hint): void {
       const id = JSON.stringify(reads.queryKey) + String(reads.predicate);
       if (seen.has(id)) continue;
       seen.add(id);
-      void queryClient.invalidateQueries(
-        {
-          queryKey: reads.queryKey,
-          ...(reads.predicate ? { predicate: reads.predicate } : {}),
-        },
-        { cancelRefetch: false },
-      );
+      const filters = {
+        queryKey: reads.queryKey,
+        ...(reads.predicate ? { predicate: reads.predicate } : {}),
+      };
+      const underWay = queryClient.isFetching(filters) > 0;
+      void queryClient
+        .invalidateQueries(filters, { cancelRefetch: false })
+        .then(() =>
+          underWay
+            ? queryClient.invalidateQueries(filters, { cancelRefetch: false })
+            : undefined,
+        );
     }
   tellHint(hint);
 }

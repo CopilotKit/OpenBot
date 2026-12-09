@@ -13,7 +13,25 @@ const built = (Constants.expoConfig?.extra as { openbotRelease?: unknown })
 /** Undefined only for a build whose config was not read from this repository; such a build names no release. */
 export const RELEASE: string | undefined = isVersion(built) ? built : undefined;
 
-/** `OpenBot-Client: mobile/<release>`, for every request this app sends to OpenBot. */
+/**
+ * The header an app lists the newer answers it understands in, and the ones this app does: lowercase tokens
+ * separated by spaces. A server sends a newer shape of an answer only to a request that names its token, so an
+ * app never gets one it can't read (api/openapi/common.yaml). Copies of shared/client-capabilities.ts, which the
+ * phone, a package of its own, doesn't import; tests/client-capabilities.test.ts holds them to it.
+ *
+ * - `conversation-work-turn`: a conversation's work names the person's own turn the server is carrying on, so a
+ *   conversation reads as working from the moment the Bot starts on what was sent until it has answered
+ *   (app/conversation.tsx), as the web app's does.
+ */
+export const CAPABILITIES_HEADER = "OpenBot-Capabilities";
+export const CAPABILITIES: readonly string[] = ["conversation-work-turn"];
+
+/**
+ * `OpenBot-Client: mobile/<release>` and `OpenBot-Capabilities`, for every request this app sends to OpenBot.
+ */
 export function clientHeaders(): Record<string, string> {
-  return RELEASE ? { [CLIENT_HEADER]: clientToken("mobile", RELEASE) } : {};
+  return {
+    ...(RELEASE ? { [CLIENT_HEADER]: clientToken("mobile", RELEASE) } : {}),
+    [CAPABILITIES_HEADER]: CAPABILITIES.join(" "),
+  };
 }

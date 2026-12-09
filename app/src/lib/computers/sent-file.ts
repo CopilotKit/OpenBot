@@ -3,7 +3,8 @@ import { acceptedFileTypeOf } from "@openbot/shared/attachments";
 /**
  * A file a Bot sent from its computer into the conversation, as its tool call's answer carries it.
  *
- * `computer_send_file` answers `{ ok: true, file: { attachmentId, name, mimeType, sizeBytes, url } }`.
+ * `computer_send_file` answers `{ ok: true, file: { attachmentId, name, mimeType, sizeBytes, url } }`,
+ * and so does `send_file`, which carries a file's contents from wherever the Bot made it.
  * The server stored the file as an attachment of the conversation, so the card reads everything it
  * draws from this answer: a reopened conversation shows the same card from the stored answer alone,
  * and every member of the conversation reads the file from the same address.
@@ -38,6 +39,25 @@ export function sentFileOf(answer: unknown): SentFile | null {
   )
     return null;
   return { attachmentId, name, mimeType, sizeBytes, url };
+}
+
+/**
+ * The place on the Bot's computer a send named, from its call's arguments: `computer_send_file`'s
+ * path (`revised/cleanup.csv`), or the name `send_file` was given, which may carry folders too. Null
+ * when the call named none. The answer carries only the file's name, and two files of one name sent
+ * from different folders are told apart by this alone.
+ */
+export function sentFromPath(args: string | undefined): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(args || "{}");
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const { path, name } = parsed as { path?: unknown; name?: unknown };
+  const place = typeof path === "string" ? path : name;
+  return typeof place === "string" && place.trim() ? place.trim() : null;
 }
 
 /** A size as a person reads it: 820 bytes, 14 KB, 2.3 MB. */

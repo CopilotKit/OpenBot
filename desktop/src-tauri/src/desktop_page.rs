@@ -60,6 +60,9 @@
 //! refusal's sentence (`onepassword::Refusal::said`): one of the desktop's fixed sentences, or the
 //! OpenBot server's own problem sentence, cleaned. Never a value, a title or an id; and nothing
 //! about a fill is emitted (`desktop_onepassword`).
+//!
+//! And a downloaded file's Show in Finder (`show_download`): a file the window saved for the page,
+//! named by the number the page heard when it was saved (`downloads`), and never a path.
 
 use openbot_desktop_lib::{app_update, local_eval, local_eval_state, speech, stack};
 use tauri::Manager;
@@ -70,7 +73,7 @@ pub const PLUGIN: &str = "openbot-desktop";
 pub const QUIT_SHORTCUT_PAGE: &str = include_str!("quit-shortcut.js");
 
 /// The permissions a page needs for every command here.
-pub const PERMISSIONS: [&str; 46] = [
+pub const PERMISSIONS: [&str; 50] = [
     "openbot-desktop:allow-connection",
     "openbot-desktop:allow-sign-out",
     "openbot-desktop:allow-sign-in-refused",
@@ -117,6 +120,10 @@ pub const PERMISSIONS: [&str; 46] = [
     "openbot-desktop:allow-move-to-cloud",
     "openbot-desktop:allow-onepassword-available",
     "openbot-desktop:allow-onepassword-fill",
+    "openbot-desktop:allow-show-download",
+    "openbot-desktop:allow-agent-sync",
+    "openbot-desktop:allow-set-agent-sync",
+    "openbot-desktop:allow-sync-agents-now",
 ];
 
 /**
@@ -371,7 +378,7 @@ async fn intelligence(
 /// The update banner: a newer OpenBot Desktop, as the shell last read its update feed, unless
 /// this person closed it. Answered from memory; the page never reaches the feed itself.
 #[tauri::command]
-async fn update_offer(app: tauri::AppHandle) -> app_update::Status {
+pub async fn update_offer<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> app_update::Status {
     crate::app_update_status(&app)
 }
 
@@ -389,10 +396,12 @@ async fn dismiss_update(app: tauri::AppHandle, version: String) -> Result<(), St
     crate::dismiss_app_update_for(&app, &version).map_err(|problem| problem.said)
 }
 
-/// The banner's Update and restart. Returns only when it failed: on success the app restarts.
+/// Update and restart in the banner, Settings > This computer and the gate for an OpenBot that needs
+/// a newer app. Returns only when it did not install: on success the app restarts. Open from its
+/// disk image, OpenBot asks to move to Applications first (`update_or_move`).
 #[tauri::command]
-async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
-    crate::install_app_update_now(app)
+pub async fn install_update<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
+    crate::update_or_move(app)
         .await
         .map_err(|problem| problem.said)
 }
@@ -553,7 +562,7 @@ async fn cancel_plan_sign_in(
     crate::cancel_plan_sign_in_now(app, plan).await
 }
 
-/// Start an xAI sign-in in the browser.
+/// Start an xAI or Cloudflare sign-in in the browser.
 #[tauri::command]
 async fn begin_provider_sign_in(
     app: tauri::AppHandle,
@@ -715,6 +724,49 @@ pub async fn onepassword_fill<R: tauri::Runtime>(
     crate::desktop_onepassword::fill_now(app, sign_in_request_id).await
 }
 
+/// A downloaded file's Show in Finder (or File Explorer): the file this window saved as `id`, which
+/// the page heard in `openbot:download`, selected in its folder. The page never names a path, and
+/// nothing but a file this window downloaded can be shown (`downloads`). Refused with a sentence for
+/// the page when it isn't there any more or the folder didn't open.
+#[tauri::command]
+pub async fn show_download<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    id: u64,
+) -> Result<(), String> {
+    crate::show_download_now(app, id).await
+}
+
+/// Settings' Coding agents: which of Claude Code, Codex and Cursor are on this computer (only
+/// whether their folder is there), which the person turned on, and how each one's last sync went
+/// (`desktop_agent_sync`). Never a path, a file or a key.
+#[tauri::command]
+async fn agent_sync(app: tauri::AppHandle) -> crate::desktop_agent_sync::View {
+    crate::desktop_agent_sync::view(&app)
+}
+
+/// Turn a coding agent's sync on or off, or choose what it brings. Turning it on is the person's
+/// yes: it syncs at once, then every hour. Refused with a sentence for the page.
+#[tauri::command]
+async fn set_agent_sync(
+    app: tauri::AppHandle,
+    source: String,
+    on: Option<bool>,
+    conversations: Option<bool>,
+    setup: Option<bool>,
+) -> Result<crate::desktop_agent_sync::View, String> {
+    crate::desktop_agent_sync::set(&app, &source, on, conversations, setup)
+}
+
+/// Sync now: one coding agent, or every one that is on. It runs behind the page; the answer says
+/// which are syncing.
+#[tauri::command]
+async fn sync_agents_now(
+    app: tauri::AppHandle,
+    source: Option<String>,
+) -> Result<crate::desktop_agent_sync::View, String> {
+    crate::desktop_agent_sync::sync_now(&app, source.as_deref())
+}
+
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::new(PLUGIN)
         .invoke_handler(tauri::generate_handler![
@@ -763,7 +815,11 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             set_organization,
             move_to_cloud,
             onepassword_available,
-            onepassword_fill
+            onepassword_fill,
+            show_download,
+            agent_sync,
+            set_agent_sync,
+            sync_agents_now
         ])
         .build()
 }
@@ -800,7 +856,7 @@ mod tests {
     /// The two 1Password commands are the page's own, each with its permission, listed once.
     #[test]
     fn the_page_may_ask_the_two_1password_commands() {
-        assert_eq!(super::PERMISSIONS.len(), 46);
+        assert_eq!(super::PERMISSIONS.len(), 50);
         for permission in [
             "openbot-desktop:allow-onepassword-available",
             "openbot-desktop:allow-onepassword-fill",

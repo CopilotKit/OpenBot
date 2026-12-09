@@ -176,7 +176,7 @@ test("a sent file that is gone says so in its own name instead of offering a dow
 
 test("a file that could not be sent is one line with the reason, and no card", async () => {
   const reason =
-    "budget.xlsx can't be sent. Bots can send images (PNG, JPEG, GIF, WebP), PDFs, and text, Markdown, CSV or JSON files.";
+    "budget.xlsx can't be sent. Bots can send images (PNG, JPEG, GIF, WebP), PDFs, and text, Markdown, CSV, JSON or HTML files.";
   const view = drawSend("budget.xlsx", { ok: false, refused: true, reason });
 
   expect(await view.findByText("Blocked: Send a file")).toBeTruthy();

@@ -466,6 +466,11 @@ impl Session {
         &self.address
     }
 
+    /// Whether this sign-in has ended: signed out, or refused for good when refreshed.
+    pub fn has_ended(&self) -> bool {
+        self.live.lock().unwrap().ended
+    }
+
     /// The address's host, as the sentences name it.
     pub fn host(&self) -> &str {
         &self.host
@@ -1363,12 +1368,12 @@ this page fetches none.
 const END_PAGE_STYLE: &str = r#"
 :root {
   /* tokens/src/scheme.ts, light: background foreground card muted-foreground border sidebar (bun run tokens:generate) */
-  --background: oklch(0.983 0.003 247.9);
-  --foreground: oklch(0.108 0.042 264.7);
+  --background: oklch(0.985 0 0);
+  --foreground: oklch(0.179 0.02 252.2);
   --card: oklch(1 0 0);
-  --muted-foreground: oklch(0.506 0.045 257.4);
-  --border: oklch(0.108 0.042 264.7 / 10%);
-  --sidebar: oklch(0.948 0.01 251.8);
+  --muted-foreground: oklch(0.46 0.014 248.1);
+  --border: oklch(0.928 0.001 252);
+  --sidebar: oklch(0.936 0.009 264.5);
   /* end of tokens/src/scheme.ts */
   --shadow: 0 1px 2px oklch(0.108 0.042 264.7 / 4%), 0 24px 64px -16px oklch(0.45 0.12 276 / 22%);
   --glow: oklch(0.82 0.08 285 / 55%);
@@ -1378,12 +1383,12 @@ const END_PAGE_STYLE: &str = r#"
 @media (prefers-color-scheme: dark) {
   :root {
     /* tokens/src/scheme.ts, dark: background foreground card muted-foreground border sidebar (bun run tokens:generate) */
-    --background: oklch(0.182 0.017 252);
-    --foreground: oklch(0.956 0.004 252);
-    --card: oklch(0.212 0.017 252);
-    --muted-foreground: oklch(0.69 0.016 252);
-    --border: oklch(0.956 0.004 252 / 12%);
-    --sidebar: oklch(0.156 0.017 252);
+    --background: oklch(0.179 0.02 252.2);
+    --foreground: oklch(0.962 0.011 252.1);
+    --card: oklch(0.206 0.019 252.1);
+    --muted-foreground: oklch(0.719 0.012 252.1);
+    --border: oklch(0.314 0.017 251.8);
+    --sidebar: oklch(0.113 0.011 251.8);
     /* end of tokens/src/scheme.ts */
     --shadow: 0 1px 2px oklch(0 0 0 / 30%), 0 24px 64px -16px oklch(0 0 0 / 60%);
     --glow: oklch(0.45 0.12 280 / 28%);
@@ -1832,10 +1837,13 @@ mod tests {
         let store = in_memory();
         let session = openbot.sign_in(store.clone());
         assert!(store.get(&openbot.address()).unwrap().is_some());
+        assert!(!session.has_ended());
         session.sign_out(no_browser).unwrap();
         assert_eq!(openbot.revoke_requests().len(), 2);
         assert_eq!(store.get(&openbot.address()).unwrap(), None);
         assert!(session.access().is_err());
+        // Ended, so nothing more is sent with it.
+        assert!(session.has_ended());
     }
 
     /// The fake checks S256 as the real one does: a code presented with another verifier is
@@ -2099,8 +2107,10 @@ mod tests {
         let session = openbot.sign_in(store.clone());
         let access = session.access().unwrap();
         openbot.end_sessions();
+        assert!(!session.has_ended());
         let problem = session.after_refused(&access).expect_err("ended");
         assert_eq!(kind_of(&problem), Some(Kind::SessionEnded));
+        assert!(session.has_ended(), "refused for good when refreshed");
         assert_eq!(
             problem.said,
             format!(

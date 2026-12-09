@@ -97,6 +97,13 @@ function jpegBytes(base64: string): Uint8Array<ArrayBuffer> {
 /** How long a refused input is said on the screen. */
 const INPUT_PROBLEM_MS = 4_000;
 
+/**
+ * How long the paste field holds the keyboard for a paste that never comes, before it goes back to the screen. A paste
+ * comes in a moment; one that doesn't (a clipboard holding only a picture, a shortcut the browser kept) must not leave
+ * the next keys typed into a field nobody sees.
+ */
+const PASTE_WAIT_MS = 1_000;
+
 /** How far one line of a wheel reported in lines scrolls. */
 const LINE_PIXELS = 40;
 
@@ -110,6 +117,60 @@ const MODIFIER_KEYS = new Set(["Alt", "Control", "Meta", "Shift", "AltGraph"]);
 function isCharacter(key: string): boolean {
   return [...key].length === 1;
 }
+
+/**
+ * The widest picture a live screen is sent, in device pixels: a Bot's browser page is 1280 by 800 of its own pixels,
+ * and its computer paints it at twice that, so a frame is at most 2560 wide however large the screen is drawn. A screen
+ * drawn wider than this over the display's pixel ratio stretches every frame, which blurs it; the windows that hold a
+ * live screen are never that wide (`sharpPageWidth`, `useFittedWidth`'s `sharpest`).
+ */
+export const SHARPEST_FRAME_WIDTH = 2560;
+
+/**
+ * The shapes the pointer takes over the screen while driving, as the Bot's page sets them: a hand over a link, a text
+ * cursor over text (the computer's `cursor` message, sent as the shape changes under the person's mouse).
+ *
+ * The canvas showed the default arrow everywhere, so nothing under the mouse said what it was until a frame came back a
+ * round trip later with the page's hover on it, which on a slow link read as a mouse that lagged behind the hand. Only
+ * these keywords are taken: whatever else the computer sends is the default arrow, and nothing it sends can name a
+ * picture to load.
+ */
+const CURSORS = new Set([
+  "default",
+  "pointer",
+  "text",
+  "vertical-text",
+  "wait",
+  "progress",
+  "help",
+  "context-menu",
+  "cell",
+  "crosshair",
+  "alias",
+  "copy",
+  "move",
+  "no-drop",
+  "not-allowed",
+  "grab",
+  "grabbing",
+  "all-scroll",
+  "col-resize",
+  "row-resize",
+  "n-resize",
+  "e-resize",
+  "s-resize",
+  "w-resize",
+  "ne-resize",
+  "nw-resize",
+  "se-resize",
+  "sw-resize",
+  "ew-resize",
+  "ns-resize",
+  "nesw-resize",
+  "nwse-resize",
+  "zoom-in",
+  "zoom-out",
+]);
 
 /** What a page can ask of its live screen: to take the keyboard, as a click on the screen does. */
 export type LiveScreenHandle = { focus: () => void };
@@ -149,6 +210,11 @@ type Props = {
    * Input is mapped through the picture's box, so either is driven the same way.
    */
   fit?: "width" | "contain";
+  /**
+   * Told the page's shape, width over height, as its frames say it and whenever it changes: a window around the screen
+   * sized for its page (the full-size view's) is sized for this one, not the browser's usual 1280 by 800.
+   */
+  onPageRatio?: (ratio: number) => void;
   ref?: Ref<LiveScreenHandle>;
 };
 
@@ -156,7 +222,17 @@ type FrameMessage = {
   data: string;
   width: number;
   height: number;
+  /** `png` on a still page sent lossless (`LOSSLESS`); a frame without it is a JPEG. */
+  format?: "png";
 };
+
+/**
+ * What the screen says once the computer's hello has said it listens for it: it draws PNG frames too, so a still page
+ * may come lossless. Every letter of a still page then reaches the screen as the Bot's browser painted it; a JPEG, even
+ * at the computer's still quality, keeps colour at half resolution and blurs coloured text (asked for 4 Dec 2026: "when
+ * the image is not moving, make it truly lossless").
+ */
+const LOSSLESS = '{"type":"lossless"}';
 
 export function LiveScreen({
   computerId,
@@ -169,9 +245,12 @@ export function LiveScreen({
   label = "The Bot's screen. You have control. Click and type here.",
   autoFocus = false,
   fit = "width",
+  onPageRatio,
   ref,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  /** The text field a paste lands in, for the browsers that make no paste on the screen itself (`onKeyDown`). */
+  const pasteRef = useRef<HTMLTextAreaElement | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
   /** Keys sent down to the remote browser, by code, whose release goes there too, wherever the focus is by then. */
   const keysDown = useRef(new Map<string, ReturnType<typeof remoteKey>>());
@@ -193,11 +272,30 @@ export function LiveScreen({
 
   /** The size of the frames Chrome is sending, which is what input coordinates are relative to. */
   const frameSize = useRef<{ width: number; height: number } | null>(null);
+  /**
+   * The screen's size in the display's own pixels, exactly as the browser laid it out (its device-pixel content box),
+   * once the computer takes a size from the screen (`view-size`). The canvas holds exactly that many pixels and each
+   * frame is drawn into it unscaled, so the screen shows the computer's pixels one for one.
+   *
+   * The canvas used to hold the frame's pixels and leave the browser to fit them to the box, and the box was rarely the
+   * frame's size to the pixel: at 2.2 the browser laid out 1952 by 1219 for a frame of 1952 by 1220 (measured 4 Dec
+   * 2026), and a frame scaled by even one pixel is resampled whole, which blurs every letter of it.
+   */
+  const deviceBox = useRef<{ width: number; height: number } | null>(null);
+  /** The computer said it takes the screen's size (`hello.viewSize`): frames come at `deviceBox`, and are drawn 1:1. */
+  const sizedByScreen = useRef(false);
+  /** The page's shape, width over height: the canvas is laid out at it, whatever size its pixels are. */
+  const [pageRatio, setPageRatio] = useState(1280 / 800);
+  useEffect(() => {
+    onPageRatio?.(pageRatio);
+  }, [onPageRatio, pageRatio]);
   /** Latest validated encoded frame. Hidden tabs keep only this, never decoded bitmaps. */
   const latestFrame = useRef<FrameMessage | null>(null);
   /** Monotonic guard so a slow older decode cannot replace a newer frame. */
   const latestFrameId = useRef(0);
   const [connected, setConnected] = useState(false);
+  /** The pointer's shape where the mouse is on the Bot's page, while driving. See `CURSORS`. */
+  const [cursor, setCursor] = useState<string | null>(null);
   /**
    * The last input that was refused or did not land, said for a few seconds in a corner of the screen.
    *
@@ -232,7 +330,9 @@ export function LiveScreen({
        */
       try {
         const bitmap = await createImageBitmap(
-          new Blob([jpegBytes(frame.data)], { type: "image/jpeg" }),
+          new Blob([jpegBytes(frame.data)], {
+            type: frame.format === "png" ? "image/png" : "image/jpeg",
+          }),
         );
         if (
           closed ||
@@ -247,10 +347,33 @@ export function LiveScreen({
           bitmap.close();
           return;
         }
+        // The canvas holds the screen's own device pixels where the computer sends frames that size (`deviceBox`), and
+        // the frame's otherwise, as it always did.
+        const box =
+          fit === "width" && sizedByScreen.current ? deviceBox.current : null;
+        const width = box?.width ?? bitmap.width;
+        const height = box?.height ?? bitmap.height;
         // Assigning a size reallocates the canvas and clears it, even the same size, so only on a change.
-        if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
-        if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
-        canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
+        const context = canvas.getContext("2d");
+        if (context) {
+          const near =
+            Math.abs(bitmap.width - width) <= 2 &&
+            Math.abs(bitmap.height - height) <= 2;
+          if (near) {
+            // One frame pixel to one display pixel. A frame a pixel short of the box first fills it scaled, so its
+            // edge has no gap, then lies over it unscaled.
+            if (bitmap.width < width || bitmap.height < height)
+              context.drawImage(bitmap, 0, 0, width, height);
+            context.drawImage(bitmap, 0, 0);
+          } else {
+            // A frame of another size (the page's own pixels while it moves): scaled to the box, as well as it can be.
+            context.imageSmoothingEnabled = true;
+            context.imageSmoothingQuality = "high";
+            context.drawImage(bitmap, 0, 0, width, height);
+          }
+        }
         bitmap.close();
       } catch {
         // Ignore a single corrupt frame; the next frame replaces it.
@@ -308,15 +431,23 @@ export function LiveScreen({
     let viewSize = false;
     let sentViewSize: string | null = null;
     let viewSizeTimer: ReturnType<typeof setTimeout> | null = null;
+    /**
+     * How many device pixels wide the screen is drawn, exactly, as the browser laid it out (its device-pixel content
+     * box), where the browser says. Its width on the page times the pixel ratio, rounded, was a pixel off it at some
+     * sizes (1074.18 CSS pixels at 2.2 is 2363.2, and the browser drew it 2364 wide, measured 4 Dec 2026), and a frame
+     * a pixel narrower than the screen is stretched by the browser, which blurs every letter of it.
+     */
     const tellViewSize = () => {
       if (viewSizeTimer !== null) clearTimeout(viewSizeTimer);
       viewSizeTimer = null;
       const socket = socketRef.current;
       const canvas = canvasRef.current;
       if (!viewSize || !canvas || socket?.readyState !== WebSocket.OPEN) return;
-      const width = Math.round(
-        canvas.getBoundingClientRect().width * window.devicePixelRatio,
-      );
+      const width =
+        deviceBox.current?.width ??
+        Math.round(
+          canvas.getBoundingClientRect().width * window.devicePixelRatio,
+        );
       if (width <= 0) return;
       // Not the canvas's own height, which is the placeholder's shape until a frame arrives.
       const page = frameSize.current ?? { width: 1280, height: 800 };
@@ -334,8 +465,46 @@ export function LiveScreen({
     const resized =
       typeof ResizeObserver === "undefined"
         ? null
-        : new ResizeObserver(tellViewSizeSoon);
-    if (canvasRef.current) resized?.observe(canvasRef.current);
+        : new ResizeObserver((entries) => {
+            const canvas = canvasRef.current;
+            const box = entries[0]?.devicePixelContentBoxSize?.[0];
+            if (canvas) {
+              const rect = canvas.getBoundingClientRect();
+              const ratio = window.devicePixelRatio;
+              // Only a box in device pixels: a browser emulating a pixel ratio (Playwright's Chromium) says it in CSS
+              // pixels, which this takes for what it is. Where the browser says none (WebKit), the box is reckoned.
+              const exact =
+                box &&
+                Math.abs(box.inlineSize - rect.width * ratio) <= 2 &&
+                Math.abs(box.blockSize - rect.height * ratio) <= 2;
+              const next = exact
+                ? { width: box.inlineSize, height: box.blockSize }
+                : {
+                    width: Math.round(rect.width * ratio),
+                    height: Math.round(rect.height * ratio),
+                  };
+              const was = deviceBox.current;
+              deviceBox.current = next.width > 0 ? next : null;
+              // The newest frame again at the new size, so a still page is not left scaled until it changes.
+              if (
+                was &&
+                (was.width !== next.width || was.height !== next.height) &&
+                latestFrame.current
+              )
+                void show(latestFrame.current, latestFrameId.current);
+            }
+            tellViewSizeSoon();
+          });
+    if (canvasRef.current) {
+      try {
+        resized?.observe(canvasRef.current, {
+          box: "device-pixel-content-box",
+        });
+      } catch {
+        // A browser that can't say a box in device pixels (WebKit): its width on the page times the pixel ratio.
+        resized?.observe(canvasRef.current);
+      }
+    }
     /*
      * A window moved to a display of another density, or zoomed, changes the device pixels without
      * changing the screen's size on the page. A media query for the current ratio is the way a page
@@ -411,8 +580,11 @@ export function LiveScreen({
         confirmFrames =
           (message as { confirmFrames?: unknown }).confirmFrames === true;
         viewSize = (message as { viewSize?: unknown }).viewSize === true;
+        sizedByScreen.current = viewSize;
         sentViewSize = null;
         tellViewSize();
+        if ((message as { lossless?: unknown }).lossless === true)
+          socketRef.current?.send(LOSSLESS);
         return;
       }
       if (message.type === "error") {
@@ -424,7 +596,17 @@ export function LiveScreen({
         setInputProblem(message.error ?? "That input didn't reach the page.");
         return;
       }
+      if (message.type === "cursor") {
+        const shape = (message as { cursor?: unknown }).cursor;
+        setCursor(
+          typeof shape === "string" && CURSORS.has(shape) ? shape : null,
+        );
+        return;
+      }
       if (message.type !== "frame" || !message.data) return;
+      // A picture in a format this screen doesn't know is one it doesn't draw (`format`, the computer's frame).
+      const format = (message as { format?: unknown }).format;
+      if (format !== undefined && format !== "png") return;
       // Live-run JSON only checks `typeof type === "string"` upstream. Non-finite or negative
       // dimensions would poison frameSize and every coordinate scaled from it; a huge payload
       // would hit `atob` before any bound. Both are dropped as corrupt frames.
@@ -460,8 +642,18 @@ export function LiveScreen({
         width: message.width ?? 1280,
         height: message.height ?? 800,
       };
-      if (reshaped) tellViewSizeSoon();
-      const frame = { data: message.data, width, height };
+      if (reshaped) {
+        tellViewSizeSoon();
+        setPageRatio(width / height);
+      }
+      const frame: FrameMessage = {
+        data: message.data,
+        width,
+        height,
+        ...((message as { format?: unknown }).format === "png"
+          ? { format: "png" as const }
+          : {}),
+      };
       latestFrame.current = frame;
       const frameId = ++latestFrameId.current;
 
@@ -521,7 +713,9 @@ export function LiveScreen({
         viewSizeTimer = null;
         frameSize.current = null;
         latestFrame.current = null;
+        sizedByScreen.current = false;
         hiddenFrame = null;
+        setCursor(null);
         latestFrameId.current++;
         const canvas = canvasRef.current;
         if (canvas)
@@ -822,13 +1016,47 @@ export function LiveScreen({
     const canvas = canvasRef.current;
     if (!driving || !connected || !canvas) return;
     const held = keysDown.current;
+    const catcher = pasteRef.current;
+    /** The keyboard is on the screen: the canvas, or the text field a paste is on its way into. */
+    const onScreen = (target: EventTarget | null) =>
+      target === canvas || (catcher !== null && target === catcher);
+    /** How long the paste field may keep the keyboard when no paste comes (a clipboard holding only a picture). */
+    let pasteTimer: ReturnType<typeof setTimeout> | null = null;
+    const backToScreen = () => {
+      if (pasteTimer !== null) clearTimeout(pasteTimer);
+      pasteTimer = null;
+      if (catcher) catcher.value = "";
+      if (document.activeElement === catcher)
+        canvas.focus({ preventScroll: true });
+    };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.target !== canvas) return;
+      if (!onScreen(event.target)) return;
       if (event.key === "Escape") {
+        backToScreen();
         canvas.blur();
         return;
       }
-      if (isPasteShortcut(event)) return;
+      /*
+       * THE PASTE GOES THROUGH A TEXT FIELD. The shortcut is let through so the person's own browser pastes, which is
+       * how the clipboard's text arrives without asking for leave to read it, but WebKit (Safari, and OpenBot Desktop's
+       * Mac window) pastes only into something that can be typed in: with the keyboard on the screen its Paste is off,
+       * no paste event is made, and Command+V did nothing at all (WebKit bug 75891; reported from OpenBot Desktop 8 Dec
+       * 2026, a password that could not be pasted into a Google sign-in). So the keyboard goes to a hidden text field
+       * the moment the shortcut goes down, before the browser pastes, and the paste lands there, where every engine
+       * makes one; it comes straight back once the text is sent. A hidden text field is how editors drawn on a canvas
+       * take a paste in every browser (xterm.js, CodeMirror), and Guacamole's remote screen pastes through one too.
+       */
+      if (isPasteShortcut(event)) {
+        if (catcher && document.activeElement !== catcher) {
+          catcher.value = "";
+          catcher.focus({ preventScroll: true });
+          if (pasteTimer !== null) clearTimeout(pasteTimer);
+          pasteTimer = setTimeout(backToScreen, PASTE_WAIT_MS);
+        }
+        return;
+      }
+      // Any other key, the paste field's included, is the remote browser's, and the keyboard is the screen's again.
+      if (event.target === catcher) backToScreen();
       event.preventDefault();
       event.stopPropagation();
       // The first half of an accent typed in two keys. The browser reports the accented character on
@@ -872,12 +1100,16 @@ export function LiveScreen({
             send({ type: "key", event: "up", ...key, modifiers: 0 });
           }
     };
-    /** Paste arrives as one block; CDP inserts it as text rather than key events. */
+    /**
+     * Paste arrives as one block; CDP inserts it as text rather than key events. On the screen itself (Chromium makes
+     * one there) or in the paste field (`onKeyDown`), and never left in the field: it goes to the Bot's page only.
+     */
     const onPaste = (event: ClipboardEvent) => {
-      if (event.target !== canvas) return;
-      const text = event.clipboardData?.getData("text");
-      if (!text) return;
+      if (!onScreen(event.target)) return;
       event.preventDefault();
+      const text = event.clipboardData?.getData("text");
+      backToScreen();
+      if (!text) return;
       send({ type: "text", text });
     };
 
@@ -888,6 +1120,7 @@ export function LiveScreen({
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("paste", onPaste);
+      if (pasteTimer !== null) clearTimeout(pasteTimer);
       releaseKeys();
     };
   }, [driving, connected, send, releaseKeys]);
@@ -948,9 +1181,35 @@ export function LiveScreen({
               tabIndex: 0,
             }
           : {})}
+        // Laid out at the page's shape, so how many pixels the canvas holds (`deviceBox`) never changes its size; and,
+        // while driving, the pointer's shape the Bot's page sets where the mouse is (`CURSORS`).
+        style={{
+          ...(fit === "width" ? { aspectRatio: pageRatio } : {}),
+          ...(driving && cursor ? { cursor } : {}),
+        }}
         aria-label={driving ? label : "The Bot's screen, live"}
         data-connected={connected}
       />
+      {driving ? (
+        /*
+         * Where a paste lands on its way to the Bot's page (`onKeyDown`): a text field, because WebKit pastes only into
+         * one. Never seen, never reached with Tab or the pointer, and hidden from screen readers, which are told of the
+         * screen; it holds the keyboard only between the paste shortcut and its paste. `inputMode` none, so a phone's
+         * keyboard does not open for it.
+         */
+        <textarea
+          ref={pasteRef}
+          aria-hidden="true"
+          tabIndex={-1}
+          inputMode="none"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          data-slot="paste-catcher"
+          className="pointer-events-none absolute top-0 left-0 size-px resize-none overflow-hidden border-0 p-0 opacity-0"
+        />
+      ) : null}
       {inputProblem ? (
         <span
           role="status"

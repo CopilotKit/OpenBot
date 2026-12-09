@@ -13,6 +13,8 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { ConnectAppCard } from "@/components/channels/connect-app-card";
+import { configureEmbed, resetEmbedForTests } from "@/lib/embed/config";
+import { resetConsentTabsForTests } from "@/lib/plugins/consent-tab";
 import { CAPABILITIES, CLIENT_NAME } from "@/lib/client";
 import { carryOnMessage } from "@/lib/copilot/carry-on";
 import { ConversationProvider } from "@/lib/copilot/conversation";
@@ -75,9 +77,13 @@ function mounted(
     popupsAllowed?: boolean;
     /** Drawn inside a conversation, as the latest thing in it: what the card sends is kept here. */
     asked?: string[];
+    /** The server offers the page that closes a sign-in's tab (`windowConnections`). */
+    windowOffered?: boolean;
   } = {},
 ) {
   const { connections = [], answers = "url", popupsAllowed = true } = options;
+  /** The body of each connect request, as sent. */
+  const connectBodies: Record<string, unknown>[] = [];
 
   /** Where a claimed tab was pointed, which is the only evidence the vendor was reached. */
   const sentTo: string[] = [];
@@ -119,9 +125,21 @@ function mounted(
       });
     if (url === "/api/plugins/arcade/verify") {
       verifierCalls.push(init ?? {});
-      // The verifier always answers with somewhere to go, which a manual redirect does not follow.
-      return new Response(null, { status: 303, headers: { location: "/" } });
+      // The verifier finished what was held, and sent the window to the app's page.
+      const landed = new Response("<!doctype html>", {
+        headers: { "content-type": "text/html" },
+      });
+      Object.defineProperty(landed, "url", {
+        value: "http://localhost/connections/srv_notion",
+      });
+      return landed;
     }
+    if (url.endsWith("/deployment"))
+      return json({
+        edition: "team",
+        ...(options.windowOffered ? { windowConnections: true } : {}),
+      });
+    if (url.endsWith("/app-setup")) return json({ authorizesPerAction: false });
     const call = connectionsCall(url, init);
     // A person's own connections. A Shared app's one account is never among them.
     if (call?.operation === "list")
@@ -132,6 +150,11 @@ function mounted(
         ).filter((row) => row.holder !== "deployment"),
       );
     if (call?.operation === "connect") {
+      connectBodies.push(
+        typeof init?.body === "string"
+          ? (JSON.parse(init.body) as Record<string, unknown>)
+          : {},
+      );
       if (answers === "failure")
         return connectionsProblem(502, "That account could not be connected.");
       // What a key-entry app answers: a form to fill in, and no page to visit.
@@ -210,6 +233,7 @@ function mounted(
       tabGone = true;
     },
     verifierCalls,
+    connectBodies,
   };
 }
 
@@ -239,6 +263,31 @@ test("sends the person to the vendor in another tab, never in this one", async (
   );
   expect(window.location.href).toBe(before);
   expect(card.view.getByText(/Finish in the tab that opened/)).toBeTruthy();
+});
+
+/*
+ * EMBEDDED IN ANOTHER APP'S PAGE, the card's tab is the one the sign-in runs in, so it asks to come
+ * back to the page that closes it: OpenBot's own pages there need a session the person doesn't have.
+ */
+test("embedded, the card's connect asks to come back to a page that closes its tab", async () => {
+  configureEmbed({
+    apiBaseUrl: "https://openbot.example.com",
+    getAssertion: async () => "assertion",
+  });
+  try {
+    const card = mounted({ windowOffered: true });
+    await waitFor(() => card.view.getByRole("button", { name: /^Connect$/ }));
+
+    press(card);
+
+    await waitFor(() =>
+      expect(card.sentTo).toContain("https://notion.test/consent"),
+    );
+    expect(card.connectBodies.at(-1)?.returnTo).toBe("window");
+  } finally {
+    resetEmbedForTests();
+    resetConsentTabsForTests();
+  }
 });
 
 test("claims the tab on the click itself, before the request that mints the url", async () => {
@@ -447,7 +496,8 @@ test("in OpenBot Desktop, coming back finishes a held consent in the background,
     expect(card.verifierCalls).toEqual([
       {
         credentials: "same-origin",
-        redirect: "manual",
+        // Followed, to read where the verifier sends the window, and whether it held anything.
+        redirect: "follow",
         // Naming this app, and what it understands, as every request to OpenBot does.
         headers: {
           [CLIENT_HEADER]: CLIENT_NAME,

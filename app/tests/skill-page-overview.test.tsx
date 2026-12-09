@@ -8,7 +8,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { z } from "zod";
 import { SkillPage } from "@/components/manage/skill-page";
@@ -56,6 +56,22 @@ const workspace: Skill = {
   tools: [],
 };
 
+/** A skill uploaded as a zip of its folder: its files came with it, in the order the zip held them. */
+const uploaded: Skill = {
+  ...standup,
+  id: "pdf-forms",
+  slug: "pdf-forms",
+  title: "PDF forms",
+  summary: "Fill in a PDF form.",
+  tools: [],
+  importedFrom: "skill-upload",
+  files: [
+    { path: "scripts/fill_form.py", bytes: 5321 },
+    { path: "SKILL.md", bytes: 812 },
+    { path: "reference/fields.md", bytes: 2_400_000 },
+  ],
+};
+
 function draw(path: string, { edition = "team" as "team" | "personal" } = {}) {
   /** What the server answers: a save of the skill, and its list again after. */
   const sent: string[] = [];
@@ -92,7 +108,7 @@ function draw(path: string, { edition = "team" as "team" | "personal" } = {}) {
     email: "maya@example.test",
     role: "user",
   });
-  client.setQueryData(skillKeys.list(), [standup, workspace]);
+  client.setQueryData(skillKeys.list(), [standup, workspace, uploaded]);
   client.setQueryData(appKeys.list(), [
     {
       id: "wiki",
@@ -155,6 +171,39 @@ test("a skill opens read first: its name, who wrote it, its one-liner, tools and
   expect(view.getByText("Edit").closest("a")?.getAttribute("href")).toBe(
     "/skills/standup?edit=true",
   );
+});
+
+test("an uploaded skill lists its files, SKILL.md first, and says where its Bots find them", async () => {
+  const { view } = draw("/skills/pdf-forms");
+  await view.findByRole("heading", { level: 1, name: "PDF forms" });
+  expect(view.getByText("Uploaded by you · /pdf-forms")).toBeTruthy();
+  const files = view
+    .getByRole("heading", { name: "Files" })
+    .closest("section") as HTMLElement;
+  expect(
+    within(files).getByText(
+      "Bots that use this skill find these files on their computer in skills/pdf-forms/.",
+    ),
+  ).toBeTruthy();
+  const rows = [...files.querySelectorAll("[data-slot=item]")].map((row) => [
+    row.querySelector("[data-slot=item-title]")?.textContent,
+    row.querySelector("[data-slot=item-actions]")?.textContent,
+  ]);
+  expect(rows).toEqual([
+    ["SKILL.md", "812 bytes"],
+    ["scripts/fill_form.py", "5 KB"],
+    ["reference/fields.md", "2.3 MB"],
+  ]);
+  // Its title, summary and instructions are edited as any skill's are.
+  expect(view.getByText("Edit").closest("a")?.getAttribute("href")).toBe(
+    "/skills/pdf-forms?edit=true",
+  );
+});
+
+test("a skill written here has no Files section", async () => {
+  const { view } = draw("/skills/standup");
+  await view.findByRole("heading", { level: 1, name: "Standup" });
+  expect(view.queryByRole("heading", { name: "Files" })).toBeNull();
 });
 
 test("tools are named by app, and an app not connected is named from the ref, never shown raw", async () => {

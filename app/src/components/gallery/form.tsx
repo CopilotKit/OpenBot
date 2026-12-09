@@ -323,7 +323,7 @@ function FormEntry({
                 ) : field.type === "select" ? (
                   <select
                     {...shared}
-                    className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
+                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm transition-colors outline-none hover:border-foreground/30 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring disabled:cursor-not-allowed disabled:border-input disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive"
                     onChange={(event) => change(event.target.value)}
                   >
                     <option value="">Choose an option</option>

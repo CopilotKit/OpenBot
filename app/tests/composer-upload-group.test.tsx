@@ -9,7 +9,12 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { Composer } from "@/components/channels/composer/composer";
-import { MAX_ATTACHMENTS_PER_MESSAGE } from "@/lib/channels/attachments";
+import {
+  DEFAULT_ATTACHMENT_LIMITS,
+  MAX_ATTACHMENTS_PER_MESSAGE,
+} from "@/lib/channels/attachments";
+import { deploymentKeys } from "@/lib/deployment/queries";
+import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -119,6 +124,78 @@ test("two batches staged in one tick cannot exceed the per-message cap", async (
       new RegExp(`at most ${MAX_ATTACHMENTS_PER_MESSAGE} attachments`),
     ),
   ).toHaveLength(2);
+});
+
+/**
+ * THE SAME TWO GESTURES WHILE THE DEPLOYMENT ANSWER IS STILL ON ITS WAY.
+ *
+ * Files larger than a limit the stand-in defaults hold wait for the answer before they are
+ * screened, so they are screened against this OpenBot's limits and not refused at the defaults' 1MB.
+ * The wait must not let the second gesture screen against a count without the first one's files:
+ * each gesture screens in turn, so five and five still stage eight.
+ */
+test("two batches staged in one tick while the limits load cannot exceed the cap either", async () => {
+  const MIB = 1024 * 1024;
+  global.fetch = (async (path: string, init: RequestInit) => {
+    if (path.endsWith("/deployment"))
+      return Response.json({
+        attachmentLimits: {
+          imageBytes: 100 * MIB,
+          documentBytes: 100 * MIB,
+          fileBytes: 100 * MIB,
+        },
+      });
+    const body = init.body as FormData;
+    const file = body.get("file") as File;
+    groups.push(String(body.get("uploadGroup")));
+    return Response.json(
+      {
+        id: `stored-${groups.length}`,
+        name: file.name,
+        mimeType: "text/plain",
+      },
+      { status: 201 },
+    );
+  }) as unknown as typeof fetch;
+  /** Text over the defaults' 1MB, which the server here takes. */
+  const large = (prefix: string) =>
+    textFiles(prefix, 5).map((file) => {
+      Object.defineProperty(file, "size", { value: 2 * MIB });
+      return file;
+    });
+  const view = render(
+    <Composer
+      attachmentLimits={{
+        limits: DEFAULT_ATTACHMENT_LIMITS,
+        readsWhole: false,
+        refresh: () => {},
+        pending: true,
+      }}
+      channelId="channel-1"
+      compact
+      onSubmit={() => {}}
+    />,
+  );
+  const form = view.container.querySelector("form") as HTMLFormElement;
+  try {
+    drop(form, large("first"));
+    drop(form, large("second"));
+
+    await waitFor(() =>
+      expect(view.queryAllByLabelText(/^Remove /)).toHaveLength(
+        MAX_ATTACHMENTS_PER_MESSAGE,
+      ),
+    );
+    expect(groups).toHaveLength(MAX_ATTACHMENTS_PER_MESSAGE);
+    expect(view.queryAllByText(/too large/)).toHaveLength(0);
+    expect(
+      view.queryAllByText(
+        new RegExp(`at most ${MAX_ATTACHMENTS_PER_MESSAGE} attachments`),
+      ),
+    ).toHaveLength(2);
+  } finally {
+    queryClient.removeQueries({ queryKey: deploymentKeys.attachmentLimits() });
+  }
 });
 
 /**

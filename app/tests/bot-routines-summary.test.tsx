@@ -99,12 +99,13 @@ test("running first, then what starts soonest, then what is paused, counted, wit
     routine({ id: "paused", title: "Paused", enabled: false }),
     routine({ id: "other", title: "Someone else's", botId: "scout" }),
   ]);
-  await heading(view);
-  expect(view.getByText("4 routines")).toBeTruthy();
+  const title = await heading(view);
   expect(rowNames(view)).toEqual(["Running", "Soon", "Late", "Paused"]);
   expect(view.getByText("Running now")).toBeTruthy();
   const seeAll = view.getByRole("button", { name: "All routines (4)" });
   expect(seeAll.getAttribute("href")).toBe("/bots/atlas/routines");
+  // On the section's title line, on the right: never a button left on its own under the rows.
+  expect(seeAll.parentElement).toBe(title.parentElement);
 });
 
 test("at most five, then All routines with the total", async () => {
@@ -155,11 +156,11 @@ test("a routine that is on has its switch on, and switching it off pauses it", a
 test("a Bot with no routines has no Routines section", async () => {
   const view = draw([routine({ botId: "scout" })]);
   await settleReactWork();
-  expect(view.queryByRole("heading", { name: "Routines" })).toBeNull();
+  expect(view.queryByRole("heading", { name: /^Routines/ })).toBeNull();
 });
 
 test("a read that fails is said, and All routines still goes to the Bot's Routines", async () => {
   const view = draw([], { fail: true });
   expect(await view.findByRole("alert")).toBeTruthy();
-  expect(view.getByRole("button", { name: "All routines (0)" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "All routines" })).toBeTruthy();
 });

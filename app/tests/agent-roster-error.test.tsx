@@ -149,7 +149,7 @@ test("a failed roster on / reports the failure and explains the disabled compose
 
   expect(
     await view.findByText(
-      "Couldn't load the Bots shared with you.",
+      "Couldn't load the Bots shared with you. Try again in a moment.",
       {},
       HOME_FIND_TIMEOUT,
     ),
@@ -197,7 +197,9 @@ test("a failed REFETCH on / keeps the roster and does not disclaim the composer"
     ),
   ).toBeNull();
   expect(
-    view.queryByText("Couldn't load the Bots shared with you."),
+    view.queryByText(
+      "Couldn't load the Bots shared with you. Try again in a moment.",
+    ),
   ).toBeNull();
 });
 
@@ -224,7 +226,9 @@ test("a failed REFETCH on / with explore empty shows it as empty, not broken", a
     ),
   ).toBeTruthy();
   expect(
-    view.queryByText("Couldn't load the Bots shared with you."),
+    view.queryByText(
+      "Couldn't load the Bots shared with you. Try again in a moment.",
+    ),
   ).toBeNull();
   // `agents` loaded (it holds "Mine Agent"), so `fallback` falls back to it and the composer is
   // enabled — the alert claiming a load failure must not appear beside that working composer.
@@ -260,7 +264,9 @@ test("on the personal edition, an empty Explore Bots says nothing about sharing"
   ).toBeTruthy();
   expect(view.queryByText("Nobody has shared a Bot with you yet.")).toBeNull();
   expect(
-    view.queryByText("Couldn't load the Bots shared with you."),
+    view.queryByText(
+      "Couldn't load the Bots shared with you. Try again in a moment.",
+    ),
   ).toBeNull();
   expect(view.queryByRole("heading", { name: "Explore Bots" })).toBeNull();
 });

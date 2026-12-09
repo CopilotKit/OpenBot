@@ -35,6 +35,7 @@ import type {
   AppServiceFailedResponse,
   AppSetup,
   AppStateConflictResponse,
+  AppToolPage,
   CreateAppHeaders,
   CreateAppRequest,
   DeleteAppHeaders,
@@ -44,6 +45,7 @@ import type {
   InvalidAppResponse,
   InvalidRequestResponse,
   ListAppDirectoryParams,
+  ListAppToolsParams,
   ListAppsParams,
   OrganizationNotFoundResponse,
   RefreshAppHeaders,
@@ -461,7 +463,7 @@ export const getGetAppUrl = (organizationId: string, appId: string) => {
 };
 
 /**
- * Return one app added here, as listApps answers it. Anybody signed in may read it.
+ * Return one app added here, as listApps answers it, with every action it offers. To read an app's actions a page at a time, or search them, use listAppTools. Anybody signed in may read it.
  * @summary Read one app
  */
 export const getApp = async (
@@ -659,7 +661,7 @@ export const getReplaceAppUrl = (organizationId: string, appId: string) => {
 };
 
 /**
- * Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope keeps the one the server has, and null takes it away. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
+ * Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope), or one reached as the signed-in person through the host app that signs them in (hostToken). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope or hostToken keeps the one the server has, and null takes it away. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
  * @summary Add or replace a server at a chosen id
  */
 export const replaceApp = async (
@@ -1100,6 +1102,247 @@ export const useDeleteApp = <
 > => {
   return useMutation(getDeleteAppMutationOptions(options), queryClient);
 };
+export const getListAppToolsUrl = (
+  organizationId: string,
+  appId: string,
+  params?: ListAppToolsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/apps/${encodeURIComponent(String(appId))}/tools?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/apps/${encodeURIComponent(String(appId))}/tools`;
+};
+
+/**
+ * Return one page of the actions an app added here offers, each as getApp's tools hold it, with the Bots that may use it. An app can offer hundreds of actions, so this reads them a page at a time where getApp answers every one. Actions come by name, compared character by character, so capitals come before small letters. search narrows the list to actions whose name or description holds it, ignoring case. total says how many actions match across every page. Anybody signed in may read it. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search that made it, so changing the search starts again without one.
+ * @summary List one app's actions
+ */
+export const listAppTools = async (
+  organizationId: string,
+  appId: string,
+  params?: ListAppToolsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AppToolPage> => {
+  return apiRequest<AppToolPage>(
+    getListAppToolsUrl(organizationId, appId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListAppToolsQueryKey = (
+  organizationId: string,
+  appId: string,
+  params?: ListAppToolsParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/apps/${appId}/tools`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListAppToolsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listAppTools>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | AppNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  appId: string,
+  params?: ListAppToolsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAppTools>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListAppToolsQueryKey(organizationId, appId, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listAppTools>>> = ({
+    signal,
+  }) =>
+    listAppTools(organizationId, appId, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      appId !== null &&
+      appId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listAppTools>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListAppToolsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listAppTools>>
+>;
+export type ListAppToolsQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | AppNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useListAppTools<
+  TData = Awaited<ReturnType<typeof listAppTools>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | AppNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  appId: string,
+  params: undefined | ListAppToolsParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAppTools>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAppTools>>,
+          TError,
+          Awaited<ReturnType<typeof listAppTools>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListAppTools<
+  TData = Awaited<ReturnType<typeof listAppTools>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | AppNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  appId: string,
+  params?: ListAppToolsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAppTools>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAppTools>>,
+          TError,
+          Awaited<ReturnType<typeof listAppTools>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListAppTools<
+  TData = Awaited<ReturnType<typeof listAppTools>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | AppNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  appId: string,
+  params?: ListAppToolsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAppTools>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List one app's actions
+ */
+
+export function useListAppTools<
+  TData = Awaited<ReturnType<typeof listAppTools>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | AppNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  appId: string,
+  params?: ListAppToolsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listAppTools>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListAppToolsQueryOptions(
+    organizationId,
+    appId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getRefreshAppUrl = (organizationId: string, appId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/apps/${encodeURIComponent(String(appId))}/refresh`;
 };

@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * The composer's model picker names every model whole, on a phone as on a laptop.
@@ -296,4 +297,277 @@ describe.skipIf(!asked)("the composer's model picker", () => {
               await page.close();
             }
           }, 60_000);
+});
+
+/*
+ * On a phone the "Thinking" levels go under the models, and both share the window's height. With
+ * several providers on a rail and a model that thinks at five levels, the levels took all the room
+ * they wanted and left the models one row, the rows above the pick scrolled away under the search.
+ * At an iPhone's whole window, and at a shorter one that leaves the popup about the 425 points it
+ * had in the report, under Safari's bars and over the composer: on first open
+ * the models show several rows, and every model and every level can be scrolled to and pressed.
+ */
+const PHONES = [
+  { width: 390, height: 844 },
+  { width: 390, height: 600 },
+];
+
+describe.skipIf(!asked)("the composer's model picker on a phone", () => {
+  for (const engine of engines)
+    for (const window of PHONES)
+      test(`keeps the models usable beside the thinking levels, several providers, in ${engine}, ${window.width}x${window.height}`, async () => {
+        const browser = browsers.get(engine);
+        if (!browser) throw new Error(`no ${engine}`);
+        const page = await browser.newPage({
+          viewport: window,
+          colorScheme: "light",
+          reducedMotion: "reduce",
+        });
+        const errors: string[] = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        const figtree = join(
+          packageDir("@fontsource-variable/figtree"),
+          "files",
+        );
+        await page.route(`${ORIGIN}/**`, (route) => {
+          const path = new URL(route.request().url()).pathname;
+          if (path === "/screens.js")
+            return route.fulfill({
+              contentType: "text/javascript",
+              body: script,
+            });
+          const font = join(figtree, path.split("/").pop() ?? "");
+          if (path.startsWith("/files/") && existsSync(font))
+            return route.fulfill({ path: font });
+          if (path.startsWith("/api/"))
+            return route.fulfill({ status: 404, body: "" });
+          return route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><html lang="en" class="light" style="color-scheme: light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
+          });
+        });
+        try {
+          await page.goto(`${ORIGIN}/?providers=several`);
+          const trigger = page.getByRole("combobox", { name: /^Model:/ });
+          await trigger.waitFor();
+          await restyle(page);
+          await page.evaluate(() => document.fonts.ready);
+          await trigger.click();
+          const models = page.getByRole("group", { name: "Models" });
+          const thinking = page.getByRole("group", { name: "Thinking" });
+          await models.getByRole("option").first().waitFor();
+          await page.mouse.move(0, 0);
+          await restyle(page);
+          if (shots) {
+            mkdirSync(shots, { recursive: true });
+            await page.screenshot({
+              path: join(
+                shots,
+                `model-picker-phone-several-${engine}-${window.width}x${window.height}.png`,
+              ),
+            });
+          }
+          /** The options of a group drawn whole where the person can see them, as it stands. */
+          const shownWhole = (group: typeof models) =>
+            group.evaluate((element) => {
+              const within = (rect: DOMRect, outer?: DOMRect) =>
+                outer !== undefined &&
+                rect.top >= outer.top - 0.5 &&
+                rect.bottom <= outer.bottom + 0.5;
+              const popup = element
+                .closest("[data-slot=combobox-content]")
+                ?.getBoundingClientRect();
+              const box = element.getBoundingClientRect();
+              return [...element.querySelectorAll("[role=option]")]
+                .map((option) => option.getBoundingClientRect())
+                .filter(
+                  (rect) =>
+                    rect.height > 0 &&
+                    within(rect, box) &&
+                    within(rect, popup) &&
+                    rect.top >= 0 &&
+                    rect.bottom <= innerHeight,
+                ).length;
+            });
+          // On first open, the models are a list, not one row.
+          expect(await shownWhole(models)).toBeGreaterThanOrEqual(3);
+          // And the levels show too, at least the first, so the person sees they are there.
+          expect(await shownWhole(thinking)).toBeGreaterThanOrEqual(1);
+          // Where the window has room for all of it, all of it shows and nothing scrolls.
+          if (window.height === 844) {
+            const scrolls = (group: typeof models) =>
+              group.evaluate(
+                (element) => element.scrollHeight > element.clientHeight + 1,
+              );
+            expect([await scrolls(models), await scrolls(thinking)]).toEqual([
+              false,
+              false,
+            ]);
+            expect(await shownWhole(models)).toBe(7);
+            expect(await shownWhole(thinking)).toBe(5);
+          }
+          /** Scrolled to, the option is what a press at its middle lands on. */
+          const reachable = async (
+            option: ReturnType<typeof page.getByRole>,
+          ) => {
+            await option.scrollIntoViewIfNeeded();
+            return option.evaluate((element) => {
+              const rect = element.getBoundingClientRect();
+              const hit = document.elementFromPoint(
+                rect.left + rect.width / 2,
+                rect.top + rect.height / 2,
+              );
+              return hit !== null && element.contains(hit);
+            });
+          };
+          const modelOptions = await models.getByRole("option").all();
+          expect(modelOptions.length).toBe(7);
+          for (const option of modelOptions)
+            expect(await reachable(option)).toBe(true);
+          const levels = await thinking.getByRole("option").all();
+          expect(levels.length).toBe(5);
+          for (const option of levels)
+            expect(await reachable(option)).toBe(true);
+          // A search that leaves one model gives the levels the room the models gave up.
+          const before = await shownWhole(thinking);
+          await page
+            .getByRole("combobox", { name: /Search models/ })
+            .fill("Opus 5.5");
+          await models.getByRole("option").first().waitFor();
+          expect(await models.getByRole("option").count()).toBe(1);
+          await still(page);
+          if (shots)
+            await page.screenshot({
+              path: join(
+                shots,
+                `model-picker-phone-several-searched-${engine}-${window.width}x${window.height}.png`,
+              ),
+            });
+          expect(await shownWhole(thinking)).toBeGreaterThanOrEqual(
+            Math.min(5, before + 1),
+          );
+          // The popup still keeps to the window.
+          const rect = await page
+            .locator("[data-slot=combobox-content]")
+            .boundingBox();
+          expect(rect).not.toBeNull();
+          if (rect) {
+            expect(rect.y).toBeGreaterThanOrEqual(-0.5);
+            expect(rect.y + rect.height).toBeLessThanOrEqual(
+              window.height + 0.5,
+            );
+          }
+          // Sharing the height reports no error ("ResizeObserver loop completed", once).
+          expect(errors).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+});
+
+/*
+ * Every mode's popup keeps to the message box, wherever the composer puts the picker: at the row's
+ * end (home) or at its start, after the plus (a conversation, a new conversation).
+ *
+ * Simplified and Auto draw their own popup, a popover, not the list's: it started at Base UI's 5px
+ * from a phone's edge, where the list keeps the page's 16px gutter. And every popup lined up with
+ * the trigger's far end: once the trigger named its model ("Claude Opus 5.5 · High"), a picker at
+ * the row's start opened out past the box's left side on a wide window, by 285px.
+ */
+const POPUP = {
+  all: "[data-slot=combobox-content]",
+  simplified: "[data-slot=model-picker-simple]",
+  auto: "[data-slot=model-picker-simple]",
+} as const;
+
+describe.skipIf(!asked)("the composer's popup, in each mode", () => {
+  for (const mode of ["all", "simplified", "auto"] as const)
+    for (const at of ["start", "end"] as const)
+      for (const engine of engines)
+        for (const theme of THEMES)
+          for (const window of WINDOWS)
+            test(`keep to the message box and the page's gutter, ${mode}, at the row's ${at}, in ${engine}, ${theme}, ${window.width}px`, async () => {
+              const browser = browsers.get(engine);
+              if (!browser) throw new Error(`no ${engine}`);
+              const page = await browser.newPage({
+                viewport: window,
+                colorScheme: theme,
+                reducedMotion: "reduce",
+              });
+              page.on("pageerror", (error) => console.error(error));
+              const figtree = join(
+                packageDir("@fontsource-variable/figtree"),
+                "files",
+              );
+              await page.route(`${ORIGIN}/**`, (route) => {
+                const path = new URL(route.request().url()).pathname;
+                if (path === "/screens.js")
+                  return route.fulfill({
+                    contentType: "text/javascript",
+                    body: script,
+                  });
+                const font = join(figtree, path.split("/").pop() ?? "");
+                if (path.startsWith("/files/") && existsSync(font))
+                  return route.fulfill({ path: font });
+                return route.fulfill({
+                  contentType: "text/html",
+                  body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
+                });
+              });
+              try {
+                await page.goto(`${ORIGIN}/?mode=${mode}&at=${at}`);
+                const trigger = page.locator("[data-slot=composer-model]");
+                await trigger.waitFor();
+                await restyle(page);
+                await page.evaluate(() => document.fonts.ready);
+                await trigger.click();
+                await page.locator(POPUP[mode]).waitFor({ state: "attached" });
+                await page.mouse.move(0, 0);
+                await restyle(page);
+                if (shots) {
+                  mkdirSync(shots, { recursive: true });
+                  await page.screenshot({
+                    path: join(
+                      shots,
+                      `model-picker-${mode}-${at}-${engine}-${theme}-${window.width}.png`,
+                    ),
+                  });
+                }
+                const drawn = await page.evaluate((popup) => {
+                  const rect = document
+                    .querySelector(popup)
+                    ?.getBoundingClientRect();
+                  const box = document
+                    .querySelector(".rounded-2xl.border")
+                    ?.getBoundingClientRect();
+                  return {
+                    alongTheBox:
+                      rect && box
+                        ? rect.left >= box.left - 0.5 &&
+                          rect.right <= box.right + 0.5
+                        : false,
+                    inside: rect
+                      ? rect.left >= -0.5 &&
+                        rect.right <= innerWidth + 0.5 &&
+                        rect.top >= -0.5 &&
+                        rect.bottom <= innerHeight + 0.5
+                      : false,
+                    gutter: rect
+                      ? Math.round(
+                          Math.min(rect.left, innerWidth - rect.right),
+                        ) >= 16
+                      : false,
+                    sideways: document.documentElement.scrollWidth > innerWidth,
+                  };
+                }, POPUP[mode]);
+                expect(drawn).toEqual({
+                  alongTheBox: true,
+                  inside: true,
+                  gutter: true,
+                  sideways: false,
+                });
+              } finally {
+                await page.close();
+              }
+            }, 60_000);
 });

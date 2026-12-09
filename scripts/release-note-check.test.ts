@@ -63,8 +63,8 @@ const RELEASE_2648: PullRequestFacts = {
 const SPEC = () =>
   Bun.YAML.parse(readFileSync(join(ROOT, "api/openapi.yaml"), "utf8"));
 
-/** The real spec as it was before #2654: its two deprecations (2026-12-01) not yet marked. */
-function before2654(): unknown {
+/** The real spec with each of #2654's two deprecation marks (deprecated 2026-12-01) changed. */
+function with2654Marks(change: (record: Record<string, unknown>) => void) {
   const spec = SPEC();
   const walk = (node: unknown) => {
     if (Array.isArray(node)) {
@@ -73,18 +73,30 @@ function before2654(): unknown {
     }
     if (typeof node !== "object" || node === null) return;
     const record = node as Record<string, unknown>;
-    if (
-      record["x-deprecation-date"] === "2026-12-01" &&
-      record["x-sunset"] === "2027-12-01"
-    ) {
-      delete record.deprecated;
-      delete record["x-deprecation-date"];
-      delete record["x-sunset"];
-    }
+    if (record["x-deprecation-date"] === "2026-12-01") change(record);
     for (const value of Object.values(record)) walk(value);
   };
   walk(spec);
   return spec;
+}
+
+/** The real spec as it was before #2654: its two deprecations not yet marked. */
+function before2654(): unknown {
+  return with2654Marks((record) => {
+    delete record.deprecated;
+    delete record["x-deprecation-date"];
+    delete record["x-sunset"];
+  });
+}
+
+/**
+ * The real spec as #2654 left it: its two deprecations with the sunset its note named, 2027-12-01.
+ * They moved a day later once v1.2.8 served them, to a full 365 days after that release.
+ */
+function as2654LeftIt(): unknown {
+  return with2654Marks((record) => {
+    record["x-sunset"] = "2027-12-01";
+  });
 }
 
 describe("a release note", () => {
@@ -177,7 +189,7 @@ describe("the release note check", () => {
       files: PR_2654.files.filter((file) => file !== "CHANGELOG.md"),
     };
     expect(
-      releaseNoteProblems(pr, addedDeprecations(before2654(), SPEC())),
+      releaseNoteProblems(pr, addedDeprecations(before2654(), as2654LeftIt())),
     ).toEqual([]);
   });
 
@@ -232,7 +244,7 @@ describe("the release note check", () => {
   });
 
   test("a new deprecation must be named in the note, with its sunset", () => {
-    const added = addedDeprecations(before2654(), SPEC());
+    const added = addedDeprecations(before2654(), as2654LeftIt());
     expect(added.map((element) => element.key).sort()).toEqual([
       "GET /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId} query actions",
       "GET /api/v2/organizations/{organizationId}/people/{personId}/recording-titles",

@@ -172,7 +172,9 @@ class FakeServers {
       });
     if (path.startsWith("/files/")) {
       const font = join(
-        packageDir("@fontsource-variable/inter"),
+        // The app's own face (app/src/styles.css); Inter is no longer installed, so this served
+        // no font at all and the page was measured in the browser's fallback.
+        packageDir("@fontsource-variable/figtree"),
         "files",
         path.split("/").pop() ?? "",
       );
@@ -494,10 +496,10 @@ async function withBrowser(
 async function signIn(page: Page, way: Way) {
   if (way === "hosted") {
     await page
-      .getByRole("heading", { level: 1, name: "Sign in to OpenBot Cloud" })
+      .getByRole("heading", { level: 1, name: "Sign in to OpenBot" })
       .waitFor();
     await page
-      .getByRole("link", { name: "Sign in or create an account" })
+      .getByRole("link", { name: "Sign in or start a free trial" })
       .click();
     await page
       .getByRole("heading", { name: "Sign in to CopilotKit" })

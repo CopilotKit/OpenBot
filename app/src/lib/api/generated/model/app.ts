@@ -54,6 +54,16 @@ export interface App {
    * @nullable
    */
   entraScope: string | null;
+  /**
+   * The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn't reached this way.
+   * @nullable
+   */
+  hostTokenEndpoint: string | null;
+  /**
+   * The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.
+   * @nullable
+   */
+  hostTokenScope: string | null;
   /** Whose account an app from the directory acts in: each person's own, or one account OpenBot holds for everybody in the organization. Null for an app with no account at all, and for any other app. */
   accountMode: AppAccountMode | null;
   /** Whether a shared app's one account is connected. False for any other app. */

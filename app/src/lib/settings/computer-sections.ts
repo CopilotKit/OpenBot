@@ -10,6 +10,8 @@ import { useEffect } from "react";
 export const COMPUTER_SECTION = {
   thisComputer: "this-computer",
   browsers: "browsers",
+  /** Where to connect to an OpenBot that runs somewhere else, opened from the account menu. */
+  connection: "connection",
 } as const;
 
 /** What the person does to move the page themselves, after which it is theirs to scroll. */

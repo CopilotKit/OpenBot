@@ -253,14 +253,14 @@ function diffRows(before: string, after: string): DiffRow[] {
 
 const ROW_TONES = {
   add: "bg-success/10",
-  del: "bg-red-500/10 dark:bg-red-500/15",
+  del: "bg-destructive/10",
   same: "text-muted-foreground",
   gap: "text-muted-foreground",
 } as const;
 
 const MARK_TONES = {
   add: "text-success",
-  del: "text-red-700 dark:text-red-400",
+  del: "text-destructive",
 } as const;
 
 const DIFF_ROWS = 12;
@@ -532,7 +532,7 @@ export function TodoCard({ todos }: { todos: readonly Todo[] }) {
                 className={cn(
                   "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[5px] border text-[10px]",
                   status === "completed"
-                    ? "border-transparent bg-success text-white"
+                    ? "border-transparent bg-success text-background"
                     : status === "in_progress"
                       ? "border-foreground/60"
                       : "border-border",

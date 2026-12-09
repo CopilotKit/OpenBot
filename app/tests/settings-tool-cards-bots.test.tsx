@@ -1,0 +1,328 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import type { Message } from "@ag-ui/core";
+import { CopilotKitProvider } from "@copilotkit/react-core/v2";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { approvalPhrase } from "@openbot/shared/tool-name";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { cleanup, render, within } from "@testing-library/react";
+import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { queryClient } from "@/query-client";
+import { approvalInboxResponse } from "./approvals-api";
+import {
+  CALLS,
+  type Call,
+  type Scene,
+  waitingRequests,
+} from "./settings-tool-cards-bots.calls";
+import { settleReactWork } from "./settle-react-work";
+
+/**
+ * What a Bot's page and its Sharing page do, done by asking a Bot (`manage_bot`, `share_bot`), drawn
+ * in the conversation by their own cards: waiting on the person with exactly what goes and who loses
+ * it, then as what came of it, from the result the server wrote. The transcript draws the same thing
+ * live and from history after a reload, so this is both. The same calls are drawn in a real browser,
+ * beside the Bot page's Manage section and its Sharing page, by settings-tool-cards-bots-layout.test.tsx.
+ */
+
+const originalFetch = globalThis.fetch;
+
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://localhost/" });
+  globalThis.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0]) => {
+      const url = new URL(
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url,
+        "http://localhost",
+      );
+      const approvals = approvalInboxResponse(url.pathname, {
+        requests: waitingRequests(),
+      });
+      if (approvals) return approvals;
+      return Response.json({ error: "not served" }, { status: 404 });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+});
+
+afterAll(async () => {
+  await settleReactWork();
+  globalThis.fetch = originalFetch;
+  GlobalRegistrator.unregister();
+});
+
+function messagesOf(calls: readonly Call[]): Message[] {
+  return calls.flatMap((call): Message[] => [
+    { id: `${call.id}-ask`, role: "user", content: call.ask },
+    {
+      id: `${call.id}-call`,
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: call.id,
+          type: "function",
+          function: {
+            name: `mcp__openbot-settings__${call.tool}`,
+            arguments: JSON.stringify(call.args),
+          },
+        },
+      ],
+    },
+    ...(call.result === undefined
+      ? []
+      : [
+          {
+            id: `${call.id}-result`,
+            role: "tool" as const,
+            toolCallId: call.id,
+            content: call.result,
+          },
+        ]),
+  ]);
+}
+
+function draw(scene: Scene) {
+  const root = createRootRoute({
+    component: () => (
+      <ChatTranscript
+        busy={false}
+        messages={messagesOf(CALLS.filter((call) => call.scene === scene))}
+        restoring={false}
+      />
+    ),
+  });
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: root,
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <CopilotKitProvider>
+        <RouterProvider router={router as never} />
+      </CopilotKitProvider>
+    </QueryClientProvider>,
+  );
+}
+
+const cardsOf = (container: HTMLElement) => [
+  ...container.querySelectorAll<HTMLElement>("[data-slot=bot-card]"),
+];
+
+test("pinning asks with the Pinned switch before and after, then draws the switch as the Bot page does", async () => {
+  const view = draw("manage");
+  const waiting = within(
+    await view.findByRole("region", { name: "Waiting for your approval" }),
+  );
+  expect(waiting.getByText("Pin Scout to your Bots list")).toBeTruthy();
+  expect(
+    waiting.getByText(
+      "Pin Scout to the top of your Bots list. Only your list changes.",
+    ),
+  ).toBeTruthy();
+  expect(waiting.getByText("Pinned")).toBeTruthy();
+  await view.findByText("Open Ledger");
+  const cards = cardsOf(view.container);
+  expect(cards.map((card) => card.dataset.state)).toEqual([
+    "done",
+    "done",
+    "done",
+    "refused",
+  ]);
+  const [pinned, paused, copied, refused] = cards.map((card) => within(card));
+  expect(pinned?.getByRole("switch", { name: "Pinned" })).toBeTruthy();
+  expect(pinned?.getByText("Open Scout")).toBeTruthy();
+  expect(
+    paused?.getByText(
+      "Paused. Nothing runs for you until you turn it back on.",
+    ),
+  ).toBeTruthy();
+  expect(
+    paused
+      ?.getByRole("switch", { name: "Active" })
+      .getAttribute("aria-checked"),
+  ).toBe("false");
+  expect(
+    copied?.getByText(
+      "Your copy, private to you. Its conversations and keys weren't copied.",
+    ),
+  ).toBeTruthy();
+  expect(
+    refused?.getByText(
+      "An admin assigned Front desk to you. You can't hide it.",
+    ),
+  ).toBeTruthy();
+  expect(refused?.getByText("Not changed")).toBeTruthy();
+});
+
+test("reset lists exactly what it deletes and delete who loses the Bot, each saying once that it can't be undone", async () => {
+  const view = draw("reset");
+  const regions = await view.findAllByRole("region", {
+    name: "Waiting for your approval",
+  });
+  expect(regions.length).toBe(2);
+  const [reset, remove] = regions.map((region) => within(region));
+  expect(reset?.getByText("Reset Scout")).toBeTruthy();
+  expect(
+    reset?.getByText(
+      "Resetting a Bot deletes what it has with you, so it asks you every time.",
+    ),
+  ).toBeTruthy();
+  expect(reset?.getByText("This will delete")).toBeTruthy();
+  for (const label of ["Conversations", "Routines", "Goals"])
+    expect(reset?.getByText(label)).toBeTruthy();
+  // Said once, at the end of the server's sentence, the words Slack and the phone show. The card
+  // drew its own "You can't undo this." under it as well (found in the end-to-end check, 7 Dec 2026),
+  // and the reason it asks said it again (found after the copy follow-up).
+  expect(reset?.getAllByText(/You can't undo this\./).length).toBe(1);
+  expect(reset?.queryAllByText(/can't be undone/).length).toBe(0);
+  // Asked every time: only once, or no.
+  expect(reset?.queryByRole("radio", { name: "Always allow here" })).toBeNull();
+
+  expect(remove?.getByText("Delete Ledger")).toBeTruthy();
+  expect(remove?.getByText("Who loses it")).toBeTruthy();
+  expect(remove?.getAllByText("Loses access").length).toBe(3);
+  expect(remove?.getAllByText(/You can't undo this\./).length).toBe(1);
+  expect(remove?.queryAllByText(/can't be undone/).length).toBe(0);
+  expect(remove?.getByText("Deleting a Bot asks you every time.")).toBeTruthy();
+
+  const cards = cardsOf(view.container);
+  expect(cards.map((card) => card.dataset.state)).toEqual([
+    "done",
+    "done",
+    "refused",
+  ]);
+  const [wasReset, deleted, unattended] = cards.map((card) => within(card));
+  expect(wasReset?.getByText("Deleted")).toBeTruthy();
+  expect(
+    wasReset?.getByText(
+      "1 conversation is shared with other people or Bots and was kept.",
+    ),
+  ).toBeTruthy();
+  expect(
+    wasReset?.getByText("Memories you told a Bot yourself are kept."),
+  ).toBeTruthy();
+  expect(deleted?.getByText("Who lost it")).toBeTruthy();
+  expect(deleted?.getByText("Open Bots")).toBeTruthy();
+  expect(
+    unattended?.getByText(
+      "Resetting a Bot deletes what it has with you, so it only happens when you ask for it in a conversation. Nobody asked here, so it wasn't done.",
+    ),
+  ).toBeTruthy();
+});
+
+test("a hand-off is drawn as the row under Bots it can ask, and says when an admin has them off", async () => {
+  const view = draw("handoff");
+  const waiting = within(
+    await view.findByRole("region", { name: "Waiting for your approval" }),
+  );
+  expect(waiting.getByText("Let Scout hand work to another Bot")).toBeTruthy();
+  expect(waiting.getByText("Bots it can ask: Research Helper")).toBeTruthy();
+  const [allowed, member] = cardsOf(view.container).map((card) => within(card));
+  expect(allowed?.getByText("Bots it can ask")).toBeTruthy();
+  expect(
+    allowed?.getByRole("switch", { name: "Let this Bot ask Research Helper" }),
+  ).toBeTruthy();
+  expect(
+    allowed?.getByText(
+      "An admin turned off handing work between Bots. This applies once it's back on.",
+    ),
+  ).toBeTruthy();
+  expect(allowed?.getByText("Open Setup")).toBeTruthy();
+  expect(
+    member?.getByText(
+      "Only an admin can choose which Bots hand work to another Bot.",
+    ),
+  ).toBeTruthy();
+});
+
+test("sharing reads as the Sharing page: who it is published to, its link, who gains and who loses it", async () => {
+  const view = draw("sharing");
+  const waiting = within(
+    await view.findByRole("region", { name: "Waiting for your approval" }),
+  );
+  expect(waiting.getByText("Publish Scout")).toBeTruthy();
+  expect(waiting.getAllByText("Gains access").length).toBe(2);
+  const cards = cardsOf(view.container);
+  expect(cards.map((card) => card.dataset.state)).toEqual([
+    "done",
+    "done",
+    "done",
+    "done",
+    "refused",
+  ]);
+  const [read, published, assigned, unpublished, outsider] = cards.map((card) =>
+    within(card),
+  );
+  expect(read?.getByText("To sam.ortiz@northwind.example, Sales")).toBeTruthy();
+  expect(read?.getByRole("button", { name: "Copy link" })).toBeTruthy();
+  expect(read?.getByText("Assigned to")).toBeTruthy();
+  // A read changes nothing: its badge says how it is shared, never "Changed".
+  expect(cards[0]?.querySelector("figcaption")?.textContent).toContain(
+    "Published",
+  );
+  expect(read?.queryByText("Changed")).toBeNull();
+  expect(published?.getAllByText("Gains access").length).toBe(2);
+  expect(published?.getByText("Open Sharing")).toBeTruthy();
+  expect(assigned?.getByText("Assigned")).toBeTruthy();
+  expect(unpublished?.getByText("Not published")).toBeTruthy();
+  expect(unpublished?.getByText("Who lost it")).toBeTruthy();
+  expect(unpublished?.getByText("Loses access")).toBeTruthy();
+  expect(
+    outsider?.getByText(
+      "sarah@harbor-legal.example isn't a member of this organization.",
+    ),
+  ).toBeTruthy();
+});
+
+test("an approval for either tool is titled with what it does to the Bot, by its name", () => {
+  const asks = (tool: string, args: unknown, name?: string) =>
+    approvalPhrase({
+      toolRef: `openbot-settings/${tool}`,
+      scope: "openbot-settings",
+      args,
+      ...(name
+        ? { target: { change: { bot: { id: "b", name }, summary: "" } } }
+        : {}),
+    });
+  expect(asks("manage_bot", { action: "delete" }, "Ledger")).toBe(
+    "delete Ledger",
+  );
+  expect(asks("manage_bot", { action: "reset" }, "Scout")).toBe("reset Scout");
+  expect(asks("manage_bot", { action: "pause" }, "Scout")).toBe(
+    "pause Scout for you",
+  );
+  expect(asks("manage_bot", { action: "unhide" }, "Scout")).toBe(
+    "put Scout back on your Bots list",
+  );
+  expect(asks("manage_bot", { action: "allow_handoff" }, "Scout")).toBe(
+    "let Scout hand work to another Bot",
+  );
+  // A saved rule, or a preview with no Bot, names none.
+  expect(asks("manage_bot", { action: "duplicate" })).toBe(
+    "make your own copy of a Bot",
+  );
+  expect(asks("share_bot", { action: "publish" }, "Scout")).toBe(
+    "publish Scout",
+  );
+  expect(asks("share_bot", { action: "unpublish" }, "Scout")).toBe(
+    "stop sharing Scout",
+  );
+  expect(asks("share_bot", { action: "assign" }, "Scout")).toBe(
+    "pin Scout on a team's Bots lists",
+  );
+});

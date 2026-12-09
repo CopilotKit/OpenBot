@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
-import { PICTURES } from "./generated-image-browser.data";
+import { PICTURES, SIZES } from "./generated-image-browser.data";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * The picture card a Bot's `generate_image` call draws, in a real browser, beside the card a file the
@@ -163,6 +164,18 @@ beforeAll(async () => {
     pngs.set(picture.id, await page.screenshot({ type: "png" }));
     await page.close();
   }
+  // Each size: a cream ground, a teal edge on all four sides and an orange sun in the middle, so a
+  // picture cut, squashed or pushed off-centre shows in a screenshot.
+  for (const size of Object.values(SIZES)) {
+    const page = await painter.newPage({
+      viewport: { width: size.width, height: size.height },
+    });
+    await page.setContent(
+      `<body style="margin:0;position:relative;width:100vw;height:100vh;overflow:hidden;background:#f3e6c8;box-shadow:inset 0 0 0 max(2px,6vmin) #145552"><div style="position:absolute;left:50%;top:50%;width:50vmin;height:50vmin;transform:translate(-50%,-50%);border-radius:50%;background:#e8782a"></div></body>`,
+    );
+    pngs.set(size.id, await page.screenshot({ type: "png" }));
+    await page.close();
+  }
 }, 120_000);
 
 afterAll(async () => {
@@ -217,13 +230,15 @@ async function open(
     css?: string;
     /** What on the page says it has drawn; the card being made unless said. */
     ready?: string;
+    /** The window's height, when the conversation is taller than the default's. */
+    height?: number;
   } = {},
 ) {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({
     // Tall enough that the whole conversation is in view, and no control over the cards.
-    viewport: { width, height: options.only ? 900 : 3200 },
+    viewport: { width, height: options.height ?? (options.only ? 900 : 3200) },
     colorScheme: theme,
     reducedMotion: options.motion ?? "reduce",
   });
@@ -634,6 +649,177 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
                     `group-reply-${engine}-${theme}-${width}.png`,
                   ),
                 });
+            }
+            expect(
+              await page.evaluate(
+                () => document.documentElement.scrollWidth > innerWidth,
+              ),
+            ).toBe(false);
+            expect(cardFailures.get(page)).toEqual([]);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+  /*
+   * FOUND IN USE: a 64 × 64 picture imported from ChatGPT was drawn at its own 64 pixels in the top
+   * left corner of an empty grey square the width of the card, while a sent file's card scaled the
+   * same PNG to fit. Every picture, tiny to huge, very wide to very tall, with its size given or read
+   * once it loads, fills its frame, centred, and the card fits the column with its caption whole.
+   */
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const width of [320, ...WIDTHS])
+        test(`a picture of any size or shape fills its frame, centred, in ${engine}, ${theme}, at ${width}px`, async () => {
+          const page = await open(engine, theme, width, {
+            only: "sizes",
+            ready: `figure[aria-label="Picture from the Bot: ${SIZES.tiny.name}"]`,
+            // Every card in view at once, so each is measured and seen where it is drawn.
+            height: 6000,
+          });
+          try {
+            const count = Object.keys(SIZES).length;
+            await page.waitForFunction(
+              (expected) => {
+                const images = [
+                  ...document.querySelectorAll(
+                    'figure[data-generated-image="made"] img',
+                  ),
+                ] as HTMLImageElement[];
+                return (
+                  images.length === expected &&
+                  images.every(
+                    (image) =>
+                      image.complete &&
+                      image.naturalWidth > 0 &&
+                      getComputedStyle(image).opacity === "1",
+                  )
+                );
+              },
+              count,
+              { timeout: 15_000 },
+            );
+            await style(page);
+            await still(page);
+            const cards = await page.evaluate(() =>
+              [
+                ...document.querySelectorAll(
+                  'figure[data-generated-image="made"]',
+                ),
+              ].map((figure) => {
+                const image = figure.querySelector("img") as HTMLImageElement;
+                const frame = (
+                  figure.firstElementChild as HTMLElement
+                ).getBoundingClientRect();
+                const box = image.getBoundingClientRect();
+                // The picture as the browser draws it inside the img: `object-fit: contain`, centred.
+                const scale = Math.min(
+                  box.width / image.naturalWidth,
+                  box.height / image.naturalHeight,
+                );
+                const download = (
+                  figure.querySelector(
+                    'a[aria-label^="Download"]',
+                  ) as HTMLElement
+                ).getBoundingClientRect();
+                const card = figure.getBoundingClientRect();
+                return {
+                  name: figure.getAttribute("aria-label"),
+                  natural: [image.naturalWidth, image.naturalHeight],
+                  fit: getComputedStyle(image).objectFit,
+                  frame: {
+                    width: frame.width,
+                    height: frame.height,
+                    x: frame.left + frame.width / 2,
+                    y: frame.top + frame.height / 2,
+                  },
+                  drawn: {
+                    width: image.naturalWidth * scale,
+                    height: image.naturalHeight * scale,
+                    x: box.left + box.width / 2,
+                    y: box.top + box.height / 2,
+                  },
+                  card: { left: card.left, right: card.right },
+                  download: { left: download.left, right: download.right },
+                  // The caption's lines that are cut short with "…" rather than shown whole.
+                  cut: [...figure.querySelectorAll("figcaption .truncate")]
+                    .filter((line) => line.scrollWidth > line.clientWidth + 1)
+                    .map((line) => line.textContent),
+                };
+              }),
+            );
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(shots, `sizes-${engine}-${theme}-${width}.png`),
+                fullPage: true,
+              });
+              for (const size of Object.values(SIZES)) {
+                await page
+                  .locator(
+                    `figure[aria-label="Picture from the Bot: ${size.name}"]`,
+                  )
+                  .screenshot({
+                    path: join(
+                      shots,
+                      `size-${size.name.replace(".png", "")}-${engine}-${theme}-${width}.png`,
+                    ),
+                  });
+              }
+            }
+            expect(cards.length).toBe(count);
+            for (const card of cards) {
+              const size = Object.values(SIZES).find(
+                (each) => card.name === `Picture from the Bot: ${each.name}`,
+              );
+              const label = `${card.name} at ${width}px`;
+              if (!size) throw new Error(`no size for ${label}`);
+              // The real picture, at its own size.
+              expect(card.natural, label).toEqual([size.width, size.height]);
+              expect(card.fit, label).toBe("contain");
+              // Centred in its frame.
+              expect(Math.abs(card.drawn.x - card.frame.x), label).toBeLessThan(
+                1,
+              );
+              expect(Math.abs(card.drawn.y - card.frame.y), label).toBeLessThan(
+                1,
+              );
+              // Scaled to the frame: edge to edge across its width, or top to bottom.
+              const across = card.drawn.width / card.frame.width;
+              const down = card.drawn.height / card.frame.height;
+              expect(Math.max(across, down), label).toBeGreaterThan(0.99);
+              // No empty frame: the frame is the picture's shape, unless the picture is too tall for
+              // the narrowest card a caption fits in (18rem), and then the frame is that card's at
+              // the tallest a picture stands (28rem), the picture top to bottom in it.
+              const ratio = size.width / size.height;
+              const frameRatio = card.frame.width / card.frame.height;
+              if (Math.abs(frameRatio - ratio) > 0.02) {
+                expect(ratio, label).toBeLessThan(18 / 28);
+                expect(Math.abs(frameRatio - 18 / 28), label).toBeLessThan(
+                  0.01,
+                );
+              } else {
+                expect(
+                  Math.abs(card.drawn.width - card.frame.width),
+                  label,
+                ).toBeLessThan(1.5);
+              }
+              expect(
+                Math.abs(card.drawn.height - card.frame.height),
+                label,
+              ).toBeLessThan(1.5);
+              // Never taller than a picture may stand in the column (28rem).
+              expect(card.frame.height, label).toBeLessThan(448.5);
+              // The card and its Download button in the window.
+              expect(card.card.right, label).toBeLessThanOrEqual(width);
+              expect(card.download.left, label).toBeGreaterThanOrEqual(
+                card.card.left,
+              );
+              expect(card.download.right, label).toBeLessThanOrEqual(
+                card.card.right,
+              );
+              // What it is, the model and the size read whole, the narrowest card included.
+              expect(card.cut, label).toEqual([]);
             }
             expect(
               await page.evaluate(

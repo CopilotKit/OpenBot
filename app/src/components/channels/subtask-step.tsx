@@ -14,6 +14,7 @@ import {
   StepOutput,
   StepRow,
   stepDetails,
+  stepOpens,
 } from "./tool-activity";
 
 type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
@@ -115,8 +116,14 @@ export function SubtaskStep({
               answered={result !== null && "answer" in result}
               count={count}
               handedBack={handedBack !== null}
+              model={result && "model" in result ? result.model : undefined}
+              bot={
+                (result && "bot" in result ? result.bot : undefined) ??
+                step.subtask?.bot
+              }
               running={running}
               step={step}
+              doing={running ? steps.at(-1)?.label : undefined}
             />
           </span>
         </summary>
@@ -129,9 +136,14 @@ export function SubtaskStep({
           {handedBack ? <HandedBack {...handedBack} /> : null}
           {step.output ? <StepOutput output={step.output} /> : null}
           {steps.length ? (
-            <ol className="space-y-2">
-              {foldRereads(steps).map((inner) => (
-                <StepRow active={running} key={inner.id} step={inner} />
+            <ol className="space-y-2 text-sm">
+              {foldRereads(steps).map((inner, _, rows) => (
+                <StepRow
+                  active={running}
+                  chevronRoom={rows.some(stepOpens)}
+                  key={inner.id}
+                  step={inner}
+                />
               ))}
             </ol>
           ) : null}
@@ -184,7 +196,9 @@ export function SubtaskLiveLine({ step }: { step: StepDetails }) {
 
 /**
  * How the subtask ended, beside its line. A finished one says only how many steps it took, and one
- * that answered without calling a tool says so: it did the work, so it never reads as no steps.
+ * that answered without calling a tool says so: it did the work, so it never reads as no steps. One
+ * the Bot gave a model of its own names that model first, as the model picker names it. One given to
+ * another of the person's Bots names that Bot before anything else, while it works and after.
  */
 function SubtaskStatus({
   step,
@@ -192,19 +206,32 @@ function SubtaskStatus({
   handedBack,
   answered,
   count,
+  model,
+  bot,
+  doing,
 }: {
   step: StepDetails;
   running: boolean;
+  /**
+   * The step it is on while it works ("Running a command"), from its own thread: said on its row,
+   * closed, as the line under the turn's folded line said it before subtasks were rows of their own.
+   */
+  doing?: string | undefined;
   handedBack: boolean;
   /** It finished with an answer. */
   answered: boolean;
   count: number;
+  /** The model the Bot gave it, when not the conversation's. */
+  model?: string | undefined;
+  /** The other Bot it was given to, when not the asking Bot again. */
+  bot?: string | undefined;
 }) {
   const steps = count > 0 ? `${count} ${count === 1 ? "step" : "steps"}` : "";
+  const by = (said: string) => (bot ? `${bot} · ${said}` : said);
   if (running)
     return (
       <span className="shrink-0 text-muted-foreground">
-        {steps ? `Working · ${steps}` : "Working"}
+        {by([doing ?? "Working", steps].filter(Boolean).join(" · "))}
       </span>
     );
   if (step.pending)
@@ -214,10 +241,16 @@ function SubtaskStatus({
   if (step.refused)
     return <span className="shrink-0 text-destructive">Blocked</span>;
   if (handedBack)
-    return <span className="shrink-0 text-muted-foreground">Handed back</span>;
+    return (
+      <span className="shrink-0 text-muted-foreground">
+        {by("Handed back")}
+      </span>
+    );
   if (step.failed)
     return <span className="shrink-0 text-warning">Didn't finish</span>;
-  const said = steps || (answered ? ANSWERED_DIRECTLY : "");
+  const said = [bot, model, steps || (answered ? ANSWERED_DIRECTLY : "")]
+    .filter(Boolean)
+    .join(" · ");
   return said ? (
     <span className="shrink-0 text-muted-foreground">{said}</span>
   ) : null;

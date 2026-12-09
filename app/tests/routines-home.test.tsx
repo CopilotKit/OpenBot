@@ -117,8 +117,12 @@ const groupNames = (view: ReturnType<typeof draw>) =>
 test("the heading and the line under it", async () => {
   serving({ shown: [bot("atlas", "Atlas")] });
   const view = draw();
-  const heading = await view.findByRole("heading", { level: 1 });
-  expect(heading.textContent).toBe("Routines");
+  expect(
+    await view.findByRole("heading", {
+      name: "Give your Bots some work",
+      level: 1,
+    }),
+  ).toBeTruthy();
   expect(
     view.getByText(
       "Your Bots start these on their own: on a schedule, toward a goal, or when something happens.",

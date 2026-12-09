@@ -332,7 +332,7 @@ export const NOT_CHECKED: readonly { baseUrl: string; why: string }[] = [
   },
   {
     baseUrl: "https://proxyless-api.privatemode.ai/v1",
-    why: "Privatemode's model list needs a key",
+    why: "Privatemode AI's model list needs a key",
   },
 ];
 
@@ -1525,7 +1525,8 @@ export function describeLockChange(
 
 /**
  * The model-client versions a harness pins in this repository, by the names the lock records
- * them under: exact `name==version` lines in its `requirements.txt`, the versions its `bun.lock`
+ * them under: exact `name==version` lines in its `requirements.in` (the packages it asks for, not
+ * the compiled `requirements.txt` lock, which pins every package), the versions its `bun.lock`
  * resolves for the Node clients, and the Codex client version the LangGraph harness sends a
  * ChatGPT plan. Unpinned packages are left out: only what the repository fixes can disagree.
  */
@@ -1538,7 +1539,7 @@ export function pinnedClients(
     const path = join(root, harness, file);
     return existsSync(path) ? readFileSync(path, "utf8") : "";
   };
-  for (const line of read("requirements.txt").split("\n")) {
+  for (const line of read("requirements.in").split("\n")) {
     const match = /^\s*([A-Za-z0-9_.-]+)(?:\[[^\]]*\])?\s*==\s*([^\s;#]+)/.exec(
       line,
     );

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type {
@@ -13,7 +13,9 @@ import {
   fakeArtifactServer,
   type Person,
 } from "./artifact-pages-api";
+import { ownBrowsersAsked } from "./browser-engines";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * Comments, presence and a page artifact's capabilities, in a real browser, with two people.
@@ -30,7 +32,8 @@ import { still } from "./page-still";
  *
  * With OPENBOT_APP_SHOTS=<dir> each screen is saved in light and dark, at 400 and 1280 wide.
  */
-const asked = process.env.OPENBOT_APP_BROWSER === "1";
+// Opens its own browsers, so it runs where Chromium is selected (browser-engines.ts).
+const asked = ownBrowsersAsked();
 const shots = process.env.OPENBOT_APP_SHOTS;
 
 const APP = join(import.meta.dir, "..");

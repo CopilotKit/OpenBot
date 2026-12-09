@@ -1,0 +1,402 @@
+/**
+ * What more than one screen reads, under one key each, so the screens share one copy and one read of it. Every key
+ * starts with the kind of data it holds, the kinds the conversation events socket names (`dataChanged` in
+ * api/asyncapi.yaml): `bots`, `activity` for what a Bot is doing for the person, `approvals`, `needsYou`, `routines`,
+ * `computers`, and `conversations` for a conversation's activity.
+ * That first part is how ./live-updates.ts finds what to read again. A screen's own read keys itself the same way
+ * (`["bots", botId, "grants"]`), so it is read again with its kind.
+ */
+import {
+  ApiError,
+  everyBot,
+  everyPage,
+  loadApprovalInbox,
+  ME,
+  ORGANIZATION_ID,
+  organizationChoices,
+  readDeployment,
+} from "./api";
+import {
+  getBot,
+  getBotActivity,
+  getBotLifecycle,
+} from "./api/generated/bots/bots";
+import {
+  getCheckInItem,
+  getCheckInNote,
+  getCheckInPause,
+  listCheckInItems,
+} from "./api/generated/check-ins/check-ins";
+import {
+  getChiefOfStaff,
+  getChiefOfStaffInstructions,
+  listChiefOfStaffClosedItems,
+  listChiefOfStaffCoverage,
+  listChiefOfStaffInstructionVersions,
+} from "./api/generated/chief-of-staff/chief-of-staff";
+import {
+  getConversation,
+  listConversations,
+} from "./api/generated/conversations/conversations";
+import type { ConversationSummary } from "./api/generated/model";
+import { getModelCatalogue } from "./api/generated/models/models";
+import { getPerson } from "./api/generated/people/people";
+import { getRoutine, listRoutines } from "./api/generated/routines/routines";
+import { getTask, listTasks } from "./api/generated/tasks/tasks";
+import { loadDestinations, loadPublished } from "./bot-context";
+import { SEARCH_PAGE, searchText } from "./conversation-search";
+import { type LoadPages, PAGE_SIZE } from "./load-pages";
+import type { NewestLoad } from "./newest-pages";
+import { WAITS_ON_YOU, waitingTasks } from "./tasks";
+
+/** The kinds of data the socket names, and the first part of every key that holds one. */
+export const KINDS = {
+  bots: ["bots"],
+  activity: ["activity"],
+  approvals: ["approvals"],
+  needsYou: ["needsYou"],
+  routines: ["routines"],
+  computers: ["computers"],
+  conversations: ["conversations"],
+} as const;
+
+/** getRoutine's answer for a routine that isn't there, or isn't the person's. */
+const ROUTINE_NOT_FOUND = "ROUTINE_NOT_FOUND";
+
+/** The answer of a person with no Chief of Staff yet, where a part of it is asked for. */
+const CHIEF_OF_STAFF_NOT_FOUND = "CHIEF_OF_STAFF_NOT_FOUND";
+
+/**
+ * Whether a read was refused because this OpenBot doesn't have the address at all: one from before Chief of Staff, or
+ * before what a Bot learned and pausing. It answers 404 or 405 with no code of the feature's own (`known`), and the
+ * phone then leaves the feature off rather than saying something failed.
+ */
+export function notOffered(error: unknown, known: readonly string[] = []) {
+  return (
+    error instanceof ApiError &&
+    (error.status === 404 || error.status === 405) &&
+    !(error.code && known.includes(error.code))
+  );
+}
+
+/** How long the Bots' list is shown as it is when a screen opens on it: the socket says when it changes. */
+const BOTS_FRESH_MS = 10 * 60_000;
+
+/** Each one is the options `useLoad` and TanStack Query take: a key, and how to read it. */
+export const queries = {
+  /** The person's organizations, and the one they work in. Not a kind the socket names: read on sign-in and a pick. */
+  organizations: () => ({
+    queryKey: ["organizations"],
+    queryFn: organizationChoices,
+  }),
+  /** What this OpenBot offers, as the organization the person works in answers it. */
+  deployment: () => ({
+    queryKey: ["deployment"],
+    queryFn: () => readDeployment(true),
+  }),
+  /** The person asking, as their organization knows them: their role, their onboarding. */
+  me: () => ({
+    queryKey: ["me"],
+    queryFn: () => getPerson(ORGANIZATION_ID, ME),
+  }),
+  /**
+   * Every Bot the person can reach, for their names and orbs on every screen. One copy for all of them, kept fresh for
+   * {@link BOTS_FRESH_MS}: the socket says when a Bot changes, so opening a screen doesn't read them again.
+   */
+  bots: () => ({
+    queryKey: [...KINDS.bots, "all"],
+    queryFn: everyBot,
+    staleTime: BOTS_FRESH_MS,
+  }),
+  bot: (botId: string) => ({
+    queryKey: [...KINDS.bots, botId],
+    queryFn: () => getBot(ORGANIZATION_ID, botId),
+  }),
+  botLifecycle: (botId: string) => ({
+    queryKey: [...KINDS.bots, botId, "lifecycle"],
+    queryFn: () => getBotLifecycle(ORGANIZATION_ID, botId),
+  }),
+  /** What a Bot is doing and has done. The person's tasks with it are {@link queries.tasks}. */
+  botActivity: (botId: string) => ({
+    queryKey: [...KINDS.activity, botId],
+    queryFn: () => getBotActivity(ORGANIZATION_ID, botId),
+  }),
+  /** Who a Bot is published to, or null while it isn't. */
+  botPublication: (botId: string) => ({
+    queryKey: [...KINDS.bots, botId, "publication"],
+    queryFn: () => loadPublished(botId),
+  }),
+  /** The places outside OpenBot the person continues conversations with one Bot. */
+  botDestinations: (botId: string) => ({
+    queryKey: [...KINDS.bots, botId, "destinations"],
+    queryFn: () => loadDestinations(botId),
+  }),
+  /**
+   * The conversations newest first, every Bot's or one Bot's (`botId`), a page at a time (./use-newest-pages.ts). A
+   * conversation's activity reads the newest page again (./live-updates.ts), never the older pages read before it.
+   * The Chats tab asks for 100 a page, as it always has; a Bot's page for 50.
+   */
+  conversationPages: (botId?: string): NewestLoad<ConversationSummary> => ({
+    queryKey: [...KINDS.conversations, "list", botId ?? null],
+    pageSize: botId ? PAGE_SIZE : 100,
+    idOf: (conversation) => conversation.id,
+    readPage: async (page) => {
+      const answer = await listConversations(ORGANIZATION_ID, {
+        ...page,
+        ...(botId ? { botId } : {}),
+      });
+      return { items: answer.conversations, nextCursor: answer.nextCursor };
+    },
+  }),
+  /**
+   * The person's chats that match a search, from their whole history, {@link SEARCH_PAGE} at a time. Its own key under
+   * `search`, so a message read in no chat doesn't read a search again; ./live-updates.ts writes a chat's newest
+   * message into the matches the phone holds instead.
+   */
+  conversationSearch: (typed: string): LoadPages<ConversationSummary> => {
+    const q = searchText(typed);
+    return {
+      queryKey: [...KINDS.conversations, "search", q],
+      pageSize: SEARCH_PAGE,
+      readPage: async (page) => {
+        const answer = await listConversations(ORGANIZATION_ID, {
+          q,
+          ...page,
+        });
+        return { items: answer.conversations, nextCursor: answer.nextCursor };
+      },
+    };
+  },
+  /**
+   * One Bot's newest conversations, to pick which one Slack, Teams or a phone continues (app/bot-reach.tsx), older ones
+   * a page at a time as the person asks. Under `reach`, which a chat's activity reads again only when it names a
+   * conversation this page doesn't have (./live-updates.ts): a new message in a chat already listed changes nothing
+   * the picker shows.
+   */
+  reachConversations: (botId: string): NewestLoad<ConversationSummary> => ({
+    queryKey: [...KINDS.conversations, "reach", botId],
+    idOf: (conversation) => conversation.id,
+    readPage: async (page) => {
+      const answer = await listConversations(ORGANIZATION_ID, {
+        ...page,
+        botId,
+      });
+      return { items: answer.conversations, nextCursor: answer.nextCursor };
+    },
+  }),
+  conversation: (channelId: string) => ({
+    queryKey: [...KINDS.conversations, channelId],
+    queryFn: () => getConversation(ORGANIZATION_ID, channelId),
+  }),
+  /** What waits on the person: the actions their Bots asked about, and the questions they asked. */
+  approvalInbox: () => ({
+    queryKey: [...KINDS.approvals, "inbox"],
+    queryFn: loadApprovalInbox,
+  }),
+  /** What the Bots' check-ins found for the person, every page. */
+  checkIns: () => ({
+    queryKey: [...KINDS.needsYou, "checkIns"],
+    queryFn: () =>
+      everyPage(
+        (page) => listCheckInItems(ORGANIZATION_ID, page),
+        (page) => page.checkInItems,
+      ),
+  }),
+  /**
+   * The tasks that wait on the person, in Needs you's order, for Needs you and its badge. Asked of the server by status;
+   * an OpenBot older than the filter answers every task, so they are kept to those here too.
+   */
+  waitingTasks: () => ({
+    queryKey: [...KINDS.needsYou, "tasks", "waiting"],
+    queryFn: async () =>
+      waitingTasks(
+        await everyPage(
+          (page) =>
+            listTasks(ORGANIZATION_ID, { ...page, status: [...WAITS_ON_YOU] }),
+          (page) => page.tasks,
+        ),
+      ),
+  }),
+  /**
+   * The person's tasks, every page, for a Bot's activity, which shows them all (working, waiting, done). The server
+   * lists the open ones and those done in the last 7 days, so it doesn't grow with time.
+   */
+  tasks: () => ({
+    queryKey: [...KINDS.needsYou, "tasks"],
+    queryFn: () =>
+      everyPage(
+        (page) => listTasks(ORGANIZATION_ID, page),
+        (page) => page.tasks,
+      ),
+  }),
+  /**
+   * One task as it stands, for the line that opens its conversation: which Bot sent it, and the conversation that
+   * asked for it. Under `needsYou`, with the person's other tasks.
+   */
+  task: (taskId: string) => ({
+    queryKey: [...KINDS.needsYou, "task", taskId],
+    queryFn: async () => (await getTask(ORGANIZATION_ID, taskId)).task,
+  }),
+  /** One Bot's check-in items: asked of the server by Bot, and kept to it here for an OpenBot older than the filter. */
+  botCheckIns: (botId: string) => ({
+    queryKey: [...KINDS.needsYou, "checkIns", botId],
+    queryFn: async () =>
+      (
+        await everyPage(
+          (page) => listCheckInItems(ORGANIZATION_ID, { ...page, botId }),
+          (page) => page.checkInItems,
+        )
+      ).filter((item) => item.botId === botId),
+  }),
+  /**
+   * One item, open or not, as it stands now: the card a conversation draws for it and the screen a notification opens
+   * show what became of it. Under `needsYou`, so it is read again when what waits on the person changes.
+   */
+  checkInItem: (itemId: string) => ({
+    queryKey: [...KINDS.needsYou, "item", itemId],
+    queryFn: async () =>
+      (await getCheckInItem(ORGANIZATION_ID, itemId)).checkInItem,
+  }),
+  /**
+   * The person's Chief of Staff and whether Proactivity is off for them, or null where this OpenBot has none (one from
+   * before Chief of Staff): every way to it is left off there. Under `needsYou`, with what it raises.
+   */
+  chiefOfStaff: () => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff"],
+    queryFn: async () => {
+      try {
+        return await getChiefOfStaff(ORGANIZATION_ID, ME);
+      } catch (error) {
+        if (notOffered(error, ["ORGANIZATION_NOT_FOUND"])) return null;
+        throw error;
+      }
+    },
+  }),
+  /** Every Bot the person uses, and how the Chief of Staff covers each: what setting it up would cover, before it is. */
+  chiefOfStaffCoverage: () => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff", "coverage"],
+    queryFn: () =>
+      everyPage(
+        (page) => listChiefOfStaffCoverage(ORGANIZATION_ID, ME, page),
+        (page) => page.coverage,
+      ),
+  }),
+  /** The instructions the Chief of Staff works to now. */
+  chiefOfStaffInstructions: () => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff", "instructions"],
+    queryFn: () => getChiefOfStaffInstructions(ORGANIZATION_ID, ME),
+  }),
+  /** Every version of its instructions, newest first. */
+  chiefOfStaffVersions: () => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff", "versions"],
+    queryFn: () =>
+      everyPage(
+        (page) =>
+          listChiefOfStaffInstructionVersions(ORGANIZATION_ID, ME, page),
+        (page) => page.versions,
+      ),
+  }),
+  /**
+   * What the Chief of Staff closed of the Bots' items in the last 30 days, every Bot's or one Bot's: raised to the
+   * person as its own, or held back. Empty for a person with no Chief of Staff, or an OpenBot without one.
+   */
+  closedItems: (botId?: string) => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff", "closed", botId ?? "every"],
+    queryFn: async () => {
+      try {
+        return await everyPage(
+          (page) =>
+            listChiefOfStaffClosedItems(ORGANIZATION_ID, ME, {
+              ...page,
+              ...(botId ? { botId } : {}),
+            }),
+          (page) => page.items,
+        );
+      } catch (error) {
+        if (
+          (error instanceof ApiError &&
+            error.code === CHIEF_OF_STAFF_NOT_FOUND) ||
+          notOffered(error, ["ORGANIZATION_NOT_FOUND"])
+        )
+          return [];
+        throw error;
+      }
+    },
+  }),
+  /**
+   * What one Bot has learned is and isn't worth raising for the person, or null where this OpenBot doesn't keep it
+   * (one from before it): the note is left off there.
+   */
+  checkInNote: (botId: string) => ({
+    queryKey: [...KINDS.needsYou, "note", botId],
+    queryFn: async () => {
+      try {
+        return (await getCheckInNote(ORGANIZATION_ID, botId)).checkInNote;
+      } catch (error) {
+        if (notOffered(error, ["BOT_NOT_FOUND", "ORGANIZATION_NOT_FOUND"]))
+          return null;
+        throw error;
+      }
+    },
+  }),
+  /** Whether one Bot's Proactivity paused for the person because nothing it raised got an answer: null while it runs. */
+  checkInPause: (botId: string) => ({
+    queryKey: [...KINDS.needsYou, "pause", botId],
+    queryFn: async () => {
+      try {
+        return (await getCheckInPause(ORGANIZATION_ID, botId)).pause;
+      } catch (error) {
+        if (notOffered(error, ["BOT_NOT_FOUND", "ORGANIZATION_NOT_FOUND"]))
+          return null;
+        throw error;
+      }
+    },
+  }),
+  /** One Bot's routines: asked of the server by Bot, and kept to it here for an OpenBot older than the filter. */
+  botRoutines: (botId: string) => ({
+    queryKey: [...KINDS.routines, "bot", botId],
+    queryFn: async () =>
+      (
+        await everyPage(
+          (page) => listRoutines(ORGANIZATION_ID, { ...page, botId }),
+          (page) => page.routines,
+        )
+      ).filter((routine) => routine.botId === botId),
+  }),
+  /**
+   * One routine, or null when there is none. An OpenBot older than getRoutine answers its address as one that takes
+   * only PATCH and DELETE (405), or as an address it doesn't know (404 with no routine's code), so it is looked for in
+   * the list there.
+   */
+  routine: (routineId: string) => ({
+    queryKey: [...KINDS.routines, "one", routineId],
+    queryFn: async () => {
+      try {
+        return (await getRoutine(ORGANIZATION_ID, routineId)).routine;
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error;
+        if (error.code === ROUTINE_NOT_FOUND) return null;
+        if (error.status !== 405 && error.status !== 404) throw error;
+        const all = await everyPage(
+          (page) => listRoutines(ORGANIZATION_ID, page),
+          (page) => page.routines,
+        );
+        return all.find((routine) => routine.id === routineId) ?? null;
+      }
+    },
+  }),
+  /** Every routine, for the Routines list. */
+  routines: () => ({
+    queryKey: [...KINDS.routines, "all"],
+    queryFn: () =>
+      everyPage(
+        (page) => listRoutines(ORGANIZATION_ID, page),
+        (page) => page.routines,
+      ),
+  }),
+  /** The models a Bot may run on. */
+  modelCatalogue: () => ({
+    queryKey: ["models", "catalogue"],
+    queryFn: () => getModelCatalogue(ORGANIZATION_ID),
+  }),
+};

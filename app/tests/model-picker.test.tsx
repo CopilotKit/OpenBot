@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  mock,
+  test,
+} from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
@@ -11,6 +19,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import {
   type ConversationModel,
   type ModelCatalogue,
@@ -144,6 +153,8 @@ beforeAll(() => {
     { preconnect: originalFetch.preconnect },
   );
 });
+// These tests cover the full list of models and efforts: All models (lib/models/picker-mode.ts).
+beforeEach(() => window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "all"));
 afterEach(() => {
   cleanup();
   queryClient.clear();
@@ -192,7 +203,7 @@ function thinking(popup: HTMLElement) {
   return within(popup).queryByRole("group", { name: "Thinking" });
 }
 
-test("the trigger is a CPU icon, and names a model that takes no effort on its own", () => {
+test("the trigger shows the maker's mark and the model, and names a model that takes no effort on its own", () => {
   const { getByRole } = render(
     <ModelPicker
       catalogue={catalogue}
@@ -201,10 +212,9 @@ test("the trigger is a CPU icon, and names a model that takes no effort on its o
     />,
   );
   const trigger = getByRole("combobox", { name: "Model: GPT-4o" });
-  // No name and no maker's mark in the row: the CPU icon and a chevron, named for screen readers.
-  expect(trigger.textContent).toBe("");
-  expect(trigger.querySelector("img")).toBeNull();
-  expect(trigger.firstElementChild?.classList.contains("icon-cpu")).toBe(true);
+  // All models says the model on its trigger, after the maker's mark, and no effort beside it.
+  expect(trigger.textContent).toBe("GPT-4o");
+  expect(trigger.firstElementChild?.classList.contains("icon-cpu")).toBe(false);
 });
 
 /** The open popup of a picker drawn on its own. */

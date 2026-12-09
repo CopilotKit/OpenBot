@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { askWhoIsSignedIn } from "@/lib/auth/session-check";
 import {
   type WindowAttention,
   watchWindowAttention,
@@ -14,6 +15,7 @@ import {
   cancelControl,
   readControlOrGone,
   releaseControl,
+  SIGNED_OUT,
   takeControl,
 } from "./control";
 import { nextReadIn, STEADY_READS } from "./poll-pace";
@@ -23,8 +25,19 @@ type Snapshot = {
   control: ControlState | null;
   busy: boolean;
   problem: string | null;
+  /**
+   * The last read was refused because this person may not reach the Bot's computer (`BOT_GONE`): a teammate on a
+   * private Bot shared with them, or a Bot taken from them. Nobody will ever have control to show them, so a view
+   * says that (lib/computers/access.ts) and stops saying "Checking who has control…".
+   */
+  refused: boolean;
 };
-const EMPTY: Snapshot = { control: null, busy: false, problem: null };
+const EMPTY: Snapshot = {
+  control: null,
+  busy: false,
+  problem: null,
+  refused: false,
+};
 type ControlStore = {
   getSnapshot: () => Snapshot;
   refresh: () => Promise<void>;
@@ -47,7 +60,7 @@ function createControlStore(computerId: string): ControlStore {
   let failures = 0;
   /** Reads in a row that answered what the one before did, which slows the next (`nextReadIn`). */
   let unchanged = 0;
-  /** The last read answered that the Bot is not this person's to use. See `refresh`. */
+  /** The last read answered that the Bot is not this person's to use, or that nobody is signed in. See `read`. */
   let gone = false;
   let stopWatching: (() => void) | undefined;
   const listeners = new Set<() => void>();
@@ -111,14 +124,26 @@ function createControlStore(computerId: string): ControlStore {
      * the read is not asked again every second (it was, 55 times in one capture of an open
      * conversation). Coming back to the tab asks once more, in case the Bot is theirs again.
      */
-    gone = answer === BOT_GONE;
+    /*
+     * Nobody is signed in any more: signed out elsewhere, by an admin, or the session ran out. The
+     * same as a Bot that is gone, the read stops (it went on every second or two for hours, in a tab
+     * signed out since the afternoon), and the app is asked to find out who is signed in, which
+     * takes the tab to signing in again (`askWhoIsSignedIn`).
+     */
+    gone = answer === BOT_GONE || answer === SIGNED_OUT;
+    const refused = answer === BOT_GONE;
     if (gone) {
       failures = 0;
-      if (snapshot.control || snapshot.problem)
-        publish({ ...snapshot, control: null, problem: null });
+      if (answer === SIGNED_OUT) void askWhoIsSignedIn(queryClient);
+      if (snapshot.control || snapshot.problem || snapshot.refused !== refused)
+        publish({ ...snapshot, control: null, problem: null, refused });
       return;
     }
-    const control = answer === BOT_GONE ? null : answer;
+    // Reachable again (the tab came back to a Bot that is theirs once more): no longer refused, and that is news.
+    const wasRefused = snapshot.refused;
+    if (wasRefused) snapshot = { ...snapshot, refused: false };
+    const control =
+      answer === BOT_GONE || answer === SIGNED_OUT ? null : answer;
     /*
      * One read that did not come back is not news. It used to blank the control state at once, which
      * took the wheel off a person mid-sentence: their keyboard stopped being forwarded and every key
@@ -138,6 +163,7 @@ function createControlStore(computerId: string): ControlStore {
     // The same answer as last time changes nothing on screen, so nothing is told. Every view of the
     // computer re-rendered once a second for a state that had not moved.
     if (
+      !wasRefused &&
       problem === snapshot.problem &&
       JSON.stringify(control) === JSON.stringify(snapshot.control)
     ) {
@@ -181,6 +207,7 @@ function createControlStore(computerId: string): ControlStore {
               : await cancelControl(computerId, requestId)
             : null;
       publish({
+        ...snapshot,
         control: next ?? control,
         busy: false,
         problem: next

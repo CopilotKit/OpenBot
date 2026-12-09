@@ -12,6 +12,7 @@ import type {
   AppOAuthClientRequest,
   AppPage,
   AppSetup,
+  AppToolPage,
   CreateAppRequest,
   ReplaceAppRequest,
   ShortenedToolNames,
@@ -35,6 +36,8 @@ export const getListAppsResponseMock = (): AppPage => ({
       dynamicClient: false,
       signIn: true,
       entraScope: null,
+      hostTokenEndpoint: null,
+      hostTokenScope: null,
       accountMode: null,
       sharedAccountConnected: false,
       sharedOnly: false,
@@ -64,6 +67,8 @@ export const getListAppsResponseMock = (): AppPage => ({
       dynamicClient: false,
       signIn: false,
       entraScope: null,
+      hostTokenEndpoint: null,
+      hostTokenScope: null,
       accountMode: null,
       sharedAccountConnected: false,
       sharedOnly: false,
@@ -105,6 +110,8 @@ export const getCreateAppResponseMock = (): App => ({
   dynamicClient: false,
   signIn: true,
   entraScope: null,
+  hostTokenEndpoint: null,
+  hostTokenScope: null,
   accountMode: null,
   sharedAccountConnected: false,
   sharedOnly: false,
@@ -143,6 +150,8 @@ export const getGetAppResponseMock = (): App => ({
   dynamicClient: false,
   signIn: true,
   entraScope: null,
+  hostTokenEndpoint: null,
+  hostTokenScope: null,
   accountMode: null,
   sharedAccountConnected: false,
   sharedOnly: false,
@@ -181,6 +190,8 @@ export const getReplaceAppResponseMock = (): App => ({
   dynamicClient: false,
   signIn: true,
   entraScope: null,
+  hostTokenEndpoint: null,
+  hostTokenScope: null,
   accountMode: null,
   sharedAccountConnected: false,
   sharedOnly: false,
@@ -220,6 +231,8 @@ export const getUpdateAppResponseMock = (): App => ({
   dynamicClient: false,
   signIn: false,
   entraScope: null,
+  hostTokenEndpoint: null,
+  hostTokenScope: null,
   accountMode: null,
   sharedAccountConnected: false,
   sharedOnly: false,
@@ -243,6 +256,21 @@ export const getUpdateAppResponseMock = (): App => ({
   withdrawn: [],
 });
 
+export const getListAppToolsResponseMock = (): AppToolPage => ({
+  tools: [
+    {
+      name: "web_search_exa",
+      ref: "exa-authenticated/web_search_exa",
+      description: "Search the web and return the most relevant pages.",
+      effect: "read",
+      destructive: false,
+      grantedTo: ["bot_7f3a"],
+    },
+  ],
+  nextCursor: null,
+  total: 1,
+});
+
 export const getRefreshAppResponseMock = (): App => ({
   id: "acme-wiki",
   title: "Acme Wiki",
@@ -258,6 +286,8 @@ export const getRefreshAppResponseMock = (): App => ({
   dynamicClient: false,
   signIn: true,
   entraScope: null,
+  hostTokenEndpoint: null,
+  hostTokenScope: null,
   accountMode: null,
   sharedAccountConnected: false,
   sharedOnly: false,
@@ -530,6 +560,36 @@ export const getDeleteAppMockHandler = (
   );
 };
 
+export const getListAppToolsMockHandler = (
+  overrideResponse?:
+    | AppToolPage
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; appId: string }>
+        >[0],
+      ) => Promise<AppToolPage> | AppToolPage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; appId: string }>(
+    "*/api/v2/organizations/:organizationId/apps/:appId/tools",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; appId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListAppToolsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getRefreshAppMockHandler = (
   overrideResponse?:
     | App
@@ -719,6 +779,7 @@ export const getAppsMock = () => [
   getReplaceAppMockHandler(),
   getUpdateAppMockHandler(),
   getDeleteAppMockHandler(),
+  getListAppToolsMockHandler(),
   getRefreshAppMockHandler(),
   getSetAppAccountModeMockHandler(),
   getSetAppOAuthClientMockHandler(),

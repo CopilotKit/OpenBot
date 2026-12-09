@@ -1,8 +1,13 @@
-import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import {
+  type MutationFunctionContext,
+  mutationOptions,
+  type QueryClient,
+} from "@tanstack/react-query";
 import {
   createApp,
   deleteApp,
   refreshApp,
+  replaceApp,
   setAppAccountMode,
   setAppOAuthClient,
   updateApp,
@@ -11,8 +16,20 @@ import type { AddAppFromDirectory, App } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import type { Failure } from "@/lib/load-failure";
-import { invalidatePlugins } from "@/lib/plugins/mutations";
+import { changedList } from "@/lib/optimistic-lists";
+import {
+  pressedInPlace,
+  putApp,
+  refreshPluginsInBackground,
+  settledOn,
+} from "@/lib/plugins/mutations";
 import type { SharedUseApproval } from "@/lib/plugins/shared-use";
+import {
+  appKeys,
+  appsQueryOptions,
+  catalogueQueryOptions,
+  type DirectoryApp,
+} from "./queries";
 
 /**
  * Writes to the apps this OpenBot has added, through the API's generated client: adding one (from
@@ -21,7 +38,19 @@ import type { SharedUseApproval } from "@/lib/plugins/shared-use";
  *
  * Every one refetches everything the plugin screens read when it settles, refused or not
  * (`invalidatePlugins`): a refused add can still have written the app before its actions were read.
+ * Behind the screen (`refreshPluginsInBackground`): what the server answered goes on the list of
+ * apps at once, and the press is done when the server answers, not once every list is read again.
+ * In `onSettled`, which the screens' own `onSuccess` and `onError` over these options don't replace.
  */
+
+/** The writes that change an app in place (who may give it, every Bot), for the refetch to wait on. */
+export const appSettingMutationKey = [...appKeys.all, "setting"] as const;
+
+/** One app on the list of apps with a change drawn in, by its id. */
+const changedApp =
+  (change: (app: App) => App) =>
+  (apps: App[], { serverId }: { serverId: string }) =>
+    apps.map((app) => (app.id === serverId ? change(app) : app));
 
 const FALLBACK = "That didn't work. Try again.";
 
@@ -49,7 +78,10 @@ export function addCuratedServerMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: FALLBACK },
       ),
-    onSettled: () => invalidatePlugins(queryClient),
+    onSettled: (app) => {
+      if (app) putApp(queryClient, app);
+      refreshPluginsInBackground(queryClient);
+    },
   });
 }
 
@@ -122,7 +154,127 @@ export function addServerByUrlMutationOptions(queryClient: QueryClient) {
         };
       }
     },
-    onSettled: () => invalidatePlugins(queryClient),
+    onSettled: (outcome) => {
+      if (outcome?.added) putApp(queryClient, outcome.server);
+      refreshPluginsInBackground(queryClient);
+    },
+  });
+}
+
+/**
+ * A server reached as the signed-in person through the app OpenBot is part of (replaceApp with
+ * hostToken): its token endpoint, and the scope OpenBot asks it for, if any.
+ */
+export type HostTokenInput = { tokenEndpoint: string; scope?: string };
+
+/**
+ * The ids the server keeps for itself, which replaceApp refuses for a server added by its address:
+ * OpenBot's memory tools, the screens of the apps people connect through OpenBot and of
+ * Connections, and the ids those apps are added under. A catalogue entry's key is kept too, and is
+ * passed in, since the catalogue is read from the server.
+ */
+const KEPT_IDS: ReadonlySet<string> = new Set([
+  "memory",
+  "composio",
+  "arcade",
+  "new",
+  "browse",
+  "slack",
+  "github",
+]);
+const KEPT_ID_PREFIXES = ["composio-", "arcade-"] as const;
+
+/**
+ * An id for a server added at an id of its own (replaceApp), from its name, as createApp makes one:
+ * lower-case letters, numbers and hyphens, at most 34 before a number is added. A name that lands
+ * on an id the server keeps (a catalogue entry's, a screen's, memory) starts with `mcp-` instead,
+ * so "GitHub" is added as `mcp-github`. One an app here already has gets `-2`, `-3`…, since
+ * replaceApp at a taken id replaces that app.
+ */
+export function appIdFor(
+  title: string,
+  taken: ReadonlySet<string>,
+  catalogueKeys: ReadonlySet<string>,
+): string {
+  let base = title
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 34)
+    .replace(/-+$/g, "");
+  if (base.length < 2) base = `mcp-${base || "server"}`.replace(/-+$/g, "");
+  const kept = (id: string) =>
+    catalogueKeys.has(id) ||
+    KEPT_IDS.has(id) ||
+    KEPT_ID_PREFIXES.some((prefix) => id.startsWith(prefix));
+  if (kept(base)) base = `mcp-${base}`.slice(0, 34).replace(/-+$/g, "");
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n++) {
+    const candidate = `${base}-${n}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
+/**
+ * Reach a server added by its address as the signed-in person through the app OpenBot is part of,
+ * change its token endpoint, or stop (`hostToken: null`): replaceApp at the server's own id, with
+ * its name and address as they are. An admin's, and only where getDeployment says hostTokenApps.
+ *
+ * replaceApp keeps a key the server has when none is sent, and refuses hostToken beside it, so a
+ * server with a key is not offered this: it is removed and added again with a token endpoint.
+ * Stopped, the server is reached with nothing until an admin gives it a key. `id` absent adds a
+ * new server, at an id made from its name that no app here has and the server doesn't keep.
+ */
+export function setHostTokenMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (input: {
+      id?: string;
+      title: string;
+      url: string;
+      hostToken: HostTokenInput | null;
+    }): Promise<App> => {
+      const id =
+        input.id ??
+        appIdFor(
+          input.title,
+          new Set(
+            (
+              await queryClient.fetchQuery({
+                ...appsQueryOptions(),
+                staleTime: 0,
+              })
+            ).map((app) => app.id),
+          ),
+          new Set(
+            (await queryClient.fetchQuery(catalogueQueryOptions())).map(
+              (entry) => entry.key,
+            ),
+          ),
+        );
+      return replaceApp(
+        organizationId(),
+        id,
+        {
+          title: input.title,
+          url: input.url,
+          hostToken: input.hostToken
+            ? {
+                tokenEndpoint: input.hostToken.tokenEndpoint,
+                ...(input.hostToken.scope
+                  ? { scope: input.hostToken.scope }
+                  : {}),
+              }
+            : null,
+        },
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: "Couldn't save how this server is reached. Try again." },
+      );
+    },
+    onSettled: (app) => {
+      if (app) putApp(queryClient, app);
+      refreshPluginsInBackground(queryClient);
+    },
   });
 }
 
@@ -134,13 +286,58 @@ export type DirectoryAppInput = {
 };
 
 /**
+ * A directory entry as the server just answered its add: on every read of the directory (a search's
+ * list, Browse apps' pages, a popular pick) the entry names the app it was added as, or its key
+ * version does, so its row draws the app's own state (not connected, connected) from the list of
+ * apps at once. Without it the row went back to Connect until the directory had been read again.
+ */
+function putDirectoryAppAdded(
+  queryClient: QueryClient,
+  input: DirectoryAppInput,
+  appId: string,
+): void {
+  const added = (entries: DirectoryApp[]) =>
+    entries.map((entry) =>
+      entry.id !== input.directoryEntryId
+        ? entry
+        : input.connectsWith === "key"
+          ? entry.keyVersion
+            ? { ...entry, keyVersion: { ...entry.keyVersion, appId } }
+            : entry
+          : { ...entry, appId },
+    );
+  queryClient.setQueriesData({ queryKey: appKeys.all }, (data: unknown) => {
+    // Browse apps' popular picks: one page, not a list of pages.
+    if (
+      data &&
+      typeof data === "object" &&
+      !Array.isArray(data) &&
+      !("pages" in data) &&
+      Array.isArray((data as { apps?: unknown }).apps)
+    ) {
+      const page = data as { apps: DirectoryApp[] };
+      return { ...page, apps: added(page.apps) };
+    }
+    return changedList<DirectoryApp>(data, "apps", (entries) =>
+      // The list of apps and the catalogue are under the same key; only directory entries change.
+      entries.some((entry) => entry.id === input.directoryEntryId)
+        ? added(entries)
+        : entries,
+    );
+  });
+}
+
+/**
  * Add an app of the wider directory (createApp, from a directory entry), named by its entry's id.
  * An admin's. Answers the new app's id, which is what a sign-in started on the same press is asked
  * against, or the key form opened for the key version.
  */
 export function addDirectoryAppMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (input: DirectoryAppInput): Promise<string> => {
+    mutationFn: async (
+      input: DirectoryAppInput,
+      context: MutationFunctionContext,
+    ): Promise<string> => {
       try {
         const app = await createApp(
           organizationId(),
@@ -152,6 +349,13 @@ export function addDirectoryAppMutationOptions(queryClient: QueryClient) {
           { "Idempotency-Key": idempotencyKey() },
           { fallback: "That app could not be added." },
         );
+        /*
+         * On the list of apps as the server answered it, before the press goes on: the page a press
+         * opens next (the app's key form, its sign-in) finds the app there at once. The answer is
+         * the app's id, which is what every caller goes on with, so the app is put here.
+         */
+        putApp(context.client, app);
+        putDirectoryAppAdded(context.client, input, app.id);
         return app.id;
       } catch (thrown) {
         /*
@@ -164,12 +368,14 @@ export function addDirectoryAppMutationOptions(queryClient: QueryClient) {
           thrown instanceof ClientError &&
           thrown.code === "APP_ALREADY_ADDED" &&
           typeof thrown.body?.appId === "string"
-        )
+        ) {
+          putDirectoryAppAdded(context.client, input, thrown.body.appId);
           return thrown.body.appId;
+        }
         throw thrown;
       }
     },
-    onSettled: () => invalidatePlugins(queryClient),
+    onSettled: () => refreshPluginsInBackground(queryClient),
   });
 }
 
@@ -179,15 +385,18 @@ export function addDirectoryAppMutationOptions(queryClient: QueryClient) {
  */
 export function refreshPluginServerMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (serverId: string) => {
-      await refreshApp(
+    // The app as it answers now, its actions read again.
+    mutationFn: (serverId: string): Promise<App> =>
+      refreshApp(
         organizationId(),
         serverId,
         { "Idempotency-Key": idempotencyKey() },
         { fallback: FALLBACK },
-      );
+      ),
+    onSettled: (app) => {
+      if (app) putApp(queryClient, app);
+      refreshPluginsInBackground(queryClient);
     },
-    onSettled: () => invalidatePlugins(queryClient),
   });
 }
 
@@ -202,7 +411,14 @@ export function removePluginServerMutationOptions(queryClient: QueryClient) {
         { fallback: FALLBACK },
       );
     },
-    onSettled: () => invalidatePlugins(queryClient),
+    // Off the list of apps once the server has removed it, never before: until then Bots use it.
+    onSettled: (_done, error, serverId) => {
+      if (!error)
+        queryClient.setQueryData<App[]>(appKeys.list(), (apps) =>
+          apps?.filter((app) => app.id !== serverId),
+        );
+      refreshPluginsInBackground(queryClient);
+    },
   });
 }
 
@@ -232,7 +448,12 @@ export function registerOAuthClientMutationOptions(queryClient: QueryClient) {
         { fallback: "That OAuth client could not be registered." },
       );
     },
-    onSettled: () => invalidatePlugins(queryClient),
+    /*
+     * Waited for, on the list of apps alone: what a registered client makes of the app (whether it
+     * has a credential, how it signs people in) is the server's to work out and is not in its
+     * answer, and the page draws it from that list. Every other plugin read is refreshed behind it.
+     */
+    onSettled: () => settledOn(queryClient, appKeys.list()),
   });
 }
 
@@ -253,7 +474,20 @@ export function setOwnerGrantsMutationOptions(queryClient: QueryClient) {
         { fallback: "Couldn't change who can give this app." },
       );
     },
-    onSettled: () => invalidatePlugins(queryClient),
+    // The switch moves when pressed, and goes back with the server's reason on a refusal.
+    ...pressedInPlace<
+      { serverId: string; ownerGrants: "any" | "admin" },
+      App[]
+    >(queryClient, {
+      mutationKey: appSettingMutationKey,
+      queryKey: appKeys.list(),
+      apply: (apps, variables) =>
+        changedApp((app) => ({
+          ...app,
+          ownerGrants: variables.ownerGrants,
+          ownerGrantsChosen: variables.ownerGrants,
+        }))(apps, variables),
+    }),
   });
 }
 
@@ -272,7 +506,22 @@ export function setEveryBotMutationOptions(queryClient: QueryClient) {
         { fallback: "Couldn't change which Bots can use this app." },
       );
     },
-    onSettled: () => invalidatePlugins(queryClient),
+    /*
+     * The switch moves when pressed. Which Bots that gives the app is the server's to work out, and
+     * the refetch behind the screen brings it.
+     */
+    ...pressedInPlace<{ serverId: string; everyBot: boolean }, App[]>(
+      queryClient,
+      {
+        mutationKey: appSettingMutationKey,
+        queryKey: appKeys.list(),
+        apply: (apps, variables) =>
+          changedApp((app) => ({ ...app, everyBot: variables.everyBot }))(
+            apps,
+            variables,
+          ),
+      },
+    ),
   });
 }
 
@@ -327,7 +576,7 @@ export function setAccountModeMutationOptions(queryClient: QueryClient) {
       mode: "personal" | "shared";
       approvals?: Record<string, SharedUseApproval>;
     }) => {
-      await setAppAccountMode(
+      const change = await setAppAccountMode(
         organizationId(),
         variables.serverId,
         {
@@ -337,7 +586,20 @@ export function setAccountModeMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "The switch did not finish, and nothing was changed." },
       );
+      return change.mode;
     },
-    onSettled: () => invalidatePlugins(queryClient),
+    /*
+     * The mode the server answered goes on the app at once, so the page the dialog closes onto says
+     * it. What else the switch ended or gave is read again behind the screen.
+     */
+    onSettled: (mode, _error, { serverId }) => {
+      if (mode)
+        queryClient.setQueryData<App[]>(appKeys.list(), (apps) =>
+          apps?.map((app) =>
+            app.id === serverId ? { ...app, accountMode: mode } : app,
+          ),
+        );
+      refreshPluginsInBackground(queryClient);
+    },
   });
 }

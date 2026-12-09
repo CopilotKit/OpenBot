@@ -16,6 +16,8 @@ import {
   IconHistory,
   IconLock,
   IconMail,
+  IconPinFilled,
+  IconPinnedOff,
   IconRefresh,
   IconUser,
   IconUsersGroup,
@@ -40,7 +42,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { noteArtifactRenamed } from "@/lib/artifacts/live";
+import { noteArtifactPinned, noteArtifactRenamed } from "@/lib/artifacts/live";
 import {
   type ArtifactNoticeTone,
   type ArtifactToolView,
@@ -589,6 +591,58 @@ export function ArtifactRenameCard({
 
 /* ---------------------------------------------------------------------------------------------- */
 
+/**
+ * An artifact pinned or unpinned for the person, in the Artifacts page's own words and icons: the
+ * filled pin its lists mark a pinned artifact with, and the crossed-out pin its Unpin uses. Pinned to
+ * the answer, so a conversation opened again says what this turn did; an open viewer and the
+ * Artifacts page read the change at once (`noteArtifactPinned`).
+ */
+export function ArtifactPinCard({
+  artifact,
+  pinned,
+}: {
+  artifact: ArtifactRef;
+  pinned: boolean;
+}) {
+  const open = useOpenArtifact();
+  useEffect(() => {
+    noteArtifactPinned(queryClient, { artifactId: artifact.id, pinned });
+  }, [artifact.id, pinned]);
+  const Pin = pinned ? IconPinFilled : IconPinnedOff;
+  return (
+    <ArtifactFrame
+      label={`${pinned ? "Pinned" : "Unpinned"} ${artifact.title}`}
+      slot="artifact-pin"
+    >
+      <ArtifactHeader
+        action={
+          <OpenButton onOpen={() => open(artifact.id)} title={artifact.title} />
+        }
+        icon={<KindIcon className="size-4" kind={artifact.kind} />}
+        subtitle={`${kindName(artifact.kind)} · v${artifact.version}`}
+        title={artifact.title}
+      />
+      <div className="border-border border-t" data-pinned={pinned}>
+        <Item size="sm">
+          <ItemMedia variant="icon">
+            <Pin aria-hidden />
+          </ItemMedia>
+          <ItemContent className="min-w-0">
+            <ItemTitle>{pinned ? "Pinned for you" : "Unpinned"}</ItemTitle>
+            <ItemDescription className="line-clamp-none">
+              {pinned
+                ? "It's under Pinned on the Artifacts page. Only you see your pins."
+                : "It's no longer under Pinned on the Artifacts page."}
+            </ItemDescription>
+          </ItemContent>
+        </Item>
+      </div>
+    </ArtifactFrame>
+  );
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+
 /** How many build warnings show before "Show more". */
 const WARNINGS_SHOWN = 3;
 
@@ -740,6 +794,8 @@ export function ArtifactToolCard({ view }: { view: ArtifactToolView }) {
       );
     case "rename":
       return <ArtifactRenameCard artifact={view.artifact} from={view.from} />;
+    case "pin":
+      return <ArtifactPinCard artifact={view.artifact} pinned={view.pinned} />;
     case "list":
       return (
         <ArtifactListCard artifacts={view.artifacts} search={view.search} />

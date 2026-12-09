@@ -41,6 +41,8 @@ export const Channel = memo(function Channel({
   pinned,
   canRename,
   unread,
+  routine = false,
+  importedFrom,
   busy,
   status,
   emphasis,
@@ -60,6 +62,10 @@ export const Channel = memo(function Channel({
   /** Whether this person started the conversation, and so may rename it. The server's answer. */
   canRename: boolean;
   unread: boolean;
+  /** Whether a routine spoke last and nobody has written since (`routineSpokeLast`). */
+  routine?: boolean;
+  /** The assistant it was imported from ("ChatGPT"), for an imported conversation. */
+  importedFrom?: string;
   busy: boolean;
   /** What its Bot is doing while it works, said in place of its age. See `ChannelItemContent`. */
   status?: string;
@@ -112,13 +118,13 @@ export const Channel = memo(function Channel({
             type="button"
             className={cn(
               // `group/row`: with a mouse, the row's age shows while the pointer or the keyboard is on it.
-              "group/row flex flex-row px-2.5 gap-2 items-center w-full hover:bg-foreground/5 rounded-lg [content-visibility:auto]",
+              "group/row flex flex-row px-2.5 gap-2 items-center w-full not-data-[status=active]:hover:bg-foreground/5 rounded-lg [content-visibility:auto]",
               view === "compact"
                 ? "py-1.5 [contain-intrinsic-size:auto_2rem]"
                 : "py-2 [contain-intrinsic-size:auto_3.25rem]",
             )}
             activeProps={{
-              className: "bg-foreground/5",
+              className: "bg-sidebar-accent text-sidebar-accent-foreground",
             }}
           >
             <ChannelItemContent
@@ -131,6 +137,8 @@ export const Channel = memo(function Channel({
               busy={busy}
               status={status}
               unread={unread}
+              routine={routine}
+              importedFrom={importedFrom}
               pinned={pinned}
               revealing={revealed.typing}
               view={view}

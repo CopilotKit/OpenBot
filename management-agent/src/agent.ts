@@ -16,7 +16,8 @@
 import {
   identityMatches,
   imageParts,
-  needsMaintenance,
+  needsFreshBackup,
+  needsQuiescing,
   type PromotionJournal,
   promotionValues,
   type ReleaseIdentity,
@@ -47,7 +48,13 @@ import { BackupTargetRefused, confirmBackupTarget } from "./backup-target";
 import type { ManagementClient } from "./client";
 import { AgentCluster } from "./cluster";
 import { heartbeatIntervalMs, type ReadyAgent, upgradesOn } from "./config";
-import { ChartRefused, Flux, type FluxView, pinnedOf } from "./flux";
+import {
+  ChartRefused,
+  Flux,
+  type FluxView,
+  pinnedOf,
+  SIGNATURE_CHECK_SECONDS,
+} from "./flux";
 import { operationId, runJob } from "./jobs";
 import {
   DEPLOYMENT,
@@ -58,6 +65,13 @@ import {
   STATEFUL_SET,
 } from "./kube";
 import { internalStatusPins } from "./pins";
+import {
+  type AgentJournal,
+  agentUpgradeTarget,
+  fillAgentUpgradeJob,
+  isAgentJournal,
+  jobVerdict,
+} from "./self-upgrade";
 import {
   type AcceptedRelease,
   type AgentState,
@@ -289,6 +303,9 @@ export class ManagementAgent {
           error: String(error),
         });
       }
+    // The agent's own upgrade carries on across the restart it causes: before the heartbeat, so it
+    // reports upgrading rather than a journal that blocks.
+    this.resumeAgentUpgrade(view.journal);
     const heartbeat = await collectHeartbeat({
       config: this.config,
       kube: this.kube,
@@ -300,6 +317,8 @@ export class ManagementAgent {
     const reply = await this.client.heartbeat(
       heartbeat,
       this.held?.sha256 ?? null,
+      // Only an agent that moves its own release asks for the release's agent chart.
+      this.agent.selfUpgrade?.config.chartVersion ?? null,
     );
     // The window and the pause come from the signed desired state too; with none, nothing moves.
     const signed = await this.signedDesired(reply.commands, view.desired);
@@ -457,6 +476,36 @@ export class ManagementAgent {
       this.message = message;
       return;
     }
+    // The agent's own release first, inside the window, so the release's agent runs the product's
+    // upgrade (self-upgrade.ts). The product waits for the next heartbeat, from the new agent.
+    const agentChart = agentUpgradeTarget(
+      this.agent.selfUpgrade?.config,
+      desired,
+    );
+    if (agentChart) {
+      if (this.chartRefused(agentChart.digest)) return;
+      if (!this.insideWindow()) {
+        // The product it runs is kept as it is meanwhile.
+        if (state.accepted?.digest === candidate.digest)
+          await this.converge(state.accepted, candidate.manifest, view.flux);
+        this.waitingWindow = true;
+        this.operationTarget = desired.version;
+        this.message = `waiting for the maintenance window to upgrade the agent to chart ${agentChart.version}`;
+        return;
+      }
+      const marker: AcceptedRelease = {
+        version: `agent chart ${agentChart.version}`,
+        manifest: desired.releaseManifest,
+        digest: agentChart.digest,
+      };
+      if (this.retryLater(marker)) return;
+      this.start(desired.version, () =>
+        this.remembering(marker, () =>
+          this.upgradeAgent(agentChart, desired.version),
+        ),
+      );
+      return;
+    }
     if (this.chartRefused(candidate.digest)) return;
     if (state.accepted?.digest === candidate.digest) {
       await this.converge(state.accepted, candidate.manifest, view.flux);
@@ -516,8 +565,8 @@ export class ManagementAgent {
    *
    * No quiescing and no backup. The database is the one the accepted release was accepted with
    * (or the backup the person restored for it), so returning to that release changes nothing in
-   * it, and the failed promotion already left the server stopped. Quiescing would also record
-   * those zero replicas as the ones to put back.
+   * it, and a failed promotion of a release that declared downtime already left the server stopped.
+   * Quiescing would also record those zero replicas as the ones to put back.
    *
    * Pods of a StatefulSet that the failed release left stuck are deleted while it goes back on
    * (`forcedRollback`), as Kubernetes asks. Then every workload of the release is restarted, so
@@ -553,8 +602,9 @@ export class ManagementAgent {
           pinned ? `chart ${pinned}` : "none",
           accepted.version,
         );
-        // The failed promotion scaled the server to zero. The chart puts its replicas back; when
-        // an autoscaler owns them, one replica lets the autoscaler take over again.
+        // A failed promotion that declared downtime scaled the server to zero. The chart puts its
+        // replicas back; when an autoscaler owns them, one replica lets the autoscaler take over
+        // again.
         journal.previousReplicas = 1;
         await runPromotion({
           target,
@@ -563,7 +613,8 @@ export class ManagementAgent {
           journal,
           save: (entry) => this.saveJournal(entry),
           before: await this.cluster.serverDeployment(target),
-          maintenance: false,
+          quiesce: false,
+          freshBackup: false,
           backup: async () => {},
           apply: async () => {
             const done = new AbortController();
@@ -675,9 +726,16 @@ export class ManagementAgent {
    * A refused chart is remembered, so the status keeps saying why and the next heartbeats do not
    * pull it again at once.
    */
-  private async checkChart(release: AcceptedRelease) {
+  private async checkChart(
+    release: AcceptedRelease,
+    chart?: { name: string; url: string },
+  ) {
     try {
-      await this.flux.checkSignature(release.digest);
+      return await this.flux.checkSignature(
+        release.digest,
+        SIGNATURE_CHECK_SECONDS,
+        chart,
+      );
     } catch (error) {
       if (error instanceof ChartRefused) {
         this.refusedChart = {
@@ -693,6 +751,121 @@ export class ManagementAgent {
         throw new Error(this.refusedChart.message);
       }
       throw error;
+    }
+  }
+
+  // --- the agent's own release (self-upgrade.ts) ------------------------------------------------
+
+  /**
+   * Moves the agent's own Helm release to the release's agent chart: Flux pulls it by digest and
+   * checks its signature (nothing is touched for a refused one), then the chart's upgrade Job runs
+   * `helm upgrade` on the archive Flux verified. This agent is replaced while it waits; the agent
+   * that runs after the Job finishes reads its verdict (`finishAgentUpgrade`).
+   */
+  private async upgradeAgent(
+    chart: { version: string; digest: string },
+    release: string,
+  ) {
+    const self = this.agent.selfUpgrade;
+    if (!self)
+      throw new Error("this agent's chart does not set up its own upgrade");
+    const source = await this.checkChart(
+      {
+        version: `agent chart ${chart.version}`,
+        manifest: "",
+        digest: chart.digest,
+      },
+      { name: self.config.ociRepository, url: self.config.url },
+    );
+    const url = source?.status?.artifact?.url;
+    if (!url)
+      throw new Error(
+        `Flux pulled the agent chart ${chart.digest} but serves no archive of it`,
+      );
+    const operation = operationId(this.clock());
+    const job = fillAgentUpgradeJob(self.job, operation, url);
+    const journal: AgentJournal = {
+      ...this.newJournal(
+        `agent chart ${self.config.chartVersion}`,
+        `agent chart ${chart.version}`,
+      ),
+      namespace: this.config.agentNamespace,
+      release: self.config.releaseName,
+      component: "agent",
+      chart: { version: chart.version, digest: chart.digest },
+      job: job.name,
+      startedAt: this.clock().toISOString(),
+      phase: "promoting",
+      recovery: `Nothing of the product was changed. Helm put the agent's previous release back (helm history ${self.config.releaseName} -n ${this.config.agentNamespace}); the upgrade Job's log says why (kubectl -n ${this.config.agentNamespace} logs job/${job.name}). Fix the cause, then remove journal.json from the agent's state ConfigMap: the agent tries again inside the window.`,
+    };
+    // Journaled before the Job exists, so whichever agent runs next knows to wait for it.
+    await this.saveJournal(journal);
+    this.log("upgrading the agent", {
+      release,
+      chart: chart.version,
+      digest: chart.digest,
+      job: job.name,
+    });
+    await this.kube.create(job.object);
+    await this.finishAgentUpgrade(journal);
+  }
+
+  /** An agent upgrade journaled as running and no operation here: wait for its Job's verdict. */
+  private resumeAgentUpgrade(journal: PromotionJournal | null) {
+    if (this.operation || !isAgentJournal(journal)) return;
+    if (journal.phase !== "promoting") return;
+    this.start(journal.toVersion, () => this.finishAgentUpgrade(journal));
+    // So the heartbeat says upgrading, not a journal that blocks.
+    this.liveJournal = { ...journal };
+  }
+
+  /**
+   * Waits for the upgrade Job and journals its verdict. Succeeded, and this agent runs from the new
+   * chart: accepted. Failed: Helm has put the previous release back (`--rollback-on-failure`), so
+   * this is that agent, and it stops in `recovery-required` with Helm's reason. A Job that succeeded
+   * while this agent still runs from the old chart is one this agent will be replaced after; if it is
+   * not, that is a person's to look at too.
+   */
+  private async finishAgentUpgrade(journal: AgentJournal) {
+    const self = this.agent.selfUpgrade;
+    const namespace = this.config.agentNamespace;
+    const deadline =
+      Date.parse(journal.startedAt) +
+      ((self?.config.timeoutSeconds ?? 900) + 600) * 1000;
+    const stop = async (error: string) => {
+      journal.phase = "recovery-required";
+      journal.error = error;
+      await this.saveJournal(journal);
+      throw new Error(error);
+    };
+    while (true) {
+      const verdict = journal.job
+        ? await jobVerdict(this.kube, namespace, journal.job)
+        : ({ state: "missing" } as const);
+      if (
+        verdict.state === "succeeded" &&
+        self?.config.chartVersion === journal.chart.version
+      ) {
+        journal.phase = "accepted";
+        await this.saveJournal(journal);
+        this.log("the agent is upgraded", { chart: journal.chart.version });
+        return;
+      }
+      if (verdict.state === "failed")
+        return stop(
+          `the agent's own upgrade to chart ${journal.chart.version} failed, and Helm put the previous agent back: ${verdict.reason}`,
+        );
+      if (verdict.state === "missing")
+        return stop(
+          `the agent's own upgrade to chart ${journal.chart.version} has no Job (${journal.job ?? "none"}) to say how it ended`,
+        );
+      if (this.clock().getTime() > deadline)
+        return stop(
+          verdict.state === "succeeded"
+            ? `Helm upgraded the agent's release to chart ${journal.chart.version}, but the agent running is chart ${self?.config.chartVersion ?? "unknown"}`
+            : `the agent's own upgrade to chart ${journal.chart.version} did not finish in time (Job ${journal.job})`,
+        );
+      await Bun.sleep(5_000);
     }
   }
 
@@ -954,15 +1127,20 @@ export class ManagementAgent {
     const before = await this.cluster.serverDeployment(target);
     verifyDeployment(before, current, false);
     const operation = operationId(this.clock());
-    const maintenance =
-      needsMaintenance(candidate) ||
+    // The server stops only for a release that declares downtime. Every upgrade that changes the
+    // database, or whose recovery is restoring a backup, takes a fresh one first; without downtime
+    // it runs while the server serves, and the chart's rolling update carries the release, its
+    // migration first (shared/kubernetes-promotion.ts says why).
+    const quiesce = needsQuiescing(candidate);
+    const freshBackup =
+      needsFreshBackup(candidate) ||
       current.compatibility.database.to !== candidate.compatibility.database.to;
     const journal = this.newJournal(
       current.version,
       candidate.version,
-      maintenance ? `openbot-${operation}` : "none",
+      freshBackup ? `openbot-${operation}` : "none",
     );
-    if (maintenance) await this.confirmBackupTarget(journal, operation);
+    if (freshBackup) await this.confirmBackupTarget(journal, operation);
     await runPromotion({
       target,
       cluster: this.cluster,
@@ -970,7 +1148,8 @@ export class ManagementAgent {
       journal,
       save: (journal) => this.saveJournal(journal),
       before,
-      maintenance,
+      quiesce,
+      freshBackup,
       backup: async () => {
         await runJob(
           this.kube,
@@ -1228,7 +1407,8 @@ export class ManagementAgent {
           journal: this.newJournal(from.version, previous.version),
           save: (entry) => this.saveJournal(entry),
           before: await this.cluster.serverDeployment(target),
-          maintenance: false,
+          quiesce: false,
+          freshBackup: false,
           backup: async () => {},
           apply: () => this.applyRelease(previous, manifest),
           declaredSuspension: async () => new Set(),

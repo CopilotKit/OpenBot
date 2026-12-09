@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
@@ -8,6 +8,7 @@ import { RUN_ENDED_UNHEARD, RUN_UNREACHABLE } from "@/lib/copilot/quiet-run";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * A run the server says finished is never said to have stopped, however late its stored copy is;
@@ -477,7 +478,11 @@ async function answer(request: Request): Promise<Response | undefined> {
       },
       201,
     );
-  // How the run ended, as getConversationRun answers: succeeded, or interrupted (its server went).
+  /*
+   * How the run ended, as getConversationRun answers: succeeded, or failed (its server went: "failed:
+   * ... its server ended it on the way down"). Not interrupted, which is a run that stopped to ask a
+   * person and waits on them.
+   */
   const ran = path.match(
     new RegExp(`^${ORGANIZATION}/conversations/${CONVERSATION}/runs/([^/]+)$`),
   );
@@ -485,11 +490,7 @@ async function answer(request: Request): Promise<Response | undefined> {
     return json({
       run: {
         id: decodeURIComponent(ran[1] ?? ""),
-        outcome: scene.finished
-          ? "succeeded"
-          : scene.stopped
-            ? "interrupted"
-            : null,
+        outcome: scene.finished ? "succeeded" : scene.stopped ? "failed" : null,
         endedAt: scene.endedAt ? new Date(scene.endedAt).toISOString() : null,
       },
     });

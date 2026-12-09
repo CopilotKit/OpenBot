@@ -3,7 +3,8 @@ import { createRoot } from "react-dom/client";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ModelPick } from "@/lib/models/effort";
-import type { ModelCatalogue } from "@/lib/models/queries";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
+import type { CatalogueConnection, ModelCatalogue } from "@/lib/models/queries";
 
 /**
  * The composer's model picker, as a page of its own for model-picker-phone-layout.test.tsx to
@@ -16,38 +17,130 @@ import type { ModelCatalogue } from "@/lib/models/queries";
  * column, as a team limited to models that don't think sees it.
  */
 const thinks = new URLSearchParams(location.search).get("thinking") !== "none";
+/** `?at=start`: the picker on the left of the row, after the plus, rather than at its right end. */
+const atStart = new URLSearchParams(location.search).get("at") === "start";
 
-const catalogue: ModelCatalogue = {
+/*
+ * `?providers=several`: three AI connections down a rail, as the report from a phone had it, the
+ * one in use (Claude) listing a model that thinks at five levels among several, and one that can't
+ * run. The pick sits halfway down its list, as Claude Opus 5.5 did.
+ */
+const several =
+  new URLSearchParams(location.search).get("providers") === "several";
+
+function connection(
+  overrides: Partial<CatalogueConnection> &
+    Pick<CatalogueConnection, "id" | "provider" | "default" | "models">,
+): CatalogueConnection {
+  return {
+    owner: "personal",
+    login: "plan",
+    source: "chatgpt",
+    isDefault: false,
+    ready: true,
+    problem: null,
+    listed: true,
+    ...overrides,
+  };
+}
+
+const OPUS = {
+  id: "claude-opus-5-5",
+  label: "Claude Opus 5.5",
+  vendor: "anthropic",
+  efforts: ["low", "medium", "high", "xhigh", "max"],
+  defaultEffort: "medium",
+};
+const CHATGPT = connection({
+  id: "openai",
   provider: "openai",
-  source: "openai",
-  exposure: "allowed",
-  default: "gpt-6.1-terra",
-  choosable: true,
+  isDefault: true,
+  default: "gpt-6.2-sol",
   models: [
-    {
-      id: "gpt-6.1-terra",
-      label: "GPT-6.1 Terra",
-      vendor: "openai",
-      ...(thinks
-        ? { efforts: ["none", "low", "medium", "high", "xhigh", "max"] }
-        : {}),
-    },
-    { id: "gpt-4.1-mini", label: "GPT-4.1 Mini", vendor: "openai" },
+    { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", vendor: "openai" },
+    { id: "gpt-6.1-terra", label: "GPT-6.1 Terra", vendor: "openai" },
     { id: "gpt-4.1", label: "GPT-4.1", vendor: "openai" },
-    // A longer name, as a gateway's alias or a dated release reads.
+  ],
+});
+const CLAUDE = connection({
+  id: "anthropic",
+  provider: "anthropic",
+  source: "claude",
+  default: OPUS.id,
+  models: [
+    { id: "claude-fable-5-2", label: "Claude Fable 5.2", vendor: "anthropic" },
     {
-      id: "claude-sonnet-4-5-20250929",
-      label: "Claude Sonnet 4.5 (September 2025)",
+      id: "claude-sonnet-5-5",
+      label: "Claude Sonnet 5.5",
       vendor: "anthropic",
     },
+    { id: "claude-haiku-5", label: "Claude Haiku 5", vendor: "anthropic" },
+    { id: "claude-opus-5", label: "Claude Opus 5", vendor: "anthropic" },
+    OPUS,
+    {
+      id: "claude-sonnet-4-5",
+      label: "Claude Sonnet 4.5",
+      vendor: "anthropic",
+    },
+    { id: "claude-haiku-4-5", label: "Claude Haiku 4.5", vendor: "anthropic" },
   ],
-};
+});
+const GEMINI = connection({
+  id: "google",
+  provider: "google",
+  login: "api-key",
+  source: "gemini",
+  ready: false,
+  problem: {
+    code: "key-refused",
+    detail: "Google refuses this key. Save a new one in Settings.",
+  },
+  default: "gemini-3-pro",
+  models: [],
+});
+
+const catalogue: ModelCatalogue = several
+  ? {
+      provider: "openai",
+      source: "chatgpt",
+      exposure: "all",
+      default: "gpt-6.2-sol",
+      choosable: true,
+      models: CHATGPT.models,
+      connections: [CHATGPT, CLAUDE, GEMINI],
+    }
+  : {
+      provider: "openai",
+      source: "openai",
+      exposure: "allowed",
+      default: "gpt-6.1-terra",
+      choosable: true,
+      models: [
+        {
+          id: "gpt-6.1-terra",
+          label: "GPT-6.1 Terra",
+          vendor: "openai",
+          ...(thinks
+            ? { efforts: ["none", "low", "medium", "high", "xhigh", "max"] }
+            : {}),
+        },
+        { id: "gpt-4.1-mini", label: "GPT-4.1 Mini", vendor: "openai" },
+        { id: "gpt-4.1", label: "GPT-4.1", vendor: "openai" },
+        // A longer name, as a gateway's alias or a dated release reads.
+        {
+          id: "claude-sonnet-4-5-20250929",
+          label: "Claude Sonnet 4.5 (September 2025)",
+          vendor: "anthropic",
+        },
+      ],
+    };
 
 function Composer() {
-  const [pick, setPick] = useState<ModelPick>({
-    model: "gpt-6.1-terra",
-    effort: null,
-  });
+  const [pick, setPick] = useState<ModelPick>(
+    several
+      ? { model: OPUS.id, effort: "high", connection: CLAUDE.id }
+      : { model: "gpt-6.1-terra", effort: null },
+  );
   return (
     <div className="flex min-h-svh flex-col justify-end bg-background px-4 pb-24">
       <div
@@ -55,14 +148,41 @@ function Composer() {
         data-slot="composer"
       >
         <div className="h-16 text-muted-foreground text-sm">Ask anything</div>
-        <div className="flex items-center justify-end gap-2">
-          <ModelPicker catalogue={catalogue} onChange={setPick} value={pick} />
-        </div>
+        {atStart ? (
+          // As the composer of home and a new conversation draws it: after the plus, on the left.
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1">
+              <span className="size-9 shrink-0" />
+              <ModelPicker
+                catalogue={catalogue}
+                onChange={setPick}
+                value={pick}
+              />
+            </div>
+            <span className="size-9 shrink-0" />
+          </div>
+        ) : (
+          <div className="flex items-center justify-end gap-2">
+            <ModelPicker
+              catalogue={catalogue}
+              onChange={setPick}
+              value={pick}
+            />
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
+/*
+ * The way the picker offers models (lib/models/picker-mode.ts): All models, the full list of models
+ * and efforts, unless `?mode=` names Simplified or Auto.
+ */
+window.localStorage.setItem(
+  PICKER_MODE_STORAGE_KEY,
+  new URLSearchParams(location.search).get("mode") ?? "all",
+);
 const root = document.getElementById("root");
 if (root)
   createRoot(root).render(

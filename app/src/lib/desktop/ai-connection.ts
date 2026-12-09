@@ -19,7 +19,7 @@ const PRESET_HOSTS: Record<string, string> = {
   "generativelanguage.googleapis.com": "Google Gemini",
   "api.x.ai": "xAI",
   "api.trustedrouter.com": "TrustedRouter",
-  "proxyless-api.privatemode.ai": "Privatemode",
+  "proxyless-api.privatemode.ai": "Privatemode AI",
 };
 
 function signedIn(
@@ -62,6 +62,12 @@ function signedIn(
         provider: "xAI",
         signIn: "xAI account",
         said: "Signed in with your xAI account.",
+      };
+    case "cloudflare-oauth":
+      return {
+        provider: "Cloudflare",
+        signIn: "Cloudflare account",
+        said: "Signed in with your Cloudflare account.",
       };
     case "compatible-endpoint": {
       const preset = host ? PRESET_HOSTS[host] : undefined;

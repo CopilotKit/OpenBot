@@ -150,17 +150,43 @@ test("while one is still running, its line says what it is doing", async () => {
 });
 
 /*
- * A DRAWN INTERFACE IS A STEP TOO. The runtime offers `render_ui` when a conversation can draw
- * generated interfaces, so no OpenBot registration names it, and a live conversation read
- * "render_ui" above the trip budget its Bot had just drawn.
+ * A DRAWN INTERFACE IS THE ANSWER, NOT A STEP. The runtime offers `render_ui` when a conversation
+ * can draw generated interfaces, and a live conversation once read "render_ui" above the trip budget
+ * its Bot had just drawn. CopilotKit now hides the call itself ("the surface activity owns the
+ * UX") with a renderer that draws an empty fragment, which left an empty row, and a stray gap, above
+ * every drawn answer. The call has no row at all: the interface is what the person sees.
  */
-test("drawing an interface reads as what the Bot did, not the tool's identifier", async () => {
+test("a drawing that drew is not a row of its own, and never reads as the tool's identifier", async () => {
   const view = draw([
     { id: "u1", role: "user", content: "Build a weekend trip budget." },
-    ...step("render_ui", '{"rendered":true}'),
+    ...step("render_ui", '{"status":"rendered","applied":2,"rejected":[]}'),
   ]);
-  expect(await lineSays(view, "Drew an interface")).toBeTruthy();
+  await view.findByText("After render_ui.");
+  expect(
+    view.container.querySelector('[data-message-id="call-render_ui"]'),
+  ).toBeNull();
+  expect(view.queryByText("Drew an interface")).toBeNull();
   expect(view.queryByText("render_ui")).toBeNull();
+});
+
+/*
+ * READING HOW TO DRAW IS A STEP TOO. A run carries an index of what it can draw rather than the
+ * whole guide, and a Bot reads the guide with `read_ui_guide` just before it draws. Offered by the
+ * server beside `render_ui`, no OpenBot registration names it either, and its line would read
+ * "read_ui_guide" above the interface. What it asked and read was written for the model.
+ */
+test("reading the drawing guide reads as getting ready to draw, not the tool's identifier", async () => {
+  const view = draw([
+    { id: "u1", role: "user", content: "Make me a moving checklist." },
+    ...step("read_ui_guide", "## Generative UI\nCall `render_ui` to show UI."),
+    ...step("render_ui", '{"status":"rendered","applied":2,"rejected":[]}'),
+  ]);
+  expect(await lineSays(view, "Got ready to draw")).toBeTruthy();
+  // The drawing itself is the interface, not a line (above).
+  expect(view.queryByText("Drew an interface")).toBeNull();
+  expect(view.queryByText("read_ui_guide")).toBeNull();
+  // The guide it read is the model's, never shown to the person.
+  expect(view.queryByText(/Call `render_ui` to show UI/)).toBeNull();
 });
 
 /*
@@ -227,7 +253,8 @@ test("once a call to a name with no label is answered, it still reads in words",
   expect(view.queryByText("web_search")).toBeNull();
 });
 
-test("while the interface is still being drawn, its line says so in words", async () => {
+// While it is drawn, the surface shows its own progress; the call never reads as its identifier.
+test("while the interface is still being drawn, the call is not a row and never reads as the tool's identifier", async () => {
   const view = draw(
     [
       { id: "u1", role: "user", content: "Build a weekend trip budget." },
@@ -235,6 +262,9 @@ test("while the interface is still being drawn, its line says so in words", asyn
     ],
     true,
   );
-  expect(await view.findByText("Drawing an interface")).toBeTruthy();
+  await view.findByText("Build a weekend trip budget.");
+  expect(
+    view.container.querySelector('[data-message-id="call-render_ui"]'),
+  ).toBeNull();
   expect(view.queryByText("render_ui")).toBeNull();
 });

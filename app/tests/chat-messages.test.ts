@@ -295,6 +295,7 @@ describe("toVisibleChatItems", () => {
         id: "call-1",
         toolCall,
         result: "42",
+        messageId: "assistant-2",
       },
     ]);
   });
@@ -614,7 +615,7 @@ describe("toVisibleChatItems", () => {
       [],
       {},
       42,
-      [{ type: "text", text: "hi" }],
+      [null, { type: "image" }],
     ] as unknown[]) {
       const bad = {
         id: "assistant-bad",
@@ -624,6 +625,52 @@ describe("toVisibleChatItems", () => {
       expect(() => toVisibleChatItems([bad])).not.toThrow();
       expect(toVisibleChatItems([bad])).toEqual([]);
     }
+  });
+
+  /*
+   * A BOT'S MESSAGE WHOSE CONTENT IS PARTS IS DRAWN, NOT DROPPED. A picture ChatGPT drew, brought
+   * from there, is the Bot's words and the picture in one message; only string content used to be
+   * drawn, so both vanished. Its words are a reply's text, and its files a row of their own.
+   */
+  test("draws an assistant turn whose content is parts: its words, then its files", () => {
+    const drawn = {
+      id: "assistant-parts",
+      role: "assistant",
+      content: [
+        { type: "text", text: "Here it is." },
+        {
+          type: "image",
+          source: {
+            type: "url",
+            value: "/api/attachments/att-7",
+            mimeType: "image/png",
+          },
+          metadata: { filename: "otter.png" },
+        },
+      ],
+    } as unknown as Message;
+    expect(toVisibleChatItems([drawn])).toEqual([
+      {
+        kind: "text",
+        id: "assistant-parts",
+        role: "assistant",
+        text: "Here it is.",
+      },
+      {
+        kind: "files",
+        id: "assistant-parts:files",
+        attachments: [
+          {
+            id: "assistant-parts:1",
+            attachmentId: "att-7",
+            url: "/api/attachments/att-7",
+            filename: "otter.png",
+            mimeType: "image/png",
+            modality: "image",
+          },
+        ],
+      },
+    ]);
   });
 
   /*
@@ -760,6 +807,7 @@ describe("toVisibleChatItems", () => {
           function: { name: "search", arguments: "{}" },
         },
         result: "the answer",
+        messageId: "assistant-7",
       },
     ]);
   });

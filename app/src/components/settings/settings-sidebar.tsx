@@ -1,17 +1,20 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link, type LinkOptions } from "@tanstack/react-router";
+import type * as React from "react";
 import {
   IconArrowLeft,
   IconBell,
   IconBrain,
   IconBuilding,
+  IconChartBar,
+  IconDownload,
   IconKey,
   IconLayoutGrid,
   IconListCheck,
   IconSettings,
   IconUsersGroup,
 } from "@/components/icons";
-import { useQuery } from "@tanstack/react-query";
-import { Link, type LinkOptions } from "@tanstack/react-router";
-import type * as React from "react";
+import { SettingsAreaSwitch } from "@/components/settings/settings-area-switch";
 import {
   Sidebar,
   SidebarContent,
@@ -27,6 +30,7 @@ import {
 import { AI_PROVIDERS_TITLE } from "@/lib/ai-connection/paths";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { useBackToApp } from "@/lib/history-trail";
 import { managePaths } from "@/lib/manage-paths";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { primitive, VAULT } from "@/lib/primitives";
@@ -61,13 +65,16 @@ type SettingsSidebarItem = {
   setup?: boolean;
   /** Shown only where OpenBot lists the person's organizations, which is never the personal edition. */
   organization?: boolean;
+  /** Shown only where the server keeps token counts (`tokenUsage` on the deployment). */
+  tokenUsage?: boolean;
 };
 
 /**
  * Settings, for every Bot at once (`docs/how-openbot-works.md`), in three groups:
  *
  * - You: your account, where updates reach you, your Vault, the organization you work in and its
- *   teams, and your API keys.
+ *   teams, how many tokens your Bots used for you, what you import from other assistants, and your
+ *   API keys.
  * - Every Bot: the AI they run on (AI providers), then what is set once for all of them, in the fixed
  *   order of `lib/primitives.ts`.
  *   Conversations is not here: it is where work happens, not something to set. Routines, Memory,
@@ -120,6 +127,24 @@ export const SETTINGS_SIDEBAR_ITEMS: SettingsSidebarItem[] = [
     icon: IconUsersGroup,
     organization: true,
     linkOptions: { to: "/settings/teams" },
+  },
+  {
+    /*
+     * How many tokens your Bots used for you. Only where the server keeps token counts; an admin
+     * sees everybody's in Admin → Usage. Before API keys, which stays last of You.
+     */
+    group: "you",
+    title: "Usage",
+    icon: IconChartBar,
+    tokenUsage: true,
+    linkOptions: { to: "/settings/usage" },
+  },
+  {
+    /* Your conversations and setup from another assistant (ChatGPT, Claude, Grok), and again later. */
+    group: "you",
+    title: "Import",
+    icon: IconDownload,
+    linkOptions: { to: "/settings/import" },
   },
   {
     /* The keys you make for your own scripts and programs, which use OpenBot as you. */
@@ -212,8 +237,12 @@ export function SettingsSidebar({
     (useOrganizationChoices()?.organizations.length ?? 0) > 0;
   const items = settingsSidebarItems(capabilities?.edition ?? "team").filter(
     (option) =>
-      (!option.setup || canSetUp) && (!option.organization || hasOrganization),
+      (!option.setup || canSetUp) &&
+      (!option.organization || hasOrganization) &&
+      (!option.tokenUsage || capabilities?.tokenUsage === true),
   );
+  // Back to the page Settings was opened from, the conversation included; Home without one.
+  const backToApp = useBackToApp();
   return (
     <Sidebar variant="inset" {...props}>
       {/* Matched to the app sidebar's header, as Admin's is. See admin-sidebar.tsx. */}
@@ -222,7 +251,14 @@ export function SettingsSidebar({
           <SidebarMenuItem>
             <SidebarMenuButton
               render={(props) => (
-                <Link {...appLinkOptions} {...props}>
+                <Link
+                  {...appLinkOptions}
+                  {...props}
+                  onClick={(event) => {
+                    backToApp(event);
+                    props.onClick?.(event);
+                  }}
+                >
                   <IconArrowLeft className="mr-2 h-4 w-4" />
                   Back to app
                 </Link>
@@ -232,6 +268,7 @@ export function SettingsSidebar({
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
+        <SettingsAreaSwitch area="personal" />
         {/*
          * Group outside menu, as Admin has it. The other way round nests a list item inside a div
          * inside the `ul`, which is not markup a list is allowed to be made of.

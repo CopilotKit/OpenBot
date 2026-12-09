@@ -6,7 +6,7 @@ import { settleReactWork } from "./settle-react-work";
 
 /*
  * An empty state carries the empty-state pattern (`.empty-pattern`), which is decoration, so a
- * screen reader never meets it. It is flat, as the rows it stands in for are: no edge and no fill
+ * screen reader never meets it. It has a dashed edge and no fill
  * of its own. A skin turns the pattern off through its tokens, which `design-tokens.test.ts` pins.
  */
 
@@ -36,11 +36,12 @@ test("draws the pattern, hidden from assistive technology", () => {
   expect(pattern?.getAttribute("aria-hidden")).toBe("true");
 });
 
-test("is flat, as the rows it stands in for are: no edge and no fill of its own", () => {
+test("keeps the dashed frame around the empty-state pattern", () => {
   const box = (
     renderEmpty().container.querySelector("[data-slot=empty]")?.className ?? ""
   ).split(/\s+/);
-  expect(box).not.toContain("border");
-  expect(box).not.toContain("border-border");
+  expect(box).toContain("border-dashed");
+  expect(box).toContain("border");
+  expect(box).toContain("border-border");
   expect(box.filter((name) => name.startsWith("bg-"))).toEqual([]);
 });

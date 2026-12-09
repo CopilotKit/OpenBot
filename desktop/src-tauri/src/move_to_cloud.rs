@@ -1076,6 +1076,99 @@ struct Answered {
 /// organization-keeping OpenBot has (box A: `/api/v2/people/me/organizations` answered 404).
 pub const THIS_COMPUTERS_ORGANIZATION: &str = "default";
 
+/// Where OpenBot is told which OpenBot Desktop installation the caller signed in from
+/// (`recordDesktopInstallation`). The person's, not an organization's: it names none.
+pub const DESKTOP_INSTALLATIONS_PATH: &str = "/api/v2/people/me/desktop-installations";
+
+/// How long after a sign-in its report of the installation (`record_desktop_installation`) may
+/// still go out: never later.
+pub const RECORD_INSTALLATION_WITHIN: Duration = Duration::from_secs(20);
+
+/// Why `record_desktop_installation` recorded nothing. Each says no more than a status, never the
+/// id or what the server wrote back, which could repeat it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordRefused {
+    /// No credential to send (the sign-in ended, or its refresh failed): nothing was sent.
+    NoCredential,
+    /// The time for it had passed by the moment it was to go: nothing was sent.
+    TooLate,
+    /// The caller's checks no longer held once the credential was in hand (usage data turned off,
+    /// a sign-out begun, the sign-in ended): nothing was sent.
+    NotWanted,
+    /// It went out, and no answer was read: it is not sent again.
+    Unanswered,
+    /// It went out, and OpenBot answered something other than 204 (a 404 from an OpenBot that
+    /// predates the operation too, and a redirect, which is not followed).
+    Answered(u16),
+}
+
+impl std::fmt::Display for RecordRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RecordRefused::NoCredential => f.write_str("no credential"),
+            RecordRefused::TooLate => f.write_str("too late"),
+            RecordRefused::NotWanted => f.write_str("not wanted now"),
+            RecordRefused::Unanswered => f.write_str("no answer"),
+            RecordRefused::Answered(status) => write!(f, "{status}"),
+        }
+    }
+}
+
+/**
+Tell the OpenBot at `base` which OpenBot Desktop installation the caller signed in from
+(`recordDesktopInstallation`): `installation_id`, the random id the installation's usage data is
+sent under, and nothing else, with the sign-in's own `credentials`. Once, with a new Idempotency-Key,
+and never again whatever the answer: not after a 401 (no refresh), a 429 or a failure to connect.
+It names no organization, and follows no redirect. Only a 204 counts. Nothing goes out at or after
+`until`, which a token refresh is held to as well. The caller decides whether it is wanted at all
+(OpenBot Cloud only, usage data shared, the sign-in fresh and still on): `still_wanted` is asked
+again once the credential is in hand, right before the one request, since a refresh can take time
+in which the person turns sharing off or signs out.
+*/
+pub fn record_desktop_installation(
+    base: &str,
+    credentials: &dyn Credentials,
+    installation_id: &str,
+    until: Instant,
+    still_wanted: &dyn Fn() -> bool,
+) -> Result<(), RecordRefused> {
+    if Instant::now() >= until {
+        return Err(RecordRefused::TooLate);
+    }
+    let client = reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
+        .default_headers(crate::client_version::headers())
+        .build()
+        .map_err(|_| RecordRefused::Unanswered)?;
+    let (name, value) = credentials
+        .header_by(Some(until))
+        .map_err(|_| RecordRefused::NoCredential)?;
+    // A refresh may have taken the time that was left, or the person may have opted out or signed
+    // out while it ran.
+    if Instant::now() >= until {
+        return Err(RecordRefused::TooLate);
+    }
+    if !still_wanted() {
+        return Err(RecordRefused::NotWanted);
+    }
+    let response = client
+        .post(format!(
+            "{}{DESKTOP_INSTALLATIONS_PATH}",
+            base.trim_end_matches('/')
+        ))
+        .header(name, value)
+        .header("Idempotency-Key", uuid::Uuid::new_v4().to_string())
+        .json(&serde_json::json!({ "installationId": installation_id }))
+        .send()
+        .map_err(|_| RecordRefused::Unanswered)?;
+    match response.status().as_u16() {
+        204 => Ok(()),
+        status => Err(RecordRefused::Answered(status)),
+    }
+}
+
 impl Api {
     /// The API at `base`, in the organization `organization` (an id or a slug).
     pub fn at(
@@ -1198,9 +1291,20 @@ impl Api {
     result says it, so the person knows where everything went and as whom to sign in there.
     */
     pub fn account(&self) -> Result<CloudAccount, String> {
+        self.account_and_version().map(|(account, _)| account)
+    }
+
+    /**
+    `account`, with the release that OpenBot runs (`getPerson`'s `openbotVersion`, in the same
+    answer), for About to name beside the app's own. None when the server gives none, as a build
+    without one does.
+    */
+    pub fn account_and_version(&self) -> Result<(CloudAccount, Option<String>), String> {
         #[derive(Deserialize)]
         struct Answer {
             person: Person,
+            #[serde(default, rename = "openbotVersion")]
+            openbot_version: Option<String>,
         }
         #[derive(Deserialize)]
         struct Person {
@@ -1215,10 +1319,17 @@ impl Api {
         if email.is_empty() {
             return Err("OpenBot Cloud named no email address for the person".to_owned());
         }
-        Ok(CloudAccount {
-            email,
-            organization: self.organization_name.clone(),
-        })
+        let version = answer
+            .openbot_version
+            .map(|version| version.trim().to_owned())
+            .filter(|version| !version.is_empty());
+        Ok((
+            CloudAccount {
+                email,
+                organization: self.organization_name.clone(),
+            },
+            version,
+        ))
     }
 
     pub(crate) fn in_organization(&self, path: &str) -> String {
@@ -1234,6 +1345,37 @@ impl Api {
             None,
         )?;
         Ok(personal.needs_connecting())
+    }
+
+    /**
+    A request in this API's organization for another part of the app (`agent_sync::upload`, the
+    coding agents' sync): `path` under `/api/v2/organizations/{organization}`, with `body` as
+    `content_type`, answered with its status and its body read whole. A POST or PUT carries one
+    Idempotency-Key, the same on every attempt; a 401 and a 429 are handled as for every call here.
+    */
+    pub(crate) fn exchange(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        content_type: Option<&'static str>,
+        body: Option<Vec<u8>>,
+    ) -> Result<(u16, Vec<u8>), String> {
+        let key = idempotency_key();
+        let keyed = matches!(method, reqwest::Method::POST | reqwest::Method::PUT);
+        let answered = self.send(method, &self.in_organization(path), &|request| {
+            let mut request = request;
+            if keyed {
+                request = request.header("Idempotency-Key", &key);
+            }
+            if let Some(content_type) = content_type {
+                request = request.header(reqwest::header::CONTENT_TYPE, content_type);
+            }
+            match &body {
+                Some(body) => request.body(body.clone()),
+                None => request,
+            }
+        })?;
+        Ok((answered.status, answered.body))
     }
 
     fn send(

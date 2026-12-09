@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Make a join token for the conversation's thread, and say where to use it. The token opens the threadStream channel of api/asyncapi.yaml: a WebSocket that replays the Bot's runs in the conversation, a run in progress from its start, and then carries on live. The token works once and for about half a minute, so ask for a new one for every connection, and again to reconnect. Only a person in the conversation may have one, and it opens the thread they see there and no other. A conversation no Bot has run in yet has nothing to join (409). Where realtime.clientUrl is on this server, open it with the same credential that made the token: the session, an app's access token, or an API key, as Authorization: Bearer or x-api-key. So a script that holds only an API key can watch a conversation live.
+ * Make a join token for the conversation's thread, and say where to use it. The token opens the threadStream channel of api/asyncapi.yaml: a WebSocket that replays the Bot's runs in the conversation, a run in progress from its start, and then carries on live. The token works once and for about half a minute, so ask for a new one for every connection, and again to reconnect. Only a person in the conversation may have one, and it opens the thread they see there and no other. A conversation no Bot has run in yet has nothing to join (409). Where realtime.clientUrl is on this server, open it with the same credential that made the token: the session, an app's access token, or an API key, as Authorization: Bearer or x-api-key. So a script that holds only an API key can watch a conversation live. The answer also names the thread's last run and how it ended (lastRun), as a thread's status says whether its last run failed.
  * @summary Get a token to watch a conversation live
  */
 
@@ -63,6 +63,32 @@ export const CreateConversationJoinTokenResponse = zod
       .nullable()
       .describe(
         "The run in progress in the thread, or null when the Bot is not working.",
+      ),
+    lastRun: zod
+      .union([
+        zod
+          .object({
+            id: zod
+              .string()
+              .min(1)
+              .describe("The run's id, as its events carry it."),
+            outcome: zod
+              .string()
+              .nullable()
+              .describe(
+                "How the run ended, as its own last event said. succeeded: it finished. interrupted: it stopped to ask a person (an approval, a missing value). cancelled: it was stopped. failed: it ended with an error, or its stream failed, or its server ended it on the way down. Null while the run is going, and for a run that ended without saying how.",
+              ),
+            endedAt: zod.iso
+              .datetime({ offset: true })
+              .nullable()
+              .describe("When the run ended, or null while outcome is null."),
+          })
+          .describe("One of a Bot's runs in a conversation, and how it ended."),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "The Bot's most recent run in the thread, and how it ended, as getConversationRun says it: the run in progress, while one is (its outcome null), and otherwise the last one. Null when this server keeps no record of a run in the thread. Absent from a server before it said this. A client that opens the conversation without replaying its runs to the end reads here whether the last one failed, so it can say so and offer to carry on, as it would had it heard the run's RUN_ERROR.",
       ),
     realtime: zod
       .object({
@@ -198,6 +224,12 @@ export const ListConversationsResponse = zod.object({
           .string()
           .nullable()
           .describe("The Bot that said it, or null when a person did."),
+        lastTurnInitiator: zod
+          .string()
+          .nullish()
+          .describe(
+            "Who started the turn the last thing said in it belongs to: the person (person), a routine, check-in or goal (routine), or a task a Bot handed the work to (task). With a Bot's message last, routine means a routine spoke last and nobody has written since. Null when nothing has been said, or when the last message is older than the server's keeping it. Absent from a server that predates it. An app reads null, absence and a value it doesn't know alike: as nothing known about who started it.",
+          ),
         createdAt: zod.iso
           .datetime({ offset: true })
           .describe("When it was started."),
@@ -256,6 +288,25 @@ export const ListConversationsResponse = zod.object({
           .boolean()
           .optional()
           .describe("Present and true while a Bot is working in it."),
+        importedFrom: zod
+          .object({
+            source: zod
+              .string()
+              .describe(
+                "Where an import came from, as ImportSourceInput lists them. A later OpenBot may add a source; show sourceName for one you don't know.",
+              ),
+            sourceName: zod
+              .string()
+              .min(1)
+              .describe("The assistant as a person reads it, such as ChatGPT."),
+            importedAt: zod.iso
+              .datetime({ offset: true })
+              .describe("When it was last brought in or brought up to date."),
+          })
+          .optional()
+          .describe(
+            'Where a conversation came from, when it was imported from another assistant: shown on it as "Imported from ChatGPT". Absent from a conversation started in OpenBot.',
+          ),
       })
       .describe("A conversation as the caller's list shows it."),
   ),
@@ -384,6 +435,25 @@ export const CreateConversationResponse = zod.object({
         .optional()
         .describe(
           "What a Bot is still working on in the conversation. Present when the conversation is read by its id.",
+        ),
+      importedFrom: zod
+        .object({
+          source: zod
+            .string()
+            .describe(
+              "Where an import came from, as ImportSourceInput lists them. A later OpenBot may add a source; show sourceName for one you don't know.",
+            ),
+          sourceName: zod
+            .string()
+            .min(1)
+            .describe("The assistant as a person reads it, such as ChatGPT."),
+          importedAt: zod.iso
+            .datetime({ offset: true })
+            .describe("When it was last brought in or brought up to date."),
+        })
+        .optional()
+        .describe(
+          'Where a conversation came from, when it was imported from another assistant: shown on it as "Imported from ChatGPT". Absent from a conversation started in OpenBot.',
         ),
     })
     .describe("A conversation between the caller and one or more Bots."),
@@ -552,13 +622,32 @@ export const GetConversationResponse = zod.object({
         .describe(
           "What a Bot is still working on in the conversation. Present when the conversation is read by its id.",
         ),
+      importedFrom: zod
+        .object({
+          source: zod
+            .string()
+            .describe(
+              "Where an import came from, as ImportSourceInput lists them. A later OpenBot may add a source; show sourceName for one you don't know.",
+            ),
+          sourceName: zod
+            .string()
+            .min(1)
+            .describe("The assistant as a person reads it, such as ChatGPT."),
+          importedAt: zod.iso
+            .datetime({ offset: true })
+            .describe("When it was last brought in or brought up to date."),
+        })
+        .optional()
+        .describe(
+          'Where a conversation came from, when it was imported from another assistant: shown on it as "Imported from ChatGPT". Absent from a conversation started in OpenBot.',
+        ),
     })
     .describe("A conversation between the caller and one or more Bots."),
 });
 
 /**
- * Change what the conversation is called, whether the caller has it pinned, or both. Only the person who started a conversation may rename it; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. The answer holds what was changed.
- * @summary Rename or pin a conversation
+ * Change what the conversation is called, whether the caller has it pinned, which Bot carries it on, or any of them. Only the person who started a conversation may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can't use, and 409 with CONFLICT for a group conversation, a task's own conversation, or one a Bot is still answering in. A client offers it only where getDeployment says conversationBotChange.
+ * @summary Rename or pin a conversation, or change its Bot
  */
 
 export const updateConversationPathConversationIdRegExp = new RegExp("\\S");
@@ -591,6 +680,10 @@ export const UpdateConversationHeader = zod.object({
 
 export const updateConversationBodyTitleMax = 2000;
 
+export const updateConversationBodyBotIdMax = 200;
+
+export const updateConversationBodyBotIdRegExp = new RegExp("\\S");
+
 export const UpdateConversationBody = zod.object({
   title: zod
     .string()
@@ -603,6 +696,15 @@ export const UpdateConversationBody = zod.object({
     .boolean()
     .optional()
     .describe("Whether the caller has it pinned."),
+  botId: zod
+    .string()
+    .min(1)
+    .max(updateConversationBodyBotIdMax)
+    .regex(updateConversationBodyBotIdRegExp)
+    .optional()
+    .describe(
+      "The Bot that carries the conversation on from here, for a conversation with one Bot. The whole conversation so far becomes that Bot's own history, so every Bot, a Bot connected over AG-UI included, is sent everything said before as the messages of its next run. Naming the Bot it already has changes nothing.",
+    ),
 });
 
 export const UpdateConversationResponse = zod
@@ -617,6 +719,22 @@ export const UpdateConversationResponse = zod
       .boolean()
       .optional()
       .describe("Whether the caller has it pinned, when that was changed."),
+    botIds: zod
+      .array(zod.string())
+      .optional()
+      .describe("The Bots in the conversation now, when its Bot was changed."),
+    name: zod
+      .string()
+      .optional()
+      .describe(
+        "The name OpenBot gives it from its Bots now, when its Bot was changed.",
+      ),
+    threadId: zod
+      .string()
+      .optional()
+      .describe(
+        "The caller's own thread in the conversation now, when its Bot was changed. The new Bot's history is on it, so its messages, approvals and reactions name this one from here on.",
+      ),
   })
   .describe("What was changed, as it now stands.");
 
@@ -986,7 +1104,7 @@ export const RemoveConversationMemberHeader = zod.object({
 export const RemoveConversationMemberResponse = zod.void();
 
 /**
- * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
  * @summary List the messages in a conversation
  */
 
@@ -1010,6 +1128,8 @@ export const ListConversationMessagesParams = zod.object({
 
 export const listConversationMessagesQueryBotIdMax = 200;
 
+export const listConversationMessagesQueryAfterMax = 500;
+
 export const listConversationMessagesQueryLimitDefault = 50;
 export const listConversationMessagesQueryLimitMax = 200;
 
@@ -1027,6 +1147,14 @@ export const ListConversationMessagesQueryParams = zod.object({
     .optional()
     .describe(
       "Which Bot's exchange to read, in a conversation that is not a group. Leave it out for a group conversation.",
+    ),
+  after: zod
+    .string()
+    .min(1)
+    .max(listConversationMessagesQueryAfterMax)
+    .optional()
+    .describe(
+      "A message's id. Only the messages said after it come back, newest first, and nextCursor pages back no further than it. Give the newest message held whose status is completed or failed: a reply still being written changes, so it is asked for again. An id that is not in the conversation, or no longer is, is refused with 400, and the client reads the conversation again without after.",
     ),
   limit: zod
     .int()
@@ -1046,6 +1174,10 @@ export const ListConversationMessagesQueryParams = zod.object({
 });
 
 export const listConversationMessagesResponseMessagesItemToolCallsMin = 0;
+
+export const listConversationMessagesResponseMessagesItemComponentsItemNameMax = 200;
+
+export const listConversationMessagesResponseMessagesItemComponentsMax = 50;
 
 export const listConversationMessagesResponseMessagesItemFilesItemSizeBytesMin = 0;
 
@@ -1125,6 +1257,38 @@ export const ListConversationMessagesResponse = zod.object({
           .describe(
             "How many tools the Bot called in this message, when it called any.",
           ),
+        components: zod
+          .array(
+            zod
+              .object({
+                toolCallId: zod
+                  .string()
+                  .min(1)
+                  .describe(
+                    "The tool call that drew it, as the run's TOOL_CALL events name it.",
+                  ),
+                name: zod
+                  .string()
+                  .min(1)
+                  .max(
+                    listConversationMessagesResponseMessagesItemComponentsItemNameMax,
+                  )
+                  .describe(
+                    "The component, as listComponents names it: showBarChart, showTable, askChoice and so on.",
+                  ),
+                arguments: zod
+                  .record(zod.string(), zod.unknown())
+                  .describe(
+                    "What the Bot gave the component, as it sent it. An object the Bot's arguments could not be read into is empty.",
+                  ),
+              })
+              .describe("One gallery component a Bot drew in a message."),
+          )
+          .max(listConversationMessagesResponseMessagesItemComponentsMax)
+          .optional()
+          .describe(
+            "The gallery components the Bot drew in this message (a chart, a table, a card, a question), in the order it drew them. Each is one of the Bot's tool calls, named as listComponents names a component, with the arguments the Bot gave it, so a client draws it again with its own renderer for that name. A client skips a name it does not know, and draws a component's arguments only as far as it can read them: they are the Bot's, and may be partial. Absent when the Bot drew none, and from a server older than this field.",
+          ),
         files: zod
           .array(
             zod
@@ -1147,6 +1311,80 @@ export const ListConversationMessagesResponse = zod.object({
           .describe(
             "In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. Each is an attachment of the conversation, read at its attachment address by anyone in it.",
           ),
+        origin: zod
+          .object({
+            kind: zod
+              .string()
+              .describe(
+                "item, the person pressed Work on it on an item; routine, one of their routines ran; task, their Bot handed a piece of work out of their conversation into a task; handoff, another Bot asked this one for something on their behalf; follow-up, a follow-up the Bot scheduled for itself came due; goal, one of their goals ran; passed-on, their Bot passed something more on to a task it started; carried-on, a task that stopped for the person carries on now they have acted. A client draws nothing for a kind it does not know.",
+              ),
+            itemId: zod
+              .string()
+              .optional()
+              .describe("For an item, the item's id."),
+            title: zod
+              .string()
+              .optional()
+              .describe(
+                "For an item, the item's title. For a task, the task's title.",
+              ),
+            taskId: zod
+              .string()
+              .optional()
+              .describe(
+                "For a task, or what a Bot passed on to one, the task's id, so the line can name the Bot that sent it and lead back to the conversation that asked for it. Absent from a server older than this field.",
+              ),
+            message: zod
+              .string()
+              .optional()
+              .describe("For passed-on, what the Bot passed on to the task."),
+            why: zod
+              .string()
+              .optional()
+              .describe(
+                "For carried-on, what the person did: app-ready, the app the task stopped for is ready for its Bot; handed-back, they took over the Bot's browser and handed it back; declined, they chose not to take it over; typed-secret, they typed what it asked for into the page. A client draws nothing for a value it does not know.",
+              ),
+            app: zod
+              .string()
+              .optional()
+              .describe(
+                "For carried-on when the app is ready, the app's name.",
+              ),
+            instruction: zod
+              .string()
+              .optional()
+              .describe(
+                "For a routine or a goal, what the person wrote for it.",
+              ),
+            from: zod
+              .string()
+              .optional()
+              .describe("For a handoff, the name of the Bot that asked."),
+            task: zod
+              .string()
+              .optional()
+              .describe("For a handoff, what the Bot that asked wanted."),
+            reason: zod
+              .string()
+              .optional()
+              .describe(
+                "For a follow-up, the reason the Bot gave when it scheduled it.",
+              ),
+            goalId: zod
+              .string()
+              .optional()
+              .describe("For a goal, the goal's id."),
+            trigger: zod
+              .string()
+              .optional()
+              .describe(
+                "For a goal, what set it off, as source/type (manual/requested, gmail/message_received).",
+              ),
+          })
+          .optional()
+          .describe(
+            "What started a turn nobody typed, on the line the app draws above it (role system): Work on it on an item a Bot raised, a routine that ran, a task a Bot handed off, another Bot's ask, a follow-up, a goal, what a Bot passed on to its task, or a task carrying on once the person acted. It is the app's own line, never something the person or a Bot said. Absent on every other message, and from a server older than this field.",
+          ),
       })
       .describe(
         "One thing said in a conversation: a person's message, or one Bot's reply.",
@@ -1163,7 +1401,7 @@ export const ListConversationMessagesResponse = zod.object({
 });
 
 /**
- * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one.
+ * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
  * @summary Send a message for the server to answer
  */
 
@@ -1427,7 +1665,7 @@ export const UploadConversationAttachmentResponse = zod
   .describe("A file held for a message, or sent with one.");
 
 /**
- * Return the bytes of a file attached to a message, in the type OpenBot recognised it as. Only somebody in the conversation it was sent in, or the person still holding it to send, can read it. A picture is served to open in place. Every other file, a PDF or a Word, Excel or PowerPoint file among them, is served as a download.
+ * Return the bytes of a file attached to a message, in the type OpenBot recognised it as. Only somebody in the conversation it was sent in, or the person still holding it to send, can read it. A picture is served to open in place. Every other file, a PDF, an HTML page or a Word, Excel or PowerPoint file among them, is served as a download, with X-Content-Type-Options nosniff and a sandboxing Content-Security-Policy, so a browser never shows it as a page.
  * @summary Download an attachment
  */
 
@@ -1635,3 +1873,476 @@ export const GetConversationRunResponse = zod.object({
     })
     .describe("One of a Bot's runs in a conversation, and how it ended."),
 });
+
+/**
+ * Stop one of a Bot's runs in the conversation, as Stop beside the message box does: the Bot stops writing, what it wrote so far stays, and the run ends as cancelled, which its last event on the threadStream channel of api/asyncapi.yaml says. The run is named by the runId its events carry. A run that is going answers 202 with outcome null, since it ends on the replica that runs it a moment later. A run that has ended already answers 200, saying how it ended, so asking twice is harmless. A run this server keeps no record of, or one of another conversation, is not found. Only a person in the conversation may stop a run in it. A client offers Stop only where getDeployment says runStop.
+ * @summary Stop a Bot's run in a conversation
+ */
+
+export const stopConversationRunPathConversationIdRegExp = new RegExp("\\S");
+export const stopConversationRunPathRunIdMax = 256;
+
+export const stopConversationRunPathRunIdRegExp = new RegExp("\\S");
+
+export const StopConversationRunParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  conversationId: zod
+    .string()
+    .min(1)
+    .regex(stopConversationRunPathConversationIdRegExp)
+    .describe("The conversation's id."),
+  runId: zod
+    .string()
+    .min(1)
+    .max(stopConversationRunPathRunIdMax)
+    .regex(stopConversationRunPathRunIdRegExp)
+    .describe("The run's id, as its events carry it."),
+});
+
+export const stopConversationRunHeaderIdempotencyKeyMax = 128;
+
+export const StopConversationRunHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(stopConversationRunHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const StopConversationRunResponse = zod.object({
+  run: zod
+    .object({
+      id: zod.string().min(1).describe("The run's id, as its events carry it."),
+      outcome: zod
+        .string()
+        .nullable()
+        .describe(
+          "How the run ended, as its own last event said. succeeded: it finished. interrupted: it stopped to ask a person (an approval, a missing value). cancelled: it was stopped. failed: it ended with an error, or its stream failed, or its server ended it on the way down. Null while the run is going, and for a run that ended without saying how.",
+        ),
+      endedAt: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When the run ended, or null while outcome is null."),
+    })
+    .describe("One of a Bot's runs in a conversation, and how it ended."),
+});
+
+/**
+ * Carry the conversation on after a Bot stopped for apps that are now ready for it, such as one the caller has just connected from the Bot's card. Nothing is sent in the caller's name and nothing is added to the conversation: the server starts the Bot's next turn itself and tells the Bot, in that turn's own message, which is never stored, that the apps are ready, so the Bot picks up the step it stopped on and the conversation shows only what it then says. In a conversation that is carrying a turn already, this one begins once that turn is over. The Bot's cards are named by the tool calls they were drawn for, and each is carried on once: asked again for the same calls, started is false and nothing more happens. A server older than this operation answers not found, and the caller sends its message as before. Only a person in the conversation may ask, for a Bot in it. In a group conversation, only the Bot named is carried on, as the caller, and no other Bot there answers.
+ * @summary Carry a Bot on once the apps it stopped for are ready
+ */
+
+export const carryOnConversationPathConversationIdRegExp = new RegExp("\\S");
+
+export const CarryOnConversationParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  conversationId: zod
+    .string()
+    .min(1)
+    .regex(carryOnConversationPathConversationIdRegExp)
+    .describe("The conversation's id."),
+});
+
+export const carryOnConversationHeaderIdempotencyKeyMax = 128;
+
+export const CarryOnConversationHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(carryOnConversationHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const carryOnConversationBodyBotIdMax = 200;
+
+export const carryOnConversationBodyAppsItemMax = 120;
+
+export const carryOnConversationBodyAppsItemRegExp = new RegExp("\\S");
+export const carryOnConversationBodyAppsMax = 10;
+
+export const carryOnConversationBodyToolCallIdsItemMax = 200;
+
+export const carryOnConversationBodyToolCallIdsMax = 10;
+
+export const CarryOnConversationBody = zod.object({
+  botId: zod
+    .string()
+    .min(1)
+    .max(carryOnConversationBodyBotIdMax)
+    .describe("The Bot that stopped for the apps, and carries on."),
+  apps: zod
+    .array(
+      zod
+        .string()
+        .min(1)
+        .max(carryOnConversationBodyAppsItemMax)
+        .regex(carryOnConversationBodyAppsItemRegExp),
+    )
+    .min(1)
+    .max(carryOnConversationBodyAppsMax)
+    .describe(
+      "The names of the apps that are ready now, as the Bot's cards showed them, in the order the cards were drawn. The Bot is told these, and the app's line names them.",
+    ),
+  toolCallIds: zod
+    .array(zod.string().min(1).max(carryOnConversationBodyToolCallIdsItemMax))
+    .min(1)
+    .max(carryOnConversationBodyToolCallIdsMax)
+    .describe(
+      "The tool calls the Bot's cards for these apps were drawn for. Each is carried on once.",
+    ),
+});
+
+export const CarryOnConversationResponse = zod.object({
+  started: zod
+    .boolean()
+    .describe(
+      "True when the Bot's turn was started, or will begin once the turn the conversation is carrying is over. False when these tool calls were carried on already, from here or from another device, or the server could not start the turn; the caller sends nothing more.",
+    ),
+});
+
+/**
+ * Hand the Bot a message while it is working on a turn in the conversation, as Claude Code and Codex take a message typed mid-turn. The turn is not stopped. At the Bot's next step, once the calls it is making have answered and before its model is asked again, the message goes into the conversation as the caller's, after that step, and the Bot reads it and carries on with it in front of it. The message's id in the conversation is mid-turn- followed by the id given here, and its state turns to read. A turn that ends before another step leaves the message unread, and withdrawMidTurnMessage then answers returned: send it as a message of its own. A Bot whose steps OpenBot cannot see (one that calls none of OpenBot's tools) never reads one, so its messages always come back that way. Only a person in the conversation may send one, into their own thread there, and only while a run of theirs is going there (409 otherwise, and in a group conversation). The same id sent twice is the same message. A client sends one only where getDeployment says midTurnMessages.
+ * @summary Tell a working Bot something without stopping it
+ */
+
+export const sendMidTurnMessagePathConversationIdRegExp = new RegExp("\\S");
+
+export const SendMidTurnMessageParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  conversationId: zod
+    .string()
+    .min(1)
+    .regex(sendMidTurnMessagePathConversationIdRegExp)
+    .describe("The conversation's id."),
+});
+
+export const sendMidTurnMessageHeaderIdempotencyKeyMax = 128;
+
+export const SendMidTurnMessageHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(sendMidTurnMessageHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const sendMidTurnMessageBodyIdMax = 128;
+
+export const sendMidTurnMessageBodyIdRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+export const sendMidTurnMessageBodyTextMax = 16000;
+
+export const sendMidTurnMessageBodyTextRegExp = new RegExp("\\S");
+
+export const SendMidTurnMessageBody = zod.object({
+  id: zod
+    .string()
+    .min(1)
+    .max(sendMidTurnMessageBodyIdMax)
+    .regex(sendMidTurnMessageBodyIdRegExp)
+    .describe(
+      "The caller's own id for the message, so sending it again is the same message. The conversation names the message mid-turn- followed by this id once the Bot reads it.",
+    ),
+  text: zod
+    .string()
+    .min(1)
+    .max(sendMidTurnMessageBodyTextMax)
+    .regex(sendMidTurnMessageBodyTextRegExp)
+    .describe("The message, in the caller's words."),
+});
+
+export const SendMidTurnMessageResponse = zod.object({
+  message: zod
+    .object({
+      id: zod.string().min(1).describe("The id the message was sent with."),
+      state: zod
+        .string()
+        .describe(
+          "waiting: the Bot has not reached its next step yet. read: the Bot read it at one of its steps, and the conversation holds it. returned: nothing read it and nothing will; it is the caller's again.",
+        ),
+    })
+    .describe("A message handed to a working Bot, and what became of it."),
+});
+
+/**
+ * Take back a message sent with sendMidTurnMessage, and say what became of it. returned: no step of the Bot's read it, and it never will; it is the caller's again, to send as a message of its own or to drop. read: the Bot already read it at one of its steps, and it is in the conversation; there is nothing to take back. A client asks this when the turn ends, for every message still waiting, and when the person removes one or sends it now. Asking twice is harmless. Only the person who sent it may ask.
+ * @summary Take back a message a working Bot hasn't read yet
+ */
+
+export const withdrawMidTurnMessagePathConversationIdRegExp = new RegExp("\\S");
+export const withdrawMidTurnMessagePathMidTurnMessageIdMax = 128;
+
+export const withdrawMidTurnMessagePathMidTurnMessageIdRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const WithdrawMidTurnMessageParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  conversationId: zod
+    .string()
+    .min(1)
+    .regex(withdrawMidTurnMessagePathConversationIdRegExp)
+    .describe("The conversation's id."),
+  midTurnMessageId: zod
+    .string()
+    .min(1)
+    .max(withdrawMidTurnMessagePathMidTurnMessageIdMax)
+    .regex(withdrawMidTurnMessagePathMidTurnMessageIdRegExp)
+    .describe("The message's id, as sendMidTurnMessage was given it."),
+});
+
+export const withdrawMidTurnMessageHeaderIdempotencyKeyMax = 128;
+
+export const WithdrawMidTurnMessageHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(withdrawMidTurnMessageHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const WithdrawMidTurnMessageResponse = zod.object({
+  message: zod
+    .object({
+      id: zod.string().min(1).describe("The id the message was sent with."),
+      state: zod
+        .string()
+        .describe(
+          "waiting: the Bot has not reached its next step yet. read: the Bot read it at one of its steps, and the conversation holds it. returned: nothing read it and nothing will; it is the caller's again.",
+        ),
+    })
+    .describe("A message handed to a working Bot, and what became of it."),
+});
+
+/**
+ * Start an upload of one file to send with the caller's next message in the conversation, sent in parts so that no one request has to carry the whole file. Send each part with uploadAttachmentPart, in any order, then completeAttachmentUpload. The answer says how large each part is (partBytes) and how many there are; every part is exactly partBytes except the last, which holds what is left. An upload not completed by expiresAt is removed with its parts. A file larger than the largest the deployment takes (its attachmentLimits) is refused here (422), before any part is sent. The file is checked when the upload is completed, as uploadConversationAttachment checks it. Offered where the deployment's attachmentUploadsInParts is true.
+ * @summary Start uploading a file in parts
+ */
+
+export const createAttachmentUploadPathConversationIdRegExp = new RegExp("\\S");
+
+export const CreateAttachmentUploadParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  conversationId: zod
+    .string()
+    .min(1)
+    .regex(createAttachmentUploadPathConversationIdRegExp)
+    .describe("The conversation's id."),
+});
+
+export const createAttachmentUploadHeaderIdempotencyKeyMax = 128;
+
+export const CreateAttachmentUploadHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(createAttachmentUploadHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const createAttachmentUploadBodyNameMax = 1024;
+
+export const createAttachmentUploadBodyUploadGroupMax = 200;
+
+export const CreateAttachmentUploadBody = zod.object({
+  name: zod
+    .string()
+    .min(1)
+    .max(createAttachmentUploadBodyNameMax)
+    .describe("The file's name."),
+  sizeBytes: zod
+    .int()
+    .min(1)
+    .describe("The file's size, in bytes. The parts must add up to it."),
+  uploadGroup: zod
+    .string()
+    .max(createAttachmentUploadBodyUploadGroupMax)
+    .optional()
+    .describe(
+      "Names the message being written, so the files of two windows are counted apart.",
+    ),
+});
+
+export const CreateAttachmentUploadResponse = zod
+  .object({
+    id: zod.string().describe("The upload's id."),
+    partBytes: zod
+      .int()
+      .min(1)
+      .describe(
+        "The size of every part but the last, in bytes. Chosen by OpenBot so that a part reaches it even over a slow connection.",
+      ),
+    partCount: zod.int().min(1).describe("How many parts the file is sent in."),
+    expiresAt: zod.iso
+      .datetime({ offset: true })
+      .describe("When an upload not yet completed is removed with its parts."),
+  })
+  .describe("An upload waiting for its parts.");
+
+/**
+ * Stop an upload the caller started and has not completed, and remove the parts already sent. Stopping one that is already stopped answers 204 again. A completed upload is a file now; remove it with deleteAttachment.
+ * @summary Stop an upload
+ */
+
+export const cancelAttachmentUploadPathUploadIdMax = 256;
+
+export const cancelAttachmentUploadPathUploadIdRegExp = new RegExp("\\S");
+
+export const CancelAttachmentUploadParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  uploadId: zod
+    .string()
+    .min(1)
+    .max(cancelAttachmentUploadPathUploadIdMax)
+    .regex(cancelAttachmentUploadPathUploadIdRegExp)
+    .describe("The upload's id, as createAttachmentUpload gave it."),
+});
+
+export const cancelAttachmentUploadHeaderIdempotencyKeyMax = 128;
+
+export const CancelAttachmentUploadHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(cancelAttachmentUploadHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const CancelAttachmentUploadResponse = zod.void();
+
+/**
+ * Send one part of an upload started with createAttachmentUpload, as its bytes. Every part is exactly the upload's partBytes except the last, which holds what is left; a part of any other size is refused. Parts go in any order. Sending a part again replaces it, so after a dropped connection an app sends the part again, with the same Idempotency-Key.
+ * @summary Send one part of a file
+ */
+
+export const uploadAttachmentPartPathUploadIdMax = 256;
+
+export const uploadAttachmentPartPathUploadIdRegExp = new RegExp("\\S");
+export const uploadAttachmentPartPathPartNumberMax = 10000;
+
+export const UploadAttachmentPartParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  uploadId: zod
+    .string()
+    .min(1)
+    .max(uploadAttachmentPartPathUploadIdMax)
+    .regex(uploadAttachmentPartPathUploadIdRegExp)
+    .describe("The upload's id, as createAttachmentUpload gave it."),
+  partNumber: zod
+    .int()
+    .min(1)
+    .max(uploadAttachmentPartPathPartNumberMax)
+    .describe("Which part of the file, counted from 1."),
+});
+
+export const uploadAttachmentPartHeaderIdempotencyKeyMax = 128;
+
+export const UploadAttachmentPartHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(uploadAttachmentPartHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const UploadAttachmentPartResponse = zod
+  .object({
+    partNumber: zod.int().min(1),
+    sizeBytes: zod.int().min(1),
+  })
+  .describe("A part that arrived.");
+
+/**
+ * Put an upload's parts together into one file, held for the caller's next message in the conversation exactly as uploadConversationAttachment holds one, and refused for the same reasons. A part that has not arrived is refused (409, naming it); send it and complete again. Completing an upload that was already completed answers the same file again. A refusal for the file itself (its type or its size) ends the upload and removes its parts.
+ * @summary Finish an upload
+ */
+
+export const completeAttachmentUploadPathUploadIdMax = 256;
+
+export const completeAttachmentUploadPathUploadIdRegExp = new RegExp("\\S");
+
+export const CompleteAttachmentUploadParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  uploadId: zod
+    .string()
+    .min(1)
+    .max(completeAttachmentUploadPathUploadIdMax)
+    .regex(completeAttachmentUploadPathUploadIdRegExp)
+    .describe("The upload's id, as createAttachmentUpload gave it."),
+});
+
+export const completeAttachmentUploadHeaderIdempotencyKeyMax = 128;
+
+export const CompleteAttachmentUploadHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(completeAttachmentUploadHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const completeAttachmentUploadResponseSizeBytesMin = 0;
+
+export const CompleteAttachmentUploadResponse = zod
+  .object({
+    id: zod.string().describe("The attachment's id."),
+    name: zod.string().describe("The file's name."),
+    mimeType: zod.string().describe("The type OpenBot recognised it as."),
+    sizeBytes: zod.int().min(completeAttachmentUploadResponseSizeBytesMin),
+  })
+  .describe("A file held for a message, or sent with one.");

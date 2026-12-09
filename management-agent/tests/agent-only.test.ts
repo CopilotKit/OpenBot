@@ -77,7 +77,10 @@ afterAll(() => {
  * A cluster with the product's server Deployment, whose controller rolls out every change at once.
  * `flux`: whether Flux's CRDs are installed (not where upgrades were never set up).
  */
-async function cluster(flux: boolean) {
+async function cluster(
+  flux: boolean,
+  extraLabels: Record<string, string> = {},
+) {
   const api = new FakeKubeApi(pki);
   apis.push(api);
   api.flux = flux;
@@ -85,6 +88,7 @@ async function cluster(flux: boolean) {
   const labels = {
     "app.kubernetes.io/instance": "openbot",
     "app.kubernetes.io/component": "server",
+    ...extraLabels,
   };
   api.put({
     apiVersion: "apps/v1",
@@ -104,7 +108,7 @@ async function cluster(flux: boolean) {
   };
   rollOut(api.object("Deployment", "openbot", "openbot-server"));
   api.onWrite = (object) => rollOut(object);
-  return { kube: new Kube(api.kubeConfig()), requests: api.requests };
+  return { api, kube: new Kube(api.kubeConfig()), requests: api.requests };
 }
 
 function agent(managedUpgrades: boolean | undefined): ReadyAgent {
@@ -191,6 +195,53 @@ describe("the agent without upgrades set up", () => {
       expect(last?.upgrade.journal).toContain("upgrades are not set up");
       expect(last?.upgrade.journal).toContain(UPGRADES_NOT_SET_UP);
       expect(fluxRequests(requests)).toEqual([]);
+    },
+    HEARTBEAT_TEST_TIMEOUT_MS,
+  );
+
+  // FOUND ON OPENBOT CLOUD STAGING (2 Dec 2026): its agent runs without upgrades beside a release
+  // the Staging workflow deploys, and CopilotKit Admin showed its chart as "unknown", since the
+  // chart version came only from Flux's HelmRelease history.
+  test(
+    "reports the chart Helm stamped on the release's own Deployments, never another release's",
+    async () => {
+      const { api, kube } = await cluster(false, {
+        "helm.sh/chart": "openbot-0.3.0",
+      });
+      // Another release's Deployment in the same namespace, with a newer chart, is not this one.
+      const other = {
+        "app.kubernetes.io/instance": "openbot-preview",
+        "helm.sh/chart": "openbot-9.9.9",
+      };
+      api.put({
+        apiVersion: "apps/v1",
+        kind: "Deployment",
+        metadata: {
+          name: "openbot-preview-server",
+          namespace: "openbot",
+          labels: other,
+        },
+        spec: { replicas: 0, selector: { matchLabels: other } },
+      });
+      const ready = agent(false);
+      const management = new ManagementAgent(
+        ready,
+        kube,
+        new ManagementClient(url, ready.credentials),
+        () => {},
+      );
+      await management.tick();
+      expect(fleet.heartbeats.at(-1)?.openbot.chartVersion).toBe("0.3.0");
+
+      // With no chart label at all it still says it does not know, as before.
+      const bare = await cluster(false);
+      await new ManagementAgent(
+        ready,
+        bare.kube,
+        new ManagementClient(url, ready.credentials),
+        () => {},
+      ).tick();
+      expect(fleet.heartbeats.at(-1)?.openbot.chartVersion).toBe("unknown");
     },
     HEARTBEAT_TEST_TIMEOUT_MS,
   );

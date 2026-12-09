@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import { PluginLogo } from "@/components/plugins/plugin-logo";
+import { GithubMark, PluginLogo } from "@/components/plugins/plugin-logo";
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
 afterEach(cleanup);
@@ -23,7 +23,7 @@ test("a missing or broken logo uses the plug, and a new URL can load", () => {
   );
 });
 
-test("an app's logo sits on a white tile in dark mode, so a black mark like GitHub's still shows", () => {
+test("a loaded logo sits on a white tile in dark mode, so a black mark still shows", () => {
   const view = render(<PluginLogo logo="https://example.com/github.svg" />);
   expect(view.container.querySelector("img")?.className).toContain(
     "dark:bg-white",
@@ -39,4 +39,24 @@ test("a logo loads at once, never lazily", () => {
   expect(view.container.querySelector("img")?.getAttribute("loading")).toBe(
     "eager",
   );
+});
+
+/*
+ * "Draw with tokens, not with pictures": GitHub's bundled mark is a shape in the text color, so it
+ * follows light and dark without the white tile a black picture needed.
+ */
+test("GitHub's bundled mark draws in the text color, with no picture and no white tile", () => {
+  const view = render(
+    <PluginLogo
+      fallback={<span>fallback</span>}
+      logo={GithubMark}
+      name="GitHub"
+    />,
+  );
+  expect(view.container.querySelector("img")).toBeNull();
+  const mark = view.container.querySelector("[data-slot=github-mark]");
+  expect(mark?.getAttribute("fill")).toBe("currentColor");
+  expect(mark?.querySelector("[fill]:not([fill=currentColor])")).toBeNull();
+  expect(view.container.innerHTML).not.toContain("dark:bg-white");
+  expect(view.queryByText("fallback")).toBeNull();
 });

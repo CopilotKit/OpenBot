@@ -12,6 +12,8 @@ A debug build of the app, named by `OPENBOT_E2E_APP`, with the test's own:
   launch does;
 - `OPENBOT_DESKTOP_TEST_BROWSER`: the address the app opens in the person's browser is written to
   a file, and this test opens it as the person's browser would, and approves;
+- `OPENBOT_DESKTOP_TEST_DOWNLOADS`: the person's Downloads folder, in the test's own home, where a
+  file the page downloads is saved (`downloads`);
 - `OPENBOT_DESKTOP_PROJECT` and a home of its own: its own identifier, so its own single-instance
   lock and folders, and never the installed app's.
 
@@ -30,25 +32,44 @@ use std::time::{Duration, Instant};
 /// How long one launch has to sign in or show OpenBot and quit by itself.
 const LAUNCH: Duration = Duration::from_secs(120);
 
+/// One test's app at a time. Every run of the debug build shares one webview cookie store, for
+/// every port of 127.0.0.1, so one test's sign-out signed the other's window out mid-launch.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 struct Launch {
     app: PathBuf,
     home: PathBuf,
     project: String,
     browser: PathBuf,
     address: String,
+    /// Run with `home` as its home. Not for a sign-in of the app's own, which the system's
+    /// credential store keeps, and the Mac's store is the person's login keychain, under their own
+    /// home: the app then has its own folders by its own identifier (`project`), in the real home.
+    home_of_its_own: bool,
 }
 
 impl Launch {
     fn start(&self, log: &Path) -> Child {
         let out = std::fs::File::create(log).unwrap();
         let err = out.try_clone().unwrap();
-        Command::new(&self.app)
-            .env("HOME", &self.home)
-            .env("XDG_CONFIG_HOME", self.home.join(".config"))
-            .env("XDG_DATA_HOME", self.home.join(".local").join("share"))
+        let mut command = Command::new(&self.app);
+        if self.home_of_its_own {
+            command
+                .env("HOME", &self.home)
+                .env("XDG_CONFIG_HOME", self.home.join(".config"))
+                .env("XDG_DATA_HOME", self.home.join(".local").join("share"));
+        }
+        command
             .env(crate::stack::PROJECT_VARIABLE, &self.project)
             .env("OPENBOT_DESKTOP_TEST_CONNECT", &self.address)
             .env("OPENBOT_DESKTOP_TEST_BROWSER", &self.browser)
+            .env("OPENBOT_DESKTOP_TEST_DOWNLOADS", self.downloads())
             .env("COPILOTKIT_TELEMETRY_DISABLED", "1")
             .env("DO_NOT_TRACK", "1")
             .env("OPENBOT_LOG_LEVEL", "info")
@@ -56,6 +77,11 @@ impl Launch {
             .stderr(err)
             .spawn()
             .unwrap_or_else(|error| panic!("could not start {}: {error}", self.app.display()))
+    }
+
+    /// The person's Downloads folder, in the test's own home.
+    fn downloads(&self) -> PathBuf {
+        self.home.join("Downloads")
     }
 
     /// The addresses the app has asked the person's browser to open, in order.
@@ -91,6 +117,7 @@ fn ended(child: &mut Child, log: &Path, what: &str) {
 #[test]
 #[ignore = "drives the real app: set OPENBOT_E2E_APP to a debug build of it"]
 fn window_e2e_the_real_app_stays_signed_in_through_a_quit_and_a_relaunch() {
+    let _alone = one_at_a_time();
     let app = PathBuf::from(
         std::env::var("OPENBOT_E2E_APP").expect("OPENBOT_E2E_APP names a debug build of the app"),
     );
@@ -108,6 +135,7 @@ fn window_e2e_the_real_app_stays_signed_in_through_a_quit_and_a_relaunch() {
         home: home.clone(),
         project: format!("window-e2e-{}", std::process::id()),
         address: openbot.address(),
+        home_of_its_own: true,
     };
 
     // First launch: not signed in. The app opens the browser at the window sign-in; the person
@@ -290,6 +318,261 @@ fn window_e2e_the_real_app_stays_signed_in_through_a_quit_and_a_relaunch() {
     assert_eq!(openbot.homes().last(), Some(&Some(made[1].clone())));
 
     let _ = std::fs::remove_dir_all(&home);
+}
+
+/**
+A file OpenBot's page downloads in the window is saved, and the page is told where.
+
+Seen on 2026-12-02 (OpenBot Desktop 1.2.8, connected to OpenBot Cloud): Download on an artifact
+spun while the file was made, then nothing. The web app hands a ready file over as a link with
+`download`, pressed; the window had no download handler, and WKWebView cancels a download nobody
+handles (wry's `navigation_policy`), so the file never reached the disk and the page never knew.
+
+Here the stand-in's home page hands its file over exactly as the web app does, on the window's own
+origin with the window's session cookie, and reports what the desktop said (`openbot:download`).
+*/
+#[test]
+#[ignore = "drives the real app: set OPENBOT_E2E_APP to a debug build of it"]
+fn window_e2e_a_file_the_page_downloads_is_saved_and_the_page_told_where() {
+    let _alone = one_at_a_time();
+    let app = PathBuf::from(
+        std::env::var("OPENBOT_E2E_APP").expect("OPENBOT_E2E_APP names a debug build of the app"),
+    );
+    let app = std::fs::canonicalize(&app).unwrap_or(app);
+    let logs = std::env::var_os("OPENBOT_E2E_LOGS")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    std::fs::create_dir_all(&logs).unwrap();
+    let openbot = FakeOpenBot::start(Shape::Window);
+    let home = std::env::temp_dir().join(format!(
+        "openbot-window-download-e2e-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&home).unwrap();
+    let launch = Launch {
+        app,
+        browser: home.join("browser.txt"),
+        home: home.clone(),
+        project: format!("window-download-e2e-{}", std::process::id()),
+        address: openbot.address(),
+        home_of_its_own: true,
+    };
+    std::fs::create_dir_all(launch.downloads()).unwrap();
+
+    // Signed in first, as the person is: the browser approves, the window gets its cookie, and the
+    // home page quits the app.
+    let sign_in_log = logs.join("window-download-e2e-sign-in.log");
+    let mut first = launch.start(&sign_in_log);
+    let deadline = Instant::now() + LAUNCH;
+    let asked = loop {
+        if let Some(asked) = launch.opened().first().cloned() {
+            break asked;
+        }
+        if Instant::now() >= deadline || first.try_wait().unwrap().is_some() {
+            let _ = first.kill();
+            panic!(
+                "the app never opened the browser\n{}",
+                std::fs::read_to_string(&sign_in_log).unwrap_or_default()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    FakeOpenBot::browse_at(&asked, "approve");
+    ended(&mut first, &sign_in_log, "sign-in");
+    let session = openbot.sessions_made().last().cloned().expect("a session");
+
+    // The next launch's home page downloads the file, reports what it heard, and quits.
+    openbot.download_at_home(true);
+    let download_log = logs.join("window-download-e2e-download.log");
+    let mut second = launch.start(&download_log);
+    ended(&mut second, &download_log, "download");
+    let said = std::fs::read_to_string(&download_log).unwrap_or_default();
+    eprintln!(
+        "download: served {:?}, heard {:?}",
+        openbot
+            .downloads_served()
+            .iter()
+            .map(Option::is_some)
+            .collect::<Vec<_>>(),
+        openbot.heard()
+    );
+
+    assert_eq!(
+        openbot.downloads_served(),
+        [Some(session)],
+        "the window never fetched the file, with its session, once\n{said}"
+    );
+    let saved = launch
+        .downloads()
+        .join(super::fake_openbot::EXPORT_FILE_NAME);
+    assert_eq!(
+        std::fs::read(&saved).ok().as_deref(),
+        Some(super::fake_openbot::EXPORT_BYTES),
+        "the file is not in Downloads\n{said}"
+    );
+    let heard = openbot.heard();
+    assert_eq!(
+        heard.len(),
+        1,
+        "the page was not told once: {heard:?}\n{said}"
+    );
+    assert_eq!(
+        heard[0]["fileName"],
+        super::fake_openbot::EXPORT_FILE_NAME,
+        "{heard:?}"
+    );
+    assert_eq!(heard[0]["folder"], "Downloads", "{heard:?}");
+    assert_eq!(heard[0]["saved"], true, "{heard:?}");
+    assert!(heard[0]["id"].is_u64(), "{heard:?}");
+    // The page is never told where on disk: only the file's name and its folder's.
+    assert!(heard[0].get("path").is_none(), "{heard:?}");
+
+    // A link to a document on another site opens in the person's browser, and the page is left
+    // with no promise unhandled. Seen in the same report: "unhandled rejection: Error: Command
+    // plugin:shell|open not allowed by ACL", from the shell plugin's script on every such link.
+    let document = super::fake_openbot::OUTSIDE_DOCUMENT;
+    assert!(
+        launch.opened().iter().any(|opened| opened == document),
+        "the document never opened in the browser: {:?}\n{said}",
+        launch.opened()
+    );
+    assert_eq!(
+        openbot.page_rejections(),
+        Vec::<serde_json::Value>::new(),
+        "the page was left with unhandled rejections\n{said}"
+    );
+
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// The addresses the relay said it listened on in `log`, in order (`[relay] listening on ...`).
+fn relay_listened(log: &Path) -> Vec<String> {
+    std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.split_once("[relay] listening on ").map(|(_, at)| at))
+        .map(|at| at.trim().to_owned())
+        .collect()
+}
+
+/**
+The real app shown through the relay (an OpenBot that doesn't sign the window in itself, or a
+sign-in from before 1.2.8), quit and launched again: the relay listens where it did, so the window
+is at the same origin and the page finds what it kept in `localStorage` there, in the webview's own
+store. Before, every launch, and every update's relaunch, listened at a port the system picked
+afresh: a new origin, and the page found nothing (the model picker back on its first mode after
+every update, OpenBot Desktop 1.2.12, connected to OpenBot Cloud).
+
+The last launch signs out from the page, so the sign-in this test made is gone from the system's
+credential store.
+*/
+#[test]
+#[ignore = "drives the real app: set OPENBOT_E2E_APP to a debug build of it"]
+fn window_e2e_through_the_relay_the_page_keeps_its_storage_through_a_quit_and_a_relaunch() {
+    let _alone = one_at_a_time();
+    let app = PathBuf::from(
+        std::env::var("OPENBOT_E2E_APP").expect("OPENBOT_E2E_APP names a debug build of the app"),
+    );
+    let app = std::fs::canonicalize(&app).unwrap_or(app);
+    let logs = std::env::var_os("OPENBOT_E2E_LOGS")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    std::fs::create_dir_all(&logs).unwrap();
+    let openbot = FakeOpenBot::start(Shape::Current);
+    openbot.keep_at_home(true);
+    let home = std::env::temp_dir().join(format!("openbot-relay-e2e-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let launch = Launch {
+        app,
+        browser: home.join("browser.txt"),
+        home: home.clone(),
+        project: format!("relay-e2e-{}", std::process::id()),
+        address: openbot.address(),
+        home_of_its_own: false,
+    };
+    // Its own folders by its own identifier, in the real home, gone afterwards.
+    let identifier = format!("{}.{}", super::credentials::SERVICE, launch.project);
+    let folders: Vec<PathBuf> = [
+        dirs::config_dir(),
+        dirs::data_local_dir(),
+        dirs::cache_dir(),
+        dirs::home_dir().map(|home| home.join("Library").join("Logs")),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|dir| dir.join(&identifier))
+    .collect();
+
+    // First launch: signed in through the browser, the relay started, the page keeps its value.
+    let first_log = logs.join("relay-e2e-first-launch.log");
+    let mut first = launch.start(&first_log);
+    let deadline = Instant::now() + LAUNCH;
+    let asked = loop {
+        if let Some(asked) = launch.opened().first().cloned() {
+            break asked;
+        }
+        if Instant::now() >= deadline || first.try_wait().unwrap().is_some() {
+            let _ = first.kill();
+            panic!(
+                "the app never opened the browser\n{}",
+                std::fs::read_to_string(&first_log).unwrap_or_default()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    FakeOpenBot::browse_at(&asked, "approve");
+    ended(&mut first, &first_log, "first launch");
+
+    // Relaunch: shown again from the kept sign-in, as a launch does.
+    let second_log = logs.join("relay-e2e-relaunch.log");
+    let mut second = launch.start(&second_log);
+    ended(&mut second, &second_log, "relaunch");
+
+    let (first_at, second_at) = (relay_listened(&first_log), relay_listened(&second_log));
+    let (kept, opened) = (openbot.kept(), launch.opened().len());
+    eprintln!("relay listened on {first_at:?}, then {second_at:?}; the page reported {kept:?}");
+
+    // Signed out from the page before anything is checked, so the credential store keeps nothing
+    // of this test's whatever the checks find.
+    openbot.sign_out_at_home(true);
+    let third_log = logs.join("relay-e2e-sign-out.log");
+    let mut third = launch.start(&third_log);
+    let deadline = Instant::now() + LAUNCH;
+    while openbot.revoke_requests().is_empty() {
+        if Instant::now() >= deadline || third.try_wait().unwrap().is_some() {
+            let _ = third.kill();
+            panic!(
+                "the page never signed out\n{}",
+                std::fs::read_to_string(&third_log).unwrap_or_default()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    std::thread::sleep(Duration::from_secs(2));
+    stop(&mut third);
+    let third_at = relay_listened(&third_log);
+    let _ = std::fs::remove_dir_all(&home);
+    for folder in folders {
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    assert_eq!(
+        first_at.len(),
+        1,
+        "{}",
+        std::fs::read_to_string(&first_log).unwrap_or_default()
+    );
+    assert_eq!(second_at, first_at, "the relaunch's relay moved");
+    assert_eq!(third_at, first_at, "the third launch's relay moved");
+    assert_eq!(opened, 1, "the relaunch signed in again");
+    assert_eq!(kept.len(), 2, "{kept:?}");
+    let origin = format!("http://{}", first_at[0]);
+    assert_eq!(kept[0]["origin"], origin.as_str());
+    assert_eq!(kept[1]["origin"], origin.as_str());
+    assert_eq!(
+        kept[1]["before"], kept[0]["now"],
+        "the page did not find what it kept at the launch before"
+    );
 }
 
 /// Stop the app as the system stops it: asked to end (SIGTERM on a Mac), then ended.

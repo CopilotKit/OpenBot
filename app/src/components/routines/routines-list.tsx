@@ -84,7 +84,7 @@ function RoutineItem({
       }
       size="sm"
     >
-      <ItemContent className={routine.enabled ? "" : "opacity-60"}>
+      <ItemContent>
         {/* The clamp is on the words: on the title itself it undid the gap before the kind label. */}
         <ItemTitle>
           <span className="line-clamp-2">{routine.title ?? does}</span>
@@ -184,7 +184,7 @@ function GoalItem({
       }
       size="sm"
     >
-      <ItemContent className={goal.status === "active" ? "" : "opacity-60"}>
+      <ItemContent>
         <ItemTitle>
           {goal.title}
           <span className="font-normal text-muted-foreground text-xs">
@@ -259,7 +259,7 @@ export function RoutinesList({
   const failed = [
     routines.error ? "routines" : null,
     goals.error ? "goals" : null,
-    checkIns.error ? "check-ins" : null,
+    checkIns.error ? "proactive checks" : null,
   ].filter((name): name is string => name !== null);
 
   return (
@@ -321,7 +321,7 @@ export function RoutinesList({
                   agentId={agentId}
                   blocked={blocked}
                   botName={bots.get(row.agentId)?.name ?? "A Bot"}
-                  label="Check-in"
+                  label="Proactive"
                   setting={row.checkIn}
                   showBot={showBot}
                 />

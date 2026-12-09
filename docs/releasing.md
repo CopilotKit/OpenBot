@@ -22,8 +22,9 @@ step involves a terminal, a tag pushed by hand, or an image built on somebody's 
    at `vX.Y.Z` before it merges, with their release files (`ghcr.io/copilotkit/openbot:charts-vX.Y.Z`),
    which carry the two Helm charts and the name of the last migration. Tauri reads its version directly from the root `package.json`.
 5. Merge it. That is the publish. After a stable release, the publish workflow opens a PR that puts
-   `main` back in `backend-images.env`, so main runs the images built from main again; merge it
-   once its checks pass.
+   `main` back in `backend-images.env`, so main runs the images built from main again. A PR opened
+   by a workflow starts no CI, so push an empty commit to its `main-images/vX.Y.Z` branch, or close
+   and reopen it, and merge it once its checks pass.
 
 Merging is the trigger, so a release is always a reviewed commit: on `main` for a stable release,
 and on `release/X.Y` for a candidate, beta or final.
@@ -222,8 +223,10 @@ verify one.
 
 ### The updater
 
-A signed app reads `https://downloads.copilotkit.ai/latest/latest.json` at launch and every six
-hours while it runs. When that address does not answer, it reads
+A signed app reads `https://downloads.copilotkit.ai/latest/latest.json` at launch and then every
+12 to 18 minutes while it runs: 15 minutes give or take a fifth, drawn afresh for each wait, so apps
+launched together do not keep reading the feed at the same moment. When that address does not
+answer, it reads
 `https://github.com/CopilotKit/OpenBot/releases/latest/download/latest.json`, the file
 [Downloads sync](#downloadscopilotkitai) copies there. Both addresses are `plugins.updater.endpoints`
 in `tauri.macos-signing.conf.json` and `tauri.windows-signing.conf.json`, in that order, and the
@@ -588,9 +591,10 @@ Afterwards the publish workflow opens a PR titled "Merge release/X.Y back into m
 the changelog section and every fix made on the release branch exist only there until it merges.
 
 The PR comes from `merge-back/vX.Y.Z`, not from `release/X.Y`. The workflow makes that branch at the
-tip of `release/X.Y`, and puts main's `desktop/intelligence-cli.json` back on it when the two
-differ. The candidate pinned the CLI to an exact version for the release only, so main keeps its
-own choice, such as `latest`. A push to `merge-back/vX.Y.Z` is not a release.
+tip of `release/X.Y`, and puts main's `desktop/intelligence-cli.json` and `backend-images.env`
+back on it when they differ. The candidate pinned the CLI to an exact version and the OpenBot images
+to the release's tag for the release only, so main keeps its own choices, such as `latest` and
+`main`. A push to `merge-back/vX.Y.Z` is not a release.
 
 A PR opened by a workflow does not start CI, so push an empty commit to `merge-back/vX.Y.Z` or close
 and reopen the PR before merging. If the merge conflicts, a person resolves it.
@@ -945,15 +949,15 @@ behavior it is never reached, and on the default behavior it serves what `latest
 
 A forced update, for a release with a security problem and for nothing else. The security floor
 names the lowest safe release of OpenBot Desktop, the back end OpenBot Desktop runs on the computer,
-the phone app and the Recorder. An app below its floor shows one notice, "This version of OpenBot
+OpenBot Mobile and the Recorder. An app below its floor shows one notice, "This version of OpenBot
 has a security problem. Update to keep using it.", and nothing else until it is updated. OpenBot
 Desktop also stops the back end it runs on the computer: no Bot runs and routines pause, and nothing
 is deleted. Update and restart then upgrades the back end at the next start, as every update does.
 
 **Never for a company's own OpenBot.** OpenBot Desktop's own back end always follows the floor,
 because it ships with the app. Any other OpenBot follows it only when the floor lists its address
-under `cloud`, which names OpenBot Cloud's addresses and nothing else. So OpenBot Desktop, the phone
-app and the Recorder connected to a company's server ignore the floor, and so does that server.
+under `cloud`, which names OpenBot Cloud's addresses and nothing else. So OpenBot Desktop, OpenBot
+Mobile and the Recorder connected to a company's server ignore the floor, and so does that server.
 
 ### How it works
 
@@ -973,7 +977,8 @@ app and the Recorder connected to a company's server ignore the floor, and so do
   lower one, so a replayed old floor can't lift a block. Each new floor's serial is the published
   one's plus one, and a floor raised by mistake is undone by signing a newer one with a lower floor
   (`lower`).
-- **When apps check.** At launch and every six hours, with the update check. Offline, the floor the
+- **When apps check.** At launch, then OpenBot Desktop every 12 to 18 minutes, on the update
+  check's schedule, and the phone app and the Recorder every six hours. Offline, the floor the
   app kept still holds. An app that has never verified a floor runs as normal.
 - **OpenBot Cloud.** Cloud's server reads the same signed floor and raises its oldest supported app
   releases with it, so an app below the floor is refused with the update screen even if it has not
@@ -1026,8 +1031,9 @@ Then, in order:
 - the version in the tree is checked against the branch that is publishing it, and the changelog is
   checked for a section with that number
 - the commit is checked, as described under [What has to be green](#what-has-to-be-green): the full
-  CI suite, or, when the release PR changed only the release files on a commit main's CI passed,
-  that run and the checks that read the release files
+  CI suite, or, when a commit CI passed has a tree that differs from the release commit's only in
+  the release files and tests, that run and only what differs: nothing for the same tree, the checks
+  that read the release files, and the changed tests
 - the OpenBot images, `ghcr.io/copilotkit/openbot` (the server and every Bot's computer) and
   `openbot-supervisor`, are taken at the tag `backend-images.env` names, the release's version,
   and pinned by digest in `container-images.json`, where `openbot`, `server` and `agent-computer`
@@ -1041,7 +1047,9 @@ Then, in order:
   every one of those
 - the commit is tagged and a GitHub Release is created, carrying the changelog section as its notes
   (for a candidate or beta, what is under `## Unreleased`), `container-images.json`, the source
-  archive, the `openbot` and `openbot-bundle` chart packages and the release manifest as assets. A candidate or beta is marked as a
+  archive, the `openbot` and `openbot-bundle` chart packages, the release manifest,
+  `release-charts.json` (both charts with their addresses and checksums) and the provenance bundle
+  (`release-provenance.sigstore.json`) as assets. A candidate or beta is marked as a
   prerelease and never Latest. A stable release is published not Latest, with no installers yet
 - [Desktop macOS signing](#signed-mac-builds-and-the-updater) is dispatched on the tag straight
   away. It waits for a `macos-signing` reviewer, then builds both Macs and attaches the signed `.dmg`
@@ -1126,13 +1134,16 @@ A job added to `ci.yml` is covered by it without anybody updating a list.
 | `format, lint, types` | the ordinary things, across every workspace, and a desktop version that has left the release version |
 | `API spec` | a bundled spec that is not what its sources bundle to, a broken API convention, a generated client that is not the committed one, or, on a pull request, a breaking change to the API or the live channels |
 | `native types` | a type error in the `mobile` app, which installs from its own npm lockfile |
-| `app (real browser)`, `app (real browser, WebKit)`, `app (real browser, desktop setup window)` | the app and desktop setup window behavior only a real Chromium shows, such as layout, and following the system's light or dark, and dictation's languages in WebKit, the engine the Mac window draws with |
-| `tests` | a decision made wrongly, in isolation |
+| `app (real browser)`, `app (real browser, Chromium) (shard N of 3)`, `app (real browser, WebKit) (shard N of 3)`, `app (real browser, desktop setup window)` | the app and desktop setup window behavior only a real browser shows, such as layout, and following the system's light or dark, in Chromium and in WebKit, the engine the Mac window draws with: the cross-browser list runs in three shards for each engine, and all six must pass |
+| `tests`, `tests (shard N of 5)` | a decision made wrongly, in isolation: the suite runs in five shards, and `tests` passes only when every shard did and their counts reach the floor |
+| `tests (changed files)` | the same, for a pull request that changes only tests: the changed test files and every test that names one, run on their own |
+| `typescript langgraph engine` | a type error or a failing test in the TypeScript LangGraph engine, the default Bot engine |
 | `python harness (agent-crewai)` and one per harness | a provider-boundary regression in that Python Bot harness |
 | `compose config` | a Compose file an older Compose cannot read |
 | `startup (macos-latest)`, `startup (windows-latest)` | the app's serve-or-build cache deciding wrongly on macOS or Windows |
 | `build` | the app not compiling |
 | `component list`, `component dockerfile (<image>)` | a Dockerfile the publish list has stopped covering, or one a release would publish that no longer builds, one check per image |
+| `release note` | on a pull request only: a change to `CHANGELOG.md`, a description with no note, or a deprecation the note doesn't name with its sunset |
 
 None of these runs the OpenBot server. It comes as published images, which a release pins by digest
 and refuses to publish without (see [What merging does](#what-merging-does)).
@@ -1140,37 +1151,68 @@ and refuses to publish without (see [What merging does](#what-merging-does)).
 These checks gate the publish rather than the proposal, which is why the release PR arriving
 without its own checks does not matter: a pull request opened by a workflow does not trigger them.
 When the release PR merges, the publish workflow's `checks needed` job
-([`scripts/release-ci-gate.ts`](../scripts/release-ci-gate.ts)) decides whether they run again on the
-release commit:
+([`scripts/release-ci-gate.ts`](../scripts/release-ci-gate.ts)) decides what runs again on the
+release commit. A test is never run again on code that already passed it: the job looks for a
+commit whose CI passed and whose tree differs from the release commit's in nothing a run would check
+differently, and runs only the difference.
 
-- When the release commit changes nothing but the release files from the commit it merged onto
-  (its first parent), and main's CI passed on that commit, they do not. That commit's tree has been
-  through all of them already. The release files are `CHANGELOG.md` and `release-policy.json`, which
-  may change freely, and the `version` in `package.json`, the `OPENBOT_BACKEND_TAG` line in
-  `backend-images.env` and the `openbot-desktop` version line in
-  `desktop/src-tauri/Cargo.toml` and `Cargo.lock`, which may change nothing else. Only a run of `ci.yml` for a push to this repository's `main`, at
-  exactly that commit, counts; a pull request's run tests a merge of the PR, not the commit, and
-  skips the component dockerfile checks unless it was labelled `full-ci`. A run still in progress is waited for, up to 10 minutes; past that the full checks run. In
-  their place the job re-runs the checks that read the files the release did change: formatting and
-  lint, the desktop version against `package.json`, and every test that names
-  `CHANGELOG.md` or `release-policy.json`.
-- Otherwise they all run again, as before: when any other path is added, removed, renamed or
-  changed, when a version file changes more than its version, or when main's CI on that commit
-  failed, was cancelled, never ran, could not be read, or was still running after the wait.
+The commits it looks at are the release commit itself, its first parents (along `main`, or along the
+`release/X.Y` branch it publishes on) and `main`'s first parents, 50 of each. It compares trees, not
+history, so a revert back to a tree that passed is that tree, and a candidate that carries main's tree
+at a commit is that commit's tree. Of the commits that qualify, it uses the one that leaves the least
+to run, then the nearest:
 
-The diff is read with renames turned off, so a source file moved onto a release file's name is still
-seen as the source file it removed. Every commit on `main` keeps its own CI run for this (the
-`concurrency` group in `ci.yml` is per commit on `main`), so a commit pushed while another's run was
-in progress still gets a result. A final's parent is its candidate on `release/X.Y`, which main's CI
-never ran on, so a final always runs the full suite.
+- **Same tree.** CI already passed on exactly this tree, on the release commit itself (a second
+  attempt at the publish, once main's run of it passed, or the merge queue's run) or on any commit
+  with the same tree, such as the commit before a change that was then reverted. Nothing runs again
+  but the 12-month support window, which counts from the day of the release.
+- **Release files only.** The trees differ only in the release files: `CHANGELOG.md` and
+  `release-policy.json`, which may change freely, and the `version` in `package.json`, the
+  `OPENBOT_BACKEND_TAG` line in `backend-images.env` and the `openbot-desktop` version line in
+  `desktop/src-tauri/Cargo.toml` and `Cargo.lock`, which may change nothing else. The job runs the
+  checks that read them: formatting and lint, the desktop version against `package.json`, every
+  test that names `CHANGELOG.md` or `release-policy.json`, and the support window.
+- **Release files and tests.** The trees differ only in those and in the suite's test files, each
+  added or changed, none deleted. The job runs the release-file checks and type checks the tree, and
+  `release tests` runs the changed test files, with every test that names one, in each engine CI
+  runs them in: `bun test`, a real Chromium for a browser test, WebKit as well for one on the
+  WebKit job's list in `ci.yml` or that asks for it, and the desktop setup window's browser for one
+  under `desktop/` ([`scripts/ci-run-tests.ts`](../scripts/ci-run-tests.ts)).
+- **Anything else: the full suite.** Any other path added, removed, renamed or changed (the app,
+  `shared/`, `desktop/src-tauri`, the server-facing code, a workflow, a fixture, a Python harness's
+  or the TypeScript engine's test, the docs), a deleted test, a version file that changes more than
+  its version, a diff or a list of engines that could not be read, or no such commit whose CI passed.
+
+A commit's CI passed when one run that tested it finished with every job succeeded or skipped: a run
+of `ci.yml` for a push to this repository's `main` or main's merge queue at exactly that commit, or a
+Publish release run at that commit whose own `checks` ran and passed (`checks / verify`). A pull
+request's run tests a merge of the PR, not the commit, so it never counts, and neither does the
+publish deciding. A run still in progress on an older commit is waited for, up to 10 minutes, unless
+another commit that qualifies has already passed; past that the full suite runs. main's push run of the release
+commit itself is not waited for: it is the full suite on this tree, just started, and waiting would
+only start the same suite later. CI that cannot be read means the full suite.
+
+On v1.2.10 this would have run one changed test and the one test that names it. Its last release PR
+sat on a revert of a change taken back out of the release, and changed one browser test, so its tree
+differs from the last commit CI passed before that change only in the release files and that test.
+Each of its publishes ran the whole suite instead, and the same flaky WebKit crash failed each one.
+
+The diff is read with renames turned off, so a source file moved onto a release file's or a test's
+name is still seen as the source file it removed. Every commit on `main` keeps its own CI run for
+this (the `concurrency` group in `ci.yml` is per commit on `main`), so a commit pushed while another's
+run was in progress still gets a result. A final's parent is its candidate on `release/X.Y`, which
+main's CI never ran on; the candidate's own publish ran every check on it, so a final that changes
+only the release files runs only their checks, and the full suite when the candidate's publish relied
+on another run instead.
 
 The release PR's own CI run is as small, for the same reason
 ([`scripts/ci-changes.ts`](../scripts/ci-changes.ts)). A PR labelled `release`, from this repository's
 `release/publish/v*` branch, whose diff from main is the release files alone, each version file
-changed only by its version, runs `format, lint, types` and the tests that name `CHANGELOG.md` or
+changed only by its version, runs `format, lint, types`, `API spec` (whose 12-month support window
+counts a new deprecation from this release) and the tests that name `CHANGELOG.md` or
 `release-policy.json`, and builds no Desktop app. Everything else is skipped, and `verify` reads a
-skipped check as a pass. Main's CI on the merge commit still runs every check, which is the run the
-publish gate waits for.
+skipped check as a pass. When it merges, the publish gate above decides what runs again on the
+release commit.
 
 **No secrets are required to release.** CI and **Create release PR** use only the built-in
 `GITHUB_TOKEN`. Signed desktop builds are the exception: they read the `macos-signing` and
@@ -1181,7 +1223,7 @@ Downloads sync signs in to AWS with GitHub's OIDC token rather than a stored key
 
 The model picker lists each provider's models live, but every harness image carries its model
 client at a fixed version: the Claude Agent SDK harness bundles a Claude Code CLI (through
-`claude-agent-sdk` in `agent-claude-sdk/requirements.txt`), the LangGraph harness sends the ChatGPT
+`claude-agent-sdk` in `agent-claude-sdk/requirements.in`), the LangGraph harness sends the ChatGPT
 plan's backend a fixed Codex client version (`DEFAULT_CLIENT_VERSION` in
 `agent-langgraph-agui/src/chatgpt_models.py`), and the others carry the provider SDKs they were built
 with. A provider can refuse a new model to an older client while the picker keeps offering it:
@@ -1208,18 +1250,19 @@ schedule or by hand on `main`, never on a pull request.
 Each provider needs its key as a repository secret: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
 `GEMINI_API_KEY` (Google, also used for Antigravity) and `XAI_API_KEY`. A provider without one is
 reported as skipped, not failed, and the summary names the missing secrets. TrustedRouter, a
-gateway in front of many providers, is excluded from this check. So is Privatemode, whose model
+gateway in front of many providers, is excluded from this check. So is Privatemode AI, whose model
 list needs a key.
 
 **When it fails**, read the provider's words in the table:
 
 - A version refusal (a model "not supported" by the client's version, or a ChatGPT plan model that
   needs a newer Codex) means bumping the pinned client: `claude-agent-sdk` in
-  `agent-claude-sdk/requirements.txt` (each release bundles a newer Claude Code CLI), or
+  `agent-claude-sdk/requirements.in` (each release bundles a newer Claude Code CLI), or
   `DEFAULT_CLIENT_VERSION` in `agent-langgraph-agui/src/chatgpt_models.py`, or the harness's
-  provider SDK in its `requirements.txt` or `package.json`. Run the check by hand: the `source` rows
-  show whether the bump fixed it before a release ships it, and the `latest` rows stay red until
-  one does.
+  provider SDK in its `requirements.in` or `package.json`. A Python harness then needs its lock
+  compiled again, `scripts/python-locks.sh <harness>` (see Python lockfiles, below). Run the check
+  by hand: the `source` rows show whether the bump fixed it before a release ships it, and the
+  `latest` rows stay red until one does.
 - A refused parameter or endpoint (a model that takes tools only through `/v1/responses`, or
   refuses a `temperature`) means that harness builds its request in a way the model no longer
   accepts: fix how the harness sets up its model, or bump the framework if a newer one does.
@@ -1262,16 +1305,36 @@ the harness is hidden, and a conversation already set to one runs on the default
   404 for a model the check's key can't see. A model the provider retires ("no longer available to
   new users") is refused, so a person set to it is told, and it never fails a pull request.
 - **A client bump** is held to the lock: a pull request from this repository that changes a
-  harness's `requirements.txt`, `package.json`, `bun.lock`, `Dockerfile` or the Codex client version
-  runs the **Model lock** workflow, which builds that harness, sends every listed model a request
+  harness's `requirements.in` or `requirements.txt`, `package.json`, `bun.lock`, `Dockerfile` or
+  the Codex client version runs the **Model lock** workflow, which builds that harness, sends every listed model a request
   through it and through the published image, and fails when a model the lock verifies no longer
   answers through the change's image but still does through the published one. Models the bump
   newly fixes are added by the next daily refresh.
 - **The lock matches the pins.** The lock records the clients it was proven on, and
   `scripts/model-lock.test.ts` fails when a harness pins a different version (an exact
-  `requirements.txt` pin, `agent-mastra/bun.lock`, or the Codex client version): a lock proven on
+  `requirements.in` pin, `agent-mastra/bun.lock`, or the Codex client version): a lock proven on
   other clients may hide models that now work. Write it again from the change's own **Model lock**
   run, whose results each harness uploads as `model-lock-<harness>`: download them and run `lock`.
+
+### Python lockfiles
+
+Each Python harness names the packages it asks for in `requirements.in`, and its image and CI
+install only `requirements.txt`, that file compiled with every package at one version and its hashes,
+with `pip install --require-hashes --no-deps`. Its tests' packages are `requirements-test.in`,
+compiled against the harness's own lock into `requirements-test.txt`, so the tests run on what the
+image ships. A package PyPI releases reaches neither until a lock is compiled again and the change
+goes through CI. Unlocked, a fresh resolve took whatever PyPI had that minute: on 2026-12-04
+`opentelemetry-api` 1.46.0 came out, FastAPI's built-in telemetry called its logs API the old way,
+and every request to a Python Bot built after it answered 500.
+
+- **Changing a package**: edit `requirements.in`, then `scripts/python-locks.sh <harness>` (needs
+  [uv](https://docs.astral.sh/uv/)). A compile keeps every version the lock already has that still
+  fits, so only what the edit needs moves.
+- **Moving everything forward**: `UPGRADE=1 scripts/python-locks.sh <harness>`, then the harness's
+  tests and, for a model client, the Model lock run above.
+- Nothing newer than three days is taken, the age the repository waits for npm releases, unless
+  `EXCLUDE_NEWER` names another time. `scripts/python-locks.test.ts` fails when a harness installs
+  anything that is not in a hashed lock, or asks for a package its lock does not have.
 
 To write the lock from results by hand:
 

@@ -1,0 +1,147 @@
+/*
+ * OpenBot Mobile's one stylesheet: Tailwind, Uniwind, HeroUI Native, and OpenBot's color scheme.
+ *
+ * The colors between the markers are written by `bun run tokens:generate` from tokens/src/scheme.ts,
+ * under HeroUI Native's names (docs/app-guidelines.md, "The color scheme on the phone"). Don't edit
+ * them here: change the scheme there. Everything else in this file is hand-written and holds no
+ * color value.
+ */
+/* biome-ignore-all lint/suspicious/noDuplicateCustomProperties: light and dark each set every color, under @variant */
+@import "tailwindcss";
+@import "uniwind";
+@import "heroui-native/styles";
+
+@source "./app";
+@source "./src";
+
+@theme {
+  /* The web app's corners: controls rounded-md, cards rounded-lg, the message box rounded-xl. */
+  --radius: 0.5rem;
+  --field-radius: var(--radius);
+  /* A field has a hairline border, as on the web app. */
+  --field-border-width: 1px;
+
+  /* Inter, the web app's face, one family per weight: React Native picks a face by name. */
+  --font-normal: "Inter_400Regular";
+  --font-medium: "Inter_500Medium";
+  --font-semibold: "Inter_600SemiBold";
+  --font-bold: "Inter_700Bold";
+  --font-sans: "Inter_400Regular";
+}
+
+@layer theme {
+  :root {
+    @variant light {
+      /* tokens/src/scheme.ts, light: --background=background --foreground=foreground --surface=card --surface-foreground=card-foreground --surface-secondary=secondary --surface-secondary-foreground=secondary-foreground --surface-tertiary=accent --surface-tertiary-foreground=accent-foreground --overlay=popover --overlay-foreground=popover-foreground --muted=muted-foreground --default=secondary --default-foreground=secondary-foreground --accent=primary --accent-foreground=primary-foreground --field-background=card --field-foreground=foreground --field-placeholder=muted-foreground --field-border=input --success=success --success-foreground=primary-foreground --warning=warning --warning-foreground=primary-foreground --danger=destructive --danger-foreground=primary-foreground --segment=card --segment-foreground=foreground --border=border --separator=border --focus=ring --link=foreground --fill=muted --sidebar=sidebar --sidebar-foreground=sidebar-foreground --sidebar-accent=sidebar-accent --sidebar-accent-foreground=sidebar-accent-foreground --sidebar-border=sidebar-border (bun run tokens:generate) */
+      --background: oklch(0.985 0 0);
+      --foreground: oklch(0.179 0.02 252.2);
+      --surface: oklch(1 0 0);
+      --surface-foreground: oklch(0.179 0.02 252.2);
+      --surface-secondary: oklch(0.962 0.011 252.1);
+      --surface-secondary-foreground: oklch(0.179 0.02 252.2);
+      --surface-tertiary: oklch(0.962 0.011 252.1);
+      --surface-tertiary-foreground: oklch(0.179 0.02 252.2);
+      --overlay: oklch(1 0 0);
+      --overlay-foreground: oklch(0.179 0.02 252.2);
+      --muted: oklch(0.46 0.014 248.1);
+      --default: oklch(0.962 0.011 252.1);
+      --default-foreground: oklch(0.179 0.02 252.2);
+      --accent: oklch(0.179 0.02 252.2);
+      --accent-foreground: oklch(1 0 0);
+      --field-background: oklch(1 0 0);
+      --field-foreground: oklch(0.179 0.02 252.2);
+      --field-placeholder: oklch(0.46 0.014 248.1);
+      --field-border: oklch(0.928 0.001 252);
+      --success: oklch(0.461 0.0903 168.6);
+      --success-foreground: oklch(1 0 0);
+      --warning: oklch(0.492 0.143 44);
+      --warning-foreground: oklch(1 0 0);
+      --danger: oklch(0.46 0.173 22.6);
+      --danger-foreground: oklch(1 0 0);
+      --segment: oklch(1 0 0);
+      --segment-foreground: oklch(0.179 0.02 252.2);
+      --border: oklch(0.928 0.001 252);
+      --separator: oklch(0.928 0.001 252);
+      --focus: oklch(0.607 0.09 271.7);
+      --link: oklch(0.179 0.02 252.2);
+      --fill: oklch(0.936 0.009 264.5);
+      --sidebar: oklch(0.936 0.009 264.5);
+      --sidebar-foreground: oklch(0.179 0.02 252.2);
+      --sidebar-accent: oklch(0.832 0.085 281.4 / 30%);
+      --sidebar-accent-foreground: oklch(0.179 0.02 252.2);
+      --sidebar-border: oklch(0.928 0.001 252);
+      /* end of tokens/src/scheme.ts */
+    }
+    @variant dark {
+      /* tokens/src/scheme.ts, dark: --background=background --foreground=foreground --surface=card --surface-foreground=card-foreground --surface-secondary=secondary --surface-secondary-foreground=secondary-foreground --surface-tertiary=accent --surface-tertiary-foreground=accent-foreground --overlay=popover --overlay-foreground=popover-foreground --muted=muted-foreground --default=secondary --default-foreground=secondary-foreground --accent=primary --accent-foreground=primary-foreground --field-background=card --field-foreground=foreground --field-placeholder=muted-foreground --field-border=input --success=success --success-foreground=primary-foreground --warning=warning --warning-foreground=primary-foreground --danger=destructive --danger-foreground=primary-foreground --segment=card --segment-foreground=foreground --border=border --separator=border --focus=ring --link=foreground --fill=muted --sidebar=sidebar --sidebar-foreground=sidebar-foreground --sidebar-accent=sidebar-accent --sidebar-accent-foreground=sidebar-accent-foreground --sidebar-border=sidebar-border (bun run tokens:generate) */
+      --background: oklch(0.179 0.02 252.2);
+      --foreground: oklch(0.962 0.011 252.1);
+      --surface: oklch(0.206 0.019 252.1);
+      --surface-foreground: oklch(0.962 0.011 252.1);
+      --surface-secondary: oklch(0.253 0.016 252.4);
+      --surface-secondary-foreground: oklch(0.962 0.011 252.1);
+      --surface-tertiary: oklch(0.33 0.015 252.3);
+      --surface-tertiary-foreground: oklch(0.962 0.011 252.1);
+      --overlay: oklch(0.206 0.019 252.1);
+      --overlay-foreground: oklch(0.962 0.011 252.1);
+      --muted: oklch(0.719 0.012 252.1);
+      --default: oklch(0.253 0.016 252.4);
+      --default-foreground: oklch(0.962 0.011 252.1);
+      --accent: oklch(0.962 0.011 252.1);
+      --accent-foreground: oklch(0.179 0.02 252.2);
+      --field-background: oklch(0.206 0.019 252.1);
+      --field-foreground: oklch(0.962 0.011 252.1);
+      --field-placeholder: oklch(0.719 0.012 252.1);
+      --field-border: oklch(0.314 0.017 251.8);
+      --success: oklch(0.782 0.1307 173);
+      --success-foreground: oklch(0.179 0.02 252.2);
+      --warning: oklch(0.783 0.156 60.7);
+      --warning-foreground: oklch(0.179 0.02 252.2);
+      --danger: oklch(0.829 0.092 13.4);
+      --danger-foreground: oklch(0.179 0.02 252.2);
+      --segment: oklch(0.206 0.019 252.1);
+      --segment-foreground: oklch(0.962 0.011 252.1);
+      --border: oklch(0.314 0.017 251.8);
+      --separator: oklch(0.314 0.017 251.8);
+      --focus: oklch(0.607 0.09 271.7);
+      --link: oklch(0.962 0.011 252.1);
+      --fill: oklch(0.33 0.015 252.3);
+      --sidebar: oklch(0.113 0.011 251.8);
+      --sidebar-foreground: oklch(0.962 0.011 252.1);
+      --sidebar-accent: oklch(0.832 0.085 281.4 / 12%);
+      --sidebar-accent-foreground: oklch(0.962 0.011 252.1);
+      --sidebar-border: oklch(0.314 0.017 251.8);
+      /* end of tokens/src/scheme.ts */
+    }
+  }
+}
+
+/*
+ * The scheme's colors HeroUI Native has no name for: `fill` is the scheme's `muted` (a quiet fill,
+ * since HeroUI's `muted` is a text color), and the sidebar set draws the drawer.
+ */
+@theme inline {
+  --color-fill: var(--fill);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+}
+
+/*
+ * HeroUI Native's controls in the web app's shapes: a button is a rounded rectangle, not a pill,
+ * and an outlined one sits on the card color, as the web app's does.
+ */
+@layer components {
+  .button__root--size-sm,
+  .button__root--size-md {
+    border-radius: var(--radius-lg);
+  }
+  .button__root--size-lg {
+    border-radius: var(--radius-xl);
+  }
+  .button__root--variant-outline {
+    background-color: var(--color-surface);
+  }
+}

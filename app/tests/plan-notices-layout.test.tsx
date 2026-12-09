@@ -1,9 +1,11 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { ownBrowsersAsked } from "./browser-engines";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * Where an organization's plan shows, drawn by a real Chromium with the app's stylesheet: the bar
@@ -17,7 +19,8 @@ import { still } from "./page-still";
  * With OPENBOT_APP_SHOTS=<dir> it also saves each scene and state as plan-<scene>-<state>.png, and
  * the trial's screens in light and dark, wide and on a phone, beside one of the app's own dialogs.
  */
-const asked = process.env.OPENBOT_APP_BROWSER === "1";
+// Opens its own browsers, so it runs where Chromium is selected (browser-engines.ts).
+const asked = ownBrowsersAsked();
 const shots = process.env.OPENBOT_APP_SHOTS;
 
 const APP = join(import.meta.dir, "..");
@@ -300,20 +303,19 @@ describe.skipIf(!asked)("an organization's plan, where people see it", () => {
 });
 
 describe.skipIf(!asked)(
-  "the free trial, wide and on a phone, light and dark",
+  "OpenBot Cloud's sign-in, wide and on a phone, light and dark",
   () => {
     for (const theme of THEMES)
       for (const width of WINDOWS) {
         /*
-         * Found on the end-to-end run: the trial, added to the line under the heading, took it to
-         * three lines and split "usage-" from "based" at a line's end. The line under the heading
-         * keeps its two lines, and the trial is a line of its own with the word whole.
+         * The heading stands alone on one line, the button has one line, and only the "or" sits
+         * between the button and Self-hosted: no line about the trial.
          */
-        test(`OpenBot Cloud's sign-in says the trial tidily, ${theme}, ${width}px`, async () => {
+        test(`OpenBot Cloud's sign-in keeps its heading and button to a line each, ${theme}, ${width}px`, async () => {
           const page = await open("signin", STATES[5], {
             width,
             theme,
-            ready: "[data-testid=cloud-trial-line]",
+            ready: "[data-testid=self-hosted-marks]",
           });
           try {
             await shot(page, `signin-${theme}-${width}`);
@@ -327,27 +329,168 @@ describe.skipIf(!asked)(
                   element.getBoundingClientRect().height / height,
                 );
               };
-              const lede = [...document.querySelectorAll("p")].find((p) =>
-                p.textContent?.startsWith("We run OpenBot for you."),
+              const heading = document.querySelector("h1");
+              const signIn = document.querySelector(
+                "a[href*='hosted/sign-in']",
               );
-              const trial = document.querySelector(
-                "[data-testid=cloud-trial-line]",
-              );
-              const word = [...(trial?.querySelectorAll("span") ?? [])].find(
-                (span) => span.textContent === "usage-based",
-              );
+              const selfHosted = document
+                .querySelector("[data-testid=self-hosted-marks]")
+                ?.closest("button");
               return {
-                lede: lines(lede ?? null),
-                trial: lines(trial),
-                wordWhole: word ? word.getClientRects().length === 1 : false,
-                says: trial?.textContent,
+                heading: lines(heading),
+                says: heading?.textContent,
+                button: signIn?.textContent,
+                between: signIn?.nextElementSibling?.textContent,
+                selfHostedAfterIt:
+                  signIn?.nextElementSibling?.nextElementSibling === selfHosted,
               };
             });
             expect(laid).toEqual({
-              lede: 2,
-              trial: 1,
-              wordWhole: true,
-              says: "New accounts start on a free usage-based trial.",
+              heading: 1,
+              says: "Sign in to OpenBot™",
+              button: "Sign in or start a free trial",
+              between: "or",
+              selfHostedAfterIt: true,
+            });
+            expect(await sideways(page)).toBe(false);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+        /*
+         * The Self-hosted choice in the sign-in column: a button the size of the one above, its
+         * name and the four marks on one line, the marks inside it.
+         */
+        test(`OpenBot Cloud's sign-in draws Self-hosted like the button above it, ${theme}, ${width}px`, async () => {
+          const page = await open("signin", STATES[5], {
+            width,
+            theme,
+            ready: "[data-testid=self-hosted-marks]",
+          });
+          try {
+            const laid = await page.evaluate(() => {
+              const button = document
+                .querySelector("[data-testid=self-hosted-marks]")
+                ?.closest("button");
+              const signIn = document.querySelector(
+                "a[href*='hosted/sign-in']",
+              );
+              const marks = [
+                ...(button?.querySelectorAll("svg[role=img]") ?? []),
+              ];
+              const box = button?.getBoundingClientRect();
+              const above = signIn?.getBoundingClientRect();
+              const within = (element: Element) => {
+                const r = element.getBoundingClientRect();
+                return (
+                  !!box &&
+                  r.left >= box.left &&
+                  r.right <= box.right &&
+                  r.top >= box.top &&
+                  r.bottom <= box.bottom
+                );
+              };
+              const middle = (r: DOMRect | undefined) =>
+                r ? r.top + r.height / 2 : Number.NaN;
+              return {
+                says: button?.textContent,
+                sameSize:
+                  !!box &&
+                  !!above &&
+                  Math.abs(box.height - above.height) < 1 &&
+                  Math.abs(box.width - above.width) < 1,
+                oneLine: marks.every(
+                  (mark) =>
+                    Math.abs(
+                      middle(mark.getBoundingClientRect()) - middle(box),
+                    ) < 2,
+                ),
+                marks: marks.map((mark) => mark.getAttribute("aria-label")),
+                allInside: marks.every(within),
+              };
+            });
+            expect(laid).toEqual({
+              says: "Self-hosted",
+              sameSize: true,
+              oneLine: true,
+              marks: ["AWS", "Azure", "Google Cloud", "Kubernetes"],
+              allInside: true,
+            });
+            expect(await sideways(page)).toBe(false);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+        /*
+         * OpenBot for Business under the ways in: its name and its line a line each, Book a demo on
+         * the same row, the name at the column's left edge and the button at its right, as wide as
+         * the buttons above, and well apart from the ways in above it.
+         */
+        test(`OpenBot Cloud's sign-in sets OpenBot for Business and Book a demo on one row, well under the ways in, ${theme}, ${width}px`, async () => {
+          const page = await open("signin", STATES[5], {
+            width,
+            theme,
+            ready: "#sign-in-business",
+          });
+          try {
+            const laid = await page.evaluate(() => {
+              const heading = document.querySelector("#sign-in-business");
+              const line = heading?.nextElementSibling;
+              const button = heading
+                ?.closest("section")
+                ?.querySelector("button");
+              const signIn = document
+                .querySelector("a[href*='hosted/sign-in']")
+                ?.getBoundingClientRect();
+              const goToIt = [...document.querySelectorAll("p")]
+                .find((p) => p.textContent?.startsWith("Already have OpenBot"))
+                ?.getBoundingClientRect();
+              const block = heading?.parentElement?.getBoundingClientRect();
+              const name = heading?.getBoundingClientRect();
+              const book = button?.getBoundingClientRect();
+              const oneLine = (element: Element | null | undefined) => {
+                if (!element) return false;
+                const height = Number.parseFloat(
+                  getComputedStyle(element).lineHeight,
+                );
+                return (
+                  Math.round(
+                    element.getBoundingClientRect().height / height,
+                  ) === 1
+                );
+              };
+              const middle = (r: DOMRect | undefined) =>
+                r ? r.top + r.height / 2 : Number.NaN;
+              return {
+                says: [
+                  heading?.textContent,
+                  line?.textContent,
+                  button?.textContent,
+                ],
+                nameOneLine: oneLine(heading),
+                lineOneLine: oneLine(line),
+                oneRow: Math.abs(middle(block) - middle(book)) < 2,
+                apart: !!goToIt && !!name && name.top - goToIt.bottom >= 96,
+                leftEdge:
+                  !!name && !!signIn && Math.abs(name.left - signIn.left) < 1,
+                rightEdge:
+                  !!book && !!signIn && Math.abs(book.right - signIn.right) < 1,
+              };
+            });
+            expect(laid).toEqual({
+              says: [
+                "OpenBot™ for Business",
+                "On our cloud or self-hosted.",
+                "Book a demo",
+              ],
+              nameOneLine: true,
+              lineOneLine: true,
+              oneRow: true,
+              apart: true,
+              leftEdge: true,
+              rightEdge: true,
             });
             expect(await sideways(page)).toBe(false);
           } finally {
@@ -384,8 +527,10 @@ describe.skipIf(!asked)(
             try {
               await shot(page, `dialog-${state.name}-${theme}-${width}`);
               const dialog = page.getByRole("dialog");
+              // The dialog at the end says it in one sentence (#2692), as the suite's
+              // plan-free-trial.test.tsx reads it.
               await expect(dialog.textContent()).resolves.toContain(
-                "Your free trial was 500 Bot runs",
+                "All 500 Bot runs in your free trial are used.",
               );
               const link = dialog.getByRole("link", { name: "Add a card" });
               if (state.admin)

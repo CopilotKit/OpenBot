@@ -4,6 +4,8 @@
  * the type the app reads it as, so a change to the app's type fails `tsc` here.
  * Pattern: app/tests/move-to-cloud-settings.test.tsx (`desktopApp()`).
  */
+
+import type { AgentSync } from "@/lib/agent-sync/queries";
 import type {
   beginPlanSignIn,
   ProviderSignIn,
@@ -41,6 +43,78 @@ type DesktopProvider = Pick<
 > & { caution: { says: string; reads_more_at: string } | null };
 
 const MB = 1_000_000;
+
+/**
+ * Coding agents as `desktop_agent_sync::view` answers on a Mac with Claude Code and Codex: Codex
+ * kept in step since an hour ago, Claude Code found and not yet turned on, Cursor not installed.
+ */
+const AGENT_SYNC: AgentSync = {
+  everyMinutes: 60,
+  windowDays: 30,
+  sources: [
+    {
+      id: "claude-code",
+      name: "Claude Code",
+      found: true,
+      on: false,
+      conversations: true,
+      setup: true,
+      syncing: false,
+      lastSyncedAt: null,
+      lastError: null,
+      lastConversations: null,
+      lastSecretsDropped: 0,
+    },
+    {
+      id: "codex",
+      name: "Codex",
+      found: true,
+      on: true,
+      conversations: true,
+      setup: true,
+      syncing: false,
+      lastSyncedAt: Date.now() - 60 * 60 * 1000,
+      lastError: null,
+      lastConversations: 14,
+      lastSecretsDropped: 2,
+    },
+    {
+      id: "cursor",
+      name: "Cursor",
+      found: false,
+      on: false,
+      conversations: true,
+      setup: true,
+      syncing: false,
+      lastSyncedAt: null,
+      lastError: null,
+      lastConversations: null,
+      lastSecretsDropped: 0,
+    },
+  ],
+};
+
+/** `set_agent_sync` as the desktop app answers it: the change, and a tool turned on syncing. */
+function changeAgentSync(args: Record<string, unknown> | undefined): AgentSync {
+  const change = (args ?? {}) as {
+    source?: string;
+    on?: boolean;
+    conversations?: boolean;
+    setup?: boolean;
+  };
+  AGENT_SYNC.sources = AGENT_SYNC.sources.map((source) => {
+    if (source.id !== change.source) return source;
+    const on = change.on ?? source.on;
+    return {
+      ...source,
+      on,
+      conversations: change.conversations ?? source.conversations,
+      setup: change.setup ?? source.setup,
+      syncing: on && !source.on,
+    };
+  });
+  return AGENT_SYNC;
+}
 
 const STATUS = {
   openbotRunning: true,
@@ -190,6 +264,9 @@ export const SCRIPTED: Partial<
       shared: Boolean(args?.share),
       offByEnvironment: false,
     }) satisfies DesktopUsageData,
+  "plugin:openbot-desktop|agent_sync": () => AGENT_SYNC,
+  "plugin:openbot-desktop|set_agent_sync": changeAgentSync,
+  "plugin:openbot-desktop|sync_agents_now": () => AGENT_SYNC,
 };
 
 /** The page commands with no default, and why. */

@@ -1,11 +1,3 @@
-import {
-  IconAlertTriangleFilled,
-  IconChevronRight,
-  IconCircleCheckFilled,
-  IconCloud,
-  IconExternalLink,
-  IconSparkles,
-} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -18,6 +10,14 @@ import {
 } from "react";
 import { HarnessMark } from "@/components/agents/harness-mark";
 import { CopyButton } from "@/components/copy-button";
+import {
+  IconAlertTriangleFilled,
+  IconChevronRight,
+  IconCircleCheckFilled,
+  IconCloud,
+  IconExternalLink,
+  IconSparkles,
+} from "@/components/icons";
 import {
   CHATGPT_DEAD_PAGE,
   ChatGptCodeSteps,
@@ -89,6 +89,7 @@ import {
   loginsHere,
   personalLogins,
   providerById,
+  SIGN_IN_MODELS,
   sharedLogins,
   signInRetired,
   signInWords,
@@ -116,6 +117,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { ClientError } from "@/lib/client";
+import { desktopSignInsQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { markFor } from "@/lib/marks";
@@ -306,19 +308,29 @@ function loginLabel(login: AiConnectionLogin): string {
   }
 }
 
+const NO_SIGN_INS: readonly string[] = [];
+
 /** The ways in this chooser offers for a provider. */
-function loginsFor(provider: AiProvider, mode: ChooserMode) {
+function loginsFor(
+  provider: AiProvider,
+  mode: ChooserMode,
+  served: readonly string[],
+) {
   if (mode.kind === "personal" || mode.kind === "adding")
     return personalLogins(provider, mode.signIns);
   if (mode.share && !mode.inDesktop)
     return sharedLogins(provider, mode.share.signIns);
-  return loginsHere(provider, mode.inDesktop);
+  return loginsHere(provider, mode.inDesktop, served);
 }
 
 /** The provider row's second line: the setup window's, where its sign-in is offered here. */
-function providerSummary(provider: AiProvider, mode: ChooserMode) {
+function providerSummary(
+  provider: AiProvider,
+  mode: ChooserMode,
+  served: readonly string[],
+) {
   if (mode.kind === "organization" && mode.inDesktop) return provider.summary;
-  return isSignIn(loginsFor(provider, mode)[0] ?? null)
+  return isSignIn(loginsFor(provider, mode, served)[0] ?? null)
     ? provider.summary
     : provider.keySummary;
 }
@@ -428,7 +440,9 @@ export function ChooseConnection({
     serverRun && inDesktopWindow ? "browser" : "code";
   const [providerId, setProviderId] = useState<AiProvider["id"] | null>(null);
   const provider = providerById(providerId);
-  const logins = provider ? loginsFor(provider, mode) : [];
+  // The sign-ins Desktop runs that this OpenBot serves: one it doesn't name is not offered.
+  const served = useQuery(desktopSignInsQueryOptions()).data ?? NO_SIGN_INS;
+  const logins = provider ? loginsFor(provider, mode, served) : [];
   const [login, setLogin] = useState<AiConnectionLogin | null>(null);
   const kept = keptSignIn(mode, provider, login);
   // The admin's own sign-in, offered first in the list when it can be shared as it is.
@@ -504,7 +518,7 @@ export function ChooseConnection({
     stopSignIn();
     connect.reset();
     setProviderId(next?.id ?? null);
-    const nextLogins = next ? loginsFor(next, mode) : [];
+    const nextLogins = next ? loginsFor(next, mode, served) : [];
     /*
      * Fixing one connection opens on its own way in, and so does choosing a connected one in the
      * list, which replaces it; anything else on the provider's first.
@@ -521,7 +535,12 @@ export function ChooseConnection({
     const nextKept = keptSignIn(mode, next ?? undefined, nextLogin);
     setApiKey("");
     setBaseUrl(nextPreset?.baseUrl ?? "");
-    setModel(nextKept?.model ?? nextPreset?.model ?? "");
+    setModel(
+      nextKept?.model ??
+        nextPreset?.model ??
+        (next ? SIGN_IN_MODELS[next.id] : "") ??
+        "",
+    );
     setUseSaved(true);
     setSignedIn(nextKept !== null);
     setSignInFailure(null);
@@ -569,11 +588,25 @@ export function ChooseConnection({
    * signed in again, so an upgrade changes nothing, and otherwise the provider's usual one.
    */
   const signInModel = (
-    (provider && login === "oauth" ? ownModel(provider.id) : null) ??
+    (provider && login === "oauth" ? ownModel(provider.id, "oauth") : null) ??
     kept?.model ??
     preset?.model ??
+    // No address of its own to take one from: the model new Bots run on, as AI Gateway names it.
+    (provider ? SIGN_IN_MODELS[provider.id] : undefined) ??
     ""
   ).trim();
+  /*
+   * A named provider's key asks for no model either (Google Gemini, xAI, TrustedRouter,
+   * Privatemode AI): the server reads the provider's listing at its address, and the picker offers
+   * every model in it. The connection names the model a run uses when nobody picked: the one this
+   * provider's key already names where it is being replaced, so an upgrade changes nothing, and
+   * otherwise the preset's. Only an address of the person's own asks for a model by name.
+   */
+  const endpointModel = preset
+    ? (
+        (provider ? ownModel(provider.id, "endpoint") : null) ?? preset.model
+      ).trim()
+    : typedModel;
 
   const ready =
     !!provider &&
@@ -582,21 +615,25 @@ export function ChooseConnection({
       ? usingSaved || typedKey.length > 0
       : login === "endpoint"
         ? isEndpointAddress(address) &&
-          typedModel.length > 0 &&
+          endpointModel.length > 0 &&
           (!preset || usingSaved || typedKey.length > 0)
         : login === "oauth"
           ? signedIn && signInModel.length > 0
           : signedIn);
 
   /**
-   * The model this provider's sign-in already names, in the list or as the connection in use.
+   * The model this provider's sign-in or key already names, in the list or as the connection in
+   * use.
    */
-  function ownModel(id: AiProvider["id"]): string | null {
+  function ownModel(
+    id: AiProvider["id"],
+    way: "oauth" | "endpoint",
+  ): string | null {
     const listed = adding?.connected.find(
-      (entry) => entry.provider === id && entry.login === "oauth",
+      (entry) => entry.provider === id && entry.login === way,
     );
     if (listed) return listed.model;
-    return connection?.provider === id && connection.login === "oauth"
+    return connection?.provider === id && connection.login === way
       ? connection.model
       : null;
   }
@@ -612,7 +649,7 @@ export function ChooseConnection({
         provider: provider.id,
         login,
         baseUrl: address.trim(),
-        model: typedModel,
+        model: endpointModel,
         ...(usingSaved
           ? { useSavedKey: true }
           : typedKey
@@ -756,7 +793,9 @@ export function ChooseConnection({
         // Otherwise the browser comes back to Desktop, and it finishes on its own.
         await finishPlanSignIn(plan);
       } else {
-        const begun = await beginProviderSignIn();
+        const begun = await beginProviderSignIn(
+          provider.id as "xai" | "cloudflare",
+        );
         if (!current()) {
           void cancelProviderSignIn(begun.attemptId).catch(() => {});
           return;
@@ -949,7 +988,16 @@ export function ChooseConnection({
           aria-label="AI provider"
           className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
         >
-          {(provider ? [provider] : AI_PROVIDERS).map((row) => {
+          {(provider
+            ? [provider]
+            : // A row with no way in this page can offer (Cloudflare signs in through Desktop)
+              // would open onto nothing, so it is listed only once it is connected.
+              AI_PROVIDERS.filter(
+                (row) =>
+                  loginsFor(row, mode, served).length > 0 ||
+                  adding?.connected.some((one) => one.provider === row.id),
+              )
+          ).map((row) => {
             // In the list, one already connected reads as connected (adding several).
             const entry = provider
               ? undefined
@@ -996,7 +1044,7 @@ export function ChooseConnection({
                   </ItemTitle>
                   <ItemDescription>
                     {!entry ? (
-                      providerSummary(row, mode)
+                      providerSummary(row, mode, served)
                     ) : entry.ready ? (
                       describeConnection(entry, adding?.owner)?.summary
                     ) : (
@@ -1135,7 +1183,7 @@ export function ChooseConnection({
               </Field>
             ) : null}
 
-            {login === "endpoint" ? (
+            {login === "endpoint" && !preset ? (
               <Field>
                 <FieldLabel htmlFor="ai-connection-model">
                   Model name
@@ -1148,9 +1196,7 @@ export function ChooseConnection({
                     resetFailure();
                     setModel(event.target.value);
                   }}
-                  placeholder={
-                    preset?.model ?? "The name the server knows it by"
-                  }
+                  placeholder="The name the server knows it by"
                   spellCheck={false}
                   value={model}
                 />
@@ -1310,6 +1356,8 @@ const SIGN_IN_SAYS: Record<string, string> = {
   openai:
     "OpenAI opens in your browser. It finishes on its own once you approve.",
   xai: "Authorize OpenBot to use models available to your xAI account.",
+  cloudflare:
+    "Choose one Cloudflare account in your browser and approve the request. Model calls go through that account's AI Gateway and are billed to its credits.",
 };
 
 /**
@@ -1676,6 +1724,7 @@ export function ConnectedRow({
         <IconCircleCheckFilled
           aria-label="Connected"
           className="size-5 text-success"
+          role="img"
         />
       </ItemActions>
     </Item>

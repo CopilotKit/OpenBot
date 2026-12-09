@@ -218,13 +218,16 @@ export function ArtifactsPage({
       {list.isPending ? null : list.error && !artifacts ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {artifactReadRefused(list.error) ??
-            loadFailure(list.error, "Couldn't load your artifacts.")}
+            loadFailure(
+              list.error,
+              "Couldn't load your artifacts. Try again in a moment.",
+            )}
         </p>
       ) : !artifacts || artifacts.length === 0 ? (
         narrowed ? (
           <PageEmpty icon={IconSearch} title="No matches">
             {filter.search
-              ? `No artifact matches “${filter.search}”.`
+              ? `No artifact matches “${filter.search}”. Clear the search to see them all.`
               : `There are no ${kindName(filter.kind ?? "").toLowerCase()} artifacts here.`}
           </PageEmpty>
         ) : (
@@ -308,8 +311,8 @@ function ArtifactTile({
   return (
     <Card
       className={cn(
-        "relative overflow-hidden transition-colors hover:border-ring",
-        open && "border-ring",
+        "relative overflow-hidden transition-colors hover:bg-muted",
+        open && "bg-muted",
       )}
       data-artifact-id={artifact.id}
       data-slot="artifact-tile"
@@ -364,10 +367,7 @@ function ArtifactRow({
     <Item
       aria-current={open || undefined}
       data-artifact-id={artifact.id}
-      className={cn(
-        "cursor-pointer text-left hover:bg-muted",
-        open && "bg-muted",
-      )}
+      className={cn("cursor-pointer text-left", open && "bg-muted")}
       render={<button onClick={() => onOpen(artifact.id)} type="button" />}
       size="sm"
     >

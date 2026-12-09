@@ -18,7 +18,9 @@ import {
   CreateCredentialBody,
   CreateCredentialResponse,
 } from "@/lib/api/generated/credentials/credentials.zod";
+import { ListAssistantImportsResponse } from "@/lib/api/generated/imports/imports.zod";
 import type {
+  AssistantImport,
   Import,
   PersonalAiConnection,
   ReconnectApp,
@@ -40,6 +42,7 @@ import {
   membersResponse,
   organizationMember,
 } from "./organizations-api";
+import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
@@ -317,6 +320,55 @@ function finishedMove(
   } as Import;
 }
 
+/**
+ * A finished import from ChatGPT, as listAssistantImports answers it, with the apps the server
+ * listed to connect again: by OpenBot's own id where it added the app (`composio-gmail`), by the
+ * directory's slug where the person may not add it (`slack`), each saying where it came from.
+ */
+function finishedChatGptImport(reconnect: ReconnectApp[]): AssistantImport {
+  return {
+    id: "aim_4b7c1d2e3f405162",
+    status: "imported",
+    source: "chatgpt",
+    sourceName: "ChatGPT",
+    fileName: "chatgpt-export.zip",
+    sizeBytes: 48_213_337,
+    partBytes: 33_554_432,
+    partCount: 2,
+    maxFileBytes: 10_737_418_240,
+    receivedParts: [1, 2],
+    createdAt: "2026-12-08T09:00:00Z",
+    startedAt: "2026-12-08T09:01:10Z",
+    finishedAt: "2026-12-08T09:02:41Z",
+    reconnect: reconnect.map((app) => ({ ...app, importedFrom: "ChatGPT" })),
+  };
+}
+const IMPORTED_GMAIL: ReconnectApp = {
+  appId: "composio-gmail",
+  appName: "Gmail",
+  iconUrl: GMAIL_ICON,
+};
+const IMPORTED_NOTION: ReconnectApp = {
+  appId: "composio-notion",
+  appName: "Notion",
+};
+const IMPORTED_SLACK: ReconnectApp = { appId: "slack", appName: "Slack" };
+/** Where the walk's Grok Bot export said Example Books was, which nothing answered at. */
+const BOOKS_ADDRESS = "https://mcp.example.com/mcp";
+/** The server's own sentence for an address nothing answered at (`probeRemoteServer`). */
+const BOOKS_UNREACHABLE =
+  "Couldn't reach mcp.example.com. Check the address and try again.";
+/**
+ * An app the import named by its address and couldn't add, because nothing answered there: listed
+ * under the id adding it gives it, with the address, and why.
+ */
+const IMPORTED_BOOKS: ReconnectApp = {
+  appId: "example-books",
+  appName: "Example Books",
+  address: BOOKS_ADDRESS,
+  reason: BOOKS_UNREACHABLE,
+};
+
 const NOT_FOUND = {
   type: "https://open.bot/errors/not-found",
   title: "Not found.",
@@ -352,6 +404,8 @@ const GOOD_KEY = "sk-ant-api03-good";
 class FakeServer {
   /** The person's moves, or null on an OpenBot that takes none. */
   imports: Import[] | null;
+  /** Their imports from other assistants (ChatGPT, Claude, Grok Bot), which every OpenBot takes. */
+  assistantImports: AssistantImport[] = [];
   connected = new Set<string>();
   dismissed: string[] = [];
   /** Every preferences change the app sent, as its body was checked. */
@@ -392,6 +446,8 @@ class FakeServer {
   lockedDown = true;
   /** Holds the directory's answers until released: the seconds a real directory search takes. */
   directoryHeld: Promise<void> | null = null;
+  /** Addresses nothing answers at: adding a server there is refused as OpenBot refuses it. */
+  unreachable = new Set<string>();
 
   constructor(
     imports: Import[] | null,
@@ -456,6 +512,14 @@ class FakeServer {
         }),
       };
     }
+    if (path === `${ORGANIZATION}/assistant-imports` && method === "GET")
+      return {
+        status: 200,
+        json: ListAssistantImportsResponse.parse({
+          items: this.assistantImports,
+          nextCursor: null,
+        }),
+      };
     if (path === `${ME}/connections` && method === "GET")
       return {
         status: 200,
@@ -562,6 +626,18 @@ class FakeServer {
       if (sent.from === "address") {
         const title = String(sent.title);
         this.added.push(`address:${title}`);
+        // Nothing answers there: refused in the words and shape OpenBot's add by address gives.
+        if (this.unreachable.has(String(sent.url)))
+          return {
+            status: 400,
+            json: {
+              type: "https://open.bot/errors/validation-error",
+              title: "The request is invalid.",
+              status: 400,
+              detail: `Couldn't reach ${new URL(String(sent.url)).host}. Check the address and try again.`,
+              code: "VALIDATION_ERROR",
+            },
+          };
         const server = {
           id: title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
           title,
@@ -702,6 +778,7 @@ class FakeServer {
       narration: null,
       skin: "openbot",
       proactive: "on",
+      modelPicker: null,
     });
   }
 }
@@ -1713,6 +1790,7 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
   for (const engine of engines)
     test(`an OpenBot that takes no moves shows none of it, in ${engine}`, async () => {
       const server = new FakeServer(null);
+      server.connected.add("composio-gmail");
       const page = await open("/connections", server, engine);
       try {
         await page.locator('[data-testid="account-composio-gmail"]').waitFor();
@@ -1742,6 +1820,7 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
   for (const engine of engines)
     test(`an OpenBot that isn't OpenBot Cloud is never asked for moves, on any page, in ${engine}`, async () => {
       const server = new FakeServer(null, "member", false);
+      server.connected.add("composio-gmail");
       const page = await open("/", server, engine);
       try {
         // Home, drawn in the frame that carries the reconnect bar, with every read it made answered.
@@ -1767,6 +1846,161 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
       }
     }, 60_000);
 
+  /*
+   * An import from ChatGPT lists the apps the person had connected there on the same list, on any
+   * OpenBot (this one isn't OpenBot Cloud and takes no moves): each row says "From ChatGPT", the
+   * page says where they were connected, and one press on a row starts that app's sign-in.
+   */
+  for (const engine of engines)
+    test(`apps an import from ChatGPT listed are on the list, from ChatGPT, one press each, in ${engine}`, async () => {
+      const server = new FakeServer(null, "member", false);
+      server.assistantImports = [
+        finishedChatGptImport([
+          IMPORTED_GMAIL,
+          IMPORTED_NOTION,
+          IMPORTED_SLACK,
+        ]),
+      ];
+      const page = await open("/", server, engine);
+      try {
+        const bar = page.getByRole("complementary", {
+          name: "Apps to reconnect",
+        });
+        await bar.waitFor();
+        expect(await bar.textContent()).toContain(
+          "3 apps still need reconnecting.",
+        );
+        await bar.getByRole("button", { name: "Reconnect" }).click();
+        await heading(page, "Reconnect your apps");
+        await page
+          .getByText(
+            "These apps were connected in ChatGPT. Connect each one again here.",
+          )
+          .waitFor();
+        for (const app of ["composio-gmail", "composio-notion"]) {
+          expect(await row(page, app).textContent()).toContain("From ChatGPT");
+          await row(page, app)
+            .getByRole("button", { name: "Reconnect" })
+            .waitFor();
+        }
+        // Slack, which only an admin can turn on here, says so and who to ask.
+        await row(page, "slack").getByText(SLACK_WAITS).waitFor();
+        expect(await row(page, "slack").textContent()).toContain(
+          "From ChatGPT",
+        );
+        // Never asked for moves: this OpenBot takes none.
+        expect(server.importAsks).toBe(0);
+        for (const theme of ["light", "dark"] as const)
+          for (const window of [WIDE, PHONE]) {
+            await page.emulateMedia({ colorScheme: theme });
+            await page.setViewportSize(window);
+            await still(page);
+            expect(await measured(page)).toEqual(FINE);
+            await shoot(page, "imported-list", engine, theme, window);
+          }
+        await page.emulateMedia({ colorScheme: "light" });
+        await page.setViewportSize(WIDE);
+
+        // One press: Gmail's page, its sign-in started, and back on the list, connected.
+        await reconnectThrough(
+          page,
+          server,
+          "composio-gmail",
+          "composio-gmail",
+        );
+        await row(page, "composio-gmail").getByText("Reconnected").waitFor();
+        await row(page, "composio-notion")
+          .getByRole("button", { name: "Reconnect" })
+          .waitFor();
+        expect(server.added).toEqual([]);
+        await shoot(page, "imported-list-one-done", engine, "light", WIDE);
+
+        // Connections says it in one row.
+        await page.goto(`${ORIGIN}/connections`);
+        const notice = page.locator("[data-moved-apps-notice]");
+        await notice.waitFor();
+        expect(await notice.textContent()).toContain(
+          "2 apps still need reconnecting",
+        );
+        expect(await notice.textContent()).toContain(
+          "They were connected in ChatGPT.",
+        );
+        await shoot(page, "imported-connections", engine, "light", WIDE);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+  for (const engine of engines)
+    test(`an imported app nothing answers at is on the list, says so plainly when Reconnect can't reach it, and connects once it answers, in ${engine}`, async () => {
+      /*
+       * The end-to-end walk's Grok Bot export named Example Books at an address nothing answered
+       * at. It is listed like every imported app, as Claude Code and Cursor keep a server that
+       * failed to connect listed to reconnect or remove: Reconnect adds it at its address, a server
+       * still out of reach is said on its row with Try again and Dismiss, and once it answers the
+       * same press adds it and it is done.
+       */
+      const server = new FakeServer(null, "admin", false);
+      server.unreachable.add(BOOKS_ADDRESS);
+      server.assistantImports = [
+        finishedChatGptImport([IMPORTED_BOOKS, IMPORTED_GMAIL]),
+      ];
+      const page = await open("/reconnect", server, engine);
+      try {
+        const books = row(page, "example-books");
+        await books.waitFor();
+        expect(await books.textContent()).toContain("From ChatGPT");
+        // Why it couldn't be added at the import, on its row before anything is pressed.
+        await books.getByText(BOOKS_UNREACHABLE).waitFor();
+        await shoot(page, "imported-unreachable", engine, "light", WIDE);
+
+        // Reconnect: added at its address, and still nothing answers there.
+        await books.getByRole("button", { name: "Reconnect" }).click();
+        await page.waitForURL(`${ORIGIN}/reconnect?notAdded=example-books`);
+        await books.getByText(BOOKS_UNREACHABLE).waitFor();
+        await books.getByRole("button", { name: "Try again" }).waitFor();
+        await books
+          .getByRole("button", { name: "Dismiss Example Books" })
+          .waitFor();
+        // Never the generic sentence, never a form to type its address into.
+        expect(await books.textContent()).not.toContain(
+          "Couldn't turn Example Books on here",
+        );
+        expect(server.added).toEqual(["address:Example Books"]);
+        for (const theme of ["light", "dark"] as const)
+          for (const window of [WIDE, PHONE]) {
+            await page.emulateMedia({ colorScheme: theme });
+            await page.setViewportSize(window);
+            await still(page);
+            expect(await measured(page)).toEqual(FINE);
+            await shoot(
+              page,
+              "imported-unreachable-refused",
+              engine,
+              theme,
+              window,
+            );
+          }
+        await page.emulateMedia({ colorScheme: "light" });
+        await page.setViewportSize(WIDE);
+
+        // It answers again: Try again adds it there, and it is done, marked on the list.
+        server.unreachable.clear();
+        await books.getByRole("button", { name: "Try again" }).click();
+        await books.getByText("Reconnected").waitFor();
+        expect(server.added).toEqual([
+          "address:Example Books",
+          "address:Example Books",
+        ]);
+        expect(
+          server.apps.servers?.find((app) => app.id === "example-books"),
+        ).toMatchObject({ url: BOOKS_ADDRESS, title: "Example Books" });
+        await shoot(page, "imported-unreachable-done", engine, "light", WIDE);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
       for (const window of [WIDE, PHONE])
@@ -1788,7 +2022,7 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
             await page.goto(`${ORIGIN}/connections`);
             await page.locator("[data-moved-apps-notice]").waitFor();
             await page
-              .locator('[data-testid="account-composio-notion"]')
+              .locator('[data-testid="account-composio-gmail"]')
               .waitFor();
             expect(await measured(page)).toEqual(FINE);
             await shoot(page, "connections", engine, theme, window);
@@ -1796,7 +2030,7 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
             server.imports = null;
             await page.reload();
             await page
-              .locator('[data-testid="account-composio-notion"]')
+              .locator('[data-testid="account-composio-gmail"]')
               .waitFor();
             await page.waitForTimeout(300);
             await shoot(page, "connections-before", engine, theme, window);

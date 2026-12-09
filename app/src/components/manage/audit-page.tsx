@@ -1,18 +1,8 @@
 import { isOpenBotActor } from "@openbot/shared/openbot-actor";
 import {
-  IconAlertTriangle,
-  IconBan,
-  IconDeviceDesktop,
-  IconDownload,
-  IconEyeOff,
-  IconList,
-  IconRefresh,
-  IconSearch,
-  IconX,
-} from "@/components/icons";
-import {
   keepPreviousData,
   useInfiniteQuery,
+  useQueries,
   useQuery,
 } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
@@ -25,6 +15,18 @@ import {
   withFilters,
 } from "@/components/audit/audit-filters";
 import { AuditTable } from "@/components/audit/audit-table";
+import { useBotPickerKind } from "@/components/filters/choices";
+import {
+  IconAlertTriangle,
+  IconBan,
+  IconDeviceDesktop,
+  IconDownload,
+  IconEyeOff,
+  IconList,
+  IconRefresh,
+  IconSearch,
+  IconX,
+} from "@/components/icons";
 import { PageEmpty, PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,7 +36,7 @@ import type { AuditAnswer, AuditFilterLabels } from "@/lib/audit/ask";
 import {
   CALLS_RECORDED_AS_CHANGES,
   COMPUTER_ACTION_EVENT_TYPES,
-  DID_NOT_HAPPEN_EVENT_TYPES,
+  didNotHappenFilter,
   eventTypeFilter,
   OPENBOT_WORKING_EVENT_TYPES,
   oneRowPerAction,
@@ -42,6 +44,7 @@ import {
 } from "@/lib/audit/outcome";
 import {
   auditEventsQueryOptions,
+  auditVocabularyBotPagesQueryOptions,
   auditVocabularyQueryOptions,
   exportAuditTrail,
 } from "@/lib/audit/queries";
@@ -55,7 +58,7 @@ import {
 } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
-import { organizationMembersQueryOptions } from "@/lib/organizations/queries";
+import { organizationMembersNamedQueryOptions } from "@/lib/organizations/queries";
 import { skillListQueryOptions } from "@/lib/skills/queries";
 import { cn } from "@/lib/utils";
 
@@ -86,7 +89,8 @@ const FILTERS = [
   {
     label: "Did not happen",
     icon: IconAlertTriangle,
-    search: eventTypeFilter(DID_NOT_HAPPEN_EVENT_TYPES),
+    // Its types, and the changes of any type that failed or whose end is unknown.
+    search: didNotHappenFilter(),
   },
   {
     label: "Nobody watching",
@@ -118,6 +122,35 @@ export function withoutOpenBotWorking(search: string): string {
   // A Routines call whose routine change has its own row: one action, drawn once.
   params.set("excludeCalls", CALLS_RECORDED_AS_CHANGES.join(","));
   return `?${params.toString()}`;
+}
+
+/** The longest search the server takes (`search` on listAuditEvents). */
+export const AUDIT_SEARCH_MAX = 200;
+
+/**
+ * A view's query with what was typed in the search box asked for too, for the table and the export
+ * alike, so the count, "No matches" and the file all answer the same search over the whole trail.
+ * Only where the server searches (`auditSearch`): an older one ignores `search`, and its page searches
+ * the rows it has loaded, as it always did.
+ */
+export function withSearch(search: string, typed: string): string {
+  const text = typed.trim().slice(0, AUDIT_SEARCH_MAX);
+  if (!text) return search;
+  const params = new URLSearchParams(
+    search.startsWith("?") ? search.slice(1) : search,
+  );
+  params.set("search", text);
+  return `?${params.toString()}`;
+}
+
+/** `value`, once it has stopped changing for `ms`. */
+function useDebounced<T>(value: T, ms: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return settled;
 }
 
 /**
@@ -177,6 +210,33 @@ export function withPeopleNamed(
       fromPayload;
     return named ? { ...event, startedBy: named } : event;
   });
+}
+
+/**
+ * The people `withPeopleNamed` would put a name to on these rows, by id: whose authority each row a
+ * person started ran on, and a person the payload names by id. What the page asks the members for,
+ * so it reads the people on the rows it shows and nobody else.
+ */
+export function peopleNamedBy(events: readonly AuditEvent[]): string[] {
+  const ids = new Set<string>();
+  for (const event of events) {
+    if ((event.initiatorKind ?? "person") !== "person") continue;
+    const by = event.payload?.by;
+    if (typeof by === "string" && by.trim()) continue;
+    if (event.actorUserId) ids.add(event.actorUserId);
+    const actor =
+      typeof event.payload?.actor === "string"
+        ? event.payload.actor.trim()
+        : "";
+    if (
+      actor &&
+      !NOBODY.has(actor) &&
+      !isOpenBotActor(actor) &&
+      !actor.includes("@")
+    )
+      ids.add(actor);
+  }
+  return [...ids];
 }
 
 /** Admin's "Why?" on a row one of OpenBot's controls decided: see `what-if/why-button.tsx`. */
@@ -255,10 +315,16 @@ export function AuditPage({
       : null;
   // The stored event names and OpenBot's own working are Admin's to read; the personal edition's
   // Activity is anybody's page. Its route has the edition loaded before this draws.
-  const edition = useQuery(deploymentCapabilitiesQueryOptions()).data?.edition;
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
+  const edition = capabilities?.edition;
+  // Whether the server searches the whole trail; an older one leaves the box to the rows loaded.
+  const serverSearch = capabilities?.auditSearch === true;
   const asked = ask ? withFilters(view, chips) : withBot(view, bot);
-  const search = edition === "personal" ? withoutOpenBotWorking(asked) : asked;
+  const viewed = edition === "personal" ? withoutOpenBotWorking(asked) : asked;
   const [query, setQuery] = useState("");
+  // Asked once typing pauses, not at every key.
+  const typed = useDebounced(query, 300);
+  const search = serverSearch ? withSearch(viewed, typed) : viewed;
   // A page at a time, newest first; "Show older events" under the last row asks for the next.
   /*
    * The rows already shown stay while the next filters' rows load, so the toolbar and the chip menu
@@ -273,24 +339,36 @@ export function AuditPage({
     ...skillListQueryOptions(),
     enabled: edition === "personal",
   }).data;
-  // Who started each row, by the address the People page shows: the members, and the reader.
+  /*
+   * Who started each row, by the address the People page shows: the people the rows shown name, read
+   * by their ids a page of rows at a time (one request for each page, a hundred people at most in
+   * each), never the whole organization; and the reader.
+   */
   const organization = useCurrentOrganizationId();
-  const members = useQuery({
-    ...organizationMembersQueryOptions(organization ?? ""),
-    enabled: edition === "team" && organization !== undefined,
-  }).data;
   const reader = useQuery(currentUserQueryOptions()).data;
-  const people = useMemo(
+  const pages = events.data?.pages;
+  const idsByPage = useMemo(
     () =>
-      new Map([
-        // Somebody who hasn't opened OpenBot yet may have no address, and has done nothing here yet.
-        ...(members ?? [])
-          .filter((member) => member.email.trim())
-          .map((member) => [member.id, member.email] as const),
-        ...(reader ? [[reader.id, reader.email] as const] : []),
-      ]),
-    [members, reader],
+      (pages ?? []).map((page) =>
+        peopleNamedBy(page.events).filter((id) => id !== reader?.id),
+      ),
+    [pages, reader?.id],
   );
+  const named = useQueries({
+    queries: idsByPage.map((ids) => ({
+      ...organizationMembersNamedQueryOptions(organization ?? "", ids),
+      enabled:
+        edition === "team" && organization !== undefined && ids.length > 0,
+    })),
+  });
+  const people = new Map([
+    // Somebody who hasn't opened OpenBot yet may have no address, and has done nothing here yet.
+    ...named
+      .flatMap((read) => read.data ?? [])
+      .filter((member) => member.email.trim())
+      .map((member) => [member.id, member.email] as const),
+    ...(reader ? [[reader.id, reader.email] as const] : []),
+  ]);
   const rows = withPeopleNamed(
     withSkillTitles(
       oneRowPerAction(events.data?.pages.flatMap((page) => page.events) ?? []),
@@ -299,6 +377,41 @@ export function AuditPage({
     people,
   );
   const nameFor = useBotNames();
+  /*
+   * The Bot and Person chips search the server a page at a time where this OpenBot pages them, and
+   * keep the name of each Bot and person picked there, since the vocabulary no longer lists them all.
+   * An older OpenBot lists them in the vocabulary, as the chips read them before.
+   */
+  const pickerKind = useBotPickerKind(ask, auditVocabularyBotPagesQueryOptions);
+  const [picked, setPicked] = useState<{
+    bots: Record<string, string>;
+    people: Record<string, string>;
+  }>({ bots: {}, people: {} });
+  const pickers = useMemo(
+    () => ({
+      kind: pickerKind,
+      organizationId: organization,
+      onPicked: (list: "bots" | "people", id: string, label: string) =>
+        setPicked((now) => ({ ...now, [list]: { ...now[list], [id]: label } })),
+    }),
+    [pickerKind, organization],
+  );
+  const chipLabels = useMemo((): AuditFilterLabels => {
+    const base = answer?.labels ?? NO_LABELS;
+    const person = chips.actorUserId;
+    return {
+      ...base,
+      bots: { ...picked.bots, ...base.bots },
+      people: {
+        // Somebody chosen another way (an answer, a link) is named by the address People shows.
+        ...(person && people.has(person)
+          ? { [person]: people.get(person) as string }
+          : {}),
+        ...picked.people,
+        ...base.people,
+      },
+    };
+  }, [answer, picked, chips.actorUserId, people]);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<Failure | null>(null);
   const [exportCapped, setExportCapped] = useState<number | null>(null);
@@ -306,7 +419,8 @@ export function AuditPage({
   /*
    * The same filtered query as the table, downloaded as a file. The server walks every
    * matching page up to its cap, so this stays a single request no matter how many pages
-   * the filter matches; the filename carries the day it was pulled.
+   * the filter matches; the filename carries the day it was pulled. The search is what the box
+   * holds now, even if the table hasn't caught up with the last key yet.
    */
   async function exportCsv() {
     if (exporting) return;
@@ -314,7 +428,9 @@ export function AuditPage({
     setExportError(null);
     setExportCapped(null);
     try {
-      const file = await exportAuditTrail(search);
+      const file = await exportAuditTrail(
+        serverSearch ? withSearch(viewed, query) : search,
+      );
       // A file that stopped early must say so, or it reads as the whole trail.
       if (file.truncatedAt) setExportCapped(file.truncatedAt);
       const blob = new Blob([file.csv], { type: "text/csv;charset=utf-8" });
@@ -412,7 +528,8 @@ export function AuditPage({
               }
               moreToLoad={events.hasNextPage}
               nameFor={nameFor}
-              query={query}
+              // The server has already searched the rows it sent, where it can.
+              query={serverSearch ? "" : query}
               storedNames={edition !== "personal"}
               {...(ask ? { rowAction: whyFor } : {})}
               toolbar={({ count, filters }) => (
@@ -458,6 +575,7 @@ export function AuditPage({
                       <Input
                         aria-label="Search events"
                         className="h-8 pl-8"
+                        maxLength={AUDIT_SEARCH_MAX}
                         onChange={(event) => setQuery(event.target.value)}
                         placeholder="Search events…"
                         type="search"
@@ -483,8 +601,9 @@ export function AuditPage({
                     {ask ? (
                       <AuditFilterChips
                         filters={chips}
-                        labels={answer?.labels ?? NO_LABELS}
+                        labels={chipLabels}
                         nameFor={nameFor}
+                        pickers={pickers}
                         onChange={setChips}
                         onOpen={() => {
                           setVocabularyWanted(true);
@@ -538,7 +657,9 @@ export function AuditPage({
                   ) : null}
                   {rows.length === 0 ? (
                     <PageEmpty icon={IconSearch} title="No matches">
-                      No events match this filter yet.
+                      {serverSearch && typed.trim()
+                        ? "No events match this search."
+                        : "No events match this filter yet."}
                     </PageEmpty>
                   ) : null}
                 </div>

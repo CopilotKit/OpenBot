@@ -9,9 +9,9 @@ import {
   dropRepeatedAppCards,
   groupToolSteps,
   type StepDetails,
+  StepOutput,
   stepDetails,
   summarise,
-  StepOutput,
   ToolActivity,
   type ToolGroup,
   useDrawnTool,
@@ -75,7 +75,7 @@ test("adjacent connector calls fold into one row named after the first", () => {
   });
 });
 
-test("a subtask folds into the same line as the searches beside it, even though the app draws it", () => {
+test("a subtask reads as one of the turn's steps beside the searches, even though the app draws it", () => {
   const subtask = call(
     "subtask",
     "run_subagent",
@@ -90,8 +90,6 @@ test("a subtask folds into the same line as the searches beside it, even though 
     fetch(["https://a.example/1"]),
     text("answer"),
   ];
-  const grouped = groupToolSteps(items, () => true);
-  expect(grouped.map((item) => item.kind)).toEqual(["tools", "text"]);
   const steps = items.slice(0, 3).map((item) => stepDetails(item as ToolItem));
   expect(steps[0]).toMatchObject({
     kind: "subtask",
@@ -201,6 +199,29 @@ test("a tool step is named in words and counted as tools", () => {
       ].map(stepDetails),
     ),
   ).toBe("Searched the web and used 2 tools");
+});
+
+/*
+ * FOUND ON A CHIEF OF STAFF'S FIRST LOOK: its progress row read "Used 2 apps and used 1 tool". Two
+ * phrases in a row with the same verb say it once.
+ */
+test("apps and tools used together say 'used' once", () => {
+  const step = (kind: string, connector?: string) =>
+    ({ kind, label: kind, ...(connector ? { connector } : {}) }) as never;
+  expect(
+    summarise([
+      step("connector", "Gmail"),
+      step("connector", "Slack"),
+      step("tool"),
+    ]),
+  ).toBe("Used 2 apps and 1 tool");
+  expect(summarise([step("connector", "Gmail"), step("tool")])).toBe(
+    "Used Gmail and 1 tool",
+  );
+  // A different verb between them keeps each its own.
+  expect(
+    summarise([step("connector", "Gmail"), step("subtask"), step("tool")]),
+  ).toBe("Used Gmail, ran a subtask and used 1 tool");
 });
 
 test("the tools CopilotKit has a renderer for are the ones the app draws", () => {
@@ -322,7 +343,7 @@ test("the summary says what was done, never which provider searched", () => {
         call("n", "mcp__notion__search", {}, '"x"'),
       ].map(stepDetails),
     ),
-  ).toBe("Used 2 connectors");
+  ).toBe("Used 2 apps");
   expect(
     summarise(
       [call("d", "mcp__google-drive__search_files", {}, '"x"')].map(

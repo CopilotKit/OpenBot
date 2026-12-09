@@ -56,7 +56,7 @@ export function RoutinesHome() {
   const failed = [
     routines.error ? "routines" : null,
     goals.error ? "goals" : null,
-    checkIns.error ? "check-ins" : null,
+    checkIns.error ? "proactive checks" : null,
     shownBots.error || hiddenBots.error ? "Bots" : null,
   ].filter((name): name is string => name !== null);
   const empty = !pending && failed.length === 0 && rows.length === 0;
@@ -64,7 +64,12 @@ export function RoutinesHome() {
   return (
     <PageShell
       description="Your Bots start these on their own: on a schedule, toward a goal, or when something happens."
-      title="Routines"
+      className={
+        empty
+          ? "[&>header]:items-center [&>header]:text-center [&_[data-slot=page-title]]:text-3xl"
+          : undefined
+      }
+      title={empty ? "Give your Bots some work" : "Routines"}
     >
       <RoutineBox
         bots={shownBots.data}

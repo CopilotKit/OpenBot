@@ -382,6 +382,15 @@ docs/kubernetes-upgrades.md covers `bun scripts/update.ts kubernetes plan|apply|
 promotes a release of the `openbot` chart with a backup step; the Upgrades section of each chart's
 guide covers the rest.
 
+BUG REPORTS
+
+Tell them this on any path, and ask whether to keep it. From OpenBot 1.2.14, Report a bug in the
+apps sends the report to CopilotKit, never to their organization's admins, and OpenBot keeps no
+copy. It holds what the person wrote, any files they attach, the app and server versions, and
+request and run ids; no names or email addresses. It is on by default. To turn it off for the whole
+install: OPENBOT_BUG_REPORTS=off in the env file, or `config.bugReports.enabled: false` on Kubernetes
+(`openbot.config.bugReports.enabled: false` for `openbot-bundle`). See docs/configuration.md.
+
 WHAT YOU MUST NOT DO FOR THEM
 - Do not run `copilotkit login` or `copilotkit license --print`; the first signs in as them and the
   second prints their license. Tell them to run both.

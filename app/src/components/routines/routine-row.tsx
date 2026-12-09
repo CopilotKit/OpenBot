@@ -12,6 +12,11 @@ import {
 import { KIND_LABEL } from "@/components/responsibilities/triggers";
 import { useGoalTriggers } from "@/components/responsibilities/use-goal-reads";
 import {
+  blockedLabel,
+  type ProactivityOff,
+  useProactivityOff,
+} from "@/components/suggestions/proactive-panel";
+import {
   Item,
   ItemActions,
   ItemContent,
@@ -100,9 +105,15 @@ export function useRoutineSwitch(row: MergedRoutine) {
         return;
     }
   };
+  const pending = routine.isPending || goal.isPending || checkIn.isPending;
   return {
-    on: switchedOn(row),
-    pending: routine.isPending || goal.isPending || checkIn.isPending,
+    /*
+     * Where the press put it, from the press, until the read that carries it lands: each of these
+     * writes waits for that read before it is done. A refusal ends the write, so the switch goes back
+     * and `failure` says why.
+     */
+    on: pending ? wanted : switchedOn(row),
+    pending,
     failure: error
       ? loadFailure(
           error,
@@ -120,9 +131,16 @@ export function useRoutineSwitch(row: MergedRoutine) {
 export function RoutineSwitch({
   row,
   control,
+  locked = false,
 }: {
   row: MergedRoutine;
   control?: ReturnType<typeof useRoutineSwitch>;
+  /**
+   * The admin turned proactivity off for this person, and this row is a proactive check: the switch
+   * shows off and can't be pressed, as the person's own switch in Notifications does. Their choice is
+   * kept for when the admin turns it back on.
+   */
+  locked?: boolean;
 }) {
   const own = useRoutineSwitch(row);
   const { on, pending, toggle } = control ?? own;
@@ -130,17 +148,21 @@ export function RoutineSwitch({
   return (
     <Switch
       aria-label={rowName(row)}
-      checked={on}
-      disabled={pending}
+      checked={on && !locked}
+      disabled={pending || locked}
       onCheckedChange={toggle}
     />
   );
 }
 
-function RowIcon({ row }: { row: MergedRoutine }) {
+/** Whether this row is a proactive check that proactivity being off for the person stops. */
+const stoppedBy = (row: MergedRoutine, off: ProactivityOff) =>
+  row.kind === "check-in" && off !== null;
+
+function RowIcon({ row, off }: { row: MergedRoutine; off: ProactivityOff }) {
   if (isRunning(row))
     return <IconLoader2 className="animate-spin motion-reduce:animate-none" />;
-  if (isOff(row)) return <IconPlayerPause />;
+  if (isOff(row) || stoppedBy(row, off)) return <IconPlayerPause />;
   switch (row.kind) {
     case "routine":
       return <IconClock />;
@@ -209,11 +231,14 @@ function pausedWhen(row: MergedRoutine): string | null {
 
 /**
  * The line under a row's name, the first of these that applies: running, a warning, paused (with
- * when it would run), and otherwise when it starts and when it runs next.
+ * when it would run), turned off for all the person's Bots (a proactive check, while their admin or
+ * they turned proactivity off: with how often it would look, and never a next run that won't come),
+ * and otherwise when it starts and when it runs next.
  */
 export function routineLine(
   row: MergedRoutine,
   starts: string | null,
+  off: ProactivityOff = null,
 ): { text: string; tone: RowTone } {
   const fact = rowFact(row, starts);
   if (fact.tone === "muted" && fact.text === "Paused") {
@@ -221,6 +246,11 @@ export function routineLine(
     return { text: when ? `Paused · ${when}` : "Paused", tone: "muted" };
   }
   if (fact.tone !== "normal") return fact;
+  const stopped = stoppedBy(row, off) ? blockedLabel(off) : null;
+  if (stopped) {
+    const when = pausedWhen(row);
+    return { text: when ? `${stopped} · ${when}` : stopped, tone: "muted" };
+  }
   const next = nextRunWords(row);
   return {
     text: [fact.text, next].filter(Boolean).join(" · "),
@@ -243,12 +273,17 @@ function RowBody({
   starts: string | null;
 }) {
   const control = useRoutineSwitch(row);
+  const off = useProactivityOff();
+  const locked = row.kind === "check-in" && off === "admin";
   const name = rowName(row);
-  const line = routineLine(row, starts);
+  const line = routineLine(row, starts, off);
   return (
-    <Item data-routine-state={control.on ? "on" : "paused"} size="sm">
+    <Item
+      data-routine-state={control.on && !locked ? "on" : "paused"}
+      size="sm"
+    >
       <ItemMedia variant="icon">
-        <RowIcon row={row} />
+        <RowIcon off={off} row={row} />
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle className="block w-auto truncate" title={name}>
@@ -269,7 +304,7 @@ function RowBody({
         </ItemDescription>
       </ItemContent>
       <ItemActions>
-        <RoutineSwitch control={control} row={row} />
+        <RoutineSwitch control={control} locked={locked} row={row} />
       </ItemActions>
     </Item>
   );

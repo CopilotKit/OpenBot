@@ -3,6 +3,7 @@ import { PLAN_SAVED, readPlan, UPDATE_PLAN_TOOL } from "@openbot/shared/plan";
 import { frameFiring } from "@openbot/shared/routine-firing";
 import type { VisibleChatItem } from "@/components/channels/chat-messages";
 import { latestPlanPerTurn } from "@/components/channels/plan-turns";
+import { groupToolSteps } from "@/components/channels/tool-activity";
 import { foldTurnWork, stepsIn } from "@/components/tasks/turn-work";
 
 /**
@@ -216,24 +217,32 @@ describe("where a job's plan starts", () => {
 });
 
 describe("the plan in a turn's fold", () => {
+  // As the transcript has them: a call drawn as a plain line is a run of lines; the plan is a card.
+  const rows = (items: VisibleChatItem[]) =>
+    groupToolSteps(items, (name) => name === UPDATE_PLAN_TOOL);
+
   test("stays in view while a task's turn runs", () => {
-    const items = latestPlanPerTurn([
-      asked("u1"),
-      plan("p1", ["completed", "in_progress"]),
-      gmail("g1"),
-    ]);
+    const items = rows(
+      latestPlanPerTurn([
+        asked("u1"),
+        plan("p1", ["completed", "in_progress"]),
+        gmail("g1"),
+      ]),
+    );
     const folds = foldTurnWork(items, true);
     expect(folds.inside.has("p1")).toBe(false);
-    expect(folds.inside.has("g1")).toBe(true);
+    expect(folds.inside.has("group:g1")).toBe(true);
   });
 
   test("folds with the work once the answer is in, and is not counted as a step", () => {
-    const items = latestPlanPerTurn([
-      asked("u1"),
-      plan("p1", ["completed", "completed"]),
-      gmail("g1"),
-      said("a1", "Four drafts are in Gmail."),
-    ]);
+    const items = rows(
+      latestPlanPerTurn([
+        asked("u1"),
+        plan("p1", ["completed", "completed"]),
+        gmail("g1"),
+        said("a1", "Four drafts are in Gmail."),
+      ]),
+    );
     const folds = foldTurnWork(items, false, new Set(), "conversation");
     expect(folds.inside.has("p1")).toBe(true);
     const work = folds.at.get("p1");

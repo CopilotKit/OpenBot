@@ -475,6 +475,56 @@ test("a code that can't be made says so", async () => {
   );
 });
 
+/** A Windows computer OpenBot manages, not connected now, in `state`. */
+function managed(state: string, error: string | null = null) {
+  return http.get(
+    "*/api/v2/organizations/:organizationId/windows-computer",
+    () =>
+      HttpResponse.json({
+        ...getGetWindowsComputerResponseMock(),
+        available: false,
+        connected: false,
+        enrolled: false,
+        unavailableReason: "not_enrolled",
+        control: null,
+        machine: { provider: "azure", state, error },
+      }),
+  );
+}
+
+test("a Windows computer OpenBot is creating says so and offers no code", async () => {
+  server.use(managed("creating"));
+  const view = draw();
+  expect(
+    await view.findByText(
+      "OpenBot is creating your Windows computer. This takes a few minutes.",
+    ),
+  ).toBeTruthy();
+  expect(view.queryByRole("button", { name: "Make a code" })).toBeNull();
+});
+
+test("a Windows computer OpenBot couldn't create says to ask an admin and offers no code", async () => {
+  server.use(managed("failed", "Quota exceeded"));
+  const view = draw();
+  expect(
+    await view.findByText(
+      "OpenBot couldn't create your Windows computer. Ask an admin to try again or remove it.",
+    ),
+  ).toBeTruthy();
+  expect(view.queryByRole("button", { name: "Make a code" })).toBeNull();
+});
+
+test("a Windows computer OpenBot made says it connects by itself and offers no code", async () => {
+  server.use(managed("ready"));
+  const view = draw();
+  expect(
+    await view.findByText(
+      "Your Windows computer isn't connected right now. It connects to OpenBot by itself.",
+    ),
+  ).toBeTruthy();
+  expect(view.queryByRole("button", { name: "Make a code" })).toBeNull();
+});
+
 /** The conversation panel's view of the Windows computer (computer-panel.tsx), held by `holder`. */
 function drawPanel(holder: "bot" | "human") {
   const computer = {

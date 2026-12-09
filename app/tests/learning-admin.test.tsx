@@ -197,11 +197,12 @@ test("Automatic learning draws OpenBot's own controls, not the browser's", async
     name: "bot participation",
   });
   expect(participation.getAttribute("data-slot")).toBe("select-trigger");
+  // A Bot picker that searches the server (BotPicker): OpenBot's own button opening a combobox.
   expect(
     view
       .getByRole("combobox", { name: "Show the container for" })
       .getAttribute("data-slot"),
-  ).toBe("select-trigger");
+  ).toBe("button");
   expect(
     view
       .getByRole("checkbox", { name: /Turn on automatic learning/ })

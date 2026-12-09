@@ -21,8 +21,11 @@ function go(name: string): number {
 /** Open a page and crash its renderer, as Chromium does on `chrome://crash`. */
 async function crashRenderer() {
   const page = await browser.newPage();
+  const crashed = page.waitForEvent("crash");
+  // The navigation can end before the renderer dies, or fail as it does: the crash is what is waited for.
   await page.goto("chrome://crash").catch(() => undefined);
-  // The crash is said by now; whatever the test asks of the page next fails as the real ones did.
+  await crashed;
+  // Whatever the test asks of the page next fails as the real ones did.
   await page.evaluate(() => document.title);
 }
 
@@ -92,4 +95,34 @@ test("a reload fails some other way", async () => {
 
 test.skipIf(false)("crashes once, through skipIf", async () => {
   if (go("crashes once, through skipIf") === 1) await crashRenderer();
+});
+
+/*
+ * The words a WebKit crash fails a test with, "Target page, context or browser has been closed",
+ * from a page the test closed itself: no renderer crashed, so the failure is the test's, at once.
+ */
+test("a page closed by the test, not a crash", async () => {
+  go("a page closed by the test, not a crash");
+  const page = await browser.newPage();
+  await page.close();
+  await page.evaluate(() => document.title);
+});
+
+// The engine lists (`test.each(engines)`) the WebKit files are written with.
+test.each(["one"])("crashes once, through each (%s)", async (row) => {
+  if (go(`crashes once, through each (${row})`) === 1) await crashRenderer();
+  const page = await browser.newPage();
+  expect(await page.evaluate(() => 1 + 1)).toBe(2);
+  await page.close();
+});
+
+test.each(["one"])("fails without a crash, through each (%s)", async (row) => {
+  go(`fails without a crash, through each (${row})`);
+  const page = await browser.newPage();
+  expect(await page.evaluate(() => 1 + 1)).toBe(3);
+});
+
+// The rest of bun's `test` is bun's own, and a file using it still loads.
+test.skip("skipped, through skip", () => {
+  go("skipped, through skip");
 });

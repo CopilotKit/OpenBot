@@ -257,7 +257,7 @@ test("a routine, a goal and a check-in are one list, each in four parts", async 
   const checkInRow = view
     .getByText("The launch brief")
     .closest("a, button") as HTMLElement;
-  expect(within(checkInRow).getByText("Check-in")).toBeTruthy();
+  expect(within(checkInRow).getByText("Proactive")).toBeTruthy();
   expect(checkInRow.textContent).toContain("Once a day · Tells you");
   // One list: no heading names a kind.
   expect(view.queryByRole("heading", { name: /Goals|Check-ins/ })).toBeNull();
@@ -554,7 +554,7 @@ test("a schedule's page pauses it, runs it, shows its runs and deletes it", asyn
 
   fireEvent.click(
     details.getByRole("switch", {
-      name: "Enable the routine scheduled Weekdays at 09:00",
+      name: "Turn on the routine scheduled Weekdays at 09:00",
     }),
   );
   await waitFor(() =>

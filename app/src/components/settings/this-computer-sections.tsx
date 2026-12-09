@@ -1,7 +1,9 @@
 import {
   DOESNT_UPDATE_ITSELF,
+  saysInstallFailure,
   type UpdateReadiness,
   updateOffered,
+  updateUnderWay,
 } from "@openbot/shared/desktop-updates";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as React from "react";
@@ -74,7 +76,7 @@ export function ThisComputerSections() {
   if (!data)
     return (
       <p className="text-destructive text-sm" role="alert">
-        Could not read what OpenBot runs on this computer.
+        Couldn't read what OpenBot runs on this computer. Try again in a moment.
       </p>
     );
   const isMeasured = measured.data !== undefined;
@@ -127,10 +129,10 @@ function OpenBotSection({
                           ? null
                           : memory !== null
                             ? `${formatBytes(memory)} in use`
-                            : "Memory could not be measured.",
+                            : "Couldn't measure memory use.",
                       // Restart is the desktop app's supervisor bringing its own processes back.
                       status.openbotRunning && !status.openbotHeld
-                        ? "Started before the desktop app last opened; Stop it and start again to restart."
+                        ? "Started before OpenBot Desktop last opened. Stop it, then start it again to restart."
                         : null,
                     ]
                       .filter(Boolean)
@@ -205,7 +207,7 @@ function IntelligenceSection({
                       ? null
                       : memory !== null
                         ? `${formatBytes(memory)} in use`
-                        : "Memory could not be measured."}
+                        : "Couldn't measure memory use."}
             </ItemDescription>
           </ItemContent>
           <ItemActions>
@@ -388,7 +390,8 @@ export function VersionRow({ status }: { status: DesktopStatus }) {
           : false,
   });
   const progress = offer.data?.installing ?? null;
-  const installing = install.isPending || progress !== null;
+  const movesFirst = offer.data?.movesFirst;
+  const installing = updateUnderWay(install.isPending, progress, movesFirst);
   const found = check.data;
   // An older desktop app doesn't say, and its check answers for itself. No button until the first
   // answer, so a build that doesn't update itself never shows one for a moment.
@@ -419,7 +422,7 @@ export function VersionRow({ status }: { status: DesktopStatus }) {
             {reason(check.error)}
           </ItemDescription>
         )}
-        {install.error && !installing && (
+        {install.error && !installing && saysInstallFailure(movesFirst) && (
           <ItemDescription
             className="line-clamp-none text-destructive"
             role="alert"

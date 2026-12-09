@@ -9,9 +9,12 @@
  *  1. On Claude, Anthropic clears old tool results on its side. Every request carries the edit and
  *     its beta, and the whole history. A proxy in front of Claude that refuses the field is
  *     remembered for the life of the process and gets rule 2 instead.
- *  2. On every other provider the rule runs here, before each model call: past 100,000 input
- *     tokens, the oldest tool results become a short note naming their call until what is sent is
- *     down to 60,000, never the last 10, and only if that frees at least 20,000 tokens. Then the
+ *  2. On every other provider the rule runs here, before each model call: past the trigger, the
+ *     oldest tool results become a short note naming their call until what is sent is down to
+ *     60% of it, never the last 10, and only if that frees at least 20,000 tokens. The trigger is
+ *     late, close to the window of the model the server chose for the run where it says it
+ *     (`openbotContextWindow`, about 367,000 on a 1M window, as Claude Code compacts), and 100,000
+ *     where nobody says (shared/context-window.ts). Anthropic is told the same trigger. Then the
  *     boundary holds until what is sent passes 100,000 again, so the provider's prompt cache is
  *     broken once per clearing rather than on every step (`heldClearing`). `search_tools` results
  *     are never cleared, because they say which tools the Bot may call. Each call keeps a result, so
@@ -39,17 +42,28 @@ import {
   HumanMessage,
   ToolMessage,
 } from "@langchain/core/messages";
+import {
+  CONTEXT_WINDOW_PROP,
+  contextWindowOf,
+  UNKNOWN_WINDOW_TRIGGER_TOKENS,
+} from "../../shared/context-window.ts";
 import { RECALL_EARLIER_RESULTS } from "../../shared/recall-earlier-results.ts";
 import { SEARCH_TOOLS } from "../../shared/tool-search.ts";
 import { links, providerWords, statusOf } from "./errors.ts";
 
-/** Past this many input tokens, old tool results are cleared. */
-export const CLEAR_TRIGGER_TOKENS = 100_000;
 /**
- * Down to this many, and then the boundary is held until the trigger is passed again, so the prefix
- * a provider caches changes once in a long stretch of steps instead of on every one.
+ * Past this many input tokens, old tool results are cleared, on a model whose window nobody said.
+ * Where the server says the window of the model it chose (`openbotContextWindow`), the run clears
+ * late, close to it, as Claude Code does (`clearTriggerFor`, shared/context-window.ts).
  */
-export const LOW_WATERMARK_TOKENS = 60_000;
+export const CLEAR_TRIGGER_TOKENS = UNKNOWN_WINDOW_TRIGGER_TOKENS;
+/**
+ * Down to this share of the trigger, and then the boundary is held until the trigger is passed
+ * again, so the prefix a provider caches changes once in a long stretch of steps instead of on
+ * every one: 60,000 on the 100,000 trigger.
+ */
+export const LOW_WATERMARK_SHARE = 0.6;
+export const LOW_WATERMARK_TOKENS = CLEAR_TRIGGER_TOKENS * LOW_WATERMARK_SHARE;
 /**
  * The tool results that stay whole. Ten rather than Anthropic's default of three: a Bot is told to
  * batch about five reads at once, and a step must see the whole of its latest batch.
@@ -69,21 +83,32 @@ export const CHARS_PER_TOKEN = 2.3;
 export const IMAGE_TOKENS = 1_600;
 
 export const CONTEXT_EDITING_BETA = "context-management-2025-06-27";
-/** Anthropic's context editing, with the same numbers as the local rule. */
-export const CONTEXT_EDITING = {
-  edits: [
-    {
-      type: "clear_tool_uses_20250919" as const,
-      trigger: { type: "input_tokens" as const, value: CLEAR_TRIGGER_TOKENS },
-      keep: { type: "tool_uses" as const, value: KEEP_RESULTS },
-      clear_at_least: {
-        type: "input_tokens" as const,
-        value: CLEAR_AT_LEAST_TOKENS,
+/** Anthropic's context editing, with the same numbers as the local rule, past `trigger`. */
+export function contextEditingFor(trigger: number) {
+  return {
+    edits: [
+      {
+        type: "clear_tool_uses_20250919" as const,
+        trigger: { type: "input_tokens" as const, value: trigger },
+        keep: { type: "tool_uses" as const, value: KEEP_RESULTS },
+        clear_at_least: {
+          type: "input_tokens" as const,
+          value: CLEAR_AT_LEAST_TOKENS,
+        },
+        exclude_tools: NEVER_CLEARED,
       },
-      exclude_tools: NEVER_CLEARED,
-    },
-  ],
-};
+    ],
+  };
+}
+/** Anthropic's context editing on a model whose window nobody said. */
+export const CONTEXT_EDITING = contextEditingFor(CLEAR_TRIGGER_TOKENS);
+
+/** The window the server says the run's model has, or undefined: `openbotContextWindow`. */
+export function runContextWindow(
+  props: Record<string, unknown>,
+): number | undefined {
+  return contextWindowOf(props[CONTEXT_WINDOW_PROP]);
+}
 
 export const RECALL = RECALL_EARLIER_RESULTS;
 
@@ -106,8 +131,45 @@ type Stage = {
 };
 
 /**
+ * After a provider refuses a request as too long and the turn has had no smaller request taken,
+ * the rest of the turn clears past a quarter of what it refused (or of the trigger before, if less):
+ * decisively smaller, as Claude Code compacts a prompt the API refused, so the call asked again
+ * fits the first time. The same share OpenBot uses when it makes room in what every Bot is sent.
+ */
+export const HARDER_SHARE = 0.25;
+
+/**
+ * Where the provider has taken a request this turn, a refused one tells how far below it its window
+ * is: a harder stage then clears just under what was refused, and never past what was taken.
+ */
+export const UNDER_REFUSED_SHARE = 0.9;
+
+/**
+ * The trigger a harder stage clears past, after a request of `refused` tokens was refused. Where the
+ * turn has had a request taken (`accepted`, the largest), the window lies between the two, so: the
+ * least of the trigger, what was taken and just under what was refused. Else a quarter of what was
+ * refused. Then held like stage 0, so a turn refused once does not rewrite the provider's cache on
+ * every later step, and has as much room as it can to grow between clearings. FOUND ON OPENBOT
+ * CLOUD, 8 Dec 2026: a harder stage cleared every result but the last three on every later step,
+ * so a turn refused once rewrote its cache on every call.
+ */
+export function harderTrigger(
+  trigger: number,
+  refused: number,
+  accepted = 0,
+): number {
+  return Math.floor(
+    accepted > 0
+      ? Math.min(trigger, accepted, refused * UNDER_REFUSED_SHARE)
+      : Math.min(trigger, refused) * HARDER_SHARE,
+  );
+}
+
+/**
  * Stage 0 is every call's rule. Stages 1 to 3 are the retries after a provider still refused the
- * request as too long, each harder than the last, as Claude Code retries.
+ * request as too long, each harder than the last, as Claude Code retries. Every stage clears past
+ * its run's trigger (`RunContext.room.trigger`), which a refusal lowers (`harderTrigger`); these
+ * triggers are where nobody says one.
  */
 export const STAGES: readonly Stage[] = [
   {
@@ -116,9 +178,9 @@ export const STAGES: readonly Stage[] = [
     atLeast: CLEAR_AT_LEAST_TOKENS,
     cut: false,
   },
-  { keep: 3, trigger: 0, atLeast: 0, cut: false },
-  { keep: 1, trigger: 0, atLeast: 0, cut: true },
-  { keep: 0, trigger: 0, atLeast: 0, cut: true },
+  { keep: 3, trigger: CLEAR_TRIGGER_TOKENS, atLeast: 0, cut: false },
+  { keep: 1, trigger: CLEAR_TRIGGER_TOKENS, atLeast: 0, cut: true },
+  { keep: 0, trigger: CLEAR_TRIGGER_TOKENS, atLeast: 0, cut: true },
 ];
 export const LAST_STAGE = STAGES.length - 1;
 
@@ -155,9 +217,23 @@ function sizeOf(message: BaseMessage): { chars: number; images: number } {
   }
   const calls = (message as AIMessage).tool_calls;
   // A call carried in the content as a tool_use block is counted there already.
-  if (calls?.length && !hasToolUse(content))
-    chars += JSON.stringify(calls).length;
+  if (calls?.length && !hasToolUse(content)) chars += callChars(calls);
   return { chars, images };
+}
+
+/**
+ * A call's name and arguments, as OpenBot counts a call it sends a Bot when it makes room in what
+ * every Bot is sent, so the two make room at the same place and not a few steps apart, which would
+ * rewrite the provider's cache twice as often.
+ */
+function callChars(
+  calls: readonly { name?: string; args?: unknown }[],
+): number {
+  return calls.reduce(
+    (sum, call) =>
+      sum + (call.name ?? "").length + JSON.stringify(call.args ?? {}).length,
+    0,
+  );
 }
 
 function tokensOf(chars: number, images = 0): number {
@@ -275,6 +351,13 @@ function heldClearing(
   let next = 0;
   let sent = tokensOf(extraChars);
   for (const [index, message] of messages.entries()) {
+    /*
+     * The conversation and the tools, as OpenBot counts what it sends every Bot when it makes room
+     * there, not the instructions: a turn OpenBot carries is held under the same trigger there, and
+     * counted alike here it is not cleared again a few steps earlier at other places. The
+     * instructions fit the room the trigger leaves below the window.
+     */
+    if (message.getType() === "system") continue;
     const size = sizeOf(message);
     sent += tokensOf(size.chars, size.images);
     if (message.getType() === "tool") results.push(index);
@@ -401,12 +484,38 @@ export function cutEarlier(
  */
 export function roomFor(
   messages: readonly BaseMessage[],
-  options: { stage: number; clearsOnServer: boolean; extraChars?: number },
+  options: {
+    stage: number;
+    clearsOnServer: boolean;
+    extraChars?: number;
+    /**
+     * The trigger: the run's model's (`clearTriggerFor`), else `CLEAR_TRIGGER_TOKENS`, lowered by
+     * each refusal (`harderTrigger`). Every stage clears past it, held between clearings.
+     */
+    trigger?: number;
+  },
 ): BaseMessage[] {
   if (options.stage === 0 && options.clearsOnServer) return [...messages];
-  const stage: Stage = STAGES[Math.min(options.stage, LAST_STAGE)];
+  const chosen: Stage = STAGES[Math.min(options.stage, LAST_STAGE)];
+  const trigger = options.trigger || chosen.trigger;
+  const stage = { ...chosen, trigger, low: trigger * LOW_WATERMARK_SHARE };
   const cleared = clearOldResults(messages, stage, options.extraChars ?? 0);
-  return [...(stage.cut ? cutEarlier(cleared) : cleared)];
+  // Cut only once the conversation has passed the trigger, so the cut too holds from step to step.
+  const cut =
+    stage.cut &&
+    conversationTokens(messages, options.extraChars ?? 0) > trigger;
+  return [...(cut ? cutEarlier(cleared) : cleared)];
+}
+
+/** About how many tokens of conversation a request holds, as `heldClearing` counts it. */
+export function conversationTokens(
+  messages: readonly BaseMessage[],
+  extraChars = 0,
+): number {
+  return estimateTokens(
+    messages.filter((message) => message.getType() !== "system"),
+    extraChars,
+  );
 }
 
 // ---- Anthropic's context editing ----
@@ -418,10 +527,16 @@ function addressOf(model: ChatAnthropic): string {
   return model.apiUrl?.trim() || "https://api.anthropic.com";
 }
 
-/** A Claude model with Anthropic's context editing on, unless its address has refused it. */
-export function withContextEditing(model: ChatAnthropic): ChatAnthropic {
+/**
+ * A Claude model with Anthropic's context editing on, past `trigger`, unless its address has
+ * refused it.
+ */
+export function withContextEditing(
+  model: ChatAnthropic,
+  trigger: number = CLEAR_TRIGGER_TOKENS,
+): ChatAnthropic {
   if (editingRefused.has(addressOf(model))) return model;
-  model.contextManagement = CONTEXT_EDITING;
+  model.contextManagement = contextEditingFor(trigger);
   model.betas = [...(model.betas ?? []), CONTEXT_EDITING_BETA];
   return model;
 }

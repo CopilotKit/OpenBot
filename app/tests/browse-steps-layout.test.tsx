@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { test } from "./renderer-crash";
 
 /**
  * A Bot's browse steps, opened in a real conversation in a real browser.
@@ -144,6 +145,15 @@ async function open(
     .getByRole("region", { name: "Conversation" })
     .waitFor({ timeout: 15_000 });
   await page.getByText("You're signed in.").waitFor({ timeout: 15_000 });
+  await style(page);
+  return page;
+}
+
+/**
+ * The app's stylesheet for every class now on the page, and its fonts loaded. Again once a line is
+ * opened: a folded line draws its rows only then (`useDrawnOnceOpened`, tool-line.tsx, #2782).
+ */
+async function style(page: Page) {
   const classes = await page.evaluate(() =>
     [...document.querySelectorAll("[class]")].flatMap((element) => [
       ...element.classList,
@@ -153,7 +163,6 @@ async function open(
     content: await stylesheet([...new Set(classes)]),
   });
   await page.evaluate(() => document.fonts.ready);
-  return page;
 }
 
 const WINDOWS: Window[] = [
@@ -170,13 +179,16 @@ describe.skipIf(!asked)("a Bot's browse steps, opened", () => {
         test(`name each field and button, never what was typed, in ${engine}, ${theme}, ${window.width}px`, async () => {
           const page = await open(engine, theme, window);
           try {
+            // The turn is over (the Bot said "You're signed in."), so its work is one line,
+            // "Worked through 6 steps", as a finished turn's completed tool work is in any
+            // conversation (`foldTurnWork`, chat-transcript.tsx), and a Bot's browser steps are rows
+            // of that line, not a line of their own. Opened, it lists them.
             await page
-              .locator("summary", {
-                hasText: "Browsed the-internet.herokuapp.com",
-              })
+              .locator("summary", { hasText: "Worked through 6 steps" })
               .click();
             const rows = page.locator("details[open] ol > li");
             await rows.first().waitFor({ timeout: 5_000 });
+            await style(page);
             if (shots) {
               mkdirSync(shots, { recursive: true });
               await page.screenshot({

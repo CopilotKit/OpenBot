@@ -5,9 +5,9 @@ import { DemoOrb } from "@/components/onboarding/demo-orb";
 import { useSaveProfileName } from "@/components/settings/profile";
 import { Input } from "@/components/ui/input";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { failureSaid } from "@/lib/load-failure";
 import { StepIntro } from "./onboarding-frame";
 import type { OnboardingStep } from "./onboarding-wizard";
-import { failureSaid } from "@/lib/load-failure";
 
 /**
  * Onboarding's last step: the person's name, and Get started, which saves it and finishes.
@@ -79,7 +79,7 @@ export function useNameStep({
         <p>You can change your name later in Settings.</p>
       </StepIntro>
     ),
-    demo: () => <NameOrb finished={finished} size={128} />,
+    demo: () => <NameOrb finished={finished} size={88} />,
     demoFirst: true,
     primaryForm: formId,
     primaryLabel: finished
@@ -122,7 +122,20 @@ export function NameOrb({
         } as CSSProperties
       }
     >
-      <DemoOrb size={size} state={finished ? "done" : "listening"} />
+      <span className="flex flex-col items-center gap-6">
+        <DemoOrb size={size} state={finished ? "done" : "listening"} />
+        {/*
+         * The question Home opens on, under the orb as the design draws this step: where the name is
+         * about to take somebody. Part of the picture, so a screen reader hears the step's heading
+         * rather than a second one.
+         */}
+        <span
+          aria-hidden="true"
+          className="text-2xl hidden max-w-xs text-center font-semibold tracking-tight text-balance lg:block"
+        >
+          Hi, what would you like to work on?
+        </span>
+      </span>
     </span>
   );
 }

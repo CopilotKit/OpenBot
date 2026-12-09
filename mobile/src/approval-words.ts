@@ -66,6 +66,7 @@ function settingsAsk(
           invite: "invite someone to your organization",
           change_role: "change someone's role in your organization",
           remove: "remove someone from your organization",
+          cancel_invitation: "cancel an invitation to your organization",
         }[String(asked)] ?? "change people in your organization"
       );
     case "manage_teams":
@@ -76,8 +77,123 @@ function settingsAsk(
           move: "move a team",
           add_member: "add someone to a team",
           remove_member: "take someone out of a team",
+          leave: "leave a team",
+          delete: "delete a team",
         }[String(asked)] ?? "change your organization's teams"
       );
+    case "manage_skills": {
+      const change =
+        target && typeof target === "object"
+          ? (target as { change?: { bot?: { name?: unknown } } }).change
+          : undefined;
+      const bot =
+        typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      return (
+        {
+          give_to_bot: `give ${bot || "a Bot"} a skill`,
+          take_from_bot: `take a skill from ${bot || "a Bot"}`,
+          set_bots: "choose which Bots offer a skill",
+          set_teams: "choose which teams can use a skill",
+          delete: "delete a skill",
+          save_for_everyone: "write a skill for everyone",
+        }[String(asked)] ?? "change skills"
+      );
+    }
+    case "review_learned_skills":
+      return (
+        {
+          approve: "approve and publish a learned skill",
+          reject: "reject a proposed skill",
+          set_sharing: "change who else's Bots use your skills",
+          open_skill: "open a skill to everyone's Bots",
+          close_skill: "keep a skill to your own Bots",
+          ask_to_share: "ask an admin to share a skill",
+          auto_approve: "change how new skills are approved",
+          turn_on_learning: "turn on automatic learning",
+          turn_off_learning: "turn off automatic learning",
+          set_who_approves: "change who approves learned skills",
+          approve_sharing: "share a skill with every Bot",
+          decline_sharing: "decline sharing a skill",
+          learn_now: "look for new skills now",
+        }[String(asked)] ?? "change learned skills"
+      );
+    case "manage_memory": {
+      const change =
+        target && typeof target === "object"
+          ? (target as { change?: { bot?: { name?: unknown } } }).change
+          : undefined;
+      const bot =
+        typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      return (
+        {
+          update: "change a memory",
+          turn_off: "turn off a memory",
+          turn_on: "turn on a memory",
+          add_source: `let ${bot || "a Bot"} learn from an app`,
+          sync_source: "read a memory source now",
+          remove_source: "remove a memory source",
+        }[String(asked)] ?? "change your memory"
+      );
+    }
+    case "manage_app_for_org":
+      return (
+        {
+          approve_request: "approve a request for an app",
+          dismiss_request: "dismiss a request for an app",
+          withdraw_request: "withdraw your request for an app",
+          owner_grants: "change who can give an app to a Bot",
+          every_bot: "change whether every Bot gets an app",
+          account_mode: "change whose account an app uses",
+          turn_off: "turn an app off for everyone",
+          component_bots: "change which Bots can display a component",
+          save_component: "save a draft of a component",
+          publish_component: "publish or unpublish a component",
+          team_grants: "change which teams get an app",
+        }[String(asked)] ?? "change your organization's apps"
+      );
+    case "manage_organization":
+      return (
+        {
+          rename: "rename your organization",
+          default_ai: "change your organization's default AI",
+          revoke_key: "revoke one of your organization's keys",
+          reset_computer: "reset a computer",
+          update_computer: "update a computer",
+          stop_person_computers: "stop someone's computers",
+        }[String(asked)] ?? "change your organization"
+      );
+    default:
+      return undefined;
+  }
+}
+
+/** The Routines app (`routines/<tool>`), whose screen tools are named by what they act on. */
+const ROUTINES_APP = "routines";
+
+/**
+ * What a Routines tool that does what a Routines screen does asks to do, by what it acts on: "run
+ * “Morning brief” now", "delete the goal “Ship 1.3”". Undefined for the other Routines tools. A copy of
+ * `routinesAsk` in shared/tool-name.ts: the phone read "run routine on routines".
+ */
+function routinesAsk(tool: string, target: unknown): string | undefined {
+  const subject =
+    target && typeof target === "object"
+      ? (target as { change?: { subject?: { name?: unknown } } }).change
+          ?.subject
+      : undefined;
+  const name =
+    typeof subject?.name === "string" && subject.name.trim()
+      ? `“${subject.name.trim()}”`
+      : null;
+  switch (tool) {
+    case "run_routine":
+      return name ? `run ${name} now` : "run a routine now";
+    case "delete_goal":
+      return name ? `delete the goal ${name}` : "delete a goal";
+    case "update_check_in":
+      return name ? `change the check-in ${name}` : "change a check-in";
+    case "delete_check_in":
+      return name ? `remove the check-in ${name}` : "remove a check-in";
     default:
       return undefined;
   }
@@ -101,6 +217,13 @@ export function approvalAsk(action: ApprovalActionWords): string {
     const ask = settingsAsk(
       action.toolRef.slice(SETTINGS_APP.length + 1),
       action.args,
+      action.target,
+    );
+    if (ask) return ask;
+  }
+  if (action.toolRef.startsWith(`${ROUTINES_APP}/`)) {
+    const ask = routinesAsk(
+      action.toolRef.slice(ROUTINES_APP.length + 1),
       action.target,
     );
     if (ask) return ask;
@@ -133,17 +256,89 @@ export function offersStandingRule(action: ApprovalActionWords): boolean {
   );
 }
 
-/** The answers the phone offers, in the order it shows them. */
-export type PhoneDecision = "allow_once" | "allow_always" | "deny";
-export const DECISION_LABELS: Record<PhoneDecision, string> = {
-  allow_once: "Allow once",
-  allow_always: "Always allow this scope",
-  deny: "Deny",
+/** The answers a request takes, as the web app's card offers them (app/src/components/approvals/inline-approval.tsx). */
+export type PhoneDecision =
+  | "allow_once"
+  | "allow_conversation"
+  | "allow_always"
+  | "deny"
+  | "handled";
+
+/** What each answer is called, what it does, and what the answered line says: the web app's `CHOICE_WORDS`. */
+export const DECISION_WORDS: Record<
+  PhoneDecision,
+  { label: string; description: string; done: string }
+> = {
+  allow_once: {
+    label: "Allow once",
+    description: "The Bot does it this time. You're asked again next time.",
+    done: "Allowed once",
+  },
+  allow_conversation: {
+    label: "Allow for this conversation",
+    description:
+      "The Bot does it now, and again in this conversation without asking.",
+    done: "Allowed for this conversation",
+  },
+  allow_always: {
+    label: "Always allow here",
+    description: "The Bot does it now, and here without asking from now on.",
+    done: "Always allowed",
+  },
+  deny: {
+    label: "Deny",
+    description: "The Bot doesn't do it, and is told you said no.",
+    done: "Denied",
+  },
+  handled: {
+    label: "I did it myself",
+    description: "You've done it, so the Bot carries on from there.",
+    done: "Done by you",
+  },
 };
+
+export const DECISION_LABELS: Record<PhoneDecision, string> = {
+  allow_once: DECISION_WORDS.allow_once.label,
+  allow_conversation: DECISION_WORDS.allow_conversation.label,
+  allow_always: DECISION_WORDS.allow_always.label,
+  deny: DECISION_WORDS.deny.label,
+  handled: DECISION_WORDS.handled.label,
+};
+
+/** A step the person is asked to do themselves, not to allow (`hand_off`). */
+export function handsOff(action: ApprovalActionWords): boolean {
+  return action.policy?.behaviour === "hand_off";
+}
+
+/**
+ * The answers offered, in the web app's order: for a hand-off, I did it myself and Don't do it; otherwise Allow once,
+ * the two standing answers where the server takes them, and Deny.
+ */
 export function approvalChoices(action: ApprovalActionWords): PhoneDecision[] {
+  if (handsOff(action)) return ["handled", "deny"];
   return offersStandingRule(action)
-    ? ["allow_once", "allow_always", "deny"]
+    ? ["allow_once", "allow_conversation", "allow_always", "deny"]
     : ["allow_once", "deny"];
+}
+
+/** An answer's name on this request: Deny reads "Don't do it" on a hand-off, as on the web app. */
+export function decisionLabel(
+  action: ApprovalActionWords,
+  choice: PhoneDecision,
+): string {
+  return handsOff(action) && choice === "deny"
+    ? "Don't do it"
+    : DECISION_LABELS[choice];
+}
+
+/** Under the request's title: why it asks, or for a hand-off, that it is the person's to do. */
+export function approvalCaption(
+  action: ApprovalActionWords,
+): string | undefined {
+  return (
+    action.policy?.reason ??
+    (handsOff(action) ? "This one is yours to do." : undefined)
+  );
 }
 
 /** One row of a change: the setting's name on its screen, and its value before and after, in words. */
@@ -157,6 +352,12 @@ export type ChangeRow = {
 export type ApprovalChange = {
   summary: string;
   rows: ChangeRow[];
+  /**
+   * The rows are values, each with nothing before it: running a routine now changes nothing about
+   * the routine, so what the run does and where it posts are drawn as they are, as the web card's
+   * `RunRoutineApproval` draws them, never as "Not set" over the value.
+   */
+  values?: true;
   /** Who it reaches: the sentence, up to 12 people by name, and how many more. */
   affected?: { summary: string; people: string[]; more: number };
 };
@@ -178,8 +379,17 @@ function inWords(value: unknown): string | null {
   return JSON.stringify(value);
 }
 
-/** The change a settings approval would make, or null when it isn't one. */
-export function approvalChange(target: unknown): ApprovalChange | null {
+/** Running a routine now, by the ref its approval names it by. */
+const RUN_ROUTINE_REF = `${ROUTINES_APP}/run_routine`;
+
+/**
+ * The change a settings approval would make, or null when it isn't one. `toolRef` names the tool:
+ * a routine's Run now carries values, not a change.
+ */
+export function approvalChange(
+  target: unknown,
+  toolRef?: string,
+): ApprovalChange | null {
   const value =
     target && typeof target === "object"
       ? (target as { change?: unknown }).change
@@ -201,6 +411,13 @@ export function approvalChange(target: unknown): ApprovalChange | null {
         ];
       })
     : [];
+  if (toolRef === RUN_ROUTINE_REF)
+    return {
+      summary: change.summary,
+      rows: given.filter((row) => row.after?.trim()),
+      values: true,
+      ...affectedOf(change.affected),
+    };
   const rows =
     given.length > 0 ? given : differing(change.before, change.after);
   return {
@@ -263,8 +480,260 @@ const INTERNAL_ARGS = new Set([
   "contentDigest",
 ]);
 
+/** OpenBot's or the run's argument, never the app's: a handle, or a reserved `__` key. */
+function internalArg(key: string): boolean {
+  return INTERNAL_ARGS.has(key) || key.startsWith("__");
+}
+
 /** Argument words a person reads in capitals. */
 const ACRONYMS: Record<string, string> = { url: "URL", id: "ID" };
+
+/** What a structured message carries for its shape, not its words: a block's `type`, a run's `style`. */
+const STRUCTURE_KEYS = new Set(["type", "style", "emoji", "verbatim"]);
+
+/** Argument words that name text: copies of `MESSAGE_WORDS` and `TITLE_WORDS` in shared/tool-name.ts. */
+const TEXT_WORDS = new Set([
+  "text",
+  "message",
+  "body",
+  "content",
+  "markdown",
+  "html",
+  "comment",
+  "blocks",
+  "subject",
+  "title",
+  "summary",
+  "name",
+]);
+
+/** What the server shows in place of a value too deep to put on a card. */
+const CUT = "…";
+
+const wordList = (text: string) => words(text).split(" ").filter(Boolean);
+const upperFirst = (text: string) =>
+  text.charAt(0).toUpperCase() + text.slice(1);
+const keyWords = (key: string) =>
+  wordList(key)
+    .map((word) => ACRONYMS[word] ?? word)
+    .join(" ");
+
+/**
+ * A value as a person reads it, never as JSON: text wherever it sits, a list of words as a list, a
+ * yes or no as one, and a structure with no words in it by its settings' names, a list of edits by
+ * what each changes. A copy of `readableValue` in shared/tool-name.ts, and of what it calls.
+ */
+function readableValue(value: unknown, depth = 0): string {
+  if (value === undefined || value === null || depth > 6) return "";
+  if (typeof value === "string") return value === CUT ? "" : value;
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "number") return String(value);
+  if (Array.isArray(value)) {
+    if (value.length > 0 && value.every(operationOf))
+      return operationLines(value, depth).join("\n");
+    const flat = value.every(
+      (entry) => typeof entry !== "object" || entry === null,
+    );
+    return value
+      .map((entry) => readableValue(entry, depth + 1))
+      .filter(Boolean)
+      .join(flat ? ", " : "\n");
+  }
+  if (typeof value === "object") {
+    if (!carriesWords(value, undefined, depth))
+      return settingLines(value as Record<string, unknown>, depth).join("\n");
+    return Object.entries(value)
+      .filter(([key]) => !STRUCTURE_KEYS.has(key) && !internalArg(key))
+      .map(([, entry]) => readableValue(entry, depth + 1))
+      .filter(Boolean)
+      .join("\n");
+  }
+  return "";
+}
+
+function carriesWords(
+  value: unknown,
+  key: string | undefined,
+  depth: number,
+): boolean {
+  if (depth > 6) return false;
+  if (typeof value === "string")
+    return (
+      /\s/.test(value.trim()) ||
+      (key !== undefined &&
+        value !== CUT &&
+        wordList(key).some((word) => TEXT_WORDS.has(word)))
+    );
+  if (Array.isArray(value))
+    return value.some((entry) => carriesWords(entry, key, depth + 1));
+  if (value && typeof value === "object")
+    return Object.entries(value).some(
+      ([name, entry]) =>
+        !STRUCTURE_KEYS.has(name) &&
+        !internalArg(name) &&
+        carriesWords(entry, name, depth + 1),
+    );
+  return false;
+}
+
+function known(value: unknown, depth = 0): boolean {
+  if (value === undefined || value === null || depth > 6) return false;
+  if (typeof value === "string") return value !== CUT && value !== "";
+  if (Array.isArray(value))
+    return value.some((entry) => known(entry, depth + 1));
+  if (typeof value === "object")
+    return Object.entries(value).some(
+      ([key, entry]) => !internalArg(key) && known(entry, depth + 1),
+    );
+  return true;
+}
+
+function codeWords(text: string): string {
+  return /^[A-Z][A-Z\d]*(?:_[A-Z\d]+)+$/.test(text) ? words(text) : text;
+}
+
+function namesFields(key: string): boolean {
+  return wordList(key).some((word) => word === "fields" || word === "mask");
+}
+
+function fieldNames(text: string): string {
+  let flat = text.replace(/\s+/g, "");
+  for (let pass = 0; pass < 4 && flat.includes("("); pass++)
+    flat = flat.replace(/[\w.]+\(([^()]*)\)/g, "$1");
+  if (!/^[A-Za-z*][\w.*]*(?:,[A-Za-z*][\w.*]*)*$/.test(flat)) return text;
+  const names = flat
+    .split(",")
+    .map((path) => path.split(".").pop() ?? "")
+    .map((leaf) => (leaf === "*" ? "everything" : words(leaf)))
+    .filter(Boolean);
+  return [...new Set(names)].join(", ");
+}
+
+type Setting = { label: string; detail: string; nested: boolean };
+
+function settingOf(
+  key: string,
+  value: unknown,
+  depth: number,
+  keepUnknown: boolean,
+): Setting | undefined {
+  if (internalArg(key) || value === undefined || value === null) return;
+  if (key === "type")
+    return typeof value === "string" && known(value)
+      ? { label: codeWords(value), detail: "", nested: false }
+      : undefined;
+  if (STRUCTURE_KEYS.has(key)) return;
+  const label = keyWords(key);
+  if (!known(value) && !keepUnknown) return;
+  const leaves =
+    typeof value !== "object" ||
+    Object.values(value).every(
+      (entry) => typeof entry !== "object" || entry === null,
+    );
+  if (depth > 6 || (leaves && !known(value)))
+    return { label, detail: "", nested: false };
+  if (typeof value === "string")
+    return {
+      label,
+      detail: namesFields(key)
+        ? fieldNames(value)
+        : /\s/.test(value.trim())
+          ? `“${value.trim()}”`
+          : codeWords(value),
+      nested: false,
+    };
+  if (typeof value === "boolean")
+    return { label, detail: value ? "yes" : "no", nested: false };
+  if (typeof value === "number")
+    return { label, detail: String(value), nested: false };
+  return {
+    label,
+    detail: settingsPhrase(value, depth, keepUnknown),
+    nested: true,
+  };
+}
+
+function phraseOf(setting: Setting | undefined): string {
+  if (!setting) return "";
+  if (!setting.detail) return setting.label;
+  if (!setting.label) return setting.detail;
+  return setting.nested
+    ? `${setting.label} (${setting.detail})`
+    : `${setting.label} ${setting.detail}`;
+}
+
+function settingsPhrase(
+  value: unknown,
+  depth: number,
+  keepUnknown: boolean,
+): string {
+  if (depth > 6) return "";
+  if (Array.isArray(value))
+    return value
+      .map((entry) => settingsPhrase(entry, depth + 1, keepUnknown))
+      .filter(Boolean)
+      .join("; ");
+  if (value && typeof value === "object")
+    return Object.entries(value)
+      .map(([key, entry]) =>
+        phraseOf(settingOf(key, entry, depth + 1, keepUnknown)),
+      )
+      .filter(Boolean)
+      .join(", ");
+  if (!known(value)) return "";
+  if (typeof value === "string") return codeWords(value);
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  return String(value);
+}
+
+function settingLines(value: Record<string, unknown>, depth: number): string[] {
+  return Object.entries(value).flatMap(([key, entry]) => {
+    const setting = settingOf(key, entry, depth + 1, true);
+    if (!setting) return [];
+    const label = upperFirst(setting.label);
+    return [setting.detail ? `${label}: ${setting.detail}` : label];
+  });
+}
+
+function operationOf(
+  entry: unknown,
+): [string, Record<string, unknown>] | undefined {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return;
+  const keys = Object.keys(entry);
+  if (keys.length !== 1) return;
+  const name = keys[0] ?? "";
+  const body = (entry as Record<string, unknown>)[name];
+  if (
+    wordList(name).length < 2 ||
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body)
+  )
+    return;
+  return [name, body as Record<string, unknown>];
+}
+
+function operationLines(value: unknown[], depth: number): string[] {
+  const counted = new Map<string, number>();
+  for (const entry of value) {
+    const operation = operationOf(entry);
+    if (!operation) continue;
+    const [name, body] = operation;
+    const fields = Object.entries(body).find(
+      ([key, field]) => namesFields(key) && typeof field === "string",
+    );
+    const detail =
+      typeof fields?.[1] === "string"
+        ? fieldNames(fields[1])
+        : settingsPhrase(body, depth + 2, false);
+    const said = upperFirst(words(name));
+    const line = detail ? `${said}: ${detail}` : said;
+    counted.set(line, (counted.get(line) ?? 0) + 1);
+  }
+  return [...counted].map(([line, times]) =>
+    times > 1 ? `${line} (${times} times)` : line,
+  );
+}
 
 /**
  * What an action would send, as labelled lines, for an approval that carries no change: "Text: hello",
@@ -275,27 +744,40 @@ export function approvalDetails(
 ): { label: string; value: string }[] {
   if (!args || typeof args !== "object" || Array.isArray(args)) return [];
   return Object.entries(args).flatMap(([key, value]) => {
-    if (INTERNAL_ARGS.has(key) || value === undefined || value === null)
-      return [];
-    const text =
-      typeof value === "string"
-        ? value
-        : typeof value === "boolean"
-          ? value
-            ? "Yes"
-            : "No"
-          : typeof value === "number"
-            ? String(value)
-            : Array.isArray(value) &&
-                value.every((entry) => typeof entry === "string")
-              ? value.join(", ")
-              : JSON.stringify(value, null, 2);
-    const said = words(key)
-      .split(" ")
-      .filter(Boolean)
-      .map((word) => ACRONYMS[word] ?? word)
-      .join(" ");
-    const label = said ? said.charAt(0).toUpperCase() + said.slice(1) : key;
+    if (internalArg(key) || value === undefined || value === null) return [];
+    const text = readableValue(value);
+    if (!text) return [];
+    const said = keyWords(key);
+    const label = said ? upperFirst(said) : key;
     return [{ label, value: text }];
   });
+}
+
+/**
+ * What the decision card in a chat shows under the request's title. `caption` is why it asks, or
+ * the change's summary when nothing says why. `lead` is the summary when the caption is taken: a
+ * routine's Run now never drops "…now, for real", which Needs you shows too. `lines` are what the
+ * run does and where it posts for a Run now, labelled values for an action that carries no change,
+ * none for a settings change. `stacked` puts each label over its value, as Needs you does: a Run
+ * now's labels ("Where it posts") don't fit beside the value in the narrow card.
+ */
+export function approvalCard(action: ApprovalActionWords): {
+  caption?: string;
+  lead?: string;
+  lines: { label: string; value: string }[];
+  stacked?: true;
+} {
+  const caption = approvalCaption(action);
+  const change = approvalChange(action.target, action.toolRef);
+  if (!change) return { caption, lines: approvalDetails(action.args) };
+  if (!change.values) return { caption: caption ?? change.summary, lines: [] };
+  return {
+    caption: caption ?? change.summary,
+    ...(caption ? { lead: change.summary } : {}),
+    stacked: true,
+    lines: change.rows.map((row) => ({
+      label: row.label,
+      value: row.after ?? "",
+    })),
+  };
 }

@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { ComputerBlocked } from "@/components/computer/computer-blocked";
 import { IconArrowLeft } from "@/components/icons";
-import { PageRows } from "@/components/layout/page-shell";
+import { PageCard, PageRows } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Item, ItemContent } from "@/components/ui/item";
@@ -121,7 +121,7 @@ export function TeachSteps({ state }: { state: BrowserApiState }) {
           </Button>
         }
       >
-        <PageRows className="mt-0 w-full max-w-md shadow-lg">
+        <PageCard className="w-full max-w-md">
           <Item
             size="sm"
             render={
@@ -152,7 +152,7 @@ export function TeachSteps({ state }: { state: BrowserApiState }) {
             choice={choice}
             recording={false}
           />
-        </PageRows>
+        </PageCard>
       </Slide>
     );
   } else if (live) {
@@ -161,7 +161,7 @@ export function TeachSteps({ state }: { state: BrowserApiState }) {
         title="Recording in your browser"
         description="Do the task in your browser. When you're done, press Stop at the top of the tab and save."
       >
-        <PageRows className="mt-0 w-full max-w-md shadow-lg">
+        <PageRows className="mx-0 mt-0 w-full max-w-md">
           <RecordingRow
             recording={recording}
             whileRecording={
@@ -191,7 +191,7 @@ export function TeachSteps({ state }: { state: BrowserApiState }) {
         description="Recording starts as your browser opens. When you're done, press Stop at the top of the tab and save."
         onBack={() => setStep(2)}
       >
-        <div className="flex h-40 w-full max-w-md flex-col items-center justify-center gap-3 rounded-xl border border-foreground/20 border-dashed bg-background/50">
+        <div className="flex h-40 w-full max-w-md flex-col items-center justify-center gap-3 rounded-xl border border-border border-dashed bg-background">
           <Button
             disabled={recording.starting}
             onClick={() => void recording.record()}
@@ -219,7 +219,7 @@ export function TeachSteps({ state }: { state: BrowserApiState }) {
         }
         action={<Button onClick={() => setStep(2)}>Record another</Button>}
       >
-        <PageRows className="mt-0 w-full max-w-md shadow-lg">
+        <PageRows className="mx-0 mt-0 w-full max-w-md">
           <StoppedRow stopped={stopped} />
         </PageRows>
       </Slide>
@@ -259,7 +259,7 @@ function StepDots({ step }: { step: Step }) {
         <span
           key={each}
           className={cn(
-            "h-1.5 rounded-full transition-all",
+            "h-1.5 rounded-full transition-[width,background-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
             each === step ? "w-5 bg-foreground" : "w-1.5 bg-foreground/20",
           )}
         />
@@ -298,7 +298,7 @@ function SavedStep({
         </div>
       }
     >
-      <PageRows className="mt-0 w-full max-w-md shadow-lg">
+      <PageRows className="mx-0 mt-0 w-full max-w-md">
         <StoppedRow stopped={stopped} />
         {learning.loaded ? (
           <>

@@ -2,7 +2,11 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
-import type { RoutineRecord, RoutineRunRecord } from "@/lib/routines/queries";
+import {
+  conversationOpens,
+  type RoutineRecord,
+  type RoutineRunRecord,
+} from "@/lib/routines/queries";
 import { runSourceLabel } from "@/lib/routines/run-source";
 import { cn } from "@/lib/utils";
 import { useRoutineRuns } from "./use-routine-runs";
@@ -131,7 +135,7 @@ const RUN_STATUS: Record<
     dot: "bg-warning",
     className: "text-warning",
   },
-  waiting: { text: "Waiting for you", dot: "bg-sky-500", className: "" },
+  waiting: { text: "Waiting for you", dot: "bg-warning", className: "" },
 };
 
 /** How a run's status reads on its row. Nothing for one a newer server sends that this app doesn't know. */
@@ -177,7 +181,7 @@ export function RoutineRuns({ routine }: { routine: RoutineRecord }) {
             <span className="text-muted-foreground">
               {runSourceLabel(run.source)} · {relativeTime(run.startedAt)}
             </span>
-            {routine.conversation.gone ? null : (
+            {conversationOpens(routine) ? (
               <Link
                 className="text-muted-foreground underline underline-offset-2 hover:text-foreground"
                 params={{ channelId: routine.conversation.id }}
@@ -185,7 +189,7 @@ export function RoutineRuns({ routine }: { routine: RoutineRecord }) {
               >
                 Open conversation
               </Link>
-            )}
+            ) : null}
             {run.error ? (
               <span className="basis-full text-muted-foreground">
                 {run.error}

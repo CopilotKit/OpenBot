@@ -1,21 +1,27 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, linkOptions, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import {
-  IconBolt,
-  IconChevronRight,
-  IconFileOff,
-  IconPencil,
-} from "@/components/icons";
+import { IconBolt, IconFileOff, IconPencil } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import {
+  BotRows,
+  switchedOn,
+  useBotCalled,
+} from "@/components/manage/bot-switch-rows";
+import { PagedBots } from "@/components/manage/paged-bots";
+import { DeleteRow } from "@/components/routines/delete-row";
 import { SkillAgents } from "@/components/skills/skill-agents";
 import { SkillFields } from "@/components/skills/skill-fields";
-import { SkillOverview, skillByline } from "@/components/skills/skill-overview";
+import {
+  SkillFiles,
+  SkillOverview,
+  skillByline,
+} from "@/components/skills/skill-overview";
 import { SkillTeamGrantsRow } from "@/components/team-grants/team-grants-row";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,19 +32,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemTitle,
-} from "@/components/ui/item";
-import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
-import { grantRoster } from "@/lib/agents/grant-roster";
 import { useBotListScope } from "@/lib/agents/list-scope";
-import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
@@ -82,15 +78,12 @@ export function SkillPage({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const skillList = useQuery(skillListQueryOptions());
-  // Under Admin, every Bot in the organization (lib/agents/list-scope.tsx).
+  // Under Admin, every Bot in the organization (lib/agents/list-scope.tsx), a page at a time.
   const scope = useBotListScope();
-  const roster = useQuery(agentListQueryOptions(false, scope));
-  const agents = roster.data;
-  /* The ones this person has hidden, so a grant one of them holds still has its switch here. */
-  const { data: hiddenAgents } = useQuery(agentListQueryOptions(true, scope));
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
   const [error, setError] = useState<Failure | null>(null);
   const [removing, setRemoving] = useState(false);
+  const called = useBotCalled();
 
   const setGrant = useMutation({
     ...setPluginGrantMutationOptions(queryClient),
@@ -145,11 +138,6 @@ export function SkillPage({
     );
   }
 
-  const bots = grantRoster({
-    roster: agents ?? [],
-    hidden: hiddenAgents ?? [],
-    holders: skill.grantedTo,
-  });
   /* Every Bot's switch and Delete: Admin, or the personal edition's one person. */
   const manages = place === "admin" || paths.edition === "personal";
   const yours = !!me && skill.ownerUserId === me.id;
@@ -185,8 +173,7 @@ export function SkillPage({
             cancel: (
               <Button
                 render={(props) => <Link {...props} {...here} replace />}
-                size="sm"
-                variant="ghost"
+                variant="outline"
               >
                 Cancel
               </Button>
@@ -217,13 +204,20 @@ export function SkillPage({
         ) : undefined
       }
       backButton={back}
-      description={skillByline(skill, me?.id, paths.edition)}
+      description={
+        <>
+          {skill.summary && (
+            <span className="block text-foreground">{skill.summary}</span>
+          )}
+          <span className="block">
+            {skillByline(skill, me?.id, paths.edition)}
+          </span>
+        </>
+      }
       title={skill.title}
     >
-      <div className="flex flex-col gap-6">
-        {skill.summary ? <p className="text-sm">{skill.summary}</p> : null}
-        <SkillOverview skill={skill} />
-      </div>
+      <SkillOverview skill={skill} />
+      <SkillFiles skill={skill} />
 
       {error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
@@ -233,7 +227,7 @@ export function SkillPage({
 
       {/* Their own skill on their own Bots: what a person may grant in the team edition. */}
       {!manages && yours ? (
-        <PageSection>
+        <PageSection title="Bots">
           <SkillAgents grantedTo={skill.grantedTo} slug={skill.slug} />
         </PageSection>
       ) : null}
@@ -249,98 +243,90 @@ export function SkillPage({
             }
             title="Bots"
           >
-            {/* A roster that couldn't be read is not a roster of none. */}
-            {agents === undefined && roster.error ? (
-              <p className="mt-4 text-destructive text-sm" role="alert">
-                {loadFailure(
-                  roster.error,
-                  "Couldn't load your Bots. Try again in a moment.",
-                )}
-              </p>
-            ) : null}
-            {bots.length === 0 ? (
-              agents === undefined ? null : (
+            {/*
+             * A page at a time, by name, with a search that asks the server, and anybody hidden
+             * from this person's list who offers it first (`PagedBots`, `grantRoster`). A list that
+             * couldn't be read says so; it is not a list of none.
+             */}
+            <PagedBots
+              empty={
                 <PageEmpty icon={IconBolt} title="No Bots yet">
                   Create a Bot to offer this skill.
                 </PageEmpty>
-              )
-            ) : (
-              <PageRows>
-                {bots.map((bot, index) => {
-                  const held = skill.grantedTo.includes(bot.id);
-                  return (
-                    <div key={bot.id}>
-                      <Item size="sm">
-                        <ItemContent>
-                          <ItemTitle>{bot.name}</ItemTitle>
-                          <ItemDescription>
-                            {bot.hidden ? "Hidden from your roster. " : ""}
-                            {held
-                              ? "Offers this skill."
-                              : "Doesn't offer this skill."}
-                          </ItemDescription>
-                        </ItemContent>
-                        <ItemActions>
-                          {/*
-                           * Binary and immediate: it takes effect when switched and there is no save.
-                           * Disabled only while its own write is in flight, so switching one Bot does
-                           * not freeze the rest of the list.
-                           */}
-                          <Switch
-                            aria-label={`${bot.name} offers ${skill.title}`}
-                            checked={held}
-                            disabled={
-                              setGrant.isPending &&
-                              setGrant.variables?.agentId === bot.id
-                            }
-                            onCheckedChange={(next) => {
-                              setError(null);
-                              setGrant.mutate({
-                                agentId: bot.id,
-                                granted: next,
-                                kind: "skill",
-                                ref: skill.slug,
-                              });
-                            }}
-                          />
-                        </ItemActions>
-                      </Item>
-                      {index !== bots.length - 1 && <Separator />}
-                    </div>
-                  );
-                })}
-              </PageRows>
-            )}
+              }
+              holders={skill.grantedTo}
+              scope={scope}
+            >
+              {({ bots, more }) => (
+                /*
+                 * A row per Bot saying whose it is, each person's copy of one Bot gathered under one
+                 * row (`BotRows`): under Admin this is every Bot in the organization, and a list of
+                 * names alone drew "General Assistant" once per person.
+                 */
+                <BotRows
+                  bots={bots}
+                  copies={(group, partial) =>
+                    switchedOn(
+                      group,
+                      (bot) => skill.grantedTo.includes(bot.id),
+                      partial,
+                    )
+                  }
+                  more={more}
+                  row={(bot) => {
+                    const held = skill.grantedTo.includes(bot.id);
+                    return {
+                      note: `${bot.hidden ? "Hidden from your roster. " : ""}${
+                        held
+                          ? "Offers this skill."
+                          : "Doesn't offer this skill."
+                      }`,
+                      /*
+                       * Binary and immediate: it takes effect when switched and there is no save.
+                       * Disabled only while its own write is in flight, so switching one Bot does not
+                       * freeze the rest of the list.
+                       */
+                      action: (
+                        <Switch
+                          aria-label={`${called(bot)} offers ${skill.title}`}
+                          checked={held}
+                          disabled={
+                            setGrant.isPending &&
+                            setGrant.variables?.agentId === bot.id
+                          }
+                          onCheckedChange={(next) => {
+                            setError(null);
+                            setGrant.mutate({
+                              agentId: bot.id,
+                              granted: next,
+                              kind: "skill",
+                              ref: skill.slug,
+                            });
+                          }}
+                        />
+                      ),
+                    };
+                  }}
+                />
+              )}
+            </PagedBots>
           </PageSection>
 
-          {/* A row that opens the confirmation, as deleting a Bot is on its own page. */}
           <PageSection title="Manage">
             <PageRows>
-              {/* Teams are the team edition's: with one person there is nobody to grant a skill to. */}
-              {paths.edition === "team" ? (
+              {paths.edition === "team" && (
                 <SkillTeamGrantsRow
                   separator="after"
                   skillId={skill.slug}
                   title={skill.title}
                 />
-              ) : null}
-              <Item
-                render={
-                  <button onClick={() => setRemoving(true)} type="button" />
-                }
-                size="sm"
-              >
-                <ItemContent>
-                  <ItemTitle>Delete</ItemTitle>
-                  <ItemDescription>
-                    People can't run it any more, and no Bot offers it. You
-                    can't undo this.
-                  </ItemDescription>
-                </ItemContent>
-                <ItemActions>
-                  <IconChevronRight className="size-4 text-muted-foreground" />
-                </ItemActions>
-              </Item>
+              )}
+              <DeleteRow
+                title="Delete skill"
+                label="Delete skill"
+                description="People can’t run this skill anymore, and no Bot offers it."
+                onClick={() => setRemoving(true)}
+              />
             </PageRows>
           </PageSection>
 
@@ -349,7 +335,7 @@ export function SkillPage({
               <DialogHeader>
                 <DialogTitle>Delete {skill.title}?</DialogTitle>
                 <DialogDescription>
-                  People can't run it any more, and no Bot offers it. You can't
+                  People can't run it anymore, and no Bot offers it. You can't
                   undo this.
                 </DialogDescription>
               </DialogHeader>

@@ -16,6 +16,11 @@ import {
   tableDataToTSV,
   defaultTranslations as words,
 } from "streamdown";
+import {
+  addressForOutside,
+  publicAppAddress,
+  usePublicAppAddress,
+} from "@/lib/public-address";
 import { cn } from "@/lib/utils";
 
 /**
@@ -69,7 +74,7 @@ function markdownLink(text: string, address: string): string {
   return `[${label}](${destination})`;
 }
 
-function readCell(cell: Element): Cell {
+function readCell(cell: Element, publicAddress: string | null): Cell {
   let markdown = "";
   let text = "";
   const walk = (node: Node) => {
@@ -88,11 +93,16 @@ function readCell(cell: Element): Cell {
       return;
     }
     // The address the link opens, written in full: a page of the app is a path on screen, and a file
-    // is read somewhere else, where only the whole address leads back.
-    const address =
-      element instanceof HTMLAnchorElement && element.getAttribute("href")
-        ? element.href
+    // is read somewhere else, where only the whole address leads back. That is this OpenBot's own
+    // web address, never the page's: in OpenBot Desktop the page is served from this computer, and
+    // `/routines` was written as `http://127.0.0.1:62378/routines` (OpenBot Desktop 1.2.14).
+    const href =
+      element instanceof HTMLAnchorElement
+        ? element.getAttribute("href")
         : null;
+    const address = href
+      ? addressForOutside(href, publicAddress, element.baseURI)
+      : null;
     if (address) {
       const said = linkWords(element);
       markdown += markdownLink(said, address);
@@ -109,12 +119,29 @@ function readCell(cell: Element): Cell {
   };
 }
 
-function readTable(table: HTMLTableElement) {
-  const headers = [...table.querySelectorAll("thead th")].map(readCell);
+function readTable(table: HTMLTableElement, publicAddress: string | null) {
+  const read = (cell: Element) => readCell(cell, publicAddress);
+  const headers = [...table.querySelectorAll("thead th")].map(read);
   const rows = [...table.querySelectorAll("tbody tr")].map((row) =>
-    [...row.querySelectorAll("th, td")].map(readCell),
+    [...row.querySelectorAll("th, td")].map(read),
   );
   return { headers, rows };
+}
+
+/** The table as HTML for the copy's rich form, its links written as {@link readCell} writes them. */
+export function tableHtml(
+  table: HTMLTableElement,
+  publicAddress: string | null,
+): string {
+  const copy = table.cloneNode(true) as HTMLTableElement;
+  for (const link of copy.querySelectorAll("a[href]")) {
+    const href = link.getAttribute("href") ?? "";
+    link.setAttribute(
+      "href",
+      addressForOutside(href, publicAddress, table.baseURI),
+    );
+  }
+  return copy.outerHTML;
 }
 
 function toMarkdown(headers: string[], rows: string[][]): string {
@@ -133,13 +160,18 @@ function toMarkdown(headers: string[], rows: string[][]): string {
   ].join("\n");
 }
 
-/** The table, written out in a format, links and all. */
+/**
+ * The table, written out in a format, links and all. A link to a page of the app is written on
+ * `publicAddress`, this OpenBot's own web address (lib/public-address.ts), or as a path where it
+ * has none.
+ */
 export function writeTable(
   table: HTMLTableElement,
   format: Format,
   separator: CSVSeparator = ",",
+  publicAddress: string | null = publicAppAddress(undefined),
 ): string {
-  const { headers, rows } = readTable(table);
+  const { headers, rows } = readTable(table, publicAddress);
   if (format === "markdown")
     return toMarkdown(
       headers.map((cell) => cell.markdown),
@@ -217,6 +249,20 @@ function useMenu() {
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, []);
+  // Escape closes an open menu and puts focus back on the button that opened it, so the keyboard
+  // has a way out the mouse doesn't need. It stops there: a menu inside the full-screen view closes
+  // without closing the view too.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopImmediatePropagation();
+      setOpen(false);
+      ref.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [open]);
   return { open, setOpen, ref };
 }
 
@@ -226,11 +272,11 @@ function useMenu() {
  * icons ignore).
  */
 const BUTTON =
-  "cursor-pointer p-1 text-muted-foreground transition-all hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50";
+  "cursor-pointer rounded-md p-1 text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50";
 const MENU =
   "absolute top-full right-0 z-20 mt-1 min-w-[120px] overflow-hidden rounded-md border border-border bg-background shadow-lg";
 const MENU_ITEM =
-  "w-full px-3 py-2 text-left text-sm transition-colors hover:bg-muted/40";
+  "w-full px-3 py-2 text-left text-sm outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40";
 
 /*
  * The one change from Streamdown's look: a body cell sits at the top of its row. Streamdown leaves a
@@ -286,6 +332,7 @@ const ICONS = {
 function CopyMenu() {
   const { isAnimating, controls } = useContext(StreamdownContext);
   const { open, setOpen, ref } = useMenu();
+  const publicAddress = usePublicAppAddress();
   const [copied, setCopied] = useState(false);
   const timer = useRef(0);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -294,12 +341,19 @@ function CopyMenu() {
     const table = tableOf(ref.current);
     if (!table || !navigator.clipboard?.write) return;
     try {
-      const text = writeTable(table, format, csvSeparator(controls));
+      const text = writeTable(
+        table,
+        format,
+        csvSeparator(controls),
+        publicAddress,
+      );
       await navigator.clipboard.write([
         new ClipboardItem({
           "text/plain": new Blob([text], { type: "text/plain" }),
           // The rich form is the table itself, which keeps its links as links.
-          "text/html": new Blob([table.outerHTML], { type: "text/html" }),
+          "text/html": new Blob([tableHtml(table, publicAddress)], {
+            type: "text/html",
+          }),
         }),
       ]);
       setCopied(true);
@@ -315,6 +369,7 @@ function CopyMenu() {
       <button
         className={BUTTON}
         disabled={isAnimating}
+        aria-expanded={open}
         onClick={() => setOpen(!open)}
         title={words.copyTable}
         type="button"
@@ -356,6 +411,7 @@ function CopyMenu() {
 function DownloadMenu() {
   const { isAnimating, controls } = useContext(StreamdownContext);
   const { open, setOpen, ref } = useMenu();
+  const publicAddress = usePublicAppAddress();
 
   const download = (format: "markdown" | "csv") => {
     const table = tableOf(ref.current);
@@ -363,7 +419,7 @@ function DownloadMenu() {
     const csv = format === "csv";
     save(
       `${filename(controls)}.${csv ? "csv" : "md"}`,
-      writeTable(table, format, csvSeparator(controls)),
+      writeTable(table, format, csvSeparator(controls), publicAddress),
       csv ? "text/csv" : "text/markdown",
     );
     setOpen(false);
@@ -374,6 +430,7 @@ function DownloadMenu() {
       <button
         className={BUTTON}
         disabled={isAnimating}
+        aria-expanded={open}
         onClick={() => setOpen(!open)}
         title={words.downloadTable}
         type="button"
@@ -427,6 +484,40 @@ function Fullscreen({
 }) {
   const { isAnimating } = useContext(StreamdownContext);
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const view = useRef<HTMLDivElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
+  // The view is a modal: focus moves into it when it opens, Tab stays inside it, and focus goes back
+  // to the button that opened it when it closes. Otherwise a keyboard is left on a button the view
+  // now covers, and Tab walks the page hidden underneath.
+  useEffect(() => {
+    if (!open) return;
+    const opener = trigger.current;
+    close.current?.focus();
+    const keepFocusInside = (event: KeyboardEvent) => {
+      if (event.key !== "Tab" || !view.current) return;
+      const focusable = [
+        ...view.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+        ),
+      ];
+      const first = focusable[0];
+      const last = focusable.at(-1);
+      if (!first || !last) return;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", keepFocusInside);
+    return () => {
+      document.removeEventListener("keydown", keepFocusInside);
+      opener?.focus();
+    };
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const release = holdScrolling();
@@ -446,6 +537,7 @@ function Fullscreen({
         className={BUTTON}
         disabled={isAnimating}
         onClick={() => setOpen(true)}
+        ref={trigger}
         title={words.viewFullscreen}
         type="button"
       >
@@ -462,6 +554,7 @@ function Fullscreen({
               onKeyDown={(event) => {
                 if (event.key === "Escape") setOpen(false);
               }}
+              ref={view}
               role="dialog"
             >
               {/* biome-ignore lint/a11y/noStaticElementInteractions: only keeps a press inside the view from closing it, as Streamdown's does. */}
@@ -476,15 +569,17 @@ function Fullscreen({
                   {showCopy ? <CopyMenu /> : null}
                   {showDownload ? <DownloadMenu /> : null}
                   <button
-                    className="rounded-md p-1 text-muted-foreground transition-all hover:bg-muted hover:text-foreground"
+                    className="rounded-md p-1 text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
                     onClick={() => setOpen(false)}
+                    ref={close}
                     title={words.exitFullscreen}
                     type="button"
                   >
                     <Icon d={ICONS.close} />
                   </button>
                 </div>
-                <div className="flex-1 overflow-auto p-4 pt-0 [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10">
+                {/* `relative` for the same reason as the table's own scroller: see `MarkdownTable`. */}
+                <div className="relative flex-1 overflow-auto p-4 pt-0 [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10">
                   <table
                     className={cn(
                       "w-full border-collapse border border-border",
@@ -590,8 +685,21 @@ export function MarkdownTable({
           ) : null}
         </div>
       ) : null}
+      {/*
+       * `relative` IS LOAD-BEARING: IT KEEPS WHAT IS IN THE TABLE INSIDE THE BOX THAT SCROLLS IT.
+       *
+       * A long table scrolls inside this box, cut to `tableMaxHeight`. Something positioned
+       * absolutely in a cell is not cut by a box that is not itself positioned: it belongs to the
+       * nearest one that is, which is the message's bubble, outside this box and outside the
+       * bubble's own `overflow-hidden`. A document link's type for a screen reader is such a thing
+       * (`sr-only` in `markdown.tsx`), a pixel wide, sitting where its row would be if the table were
+       * drawn whole. Nothing shows, but the conversation scrolls to reach it: a reply with a long table
+       * of Slides and Docs links left the conversation ending in screens of empty space under its
+       * newest turn, the table's whole height of them, every time it was opened (OpenBot 1.2.8,
+       * a routine's daily briefing).
+       */}
       <div
-        className="border-collapse overflow-x-auto overflow-y-auto rounded-md border border-border bg-background"
+        className="relative border-collapse overflow-x-auto overflow-y-auto rounded-md border border-border bg-background"
         ref={scroller}
         style={height ? { maxHeight: height } : undefined}
       >

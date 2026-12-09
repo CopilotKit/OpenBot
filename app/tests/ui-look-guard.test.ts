@@ -223,9 +223,10 @@ const CLEAN = [
   // the allowlist. Until then conversation-row-text.test.ts holds them at 12px.
   // The message box.
   "components/channels/composer/composer.tsx",
-  // Home, and a Bot's tile on it and on Bots.
+  // Home, a Bot's tile on it and on Bots, and its note about a Bot at work.
   "routes/_authed/_app/index.tsx",
   "components/agents/agent-card.tsx",
+  "components/channels/working-now.tsx",
   // Choosing a Bot for a new conversation.
   "routes/_authed/_app/channel/new.tsx",
   "components/channels/recipient-field.tsx",

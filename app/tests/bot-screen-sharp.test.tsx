@@ -9,6 +9,7 @@ import type {
   WebSocketRoute,
 } from "playwright-core";
 import { compile } from "tailwindcss";
+import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
@@ -168,8 +169,12 @@ afterAll(async () => {
 
 /** The Bot's page as a JPEG `width` pixels wide, drawn by the browser at the scale that makes it so. */
 const pictures = new Map<string, string>();
-async function picture(engine: string, width: number): Promise<string> {
-  const key = `${engine}-${width}`;
+async function picture(
+  engine: string,
+  width: number,
+  type: "jpeg" | "png" = "jpeg",
+): Promise<string> {
+  const key = `${engine}-${width}-${type}`;
   const kept = pictures.get(key);
   if (kept) return kept;
   const browser = browsers.get(engine);
@@ -181,8 +186,11 @@ async function picture(engine: string, width: number): Promise<string> {
   try {
     const page = await context.newPage();
     await page.setContent(COMPUTER_PAGE);
-    const jpeg = await page.screenshot({ type: "jpeg", quality: 90 });
-    const base64 = jpeg.toString("base64");
+    const shot =
+      type === "png"
+        ? await page.screenshot({ type: "png" })
+        : await page.screenshot({ type: "jpeg", quality: 90 });
+    const base64 = shot.toString("base64");
     pictures.set(key, base64);
     return base64;
   } finally {
@@ -208,10 +216,22 @@ function computer(
   // In the order they were asked for, as a stream is: a picture that takes longer to make never
   // overtakes the one after it.
   let queue = Promise.resolve();
+  // Once the screen has said it draws PNG (`lossless`, when hello offered it), every frame is the still page's, lossless.
+  let lossless = false;
+  let lastWidth: number = PAGE.width;
   const frame = (socket: WebSocketRoute, width: number) => {
-    const made = picture(engine, width);
+    lastWidth = width;
+    const format = lossless ? "png" : "jpeg";
+    const made = picture(engine, width, format);
     queue = queue.then(async () =>
-      socket.send(JSON.stringify({ type: "frame", data: await made, ...PAGE })),
+      socket.send(
+        JSON.stringify({
+          type: "frame",
+          data: await made,
+          ...PAGE,
+          ...(format === "png" ? { format } : {}),
+        }),
+      ),
     );
     return queue;
   };
@@ -219,6 +239,11 @@ function computer(
     socket.onMessage((message) => {
       const parsed = JSON.parse(String(message)) as Sent;
       sent.push(parsed);
+      if (parsed.type === "lossless" && hello.lossless === true) {
+        lossless = true;
+        void frame(socket, lastWidth);
+        return;
+      }
       if (parsed.type !== "view-size") return;
       const scale = Math.min(
         1,
@@ -354,6 +379,31 @@ function colourAt(page: Page, point: { x: number; y: number }) {
   );
 }
 
+/** Whether the screen shows `png` exactly: the canvas holds its pixels, every one of them the same. */
+function showsExactly(page: Page, png: string) {
+  return page.evaluate(async (data) => {
+    const canvas = document.querySelector(
+      '[aria-label="The Bot\'s screen"] canvas',
+    ) as HTMLCanvasElement;
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    if (canvas.width !== image.naturalWidth) return false;
+    const copy = new OffscreenCanvas(image.naturalWidth, image.naturalHeight);
+    const context = copy.getContext("2d");
+    if (!context) return false;
+    context.drawImage(image, 0, 0);
+    const want = context.getImageData(0, 0, copy.width, copy.height).data;
+    const have = canvas
+      .getContext("2d")
+      ?.getImageData(0, 0, canvas.width, canvas.height).data;
+    if (!have || have.length !== want.length) return false;
+    for (let i = 0; i < want.length; i += 1)
+      if (have[i] !== want[i]) return false;
+    return true;
+  }, png);
+}
+
 /** Whether `check` comes true within `timeout`, asked every 50ms. */
 async function settles(
   check: () => boolean | Promise<boolean>,
@@ -466,12 +516,19 @@ describe.skipIf(!asked)("A Bot's screen on a high-resolution display", () => {
         // (e) A narrower window draws the screen smaller, and the computer is told the new size.
         const before = viewSizes(sent).length;
         await page.setViewportSize({ width: 1100, height: 800 });
+        /*
+         * The window comes to its new size over more than one layout, and the computer can be told a size on the way
+         * there, a pixel or more off the one it ends at. So the page is let come to rest first (`still`), and the size
+         * then waited for to the pixel, as it is checked below. Waited for with a pixel's leeway and no rest, the check
+         * below could run while the computer had been told a size on the way (WebKit on Linux, under CI's load).
+         */
+        await still(page);
         expect(
-          await settles(
-            async () =>
-              viewSizes(sent).length > before &&
-              (await toldItsSize(page, sent)),
-          ),
+          await settles(async () => {
+            const last = viewSizes(sent).at(-1);
+            if (viewSizes(sent).length <= before || !last) return false;
+            return last.width === Math.round((await measured(page)).width * 2);
+          }),
         ).toBe(true);
         const narrower = await measured(page);
         expect(narrower.width).toBeLessThan(at.width);
@@ -479,6 +536,68 @@ describe.skipIf(!asked)("A Bot's screen on a high-resolution display", () => {
           Math.round(narrower.width * 2),
         );
         expect(await settles(() => sharp(page))).toBe(true);
+      } finally {
+        await close();
+      }
+    }, 60_000);
+
+    test(`is never stretched in a window with room for more than its sharpest frame, in ${engine}`, async () => {
+      // A full-size view wider than the computer's largest frame draws 1:1 (1280 CSS pixels at 2) took the room it
+      // was given, and the browser stretched every frame to fill it: at 1296 wide, 2560 to 2588, which blurred every
+      // letter (reported 4 Dec 2026). The window is now never wider than its screen draws 1:1.
+      const { page, sent, close } = await open(
+        engine,
+        { width: 1920, height: 1200 },
+        "human",
+        { confirmFrames: true, viewSize: true },
+      );
+      try {
+        expect(await settles(() => toldItsSize(page, sent))).toBe(true);
+        expect(await settles(() => sharp(page))).toBe(true);
+        const at = await measured(page);
+        expect(at.ratio).toBe(2);
+        expect(at.width).toBe(LARGEST.width / 2);
+        // One pixel of the picture to one of the display, across the screen's whole width.
+        expect(at.pixels).toBe(LARGEST.width);
+        expect(at.pixels).toBe(Math.round(at.width * at.ratio));
+      } finally {
+        await close();
+      }
+    }, 60_000);
+
+    test(`draws a still page sent lossless pixel for pixel as the Bot's browser painted it, in ${engine}`, async () => {
+      const { page, sent, close } = await open(
+        engine,
+        { width: 1920, height: 1200 },
+        "bot",
+        { confirmFrames: true, viewSize: true, lossless: true },
+      );
+      try {
+        // The screen says it draws PNG, once the computer has offered, while only watching too.
+        expect(
+          await settles(() =>
+            sent.some((message) => message.type === "lossless"),
+          ),
+        ).toBe(true);
+        expect(await settles(() => sharp(page))).toBe(true);
+        // Every pixel of the canvas is the PNG's: no JPEG between, and no stretch.
+        const png = await picture(engine, LARGEST.width, "png");
+        expect(await settles(() => showsExactly(page, png))).toBe(true);
+      } finally {
+        await close();
+      }
+    }, 60_000);
+
+    test(`never says it draws PNG to a computer that has not offered lossless, in ${engine}`, async () => {
+      const { page, sent, close } = await open(
+        engine,
+        { width: 1440, height: 900 },
+        "human",
+        { confirmFrames: true, viewSize: true },
+      );
+      try {
+        expect(await settles(() => toldItsSize(page, sent))).toBe(true);
+        expect(sent.some((message) => message.type === "lossless")).toBe(false);
       } finally {
         await close();
       }

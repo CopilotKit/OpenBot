@@ -33,6 +33,7 @@ One word for one thing, everywhere a person can see it.
 | **team**, **Teams** | A named group of people inside one organization, made in Admin under Teams or kept in step with the company's directory. Whatever can be given to everyone can be given to a team. | group (for a team), and never the whole organization |
 | **shared account** | An app account the organization connects once, which Bots act as. | team account |
 | **OpenBot** | The product the person is using, and their account with it: "Sign in to OpenBot", "your OpenBot account". | this deployment, the server, the instance, CopilotKit |
+| **OpenBot Mobile** | OpenBot on a phone or a tablet, from the App Store or Google Play. Named like OpenBot Desktop, with no "the". | the phone app, the mobile app, the native app |
 | **OpenBot by CopilotKit** | The company, only where it has to be named: the license agreement's name, a legal or privacy line, the one place setup says who makes OpenBot. | CopilotKit alone |
 | **the CopilotKit account your licence is under** | Managed updates only: the account an admin signs in to on CopilotKit's approval page, named as that page and its sign-in card name it, like GitHub's and Slack's own words. On the same screen, "CopilotKit" alone may say who sees the install's version and health and who the maintenance window is agreed with, in the approval page's own words. | OpenBot by CopilotKit account, your OpenBot account |
 | **turn on / turn off** | An admin switching an app or a feature. | enable / disable (in sentences; a switch may still read "Enabled") |
@@ -42,6 +43,9 @@ One word for one thing, everywhere a person can see it.
 | **backend dashboard** | The backend's own pages, where Learning and projects are managed. | the Intelligence dashboard |
 | **database** | Where OpenBot keeps its data. | Postgres (outside Admin) |
 | **the computers Bots work on**, **Bot computer** | Where a Bot browses and works with files. | sandbox, container |
+| **Proactivity**, **proactive** | A Bot looking at the apps a person connected on its own, on a schedule, and telling them when something needs them. It only reads and never acts without asking. The switches, sections and the admin's page say Proactivity ("Proactivity from all your Bots", "Turn on proactivity"); the Routines list marks one **Proactive**. | check-in, Check-ins (the old name, gone from every screen) |
+| **proactive check** | One thing a Bot's proactivity watches, such as an inbox or a document, with its own switch, how often and Remove. Its own page is titled by what it watches. | check-in |
+| **check**, **checks** | One time proactivity looks: "Checks every hour", "Up to 24 checks a day", "Checked 5 minutes ago". A verb or a count, never the name of the feature. | check-in, check in (as a verb) |
 
 ### The eight, Setup and Vault
 
@@ -52,7 +56,7 @@ than showing an empty row. `app/src/lib/primitives.ts` holds the names, the orde
 | Say | For | Not |
 |---|---|---|
 | **Conversations** | Where you give a Bot work and it reports back. Not a settings row. | channels, groups, chats |
-| **Routines** | Work a Bot starts by itself: what, starts, does, until. One list per Bot. A goal is a routine with an outcome to reach; a check-in is a routine that only tells you. | Goals, Check-ins, Responsibilities (as page or menu names) |
+| **Routines** | Work a Bot starts by itself: what, starts, does, until. One list per Bot. A goal is a routine with an outcome to reach; a proactive check is a routine that only tells you. | Goals, Check-ins, Responsibilities (as page or menu names) |
 | **Memory** | What a Bot knows about you and your work. | Capabilities |
 | **Skills** | What a Bot knows how to do: skills you wrote, taught, or OpenBot proposed. One page per scope. | Learning (as a page), What it can do, Skills and access, Capabilities |
 | **Apps** | The services a Bot can reach. Its every-Bot page is Apps in the sidebar. | Plugins, Connections, What it can do |
@@ -68,7 +72,7 @@ keeps its full name, and sentences still say "conversation". Nowhere else uses t
 
 The scopes are **this Bot** (the Bot's page), **every Bot** (Settings, and Apps in the sidebar)
 and, in the team edition, **everyone** (Admin). The words in the "Not" column may still appear in a
-sentence ("a goal", "a check-in", "your saved logins") and as a label inside a page. They are not
+sentence ("a goal", "your saved logins") and as a label inside a page. They are not
 the title of a page, a menu entry, or a row that opens one.
 `tests/no-retired-page-names.test.ts` reads every such title.
 
@@ -143,5 +147,6 @@ because the admin is the one who sets them. A page anybody can open may not.
 | A description beginning "The apps…", "What…", "Who…", or "Where…" without a main verb | State the action or behavior in a complete sentence; remove redundant explanation |
 | An env var, OAuth, Composio or "grant" outside Admin | Say what the person sees |
 | "Intelligence", "CopilotKit Intelligence" or "the Intelligence stack" anywhere | Name the part: the backend, the front end, the database |
+| "check-in", "Check-ins" or "checks in" anywhere a person reads | Proactivity, a proactive check, or a check. API names keep `checkIn`; `app/tests/no-check-in-on-screens.test.tsx` walks the screens |
 | A test asserting long explanatory copy | Assert the short sentence, or the role and the key words |
 | "CopilotKit Intelligence" on OpenBot Desktop's Account step | Allowed there only, in the one lede `SHOWN_BY_DECISION` lists (above) |

@@ -4,7 +4,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render } from "@testing-library/react";
 import { HandoffResumeNotice } from "@/components/computer/handoff-resume-notice";
 import { useComputerControl } from "@/lib/computers/use-control";
-import { DEPLOYMENT_PATH, deploymentResponse } from "./admin-settings-api";
+import type { HandoffAgent } from "@/lib/copilot/handoff-resume";
+import { noteKindsSent, tellHint } from "@/lib/live/hinted";
+import {
+  DEPLOYMENT_PATH,
+  deploymentBody,
+  deploymentResponse,
+} from "./admin-settings-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -28,6 +34,8 @@ const originalFetch = globalThis.fetch;
 
 type Holder = "human" | "bot";
 let holder: Holder = "human";
+/** The kinds of change the server says it sends as hints (its deployment answer's `dataChanged`). */
+let sends: string[] = [];
 let reads = 0;
 
 /** A server that answers the control read with whoever holds the wheel now, counting the reads. */
@@ -37,7 +45,12 @@ function serve() {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const path = new URL(String(input), "http://openbot.test").pathname;
     if (path === DEPLOYMENT_PATH)
-      return deploymentResponse({ botComputers: true });
+      return sends.length
+        ? Response.json({
+            ...deploymentBody({ botComputers: true }),
+            dataChanged: sends,
+          })
+        : deploymentResponse({ botComputers: true });
     if (!CONTROL.test(path)) return new Response(null, { status: 401 });
     reads += 1;
     return Response.json({
@@ -233,8 +246,8 @@ test("a minimised window asks nothing, from the view of the computer or the conv
   await act(async () => setVisibility("hidden"));
   expect(await readsIn(120_000)).toBe(0);
 
-  // Each of the two asks once, at once.
-  expect(await readsAfter(() => setVisibility("visible"), 200)).toBe(2);
+  // Asked once, at once: the view of the computer and the conversation share one read of the wheel.
+  expect(await readsAfter(() => setVisibility("visible"), 200)).toBe(1);
 }, 60_000);
 
 test("a wheel nobody touches is asked about less and less often, and a change brings the pace back", async () => {
@@ -273,6 +286,143 @@ test("anything the person presses brings the pace back", async () => {
     ),
   ).toBe(3);
 }, 60_000);
+
+/*
+ * AN IDLE CONVERSATION OF A BOT WITH A COMPUTER ASKS NOTHING WHERE THE SERVER ANNOUNCES CHANGES OF HANDS.
+ *
+ * Found by the end-to-end idle-tab journey on main after the change hints landed: the conversation's
+ * own look for a paused browser task kept a read of its own every second, and restarted it at once
+ * on every render (the agent it is handed is a new object each time), whatever the server sent:
+ * about 60 requests a minute from a conversation nobody touched, with a take-over in its past. Now it
+ * reads the one wheel every view of the computer shares, which the `computers` hint drives.
+ */
+test("an idle conversation with a take-over in its past asks nothing about the wheel from a server that sends the computers hint, however often it is drawn", async () => {
+  jest.useFakeTimers();
+  serve();
+  sends = ["computers"];
+  noteKindsSent(sends);
+  try {
+    // The Bot asked the person to take over, and they did: the call is answered.
+    const history = (): HandoffAgent => ({
+      messages: [
+        {
+          id: "asked",
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: "call-help",
+              type: "function",
+              function: { name: "computer_request_help", arguments: "{}" },
+            },
+          ],
+        },
+        {
+          id: "handed-back",
+          role: "tool",
+          toolCallId: "call-help",
+          content: '{"handedBack":true}',
+        },
+      ],
+      isRunning: false,
+      setMessages: () => {},
+    });
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const draw = () => (
+      <QueryClientProvider client={client}>
+        <HandoffResumeNotice
+          agent={history()}
+          botId="handed-back-bot"
+          ready
+          run={async () => {}}
+        />
+      </QueryClientProvider>
+    );
+    const view = render(draw());
+    // Read once as the conversation opens (and once more as the deployment's answer arrives).
+    await pass(1_500);
+    expect(reads).toBeGreaterThanOrEqual(1);
+    expect(reads).toBeLessThanOrEqual(2);
+    // A minute of nothing, the conversation drawn again twice a second as a live one is.
+    const before = reads;
+    for (let elapsed = 0; elapsed < 60_000; elapsed += 500) {
+      view.rerender(draw());
+      await pass(500);
+    }
+    expect(reads - before).toBe(0);
+    // The server says this computer changed hands: one read.
+    expect(
+      await readsAfter(
+        () => tellHint({ changed: ["computers"], botId: "handed-back-bot" }),
+        2_000,
+      ),
+    ).toBe(1);
+  } finally {
+    sends = [];
+    noteKindsSent([]);
+  }
+}, 90_000);
+
+test("a take-over waiting on a call this conversation never answered is offered to resume, from the shared read of the wheel", async () => {
+  serve();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), "http://openbot.test").pathname;
+    if (!CONTROL.test(path)) return realFetch(input, init);
+    reads += 1;
+    return Response.json({
+      holder: "human",
+      since: new Date(0).toISOString(),
+      requested: true,
+      request: {
+        id: "request-waiting",
+        toolCallId: "call-waiting",
+        status: "accepted",
+        reason: "Sign in for me.",
+        createdAt: new Date(0).toISOString(),
+      },
+    });
+  }) as typeof fetch;
+  const waiting: HandoffAgent = {
+    messages: [
+      {
+        id: "asked",
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: "call-waiting",
+            type: "function",
+            function: { name: "computer_request_help", arguments: "{}" },
+          },
+        ],
+      },
+    ],
+    isRunning: false,
+    setMessages: () => {},
+  };
+  const view = render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <HandoffResumeNotice
+        agent={waiting}
+        botId="waiting-bot"
+        ready
+        run={async () => {}}
+      />
+    </QueryClientProvider>,
+  );
+  expect(
+    await view.findByText("A browser task is paused in this conversation."),
+  ).toBeTruthy();
+  expect(view.getByRole("button", { name: "Resume task" })).toBeTruthy();
+  sessionStorage.clear();
+});
 
 test("an open conversation asks about a paused browser task less often while nothing changes", async () => {
   jest.useFakeTimers();

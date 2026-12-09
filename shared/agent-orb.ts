@@ -44,8 +44,6 @@ const CONTRAST_MULTIPLIER_SMALL = 0.004;
 const CONTRAST_MIN_SMALL = 1.2;
 const CONTRAST_MULTIPLIER_LARGE = 0.008;
 const CONTRAST_MIN_LARGE = 1.5;
-const DOT_SIZE_MULTIPLIER_SMALL = 0.004;
-const DOT_SIZE_MIN_SMALL = 0.05;
 const DOT_SIZE_MULTIPLIER_LARGE = 0.008;
 const DOT_SIZE_MIN_LARGE = 0.1;
 const SHADOW_MULTIPLIER_SMALL = 0.004;
@@ -118,7 +116,7 @@ export type AgentOrbSizing = {
   /** Mesh blur in px, before live audio tightens it. */
   blur: number;
   contrast: number;
-  /** Dot pattern radius in px. */
+  /** Dot pattern radius in px; 0 draws no dots. */
   dotSize: number;
   /** The mask radius over the dot pattern; "0%" draws no mask. */
   maskRadius: string;
@@ -138,8 +136,16 @@ export function agentOrbSizing(sizeValue: number): AgentOrbSizing {
   const contrastAmount = small
     ? Math.max(sizeValue * CONTRAST_MULTIPLIER_SMALL, CONTRAST_MIN_SMALL)
     : Math.max(sizeValue * CONTRAST_MULTIPLIER_LARGE, CONTRAST_MIN_LARGE);
+  /*
+   * No dots on a small orb. Its dots were at most 0.2px across, in a tile under half a pixel, finer
+   * than a pixel at any device pixel ratio a screen has, and a browser draws a tile that fine as
+   * whole pixels or not at all. At a ratio of 2 (a Retina screen at 100%) they drew nothing; zoomed
+   * in, WebKit drew them as a solid film of the pale ground, and OpenBot Desktop's orb at the top
+   * of the strip went pale and soft (app/tests/agent-orb-zoom.test.tsx). Without them a small orb
+   * looks as it did at 100%, at every zoom. A zero size draws no tile at all.
+   */
   const dotSize = small
-    ? Math.max(sizeValue * DOT_SIZE_MULTIPLIER_SMALL, DOT_SIZE_MIN_SMALL)
+    ? 0
     : Math.max(sizeValue * DOT_SIZE_MULTIPLIER_LARGE, DOT_SIZE_MIN_LARGE);
   const shadowSpread = small
     ? Math.max(sizeValue * SHADOW_MULTIPLIER_SMALL, SHADOW_MIN_SMALL)

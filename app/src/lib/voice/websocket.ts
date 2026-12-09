@@ -1,5 +1,6 @@
 import { startVoiceCall } from "@/lib/api/generated/voice/voice";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { deferred } from "@/lib/older-browsers";
 import { decodePcm, encodePcm } from "./pcm";
 import type { ConnectVoice, VoiceEvent } from "./types";
 
@@ -36,7 +37,7 @@ export const connectWebSocket: ConnectVoice = async ({
   let interruptedResponse: string | undefined;
   const playing: Playing[] = [];
   const offsets = new Map<string, number>();
-  const ready = Promise.withResolvers<void>();
+  const ready = deferred<void>();
   void ready.promise.catch(() => undefined);
 
   const stopPlayback = () => {
@@ -103,7 +104,7 @@ export const connectWebSocket: ConnectVoice = async ({
       context.state !== "running"
     ) {
       throw new Error(
-        "This browser could not start call audio. Allow sound and try again.",
+        "This browser couldn't start call audio. Allow sound and try again.",
       );
     }
     await context.audioWorklet.addModule(
@@ -124,7 +125,7 @@ export const connectWebSocket: ConnectVoice = async ({
       channelId,
       {},
       { "Idempotency-Key": idempotencyKey() },
-      { fallback: "Could not start the voice call.", signal },
+      { fallback: "Couldn't start the voice call.", signal },
     );
     if (
       !body ||
@@ -139,13 +140,13 @@ export const connectWebSocket: ConnectVoice = async ({
       !body.session ||
       typeof body.session !== "object"
     )
-      throw new Error("Invalid voice connection configuration.");
+      throw new Error("Couldn't connect the call. Try again.");
     const address = new URL(body.url);
     if (
       address.origin !== "wss://api.x.ai" ||
       address.pathname !== "/v1/realtime"
     )
-      throw new Error("Unsupported voice service address.");
+      throw new Error("Couldn't connect the call. Try again.");
     signal.throwIfAborted();
     socket = new WebSocket(body.url, [
       `xai-client-secret.${body.clientSecret}`,
@@ -156,7 +157,7 @@ export const connectWebSocket: ConnectVoice = async ({
     ws.onopen = () => send({ type: "session.update", session: body.session });
     ws.onerror = () =>
       fail(
-        "Could not connect to Grok Voice. Check your connection and try again.",
+        "Couldn't connect to Grok Voice. Check your connection and try again.",
       );
     ws.onclose = () =>
       fail("The voice connection closed. Your chat is still available.");
@@ -218,9 +219,7 @@ export const connectWebSocket: ConnectVoice = async ({
           const samples = decodePcm(event.delta);
           if (!samples.length) return;
           if (nextPlayback - audio.currentTime > 30)
-            throw new Error(
-              "Voice playback could not keep up. Please call again.",
-            );
+            throw new Error("Voice playback couldn't keep up. Call again.");
           const buffer = audio.createBuffer(1, samples.length, RATE);
           buffer.copyToChannel(samples, 0);
           const node = audio.createBufferSource();
@@ -260,15 +259,13 @@ export const connectWebSocket: ConnectVoice = async ({
           event.type = "response.output_audio_transcript.done";
         onEvent(event);
       } catch {
-        fail(
-          "The voice service sent invalid audio or controls. Please call again.",
-        );
+        fail("The call dropped. Call again.");
       }
     };
     capture.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
       if (closed || !configured || ws.readyState !== WebSocket.OPEN) return;
       if (ws.bufferedAmount > 1024 * 1024) {
-        fail("Your connection is too slow for live audio. Please call again.");
+        fail("Your connection is too slow for live audio. Call again.");
         return;
       }
       send({ type: "input_audio_buffer.append", audio: encodePcm(data) });

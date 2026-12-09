@@ -1,0 +1,153 @@
+/**
+ * What the phone holds of OpenBot's answers, shared by every screen: one copy of each, read once however many screens
+ * show it, and read again only when something says it changed. Nothing here reads on a timer.
+ *
+ * What says so: the conversation events socket (./live-updates.ts), which names what changed as it happens; the
+ * person's own changes, which read again what they touched; a pull; and a screen whose data no event covers, when it
+ * comes into view (./use-focus-refresh.ts). Every key starts with the kind of data it holds, which is how an event
+ * finds what to read again (./queries.ts).
+ *
+ * It imports nothing from the phone, so it can be tested without one.
+ */
+import { QueryClient, type QueryKey } from "@tanstack/react-query";
+import { pageHolds } from "./load-pages";
+
+/** An answer younger than this is shown as it is when a screen opens on it again; an older one is read again too. */
+const FRESH_MS = 30_000;
+/** How long an answer nothing shows is kept, so going back to a screen shows it at once. */
+const KEPT_MS = 30 * 60_000;
+
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: FRESH_MS,
+      gcTime: KEPT_MS,
+      // Once more, then the screen says what failed and a pull tries again.
+      retry: 1,
+      // The socket says when to read again; coming back to the app opens it again, and it reads everything then.
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+    },
+    mutations: { retry: false },
+  },
+});
+
+/**
+ * Read again what the keys starting with `prefix` hold, for the screens that show it now; what no screen shows is read
+ * when one does. Changes that come close together are read once: each read starts over when another change arrives,
+ * so the answer is never older than the last change.
+ */
+export function readAgain(...prefixes: QueryKey[]): void {
+  for (const prefix of prefixes) waiting.set(JSON.stringify(prefix), prefix);
+  if (!flush) flush = setTimeout(readWaiting, COALESCE_MS);
+}
+
+/** Changes this close together are read as one. */
+const COALESCE_MS = 250;
+const waiting = new Map<string, QueryKey>();
+let flush: ReturnType<typeof setTimeout> | undefined;
+function readWaiting() {
+  flush = undefined;
+  const prefixes = [...waiting.values()];
+  waiting.clear();
+  for (const queryKey of prefixes)
+    void queryClient.invalidateQueries({ queryKey });
+}
+
+/**
+ * Read again the newest pages under `prefix` (./newest-pages.ts) that don't have the item `id` on them, for the screens
+ * that show them now: a message in a chat already listed changes nothing such a list shows, a new chat does.
+ */
+export function readAgainUnlessHeld(prefix: QueryKey, id: string): void {
+  void queryClient.invalidateQueries({
+    queryKey: prefix,
+    predicate: (query) => !pageHolds(query.state.data, id),
+  });
+}
+
+/** A conversation's newest message, as its activity on the socket says it (./conversation-events.ts). */
+export type NewestMessage = {
+  channelId: string;
+  deleted?: boolean;
+  lastMessage?: string | null;
+  lastMessageAt?: string | null;
+};
+
+/**
+ * Write a conversation's newest message into the pages read a page at a time under `prefix` (a search's matches),
+ * rather than read every page again: its last message and when, or the conversation taken out once it is deleted.
+ * Pages that don't have it are left as they are.
+ */
+export function writeNewestMessage(
+  prefix: QueryKey,
+  message: NewestMessage,
+): void {
+  type Item = { id: string; lastMessage?: unknown; lastMessageAt?: unknown };
+  type Pages = { pages: { items: Item[] }[]; pageParams: unknown[] };
+  const said =
+    message.lastMessage !== undefined || message.lastMessageAt !== undefined;
+  if (!said && !message.deleted) return;
+  queryClient.setQueriesData<Pages>({ queryKey: prefix }, (held) => {
+    if (!held || !Array.isArray(held.pages)) return held;
+    if (
+      !held.pages.some((page) =>
+        page.items?.some((item) => item.id === message.channelId),
+      )
+    )
+      return held;
+    return {
+      ...held,
+      pages: held.pages.map((page) => ({
+        ...page,
+        items: message.deleted
+          ? page.items.filter((item) => item.id !== message.channelId)
+          : page.items.map((item) =>
+              item.id === message.channelId
+                ? {
+                    ...item,
+                    ...(message.lastMessage !== undefined
+                      ? { lastMessage: message.lastMessage }
+                      : {}),
+                    ...(message.lastMessageAt !== undefined
+                      ? { lastMessageAt: message.lastMessageAt }
+                      : {}),
+                  }
+                : item,
+            ),
+      })),
+    };
+  });
+}
+
+/**
+ * Read again everything read before `since` (ms since the epoch): what the screens show may have changed while nobody
+ * was saying so, as while the socket was closed. What was read after it is as fresh as the socket, and so is a read
+ * already on its way, unless `evenUnderway`: then that one starts over too.
+ */
+export function readAllAgain({
+  since = Date.now(),
+  evenUnderway = false,
+}: {
+  since?: number;
+  evenUnderway?: boolean;
+} = {}): void {
+  void queryClient.invalidateQueries({
+    predicate: (query) =>
+      (evenUnderway || query.state.fetchStatus !== "fetching") &&
+      (query.state.status === "error" || query.state.dataUpdatedAt < since),
+  });
+}
+
+/**
+ * The person now works in another organization: nothing held is theirs to show there. Every answer goes, a read still
+ * on its way is dropped, and the screens read again in the new one.
+ */
+export async function forgetOrganization(): Promise<void> {
+  await queryClient.cancelQueries();
+  await queryClient.resetQueries();
+}
+
+/** Somebody else, or nobody, is signed in now: nothing held is theirs. */
+export function forgetEverything(): void {
+  queryClient.clear();
+}

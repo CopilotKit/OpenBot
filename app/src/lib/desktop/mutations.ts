@@ -1,8 +1,12 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import { inBackground } from "@/lib/in-background";
+import { optimistically } from "@/lib/optimistic";
 import {
+  type DesktopAppUpdate,
   type DesktopAppUpdateCheck,
   type DesktopUsageData,
   desktopKeys,
+  type IntelligenceReadiness,
   invokeDesktop,
 } from "./queries";
 
@@ -10,11 +14,21 @@ import {
  * Turn Share usage data on or off. The desktop app keeps the choice for the next launch, stops its
  * own events and the CLI's at once, and starts the server with it the next time OpenBot starts.
  * It answers with the setting as it now stands.
+ *
+ * The switch moves in the frame it is pressed in (`optimistically`), and goes back with the app's
+ * reason when it refuses; the answer replaces the guess.
  */
 export function setUsageDataMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: (share: boolean): Promise<DesktopUsageData> =>
       invokeDesktop("set_usage_data", { share }),
+    ...optimistically<boolean, DesktopUsageData>(queryClient, {
+      mutationKey: [...desktopKeys.usageData, "write"],
+      queryKey: desktopKeys.usageData,
+      apply: (usageData, share) => ({ ...usageData, shared: share }),
+      // The answer is the setting as it stands: nothing to read again.
+      refresh: [],
+    }),
     onSuccess: (usageData) =>
       queryClient.setQueryData(desktopKeys.usageData, usageData),
   });
@@ -28,11 +42,14 @@ function invalidateDesktop(queryClient: QueryClient) {
  * Restart OpenBot's processes. The desktop app ends each one and its supervisor starts it again;
  * the containers, the database among them, keep running. This page's requests fail for the few
  * seconds that takes.
+ *
+ * "Restarting…" lasts as long as the restart, not the restart and then a read of what runs here,
+ * which measures every container's memory: that read goes on behind the screen.
  */
 export function restartOpenBotMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: (): Promise<void> => invokeDesktop("restart"),
-    onSuccess: () => invalidateDesktop(queryClient),
+    onSuccess: () => inBackground(invalidateDesktop(queryClient)),
   });
 }
 
@@ -90,23 +107,42 @@ export function moveToCloudMutationOptions() {
 /**
  * Check for updates now. The desktop app reads its update feed and keeps the answer, so the banner
  * reads it too. Rejects with the app's own sentence when the feed couldn't be read.
+ *
+ * What it found is said on its answer; the banner's offer is read again behind it. The answer is
+ * not put in the offer: it names a version this person closed the banner on, which the offer keeps
+ * closed.
  */
 export function checkAppUpdateMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: (): Promise<DesktopAppUpdateCheck> =>
       invokeDesktop("check_update"),
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: desktopKeys.appUpdate }),
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: desktopKeys.appUpdate }),
+      ),
   });
 }
 
-/** Close the update banner on `version`, until a newer version comes out. */
+/**
+ * Close the update banner on `version`, until a newer version comes out. It closes on the app's
+ * answer, which is that the offer no longer names that version; the offer is read again behind it.
+ */
 export function dismissAppUpdateMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: (version: string): Promise<void> =>
       invokeDesktop("dismiss_update", { version }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: desktopKeys.appUpdate }),
+    onSuccess: (_done, version) => {
+      queryClient.setQueryData<DesktopAppUpdate>(
+        desktopKeys.appUpdate,
+        (offer) =>
+          offer && offer.version === version
+            ? { ...offer, version: null }
+            : offer,
+      );
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: desktopKeys.appUpdate }),
+      );
+    },
   });
 }
 
@@ -118,8 +154,11 @@ export function dismissAppUpdateMutationOptions(queryClient: QueryClient) {
 export function installAppUpdateMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: (): Promise<void> => invokeDesktop("install_update"),
+    // A refusal is said on the app's answer; the offer is read again behind it.
     onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: desktopKeys.appUpdate }),
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: desktopKeys.appUpdate }),
+      ),
   });
 }
 
@@ -133,7 +172,14 @@ export function openLogFolderMutationOptions() {
   });
 }
 
-/** Start or stop the local Intelligence stack. */
+/**
+ * Start or stop the local Intelligence stack.
+ *
+ * A stop the app completed is a stack stopped, so the section says Stopped on that answer and the
+ * rest is read again behind it. A start's answer does not say how ready the stack is, so the section
+ * keeps saying "Starting…" until its readiness and the quick list of what runs are read again; the
+ * memory figures, which take Docker seconds to sample, follow behind the screen.
+ */
 export function intelligenceMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (action: "start" | "stop"): Promise<void> => {
@@ -147,6 +193,27 @@ export function intelligenceMutationOptions(queryClient: QueryClient) {
             : "OpenBot's services didn't stop. Try again.",
         );
     },
-    onSettled: () => invalidateDesktop(queryClient),
+    onSuccess: (_done, action) => {
+      if (action === "stop") {
+        queryClient.setQueryData<IntelligenceReadiness>(
+          desktopKeys.intelligence,
+          "stopped",
+        );
+        inBackground(invalidateDesktop(queryClient));
+        return;
+      }
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: desktopKeys.status(true),
+        }),
+      );
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: desktopKeys.intelligence }),
+        queryClient.invalidateQueries({
+          queryKey: desktopKeys.status(false),
+        }),
+      ]);
+    },
+    onError: () => inBackground(invalidateDesktop(queryClient)),
   });
 }

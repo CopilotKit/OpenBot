@@ -28,6 +28,7 @@ import {
   overviewResponse,
   SETTINGS_PATH,
 } from "./admin-settings-api";
+import { answerBotsList } from "./bots-api";
 import { CHECK_IN_USAGE_PATH } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
@@ -71,8 +72,17 @@ const inbox: BotCheckInMetrics = {
     failed: 12,
     skipped: skipped({ paused: 4, capped: 2 }),
   },
-  items: { raised: 47, started: 29, hidden: 9, cleared: 2, open: 7 },
-  acceptance: 29 / 38,
+  // 29 started and 3 more said useful are taken up; 9 hidden (4 of them said not useful) aren't.
+  items: {
+    raised: 47,
+    started: 29,
+    hidden: 9,
+    cleared: 2,
+    open: 7,
+    useful: 5,
+    notUseful: 4,
+  },
+  acceptance: 32 / 41,
   pinged: 44,
 };
 const fresh: BotCheckInMetrics = {
@@ -102,7 +112,7 @@ function serving() {
         organization = body.organization;
         return Response.json({
           id: "proactive",
-          title: "Check-ins",
+          title: "Proactivity",
           description: "",
           default: true,
           organization,
@@ -119,7 +129,7 @@ function serving() {
       capabilities: [
         {
           capability: "proactive",
-          title: "Check-ins",
+          title: "Proactivity",
           description:
             "Bots check people's apps in the background and tell them when something needs them.",
           default: true,
@@ -152,6 +162,9 @@ function serving() {
       actionRecordRetentionDays: 90,
     });
     if (overview) return overview;
+    // Whose each Bot is comes from the list of Bots (check-in-owners.test.tsx); none here.
+    const listed = answerBotsList(input, init, { visible: [] });
+    if (listed) return listed;
     if (path.startsWith(`${CHECK_IN_USAGE_PATH}?days=`)) {
       const days = Number(path.split("=")[1]) as 7 | 30;
       const body: CheckInMetrics = {
@@ -197,11 +210,29 @@ async function draw() {
   );
 }
 
-test("each Bot shows how often people started what it raised, and its breakdown counts only, skips by reason", async () => {
+test("the page is titled Proactivity and says what it holds, with no word of routines", async () => {
+  const view = await draw();
+  await view.findByRole("switch", { name: "Proactivity for everybody" });
+  const title = view.getByRole("heading", { level: 1 });
+  expect(title.textContent).toBe("Proactivity");
+  // The page's header and its sections speak of proactivity alone: no routine is set here.
+  const header = title.closest("header");
+  expect(header?.textContent?.toLowerCase()).not.toContain("routine");
+  // The section under the title doesn't say the title again.
+  expect(
+    view
+      .getAllByRole("heading")
+      .filter((heading) => heading.textContent === "Proactivity"),
+  ).toHaveLength(1);
+});
+
+test("each Bot shows how often people took up what it raised, and its breakdown counts only, skips by reason", async () => {
   const view = await draw();
   const row = await view.findByRole("button", { name: /Inbox Bot/ });
-  expect(row.textContent).toContain("11 people · 1,276 check-ins · 47 items");
-  expect(row.textContent).toContain("76% started");
+  expect(row.textContent).toContain(
+    "1,276 checks · 47 items · On for 11 people",
+  );
+  expect(row.textContent).toContain("78% accepted");
   // Nothing answered yet is not 0%.
   expect(
     (await view.findByRole("button", { name: /General Assistant/ }))
@@ -212,19 +243,22 @@ test("each Bot shows how often people started what it raised, and its breakdown 
   fireEvent.click(row);
   const dialog = await view.findByRole("dialog");
   expect(dialog.textContent).toContain(
-    "Last 7 days. 11 people have check-ins on now.",
+    "Last 7 days. 11 people have proactivity on for it now.",
   );
   expect(dialog.textContent).toContain("Skipped before looking6");
   expect(dialog.textContent).toContain("Bot paused4");
   expect(dialog.textContent).toContain("Over the daily limit2");
   // A reason nothing was skipped for is left out.
   expect(dialog.textContent).not.toContain("Turned off by an admin");
+  // What people said of its items, beside where each stands.
+  expect(dialog.textContent).toContain("Useful5");
+  expect(dialog.textContent).toContain("Not useful4");
 });
 
 test("the switch turns check-ins off for the organization, and the limit saves only a whole number from 1 to 1440", async () => {
   const view = await draw();
   const toggle = await view.findByRole("switch", {
-    name: "Check-ins for everybody",
+    name: "Proactivity for everybody",
   });
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   fireEvent.click(toggle);
@@ -234,11 +268,11 @@ test("the switch turns check-ins off for the organization, and the limit saves o
       body: { organization: false },
     }),
   );
-  await view.findByText("Off. No Bot checks in for anybody.");
+  await view.findByText("Off. No Bot is proactive for anybody.");
 
   fireEvent.click(view.getByRole("button", { name: /Daily limit/ }));
   const field = await view.findByLabelText(
-    "Check-ins a day per Bot, for each person",
+    "Checks a day per Bot, for each person",
   );
   const save = view.getByRole("button", { name: "Save" });
   /*
@@ -261,5 +295,5 @@ test("the switch turns check-ins off for the organization, and the limit saves o
       body: { proactiveDailyRuns: 12 },
     }),
   );
-  await view.findByText("Up to 12 check-ins a day per Bot for each person");
+  await view.findByText("Up to 12 checks a day per Bot for each person");
 });
