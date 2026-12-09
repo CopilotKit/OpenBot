@@ -41,6 +41,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { refreshPluginServerMutationOptions } from "@/lib/apps/mutations";
 import {
   appSetupQueryOptions,
   appsQueryOptions,
@@ -51,7 +52,7 @@ import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { useDropBrokerReturn } from "@/lib/connections/broker-return";
 import { useConnectApp } from "@/lib/connections/connect-app";
 import { disconnectedHere } from "@/lib/connections/disconnected-here";
-import { ALWAYS_ON_APP } from "@/lib/connections/rows";
+import { ALWAYS_ON_APP, failing } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
@@ -61,6 +62,7 @@ import { withAdmins, yourAdmins } from "@/lib/organizations/admin-names";
 import { useOrganizationAdmins } from "@/lib/organizations/queries";
 import { useBackAfterConnect } from "@/lib/plugins/connect-return";
 import { useConnectionEnding } from "@/lib/plugins/connection-ending";
+import { useConsentTab } from "@/lib/plugins/consent-tab";
 import { signsInForDirectory } from "@/lib/plugins/directory-state";
 import {
   connectAccountMutationOptions,
@@ -77,7 +79,6 @@ import {
   type PluginServer,
   personalConnections,
 } from "@/lib/plugins/queries";
-import { useConsentTab } from "@/lib/plugins/consent-tab";
 import { searchTextEntry } from "@/lib/search-text";
 
 /**
@@ -467,7 +468,11 @@ function AppConnectionPage({
     removable && server ? (
       <>
         <Separator />
-        <OrganizationAppSwitch appId={server.id} title={server.title} />
+        <OrganizationAppSwitch
+          addedByAddress={server.source === "address"}
+          appId={server.id}
+          title={server.title}
+        />
       </>
     ) : null;
   /* As a card of its own, where the page says what it is without one. */
@@ -475,7 +480,11 @@ function AppConnectionPage({
     removable && server ? (
       <PageSection>
         <PageRows className="mt-0">
-          <OrganizationAppSwitch appId={server.id} title={server.title} />
+          <OrganizationAppSwitch
+            addedByAddress={server.source === "address"}
+            appId={server.id}
+            title={server.title}
+          />
         </PageRows>
       </PageSection>
     ) : null;
@@ -508,6 +517,25 @@ function AppConnectionPage({
     signInStarted.current = true;
     startSignIn(key);
   }, [signInOnArrival, startSignIn, key]);
+
+  /*
+   * A SERVER ADDED BY ITS ADDRESS THAT COULDN'T BE REACHED, with no account behind it: it is kept,
+   * and Try again asks it for its tools again. Pressed on its tile (`startConnect`), it is asked once
+   * on arrival, the same one press as Reconnect's.
+   */
+  const unreachable =
+    server?.source === "address" && !server.signIn && failing(server);
+  const retry = useMutation({
+    ...refreshPluginServerMutationOptions(queryClient),
+    onError: (thrown: Error) => setNotice(thrown),
+  });
+  const retryStarted = useRef(false);
+  const { mutate: retryNow } = retry;
+  useEffect(() => {
+    if (!startConnect || !unreachable || retryStarted.current) return;
+    retryStarted.current = true;
+    retryNow(key);
+  }, [startConnect, unreachable, retryNow, key]);
 
   /* Everything the brokered row below reads and does. See `brokered-account-row.tsx`. */
   const brokeredAccount = useBrokeredAccount({
@@ -842,9 +870,32 @@ function AppConnectionPage({
   if (app && server?.source === "address" && app.auth !== "user-oauth") {
     return (
       <PageShell backButton={back} title={app.title}>
-        <PageEmpty icon={IconPlug} title="No account needed">
-          {`Bots use ${app.title} as it is, the same for everybody. It's at ${app.vendor}.`}
-        </PageEmpty>
+        {shownNotice ? (
+          <p className="break-words text-destructive text-sm" role="alert">
+            {failureSaid(shownNotice)}
+          </p>
+        ) : null}
+        {unreachable && server ? (
+          <PageEmpty
+            icon={IconPlug}
+            title={`Couldn't reach ${app.title}`}
+            action={
+              <Button
+                disabled={retry.isPending}
+                onClick={() => retry.mutate(key)}
+                variant="outline"
+              >
+                {retry.isPending ? "Trying again…" : "Try again"}
+              </Button>
+            }
+          >
+            {`${server.lastError} No Bot can use it until it answers at ${app.vendor}.`}
+          </PageEmpty>
+        ) : (
+          <PageEmpty icon={IconPlug} title="No account needed">
+            {`Bots use ${app.title} as it is, the same for everybody. It's at ${app.vendor}.`}
+          </PageEmpty>
+        )}
         {switchSection}
       </PageShell>
     );
