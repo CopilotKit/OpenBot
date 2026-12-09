@@ -88,12 +88,20 @@ function entryNames(files: readonly File[]): { file: File; name: string }[] {
   });
 }
 
-/** The packed file's name: the first file's, and how many more came with it. */
+/**
+ * The import's name for files added together, the way the person picked them: the first file's
+ * name and how many more ("part-1.zip and 1 more file"). It names the import on its screen, and
+ * picking the same files again finds it to carry on, so it is never the name of the zip they are
+ * packed into: that is a file the person never had. Kept to the API's 255 characters.
+ */
 export function packedName(files: readonly File[]): string {
   const [first] = entryNames(files);
-  const stem = (first?.name ?? "export").replace(/\.[^.]*$/, "");
-  const name = `${stem} and ${files.length - 1} more.zip`;
-  return name.length <= 255 ? name : `${stem.slice(0, 230)}… and more.zip`;
+  const more = files.length - 1;
+  const tail = ` and ${more} more ${more === 1 ? "file" : "files"}`;
+  const name = first?.name ?? "export";
+  return name.length + tail.length <= 255
+    ? `${name}${tail}`
+    : `${name.slice(0, 254 - tail.length)}…${tail}`;
 }
 
 /**
