@@ -247,12 +247,23 @@ async function measured(page: Page) {
           );
       }
     }
+    /*
+     * FOUND IN THE FUSED END-TO-END CHECK: at 390 the change card cut its title off with an ellipsis
+     * ("Change which Bots your Chief of St…"), and the title is the whole of what the card did. A
+     * card's title is never cut short: it wraps.
+     */
+    const titlesCut = [
+      ...document.querySelectorAll("[data-settings-card] figcaption p"),
+    ]
+      .filter((title) => title.scrollWidth > title.clientWidth + 1)
+      .map((title) => title.textContent?.trim() ?? "");
     return {
       sideways:
         document.documentElement.scrollWidth > innerWidth ||
         document.body.scrollWidth > innerWidth,
       cut,
       spilling: [...new Set(spilling)],
+      titlesCut,
     };
   });
 }
@@ -327,6 +338,7 @@ describe.skipIf(!asked)(
                   sideways: false,
                   cut: [],
                   spilling: [],
+                  titlesCut: [],
                 });
                 if (scene.path === "/beside") {
                   const drawn = await pairs(page);

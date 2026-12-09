@@ -154,6 +154,15 @@ function Rows({ children }: { children: ReactNode[] }) {
   );
 }
 
+/**
+ * A line of the note as a row reads it: without the "- " a list marker gives it. The note keeps each
+ * point as a Markdown list item ("- Worth raising: …"), and in a row of its own, beside its bulb,
+ * the dash read as a stray character.
+ */
+export function learnedLineShown(line: string): string {
+  return line.replace(/^\s*[-*•]\s+/, "");
+}
+
 /** One line of What it has learned. */
 function LearnedRow({ line, mark }: { line: string; mark?: "new" | "gone" }) {
   return (
@@ -169,7 +178,7 @@ function LearnedRow({ line, mark }: { line: string; mark?: "new" | "gone" }) {
               "text-muted-foreground line-through decoration-foreground/30",
           )}
         >
-          {line}
+          {learnedLineShown(line)}
         </ItemTitle>
       </ItemContent>
       {mark ? (

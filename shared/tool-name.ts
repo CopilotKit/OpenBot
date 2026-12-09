@@ -432,6 +432,7 @@ function settingsAsk(
           add_source: `let ${bot || "a Bot"} learn from an app`,
           sync_source: "read a memory source now",
           remove_source: "remove a memory source",
+          bring_over: "bring your memory over from another assistant",
         }[String(asked)] ?? "change your memory"
       );
     }
@@ -520,6 +521,15 @@ function settingsAsk(
           change_instructions: "change your Chief of Staff's instructions",
           reset_instructions: "reset your Chief of Staff's instructions",
         }[String(asked)] ?? "change your Chief of Staff"
+      );
+    case "manage_enterprise_history":
+      return (
+        {
+          sync_now: "sync enterprise history now",
+          pause: "pause the hourly enterprise history sync",
+          resume: "resume the hourly enterprise history sync",
+          disconnect: "disconnect enterprise history",
+        }[String(asked)] ?? "change your organization's enterprise history"
       );
     case "manage_app_for_org":
       return (
