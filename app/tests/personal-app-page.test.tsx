@@ -17,7 +17,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type * as React from "react";
 import { PluginBotPage } from "@/components/manage/plugin-bot-page";
@@ -503,6 +503,13 @@ describe("turning an app off from its own page", () => {
     await user.click(
       await view.findByRole("switch", { name: "Exa on for your Bots" }),
     );
+    // Off asks first, and nothing is removed until it's confirmed.
+    expect(writes.filter((write) => write.startsWith("DELETE"))).toEqual([]);
+    await user.click(
+      within(await view.findByRole("dialog")).getByRole("button", {
+        name: "Turn it off",
+      }),
+    );
     expect(await view.findByText("The Connections list")).toBeTruthy();
     expect(router.state.location.pathname).toBe("/connections");
     expect(writes.filter((write) => write.startsWith("DELETE"))).toEqual([
@@ -516,6 +523,11 @@ describe("turning an app off from its own page", () => {
     const user = userEvent.setup({ document });
     await user.click(
       await view.findByRole("switch", { name: "Notion on for your Bots" }),
+    );
+    await user.click(
+      within(await view.findByRole("dialog")).getByRole("button", {
+        name: "Turn it off",
+      }),
     );
     expect(
       await view.findByRole("button", { name: "Connect Notion" }),

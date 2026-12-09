@@ -23,6 +23,7 @@ import {
 import { AppToolRows } from "@/components/manage/app-tool-rows";
 import { BotRows } from "@/components/manage/bot-switch-rows";
 import { ORGANIZATION_SWITCH } from "@/components/manage/organization-app-switch";
+import { TurnAppOffDialog } from "@/components/manage/turn-app-off-dialog";
 import {
   PagedBots,
   reachWords,
@@ -401,6 +402,8 @@ export function PluginPage({
 
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
   const [error, setError] = useState<Failure | null>(null);
+  // The switch's off, asked first (`TurnAppOffDialog`).
+  const [turningOff, setTurningOff] = useState(false);
   const [dialog, setDialog] = useState<OpenDialog>(startAdd ?? null);
   /** Which way the mode-switch confirmation is asking, or null while it is closed. */
   const [modeTarget, setModeTarget] = useState<"personal" | "shared" | null>(
@@ -1004,14 +1007,25 @@ export function PluginPage({
                       ? `${title} on for your Bots`
                       : ORGANIZATION_SWITCH.label(title)
                   }
-                  checked={server !== undefined}
+                  checked={server !== undefined && !remove.isPending}
                   onCheckedChange={(next) => {
                     setError(null);
                     if (next) void add();
-                    else remove.mutate(key);
+                    // Off asks first: on again doesn't bring back the connections and tools it ends.
+                    else setTurningOff(true);
                   }}
                 />
               </ItemActions>
+              <TurnAppOffDialog
+                onCancel={() => setTurningOff(false)}
+                onTurnOff={() =>
+                  remove.mutate(key, { onSettled: () => setTurningOff(false) })
+                }
+                open={turningOff}
+                pending={remove.isPending}
+                personal={personal}
+                title={title}
+              />
             </Item>
           )}
 
