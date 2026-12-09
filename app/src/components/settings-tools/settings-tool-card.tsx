@@ -16,12 +16,13 @@ import {
   botSettingsToolCards,
 } from "./settings-tool-cards-bots";
 import {
-  chiefOfStaffSettingsApprovalBodies,
-  chiefOfStaffSettingsToolCards,
-} from "./settings-tool-cards-chief-of-staff";
   bugSettingsApprovalBodies,
   bugSettingsToolCards,
 } from "./settings-tool-cards-bugs";
+import {
+  chiefOfStaffSettingsApprovalBodies,
+  chiefOfStaffSettingsToolCards,
+} from "./settings-tool-cards-chief-of-staff";
 import { coreSettingsToolCards } from "./settings-tool-cards-core";
 import { docsSettingsToolCards } from "./settings-tool-cards-docs";
 import {
