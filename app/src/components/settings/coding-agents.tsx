@@ -29,6 +29,7 @@ import {
 import { desktopLacksCommand } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { loadFailure } from "@/lib/load-failure";
+import { useOnePress } from "@/lib/one-press";
 import { relativeTime } from "@/lib/relative-time";
 
 /**
@@ -66,6 +67,12 @@ export function CodingAgentsSections() {
   const sync = useQuery(agentSyncQueryOptions());
   const change = useMutation(setAgentSyncMutationOptions(queryClient));
   const now = useMutation(syncAgentsNowMutationOptions(queryClient));
+  /*
+   * Sync now pressed again before the button redraws is not sent. OpenBot Desktop runs every sync,
+   * hourly or asked for, on its one schedule thread, so they never overlap, and a press while a sync
+   * runs is taken up by that sync (desktop_agent_sync.rs).
+   */
+  const nowOnce = useOnePress();
   if (desktopShell() === null)
     return (
       <PageEmpty title="Only in OpenBot Desktop">
@@ -100,7 +107,9 @@ export function CodingAgentsSections() {
           data={data}
           key={source.id}
           onChange={(values) => change.mutate({ source: source.id, ...values })}
-          onSyncNow={() => now.mutate(source.id)}
+          onSyncNow={() =>
+            nowOnce.press((done) => now.mutate(source.id, { onSettled: done }))
+          }
           source={source}
           syncNowPending={now.isPending && now.variables === source.id}
         />

@@ -23,6 +23,10 @@ const TESTS = import.meta.dir;
 
 /** File, under app/tests: the most fixed waits it may hold, and why they are fixed. */
 const ALLOWED: Record<string, { most: number; why: string }> = {
+  "admin-history-sync-layout.test.tsx": {
+    most: 1,
+    why: "proves the key and workspace filled the way a browser's autofill fills them send nothing until Connect is pressed",
+  },
   "approval-answer-carries-on-browser.test.tsx": {
     most: 1,
     why: "lets the conversation stay unchanged for longer than the follow rule's quiet second, as a card waiting on a person does",

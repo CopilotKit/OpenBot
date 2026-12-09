@@ -54,6 +54,7 @@ import {
   SUMMARY_KINDS,
 } from "@/lib/imports/words";
 import { loadFailure } from "@/lib/load-failure";
+import { useOnePress } from "@/lib/one-press";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/settings/imports/$importId")({
@@ -178,6 +179,7 @@ function UploadStopped({ one }: { one: AssistantImport }) {
 /** An import that stopped: why, and Try again, which goes on from where it got to. */
 function Stopped({ one }: { one: AssistantImport }) {
   const retry = useMutation(retryImportMutationOptions(queryClient));
+  const once = useOnePress();
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border p-4">
       <p className="flex items-start gap-2 text-sm text-pretty" role="alert">
@@ -191,7 +193,18 @@ function Stopped({ one }: { one: AssistantImport }) {
       <div className="flex flex-wrap items-center gap-3">
         <Button
           disabled={retry.isPending}
-          onClick={() => retry.mutate(one.id)}
+          onClick={() =>
+            once.press((done) =>
+              retry.mutate(
+                {
+                  importId: one.id,
+                  // Pressed again on this same stop, it is the same start.
+                  key: once.keyFor(`${one.id}\u001f${one.error ?? ""}`),
+                },
+                { onSettled: done },
+              ),
+            )
+          }
           size="sm"
         >
           {retry.isPending ? "Starting…" : "Try again"}

@@ -27,7 +27,6 @@ import type {
   MemoryImport,
   UpdateMemoryRequest,
 } from "@/lib/api/generated/model";
-import { settingsKeys } from "@/lib/settings/queries";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
@@ -38,6 +37,7 @@ import {
   optimisticallyAcross,
 } from "@/lib/optimistic-lists";
 import { everyPage } from "@/lib/routines/queries";
+import { settingsKeys } from "@/lib/settings/queries";
 
 /** Memory is always the signed-in person's own: the API addresses them as `me`. */
 const ME = "me";
@@ -213,20 +213,23 @@ export const deleteMemory = (id: string) =>
 
 /** What an import kept, and where: the API's `MemoryImport`. */
 export type MemoryImportResult = MemoryImport;
-/** What another assistant answered to the memory prompt, and which assistant it was. */
-export type MemoryImportInput = ImportMemoriesRequest;
+/**
+ * What another assistant answered to the memory prompt, and which assistant it was, with the key of
+ * the paste: the same for every press of it, so a press again gets the first press's answer.
+ */
+export type MemoryImportInput = ImportMemoriesRequest & { key: string };
 
 /**
  * Bring in what another assistant answered to the memory prompt: its facts into the person's
  * memory (their standing instructions where OpenBot keeps no memory), its instructions under their
  * standing instructions. Pressing it twice, or pasting the same answer again, adds nothing.
  */
-export const importMemories = (input: MemoryImportInput) =>
+export const importMemories = ({ key, ...input }: MemoryImportInput) =>
   importMemoriesOperation(
     organizationId(),
     ME,
     input,
-    { "Idempotency-Key": idempotencyKey() },
+    { "Idempotency-Key": key },
     { fallback: "Couldn't bring in that answer" },
   );
 

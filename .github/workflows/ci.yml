@@ -861,6 +861,7 @@ jobs:
             app/tests/home-no-answer.test.tsx
             app/tests/home-screen-connect-browser.test.tsx
             app/tests/import-grok-steps-layout.test.tsx
+            app/tests/import-repeat-presses-browser.test.tsx
             app/tests/import-screens-browser.test.tsx
             app/tests/long-conversation-browser.test.tsx
             app/tests/long-names-layout.test.tsx

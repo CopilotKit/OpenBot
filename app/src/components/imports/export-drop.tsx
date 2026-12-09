@@ -14,6 +14,7 @@ import { fileSize } from "@/lib/bug-reports/attachments";
 import { uploadExportMutationOptions } from "@/lib/imports/mutations";
 import { packFiles } from "@/lib/imports/pack";
 import { importListQueryOptions } from "@/lib/imports/queries";
+import { importKeyOf } from "@/lib/imports/upload";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -69,8 +70,24 @@ export function ExportDrop({
     return () => window.removeEventListener("beforeunload", ask);
   }, [sending, onSendingChange]);
 
+  /*
+   * Held from the first drop or pick until its upload ends, read where the press lands: a second
+   * press in the same moment, before the screen has redrawn as uploading, finds it set and does
+   * nothing.
+   */
+  const busy = useRef(false);
+
   const send = async (files: File[]) => {
-    if (files.length === 0 || sending) return;
+    if (files.length === 0 || busy.current) return;
+    busy.current = true;
+    try {
+      await sendFiles(files);
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const sendFiles = async (files: File[]) => {
     setFailed(null);
     const label =
       files.length === 1 ? (files[0]?.name ?? "") : `${files.length} files`;
@@ -85,6 +102,8 @@ export function ExportDrop({
       started = await upload.mutateAsync({
         file,
         source: source.id,
+        // The files as picked, not the zip they were packed into, which is new every time.
+        key: importKeyOf(files, source.id),
         earlier: earlier.data ?? [],
         onProgress: (done, total) =>
           setSending({ label, preparing: false, done, total }),
