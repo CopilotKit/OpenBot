@@ -773,6 +773,7 @@ jobs:
             app/tests/agent-orb-zoom.test.tsx
             app/tests/ai-connection-at-once-browser.test.tsx
             app/tests/another-account-layout.test.tsx
+            app/tests/answer-after-steps-layout.test.tsx
             app/tests/app-access-press.test.tsx
             app/tests/app-account-presses-browser.test.tsx
             app/tests/app-error-reporting-browser.test.ts
