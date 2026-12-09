@@ -20,6 +20,20 @@ export const WAITS_ON_YOU = [
   "stopped",
 ] as const;
 
+/**
+ * The statuses every server of the last 12 months takes in `listTasks`'s `status` filter. `stopped`
+ * is not one: a server from before it refuses the whole list with a 400, so it is asked for on its
+ * own (`STOPPED`), and an older server's refusal there means it has none.
+ */
+export const ASKED_WAITING = [
+  "ready_for_review",
+  "needs_input",
+  "failed",
+] as const;
+
+/** A task OpenBot stopped before its Bot finished, asked for apart from `ASKED_WAITING`. */
+export const STOPPED = "stopped" as const;
+
 const rank = (status: string) =>
   (WAITS_ON_YOU as readonly string[]).indexOf(status);
 const waits = (status: string) => rank(status) >= 0;
