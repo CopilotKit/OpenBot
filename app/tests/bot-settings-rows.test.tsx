@@ -274,6 +274,34 @@ test("the team edition keeps the order, with Memory, then Sharing and Reaching y
   ]);
 });
 
+test("where OpenBot lists a Bot's sign-ins, a member sees Computer, with how many sites it is signed in to", async () => {
+  serving("user");
+  const served = global.fetch;
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), "http://openbot.invalid").pathname;
+    if (path === DEPLOYMENT_PATH)
+      return Response.json({ edition: "team", botBrowserSignIns: true });
+    if (
+      path ===
+      "/api/v2/organizations/default/computers/expenses/browser/sign-ins"
+    )
+      return Response.json({
+        signIns: [
+          {
+            site: "https://app-na2.hubspot.com",
+            signedInAt: "2026-12-08T16:20:00Z",
+          },
+          { site: "https://www.notion.so", signedInAt: "2026-12-01T09:00:00Z" },
+        ],
+      });
+    return served(input, init);
+  }) as unknown as typeof fetch;
+  const view = draw({ ...BOT, mine: false, canManage: false });
+  const computer = (await view.findByText("Computer")).closest("a");
+  expect(computer?.getAttribute("href")).toBe("/bots/expenses/computer");
+  expect(await view.findByText("2 sites signed in")).toBeTruthy();
+});
+
 test("an administrator sees Sharing on somebody else's Bot", async () => {
   serving("admin");
   const view = draw({ ...BOT, mine: false });

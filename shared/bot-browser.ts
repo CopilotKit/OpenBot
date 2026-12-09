@@ -54,7 +54,32 @@ export const botBrowserComputerPaths = {
    * fresh. 409 unless `by` holds the wheel. Answers the fresh browser's `BotBrowserState`.
    */
   clear: "/bot-browser/clear",
+  /**
+   * POST `BotBrowserComputerSignOutRequest`: sign the Bot's browser out of one site (see SIGNING OUT OF ONE SITE below).
+   * Needs no wheel: signing out is the person's at any time. Answers `BotBrowserComputerSignedOut`.
+   */
+  signOut: "/bot-browser/sign-out",
 } as const;
+
+/*
+ * SIGNING OUT OF ONE SITE: what Sign out on a site in the Bot's Signed in list does (listBotBrowserSignIns). Every cookie
+ * of the site's registrable domain and of every host under it goes (`domain` is that registrable domain, worked out by the
+ * server from the public suffix list, so `admin.example.com` signs out of `example.com` and `app.example.com` too, as
+ * Chrome's own "delete this site's data" does), and so does the site storage of `site` and of every origin under `domain`
+ * the browser holds cookies for. Nothing else in the profile goes. The browser is opened on the seat's profile to do it
+ * when it is not open, since a closed browser's cookies are kept on disk, and is left for the idle sweep to close.
+ */
+export const botBrowserComputerSignOutRequestSchema = z
+  .object({
+    /** The site as it was listed: scheme, host and port. */
+    site: z.string().url().max(2048),
+    /** The site's registrable domain, e.g. `example.com` for `https://admin.example.com`. */
+    domain: z.string().min(1).max(253),
+  })
+  .strict();
+export type BotBrowserComputerSignOutRequest = z.infer<
+  typeof botBrowserComputerSignOutRequestSchema
+>;
 
 /*
  * CLEARING A BROWSER: what a person does when its data has gone wrong, for a Bot's browser (only by the person holding
@@ -146,6 +171,18 @@ export const botBrowserApiPaths = {
   clear: (botId: string) =>
     `/api/computers/${encodeURIComponent(botId)}/browser/clear`,
 } as const;
+
+/**
+ * What a sign-out did (`botBrowserComputerPaths.signOut`): how many cookies went. Zero is a sign-out too: the site had
+ * nothing left to remove.
+ */
+export const botBrowserComputerSignedOutSchema = z.object({
+  ok: z.literal(true),
+  cookies: z.number().int().min(0),
+});
+export type BotBrowserComputerSignedOut = z.infer<
+  typeof botBrowserComputerSignedOutSchema
+>;
 
 export type BotBrowserApiState = BotBrowserState & {
   /** Whether the signed-in person holds the wheel, so the bar and Record are live for them. */

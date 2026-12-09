@@ -14,6 +14,7 @@ import {
 import type { BoundariesInput } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { botBrowserKeys } from "@/lib/bot-browser/queries";
 import { inBackground } from "@/lib/in-background";
 import { clearActivity } from "./activity";
 import {
@@ -187,6 +188,12 @@ export function setComputerStateMutationOptions(queryClient: QueryClient) {
       if (variables.action !== "reset") return refreshComputers(queryClient);
       for (const bot of await botsOnReset(queryClient, variables))
         clearActivity(bot);
+      // A reset signs every Bot on the computer out of everything, and the server empties their lists.
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: [...botBrowserKeys.all, "sign-ins"],
+        }),
+      );
       inBackground(
         queryClient.invalidateQueries({
           queryKey: computerKeys.all,

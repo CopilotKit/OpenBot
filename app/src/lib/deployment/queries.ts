@@ -104,6 +104,11 @@ export type DeploymentCapabilities = {
    */
   botComputers?: boolean;
   /**
+   * Whether this OpenBot lists the sites a person signed a Bot's browser in to, and signs it out of
+   * one (`lib/bot-browser/queries.ts`). Absent from a server older than it, where neither is offered.
+   */
+  botBrowserSignIns?: boolean;
+  /**
    * Whether people sign in through the hosted sign-in, with their account with OpenBot by
    * CopilotKit: a hosted OpenBot. There an invitation is an email from OpenBot by CopilotKit, accepted
    * from that email, with no OpenBot link that accepts it.
@@ -473,6 +478,8 @@ export function deploymentCapabilitiesQueryOptions() {
         isolatedBots: body.isolatedBots === true,
         // The other way round from the rest: a server that doesn't say reads as having computers.
         botComputers: body.botComputers !== false,
+        botBrowserSignIns:
+          body.botComputers !== false && body.botBrowserSignIns === true,
         hostedSignIn: body.hostedSignIn === true,
         computerStepsByReference: body.computerStepsByReference === true,
         runPartsByReference: body.runPartsByReference === true,
@@ -547,6 +554,15 @@ export function useNoBotComputers(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   if (capabilities.isPending) return undefined;
   return capabilities.data?.botComputers === false;
+}
+
+/**
+ * Whether this OpenBot lists the sites a person signed a Bot's browser in to: true only once the
+ * server has said so, so an older server is never asked for a list it doesn't have.
+ */
+export function useOffersBotBrowserSignIns(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.botBrowserSignIns === true;
 }
 
 /**

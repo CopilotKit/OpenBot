@@ -807,6 +807,7 @@ jobs:
             app/tests/back-navigation.test.tsx
             app/tests/board-row-layout.test.tsx
             app/tests/boot-screen.test.ts
+            app/tests/bot-browser-sign-ins-layout.test.tsx
             app/tests/bot-file-links-browser.test.tsx
             app/tests/bot-long-instructions-layout.test.tsx
             app/tests/bot-not-synced-browser.test.tsx
@@ -876,6 +877,7 @@ jobs:
             app/tests/moved-apps-reconnect.test.tsx
             app/tests/moved-elsewhere.test.tsx
             app/tests/name-the-admins-layout.test.tsx
+            app/tests/new-bot-name-required-layout.test.tsx
             app/tests/new-conversation-picked-model.test.tsx
             app/tests/offer-model-choice-card-layout.test.tsx
             app/tests/offline-conversation-layout.test.tsx
