@@ -7,14 +7,23 @@ import {
 } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { AskTheTrail, AuditAnswerNote } from "@/components/audit/ask-the-trail";
-import type { AuditEvent } from "@/components/audit/audit-cells";
+import {
+  type AuditEvent,
+  botIdOf,
+  startedByKindText,
+} from "@/components/audit/audit-cells";
 import {
   AuditFilterChips,
   type ChipFilters,
   sameFilters,
   withFilters,
 } from "@/components/audit/audit-filters";
-import { AuditTable } from "@/components/audit/audit-table";
+import {
+  AuditTable,
+  type FacetId,
+  OUTCOME_LABEL,
+  type ServerFacet,
+} from "@/components/audit/audit-table";
 import { useBotPickerKind } from "@/components/filters/choices";
 import {
   IconAlertTriangle,
@@ -32,8 +41,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { explainable, WhyButton } from "@/components/what-if/why-button";
 import { useBotNames } from "@/lib/agents/bot-names";
+import { useBotListScope } from "@/lib/agents/list-scope";
+import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { AuditAnswer, AuditFilterLabels } from "@/lib/audit/ask";
 import {
+  AUDIT_OUTCOMES,
   CALLS_RECORDED_AS_CHANGES,
   COMPUTER_ACTION_EVENT_TYPES,
   didNotHappenFilter,
@@ -41,6 +53,8 @@ import {
   OPENBOT_WORKING_EVENT_TYPES,
   oneRowPerAction,
   REFUSED_EVENT_TYPES,
+  STARTED_BY_KINDS,
+  startedByKindOf,
 } from "@/lib/audit/outcome";
 import {
   auditEventsQueryOptions,
@@ -142,6 +156,51 @@ export function withSearch(search: string, typed: string): string {
   params.set("search", text);
   return `?${params.toString()}`;
 }
+
+/**
+ * The personal edition's Outcome, Bot and Started by filters, as the server is asked them: outcomes
+ * (`allowed`, `refused`, `did-not-happen`), Bots by id, whether the events about no Bot are wanted too
+ * (the Bot filter's "None"), and what started them (`person`, `routine`, ...).
+ */
+export type AuditFacets = {
+  outcome: readonly string[];
+  bot: readonly string[];
+  noBot: boolean;
+  startedBy: readonly string[];
+};
+
+export const NO_FACETS: AuditFacets = {
+  outcome: [],
+  bot: [],
+  noBot: false,
+  startedBy: [],
+};
+
+/**
+ * A view's query with the filter buttons' choices asked for too, for the table and the export alike,
+ * so the count and the file answer the same filters over the whole trail. Only where the server takes
+ * them (`auditFacets`): an older one ignores them, and its page narrows the rows it has loaded.
+ */
+export function withFacets(search: string, facets: AuditFacets): string {
+  const params = new URLSearchParams(
+    search.startsWith("?") ? search.slice(1) : search,
+  );
+  const set = (name: string, values: readonly string[]) => {
+    if (values.length > 0) params.set(name, values.join(","));
+  };
+  set("outcome", facets.outcome);
+  set("startedBy", facets.startedBy);
+  set("bot", facets.bot);
+  if (facets.noBot) params.set("noBot", "true");
+  const query = params.toString();
+  return query ? `?${query}` : search;
+}
+
+/** What the Bot filter calls the events about no Bot, as the Bot column's filter always has. */
+const NO_BOT = "None";
+
+/** The Started by kinds offered whether or not the rows loaded hold them: the usual ones. */
+const USUAL_STARTS = ["person", "deployment", "routine", "handoff"] as const;
 
 /** `value`, once it has stopped changing for `ms`. */
 function useDebounced<T>(value: T, ms: number): T {
@@ -321,10 +380,34 @@ export function AuditPage({
   const serverSearch = capabilities?.auditSearch === true;
   const asked = ask ? withFilters(view, chips) : withBot(view, bot);
   const viewed = edition === "personal" ? withoutOpenBotWorking(asked) : asked;
+  /*
+   * The Outcome, Bot and Started by buttons (the personal edition's; Admin has its chips), asked of
+   * the server where it takes them, so the table, its count and Export CSV hold the same events. An
+   * older server leaves them to the rows loaded. The Bot button is ticked by name, as the Bot column
+   * says it, and asked by the ids that name stands for.
+   */
+  const serverFacets = !ask && capabilities?.auditFacets === true;
+  const [ticked, setTicked] = useState<{
+    outcome: string[];
+    bots: string[];
+    botIds: string[];
+    startedBy: string[];
+  }>({ outcome: [], bots: [], botIds: [], startedBy: [] });
+  // A Bot's own Activity page is that Bot's already: its Bot button has nothing else to ask.
+  const facets: AuditFacets =
+    serverFacets && bot === undefined
+      ? {
+          outcome: ticked.outcome,
+          bot: ticked.botIds,
+          noBot: ticked.bots.includes(NO_BOT),
+          startedBy: ticked.startedBy,
+        }
+      : { ...NO_FACETS, outcome: ticked.outcome, startedBy: ticked.startedBy };
+  const narrowed = serverFacets ? withFacets(viewed, facets) : viewed;
   const [query, setQuery] = useState("");
   // Asked once typing pauses, not at every key.
   const typed = useDebounced(query, 300);
-  const search = serverSearch ? withSearch(viewed, typed) : viewed;
+  const search = serverSearch ? withSearch(narrowed, typed) : narrowed;
   // A page at a time, newest first; "Show older events" under the last row asks for the next.
   /*
    * The rows already shown stay while the next filters' rows load, so the toolbar and the chip menu
@@ -377,6 +460,83 @@ export function AuditPage({
     people,
   );
   const nameFor = useBotNames();
+  // Every Bot the Bot button can name where the server narrows by it, not only the Bots loaded.
+  const botScope = useBotListScope();
+  const shownBots = useQuery(agentListQueryOptions(false, botScope)).data;
+  const hiddenBots = useQuery(agentListQueryOptions(true, botScope)).data;
+  const facetButtons = useMemo((): Record<FacetId, ServerFacet> | undefined => {
+    if (!serverFacets) return undefined;
+    // Each name the Bot column says, with the Bots it stands for: every Bot gone reads as one name.
+    const bots = new Map<string, string[]>();
+    const add = (id: string) => {
+      const label = nameFor(id);
+      if (!label) return;
+      const ids = bots.get(label) ?? [];
+      if (!ids.includes(id)) bots.set(label, [...ids, id]);
+    };
+    if (bot) add(bot);
+    else {
+      for (const each of [...(shownBots ?? []), ...(hiddenBots ?? [])])
+        add(each.id);
+      for (const row of rows) {
+        const id = botIdOf(row);
+        if (id) add(id);
+      }
+    }
+    const known = new Set<string>(STARTED_BY_KINDS);
+    const starts = new Set<string>([
+      ...USUAL_STARTS,
+      ...rows.map((row) => {
+        const kind = startedByKindOf(row);
+        return known.has(kind) ? kind : "person";
+      }),
+      ...ticked.startedBy,
+    ]);
+    return {
+      mark: {
+        options: AUDIT_OUTCOMES.map((outcome) => ({
+          value: outcome,
+          label: OUTCOME_LABEL[outcome],
+        })),
+        selected: ticked.outcome,
+        onChange: (next) => setTicked((now) => ({ ...now, outcome: next })),
+      },
+      bot: {
+        options: [
+          ...[...bots.keys()]
+            .sort((a, b) => a.localeCompare(b))
+            .map((label) => ({ value: label, label })),
+          ...(bot ? [] : [{ value: NO_BOT, label: NO_BOT }]),
+        ],
+        selected: ticked.bots,
+        onChange: (next) =>
+          setTicked((now) => ({
+            ...now,
+            bots: next,
+            botIds: next.flatMap((label) => bots.get(label) ?? []),
+          })),
+      },
+      startedBy: {
+        options: STARTED_BY_KINDS.filter((kind) => starts.has(kind)).map(
+          (kind) => ({
+            value: kind,
+            label: startedByKindText(kind, paths.deploymentName),
+          }),
+        ),
+        selected: ticked.startedBy,
+        onChange: (next) => setTicked((now) => ({ ...now, startedBy: next })),
+      },
+    };
+  }, [
+    serverFacets,
+    nameFor,
+    bot,
+    shownBots,
+    hiddenBots,
+    rows,
+    ticked,
+    paths.deploymentName,
+  ]);
   /*
    * The Bot and Person chips search the server a page at a time where this OpenBot pages them, and
    * keep the name of each Bot and person picked there, since the vocabulary no longer lists them all.
@@ -429,7 +589,7 @@ export function AuditPage({
     setExportCapped(null);
     try {
       const file = await exportAuditTrail(
-        serverSearch ? withSearch(viewed, query) : search,
+        serverSearch ? withSearch(narrowed, query) : search,
       );
       // A file that stopped early must say so, or it reads as the whole trail.
       if (file.truncatedAt) setExportCapped(file.truncatedAt);
@@ -530,6 +690,8 @@ export function AuditPage({
               nameFor={nameFor}
               // The server has already searched the rows it sent, where it can.
               query={serverSearch ? "" : query}
+              // The server has already narrowed them by the filter buttons, where it can.
+              serverFacets={facetButtons}
               storedNames={edition !== "personal"}
               {...(ask ? { rowAction: whyFor } : {})}
               toolbar={({ count, filters }) => (

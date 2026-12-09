@@ -206,6 +206,12 @@ event's stored names and ids, the words the page says for its action, every text
 (an app, a tool, a page, a file, a command, a rule, a reason), its Bot's name, and the name or
 address of the person it ran for. A server from before `search` (the `deployment` answer has no
 `auditSearch`) is searched as before, in the rows already loaded.
+The personal edition's **Outcome**, **Bot** and **Started by** buttons are filters too, asked of the
+server the same way: `outcome` (how Activity draws the row: allowed, refused or did not happen, the
+rule in `shared/audit-outcome.ts` that the server runs in SQL), `bot` with `noBot` for the Bot
+button's "None", and `startedBy` (what Started by says started it, `startedByKindOf` in the same
+file). Their menus list every value the filter can name, not only those loaded, and carry no counts.
+A server from before them (no `auditFacets`) leaves them to the rows already loaded, as before.
 An export that hits the cap holds the newest 5,000 and answers with `OpenBot-Export-Truncated`
 (the row count), and the screen says so, so a reviewer narrows `from`/`to` or a filter instead of
 citing a partial trail. A cell that starts with `=`, `+`, `-` or `@` is prefixed with `'`, so a
