@@ -16165,11 +16165,16 @@ fn main() {
             // The level kept from the last launch, on every page this window loads (`zoom`).
             let _ = window.set_zoom(saved_zoom(window.app_handle()));
             if matches!(page, WindowPage::OwnedApp | WindowPage::LocalApp) {
-                // On the relay's pages only the page's own origin is OpenBot (`page_for`).
-                let _ = window.eval(outside_links::page_for(desktop_connected::is_relay_page(
-                    window.app_handle(),
-                    payload.url(),
-                )));
+                // On the relay's pages only the page's own origin is OpenBot, and its frames are
+                // the frames the guard keeps, that OpenBot's artifacts host among them (`page_for`).
+                let connected =
+                    desktop_connected::is_relay_page(window.app_handle(), payload.url());
+                let _ = window.eval(outside_links::page_for(
+                    connected,
+                    desktop_connected::artifacts_origin(window.app_handle())
+                        .filter(|_| connected)
+                        .as_deref(),
+                ));
                 // What View → Reload would lose, and the reload (`desktop_reload`).
                 let _ = window.eval(desktop_reload::PAGE);
             }

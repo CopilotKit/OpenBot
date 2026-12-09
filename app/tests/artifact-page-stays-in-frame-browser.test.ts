@@ -24,6 +24,19 @@ import { test } from "./renderer-crash";
  * it was, and a link the person clicks is handed over. In Chromium and WebKit (Safari's engine, and
  * the Desktop window's on macOS).
  *
+ * A PAGE THAT SENDS ITS OWN FRAME ELSEWHERE (`location = …`, a `<meta refresh>`) went to the
+ * person's browser too. On macOS and Linux the window's guard is asked about every frame's
+ * navigation with the address alone (wry), so it took the frame's move for the window leaving and
+ * handed the address over; on the web the viewer cuts the page off with an error. The shim now
+ * gives OpenBot's page a `frame-src` policy of the frames the guard keeps (`frame_sources` in
+ * outside_links.rs), and the web view refuses the frame's move before anything asks the guard. A
+ * navigation of the artifact's frame here is what the guard would have been asked, so none may
+ * happen, and the viewer is told the page left, as on the web. The window's own navigation is no
+ * frame's: a link OpenBot's page follows still goes out.
+ *
+ * The page is served from an origin of its own (`localhost`, beside OpenBot's `127.0.0.1`), as the
+ * artifacts host serves it.
+ *
  * OpenBot's page reports on its console, never through `evaluate` or `exposeFunction`: Playwright
  * runs those as a person's gesture, which would hand the page the very activation this is about.
  */
@@ -81,6 +94,13 @@ window.addEventListener("message", function (event) {
 </script>`,
 };
 
+/** The planner, and the planner sending its own frame to another site after it loads. */
+const LEAVING: Record<string, string> = {
+  redirects: `${PLANNER}<script>setTimeout(function () { location = "https://example.com/redirected"; }, 300);</script>`,
+  replaces: `${PLANNER}<script>setTimeout(function () { location.replace("https://example.com/replaced"); }, 300);</script>`,
+  refreshes: `<meta http-equiv="refresh" content="0.3;url=https://example.com/refreshed">${PLANNER}`,
+};
+
 async function bundle(entry: string, format: "iife" | "esm"): Promise<string> {
   const built = await Bun.build({
     entrypoints: [entry],
@@ -103,23 +123,45 @@ const TOKENS = readFileSync(
 let runtime = "";
 let hostScript = "";
 let server: ReturnType<typeof Bun.serve> | undefined;
+/** OpenBot's page, through the relay. */
 let origin = "";
+/** The artifacts host the OpenBot named. */
+let artifacts = "";
 const browsers = new Map<string, Browser>();
 
 /**
- * OpenBot's page in the Desktop window: the shim, told it is connected, whose hand-offs to the
- * browser are reported rather than made (the window's guard makes them for real), and the frame
- * mounted as the viewer mounts it, with the host opening its links as the viewer does.
+ * What a frame of OpenBot's page may load, as the window gives it to the shim connected to an
+ * OpenBot that serves its artifacts at `artifacts` (`frame_sources` in outside_links.rs, whose test
+ * pins the same string for OpenBot Cloud).
+ */
+function frameSources(artifacts: string): string {
+  return `'self' blob: data: https://calendly.com https://*.calendly.com https://recaptcha.net https://*.recaptcha.net https://js.stripe.com https://m.stripe.network ${artifacts}`;
+}
+
+/**
+ * OpenBot's page in the Desktop window: the shim as the window gives it to the relay's page
+ * (`page_for`), whose hand-offs to the browser are reported rather than made (the window's guard
+ * makes them for real), and the frame mounted as the viewer mounts it, with the host opening its
+ * links as the viewer does. `app-link` instead shows OpenBot's own link to another site, with the
+ * shim handing it over as the window does, by navigating the window.
  */
 function hostPage(name: string): string {
+  const handOver =
+    name === "app-link"
+      ? ""
+      : `window.__openbotNavigate = function (to) { window.__report("handed", String(to)); };`;
   const shim = `window.__openbotConnected = true;
+window.__openbotFrameSources = ${JSON.stringify(frameSources(artifacts))};
 window.__report = function (what, value) { console.log("report:" + JSON.stringify([what, value])); };
-window.__openbotNavigate = function (to) { window.__report("handed", String(to)); };
+${handOver}
 ${SHIM}`;
-  const mount = `const events = window.__events;
+  const mount =
+    name === "app-link"
+      ? `document.body.insertAdjacentHTML("beforeend", '<a id="docs" href="https://example.com/docs" target="_blank">Docs</a>');`
+      : `const events = window.__events;
 const push = events.push.bind(events);
 events.push = (...added) => { for (const event of added) window.__report("event", JSON.stringify(event)); return push(...added); };
-window.__mountAsViewer("art", ${JSON.stringify(`/content/${name}`)});`;
+window.__mountAsViewer("art", ${JSON.stringify(`${artifacts}/content/${name}`)});`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${TOKENS}</style><script>${shim.replaceAll("</script", "<\\/script")}</script></head><body><script type="module" src="/host.js"></script><script type="module">${mount}</script></body></html>`;
 }
 
@@ -144,9 +186,10 @@ async function ready() {
           headers: { "content-type": "text/javascript" },
         });
       const content = url.pathname.match(/^\/content\/([a-z]+)$/)?.[1];
-      if (content && content in PAGES)
+      const page = content && (PAGES[content] ?? LEAVING[content]);
+      if (page && url.hostname === "localhost")
         return new Response(
-          `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${TOKENS}</style><script>${runtime}</script></head><body>${PAGES[content]}</body></html>`,
+          `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${TOKENS}</style><script>${runtime}</script></head><body>${page}</body></html>`,
           {
             headers: {
               "content-type": "text/html; charset=utf-8",
@@ -161,6 +204,7 @@ async function ready() {
     },
   });
   origin = `http://127.0.0.1:${server.port}`;
+  artifacts = `http://localhost:${server.port}`;
   const playwright = await import("playwright-core");
   for (const engine of engines)
     browsers.set(
@@ -184,12 +228,21 @@ type Opened = {
   /** What the shim handed to the browser. */
   handed: string[];
   /** What the host told the viewer. */
-  events: { type: string; kind?: string }[];
-  /** Every navigation of the artifact's frame after its first. */
+  events: { frame?: string; type: string; kind?: string; message?: string }[];
+  /**
+   * Every navigation of the artifact's frame after its first: on macOS and Linux, what the window's
+   * guard is asked about, and hands to the person's browser when it is another site.
+   */
   moves: string[];
+  /** Where the window itself went: on Desktop, what the guard hands to the browser. */
+  left: string[];
 };
 
-async function open(engine: string, name: string): Promise<Opened> {
+/** OpenBot's page `name` in a new tab of `engine`, with everything it does recorded. */
+async function visit(
+  engine: string,
+  name: string,
+): Promise<Omit<Opened, "frame">> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage();
@@ -198,7 +251,12 @@ async function open(engine: string, name: string): Promise<Opened> {
     handed: [],
     events: [],
     moves: [],
+    left: [],
   };
+  // Another site, answered here so nothing leaves the machine.
+  await page.route("https://example.com/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<p>elsewhere</p>" }),
+  );
   page.on("console", (message) => {
     const text = message.text();
     if (!text.startsWith("report:")) return;
@@ -212,16 +270,25 @@ async function open(engine: string, name: string): Promise<Opened> {
   let loads = 0;
   page.on("request", (request) => {
     if (!request.isNavigationRequest()) return;
-    if (request.frame() === page.mainFrame()) return;
-    if (!request.url().endsWith(`/content/${name}`) || ++loads > 1)
+    if (request.frame() === page.mainFrame()) {
+      if (!request.url().startsWith(origin)) opened.left.push(request.url());
+      return;
+    }
+    if (request.url() !== `${artifacts}/content/${name}` || ++loads > 1)
       opened.moves.push(request.url());
   });
   await page.goto(`${origin}/?mount=${name}`);
+  return opened;
+}
+
+/** OpenBot's page with the artifact `name` in the viewer, once the page in it says it is ready. */
+async function open(engine: string, name: string): Promise<Opened> {
+  const opened = await visit(engine, name);
   for (let tries = 0; tries < 200; tries++) {
     if (opened.events.some((event) => event.type === "ready")) break;
     await Bun.sleep(25);
   }
-  const frame = page.frame({ name: "art" });
+  const frame = opened.page.frame({ name: "art" });
   if (!frame) throw new Error("no frame");
   return { ...opened, frame };
 }
@@ -253,9 +320,60 @@ for (const engine of engines) {
           "850 g silken tofu",
         );
         expect(opened.moves).toEqual([]);
+        expect(opened.left).toEqual([]);
         expect(opened.events.filter((event) => event.type === "error")).toEqual(
           [],
         );
+      } finally {
+        await opened.page.close();
+      }
+    }, 60_000);
+
+    for (const name of Object.keys(LEAVING)) {
+      test(`a page that ${name} its own frame to another site is stopped in place with an error, and nothing reaches the browser`, async () => {
+        const opened = await open(engine, name);
+        try {
+          await until(
+            () => opened.events.some((event) => event.type === "error"),
+            "the viewer told the page left",
+          );
+          // A moment more, for anything else that might follow.
+          await Bun.sleep(500);
+          // The frame never went: no navigation the window's guard would be asked about.
+          expect(opened.moves).toEqual([]);
+          expect(opened.handed).toEqual([]);
+          expect(opened.left).toEqual([]);
+          // And the viewer says so, as it does on the web.
+          expect(
+            opened.events.filter((event) => event.type === "error"),
+          ).toEqual([
+            {
+              frame: "art",
+              type: "error",
+              kind: "navigated",
+              message:
+                "The artifact's page left itself, so OpenBot stopped it.",
+            },
+          ]);
+        } finally {
+          await opened.page.close();
+        }
+      }, 60_000);
+    }
+
+    test("a link OpenBot's own page opens still takes the window out, to the browser", async () => {
+      const opened = await visit(engine, "app-link");
+      try {
+        // The page holds the frames' policy, and it governs frames only, never the window.
+        expect(
+          await opened.page
+            .locator('head > meta[http-equiv="Content-Security-Policy"]')
+            .getAttribute("content"),
+        ).toBe(`frame-src ${frameSources(artifacts)}`);
+        await opened.page.click("#docs");
+        await until(() => opened.left.length > 0, "the window sent on");
+        expect(opened.left).toEqual(["https://example.com/docs"]);
+        expect(opened.moves).toEqual([]);
       } finally {
         await opened.page.close();
       }
@@ -272,7 +390,8 @@ for (const engine of engines) {
           expect(
             opened.events.filter((event) => event.type === "error"),
           ).toEqual([]);
-          expect(opened.frame.url()).toBe(`${origin}/content/${name}`);
+          expect(opened.left).toEqual([]);
+          expect(opened.frame.url()).toBe(`${artifacts}/content/${name}`);
           await opened.frame.click("#recipe");
           await until(() => opened.handed.length > 0, "the recipe handed over");
           expect(opened.handed).toEqual(["https://example.com/miso-eggplant"]);
