@@ -128,6 +128,7 @@ export const ListConversationsParams = zod.object({
 export const listConversationsQueryQMin = 2;
 export const listConversationsQueryQMax = 200;
 
+export const listConversationsQueryMatchDefault = `all`;
 export const listConversationsQueryBotIdMax = 200;
 
 export const listConversationsQueryLimitDefault = 50;
@@ -147,6 +148,12 @@ export const ListConversationsQueryParams = zod.object({
     .optional()
     .describe(
       "What the person typed to search their conversations: 2 to 200 characters, with no control characters.",
+    ),
+  match: zod
+    .enum(["all", "words"])
+    .default(listConversationsQueryMatchDefault)
+    .describe(
+      "What q is matched against. all, the default and what a server older than it always does, is the conversation's name from its Bots, what it is called, the person's first words in it and the last thing said in it. words leaves its Bots' names out, so a conversation is found only by its own words: for a search that lists Bots beside conversations, where a Bot's name would otherwise bring every conversation with it. Read only with q. A client sends words only where getDeployment says conversationSearchWords.",
     ),
   botId: zod
     .string()
