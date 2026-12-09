@@ -307,6 +307,8 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           expect(
             (await events(page)).filter((event) => event.startsWith("DELETE")),
           ).toEqual([]);
+          // The dialog's own classes, which the page's stylesheet was built before.
+          await style(page);
           await shoot(page, "admin-turn-off-asked", name);
           await asked.getByRole("button", { name: "Turn it off" }).click();
           await page.waitForURL(`${ORIGIN}/connections`, { timeout: 15_000 });
