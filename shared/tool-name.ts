@@ -506,6 +506,15 @@ function settingsAsk(
           create_organization: "make a new organization",
         }[String(asked)] ?? "change which organizations you're in"
       );
+    case "manage_chief_of_staff":
+      return (
+        {
+          set_up: "set up your Chief of Staff",
+          change_coverage: "change which Bots your Chief of Staff hears from",
+          change_instructions: "change your Chief of Staff's instructions",
+          reset_instructions: "reset your Chief of Staff's instructions",
+        }[String(asked)] ?? "change your Chief of Staff"
+      );
     case "manage_app_for_org":
       return (
         {
