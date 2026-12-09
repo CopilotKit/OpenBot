@@ -915,6 +915,7 @@ jobs:
             app/tests/queued-send-busy-browser.test.tsx
             app/tests/queued-send-locked-browser.test.tsx
             app/tests/reached-as-the-person-browser.test.tsx
+            app/tests/readable-actions-layout.test.tsx
             app/tests/reconnecting-line-layout.test.tsx
             app/tests/recovered-step-issues-browser.test.tsx
             app/tests/refusals-said-browser.test.tsx
