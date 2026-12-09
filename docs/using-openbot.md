@@ -102,6 +102,12 @@ zip file as it came. In the team edition, an admin can bring everyone's Claude E
 Enterprise history in, and keep it up to date every hour, under Admin → Enterprise history. Each
 person sees only their own.
 
+Once a source is connected, an admin can also ask their Bot to sync it now, pause or resume the
+hourly sync, or disconnect it. Each change waits for the admin to approve it on a card, and only
+happens when an admin asked for it in a conversation, never from a routine or a hand-off. Disconnecting stops the sync and deletes the key; the
+conversations already brought in stay with their people. Connecting a source, or giving it a new
+key, is done on the screen, because the key never goes through a conversation.
+
 ## Delete your account
 
 Settings → General → **Delete account**, at the bottom, in the team edition. It deletes your account
