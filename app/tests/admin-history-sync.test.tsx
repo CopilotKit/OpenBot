@@ -326,6 +326,40 @@ test("a sync is followed closely while it runs or is just due, and at the idle p
   ).toBe(false);
 });
 
+test("while a sync runs, the switch says so, not a next-sync time", async () => {
+  // As a run's answer once read: the run's 30-minute lease in nextSyncAt.
+  syncs = {
+    "claude-enterprise": connected("claude-enterprise", {
+      running: true,
+      nextSyncAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+    }),
+  };
+  const view = await draw(() => (
+    <HistorySyncSourcePage source="claude-enterprise" />
+  ));
+  expect(
+    await view.findByText(
+      "Syncing now. The next sync starts an hour after this one ends.",
+    ),
+  ).toBeTruthy();
+  expect(view.queryByText(/The next sync starts in/)).toBeNull();
+
+  // Once it ends, the schedule's time again.
+  cleanup();
+  queryClient.clear();
+  syncs = {
+    "claude-enterprise": connected("claude-enterprise", {
+      nextSyncAt: new Date(Date.now() + 60 * 60_000 + 30_000).toISOString(),
+    }),
+  };
+  const after = await draw(() => (
+    <HistorySyncSourcePage source="claude-enterprise" />
+  ));
+  expect(
+    await after.findByText(/^The next sync starts in (1 hour|60 minutes)\.$/),
+  ).toBeTruthy();
+});
+
 test("ChatGPT Enterprise asks for the workspace ID too, and sends it with the key", async () => {
   const view = await draw(() => (
     <HistorySyncSourcePage source="chatgpt-enterprise" />

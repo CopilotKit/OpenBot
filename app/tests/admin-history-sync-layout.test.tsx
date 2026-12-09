@@ -254,6 +254,20 @@ describe.skipIf(!asked)("enterprise history in a browser", () => {
         }
       }, 90_000);
 
+      test(`a running sync says so on the switch, in ${name}`, async () => {
+        const page = await open(width, theme, "/claude-running");
+        try {
+          await page
+            .getByText(
+              "Syncing now. The next sync starts an hour after this one ends.",
+            )
+            .waitFor({ timeout: 15_000 });
+          await shoot(page, `claude-running-${name}`);
+        } finally {
+          await page.close();
+        }
+      }, 90_000);
+
       test(`connecting ChatGPT Enterprise asks for the key and the workspace ID, in ${name}`, async () => {
         const page = await open(width, theme, "/chatgpt");
         try {

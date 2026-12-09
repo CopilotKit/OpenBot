@@ -23,6 +23,7 @@ import { DEPLOYMENT_PATH, deploymentResponse } from "./admin-settings-api";
  * - `/list` the two sources: Claude Enterprise connected, ChatGPT Enterprise not.
  * - `/claude` Claude Enterprise connected, with its last sync's counts.
  * - `/claude-failed` the same, its last sync failed with the server's sentence.
+ * - `/claude-running` the same, a sync running now.
  * - `/chatgpt` ChatGPT Enterprise not connected: the key and the workspace ID.
  * - `/management` Managed updates, connected: the neighbouring Admin page, to compare against.
  *
@@ -87,7 +88,13 @@ const connected =
     ? claude(true)
     : path === "/chatgpt"
       ? null
-      : claude(false);
+      : path === "/claude-running"
+        ? {
+            ...claude(false),
+            running: true,
+            nextSyncAt: new Date(Date.now() + 59 * 60_000).toISOString(),
+          }
+        : claude(false);
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -149,6 +156,9 @@ const router = createRouter({
       frame(<HistorySyncSourcePage source="claude-enterprise" />),
     ),
     route("/claude-failed", () =>
+      frame(<HistorySyncSourcePage source="claude-enterprise" />),
+    ),
+    route("/claude-running", () =>
       frame(<HistorySyncSourcePage source="claude-enterprise" />),
     ),
     route("/chatgpt", () =>
