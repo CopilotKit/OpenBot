@@ -412,6 +412,12 @@ function tokenStandIn(image: string) {
                 imagePullPolicy: "IfNotPresent",
                 command: ["bun", "-e", script],
                 env: [{ name: "METRICS", value: metrics }],
+                securityContext: {
+                  runAsNonRoot: true,
+                  allowPrivilegeEscalation: false,
+                  capabilities: { drop: ["ALL"] },
+                  seccompProfile: { type: "RuntimeDefault" },
+                },
                 ports: [{ name: "internal-status", containerPort: 9464 }],
               },
             ],
