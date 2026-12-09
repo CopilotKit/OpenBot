@@ -110,6 +110,18 @@ zip file as it came. In the team edition, an admin can bring everyone's Claude E
 Enterprise history in, and keep it up to date every hour, under Admin → Enterprise history. Each
 person sees only their own.
 
+## See how many tokens your Bots used
+
+Settings → Usage shows the tokens your Bots used for you: the totals, a bar for each day, week or
+month, and which Bots and models used them, over the last 7, 30 or 90 days or 12 months. Days are
+UTC. **Export CSV** downloads the same days as a file. In the team edition an admin sees everyone's
+under Admin → Usage, by person, team, Bot or model.
+
+You can also ask your Bot, for example "How many tokens have I used this month?" or, as an admin,
+"How many tokens did each team use last month?". It shows the same numbers as the Usage page, as a
+card in the conversation with its own Export CSV. Only an admin's Bot can read the organization's
+usage, and a Bot shows usage only in a conversation of your own, never one other people read.
+
 ## Delete your account
 
 Settings → General → **Delete account**, at the bottom, in the team edition. It deletes your account
