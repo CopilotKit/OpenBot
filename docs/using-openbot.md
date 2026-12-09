@@ -84,10 +84,10 @@ with. The list is there where your OpenBot gives Bots computers.
 ## When your Windows computer is asleep
 
 Where OpenBot made a Windows computer for you, it puts it to sleep while nobody uses it: it is
-stopped, not removed, and isn't paid for while it sleeps. It falls asleep once it has been idle for
-the time your OpenBot sets, 30 minutes unless that was changed, and nobody has taken it over or is
-recording on it. Idle counts from the last thing done with it: a Bot's step, someone taking
-control, a recording, or its screen open in OpenBot.
+stopped, not removed, and its computing isn't paid for while it sleeps (its disk still is). It falls
+asleep once it has been idle for the time your OpenBot sets, 30 minutes unless that was changed, and
+nobody has taken it over or is recording on it. Idle counts from the last thing done with it: a
+Bot's step, someone taking control, a recording, or its screen open in OpenBot.
 
 You don't have to wake it for a Bot. When a Bot's step needs it, OpenBot wakes it and the step
 waits for it, up to about 3 minutes.
