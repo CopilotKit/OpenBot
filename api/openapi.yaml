@@ -31368,7 +31368,7 @@ paths:
         - Chief of Staff
       operationId: setUpChiefOfStaff
       summary: Set up a Chief of Staff
-      description: 'Make the person''s Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` applied. Refused while Proactivity is off for them.'
+      description: 'Make the person''s Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every hour unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied. Refused while Proactivity is off for them.'
       security:
         - webSession: []
         - appOAuth:
@@ -31508,6 +31508,64 @@ paths:
               examples:
                 answer:
                   $ref: '#/components/examples/ChiefOfStaffCoverageExample'
+        '400':
+          $ref: '#/components/responses/InvalidChiefOfStaff'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/schedule:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    patch:
+      tags:
+        - Chief of Staff
+      operationId: updateChiefOfStaffSchedule
+      summary: Change how often the Chief of Staff runs
+      description: 'Set the Chief of Staff''s schedule: how often it runs and has the Bots that report to it look. Those Bots look on this schedule, not their own, so this one change sets it for every one of them. A shorter schedule brings the next run forward; a longer one never pushes a run already due further out than the new schedule would.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateChiefOfStaffScheduleRequest'
+            examples:
+              request:
+                value:
+                  intervalMinutes: 240
+      responses:
+        '200':
+          description: The Chief of Staff, on its new schedule.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffState'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffStateExample'
         '400':
           $ref: '#/components/responses/InvalidChiefOfStaff'
         '401':
@@ -43219,7 +43277,10 @@ components:
           type: integer
           minimum: 60
           maximum: 1440
-          description: How often it runs, in minutes.
+          description: How often it runs, in minutes. While `followsChiefOfStaff` is true, it runs on the Chief of Staff's schedule instead, and this is kept for when it no longer does.
+        followsChiefOfStaff:
+          type: boolean
+          description: 'True while its Bot reports to the person''s Chief of Staff: it runs when the Chief of Staff runs, on the Chief of Staff''s schedule, not every `intervalMinutes`, and `nextRunAt` is the Chief of Staff''s next run. False, or absent from a server that predates it, when it keeps its own schedule.'
         nextRunAt:
           type: string
           format: date-time
@@ -56432,7 +56493,12 @@ components:
             - string
             - 'null'
           format: date-time
-          description: 'When it next asks every covered Bot to look: each morning in the person''s time zone. Null while Proactivity is off.'
+          description: When it next runs on its schedule and has the Bots it covers look. Null while Proactivity is off.
+        intervalMinutes:
+          type: integer
+          minimum: 60
+          maximum: 1440
+          description: 'Its schedule: how often it runs, in minutes, as a check-in''s `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every hour unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.'
         covered:
           type: integer
           minimum: 0
@@ -56486,6 +56552,11 @@ components:
       type: object
       additionalProperties: false
       properties:
+        intervalMinutes:
+          type: integer
+          minimum: 60
+          maximum: 1440
+          description: How often it runs, in minutes. Left out, every hour. For a person who has one already, left out keeps its schedule.
         coverage:
           type: array
           maxItems: 500
@@ -56571,6 +56642,17 @@ components:
           description: Every Bot the person uses, as saved. Owned Bots first, then by name.
           items:
             $ref: '#/components/schemas/ChiefOfStaffCoveredBot'
+    UpdateChiefOfStaffScheduleRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - intervalMinutes
+      properties:
+        intervalMinutes:
+          type: integer
+          minimum: 60
+          maximum: 1440
+          description: 'How often it runs, in minutes: 60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day.'
     ChiefOfStaffInstructionsSource:
       type: string
       x-extensible-enum:
@@ -72789,7 +72871,8 @@ components:
             itemsRaised: 1
             startedAt: '2026-12-08T08:00:02Z'
             finishedAt: '2026-12-08T08:01:40Z'
-          nextSweepAt: '2026-12-09T08:00:00Z'
+          nextSweepAt: '2026-12-08T09:00:00Z'
+          intervalMinutes: 60
           covered: 3
         'off': null
     ChiefOfStaffNotSetUpExample:

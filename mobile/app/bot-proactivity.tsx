@@ -1,4 +1,4 @@
-import { Redirect, Stack, useLocalSearchParams } from "expo-router";
+import { Redirect, router, Stack, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
 import { TextArea } from "heroui-native/text-area";
 import { TextField } from "heroui-native/text-field";
@@ -20,7 +20,12 @@ import {
   Text,
 } from "../src/components";
 import { IconCheck, IconEyeOff } from "../src/icons";
-import { closedLine, NOTE_MAX } from "../src/proactivity";
+import {
+  closedLine,
+  followsChiefOfStaff,
+  NOTE_MAX,
+  ON_CHIEF_OF_STAFF_SCHEDULE,
+} from "../src/proactivity";
 import { KINDS, queries } from "../src/queries";
 import { readAgain } from "../src/query-client";
 import { useAction } from "../src/use-action";
@@ -44,13 +49,17 @@ export default function BotProactivityScreen() {
   const items = useLoad(queries.botCheckIns(botId), signedIn);
   const note = useLoad(queries.checkInNote(botId), signedIn);
   const closed = useLoad(queries.closedItems(botId), signedIn);
+  const checks = useLoad(queries.proactiveChecks(), signedIn);
   const pull = usePull(
     bot.refresh,
     pause.refresh,
     items.refresh,
     note.refresh,
     closed.refresh,
+    checks.refresh,
   );
+  // Absent on a server from before Chief of Staff schedules, which is the Bot's own schedule.
+  const follows = followsChiefOfStaff(checks.data ?? [], botId);
   const action = useAction();
   // The box holds the stored note until somebody types, and their typing after that (null is "not edited").
   const [draft, setDraft] = useState<string | null>(null);
@@ -102,6 +111,28 @@ export default function BotProactivityScreen() {
             </Button>
           }
         />
+      ) : null}
+      {follows ? (
+        /*
+         * The Bot reports to the person's Chief of Staff, so it looks when that runs, on its schedule: said plainly, with
+         * the one place to change it.
+         */
+        <Section title="How often it looks">
+          <Rows iconless>
+            <Row
+              title={ON_CHIEF_OF_STAFF_SCHEDULE}
+              trailing={
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => router.push("/chief-of-staff")}
+                >
+                  Change
+                </Button>
+              }
+            />
+          </Rows>
+        </Section>
       ) : null}
       {items.data?.length ? (
         <Section title="Needs you">

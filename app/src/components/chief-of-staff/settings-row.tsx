@@ -11,11 +11,13 @@ import {
 } from "@/components/ui/item";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { loadFailure, unavailableSaid } from "@/lib/load-failure";
+import { looksLine } from "./schedule";
+import { WHAT_IT_IS } from "./setup";
 
 /**
  * The Chief of Staff in Settings → Notifications, under the person's Proactivity switch, where they
- * already choose how their Bots reach them: a row saying whether it is set up and how many Bots it
- * covers, opening its page (or setting it up).
+ * already choose how their Bots reach them: a row saying whether it is set up, how many Bots it
+ * covers and how often it looks, opening its page (or setting it up).
  */
 export function ChiefOfStaffSection() {
   const state = useQuery(chiefOfStaffQueryOptions());
@@ -29,7 +31,7 @@ export function ChiefOfStaffSection() {
       (state.error && unavailableSaid(state.error)) ? null : (
         <PageRows>
           <Item
-            data-slot="chief-of-staff-row"
+            data-chief-of-staff-row
             render={<Link to="/settings/chief-of-staff" />}
             size="sm"
           >
@@ -44,8 +46,16 @@ export function ChiefOfStaffSection() {
                       "Couldn't load your Chief of Staff. Try again in a moment.",
                     )
                   : set
-                    ? `Covers ${covered === 1 ? "1 Bot" : `${covered} Bots`}. Brings you what needs you each morning.`
-                    : "One Bot that hears from all your Bots and brings you what needs you, each morning."}
+                    ? [
+                        `Covers ${covered === 1 ? "1 Bot" : `${covered} Bots`}.`,
+                        // A server from before schedules doesn't say how often it looks.
+                        set.intervalMinutes === undefined
+                          ? null
+                          : looksLine(set.intervalMinutes),
+                      ]
+                        .filter(Boolean)
+                        .join(" ")
+                    : WHAT_IT_IS}
               </ItemDescription>
             </ItemContent>
             <ItemActions>

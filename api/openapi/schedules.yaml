@@ -3019,7 +3019,18 @@ components:
           type: integer
           minimum: 60
           maximum: 1440
-          description: How often it runs, in minutes.
+          description: >-
+            How often it runs, in minutes. While `followsChiefOfStaff` is
+            true, it runs on the Chief of Staff's schedule instead, and this
+            is kept for when it no longer does.
+        followsChiefOfStaff:
+          type: boolean
+          description: >-
+            True while its Bot reports to the person's Chief of Staff: it
+            runs when the Chief of Staff runs, on the Chief of Staff's
+            schedule, not every `intervalMinutes`, and `nextRunAt` is the
+            Chief of Staff's next run. False, or absent from a server that
+            predates it, when it keeps its own schedule.
         nextRunAt:
           type: string
           format: date-time

@@ -966,6 +966,7 @@ export * from "./updateCheckInNoteRequest";
 export * from "./updateCheckInRequest";
 export * from "./updateChiefOfStaffCoverageRequest";
 export * from "./updateChiefOfStaffInstructionsRequest";
+export * from "./updateChiefOfStaffScheduleRequest";
 export * from "./updateConversationRequest";
 export * from "./updatedConversation";
 export * from "./updateMemoryRequest";

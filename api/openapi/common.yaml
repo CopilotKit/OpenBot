@@ -677,6 +677,7 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff' }
   /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/set-up: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1set-up' }
   /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/coverage: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1coverage' }
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/schedule: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1schedule' }
   /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/instructions: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1instructions' }
   /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/instructions/versions: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1instructions~1versions' }
   /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/instructions/reset: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1instructions~1reset' }

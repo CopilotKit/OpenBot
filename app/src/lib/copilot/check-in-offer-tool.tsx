@@ -1,10 +1,14 @@
 import { useRenderTool } from "@copilotkit/react-core/v2";
 import { OFFER_CHECK_IN_TOOL } from "@openbot/shared/check-in-offer";
-import { IconRadar } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
+import {
+  OnChiefOfStaffSchedule,
+  useReportsToChiefOfStaff,
+} from "@/components/chief-of-staff/schedule";
+import { IconRadar } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -15,13 +19,13 @@ import {
 } from "@/components/ui/select";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { useDeclaredBotId } from "@/lib/copilot/active-bot";
+import { failureSaid } from "@/lib/load-failure";
 import {
   createProactiveSettingMutationOptions,
   proactiveAllowedQueryOptions,
   proactiveSettingsQueryOptions,
 } from "@/lib/proactive";
 import { queryClient } from "@/query-client";
-import { failureSaid } from "@/lib/load-failure";
 
 /**
  * A Bot offering to keep an eye on one thing for the person: the card `offer_check_in` draws.
@@ -107,6 +111,8 @@ export function CheckInOfferCard({
   );
   const [minutes, setMinutes] = useState(1440);
   const [declined, setDeclined] = useState(() => declinedBefore(toolCallId));
+  // A Bot that reports to the Chief of Staff looks on its schedule: no how often of its own to pick.
+  const onChiefOfStaffSchedule = useReportsToChiefOfStaff()(agentId ?? "");
 
   // Nothing to offer where check-ins are off for this person, or before the answer is in.
   if (allowed !== true || !agentId || !settings.data) return null;
@@ -125,9 +131,11 @@ export function CheckInOfferCard({
       <p className="my-2 flex items-center gap-2 text-muted-foreground text-sm">
         <IconRadar aria-hidden className="size-4 shrink-0" />
         {who} checks {subject}{" "}
-        {INTERVALS.find(
-          (interval) => interval.minutes === watching.intervalMinutes,
-        )?.label.toLowerCase() ?? "regularly"}
+        {watching.followsChiefOfStaff
+          ? "on your Chief of Staff's schedule"
+          : (INTERVALS.find(
+              (interval) => interval.minutes === watching.intervalMinutes,
+            )?.label.toLowerCase() ?? "regularly")}
         . Change it in {who}'s Routines.
       </p>
     );
@@ -167,26 +175,29 @@ export function CheckInOfferCard({
           Open this in a conversation with {who} to turn it on.
         </p>
       )}
+      {onChiefOfStaffSchedule ? <OnChiefOfStaffSchedule /> : null}
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <Select
-          disabled={create.isPending}
-          items={INTERVAL_ITEMS}
-          onValueChange={(value) => {
-            if (value !== null) setMinutes(value);
-          }}
-          value={minutes}
-        >
-          <SelectTrigger aria-label="How often" className="w-36" size="sm">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {INTERVALS.map((interval) => (
-              <SelectItem key={interval.minutes} value={interval.minutes}>
-                {interval.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        {onChiefOfStaffSchedule ? null : (
+          <Select
+            disabled={create.isPending}
+            items={INTERVAL_ITEMS}
+            onValueChange={(value) => {
+              if (value !== null) setMinutes(value);
+            }}
+            value={minutes}
+          >
+            <SelectTrigger aria-label="How often" className="w-36" size="sm">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {INTERVALS.map((interval) => (
+                <SelectItem key={interval.minutes} value={interval.minutes}>
+                  {interval.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
         <Button
           disabled={create.isPending}
           onClick={() => {
@@ -210,7 +221,7 @@ export function CheckInOfferCard({
               ...(link && /^https?:\/\//.test(link)
                 ? { sourceLink: link }
                 : {}),
-              intervalMinutes: minutes,
+              ...(onChiefOfStaffSchedule ? {} : { intervalMinutes: minutes }),
             })
           }
           size="sm"
