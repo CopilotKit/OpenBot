@@ -10,6 +10,15 @@ import {
 } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Field,
   FieldDescription,
   FieldError,
@@ -317,9 +326,25 @@ function LastSync({ counts }: { counts: ImportSyncCounts }) {
 }
 
 /**
+ * Not a sign-in, for password managers. Chrome ignores `autocomplete="off"` on a password field
+ * (since 2014) and filled a saved password into the key, so the key field says `new-password`,
+ * which browsers don't fill a saved password into (MDN, "Turning off form autocompletion"); and
+ * the attribute each password manager documents for a field it should leave alone: 1Password
+ * `data-1p-ignore`, LastPass `data-lpignore`, Bitwarden `data-bwignore`, Dashlane
+ * `data-form-type="other"`.
+ */
+const NOT_A_SIGN_IN = {
+  "data-1p-ignore": "true",
+  "data-lpignore": "true",
+  "data-bwignore": "true",
+  "data-form-type": "other",
+} as const;
+
+/**
  * The key, and for ChatGPT the workspace ID: to connect, or to replace a key that was rotated.
  * The key field is a password field that a password manager isn't asked to fill, and it is
- * emptied once the server has it.
+ * emptied once the server has it. Only the button sends it (or Enter in a field, which presses
+ * the button): typing, pasting or a browser filling the fields sends nothing.
  */
 function KeyForm({
   source,
@@ -379,11 +404,13 @@ function KeyForm({
             <FieldLabel htmlFor={keyId}>{words.keyLabel}</FieldLabel>
             <FieldDescription>{words.keyHelp}</FieldDescription>
             <Input
+              {...NOT_A_SIGN_IN}
               aria-invalid={tried && keyMissing}
-              autoComplete="off"
+              autoComplete="new-password"
               id={keyId}
               name="apiKey"
               onChange={(event) => setApiKey(event.target.value)}
+              spellCheck={false}
               type="password"
               value={apiKey}
             />
@@ -398,6 +425,7 @@ function KeyForm({
               </FieldLabel>
               <FieldDescription>{words.workspace.help}</FieldDescription>
               <Input
+                {...NOT_A_SIGN_IN}
                 aria-invalid={tried && workspaceWrong}
                 autoComplete="off"
                 id={workspaceFieldId}
@@ -439,16 +467,14 @@ function Disconnect({
   const disconnect = useMutation(
     disconnectHistorySyncMutationOptions(queryClient),
   );
+  // Disconnect deletes the key, so it is confirmed first, as Managed updates confirms its own.
+  const [confirming, setConfirming] = useState(false);
   return (
     <PageSection
       action={
         <Button
           disabled={disconnect.isPending}
-          onClick={() =>
-            disconnect.mutate(source, {
-              onSuccess: () => navigate({ to: "/admin/history-sync" }),
-            })
-          }
+          onClick={() => setConfirming(true)}
           size="sm"
           variant="destructive"
         >
@@ -463,6 +489,46 @@ function Disconnect({
           {failureSaid(disconnect.error)}
         </p>
       ) : null}
+      <Dialog
+        onOpenChange={(open) => (open ? undefined : setConfirming(false))}
+        open={confirming}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Disconnect {words.name}?</DialogTitle>
+          </DialogHeader>
+          <DialogBody className="mt-4">
+            <DialogDescription>
+              OpenBot stops syncing and deletes the key. Conversations already
+              brought in stay with their people. To sync again, connect with a
+              key.
+            </DialogDescription>
+          </DialogBody>
+          <DialogFooter className="mt-4">
+            <Button
+              onClick={() => setConfirming(false)}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              Keep syncing
+            </Button>
+            <Button
+              onClick={() => {
+                setConfirming(false);
+                disconnect.mutate(source, {
+                  onSuccess: () => navigate({ to: "/admin/history-sync" }),
+                });
+              }}
+              size="sm"
+              type="button"
+              variant="destructive"
+            >
+              Disconnect
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </PageSection>
   );
 }

@@ -14,7 +14,13 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -255,7 +261,6 @@ test("connecting Claude Enterprise sends the key once, with an Idempotency-Key, 
     "Compliance access key",
   ) as HTMLInputElement;
   expect(field.type).toBe("password");
-  expect(field.autocomplete).toBe("off");
   await userEvent.setup({ document }).type(field, CLAUDE_KEY);
   fireEvent.click(connect);
   await waitFor(() => expect(writes).toHaveLength(1));
@@ -273,6 +278,46 @@ test("connecting Claude Enterprise sends the key once, with an Idempotency-Key, 
   expect(document.body.innerHTML).not.toContain(CLAUDE_KEY);
   for (const input of Array.from(document.querySelectorAll("input")))
     expect(input.value).not.toContain(CLAUDE_KEY);
+});
+
+test("a password manager is told the key isn't a sign-in, and filling the fields sends nothing until the button", async () => {
+  // Chrome filled a saved password into the key and the form went off on a later visit.
+  const view = await draw(() => (
+    <HistorySyncSourcePage source="chatgpt-enterprise" />
+  ));
+  const key = (await view.findByLabelText(
+    "Compliance API key",
+  )) as HTMLInputElement;
+  const workspace = view.getByLabelText("Workspace ID") as HTMLInputElement;
+  // `off` is ignored on a password field; `new-password` isn't filled with a saved one.
+  expect(key.getAttribute("autocomplete")).toBe("new-password");
+  for (const field of [key, workspace]) {
+    expect(field.getAttribute("data-1p-ignore")).toBe("true");
+    expect(field.getAttribute("data-lpignore")).toBe("true");
+    expect(field.getAttribute("data-bwignore")).toBe("true");
+    expect(field.getAttribute("data-form-type")).toBe("other");
+  }
+
+  // Both fields filled, and nothing sent until the button. (A browser's own fill, value set and
+  // input fired at once, is driven in a real browser in admin-history-sync-layout.test.tsx: in
+  // happy-dom only typed input reaches React's onChange.)
+  const user = userEvent.setup({ document });
+  await user.type(key, "sk-proj-saved-password-not-a-key");
+  await user.type(workspace, "9f1c2e3a-0b1d-4c2e-8a3f-1122334455aa");
+  await settleReactWork();
+  await new Promise((done) => setTimeout(done, 50));
+  expect(writes).toHaveLength(0);
+
+  fireEvent.click(view.getByRole("button", { name: "Connect" }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]).toMatchObject({
+    method: "PUT",
+    path: `${BASE}/chatgpt-enterprise`,
+    body: {
+      apiKey: "sk-proj-saved-password-not-a-key",
+      workspaceId: "9f1c2e3a-0b1d-4c2e-8a3f-1122334455aa",
+    },
+  });
 });
 
 test("after Connect, the first sync's result arrives on the open page without a reload", async () => {
@@ -485,8 +530,24 @@ test("the switch pauses and resumes, Sync now starts one, and Disconnect deletes
   });
   expect(await view.findByRole("button", { name: "Syncing…" })).toBeTruthy();
 
+  // Disconnect deletes the key, so the press only asks; keeping it sends nothing.
   fireEvent.click(view.getByRole("button", { name: "Disconnect" }));
+  const asked = await view.findByRole("dialog");
+  expect(within(asked).getByText("Disconnect Claude Enterprise?")).toBeTruthy();
+  fireEvent.click(within(asked).getByRole("button", { name: "Keep syncing" }));
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  await settleReactWork();
+  expect(writes).toHaveLength(3);
+
+  fireEvent.click(view.getByRole("button", { name: "Disconnect" }));
+  fireEvent.click(
+    within(await view.findByRole("dialog")).getByRole("button", {
+      name: "Disconnect",
+    }),
+  );
   await waitFor(() => expect(writes).toHaveLength(4));
+  await settleReactWork();
+  expect(writes.filter((write) => write.method === "DELETE")).toHaveLength(1);
   expect(writes[3]).toMatchObject({
     method: "DELETE",
     path: `${BASE}/claude-enterprise`,
