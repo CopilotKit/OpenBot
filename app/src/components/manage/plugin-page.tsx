@@ -85,7 +85,7 @@ import { vendorNameOf } from "@/lib/apps/vendor-name";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { disconnectedHere } from "@/lib/connections/disconnected-here";
-import { ALWAYS_ON_APP } from "@/lib/connections/rows";
+import { ALWAYS_ON_APP, failing } from "@/lib/connections/rows";
 import { storeMcpToken } from "@/lib/credentials/mutations";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
@@ -819,6 +819,23 @@ export function PluginPage({
     signInStarted.current = true;
     startSignIn(key);
   }, [signInOnArrival, startSignIn, key]);
+
+  /*
+   * TRY AGAIN ON ARRIVAL, for a server added by its address with no account whose tools couldn't be
+   * read: its tile's Try again (`startConnect`) asks it once more, as Refresh tools below does.
+   */
+  const retryOnArrival =
+    startConnect &&
+    server?.source === "address" &&
+    !server.signIn &&
+    failing(server);
+  const retryStarted = useRef(false);
+  const { mutate: retryNow } = refresh;
+  useEffect(() => {
+    if (!retryOnArrival || retryStarted.current) return;
+    retryStarted.current = true;
+    retryNow(key);
+  }, [retryOnArrival, retryNow, key]);
 
   /*
    * Nothing rather than a placeholder, so no sentence asserts anything while the fetch is open —
