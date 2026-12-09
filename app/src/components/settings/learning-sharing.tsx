@@ -81,24 +81,17 @@ function choiceSentence(data: PersonalLearningSharing): string {
     : `${off} Your choice below applies again if an admin turns it on.`;
 }
 
-/** What the Skills list says when it has none to show. */
-function emptySentence(
-  data: PersonalLearningSharing,
-  mode: LearningSharingMode,
-  personal: boolean,
-): string {
-  if (personal) {
-    return data.skills === null
-      ? "Couldn't read your Skills from the backend just now. Try again in a moment."
-      : "No skills learned from your recordings and conversations yet. Once there are, they show up here.";
-  }
-  if (data.unavailable === "off")
-    return "An admin has turned off automatic learning, so no skills are learned from your recordings.";
-  if (data.skills === null)
-    return "Couldn't read your skills just now. Your choice below still applies to them.";
-  return mode === "choose"
-    ? "No Skills learned from your recordings yet. Once there are, each one you open here reaches every Bot."
-    : "No Skills learned from your recordings yet. Once there are, they show up here.";
+/**
+ * What Your skills says when it has none to show: the app's empty state, as every other list says
+ * it. Learned skills Intelligence didn't hand over (`skills: null`) are none to show, not a failure
+ * to report: with a written skill in the list the page says nothing about them either, and on a new
+ * account there are none to read. A read of this page that fails is said in red above (`failureSaid`).
+ * Only an admin turning automatic learning off is said, since that is why none will come.
+ */
+function emptySentence(data: PersonalLearningSharing): string {
+  return data.unavailable === "off"
+    ? "An admin has turned off automatic learning, so no skills are learned from your recordings."
+    : "No skills yet. Write one with New skill, or teach a Bot a task.";
 }
 
 /** What the Your Skills section says about who draws on them, in the mode chosen. */
@@ -232,11 +225,7 @@ export function LearningSharing({
         >
           {none ? (
             writtenKnown ? (
-              <PageEmpty>
-                {data.skills === null
-                  ? emptySentence(data, mode, true)
-                  : "No skills yet. Write one with New skill, or teach a Bot a task."}
-              </PageEmpty>
+              <PageEmpty>{emptySentence(data)}</PageEmpty>
             ) : null
           ) : (
             <PageRows>
@@ -343,11 +332,7 @@ export function LearningSharing({
       >
         {learned.length === 0 && written.length === 0 ? (
           writtenKnown ? (
-            <PageEmpty>
-              {data.skills === null || data.unavailable === "off"
-                ? emptySentence(data, mode, false)
-                : "No skills yet. Write one with New skill, or teach a Bot a task."}
-            </PageEmpty>
+            <PageEmpty>{emptySentence(data)}</PageEmpty>
           ) : null
         ) : (
           <PageRows>
