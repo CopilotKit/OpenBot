@@ -148,8 +148,7 @@ test("unhiding a hidden Bot keeps the person on its page", async () => {
  * request: the reads its success sets off may still be going out, each in its turn
  * (`REQUESTS_AT_ONCE`, lib/client.ts), when the next half of a test starts counting.
  */
-const writesSent = () =>
-  requests.filter((request) => request.method !== "GET");
+const writesSent = () => requests.filter((request) => request.method !== "GET");
 
 test("pinning and unpinning a Bot are the API's pin and unpin", async () => {
   serving();
