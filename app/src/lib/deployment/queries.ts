@@ -183,6 +183,12 @@ export type DeploymentCapabilities = {
    * doesn't say, which refuses it: the composer offers no Bot to switch to there.
    */
   conversationBotChange?: boolean;
+  /**
+   * Whether a conversation search can leave out its Bots' names (`match=words` on
+   * listConversations), so the Bots search lists the conversations that match by their own words
+   * beside the Bots. False from a server that doesn't say: there the Bots search finds Bots alone.
+   */
+  conversationSearchWords?: boolean;
 };
 
 /**
@@ -510,6 +516,7 @@ export function deploymentCapabilitiesQueryOptions() {
         // Like botComputers: a server that doesn't say takes reports.
         bugReports: body.bugReports !== false,
         conversationBotChange: body.conversationBotChange === true,
+        conversationSearchWords: body.conversationSearchWords === true,
         ...originOf(body.artifactsUrl),
       };
     },
@@ -617,6 +624,16 @@ export function useOffersBugReports(
 export function useChangesConversationBots(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.conversationBotChange === true;
+}
+
+/**
+ * Whether the Bots search also finds conversations by their own words: true only once the server
+ * has said so. False while the answer is on its way and from a server that doesn't say, where the
+ * Bots search finds Bots alone, as before.
+ */
+export function useConversationSearchWords(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.conversationSearchWords === true;
 }
 
 /**

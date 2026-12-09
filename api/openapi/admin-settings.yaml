@@ -1381,6 +1381,14 @@ components:
             change which Bot carries it on (botId on updateConversation), the
             whole conversation so far going to the new Bot. Absent from a
             server older than it, which refuses botId.
+        conversationSearchWords:
+          type: boolean
+          description: >-
+            Whether listConversations takes match=words, finding a conversation
+            by its own words and not by its Bots' names. An app's Bots search
+            lists the conversations that match beside the Bots only where it is
+            true. Absent from a server older than it, where that search finds
+            Bots alone.
         midTurnMessages:
           type: boolean
           description: >-
