@@ -72,7 +72,8 @@ test("50 requests asked at once go out a few at a time, never more than the page
   await settle();
   // Only the page's places went out; the rest wait.
   expect(server.held).toHaveLength(REQUESTS_AT_ONCE);
-  expect(REQUESTS_AT_ONCE).toBeLessThanOrEqual(8);
+  // Half of the 24 a person may have in flight on one server, so one page alone is never refused.
+  expect(REQUESTS_AT_ONCE).toBeLessThanOrEqual(12);
 
   for (
     let round = 0;

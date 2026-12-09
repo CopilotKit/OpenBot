@@ -183,16 +183,19 @@ function answeredByAPage(response: Response): boolean {
  * skills on the home page, every team on a list) used to send them all together: in an organization
  * of 50 Bots the home page had 50 in flight and was refused (2026-12-09). Browsers used to hold a
  * page to 6 connections per server, which held such a burst for us; over HTTP/2 a page may have a
- * hundred streams at once, and nothing did. This puts the 6 back for every request the app sends
- * through this file, so no screen, today's or one written later, can burst past the server's limit,
- * and several tabs of the same person still fit under it.
+ * hundred streams at once, and nothing did. This holds every request the app sends through this
+ * file, so no screen, today's or one written later, can burst past the server's limit.
+ *
+ * WHY 12. Half the server's 24: one page alone is never refused, and a second tab or OpenBot
+ * Desktop beside it still fits. Not the browsers' old 6: a conversation opening asks for more than
+ * 6 things at once, and at 6 the rest waited a whole round trip before going out.
  *
  * WHAT IT COUNTS. A request from the moment it is sent until its answer's status and headers
  * arrive: the moment the server gives its place back too, since a streamed answer holds none while
  * it streams (an artifact's page asking its model). The conversation's runtime and the sockets do
  * not come through here, and the server does not count them either.
  */
-export const REQUESTS_AT_ONCE = 6;
+export const REQUESTS_AT_ONCE = 12;
 
 let inFlight = pLimit(REQUESTS_AT_ONCE);
 
