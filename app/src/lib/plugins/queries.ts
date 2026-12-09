@@ -1,6 +1,9 @@
 import { queryOptions } from "@tanstack/react-query";
 import { everyPage } from "@/lib/api/every-page";
-import { listBotGrants } from "@/lib/api/generated/bot-grants/bot-grants";
+import {
+  listBotGrants,
+  readBotGrants,
+} from "@/lib/api/generated/bot-grants/bot-grants";
 import {
   getConnection,
   getConnectionDisconnectPreview,
@@ -15,7 +18,7 @@ import type {
   BotGrant,
   Connection,
 } from "@/lib/api/generated/model";
-import { organizationId } from "@/lib/api/request";
+import { idempotencyKey, organizationId } from "@/lib/api/request";
 
 /**
  * Re-exported, not re-declared.
@@ -118,6 +121,11 @@ export const pluginKeys = {
   /** Under {@link pluginKeys.forAgent}, so anything that refreshes a Bot's grants refreshes these. */
   skillsForAgent: (agentId: string) =>
     ["plugins", "for-agent", agentId, { kind: "skill" }] as const,
+  /** Every Bot's of {@link pluginKeys.skillsForAgents}: what a change to one Bot's grants marks stale. */
+  forAgents: ["plugins", "for-agents"] as const,
+  /** The skills of several Bots, read together (`readBotGrants`). `ids` sorted, so one set is one key. */
+  skillsForAgents: (agentIds: readonly string[]) =>
+    ["plugins", "for-agents", { kind: "skill", ids: agentIds }] as const,
   connections: () => ["plugins", "connections"] as const,
   sharedConnection: (serverId: string) =>
     ["plugins", "shared-connection", serverId] as const,
@@ -437,10 +445,10 @@ export type BotSkill = GrantedPlugins["skills"][number];
  * The skills one Bot holds, and nothing else it was given: what a composer's `/` menu and a run's
  * offer read.
  *
- * ASKED BY KIND. The home page reads this for every Bot in the roster. Read through
- * {@link agentPluginsQueryOptions} it fetched every grant of every Bot (a Bot given a few large apps
- * whole holds ~2,000 actions, twenty pages) to find a handful of skills. `kind=skill` answers just
- * the skills, almost always on one page. Not polled ({@link NOT_POLLED}).
+ * ASKED BY KIND. Read through {@link agentPluginsQueryOptions} it fetched every grant of the Bot (a
+ * Bot given a few large apps whole holds ~2,000 actions, twenty pages) to find a handful of skills.
+ * `kind=skill` answers just the skills, almost always on one page. Not polled ({@link NOT_POLLED}).
+ * For one Bot: a screen that shows many reads them together ({@link botsSkillsQueryOptions}).
  */
 export function agentSkillsQueryOptions(agentId: string) {
   return queryOptions({
@@ -459,6 +467,67 @@ export function agentSkillsQueryOptions(agentId: string) {
         return { items: page.grants, nextCursor: page.nextCursor };
       });
       return grantedPluginsOf(grants).skills;
+    },
+  });
+}
+
+/** The most Bots one `readBotGrants` names (api/openapi.yaml). */
+const BOTS_PER_GRANTS_READ = 100;
+
+/**
+ * The skills of every one of these Bots, by Bot: what the home page's `/` menu offers before a Bot
+ * is chosen. A Bot the person can't use is left out.
+ *
+ * ONE REQUEST FOR A HUNDRED BOTS, NOT ONE PER BOT. This was {@link agentSkillsQueryOptions} for each
+ * Bot in the roster, all sent at once: in an organization of 50 Bots, 50 requests in flight from
+ * one page, past the 24 a person may have on a server, and the page was refused (2026-12-09).
+ * `readBotGrants` answers the first page of each Bot's skills together; a Bot with more than a
+ * page of them, which almost none has, reads the rest from its own list. Not polled
+ * ({@link NOT_POLLED}); a change to a Bot's grants marks it stale (`pluginKeys.all`, and the live
+ * hint for that Bot in lib/live/apply-hints.ts).
+ */
+export function botsSkillsQueryOptions(agentIds: readonly string[]) {
+  const wanted = [...new Set(agentIds.filter((id) => id.length > 0))].sort();
+  return queryOptions({
+    queryKey: pluginKeys.skillsForAgents(wanted),
+    enabled: wanted.length > 0,
+    ...NOT_POLLED,
+    queryFn: async ({ signal }): Promise<Record<string, BotSkill[]>> => {
+      const options = { signal, fallback: "Couldn't load your Bots' skills." };
+      const skills: Record<string, BotSkill[]> = {};
+      // A hundred at a time, one after another.
+      for (
+        let start = 0;
+        start < wanted.length;
+        start += BOTS_PER_GRANTS_READ
+      ) {
+        const answer = await readBotGrants(
+          organizationId(),
+          {
+            botIds: wanted.slice(start, start + BOTS_PER_GRANTS_READ),
+            kind: "skill",
+            limit: 100,
+          },
+          { "Idempotency-Key": idempotencyKey() },
+          options,
+        );
+        for (const bot of answer.bots) {
+          const after = bot.nextCursor;
+          const rest = after
+            ? await everyPage(async (cursor) => {
+                const page = await listBotGrants(
+                  organizationId(),
+                  bot.botId,
+                  { kind: "skill", limit: 100, cursor: cursor ?? after },
+                  options,
+                );
+                return { items: page.grants, nextCursor: page.nextCursor };
+              })
+            : [];
+          skills[bot.botId] = grantedPluginsOf([...bot.grants, ...rest]).skills;
+        }
+      }
+      return skills;
     },
   });
 }
