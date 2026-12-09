@@ -102,6 +102,17 @@ zip file as it came. In the team edition, an admin can bring everyone's Claude E
 Enterprise history in, and keep it up to date every hour, under Admin → Enterprise history. Each
 person sees only their own.
 
+After an import, OpenBot reminds you every 30 days to import a fresh export. To stop it, turn off
+**Remind me to import again** under **Reminder** on Settings → Import, or ask your Bot to stop
+reminding you.
+
+In the team edition you can also bring over what another assistant knows about you. Open **Memory**
+and press **Bring memory from another assistant**: copy the prompt, paste it into a new chat in
+ChatGPT, Claude, Gemini or Grok, paste its whole answer back, and press **Add to memory**. Or ask
+your Bot to bring your memory over: it gives you the prompt to copy, takes the answer you paste,
+and shows you every memory it would add before you approve it. Adding the same answer again adds
+nothing twice.
+
 ## Delete your account
 
 Settings → General → **Delete account**, at the bottom, in the team edition. It deletes your account

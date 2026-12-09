@@ -310,7 +310,7 @@ describe.skipIf(!asked)("the personal settings cards", () => {
             );
             expect(sideways).toBe(false);
             const cards = await read(page);
-            expect(Object.keys(cards)).toHaveLength(12);
+            expect(Object.keys(cards)).toHaveLength(13);
             for (const card of Object.values(cards)) {
               expect(card.inside).toBe(true);
               expect(card.valuesInside).toBe(true);
@@ -353,6 +353,15 @@ describe.skipIf(!asked)("the personal settings cards", () => {
               state: "done",
               title: "Your approvals",
               link: { text: "Open Approvals", href: "/settings/approvals" },
+            });
+            // The import reminder alone opens Import, where its switch is.
+            expect(cards["reminder-done"]).toMatchObject({
+              state: "done",
+              title: "Your import reminder",
+              link: { text: "Open Import", href: "/settings/import" },
+              rows: [
+                { label: "Remind me to import again", was: "On", now: "Off" },
+              ],
             });
 
             const refused = cards["settings-refused"];
@@ -398,6 +407,7 @@ describe.skipIf(!asked)("the personal settings cards", () => {
             expect(links.map((link) => link.text)).toEqual([
               "Open Settings",
               "Open Approvals",
+              "Open Import",
               "Open Setup",
               "Open Apps",
               "Open Apps",

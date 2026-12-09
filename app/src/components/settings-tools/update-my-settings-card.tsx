@@ -1,11 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
 import {
   type Icon,
   IconBell,
+  IconDownload,
   IconListCheck,
   IconSettings,
 } from "@/components/icons";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { importReminderQueryOptions } from "@/lib/imports/queries";
+import { queryClient } from "@/query-client";
 import type { SettingsToolCardProps } from "./registry";
 import { ScreenLinks, type SettingsScreenLink } from "./screen-link";
 import { SettingsChangeCard, settingsChangeOf } from "./settings-change-card";
@@ -35,6 +39,8 @@ type Snapshot = {
     disconnectDestinations?: unknown;
   };
   approvals?: unknown;
+  /** Settings, Import's Reminder: Remind me to import again, and how often. */
+  importReminder?: unknown;
 };
 
 /** The screen the change lives on, with its title and icon, from what the call named. */
@@ -65,6 +71,18 @@ export function settingsScreenOf(after: unknown): {
       notifications?.disconnectDestinations !== undefined) &&
     named.approvals === undefined &&
     named.preferences === undefined;
+  const onlyImportReminder =
+    named.importReminder !== undefined &&
+    !general &&
+    named.approvals === undefined &&
+    named.notifications === undefined &&
+    named.preferences === undefined;
+  if (onlyImportReminder)
+    return {
+      title: "Your import reminder",
+      icon: IconDownload,
+      link: { to: "/settings/import", label: "Open Import" },
+    };
   if (onlyApprovals)
     return {
       title: "Your approvals",
@@ -127,6 +145,8 @@ export function settingsAsked(
         titles.push(`Notifications from ${botName(bot.botId)}`);
   for (const key of keysOf(named.approvals))
     if (APPROVAL_TITLE[key]) titles.push(APPROVAL_TITLE[key]);
+  if (keysOf(named.importReminder).length > 0)
+    titles.push("Remind me to import again");
   // What is being cut off, by the section of its screen: Your devices, Connected destinations.
   const removing = named.notifications?.removeDevices;
   if (Array.isArray(removing) && removing.length > 0)
@@ -146,6 +166,17 @@ export function UpdateMySettingsCard({
   const roster = useQuery(agentListQueryOptions());
   const change = settingsChangeOf(output);
   const screen = settingsScreenOf(change?.after ?? args);
+  /*
+   * The reminder bar over every page reads the reminder once and keeps it: turned off from here, it
+   * is read again, so the bar goes at once, as it does when Import's own switch is pressed.
+   */
+  const remindsAgain = state === "done" && args.importReminder !== undefined;
+  useEffect(() => {
+    if (remindsAgain)
+      void queryClient.invalidateQueries({
+        queryKey: importReminderQueryOptions().queryKey,
+      });
+  }, [remindsAgain]);
   const reach = reachingYouOf(change?.before, change?.after);
   const asked = settingsAsked(
     args,

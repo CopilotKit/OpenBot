@@ -200,6 +200,14 @@ const approvalsSaved = JSON.stringify({
   ],
 });
 
+/** Remind me to import again, turned off by asking (MCP v3: stop the import reminder). */
+const reminderSaved = answered({
+  before: { importReminder: { enabled: true } },
+  after: { importReminder: { enabled: false } },
+  summary: "Stop reminding you to import again.",
+  changes: [{ label: "Remind me to import again", before: "On", after: "Off" }],
+});
+
 const botSaved = answered({
   bot: { id: "bot-scout", name: "Scout Prime", avatarSeed: "scout" },
   before: {
@@ -287,6 +295,12 @@ const CALLS: {
     tool: "update_my_settings",
     args: { approvals: { autoReview: true, hostCommands: "never" } },
     result: approvalsSaved,
+  },
+  {
+    part: "reminder-done",
+    tool: "update_my_settings",
+    args: { importReminder: { enabled: false } },
+    result: reminderSaved,
   },
   {
     part: "settings-refused",
