@@ -789,10 +789,13 @@ async def _call_tool(call, context):
                 response = await client.post(
                     url,
                     headers={"x-openbot-agent-token": token},
+                    # `toolCallId` is the id this engine answers the call under, so the deployment
+                    # can draw what the call showed (an app's view) right after this result.
                     json={
                         "name": call["name"],
                         "args": call["args"],
                         "run": context.assertion,
+                        "toolCallId": call["id"],
                     },
                 )
             if not response.is_success:

@@ -721,11 +721,18 @@ async def test_deployment_tool_executes_only_via_signed_callback_and_continues(
                 "name": "granted_lookup",
                 "args": {"value": "public marker"},
                 "run": "synthetic-run-assertion",
+                # The id the engine answers the call under, so the deployment can draw what the
+                # call showed (an MCP app's view) right after this result.
+                "toolCallId": "call-granted_lookup",
             },
             "token": "synthetic-callback-token",
         }
     ]
     assert len(boundary["model"]) == 2
+    # ... and that is the id its result carries, in the run's own messages.
+    assert [m["toolCallId"] for m in snapshot(events) if m.get("role") == "tool"] == [
+        "call-granted_lookup"
+    ]
     assert any(
         "deployment result: public marker 43" in m.get("content", "")
         for m in snapshot(events)
