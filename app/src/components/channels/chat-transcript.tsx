@@ -67,6 +67,7 @@ import {
   IconClock,
   IconCornerDownRight,
   IconDownload,
+  IconHandStop,
   IconPhoto,
   IconPlug,
   IconRadar,
@@ -132,6 +133,7 @@ import {
 import { readLiveCheckIn } from "@/lib/channels/live-check-in";
 import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
 import { readFiring } from "@/lib/channels/routine-firing";
+import { isRunGuardNotice } from "@/lib/channels/run-guard-notice";
 import { readOutcome } from "@/lib/computers/activity";
 import {
   fileSize,
@@ -756,6 +758,44 @@ function Stopped({
     </div>
   ) : (
     row
+  );
+}
+
+/**
+ * OpenBot's note under the answer of a turn it stopped (`isRunGuardNotice`): the Bot went round in
+ * circles, or a run nobody watches reached its step ceiling. The words are the server's, stored in
+ * the conversation, so the note is the same after a reload.
+ *
+ * FOUND LOOKING AT IT IN THE PRODUCT, 2026-12-09: drawn as text, it ran straight on from the Bot's
+ * answer, as one more paragraph of the Bot's reply under its Copy. Nothing showed the person that
+ * OpenBot, not the Bot, had stopped the turn. The leading agents put such a stop in a notice of the
+ * app's own beside the agent's answer: Cursor's "stopped the agent after 25 tool calls" with its
+ * Resume, Gemini CLI's loop-detection prompt, GitHub Copilot CLI's session-limit prompt.
+ *
+ * The app's notice, as `Stopped` draws it: one outlined row, its icon in the media tile, the sentence
+ * in the foreground. A raised hand in muted ink, not the warning in red: nothing failed, the answer
+ * is above, and the way on is the composer the note names. (A stop square in its tile read as a
+ * checkbox.)
+ */
+function RunGuardNotice({ text }: { text: string }) {
+  return (
+    <Item
+      aria-label="Note from OpenBot"
+      className="w-full bg-card"
+      data-testid="run-guard-notice"
+      role="note"
+      size="sm"
+      variant="outline"
+    >
+      <ItemMedia variant="icon">
+        <IconHandStop className="text-muted-foreground" />
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemDescription className="line-clamp-none text-foreground text-sm">
+          {text}
+        </ItemDescription>
+      </ItemContent>
+    </Item>
   );
 }
 
@@ -3355,11 +3395,15 @@ export function ChatTranscript({
   }
   /*
    * Each finished reply's words, under its last line. A task's folded working is not what it said
-   * back, and a steer note is the person's words, not the Bot's.
+   * back, a steer note is the person's words, not the Bot's, and OpenBot's note on a turn it stopped
+   * is OpenBot's (`RunGuardNotice`): Copy copies the Bot's answer, and its actions stay under it.
    */
   const replies = replyCopies(
     items,
-    (id) => folds.inside.has(id) || readTaskReport(id)?.kind === "steer",
+    (id) =>
+      folds.inside.has(id) ||
+      readTaskReport(id)?.kind === "steer" ||
+      isRunGuardNotice(id),
   );
   // The latest reply's Copy stays shown; earlier ones show on hover (`TranscriptMessage`).
   const newestReply = [...replies.keys()].at(-1);
@@ -3874,6 +3918,10 @@ export function ChatTranscript({
       </SpeakerIndent>
     ) : item.kind === "activity" ? (
       <TranscriptActivity message={item.message} />
+    ) : item.kind === "text" &&
+      item.role === "assistant" &&
+      isRunGuardNotice(item.id) ? (
+      <RunGuardNotice text={item.text} />
     ) : item.kind === "text" ? (
       <TranscriptMessage
         threadId={threadId}
