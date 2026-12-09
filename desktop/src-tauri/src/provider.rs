@@ -156,7 +156,7 @@ pub fn catalogue() -> Vec<Provider> {
         Provider {
             id: "litellm".into(),
             name: "LiteLLM".into(),
-            summary: "Use your LiteLLM proxy's address and, if it asks for one, a key.".into(),
+            summary: "Use your own LiteLLM proxy for models from many providers.".into(),
             logins: vec![Login::Endpoint],
             mark: Some("litellm".into()),
             caution: None,

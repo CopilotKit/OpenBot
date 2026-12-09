@@ -158,7 +158,9 @@ test("OpenBot Desktop is told only providers every released Desktop knows", () =
   for (const provider of AI_PROVIDERS)
     for (const login of provider.logins)
       expect(released).toContain(providerForDesktop(provider.id, login));
-  expect(providerForDesktop("openrouter", "endpoint")).toBe("openai-compatible");
+  expect(providerForDesktop("openrouter", "endpoint")).toBe(
+    "openai-compatible",
+  );
   expect(providerForDesktop("litellm", "endpoint")).toBe("openai-compatible");
   expect(providerForDesktop("trustedrouter", "endpoint")).toBe("trustedrouter");
   expect(providerForDesktop("anthropic", "plan")).toBe("anthropic");

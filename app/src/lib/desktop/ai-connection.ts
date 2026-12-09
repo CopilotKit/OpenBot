@@ -19,7 +19,9 @@ export type AiConnectionSummary = {
  */
 function presetName(host: string | null): string | undefined {
   const id = presetProviderOfHost(host);
-  return id ? (AI_PROVIDERS.find((row) => row.id === id)?.name ?? id) : undefined;
+  return id
+    ? (AI_PROVIDERS.find((row) => row.id === id)?.name ?? id)
+    : undefined;
 }
 
 function signedIn(

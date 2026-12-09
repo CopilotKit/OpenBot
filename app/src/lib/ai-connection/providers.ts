@@ -85,9 +85,8 @@ export const AI_PROVIDERS: AiProvider[] = [
   {
     id: "litellm",
     name: "LiteLLM",
-    summary: "Use your LiteLLM proxy's address and, if it asks for one, a key.",
-    keySummary:
-      "Use your LiteLLM proxy's address and, if it asks for one, a key.",
+    summary: "Use your own LiteLLM proxy for models from many providers.",
+    keySummary: "Use your own LiteLLM proxy for models from many providers.",
     logins: ["endpoint"],
     mark: "litellm",
   },
