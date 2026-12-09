@@ -9,9 +9,11 @@ import {
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { z } from "zod";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { BotRoster } from "@/components/bots/bot-roster";
-import { PageShell } from "@/components/layout/page-shell";
+import { PageNewBotSheet } from "@/components/bots/page-new-bot-sheet";
+import { PageAddButton, PageShell } from "@/components/layout/page-shell";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -75,20 +77,44 @@ const plain = (title: string) => () => (
   <PageShell title={title}>{null}</PageShell>
 );
 
+/**
+ * The Bots page as `routes/_authed/_app/bots.index.tsx` draws it: its heading, New Bot, its roster,
+ * and the New Bot sheet its `?new` opens, which goes to the new Bot's page once it is made.
+ */
+const botsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/bots",
+  validateSearch: z.object({ new: z.boolean().optional() }),
+  component: function BotsPage() {
+    const { new: creating } = botsRoute.useSearch();
+    const navigate = botsRoute.useNavigate();
+    return (
+      <PageShell
+        action={
+          <PageAddButton link={{ search: { new: true }, to: "/bots" }}>
+            New Bot
+          </PageAddButton>
+        }
+        description="Manage your Bots and access those shared with you."
+        title="Bots"
+      >
+        <BotRoster />
+        <PageNewBotSheet
+          // `?new` taken away; the fixture's router isn't the app's registered one, so it isn't typed.
+          onClose={(replace) => void navigate({ replace, search: {} as never })}
+          open={creating === true}
+        />
+      </PageShell>
+    );
+  },
+});
+
 const router = createRouter({
   history: createBrowserHistory(),
   routeTree: rootRoute.addChildren([
     appRoute.addChildren([
       app("/", plain("Home")),
-      // The Bots page as `routes/_authed/_app/bots.index.tsx` draws it: its heading and its roster.
-      app("/bots", () => (
-        <PageShell
-          description="Manage your Bots and access those shared with you."
-          title="Bots"
-        >
-          <BotRoster />
-        </PageShell>
-      )),
+      botsRoute,
       app("/bots/$agentId", plain("Research Bot")),
       app("/routines", plain("Routines")),
       app("/memory", plain("Memory")),

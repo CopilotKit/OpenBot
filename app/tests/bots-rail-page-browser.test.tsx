@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { answerBotAttention, answerBotsList } from "./bots-api";
+import { marksPlugin } from "./marks-plugin";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -82,14 +83,20 @@ const SHARED = {
 };
 const BOTS = [MINE, SHARED];
 
+/** The Bots the server has, oldest first, as it lists them. A test that makes one adds it here. */
+let bots: unknown[] = BOTS;
+/** How long the server takes over the Bots list once a Bot is made; nothing until then. */
+let listDelayMs = 0;
+
 /** The API's answer to one request, as the routes of a real server would give it. */
 async function answer(
   url: string,
   method: string,
+  body?: string | null,
 ): Promise<{ status: number; body: string } | undefined> {
   const path = pathOf(url);
-  const json = (value: unknown) => ({
-    status: 200,
+  const json = (value: unknown, status = 200) => ({
+    status,
     body: JSON.stringify(value),
   });
   if (path === `${ORGANIZATION}/deployment`)
@@ -101,7 +108,22 @@ async function answer(
       authProviders: [],
       ssoConfigured: false,
       ssoRequired: false,
+      // Bots run here, so New Bot makes one from its name alone.
+      builtInBots: true,
     });
+  // createBot: the Bot as the server answers it, made last, so it is on the list from now on.
+  if (method === "POST" && path === `${ORGANIZATION}/bots`) {
+    const { name } = JSON.parse(body ?? "{}") as { name: string };
+    const made = {
+      ...MINE,
+      id: name.toLowerCase().replaceAll(" ", "-"),
+      name,
+    };
+    bots = [...bots, made];
+    return json({ bot: made }, 201);
+  }
+  if (method === "GET" && path === `${ORGANIZATION}/bots` && listDelayMs)
+    await new Promise((resolve) => setTimeout(resolve, listDelayMs));
   if (path === `${ORGANIZATION}/people/me`)
     return json({
       person: personBody({
@@ -117,7 +139,7 @@ async function answer(
   if (method === "GET" && path === CONVERSATIONS_PATH)
     return json(conversationPage([]));
   const served =
-    answerBotsList(url, { method }, { visible: BOTS }) ??
+    answerBotsList(url, { method }, { visible: bots }) ??
     answerBotAttention(url, { method }, { bots: [] });
   return served
     ? { status: served.status, body: await served.text() }
@@ -128,6 +150,8 @@ async function bundle(): Promise<string> {
   const built = await Bun.build({
     entrypoints: [join(import.meta.dir, "bots-rail-page.fixture.tsx")],
     target: "browser",
+    // New Bot's model list reaches the brand marks, read with Vite's `import.meta.glob`.
+    plugins: [marksPlugin],
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
   });
   if (!built.success) throw new AggregateError(built.logs, "bundle failed");
@@ -233,7 +257,11 @@ async function open(path: string, engine: string, width: number) {
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
-      const served = await answer(url, route.request().method());
+      const served = await answer(
+        url,
+        route.request().method(),
+        route.request().postData(),
+      );
       return served
         ? route.fulfill({
             status: served.status,
@@ -357,6 +385,82 @@ describe.skipIf(!asked)("Bots on the strip", () => {
         await botsPanel(page).waitFor();
         expect(new URL(page.url()).pathname).toBe("/bots");
       } finally {
+        await page.close();
+      }
+    }, 30_000);
+
+    /*
+     * REPORTED FROM DOGFOODING: a Bot just made should be at the top of the Bots list. Read oldest
+     * first, it sat at the foot of Yours, and past the first page once Yours was long. Made from New
+     * Bot, the app goes to the new Bot's page; back on the Bots page it heads Yours at once, while
+     * the list read again is still on its way (held here), with no reload.
+     */
+    test(`a Bot made from New Bot heads Yours on the way back to the Bots page, in ${engine} at ${WIDE}px`, async () => {
+      const older = { ...MINE, id: "notes", name: "Notes Bot" };
+      bots = [older, MINE, SHARED];
+      const page = await open("/bots", engine, WIDE);
+      try {
+        const yours = page
+          .locator("main section")
+          .filter({
+            has: page.getByRole("heading", { name: "Yours", exact: true }),
+          })
+          .locator('[data-slot="item-title"]');
+        await botsPageSection(page, "Yours").waitFor();
+        // Newest first: Research Bot was made after Notes Bot.
+        expect(await yours.allTextContents()).toEqual([
+          "Research Bot",
+          "Notes Bot",
+        ]);
+        await shot(page, "newest-before", engine, WIDE);
+
+        await page
+          .locator("main")
+          .getByText("New Bot", { exact: true })
+          .click({ timeout: 3_000 });
+        const sheet = page.getByRole("dialog");
+        await sheet
+          .getByLabel("Name", { exact: true })
+          .fill("Expense Review", { timeout: 3_000 });
+        // Styled for the sheet's own classes, which the page had none of before it opened.
+        await style(page);
+        await shot(page, "newest-sheet", engine, WIDE);
+        listDelayMs = 4_000;
+        await sheet
+          .getByRole("button", { name: "Create Bot" })
+          .click({ timeout: 3_000 });
+        await page.waitForURL(`${ORIGIN}/bots/expense-review`, {
+          timeout: 5_000,
+        });
+
+        await stripSection(page, "Bots").click();
+        await page.waitForURL(`${ORIGIN}/bots`, { timeout: 3_000 });
+        // On top at once, well before the list the server is still answering.
+        await page.waitForFunction(
+          () =>
+            [...document.querySelectorAll("main section")]
+              .find((section) =>
+                [...section.querySelectorAll("h2")].some(
+                  (heading) => heading.textContent === "Yours",
+                ),
+              )
+              ?.querySelector('[data-slot="item-title"]')?.textContent ===
+            "Expense Review",
+          undefined,
+          { timeout: 1_500 },
+        );
+        await shot(page, "newest-after", engine, WIDE);
+        // And still there once the server has answered, once only.
+        listDelayMs = 0;
+        await page.waitForTimeout(4_500);
+        expect(await yours.allTextContents()).toEqual([
+          "Expense Review",
+          "Research Bot",
+          "Notes Bot",
+        ]);
+      } finally {
+        listDelayMs = 0;
+        bots = BOTS;
         await page.close();
       }
     }, 30_000);
