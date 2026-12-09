@@ -32,6 +32,7 @@ import {
   createRoute,
   createRouter,
   RouterProvider,
+  useSearch,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -44,6 +45,7 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Toaster } from "@/components/ui/toast";
 import type { BugReport } from "@/lib/api/generated/model";
 import { forgetRecentFailures } from "@/lib/bug-reports/recent-failures";
 import { client } from "@/lib/client";
@@ -52,6 +54,7 @@ import {
   deploymentKeys,
 } from "@/lib/deployment/queries";
 import { setProblemClock } from "@/lib/desktop/problems";
+import { followHistory } from "@/lib/history-trail";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { routeTree } from "@/routeTree.gen";
 import { settleReactWork } from "./settle-react-work";
@@ -153,7 +156,14 @@ function draw(at: string, capabilities: DeploymentCapabilities = CAPABILITIES) {
     createRoute({ path, getParentRoute: () => root, component });
   const router = createRouter({
     routeTree: root.addChildren([
-      route("/report-a-bug", () => <ReportBugPage from="/channel/abc" />),
+      // Read as the app's route reads it: where Report a bug was chosen, and the reply it was under.
+      route("/report-a-bug", () => {
+        const { from, at } = useSearch({ strict: false }) as {
+          from?: string;
+          at?: string;
+        };
+        return <ReportBugPage at={at} from={from} />;
+      }),
       // Every other place that offers Report a bug: Help, a stopped answer, a response's menu.
       route("/channel/abc", () => (
         <>
@@ -178,13 +188,24 @@ function draw(at: string, capabilities: DeploymentCapabilities = CAPABILITIES) {
     ]),
     history: createMemoryHistory({ initialEntries: [at] }),
   });
+  // The app's own record of where the person has been, as `router.tsx` starts it.
+  unfollow = followHistory(router as never);
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router as never} />
+      <Toaster>
+        <RouterProvider router={router as never} />
+      </Toaster>
     </QueryClientProvider>,
   );
   return { view, router, user: userEvent.setup({ document }) };
 }
+
+let unfollow = () => {};
+afterEach(() => {
+  unfollow();
+  unfollow = () => {};
+  sessionStorage.clear();
+});
 
 function file(name: string, type: string, bytes: number): File {
   return new File([new Uint8Array(bytes)], name, { type });
@@ -202,7 +223,9 @@ async function somethingFailed() {
 
 test("a report with no file sends what the person wrote, where they were, and the app's own details, then says it went to CopilotKit", async () => {
   await somethingFailed();
-  const { view, user } = draw("/report-a-bug");
+  const { view, user, router } = draw("/channel/abc");
+  await user.click(await view.findByRole("button", { name: "Help" }));
+  await user.click(await view.findByRole("menuitem", { name: "Report a bug" }));
 
   expect(
     await view.findByRole("heading", { name: "Report a bug" }),
@@ -258,20 +281,72 @@ test("a report with no file sends what the person wrote, where they were, and th
   for (const secret of ["tok_abc123", "a private message", "?"])
     expect([secret, said.includes(secret)]).toEqual([secret, false]);
 
-  // The sent state: where it went, and CopilotKit's issue for it. No reply is promised.
-  expect(
-    await view.findByRole("heading", { name: "Sent to OpenBot by CopilotKit" }),
-  ).toBeTruthy();
+  /*
+   * Sent, the person is back where they chose Report a bug, and a toast says where it went, with
+   * CopilotKit's issue for it. No reply is promised.
+   */
+  expect(await view.findByText("Sent to OpenBot by CopilotKit")).toBeTruthy();
   expect(
     view.getByText(
       "The OpenBot team will look into it. Its reference is FOR-123.",
     ),
   ).toBeTruthy();
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/channel/abc"),
+  );
   expect(view.queryByLabelText("What went wrong")).toBeNull();
   // OpenBot keeps no copy, so nothing offers a list of reports or one to open.
   expect(view.queryByText(/Your bug reports/)).toBeNull();
   expect(view.queryByRole("button", { name: "See the report" })).toBeNull();
-  expect(view.getByRole("button", { name: "Report another bug" })).toBeTruthy();
+});
+
+/*
+ * FOUND ON A DOGFOOD OF 1.2.14: "After clicking on the 'report a bug' tool tip below the chat, I have
+ * no way of closing it." The screen a reply's Report a problem opened had only Send report: the person
+ * had to pick something in the sidebar to leave it, and lost their place in the conversation. Every
+ * assistant opens its report over the chat, with a close and a Cancel, and leaves the person at the
+ * reply. Here it is a screen (the layout skill, "Screens, Not Dialogs"), so Back, Cancel and Send each
+ * go back to the conversation, at the reply.
+ */
+test("a reply's report goes back to the reply: by Cancel, by Back, and once sent", async () => {
+  const { view, user, router } = draw("/channel/abc");
+  const openFromReply = async () => {
+    await user.click(
+      await view.findByRole("button", { name: "Response options" }),
+    );
+    await user.click(
+      await view.findByRole("menuitem", {
+        name: "Report a problem with this response",
+      }),
+    );
+    await view.findByRole("heading", { name: "Report a bug" });
+  };
+  const backAtTheReply = () =>
+    waitFor(() => {
+      expect(router.state.location.pathname).toBe("/channel/abc");
+      expect(router.state.location.hash).toBe("message-reply_1");
+      expect(view.queryByRole("heading", { name: "Report a bug" })).toBeNull();
+    });
+
+  await openFromReply();
+  await user.click(view.getByRole("button", { name: "Cancel" }));
+  await backAtTheReply();
+  expect(sent).toHaveLength(0);
+
+  // The bar above the title goes back too, named for where it goes.
+  await openFromReply();
+  await user.click(view.getByRole("button", { name: "Conversation" }));
+  await backAtTheReply();
+  expect(sent).toHaveLength(0);
+
+  // Gone back through the history, not forward to a new copy of the conversation: Back leaves it.
+  expect(router.history.canGoBack()).toBe(false);
+
+  await openFromReply();
+  await user.click(view.getByRole("button", { name: "Send report" }));
+  await backAtTheReply();
+  expect(sent).toHaveLength(1);
+  expect(await view.findByText("Sent to OpenBot by CopilotKit")).toBeTruthy();
 });
 
 test("the app has no screen that lists bug reports, in the app or in Admin", () => {
@@ -364,7 +439,18 @@ test("a screenshot is sent with the report, and can be taken off before sending"
     ["screen.png", 2048],
   ]);
   expect(sent[0]?.form.get("expected")).toBeNull();
-  expect(await view.findByText("Sent to OpenBot by CopilotKit")).toBeTruthy();
+  // Opened by its address, with nowhere to go back to: the form's card says it went, in place.
+  expect(
+    await view.findByRole("heading", { name: "Sent to OpenBot by CopilotKit" }),
+  ).toBeTruthy();
+  expect(
+    view.getByText(
+      "The OpenBot team will look into it. Its reference is FOR-123.",
+    ),
+  ).toBeTruthy();
+  expect(view.queryByLabelText("What went wrong")).toBeNull();
+  expect(view.queryByRole("button", { name: "Cancel" })).toBeNull();
+  expect(view.getByRole("button", { name: "Report another bug" })).toBeTruthy();
 });
 
 test("a file over 10 MB, a kind the server won't take, and a fourth file are refused before anything is sent", async () => {
