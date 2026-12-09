@@ -65,6 +65,21 @@ export function syncSummary(sync: HistorySync | undefined, now = new Date()) {
   return "Waiting for the first sync";
 }
 
+/**
+ * What the "Sync every hour" switch says about the schedule. While a sync runs it says so, and that
+ * the next one comes an hour after it ends, rather than a time: the time read during a run said
+ * "in 30 minutes" and then jumped to "in 1 hour" when the run ended.
+ */
+export function scheduleSentence(sync: HistorySync, now = new Date()) {
+  if (sync.state === "paused")
+    return "Paused. Nothing is brought in until you turn it back on.";
+  if (sync.running)
+    return "Syncing now. The next sync starts an hour after this one ends.";
+  if (sync.nextSyncAt)
+    return `The next sync starts ${relativeTime(sync.nextSyncAt, now)}.`;
+  return "New and changed conversations come in every hour.";
+}
+
 const numbers = new Intl.NumberFormat();
 
 /** A count as the person's locale writes it: 1,284. */

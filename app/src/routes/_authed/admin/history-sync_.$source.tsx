@@ -33,6 +33,7 @@ import {
   HISTORY_SYNC_TITLE,
   SOURCE_WORDS,
   type SourceWords,
+  scheduleSentence,
   WHO_SEES_WHAT,
   WORKSPACE_ID,
 } from "@/lib/import-sync/format";
@@ -223,13 +224,7 @@ function Status({
         <Item size="sm">
           <ItemContent>
             <ItemTitle>Sync every hour</ItemTitle>
-            <ItemDescription>
-              {paused
-                ? "Paused. Nothing is brought in until you turn it back on."
-                : sync.nextSyncAt
-                  ? `The next sync starts ${relativeTime(sync.nextSyncAt)}.`
-                  : "New and changed conversations come in every hour."}
-            </ItemDescription>
+            <ItemDescription>{scheduleSentence(sync)}</ItemDescription>
           </ItemContent>
           <ItemActions>
             <Switch

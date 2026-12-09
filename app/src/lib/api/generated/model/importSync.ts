@@ -19,7 +19,7 @@ export interface ImportSync {
   workspaceId: string | null;
   connectedAt: string;
   /**
-   * When the next sync starts. Null while paused. After failures in a row it is put off longer, up to six hours.
+   * When the next sync starts. Null while paused. While a sync runs, an hour on from that run's start; when it ends, an hour on from its end. After failures in a row it is put off longer, up to six hours.
    * @nullable
    */
   nextSyncAt: string | null;

@@ -88,7 +88,7 @@ export const ListImportSyncsResponse = zod.object({
         .datetime({ offset: true })
         .nullable()
         .describe(
-          "When the next sync starts. Null while paused. After failures in a row it is put off longer, up to six hours.",
+          "When the next sync starts. Null while paused. While a sync runs, an hour on from that run's start; when it ends, an hour on from its end. After failures in a row it is put off longer, up to six hours.",
         ),
       lastSucceededAt: zod.iso
         .datetime({ offset: true })
@@ -237,7 +237,7 @@ export const GetImportSyncResponse = zod.object({
     .datetime({ offset: true })
     .nullable()
     .describe(
-      "When the next sync starts. Null while paused. After failures in a row it is put off longer, up to six hours.",
+      "When the next sync starts. Null while paused. While a sync runs, an hour on from that run's start; when it ends, an hour on from its end. After failures in a row it is put off longer, up to six hours.",
     ),
   lastSucceededAt: zod.iso
     .datetime({ offset: true })
@@ -409,7 +409,7 @@ export const ConnectImportSyncResponse = zod.object({
     .datetime({ offset: true })
     .nullable()
     .describe(
-      "When the next sync starts. Null while paused. After failures in a row it is put off longer, up to six hours.",
+      "When the next sync starts. Null while paused. While a sync runs, an hour on from that run's start; when it ends, an hour on from its end. After failures in a row it is put off longer, up to six hours.",
     ),
   lastSucceededAt: zod.iso
     .datetime({ offset: true })
@@ -589,7 +589,7 @@ export const PauseImportSyncResponse = zod.object({
     .datetime({ offset: true })
     .nullable()
     .describe(
-      "When the next sync starts. Null while paused. After failures in a row it is put off longer, up to six hours.",
+      "When the next sync starts. Null while paused. While a sync runs, an hour on from that run's start; when it ends, an hour on from its end. After failures in a row it is put off longer, up to six hours.",
     ),
   lastSucceededAt: zod.iso
     .datetime({ offset: true })
@@ -736,7 +736,7 @@ export const ResumeImportSyncResponse = zod.object({
     .datetime({ offset: true })
     .nullable()
     .describe(
-      "When the next sync starts. Null while paused. After failures in a row it is put off longer, up to six hours.",
+      "When the next sync starts. Null while paused. While a sync runs, an hour on from that run's start; when it ends, an hour on from its end. After failures in a row it is put off longer, up to six hours.",
     ),
   lastSucceededAt: zod.iso
     .datetime({ offset: true })
@@ -883,7 +883,7 @@ export const RunImportSyncResponse = zod.object({
     .datetime({ offset: true })
     .nullable()
     .describe(
-      "When the next sync starts. Null while paused. After failures in a row it is put off longer, up to six hours.",
+      "When the next sync starts. Null while paused. While a sync runs, an hour on from that run's start; when it ends, an hour on from its end. After failures in a row it is put off longer, up to six hours.",
     ),
   lastSucceededAt: zod.iso
     .datetime({ offset: true })
