@@ -221,11 +221,10 @@ describe.skipIf(!asked)("New conversation from every page", () => {
         await create.waitFor();
         expect(new URL(page.url()).pathname).toBe(from);
         /*
-         * As a person presses it: the pointer rests on it first, long past the router's intent
-         * delay, so the new conversation is preloaded before the press.
+         * As a person presses it: the pointer reaches it first, which asks the router to load the
+         * new conversation ahead of the press. Its code is still seconds away when the press comes.
          */
         await create.hover();
-        await page.waitForTimeout(500);
         // The page being left, marked so its going can be seen whatever it draws.
         await page.evaluate(() =>
           document
