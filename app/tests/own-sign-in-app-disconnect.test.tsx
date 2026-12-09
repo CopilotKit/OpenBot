@@ -230,10 +230,14 @@ describe("Disconnect on the page of an app OpenBot signs you in to", () => {
 });
 
 describe("removing the app, for a member, while apps are open", () => {
-  test("the member who added it gets the switch, and it removes the app", async () => {
+  test("the member who added it gets the switch, and it removes the app once they confirm", async () => {
     const { view, history, user } = draw();
     const row = await view.findByTestId("organization-app-switch");
     await user.click(within(row).getByRole("switch"));
+    // Added by its address, so off can't be switched back: asked first, and nothing goes until then.
+    const asked = await view.findByRole("dialog");
+    expect(writes).toEqual([]);
+    await user.click(within(asked).getByRole("button", { name: "Remove it" }));
     await waitFor(() => {
       expect(writes).toEqual(["delete stream"]);
       expect(history.location.pathname).toBe("/connections");

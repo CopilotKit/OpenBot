@@ -24,6 +24,7 @@ import {
   reachWords,
   useRosterGlance,
 } from "@/components/manage/paged-bots";
+import { RemoveAddedServerDialog } from "@/components/manage/remove-added-server-dialog";
 import { AccessRequestsSection } from "@/components/plugins/access-requests";
 import { AccountModeDialog } from "@/components/plugins/account-mode-dialog";
 import {
@@ -85,7 +86,7 @@ import { vendorNameOf } from "@/lib/apps/vendor-name";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { disconnectedHere } from "@/lib/connections/disconnected-here";
-import { ALWAYS_ON_APP } from "@/lib/connections/rows";
+import { ALWAYS_ON_APP, failing } from "@/lib/connections/rows";
 import { storeMcpToken } from "@/lib/credentials/mutations";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
@@ -444,6 +445,8 @@ export function PluginPage({
     ...refreshPluginServerMutationOptions(queryClient),
     ...report,
   });
+  // Turning off a server added by its address, asked about first (`RemoveAddedServerDialog`).
+  const [removeAsked, setRemoveAsked] = useState(false);
   const ownerGrants = useMutation({
     ...setOwnerGrantsMutationOptions(queryClient),
     ...report,
@@ -821,6 +824,23 @@ export function PluginPage({
   }, [signInOnArrival, startSignIn, key]);
 
   /*
+   * TRY AGAIN ON ARRIVAL, for a server added by its address with no account whose tools couldn't be
+   * read: its tile's Try again (`startConnect`) asks it once more, as Refresh tools below does.
+   */
+  const retryOnArrival =
+    startConnect &&
+    server?.source === "address" &&
+    !server.signIn &&
+    failing(server);
+  const retryStarted = useRef(false);
+  const { mutate: retryNow } = refresh;
+  useEffect(() => {
+    if (!retryOnArrival || retryStarted.current) return;
+    retryStarted.current = true;
+    retryNow(key);
+  }, [retryOnArrival, retryNow, key]);
+
+  /*
    * Nothing rather than a placeholder, so no sentence asserts anything while the fetch is open —
    * AND BOTH READS ARE WAITED FOR. `recorded`, `verified`, `verifiedAt`, `probe` and `checkable`
    * all come off the connections read and this gated on `plugins` alone, so a connections read
@@ -978,10 +998,24 @@ export function PluginPage({
                   onCheckedChange={(next) => {
                     setError(null);
                     if (next) void add();
+                    // One added by its address can't be switched back on: asked first.
+                    else if (server.source === "address") setRemoveAsked(true);
                     else remove.mutate(key);
                   }}
                 />
               </ItemActions>
+              <RemoveAddedServerDialog
+                onCancel={() => setRemoveAsked(false)}
+                onRemove={() =>
+                  remove.mutate(key, {
+                    onSettled: () => setRemoveAsked(false),
+                  })
+                }
+                open={removeAsked}
+                pending={remove.isPending}
+                personal={personal}
+                title={title}
+              />
             </Item>
           )}
 
