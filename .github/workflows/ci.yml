@@ -933,6 +933,7 @@ jobs:
             app/tests/settings-switches-at-once-browser.test.tsx
             app/tests/settings-tool-cards-admin-layout.test.tsx
             app/tests/settings-tool-cards-bots-layout.test.tsx
+            app/tests/settings-tool-cards-chief-of-staff-layout.test.tsx
             app/tests/settings-tool-cards-core.test.tsx
             app/tests/settings-tool-cards-docs.test.tsx
             app/tests/settings-tool-cards-governance-layout.test.tsx

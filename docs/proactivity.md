@@ -49,6 +49,26 @@ What any Bot raised is also on the Bots page, under **Needs you**.
 New Bots you start using join switched on. A Bot shared with you counts once you have talked with
 it in the last 30 days.
 
+Or ask any of your Bots in a conversation: "set up my Chief of Staff, but leave Finance out". It
+shows you who it will hear from on a card, and sets it up when you press Allow.
+
+## Ask a Bot to change it
+
+Any of your Bots can read and change your Chief of Staff for you, built in or connected:
+
+- "How is my Chief of Staff set up?" shows its last and next look, its instructions and the Bots it
+  covers.
+- "What did my Chief of Staff hold back this week?" lists what your Bots reported, each marked
+  **Raised** or **Held back**.
+- "Stop my Chief of Staff hearing from Recruiting" or "let Support reach me directly" changes the
+  Bots it covers.
+- "Tell my Chief of Staff to keep back newsletters" saves new instructions as a new version, and
+  "put back version 2" or "reset its instructions" brings an older one back.
+
+Reading answers at once. Every change asks you on a card first, every time, showing what changes,
+and never happens in a routine, goal, check-in or hand-off: only when you ask for it in a
+conversation. Your Chief of Staff is yours alone; nobody else's Bot can read or change it.
+
 ## What a Chief of Staff does
 
 Each morning at 7, on your own clock, it asks the Bots it covers what they found, drops what doesn't
