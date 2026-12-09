@@ -365,6 +365,12 @@ describe.skipIf(!asked)("moving a conversation to another Bot", () => {
           };
           const page = await open(engine, theme, window, server);
           const shot = async (step: string) => {
+            /*
+             * Every step, pictures or not: the stylesheet holds only the classes drawn when it was
+             * built, so a dialog opened since had none, sat unstyled at the foot of the page under
+             * its own backdrop, and in CI (no pictures) a press on it never landed.
+             */
+            await styled(page);
             if (!shots) return;
             mkdirSync(shots, { recursive: true });
             /*
@@ -487,6 +493,7 @@ describe.skipIf(!asked)("moving a conversation to another Bot", () => {
               })
               .click();
             await dialog.waitFor({ timeout: 15_000 });
+            await styled(page);
             await dialog
               .getByRole("option", { name: "Inbox, email triage" })
               .click();
