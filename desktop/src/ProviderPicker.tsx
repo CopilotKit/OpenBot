@@ -105,13 +105,13 @@ const endpointPresets: Record<
     keyUrl: "https://trustedrouter.com/console/api-keys",
     keyLink: "Get a TrustedRouter API key",
   },
-  // Privatemode's hosted, OpenAI-compatible address and recommended default model.
+  // Privatemode AI's hosted, OpenAI-compatible address and recommended default model.
   // https://docs.privatemode.ai/api/proxyless-api/
   privatemode: {
     baseUrl: "https://proxyless-api.privatemode.ai/v1",
     model: "glm-latest",
     keyUrl: "https://portal.privatemode.ai",
-    keyLink: "Get a Privatemode API key",
+    keyLink: "Get a Privatemode AI API key",
   },
 };
 
@@ -552,6 +552,17 @@ export function ProviderPicker({
     baseUrl.trim() === held.OPENAI_BASE_URL?.trim();
   const containerBaseUrlIsValid =
     containerBaseUrl.trim().length === 0 || isHttpEndpointUrl(containerBaseUrl);
+  /*
+   * A named provider's key asks for no model (Google Gemini, xAI, TrustedRouter, Privatemode AI):
+   * the server reads the provider's listing at its address, and the conversation's picker offers
+   * every model in it. The model saved is the one this machine already runs on for that provider,
+   * so a new key changes nothing else, or otherwise the preset's. Only an endpoint of the person's
+   * own asks for a model by name.
+   */
+  const endpointModel =
+    login === "endpoint" && preset
+      ? model.trim() || preset.model
+      : model.trim();
 
   // What "done" means differs by the way in, and each is checked before Continue lights up rather
   // than after a run fails with something unreadable.
@@ -562,7 +573,7 @@ export function ProviderPicker({
     (login === "plan" && (token.trim().length > 0 || savedPlan)) ||
     (login === "api-key" && (apiKey.trim().length > 0 || savedApiKey)) ||
     /*
-     * An endpoint needs an address and a model name. NOT A KEY: this row's own summary names
+     * An endpoint needs an address and a model. NOT A KEY: this row's own summary names
      * Ollama and vLLM, and neither has one, so requiring a key refused the two examples the screen
      * offers. The Rust side already treats it as optional and writes `OPENAI_API_KEY` only when it
      * is given.
@@ -570,7 +581,7 @@ export function ProviderPicker({
     (login === "endpoint" &&
       isHttpEndpointUrl(baseUrl) &&
       containerBaseUrlIsValid &&
-      model.trim().length > 0 &&
+      endpointModel.length > 0 &&
       (!preset || apiKey.trim().length > 0 || savedEndpointKey));
 
   function continueWithChoice() {
@@ -578,7 +589,7 @@ export function ProviderPicker({
     const trimmedApiKey = apiKey.trim();
     const trimmedToken = token.trim();
     const trimmedBaseUrl = baseUrl.trim();
-    const trimmedModel = model.trim();
+    const trimmedModel = login === "endpoint" ? endpointModel : model.trim();
     const trimmedContainerBaseUrl = containerBaseUrl.trim();
     onChoose({
       provider: login === "endpoint" ? "openai-compatible" : row.id,
@@ -1071,16 +1082,18 @@ export function ProviderPicker({
                       </details>
                     </>
                   )}
-                  <div className="field">
-                    <label htmlFor="model">Model name</label>
-                    <input
-                      id="model"
-                      value={model}
-                      onChange={(e) => setModel(e.target.value)}
-                      placeholder="the name the endpoint knows it by"
-                      spellCheck={false}
-                    />
-                  </div>
+                  {!preset && (
+                    <div className="field">
+                      <label htmlFor="model">Model name</label>
+                      <input
+                        id="model"
+                        value={model}
+                        onChange={(e) => setModel(e.target.value)}
+                        placeholder="the name the endpoint knows it by"
+                        spellCheck={false}
+                      />
+                    </div>
+                  )}
                   <div className="field">
                     <label htmlFor="ekey">
                       {preset

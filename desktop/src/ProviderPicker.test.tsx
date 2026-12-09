@@ -82,11 +82,11 @@ const trustedRouter = {
 /** A hosted endpoint with an API key and no sign-in. */
 const privatemode = {
   id: "privatemode",
-  name: "Privatemode",
+  name: "Privatemode AI",
   baseUrl: "https://proxyless-api.privatemode.ai/v1",
   model: "glm-latest",
   keyUrl: "https://portal.privatemode.ai",
-  keyLink: "Get a Privatemode API key",
+  keyLink: "Get a Privatemode AI API key",
 };
 
 const allProviders: Provider[] = [
@@ -1497,10 +1497,8 @@ test("a saved Google sign-in says it ended and its button opens Gemini's API key
   );
   expect(view.queryByRole("alert")).toBeNull();
   expect(view.queryByRole("tab", { name: "Sign in" })).toBeNull();
-  expect(view.getByLabelText("Model name")).toHaveProperty(
-    "value",
-    "gemini-3.8-flash",
-  );
+  // The key alone: the picker offers every Gemini model once it's connected.
+  expect(view.queryByLabelText("Model name")).toBeNull();
   await user.type(
     view.getByLabelText("Google Gemini API key"),
     "synthetic-gemini-key",
@@ -1544,7 +1542,7 @@ for (const provider of [...cloudProviders, trustedRouter, privatemode]) {
     ]);
   });
 
-  test(`${provider.name} uses its official endpoint and editable model with an API key`, async () => {
+  test(`${provider.name} asks for its API key alone, and saves its official endpoint and default model`, async () => {
     invokeHandler = async (command) => {
       if (command === "providers") return allProviders;
       throw new Error(`unexpected protected command ${command}`);
@@ -1556,10 +1554,8 @@ for (const provider of [...cloudProviders, trustedRouter, privatemode]) {
       await view.findByRole("radio", { name: new RegExp(provider.name) }),
     );
 
-    expect(view.getByLabelText("Model name")).toHaveProperty(
-      "value",
-      provider.model,
-    );
+    // No model to type: the picker offers every model the provider lists once it's connected.
+    expect(view.queryByLabelText("Model name")).toBeNull();
     expect(view.queryByLabelText("Base URL")).toBeNull();
     expect(
       view.queryByRole("tab", { name: "Sign in with my plan" }),
@@ -1578,19 +1574,6 @@ for (const provider of [...cloudProviders, trustedRouter, privatemode]) {
       login: "endpoint",
       baseUrl: provider.baseUrl,
       model: provider.model,
-      apiKey: "synthetic-provider-key",
-    });
-    await user.clear(view.getByLabelText("Model name"));
-    await user.type(
-      view.getByLabelText("Model name"),
-      "another-compatible-model",
-    );
-    await user.click(view.getByRole("button", { name: "Continue" }));
-    expect(choices[1]).toEqual({
-      provider: "openai-compatible",
-      login: "endpoint",
-      baseUrl: provider.baseUrl,
-      model: "another-compatible-model",
       apiKey: "synthetic-provider-key",
     });
   });
@@ -1627,10 +1610,8 @@ for (const provider of [...cloudProviders, trustedRouter, privatemode]) {
       "value",
       "synthetic-returning-key",
     );
-    expect(view.getByLabelText("Model name")).toHaveProperty(
-      "value",
-      "chosen-model",
-    );
+    // The model chosen before is kept, with no field to show it in.
+    expect(view.queryByLabelText("Model name")).toBeNull();
     await userEvent.click(view.getByRole("button", { name: "Continue" }));
     expect(choices).toEqual([chosen]);
   });

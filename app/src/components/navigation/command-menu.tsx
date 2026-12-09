@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
   type ComponentType,
@@ -10,6 +10,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { useBotPicks } from "@/components/agents/bot-typeahead";
 import { IconMessage, IconPlus, IconSearch } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,15 +19,20 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { agentListQueryOptions } from "@/lib/agents/queries";
 import { untitledLine } from "@/lib/channels/label";
 import {
   type ChannelSummary,
   channelListQueryOptions,
   channelSearchInfiniteQueryOptions,
   isChannelSearchable,
+  newestRosterRows,
 } from "@/lib/channels/queries";
-import { formatHotkey, getHotkey, type HotkeyId } from "@/lib/hotkeys/hotkeys";
+import {
+  formatHotkey,
+  getHotkey,
+  type HotkeyId,
+  hotkeyCombos,
+} from "@/lib/hotkeys/hotkeys";
 import { useHotkey } from "@/lib/hotkeys/use-hotkey";
 import { loadFailure, loadFailureText } from "@/lib/load-failure";
 import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
@@ -43,6 +49,10 @@ import { cn } from "@/lib/utils";
  * Conversations are the five most recent until something is typed; from two characters on they are
  * the server's search of every conversation's name and recent messages (`channelSearch`), a page at
  * a time, never a download of the whole history.
+ *
+ * Bots are the same: the person's pinned Bots (or, with none pinned, the first five by name) until
+ * something is typed, then the server's search of every Bot they can reach by name or subtitle,
+ * eight at a time with More Bots for the next. Never the whole list of Bots.
  */
 
 /* Opened from any skin's navigation and from Cmd/Ctrl+K, so the open state lives outside them all. */
@@ -97,7 +107,9 @@ export function HotkeyKeys({
 }) {
   return (
     <span aria-hidden="true" className={cn("flex gap-0.5", className)}>
-      {formatHotkey(getHotkey(hotkey).combo).map((part) => (
+      {formatHotkey(
+        hotkeyCombos(getHotkey(hotkey))[0] ?? getHotkey(hotkey).combo,
+      ).map((part) => (
         <kbd
           className="rounded border border-border bg-muted px-1 font-sans text-[10px] text-muted-foreground leading-4"
           key={part}
@@ -113,6 +125,8 @@ export function HotkeyKeys({
 export const COMMAND_MENU_KEYS = "Meta+K Control+K";
 
 const RECENT = 5;
+/** How many Bots a search shows before More Bots. */
+const BOTS_FOUND = 8;
 const SEARCH_DEBOUNCE_MS = 250;
 
 type Result = {
@@ -167,10 +181,18 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
   const settledText = useDebounced(trimmed, SEARCH_DEBOUNCE_MS);
 
   const navigation = useNavigationItems().filter(isNavigationLink);
-  const bots = useQuery(agentListQueryOptions());
+  const bots = useBotPicks({
+    query: trimmed ? settledText : "",
+    shownFor: trimmed,
+    untyped: "pinned-or-first",
+    limit: BOTS_FOUND,
+    untypedLimit: RECENT,
+  });
   const recent = useInfiniteQuery({
     ...channelListQueryOptions(),
     enabled: !searching,
+    // Never the oldest the sidebar holds after a long scroll down, offered as the most recent.
+    select: newestRosterRows,
   });
   const search = useInfiniteQuery({
     ...channelSearchInfiniteQueryOptions(settledText),
@@ -203,25 +225,26 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
     })),
   ].filter((result) => !trimmed || matches(result.label, trimmed));
 
-  const botResults: Result[] = (bots.data ?? [])
-    .filter((bot) => !trimmed || matches(bot.name, trimmed))
-    .map((bot) => ({
-      id: `bot-${bot.id}`,
-      group: "Bots" as const,
-      label: bot.name,
-      icon: ({ className }: { className?: string }) => (
-        <span className={cn("contents", className)}>
-          <AbstractAvatar name={bot.name} seed={bot.avatarSeed} size={18} />
-        </span>
-      ),
-      go: go(
-        () =>
-          void navigate({
-            to: "/bots/$agentId",
-            params: { agentId: bot.id },
-          }),
-      ),
-    }));
+  // The server's answer, or the last one narrowed to what is typed while the next is on its way.
+  const botResults: Result[] = (bots.bots ?? []).map((bot) => ({
+    id: `bot-${bot.id}`,
+    group: "Bots" as const,
+    label: bot.name,
+    // Its subtitle, which a search also matches: "sales" finds a Bot whose subtitle is Sales.
+    detail: bot.title || undefined,
+    icon: ({ className }: { className?: string }) => (
+      <span className={cn("contents", className)}>
+        <AbstractAvatar name={bot.name} seed={bot.avatarSeed} size={18} />
+      </span>
+    ),
+    go: go(
+      () =>
+        void navigate({
+          to: "/bots/$agentId",
+          params: { agentId: bot.id },
+        }),
+    ),
+  }));
 
   const channels: ChannelSummary[] = searching
     ? searchSettling
@@ -250,6 +273,14 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
   }));
 
   const results = [...pages, ...botResults, ...conversationResults];
+  /* No page, Bot or conversation has the words, once every search has answered for them. */
+  const nothingMatches =
+    !results.length &&
+    trimmed.length > 1 &&
+    bots.bots !== undefined &&
+    !bots.stale &&
+    !bots.error &&
+    (!searching || (!searchSettling && search.isSuccess));
   const shown = Math.min(active, Math.max(0, results.length - 1));
   const activeResult = results[shown];
 
@@ -401,6 +432,14 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
             </div>
           ))}
         </div>
+        {/* Outside the list: a button is not an option. */}
+        <BotsNote
+          failed={bots.error && !bots.bots ? bots.error : null}
+          hasMore={bots.hasMore}
+          loadingMore={bots.loadingMore}
+          onLoadMore={bots.loadMore}
+          onRetry={bots.retry}
+        />
         {/* Outside the list: a button is not an option. The pages and Bots stay whatever this says. */}
         <ConversationsNote
           failed={searchFailed ? search.error : null}
@@ -410,14 +449,15 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
             searching &&
             !searchSettling &&
             search.isSuccess &&
-            !conversationResults.length
+            !conversationResults.length &&
+            !nothingMatches
           }
           onLoadMore={() => void search.fetchNextPage()}
           onRetry={() => void search.refetch()}
           pending={searchPending && !conversationResults.length}
           shortQuery={trimmed.length > 0 && !searching}
         />
-        {!results.length && !searching && trimmed.length > 1 ? (
+        {nothingMatches ? (
           <p className="px-2 py-6 text-center text-muted-foreground text-sm">
             {`Nothing matches “${trimmed}”. Try other words.`}
           </p>
@@ -433,6 +473,48 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
       </div>
     </DialogContent>
   );
+}
+
+/** What the Bots group says when its search failed, or when more Bots match than it shows. */
+function BotsNote({
+  failed,
+  hasMore,
+  loadingMore,
+  onRetry,
+  onLoadMore,
+}: {
+  failed: unknown;
+  hasMore: boolean;
+  loadingMore: boolean;
+  onRetry: () => void;
+  onLoadMore: () => void;
+}) {
+  if (failed)
+    return (
+      <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+        <p className="text-destructive text-sm">
+          {loadFailure(failed, "Couldn't search your Bots.")}
+        </p>
+        <Button onClick={onRetry} size="sm" type="button" variant="outline">
+          Retry
+        </Button>
+      </div>
+    );
+  if (hasMore)
+    return (
+      <div className="px-2 py-1">
+        <Button
+          disabled={loadingMore}
+          onClick={onLoadMore}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          {loadingMore ? "Loading…" : "More Bots"}
+        </Button>
+      </div>
+    );
+  return null;
 }
 
 /** What the Conversations group says when it has no rows to show, or more to load. */

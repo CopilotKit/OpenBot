@@ -7,7 +7,9 @@ import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 import type {
   CreateMemoryRequest,
   CreateMemorySourceRequest,
+  ImportMemoriesRequest,
   Memory,
+  MemoryImport,
   MemoryPage,
   MemorySource,
   MemorySourcePage,
@@ -155,6 +157,32 @@ export const getSyncMemorySourceResponseMock = (): MemorySourceSync => ({
     createdAt: "2026-11-10T12:00:00.000Z",
     updatedAt: "2026-11-14T08:45:00.000Z",
   },
+});
+
+export const getImportMemoriesResponseMock = (): MemoryImport => ({
+  keptIn: "memory",
+  memories: [
+    {
+      id: "0c7d1e2a-5b3f-4a6c-8d9e-2f1a3b4c5d6e",
+      content: "I have a dog called Biscuit.",
+      provenance: "Imported from ChatGPT",
+      sourceId: null,
+      enabled: true,
+      reviewState: "confirmed",
+      formedBy: "import",
+      formedByBotId: null,
+      sourceApp: "ChatGPT",
+      sourceLink: null,
+      observedAt: "2026-12-08T10:00:00.000Z",
+      createdAt: "2026-12-08T10:00:00.000Z",
+      updatedAt: "2026-12-08T10:00:00.000Z",
+    },
+  ],
+  added: 1,
+  unchanged: 0,
+  skipped: 0,
+  instructions: "added",
+  notes: [],
 });
 
 export const getListMemorySourceToolsResponseMock =
@@ -513,6 +541,45 @@ export const getSyncMemorySourceMockHandler = (
   );
 };
 
+export const getImportMemoriesMockHandler = (
+  overrideResponse?:
+    | MemoryImport
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; personId: string },
+            ImportMemoriesRequest
+          >
+        >[0],
+      ) => Promise<MemoryImport> | MemoryImport),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; personId: string },
+    ImportMemoriesRequest
+  >(
+    "*/api/v2/organizations/:organizationId/people/:personId/memory-imports",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; personId: string },
+          ImportMemoriesRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getImportMemoriesResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getListMemorySourceToolsMockHandler = (
   overrideResponse?:
     | MemorySourceToolPage
@@ -552,5 +619,6 @@ export const getMemoryMock = () => [
   getUpdateMemorySourceMockHandler(),
   getDeleteMemorySourceMockHandler(),
   getSyncMemorySourceMockHandler(),
+  getImportMemoriesMockHandler(),
   getListMemorySourceToolsMockHandler(),
 ];

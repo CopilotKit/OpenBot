@@ -44,7 +44,7 @@ the same four parts.
 | **Until** | You stop it. Or it is done, when you gave it an outcome to reach. |
 
 This one starts every Monday, acts, and runs until you stop it. A routine with an outcome to reach is
-what you would call a goal, and it shows its progress. A routine that only tells you is a check-in:
+what you would call a goal, and it shows its progress. A routine that only tells you is a proactive check, part of the Bot's Proactivity:
 it watches something that keeps changing and raises what needs you.
 
 A Bot's routines are one list, and each reads as a sentence:
@@ -72,7 +72,7 @@ conversations.
 ### 5. It reads the sheet through an app
 
 An **app** is a service the Bot uses as you: Google Sheets, Gmail, Notion. You connect an app once,
-on the Connections page.
+on the Apps page.
 The Bot never sees your sign-in. A service that takes a key gets it from your vault.
 
 ### 6. It opens the dashboard on its computer
@@ -168,7 +168,7 @@ It remembers only while your Password manager is on, and **Forget** removes it.
 Each primitive can be set in two places, and nowhere else:
 
 - **Every Bot**: your default. An app you connect, a skill you write, a rule you set. What you make
-  and come back to (Routines, Memory, Skills, and apps on Connections) is in the main menu beside
+  and come back to (Routines, Memory, Skills and Apps) is in the main menu beside
   Bots. What you set once (Computer, Approvals, Activity) is in Settings.
 - **This Bot**: what one Bot has that the others don't, or what it is kept from. These are on the
   Bot's page.
@@ -200,12 +200,12 @@ there:
 | Routines | One list. Each has what, starts, does and until | Routines, in the main menu | Routines | Goals, Check-ins, responsibilities, triggers |
 | Memory | Facts about you, facts a Bot learned, which apps it learns from | Memory, in the main menu | Memory | Capabilities |
 | Skills | Skills you wrote, skills you taught, skills OpenBot proposed and their review | Skills, in the main menu | Skills | Learning, What it can do, Skills and access |
-| Apps | Connected accounts and their tools | Connections, in the main menu | Apps | plugins, connected accounts |
-| Computer | Browser, files, commands, folders on your machine | Settings → Computer | Computer | Browsers, This computer |
+| Apps | Connected accounts and their tools | Apps, in the main menu | Apps | Plugins, Connections, connected accounts |
+| Computer | Browser, files, commands, and folders on your machine where OpenBot Desktop runs OpenBot on it (not on a server, or OpenBot Desktop connected to one) | Settings → Computer | Computer | Browsers, This computer |
 | Approvals | What always asks, your rules, auto-review | Settings → Approvals | Approvals | Approval rules, "Ask before making changes" |
 | Activity | Everything allowed, refused and failed | Settings → Activity, or Admin → Activity for a team | The Bot's page | Audit |
 
-The names in the last column may stay as labels inside a page, and "goal" and "check-in" stay as
+The names in the last column may stay as labels inside a page, and "goal" and "proactive check" stay as
 words a Bot uses in conversation. They stop being places of their own. Teach a Bot stays as the page
 where you record a task; the skills it makes are listed under Skills.
 
@@ -225,7 +225,7 @@ Credentials as separate places.
 
 - **A goal with several starts.** Today a goal can have several triggers and a routine that runs it.
   Here that is one routine with several starts. Check it against goals people have made.
-- **Storage for routines.** Routines, goals and check-ins are three systems today. This page unifies
+- **Storage for routines.** Routines, goals and proactive checks are three systems today. This page unifies
   what a person sees. Whether the storage merges is a separate decision.
 - **One editor for skills.** A skill you wrote, a skill you taught and a skill OpenBot proposed each
   open in their own editor today. They are one list; whether they become one editor is not decided.

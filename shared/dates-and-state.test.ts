@@ -95,36 +95,71 @@ describe("how a Bot reads dates and reports the latest state", () => {
 
   test("due today is not late, and what is due today is kept apart from what is behind", () => {
     const said = flat(DATES_AND_STATE_GUIDANCE);
+    expect(said).toContain("due or ending today is due today, not late");
     expect(said).toContain(
-      "something due or ending today is due today, not late, overdue or behind",
+      "late is once its day has passed, or its time when it has one",
     );
+    expect(said).toContain("give what is due today apart");
+  });
+
+  // Round 3 (staging): a Bot "treated each roadmap week as its deadline" when the data recorded only
+  // the cycle, and put a cycle's items under "behind" on the day the cycle ended. An item's own
+  // recorded due time still comes first: a first wording had a Bot go by the cycle's end over it.
+  test("late is judged by the deadline the source records, the item's own first, never a plan's", () => {
+    const said = flat(DATES_AND_STATE_GUIDANCE);
     expect(said).toContain(
-      "late only once its day has passed, or its time of day when it has one",
+      "judge what is late only by a deadline the source records: an item's own due date or time, or else the end of its cycle, sprint, milestone or quarter",
     );
-    expect(said).toContain("give what is due today apart from it");
+    expect(said).toContain("a plan's week, day or order is no deadline");
   });
 
   test("a relative window is worked out from now in the person's zone, and its dates are said", () => {
     const said = flat(DATES_AND_STATE_GUIDANCE);
-    expect(said).toContain("from now in the person's time zone");
+    expect(said).toContain("from now in the person's zone");
     expect(said).toContain("say the dates you used");
-    expect(said).toContain("turn a time a result gives in utc or another zone");
+    expect(said).toContain(
+      "turning a utc or other-zone time into theirs first",
+    );
     // A second reading is chosen and named, never asked about.
     expect(said).toContain("take the usual reading, say which, and carry on");
   });
 
   test("the newest activity is read before a state is reported, and settled items are not open", () => {
     const said = flat(DATES_AND_STATE_GUIDANCE);
-    expect(said).toContain("read its newest activity up to now");
-    expect(said).toContain("not only the first results you found");
-    expect(said).toContain("something that later activity settled");
+    expect(said).toContain(
+      "read every source that could hold it through to its newest activity",
+    );
+    expect(said).toContain("what later activity settled");
     expect(said).toContain("is not open");
-    expect(said).toContain("anything newer, today's included, goes in");
+  });
+
+  // Round 3 (staging): a customer's newest ask was a reply on a thread started weeks before, which a
+  // channel read from the last call on and a search by the customer's name both missed.
+  test("says what a start-dated list and a name search miss, and to read the shared place by its latest activity", () => {
+    const said = flat(DATES_AND_STATE_GUIDANCE);
+    expect(said).toContain(
+      "a list read from a start date or by when items were opened misses new replies on older threads",
+    );
+    expect(said).toContain("a search for a name misses what never says it");
+    expect(said).toContain(
+      "search the shared place itself by date or last update, which finds replies too",
+    );
+  });
+
+  // Parity round 4 (PX-48): asked for "my most recent customer call", every run took the meeting
+  // recorder's list as the list of calls. The leaders anchor "my last meeting" on the calendar
+  // (Copilot recaps the meeting picked from the Teams calendar; Meet's notes hang off the event), and
+  // keep the recorder, the CRM and mail for what was said. Said by kind of app, never by product.
+  test("the calendar says which meetings happened, and recorders, CRMs and mail what was said", () => {
+    expect(flat(DATES_AND_STATE_GUIDANCE)).toContain(
+      "their calendar says which meetings they had; recorders, crms and mail hold what was said",
+    );
   });
 
   test("names no app and no tool, so it holds for every source", () => {
+    // "calendar" is a kind of app, like "recorder" and "CRM"; a product's name is still refused.
     expect(DATES_AND_STATE_GUIDANCE).not.toMatch(
-      /slack|gmail|google|notion|linear|hubspot|fireflies|salesforce|jira|calendar|[A-Z]+_[A-Z]+/i,
+      /slack|gmail|google|notion|linear|hubspot|fireflies|salesforce|jira|outlook|teams|[A-Z]+_[A-Z]+/i,
     );
   });
 });

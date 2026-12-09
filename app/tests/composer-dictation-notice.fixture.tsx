@@ -16,8 +16,8 @@ import { installDesktopShell } from "./desktop-shell.fixture";
  * computer with no microphone: the desktop app answers every start with `audio-capture`, as
  * speech.rs does, so the microphone's notice shows above the box.
  *
- * `?layout=home` is Home's empty page, the box centred under the greeting with the hint and Explore
- * Bots below it, with the classes of `routes/_authed/_app/index.tsx`; `&chips=1` adds the real
+ * `?layout=home` is Home's empty page, the greeting and the hint over the box and Explore Bots below
+ * it, with the classes of `routes/_authed/_app/index.tsx`; `&chips=1` adds the real
  * starter tasks above the box, as a new account sees them. `?layout=thread` is a conversation's, the
  * compact box in a block of its own under the transcript, with the classes of
  * `conversation-view.tsx`. `?theme=dark` draws it dark.
@@ -52,23 +52,23 @@ function Home() {
             Start a conversation
           </h1>
         </div>
-        <div className="mt-8 w-full flex flex-col items-center">
+        <p className="mt-2 w-full max-w-3xl text-sm font-light text-muted-foreground text-center">
+          OpenBot picks the right Bot. Type @ to choose one.
+        </p>
+        <div className="mt-12 flex w-full max-w-3xl flex-col">
           {params.get("chips") === "1" ? (
             <StarterSuggestions
               bot={{ packageBotId: "personal-assistant" }}
               onSelect={() => {}}
             />
           ) : null}
-          <Composer className="w-full max-w-2xl" onSubmit={() => {}} />
-          <p className="mt-2 w-full max-w-2xl text-xs text-muted-foreground text-center">
-            OpenBot picks the right Bot. Type @ to choose one.
-          </p>
+          <Composer className="w-full max-w-3xl" onSubmit={() => {}} />
         </div>
-        <div className="mt-10 w-full max-w-2xl">
-          <h2 className="font-semibold text-base">Explore Bots</h2>
-          <div className="mt-4 grid min-h-[140px] grid-cols-1 content-start gap-3 sm:grid-cols-2">
-            <div className="h-16 rounded-xl border border-border bg-card" />
-            <div className="h-16 rounded-xl border border-border bg-card" />
+        <div className="mt-12 w-full max-w-3xl">
+          <h2 className="font-semibold text-xl">Explore Bots</h2>
+          <div className="mt-5 grid min-h-58 grid-cols-1 content-start gap-2 sm:grid-cols-2">
+            <div className="h-28 rounded-lg border border-border bg-card" />
+            <div className="h-28 rounded-lg border border-border bg-card" />
           </div>
         </div>
       </div>

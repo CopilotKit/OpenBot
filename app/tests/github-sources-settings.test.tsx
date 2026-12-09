@@ -4,12 +4,22 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { GithubSources } from "@/components/settings/github-sources";
+import { desktopConnectionQueryOptions } from "@/lib/desktop/queries";
+import {
+  installDesktopShell,
+  removeDesktopShell,
+} from "./desktop-shell.fixture";
 import { GITHUB_EVENT_SOURCES_PATH, pathOf } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
 /** Settings → Connected accounts: the repositories whose events can start a responsibility. */
 
-beforeAll(() => GlobalRegistrator.register());
+// Opened at an OpenBot's address in a browser, as a person opens Settings.
+beforeAll(() =>
+  GlobalRegistrator.register({
+    url: "https://openbot.example/settings/connected-accounts",
+  }),
+);
 afterEach(cleanup);
 afterAll(async () => {
   await settleReactWork();
@@ -22,7 +32,7 @@ afterEach(() => {
 });
 
 const writes: { request: string; body: unknown }[] = [];
-function serving() {
+function serving(webhookUrl?: string) {
   writes.length = 0;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const method = init?.method ?? "GET";
@@ -54,6 +64,8 @@ function serving() {
           createdAt: "2026-10-09T10:00:00Z",
           // The server's own address for it, which the screen shows rather than builds from the id.
           webhookPath: "/api/events/github/hook-g1",
+          // A server from before `webhookUrl` leaves it out.
+          ...(webhookUrl === undefined ? {} : { webhookUrl }),
         },
       ],
     });
@@ -139,6 +151,97 @@ test("a webhook address that can't be copied is shown, to copy by hand", async (
     expect(address.closest("[data-slot=item-footer]")).toBeTruthy();
     expect(address.className).toContain("select-all");
   } finally {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: clipboard,
+    });
+  }
+});
+
+test("the webhook address copied is the one the server gives programs, not the app's", async () => {
+  // OpenBot Cloud: the app's address checks for bots, so GitHub is given the programs' address.
+  serving("https://api.openbot.example.com/api/events/github/hook-g1");
+  const copied: string[] = [];
+  const clipboard = navigator.clipboard;
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (text: string) => {
+        copied.push(text);
+      },
+    },
+  });
+  try {
+    const view = draw();
+    await view.findByText("acme/app");
+    fireEvent.click(
+      view.getByRole("button", { name: "Copy webhook address for acme/app" }),
+    );
+    await waitFor(() =>
+      expect(copied).toEqual([
+        "https://api.openbot.example.com/api/events/github/hook-g1",
+      ]),
+    );
+  } finally {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: clipboard,
+    });
+  }
+});
+
+/** Moves the page to `url`, as loading it there would. */
+function openAt(url: string) {
+  (
+    window as unknown as { happyDOM: { setURL(url: string): void } }
+  ).happyDOM.setURL(url);
+}
+
+test("in OpenBot Desktop connected to an OpenBot, a server with no programs' address gives GitHub that OpenBot's own, never this computer's", async () => {
+  // Desktop serves its window from this computer and relays to the OpenBot it is connected to.
+  openAt("http://127.0.0.1:62378/settings/connected-accounts");
+  installDesktopShell({
+    connection: {
+      mode: "connected",
+      address: "https://openbot.example",
+      organizationId: "org_1",
+      moveToCloud: false,
+    },
+  });
+  serving();
+  const copied: string[] = [];
+  const clipboard = navigator.clipboard;
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (text: string) => {
+        copied.push(text);
+      },
+    },
+  });
+  try {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    // The app asks Desktop where it is connected as it starts (`holdReadsWhileConnectionLost`).
+    await client.prefetchQuery(desktopConnectionQueryOptions());
+    const view = render(
+      <QueryClientProvider client={client}>
+        <GithubSources />
+      </QueryClientProvider>,
+    );
+    await view.findByText("acme/app");
+    fireEvent.click(
+      view.getByRole("button", { name: "Copy webhook address for acme/app" }),
+    );
+    await waitFor(() =>
+      expect(copied).toEqual([
+        "https://openbot.example/api/events/github/hook-g1",
+      ]),
+    );
+  } finally {
+    removeDesktopShell();
+    openAt("https://openbot.example/settings/connected-accounts");
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: clipboard,

@@ -148,7 +148,7 @@ describe("artifacts first", () => {
       const sections = workingGuidance({
         brought,
         untrusted: "Untrusted.",
-        tools: ARTIFACT_RUN,
+        tools: [...ARTIFACT_RUN, { name: "run_subagent" }],
       });
       expect(sections.map((section) => /^<(\w+)>/.exec(section)?.[1])).toEqual([
         "how_to_work",

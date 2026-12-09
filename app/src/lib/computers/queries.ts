@@ -1,10 +1,11 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import {
   getBoundaries,
   replayBoundaries,
 } from "@/lib/api/generated/boundaries/boundaries";
 import {
   getComputer,
+  getComputerRetention,
   getWorkspaceSnapshots,
   listComputers,
 } from "@/lib/api/generated/computers/computers";
@@ -12,6 +13,7 @@ import type {
   Boundaries,
   BoundariesDraft,
   ComputerRestore,
+  ComputerRetention,
   WorkspaceSnapshot,
   WorkspaceSnapshots,
 } from "@/lib/api/generated/model";
@@ -117,6 +119,9 @@ export type ComputerFailure = {
 export const computerKeys = {
   all: ["computers"] as const,
   fleet: () => ["computers", "fleet"] as const,
+  /** One search of the computers (or one Bot's), a page at a time: under `fleet`, so what refreshes it refreshes this. */
+  fleetPages: ({ search = "", botId }: ComputerFleetFilter) =>
+    ["computers", "fleet", { search, botId: botId ?? null }] as const,
   policy: () => ["computers", "policy"] as const,
   dryRun: (candidate: ActionPolicyDraft) =>
     ["computers", "policy", "dry-run", candidate] as const,
@@ -124,6 +129,9 @@ export const computerKeys = {
   /** `computer` absent is the caller's own computer for this Bot; an admin may name another. */
   snapshots: (botId: string, computer?: string) =>
     ["computers", "snapshots", botId, { computer: computer ?? null }] as const,
+  /** When the computer this Bot runs on is removed for going unused, and when it last was. */
+  retention: (botId: string, computer?: string) =>
+    ["computers", "retention", botId, { computer: computer ?? null }] as const,
 };
 
 /** How often a running restore is read again, until it is done or failed. */
@@ -156,6 +164,33 @@ export function workspaceSnapshotsQueryOptions(
 }
 
 /**
+ * When OpenBot removes the computer this Bot runs on because no Bot has used it, and when it last
+ * did. `removeUnusedAfterDays` null is an OpenBot that never removes them.
+ *
+ * Reading it never starts the computer. A refusal is not retried: it is the answer, and the screen
+ * draws nothing for it.
+ */
+export function computerRetentionQueryOptions(
+  botId: string,
+  computer?: string,
+) {
+  return queryOptions({
+    queryKey: computerKeys.retention(botId, computer),
+    queryFn: ({ signal }): Promise<ComputerRetention> =>
+      getComputerRetention(
+        organizationId(),
+        botId,
+        computer ? { computer } : undefined,
+        {
+          signal,
+          fallback: "Couldn't check when this computer's files are removed.",
+        },
+      ),
+    retry: false,
+  });
+}
+
+/**
  * One Bot's computer's state, read without waking it.
  *
  * The status route reads the provider's own record of the computer and never dials it, which is what
@@ -173,31 +208,44 @@ export function computerStatusQueryOptions(botId: string) {
   });
 }
 
+/** One page of the organization's computers, how they are separated, and where the next page starts. */
+export type ComputerFleetPage = ComputerFleet & { nextCursor: string | null };
+
+/** Which of the organization's computers a list asks for: those a search matches, or one Bot's. */
+export type ComputerFleetFilter = { search?: string; botId?: string };
+
 /**
- * Every computer in the organization, and how they are separated.
+ * The organization's computers, a page at a time (the API's 50), in the list's own order: whose
+ * computer it is, then by Bot. With a search, only those whose person (name or address), Bot or
+ * computer holds it; with a Bot, only that Bot's. Both are the server's, so a computer past the
+ * first page is found, and a Bot's own page reads its computers without reading everybody's.
  *
- * The API pages the list; this screen shows all of it, so every page is read, in the list's own
- * order (whose computer it is, then by Bot).
+ * Under `fleet`, so what a stop, reset or update refreshes is every page already read.
  */
-export function computerFleetQueryOptions() {
-  return queryOptions({
-    queryKey: computerKeys.fleet(),
-    queryFn: async ({ signal }): Promise<ComputerFleet> => {
-      const computers: ComputerProfile[] = [];
-      let isolation: ComputerIsolation | undefined;
-      let cursor: string | undefined;
-      do {
-        const page = await listComputers(
-          organizationId(),
-          { limit: 100, ...(cursor ? { cursor } : {}) },
-          { signal, fallback: "The computers could not be listed." },
-        );
-        computers.push(...page.computers);
-        isolation = page.isolation;
-        cursor = page.nextCursor ?? undefined;
-      } while (cursor);
-      return { computers, ...(isolation ? { isolation } : {}) };
+export function computerFleetPagesQueryOptions({
+  search = "",
+  botId,
+}: ComputerFleetFilter = {}) {
+  return infiniteQueryOptions({
+    queryKey: computerKeys.fleetPages({ search, botId }),
+    initialPageParam: "",
+    queryFn: async ({ pageParam, signal }): Promise<ComputerFleetPage> => {
+      const page = await listComputers(
+        organizationId(),
+        {
+          ...(search ? { search } : {}),
+          ...(botId ? { botId } : {}),
+          ...(pageParam ? { cursor: pageParam as string } : {}),
+        },
+        { signal, fallback: "The computers could not be listed." },
+      );
+      return {
+        computers: page.computers,
+        ...(page.isolation ? { isolation: page.isolation } : {}),
+        nextCursor: page.nextCursor,
+      };
     },
+    getNextPageParam: (page: ComputerFleetPage) => page.nextCursor ?? undefined,
   });
 }
 

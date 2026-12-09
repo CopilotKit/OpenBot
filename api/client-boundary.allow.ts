@@ -157,6 +157,12 @@ export const STAYS: { prefix: string; rule: Rule; why: string }[] = [
 
 /** What stays outside the generated client for good. */
 export const ALLOWED: Allowed[] = [
+  {
+    file: "app/src/components/manage/host-token-page.tsx",
+    what: "/.well-known/jwks.json",
+    rule: "before-sign-in",
+    why: "shown, never requested: where OpenBot publishes the key a host's token endpoint must trust",
+  },
   // The transports every request goes through.
   {
     file: "app/src/lib/client.ts",
@@ -256,6 +262,12 @@ export const ALLOWED: Allowed[] = [
     why: "OAuth's discovery document, which names the sign-in's addresses and scopes",
   },
   {
+    file: "mobile/src/oauth.ts",
+    what: "/api/auth/signed-out",
+    rule: "sign-in-protocol",
+    why: "the page OpenBot's backend serves to a browser coming back from ending its session, which the phone's sign-out on Android names as where to come back to (?app=1 sends it on to the app)",
+  },
+  {
     file: "mobile/src/auth.ts",
     what: "/api/me",
     rule: "sign-in-protocol",
@@ -318,8 +330,9 @@ export const ALLOWED: Allowed[] = [
   },
   {
     file: "app/src/lib/copilot/thread-messages.ts",
-    // The last slot is `&after=<id>` when the screen already has the history up to that message.
-    what: "/api/copilotkit/threads/{}/messages?agentId={}{}",
+    // `agentId`, then `after=<id>` when the screen already has the history up to that message, or
+    // `before=<id>` for an older page, and `limit` for a page of a long conversation.
+    what: "/api/copilotkit/threads/{}/messages?{}",
     rule: "runtime",
     why: "a conversation's stored runs, read back from the runtime to replay them",
   },
@@ -417,6 +430,12 @@ export const ALLOWED: Allowed[] = [
     what: "/api/model-provider",
     rule: "machine-credential",
     why: "the model gateway Desktop gives every engine, which presents the gateway token",
+  },
+  {
+    file: "shared/model-pass.ts",
+    what: "/api/model-provider/",
+    rule: "machine-credential",
+    why: "the model gateway's root, where a TypeScript engine trades a run's refresh credential for a new pass (`/pass`)",
   },
   {
     file: "desktop/src-tauri/src/learning_model.rs",
@@ -548,6 +567,18 @@ export const ALLOWED: Allowed[] = [
     what: "fetch()",
     rule: "third-party",
     why: "GitHub's API, for a CI job's log, never OpenBot's server",
+  },
+  {
+    file: "scripts/flaky-tests.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "GitHub's API, for the open flaky-test issues that set a test aside, never OpenBot's server",
+  },
+  {
+    file: "scripts/flaky-tests-watch.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "GitHub's API, for the notes CI's test jobs left on a run, never OpenBot's server",
   },
   {
     file: "scripts/model-compat.ts",

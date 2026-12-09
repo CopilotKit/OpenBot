@@ -5,7 +5,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { CarryOnGroup } from "./carry-on-group";
+import { CarryOnGroup, type Resume } from "./carry-on-group";
 
 /**
  * Lets transcript-rendered components add a user turn back into the containing conversation.
@@ -22,6 +22,7 @@ const ConversationContext = createContext<Conversation | null>(null);
 
 export function ConversationProvider({
   ask,
+  resume = null,
   children,
 }: {
   /**
@@ -29,10 +30,17 @@ export function ConversationProvider({
    * as they are outside a conversation, with nothing in them that adds a turn or carries one on.
    */
   ask: ((text: string) => void) | null;
+  /**
+   * The server carrying the Bot on once the apps its cards asked for are ready, with nothing sent in
+   * the person's name (`Resume`). Absent, the cards carry on with a message, as before.
+   */
+  resume?: Resume | null;
   children: ReactNode;
 }) {
   // One for the life of the conversation, whatever `ask` is from render to render.
   const [carryOn] = useState(() => new CarryOnGroup());
+  // Read when a card carries on, which is after this render; the latest is the one to use.
+  carryOn.resume = resume;
   // Keep context identity stable across unrelated composer renders.
   const value = useMemo(() => (ask ? { ask, carryOn } : null), [ask, carryOn]);
   return (

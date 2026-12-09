@@ -528,6 +528,9 @@ class ToolAwareAgent(WholeThreadAgent):
         return super()._dispatch_event(event)
 
     async def _handle_single_event(self, event, state):
+        # A step asked again after a passing failure (model_retries.py).
+        async for reconnect in self._reconnect_events(event):
+            yield reconnect
         # A Claude progress update, where the run asked for them, goes on as the Bot's own text.
         progress = current_tools().progress
         async for result in super()._handle_single_event(as_lines(event, progress), state):
@@ -543,6 +546,44 @@ class ToolAwareAgent(WholeThreadAgent):
             dispatched = self._dispatch_event(sealed)
             if dispatched is not None:
                 yield dispatched
+
+    async def _reconnect_events(self, event):
+        """Around a step asked again after a passing failure (model_retries.py).
+
+        Before `openbot.reconnecting` goes on: a call the broken try was still writing is closed, so
+        no call is left open in the caller's thread. It is never run: the snapshot the run ends
+        with holds only the calls the step finally made. Words it had said stay open, and the next
+        try carries them on under the same message.
+
+        `openbot.reconnected` goes ahead of the first thing the next try says.
+        """
+        from ag_ui.core import CustomEvent, ToolCallEndEvent
+
+        from .model_retries import RECONNECTED, RECONNECTING
+
+        kind = event.get("event")
+        run_id = self.active_run["id"]
+        if kind == "on_custom_event" and event.get("name") == RECONNECTING:
+            open_call = self.get_message_in_progress(run_id)
+            if open_call and open_call.get("tool_call_id"):
+                ended = self._dispatch_event(
+                    ToolCallEndEvent(
+                        type=EventType.TOOL_CALL_END, tool_call_id=open_call["tool_call_id"]
+                    )
+                )
+                self.clear_message_in_progress(run_id)
+                if ended is not None:
+                    yield ended
+            self.active_run["openbot_reconnecting"] = True
+        elif kind in ("on_chat_model_stream", "on_chat_model_end") and self.active_run.get(
+            "openbot_reconnecting"
+        ):
+            self.active_run["openbot_reconnecting"] = False
+            back = self._dispatch_event(
+                CustomEvent(type=EventType.CUSTOM, name=RECONNECTED, value={})
+            )
+            if back is not None:
+                yield back
 
 
 # What a system row that is not the server's own is introduced with when it reaches the model.

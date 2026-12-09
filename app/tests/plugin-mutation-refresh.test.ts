@@ -15,6 +15,7 @@ import {
   setAccountModeMutationOptions,
   setOwnerGrantsMutationOptions,
 } from "../src/lib/apps/mutations";
+import { appKeys } from "../src/lib/apps/queries";
 import { enterpriseKeys } from "../src/lib/enterprise/queries";
 import { authorizeActionMutationOptions } from "../src/lib/plugins/grants";
 import {
@@ -122,6 +123,16 @@ const EVERY_PLUGIN_QUERY = [
 ];
 
 /**
+ * Every plugin read too, for a write that waits on the one read its control is drawn from: the rest
+ * behind the screen, and that one last.
+ */
+const settledOn = (drawnFrom: readonly unknown[]) => [
+  { queryKey: pluginKeys.all, predicate: expect.any(Function) },
+  { queryKey: enterpriseKeys.overview() },
+  { queryKey: drawnFrom },
+];
+
+/**
  * The second argument react-query hands a `mutationFn`, for the one case below that calls one by hand.
  *
  * Spelled out rather than cast away, because `app/tests` sits outside `app/tsconfig.json` and
@@ -149,7 +160,7 @@ const REFUSALS: {
   factory: (queryClient: QueryClient) => unknown;
   variables: unknown;
   /** What it refetches, where that is not every plugin query. */
-  refetches?: { queryKey: readonly unknown[] }[];
+  refetches?: { queryKey: readonly unknown[]; predicate?: unknown }[];
 }[] = [
   {
     name: "granting a plugin to a Bot",
@@ -245,6 +256,8 @@ const REFUSALS: {
       clientSecret: "shh",
       serverId: "linear",
     },
+    // The list of apps waited on, every other plugin read behind it (`settledOn`).
+    refetches: settledOn(appKeys.list()),
   },
   {
     name: "confirming a brokered connection",
@@ -273,6 +286,8 @@ const REFUSALS: {
       serverId: "gmail",
       values: { api_key: "wrong" },
     },
+    // The person's connections waited on, every other plugin read behind them (`settledOn`).
+    refetches: settledOn(pluginKeys.connections()),
   },
   {
     name: "re-checking a key",

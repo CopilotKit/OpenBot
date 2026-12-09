@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { legs, readBudgets, watchedBudgets } from "./ci-budget";
 import { type Budgets, EXPRESSION, jobKey, wildcard } from "./ci-watch";
 
 /**
@@ -44,53 +45,10 @@ function limitOf(timeout: Job["timeout-minutes"]): number {
 }
 
 const files = readdirSync(WORKFLOWS).filter((file) => /\.ya?ml$/.test(file));
-const budgets = JSON.parse(
-  readFileSync(join(ROOT, ".github/ci-budgets.json"), "utf8"),
-) as Budgets;
+const budgets: Budgets = watchedBudgets(readBudgets(ROOT));
 const watch = Bun.YAML.parse(
   readFileSync(join(WORKFLOWS, "ci-watch.yml"), "utf8"),
 ) as { on: { workflow_run: { workflows: string[] } } };
-
-type Leg = Record<string, unknown>;
-
-/**
- * A matrix's legs as GitHub builds them: every combination of its arrays, less the `exclude`
- * entries, then each `include` entry added to every leg whose values it keeps, or as a leg of its
- * own when it keeps none. `include` and `exclude` are lists of legs, not axes.
- */
-function legs(matrix: Record<string, unknown> | undefined): Leg[] {
-  const axes = Object.entries(matrix ?? {}).filter(
-    (entry): entry is [string, unknown[]] =>
-      entry[0] !== "include" &&
-      entry[0] !== "exclude" &&
-      Array.isArray(entry[1]),
-  );
-  const keys = new Set(axes.map(([key]) => key));
-  let built: Leg[] =
-    axes.length === 0
-      ? []
-      : axes.reduce<Leg[]>(
-          (legsSoFar, [key, values]) =>
-            legsSoFar.flatMap((leg) =>
-              values.map((value) => ({ ...leg, [key]: value })),
-            ),
-          [{}],
-        );
-  const matches = (leg: Leg, entry: Leg) =>
-    Object.entries(entry).every(([key, value]) => leg[key] === value);
-  const excluded = (matrix?.exclude ?? []) as Leg[];
-  built = built.filter((leg) => !excluded.some((entry) => matches(leg, entry)));
-  for (const entry of (matrix?.include ?? []) as Leg[]) {
-    const kept = built.filter((leg) =>
-      Object.entries(entry).every(
-        ([key, value]) => !keys.has(key) || leg[key] === value,
-      ),
-    );
-    if (kept.length > 0) for (const leg of kept) Object.assign(leg, entry);
-    else built.push({ ...entry });
-  }
-  return built.length > 0 ? built : [{}];
-}
 
 /**
  * The budget names a job reports under: its matrix expanded where the name uses it, and where a

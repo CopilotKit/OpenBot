@@ -28,7 +28,12 @@ import {
   ownToolSubject,
   readToolName,
 } from "@openbot/shared/tool-name";
-import { SEARCH_TOOLS, toolsFound } from "@openbot/shared/tool-search";
+import { SEARCH_TOOLS } from "@openbot/shared/tool-search";
+import {
+  readTurnOrigin,
+  TURN_ORIGIN_ACTIVITY,
+  type TurnOrigin,
+} from "@openbot/shared/turn-origin";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { motion, useReducedMotion } from "motion/react";
 import {
@@ -54,12 +59,17 @@ import {
 } from "@/components/gallery/streaming";
 import {
   IconAlertTriangle,
+  IconArrowsExchange,
   IconArrowsMaximize,
   IconBox,
+  IconBrowser,
   IconChevronDown,
   IconClock,
+  IconCornerDownRight,
   IconDownload,
   IconPhoto,
+  IconPlug,
+  IconRadar,
   IconX,
 } from "@/components/icons";
 import { AddCardButton } from "@/components/plan/add-card-button";
@@ -73,12 +83,13 @@ import {
   MessageReactions,
   SentFromBot,
   TaskReport,
+  TaskSentFrom,
 } from "@/components/tasks/task-thread";
 import {
   publishThreadWork,
   threadWorkOf,
 } from "@/components/tasks/thread-work";
-import { foldTurnWork } from "@/components/tasks/turn-work";
+import { actionsAfterSteps, foldTurnWork } from "@/components/tasks/turn-work";
 import {
   isTaskThread,
   useWaitingToolCalls,
@@ -92,6 +103,7 @@ import {
   ItemContent,
   ItemDescription,
   ItemMedia,
+  ItemTitle,
 } from "@/components/ui/item";
 import {
   MessageContent,
@@ -114,12 +126,19 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   attachmentAddress,
   attachmentUrl,
+  claimedTypeOfName,
   LARGEST_PICTURE_DRAWN_INLINE,
 } from "@/lib/channels/attachments";
+import { readLiveCheckIn } from "@/lib/channels/live-check-in";
 import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
 import { readFiring } from "@/lib/channels/routine-firing";
 import { readOutcome } from "@/lib/computers/activity";
-import { fileSize, kindLabel, sentFileOf } from "@/lib/computers/sent-file";
+import {
+  fileSize,
+  kindLabel,
+  sentFileOf,
+  sentFromPath,
+} from "@/lib/computers/sent-file";
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import { foreignCodingCall } from "@/lib/copilot/coding-calls";
 import { ToolPlaceContext } from "@/lib/copilot/tool-place";
@@ -179,20 +198,25 @@ import {
 } from "./attachment-view";
 import { ChannelAvatar } from "./avatar";
 import { isBrowserStep } from "./browser-activity";
+import { CanvasCard, isCanvasActivity } from "./canvas";
 import {
   attachmentModality,
+  RENDER_UI_TOOL,
   type SentAttachment,
   toVisibleChatItems,
 } from "./chat-messages";
 import { splitChatOrigin } from "./chat-origin";
+import { ChatReportAction } from "./chat-report-action";
 import type { QueuedMessage } from "./composer";
 import { transcriptColumn } from "./conversation-columns";
 import { makeArtifactAsks } from "./drawn-answers";
 import { FileTypeIcon } from "./file-icon";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
+import { mendedSends } from "./mended-sends";
 import { usePacedReveal } from "./paced-reveal";
 import { latestPlanPerTurn } from "./plan-turns";
+import { recoveredSteps } from "./recovered-steps";
 import { ResearchResults } from "./research-results";
 import { TeamBotConsentCard } from "./team-bot-consent";
 import {
@@ -201,20 +225,37 @@ import {
 } from "./telemetry-assistant-message";
 import {
   ActivityAppMarks,
+  AppMark,
+  appOfCall,
   attachmentReadName,
   dropRepeatedAppCards,
+  foundToolsInWords,
   groupToolSteps,
-  LiveConnectorStep,
+  isSubtaskCall,
+  LineWaiting,
+  rowApps,
   ServerStepIcon,
+  SubtaskRows,
   ToolActivity,
   type ToolGroup,
   type TranscriptItem,
+  useAppName,
   useDrawnTool,
   useReportsDesktopActivity,
+  type Waiting,
 } from "./tool-activity";
-import { ToolRenderBoundary, toolCallFinal } from "./tool-boundary";
+import {
+  ToolRenderBoundary,
+  toolCallFinal,
+  toolCallInput,
+  toolCallName,
+} from "./tool-boundary";
 import { DrawnWhenOpened, ToolLine } from "./tool-line";
-import { shouldDrawEarlier, useTranscriptPages } from "./transcript-pages";
+import {
+  shouldDrawEarlier,
+  shouldReadOlder,
+  useTranscriptPages,
+} from "./transcript-pages";
 import { TranscriptRail } from "./transcript-rail";
 import {
   AT_END_PX,
@@ -263,6 +304,12 @@ type ChatTranscriptProps = {
    * Already the conversation on screen, so they do not slide in as a conversation opened afresh does.
    */
   kept?: boolean;
+  /**
+   * The conversation's older messages are still to be read: a long conversation opens at its newest
+   * and reads each older page as the person scrolls back to the top of what is drawn. Absent, the
+   * messages go back to the first one, and the intro is drawn above them.
+   */
+  older?: OlderMessages;
   /**
    * Why the last turn ended without an answer, if it did.
    *
@@ -318,6 +365,54 @@ type ChatTranscriptProps = {
 };
 
 /** One shared empty array, so a screen without a queue does not hand down a new one per render. */
+/** A long conversation's older messages, read a page at a time as the person scrolls back. */
+export type OlderMessages = {
+  /** A page is on its way. */
+  reading: boolean;
+  /** The last page couldn't be read: said at the top, with a way to try again. */
+  failed: boolean;
+  /** Read the next older page. Does nothing while one is on its way or a turn is going. */
+  load: () => void;
+};
+
+/**
+ * The top of a conversation whose older messages are still to come: a line that says they are
+ * coming while a page is read, or that one couldn't be, with a way to try again. Nothing otherwise:
+ * a page is read before the person reaches the top (`LOAD_MARGIN_PX`), so on a good connection this
+ * is never seen.
+ */
+function OlderMessagesRow({ older }: { older: OlderMessages }) {
+  /*
+   * OVER THE TOP OF THE VIEW, NEVER IN THE SCROLL CONTENT. The scroller holds the reader's place
+   * when rows go in above only if the row that was first is still there, further down
+   * (`@shadcn/react`'s message-scroller compares the first child before and after). A line drawn as
+   * the first child went with the page it announced, so nothing that was first was left, the place
+   * was not held, and WebKit, which has no scroll anchoring of its own, pushed the reader down by
+   * the whole page. Floating over the view, it is no child of the content at all.
+   */
+  return (
+    <div
+      className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center"
+      data-older-messages={older.failed ? "failed" : "reading"}
+      role="status"
+    >
+      <div className="pointer-events-auto flex h-8 items-center gap-1 rounded-full border border-border bg-background px-3 text-muted-foreground text-sm shadow-xs">
+        {older.failed ? (
+          <>
+            <span>Couldn’t load earlier messages.</span>
+            <Button onClick={older.load} size="xs" variant="ghost">
+              Try again
+            </Button>
+          </>
+        ) : (
+          // The shimmer every "working on it" line in the transcript uses (`ProgressRow`).
+          <span className="tool-line-running">Loading earlier messages…</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 const EMPTY_QUEUE: readonly QueuedMessage[] = [];
 const NO_REFUSALS: ReadonlyMap<string, string> = new Map();
 const NO_ARTIFACT_ASKS: ReadonlyMap<string, string> = new Map();
@@ -541,12 +636,16 @@ const ESCAPE_BELONGS_TO =
   'input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
 function Stopped({
+  threadId,
+  messageId,
   reason,
   onCarryOn,
   onDismiss,
   notice,
 }: {
   reason: Failure;
+  threadId?: string;
+  messageId?: string;
   /** A turn cut off part way can be carried on from here. See `onCarryOn` on the transcript. */
   onCarryOn?: () => void;
   /** Puts the notice down. See `onDismissStopped` on the transcript. */
@@ -610,9 +709,17 @@ function Stopped({
        */}
       <ItemActions className="empty:hidden max-sm:order-last max-sm:basis-full">
         {held ? null : onCarryOn ? (
-          <Button onClick={onCarryOn} size="sm" variant="outline">
-            Carry on
-          </Button>
+          <>
+            <Button onClick={onCarryOn} size="sm" variant="outline">
+              Carry on
+            </Button>
+            <ChatReportAction
+              kind="stopped"
+              threadId={threadId}
+              messageId={messageId}
+              reason={reason.message}
+            />
+          </>
         ) : (
           <>
             {/* A run refused because the organization needs a card is answered where it was refused. */}
@@ -1126,6 +1233,227 @@ function RoutineFiring({
   );
 }
 
+/**
+ * A check-in the person is watching, drawn as the event it is: a Bot looking across their apps and
+ * Bots for what needs them, such as a Chief of Staff's first look right after it was set up.
+ *
+ * Its message is the server's frame and the check-in's instruction (`shared/live-check-in.ts`), both
+ * addressed to the model. Drawn as the person's bubble, they would read as something the person told
+ * their Bot. So, as a routine firing is drawn: start-aligned and muted, with Proactivity's radar, and
+ * none of the instruction, which nobody here wrote. What it found follows as the Bot's own reply.
+ */
+function LiveCheckIn({ refused = false }: { refused?: boolean }) {
+  return (
+    <div
+      className="flex min-w-0 items-baseline gap-2 text-muted-foreground text-sm"
+      data-slot="live-check-in"
+    >
+      <IconRadar aria-hidden className="size-4 shrink-0 translate-y-0.5" />
+      <span className="min-w-0 font-medium">
+        {refused
+          ? "Couldn't look for what needs you."
+          : "Looking across your apps and Bots for what needs you."}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * What started a turn nobody typed, drawn as the event it is (`shared/turn-origin.ts`): the item the
+ * person pressed Work on it on, the routine that ran, the task their Bot handed off, what another Bot
+ * asked for on their behalf, a follow-up or a goal. The Bot was sent its instruction, and the
+ * conversation never shows that in the person's name (David, 2026-12-08). So this line says what
+ * happened, start-aligned and muted like a routine's firing, and the Bot's own words follow it.
+ *
+ * The item is the app's own outlined row (Item, xs), with Proactivity's radar as its card has, so it
+ * reads as the item and never as a message. In the narrow column it goes under the label.
+ */
+function TurnOriginLine({ origin }: { origin: TurnOrigin }) {
+  switch (origin.kind) {
+    case "routine":
+      return <RoutineFiring instruction={origin.instruction} />;
+    case "item":
+      return (
+        <OriginWithChip
+          icon={IconRadar}
+          kind="item"
+          label="You asked it to work on"
+          text={origin.title}
+        />
+      );
+    case "task":
+      return (
+        <OriginWithChip
+          icon={IconCornerDownRight}
+          kind="task"
+          // Which Bot sent it, and the way back to where it was asked for, as its brief's label had.
+          label={
+            origin.taskId ? (
+              <TaskSentFrom taskId={origin.taskId} />
+            ) : (
+              "Handed off from your conversation"
+            )
+          }
+          text={origin.title}
+        />
+      );
+    case "handoff":
+      return (
+        <OriginWithChip
+          icon={IconArrowsExchange}
+          kind="handoff"
+          label={`${origin.from} asked for this on your behalf`}
+          text={origin.task}
+        />
+      );
+    case "follow-up":
+      return (
+        <OriginWithClock
+          kind="follow-up"
+          label="Follow-up ran."
+          text={origin.reason}
+        />
+      );
+    case "goal":
+      return (
+        <OriginWithClock
+          kind="goal"
+          label="Worked on a goal."
+          note={`Trigger: ${describeTrigger(origin.trigger)}`}
+          text={origin.instruction}
+        />
+      );
+    case "passed-on":
+      return (
+        <OriginWithChip
+          icon={IconCornerDownRight}
+          kind="passed-on"
+          // The Bot that passed it on, and the way back to where it was asked, as the task's opening.
+          label={
+            origin.taskId ? (
+              <TaskSentFrom taskId={origin.taskId} />
+            ) : (
+              "Passed on from your conversation"
+            )
+          }
+          text={origin.message}
+        />
+      );
+    case "carried-on": {
+      const line = carriedOnLine(origin);
+      return (
+        <OriginWithClock
+          icon={origin.why === "app-ready" ? IconPlug : IconBrowser}
+          kind="carried-on"
+          label={line.label}
+          text={line.text}
+        />
+      );
+    }
+  }
+}
+
+/** What the person did that lets the task carry on, in their words, and where it goes on from. */
+function carriedOnLine(origin: Extract<TurnOrigin, { kind: "carried-on" }>): {
+  label: string;
+  text: string;
+} {
+  switch (origin.why) {
+    case "app-ready":
+      return {
+        label: `${origin.app ?? "The app"} is ready for this Bot.`,
+        text: "The task carries on from the step that needed it.",
+      };
+    case "handed-back":
+      return {
+        label: "You handed the Bot's browser back.",
+        text: "The task carries on from the page as it is now.",
+      };
+    case "declined":
+      return {
+        label: "You chose not to take over the Bot's browser.",
+        text: "The task carries on without it.",
+      };
+    case "typed-secret":
+      return {
+        label: "You typed what it asked for into the page.",
+        text: "The task carries on from the page as it is now.",
+      };
+  }
+}
+
+/**
+ * An origin that names something the person can recognise (the item, the task, what another Bot
+ * asked for): the label, then the thing as the app's own outlined row (Item, xs), so it reads as that
+ * thing and never as a message. Stacked, for the narrow column.
+ */
+function OriginWithChip({
+  icon: Icon,
+  kind,
+  label,
+  text,
+}: {
+  icon: typeof IconRadar;
+  kind: TurnOrigin["kind"];
+  label: ReactNode;
+  text: string;
+}) {
+  return (
+    <div
+      className="flex min-w-0 flex-col items-start gap-1.5 text-muted-foreground text-sm"
+      data-kind={kind}
+      data-slot="turn-origin"
+    >
+      <span className="font-medium [overflow-wrap:anywhere]">{label}</span>
+      <Item className="w-fit max-w-full" size="xs" variant="outline">
+        <ItemMedia variant="icon">
+          <Icon aria-hidden />
+        </ItemMedia>
+        <ItemContent>
+          <ItemTitle className="line-clamp-2 text-foreground [overflow-wrap:anywhere]">
+            {text}
+          </ItemTitle>
+        </ItemContent>
+      </Item>
+    </div>
+  );
+}
+
+/**
+ * An origin that is an event (a follow-up or a goal that ran on a clock, a task carrying on once the
+ * person acted), drawn as a routine's firing is.
+ */
+function OriginWithClock({
+  icon: Icon = IconClock,
+  kind,
+  label,
+  note,
+  text,
+}: {
+  icon?: typeof IconClock;
+  kind: TurnOrigin["kind"];
+  label: string;
+  note?: string;
+  text: string;
+}) {
+  return (
+    <div
+      className="flex min-w-0 items-baseline gap-2 text-muted-foreground text-sm"
+      data-kind={kind}
+      data-slot="turn-origin"
+    >
+      <Icon aria-hidden className="size-4 shrink-0 translate-y-0.5" />
+      <div className="min-w-0">
+        <p>
+          <span className="font-medium">{label}</span>
+          {note ? ` ${note}` : null}
+        </p>
+        <p className="whitespace-pre-wrap break-words">{text}</p>
+      </div>
+    </div>
+  );
+}
+
 /** `manual/requested` reads as "manual"; anything else keeps its event type beside the source. */
 function describeTrigger(trigger: string): string {
   const [source, type] = trigger.split("/", 2);
@@ -1192,6 +1520,37 @@ function ResponsibilityFiring({
  */
 const ON_HOVER =
   "transition-opacity focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/message:opacity-100";
+
+/**
+ * A finished reply's actions (Copy), under the last row of its turn. Drawn by the reply's last words,
+ * or, when its turn ends on a line of steps after them, under that line (`actionsAfterSteps`).
+ */
+function ReplyActions({
+  copy,
+  messageId,
+  newestReply,
+  settled,
+  threadId,
+}: {
+  /** The reply's words, as `replyCopies` joins them. */
+  copy: string;
+  /** The reply's last words, which the toolbar is about. */
+  messageId: string;
+  newestReply: boolean;
+  settled: boolean;
+  threadId: string | undefined;
+}) {
+  return (
+    <div
+      aria-hidden={settled ? undefined : true}
+      className={cn("mt-3", !settled && "invisible", !newestReply && ON_HOVER)}
+      data-reply-actions=""
+      inert={!settled}
+    >
+      <ReplyToolbar messageId={messageId} text={copy} threadId={threadId} />
+    </div>
+  );
+}
 
 const TranscriptMessage = memo(function TranscriptMessage({
   commandLabels = "",
@@ -1272,6 +1631,17 @@ const TranscriptMessage = memo(function TranscriptMessage({
         <MessageContent>
           <Arriving>
             <RoutineFiring instruction={firing} refused={refused} />
+          </Arriving>
+        </MessageContent>
+      </MessageRow>
+    );
+  }
+  if (isUser && readLiveCheckIn(text) !== null) {
+    return (
+      <MessageRow align="start">
+        <MessageContent>
+          <Arriving>
+            <LiveCheckIn refused={refused} />
           </Arriving>
         </MessageContent>
       </MessageRow>
@@ -1430,22 +1800,13 @@ const TranscriptMessage = memo(function TranscriptMessage({
            * Bot said its next line (step-rows-layout.test.tsx).
            */}
           {!isUser && copy !== undefined && (settled || streaming) ? (
-            <div
-              aria-hidden={settled ? undefined : true}
-              className={cn(
-                "mt-3",
-                !settled && "invisible",
-                !newestReply && ON_HOVER,
-              )}
-              data-reply-actions=""
-              inert={!settled}
-            >
-              <ReplyToolbar
-                messageId={messageId}
-                text={copy}
-                threadId={threadId}
-              />
-            </div>
+            <ReplyActions
+              copy={copy}
+              messageId={messageId}
+              newestReply={newestReply}
+              settled={settled}
+              threadId={threadId}
+            />
           ) : null}
           {isUser && threadId ? (
             <MessageReactions messageId={messageId} threadId={threadId} />
@@ -1565,7 +1926,8 @@ export function sameAttachmentRow(
       attachment.attachmentId === other.attachmentId &&
       attachment.url === other.url &&
       attachment.filename === other.filename &&
-      attachment.modality === other.modality
+      attachment.modality === other.modality &&
+      attachment.notInExport === other.notInExport
     );
   });
 }
@@ -1578,6 +1940,27 @@ export const TranscriptAttachments = memo(function TranscriptAttachments({
       <MessageContent>
         <Arriving>
           <AttachmentTiles attachments={attachments} />
+        </Arriving>
+      </MessageContent>
+    </MessageRow>
+  );
+}, sameAttachmentRow);
+
+/**
+ * The files a Bot's message carries (a picture ChatGPT drew, brought from there), as one row under
+ * its words: the same tiles as a person's files, on the Bot's side of the conversation.
+ */
+export const TranscriptBotFiles = memo(function TranscriptBotFiles({
+  attachments,
+}: AttachmentRowProps) {
+  return (
+    <MessageRow align="start">
+      <MessageContent>
+        <Arriving>
+          <AttachmentTiles
+            attachments={attachments}
+            className="self-start justify-start"
+          />
         </Arriving>
       </MessageContent>
     </MessageRow>
@@ -1638,6 +2021,53 @@ function AttachmentTiles({
  * for why the same absence is a note here and an alert there.
  */
 function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
+  if (attachment.notInExport !== undefined)
+    return (
+      <NotInExportTile
+        filename={attachment.filename}
+        product={attachment.notInExport}
+      />
+    );
+  return <StoredAttachmentTile attachment={attachment} />;
+}
+
+/**
+ * A file a conversation brought from elsewhere named and its export didn't carry
+ * (shared/imported-files.ts): the same card as a document, with its name and its kind's icon, saying
+ * where it stayed. ChatGPT and Claude keep such a file's card in the conversation; there is nothing
+ * to open or download, so the card has no button, and its dashed edge says the file isn't here.
+ * Not the destructive tile above: nothing went wrong and nothing was lost here.
+ */
+function NotInExportTile({
+  filename,
+  product,
+}: {
+  filename: string | undefined;
+  product: string;
+}) {
+  const name = filename ?? "Untitled file";
+  return (
+    <div
+      className="flex h-32 w-44 flex-col justify-between rounded-xl border border-border border-dashed bg-muted/40 p-3"
+      role="note"
+    >
+      <FileTypeIcon
+        className="size-6 text-muted-foreground"
+        mimeType={claimedTypeOfName(name)}
+      />
+      <div className="min-w-0">
+        <p className="truncate font-medium text-sm" title={filename}>
+          {name}
+        </p>
+        <p className="line-clamp-2 text-muted-foreground text-xs">
+          Not in the {product} export
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function StoredAttachmentTile({ attachment }: { attachment: SentAttachment }) {
   const [failedToLoad, setFailedToLoad] = useState(false);
   const { filename, modality, url } = attachment;
   /*
@@ -1911,12 +2341,28 @@ const TranscriptActivity = memo(function TranscriptActivity({
    * `LateRenderersWatch`, which the transcript mounts once for all of them.
    */
   useContext(LateRenderersContext);
+  // What started a turn nobody typed: the app's own line, which no Bot draws.
+  if (message.activityType === TURN_ORIGIN_ACTIVITY) {
+    const origin = readTurnOrigin(message.content);
+    return origin ? (
+      <Arriving>
+        <TurnOriginLine origin={origin} />
+      </Arriving>
+    ) : null;
+  }
   const call =
     message.activityType === VOICE_CHAT_ACTIVITY
       ? (message.content.call as VoiceChatEntry)
       : null;
+  /*
+   * An answer drawn in the canvas is drawn there, beside the conversation, and is a card here that
+   * opens it (`canvas.tsx`). CopilotKit's chat renderer draws only the chat's own surfaces, and drew
+   * nothing at all for it.
+   */
   const drawn = call ? (
     <VoiceChatCard call={call} />
+  ) : isCanvasActivity(message) ? (
+    <CanvasCard message={message} />
   ) : (
     renderActivityMessage(message)
   );
@@ -1948,7 +2394,6 @@ const ToolCallBody = memo(function ToolCallBody({
   result,
   latest,
   spokeAfter,
-  liveConnector,
 }: {
   toolCallId: string;
   name: string;
@@ -1958,7 +2403,6 @@ const ToolCallBody = memo(function ToolCallBody({
   latest: boolean;
   /** The Bot said something after this call in its turn. See `ToolPlace`. */
   spokeAfter: boolean;
-  liveConnector?: boolean;
 }) {
   const renderToolCall = useRenderToolCall();
   const toolCall = useMemo(
@@ -1970,22 +2414,29 @@ const ToolCallBody = memo(function ToolCallBody({
     [toolCallId, name, args],
   );
 
-  // Another harness's tool under one of Claude Code's names is drawn as any other tool is.
-  const drawn = foreignCodingCall(name, args)
-    ? null
-    : renderToolCall({
-        toolCall,
-        ...(result === undefined
-          ? {}
-          : {
-              toolMessage: {
-                id: `${toolCallId}-result`,
-                role: "tool",
-                toolCallId,
-                content: result,
-              },
-            }),
-      });
+  /*
+   * Another harness's tool under one of Claude Code's names is drawn as any other tool is.
+   *
+   * So is a drawing (`render_ui`) that reaches a row: only one the runtime said drew nothing does
+   * (`toVisibleChatItems`), and CopilotKit's own renderer for it draws an empty fragment whatever the
+   * result, which left "Didn't draw an interface" unsaid and the row an empty gap.
+   */
+  const drawn =
+    foreignCodingCall(name, args) || name === RENDER_UI_TOOL
+      ? null
+      : renderToolCall({
+          toolCall,
+          ...(result === undefined
+            ? {}
+            : {
+                toolMessage: {
+                  id: `${toolCallId}-result`,
+                  role: "tool",
+                  toolCallId,
+                  content: result,
+                },
+              }),
+        });
 
   const place = useMemo(
     () => ({ toolCallId, latest, spokeAfter }),
@@ -1994,9 +2445,16 @@ const ToolCallBody = memo(function ToolCallBody({
 
   return (
     <ToolRenderBoundary
+      // A card that can't be drawn is the call's plain line, named and opening to its answer.
+      fallback={
+        <PlainToolLines
+          steps={[{ id: toolCallId, name, args, result }]}
+          place={{ toolCallId, latest }}
+        />
+      }
       final={toolCallFinal(args, result)}
-      name={name}
-      resetKey={args}
+      name={toolCallName(name)}
+      resetKey={toolCallInput(args, result)}
     >
       <ToolPlaceContext.Provider value={place}>
         {/*
@@ -2028,7 +2486,6 @@ const ToolCallBody = memo(function ToolCallBody({
               ) : (
                 <ServerToolLine
                   args={args}
-                  liveConnector={liveConnector}
                   name={name}
                   place={{ toolCallId, latest }}
                   result={result}
@@ -2082,8 +2539,21 @@ type ToolRowProps = {
   latest: boolean;
   /** The Bot said something after this row in its turn. See `ToolPlace`. */
   spokeAfter: boolean;
-  conversation?: boolean;
   expanded?: boolean;
+  /** A run of calls drawn as plain lines (a `tools` group), which folds, even a run of one. */
+  folds?: boolean;
+  /**
+   * A lone step drawn as the folded line of work rather than as its own line: a send that delivered
+   * nothing and that its reply made good (`mendedSends`).
+   */
+  workAlone?: boolean;
+  /** The steps that didn't work and that their finished turn got past (`recoveredSteps`). */
+  recovered: ReadonlySet<string>;
+  /**
+   * Every step has its answer and the Bot is working out what to do next: the line says so itself
+   * ("Thinking", shimmering) rather than a line of its own under it (`thinkingInLine`).
+   */
+  thinking?: Waiting;
 };
 
 /**
@@ -2100,20 +2570,52 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
     a.inFlight === b.inFlight &&
     a.latest === b.latest &&
     a.spokeAfter === b.spokeAfter &&
-    a.conversation === b.conversation &&
     a.expanded === b.expanded &&
+    a.folds === b.folds &&
+    a.workAlone === b.workAlone &&
+    a.thinking === b.thinking &&
     a.steps.length === b.steps.length &&
     a.steps.every((step, index) => {
       const other = b.steps[index];
       return (
         other !== undefined &&
         step.id === other.id &&
+        a.recovered.has(step.id) === b.recovered.has(other.id) &&
         step.result === other.result &&
         step.toolCall.function.name === other.toolCall.function.name &&
         step.toolCall.function.arguments === other.toolCall.function.arguments
       );
     })
   );
+}
+
+/**
+ * Whether a row of calls is drawn as steps (`ToolActivity`), not as a lone call's own line or card
+ * (`ToolCallBody`). A run is steps, and so is a lone browser step, and a subtask, which is drawn as
+ * work even alone, so a second call joining it does not change its shape.
+ *
+ * A LONE STEP ON AN APP IS ITS APP'S LINE FROM ITS FIRST FRAME (`folds`). "Fetch emails", alone, was
+ * a line of its own; when the Bot fetched again, the two were a run, and a run is its app's line, so
+ * the same row read "Fetch emails", then "Using Gmail…". Now it is "Using Gmail…" from the first
+ * call, "Used Gmail" once answered, and opens to "Fetch emails": a second call joins it and only the
+ * list under it grows.
+ *
+ * `openAmongRows`: drawn open among a conversation's "Worked for" line's rows, where a lone call the
+ * server ran is a step as theirs are. "Looked for a tool" was a muted line in a gray circle, a gap
+ * above "Find free slots"; it is one more entry in the list, with its own mark. A call the app draws
+ * itself (a command and its terminal) keeps its own card there.
+ */
+function drawnAsSteps(
+  steps: ToolGroup["steps"],
+  isDrawn: (name: string) => boolean,
+  { folds, openAmongRows }: { folds: boolean; openAmongRows: boolean },
+): boolean {
+  const [only] = steps;
+  if (steps.length !== 1 || !only || isBrowserStep(only)) return true;
+  const name = only.toolCall.function.name;
+  if (name === SUBAGENT_TOOL) return true;
+  if (folds && appOfCall(name)) return true;
+  return openAmongRows && (name.startsWith("mcp__") || !isDrawn(name));
 }
 
 const ToolRow = memo(function ToolRow({
@@ -2123,42 +2625,112 @@ const ToolRow = memo(function ToolRow({
   inFlight,
   latest,
   spokeAfter,
-  conversation,
   expanded,
+  folds,
+  workAlone,
+  recovered,
+  thinking,
 }: ToolRowProps) {
   const [only] = steps;
+  const isDrawn = useDrawnTool();
   useReportsDesktopActivity(steps, active);
+  /*
+   * A ROW THAT THROWS IS ITS CALLS' PLAIN LINES, not the conversation's error screen. Only a lone
+   * call's own card had a boundary, and a lone call on an app became a step row (`drawnAsSteps`), so
+   * a throw anywhere in a row of steps took the whole conversation down with it.
+   */
+  const plain = steps.map((step) => ({
+    id: step.toolCall.id,
+    name: step.toolCall.function.name,
+    args: step.toolCall.function.arguments,
+    result: step.result,
+  }));
   return (
     <TurnInFlightContext.Provider value={inFlight}>
-      <Arriving>
-        {steps.length === 1 &&
-        only &&
-        !isBrowserStep(only) &&
-        // A subtask is drawn as work even alone, so a second call joining it does not change its shape.
-        only.toolCall.function.name !== SUBAGENT_TOOL ? (
-          <ArgumentsArrivingContext.Provider value={active}>
-            <ToolCallBody
-              args={only.toolCall.function.arguments}
-              latest={latest}
-              liveConnector={conversation && inFlight}
-              name={only.toolCall.function.name}
-              result={only.result}
-              spokeAfter={spokeAfter}
-              toolCallId={only.toolCall.id}
+      <ToolRenderBoundary
+        fallback={<PlainToolLines steps={plain} />}
+        final={plain.every((step) => toolCallFinal(step.args, step.result))}
+        name={only ? toolCallName(only.toolCall.function.name) : ""}
+        resetKey={plain
+          .map(
+            (step) =>
+              `${step.id}\u0001${toolCallInput(step.args, step.result)}`,
+          )
+          .join("\u0002")}
+      >
+        <Arriving>
+          {only &&
+          !workAlone &&
+          !drawnAsSteps(steps, isDrawn, {
+            folds: Boolean(folds),
+            openAmongRows: Boolean(expanded && folds),
+          }) ? (
+            <ArgumentsArrivingContext.Provider value={active}>
+              <LineWaiting.Provider value={thinking}>
+                <ToolCallBody
+                  args={only.toolCall.function.arguments}
+                  latest={latest}
+                  name={only.toolCall.function.name}
+                  result={only.result}
+                  spokeAfter={spokeAfter}
+                  toolCallId={only.toolCall.id}
+                />
+              </LineWaiting.Provider>
+            </ArgumentsArrivingContext.Provider>
+          ) : !expanded && steps.every(isSubtaskCall) ? (
+            // Subtasks are rows of their own, each opened to its steps (`SubtaskRows`).
+            <SubtaskRows active={active} group={{ kind: "tools", id, steps }} />
+          ) : (
+            <ToolActivity
+              active={active}
+              expanded={expanded}
+              group={{ kind: "tools", id, steps }}
+              recovered={recovered}
+              {...(thinking ? { thinking } : {})}
             />
-          </ArgumentsArrivingContext.Provider>
-        ) : (
-          <ToolActivity
-            active={active}
-            conversation={conversation}
-            expanded={expanded}
-            group={{ kind: "tools", id, steps }}
-          />
-        )}
-      </Arriving>
+          )}
+        </Arriving>
+      </ToolRenderBoundary>
     </TurnInFlightContext.Provider>
   );
 }, sameToolRow);
+
+/**
+ * Calls drawn as their plain lines, each in a boundary of its own: what a card or a row of steps
+ * that threw is drawn as. A line that fails too is the failure line, named as the app names it.
+ */
+function PlainToolLines({
+  steps,
+  place,
+}: {
+  steps: readonly {
+    id: string;
+    name: string;
+    args: string;
+    result: string | undefined;
+  }[];
+  place?: CardPlace;
+}) {
+  return (
+    <div className="flex flex-col">
+      {steps.map((step) => (
+        <ToolRenderBoundary
+          final={toolCallFinal(step.args, step.result)}
+          key={step.id}
+          name={toolCallName(step.name)}
+          resetKey={toolCallInput(step.args, step.result)}
+        >
+          <ServerToolLine
+            args={step.args}
+            name={step.name}
+            {...(place ? { place } : {})}
+            {...(step.result === undefined ? {} : { result: step.result })}
+          />
+        </ToolRenderBoundary>
+      ))}
+    </div>
+  );
+}
 
 /**
  * A tool the runtime executed, drawn for the person watching.
@@ -2173,7 +2745,6 @@ export function ServerToolLine({
   args,
   result,
   place,
-  liveConnector,
 }: {
   name: string;
   /** What the call was given, as the model wrote it. Read only for what a step acted on. */
@@ -2181,9 +2752,10 @@ export function ServerToolLine({
   result?: string;
   /** Where this call sits in the conversation, for an app card that may carry the task on. */
   place?: CardPlace;
-  liveConnector?: boolean;
 }) {
   const running = result === undefined;
+  // Answered, and the Bot is working out its next move: this line says so (`LineWaiting`).
+  const waiting = useContext(LineWaiting);
   // Cut off with its outcome unknown: named as it is while under way, since nobody knows it was done.
   const interrupted = cutOffStep(result);
   const named = readToolName(name, running || interrupted);
@@ -2191,10 +2763,14 @@ export function ServerToolLine({
   const appId =
     !role && name.startsWith("mcp__") ? name.split("__")[1] : undefined;
   const folders = useContext(FolderNamesContext);
+  const appName = useAppName();
   // The file a file step read or saved, as a computer's own file steps name it; a step on a folder
-  // on the person's computer names the folder too ("todo.txt in share").
+  // on the person's computer names the folder too ("todo.txt in share"). An app's step doesn't say
+  // its app's name: its logo does, and names it on hover (`AppMark`).
   const detail =
-    (appId && named.detail === appId ? connectorName(appId) : named.detail) ??
+    (appId && (named.detail === appId || named.detail === connectorName(appId))
+      ? undefined
+      : named.detail) ??
     folderStepSubject(name, args, folders) ??
     ownToolSubject(name, args) ??
     // The attached file a read was of, by the name its answer carries.
@@ -2253,12 +2829,6 @@ export function ServerToolLine({
       ? readAnotherAccountPrompt(answer)
       : null;
   if (another) return <AnotherAccountCard prompt={another} />;
-  if (running && liveConnector && appId)
-    return (
-      <div className="my-1.5">
-        <LiveConnectorStep appId={appId} label={label} />
-      </div>
-    );
   /*
    * THAT TOOL'S OTHER ANSWERS ARE FOR THE MODEL. An app nobody can name comes back as plain text
    * telling the Bot to say so plainly and not to browse to it — an instruction, which read by the
@@ -2299,14 +2869,22 @@ export function ServerToolLine({
     role && shown && !refused && !failed && !interrupted
       ? readResearchSources(shown)
       : null;
+  // While the Bot thinks after this step, the line says "Thinking", its icon kept, and no detail.
+  const saying =
+    waiting === "reconnecting"
+      ? "Reconnecting…"
+      : waiting === "thinking"
+        ? "Thinking"
+        : undefined;
   if (role && sources)
     return (
       <ToolLine
-        {...(detail ? { detail } : {})}
+        {...(detail && !saying ? { detail } : {})}
         bare
         icon={<ServerStepIcon name={name} />}
-        label={label}
-        running={running}
+        label={saying ?? label}
+        running={running || saying !== undefined}
+        announce={saying !== undefined}
       >
         <ResearchResults
           label={RESEARCH_RESULTS_LABELS[role]}
@@ -2316,7 +2894,7 @@ export function ServerToolLine({
     );
   return (
     <ToolLine
-      {...((folderRefusal ?? detail)
+      {...((folderRefusal ?? detail) && !saying
         ? { detail: folderRefusal ?? detail }
         : {})}
       // A blocked step did not happen: "Blocked: Save a file", never "Blocked: Saved a file".
@@ -2325,12 +2903,19 @@ export function ServerToolLine({
       {...(failed && ownToolFailedLabel(name)
         ? { failedLabel: ownToolFailedLabel(name) ?? undefined }
         : {})}
-      icon={<ServerStepIcon name={name} />}
-      label={label}
+      icon={
+        appId ? (
+          <AppMark appId={appId} name={appName(appId)} />
+        ) : (
+          <ServerStepIcon name={name} />
+        )
+      }
+      label={saying ?? label}
       refused={refused}
       failed={failed}
       interrupted={interrupted}
-      running={running}
+      running={running || saying !== undefined}
+      announce={saying !== undefined}
     >
       {shown ? (
         <BotMarkdown components={markdownComponents} plugins={markdownPlugins}>
@@ -2339,22 +2924,6 @@ export function ServerToolLine({
       ) : null}
     </ToolLine>
   );
-}
-
-/**
- * The tools a search found, one to a line by the name a step gives each ("Send email on Gmail"). The
- * search answers the model, naming each tool by the id it is offered under
- * (`mcp__composio-gmail__GMAIL_SEND_EMAIL`), and the step opened to that answer as it was.
- */
-function foundToolsInWords(answer: string | undefined): string | undefined {
-  const names = answer ? toolsFound(answer) : [];
-  if (names.length === 0) return undefined;
-  return names
-    .map((name) => {
-      const { label, detail } = readToolName(name);
-      return `- ${detail ? `${label} on ${detail}` : label}`;
-    })
-    .join("\n");
 }
 
 /*
@@ -2662,6 +3231,21 @@ function TranscriptRenderersWatch({
   );
 }
 
+/**
+ * How far a row of app steps is drawn up under one drawn like it, so the two sit as two steps of one
+ * list do, 8px apart: a "Worked for" line's rows are 12px apart, and an open list of steps keeps 4px
+ * above and below it, a call on a line of its own 6px.
+ */
+const JOINED = { list: "-mt-3", line: "-mt-4" } as const;
+
+/**
+ * Whether a row with an app's steps is drawn as an open list of them or as one call's line: in a
+ * "Worked for" line, a run of them is a list, a lone one in a run included (`ToolRow`).
+ */
+function stepsShape(item: TranscriptItem): "list" | "line" {
+  return item.kind === "tools" ? "list" : "line";
+}
+
 export function ChatTranscript({
   threadId,
   busy = false,
@@ -2674,6 +3258,7 @@ export function ChatTranscript({
   restoring = false,
   readOnly = false,
   kept = false,
+  older,
   stopped,
   refusals = NO_REFUSALS,
   stoppedNotice,
@@ -2706,6 +3291,10 @@ export function ChatTranscript({
     dropRepeatedAppCards(toVisibleChatItems(messages, isComponent)),
   );
   const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
+  // A send that delivered nothing and that its reply then made good is drawn as work (`mendedSends`).
+  const mended = mendedSends(visible);
+  // A step that didn't work and that its finished turn got past is not counted as an issue (`recoveredSteps`).
+  const recovered = recoveredSteps(visible, busy);
   // Task threads fold narration too. Regular conversation only folds completed tool work.
   const queryClient = useContext(QueryClientContext);
   const taskThread = isTaskThread(threadId, items, queryClient);
@@ -2724,6 +3313,43 @@ export function ChatTranscript({
     lastAskId: [...folds.at.values()].at(-1)?.askId,
   };
   /*
+   * A TURN'S SUBTASKS ARE ONE LIST. A Bot starts subtasks a few at a time, saying something between,
+   * and with what it said gone into the turn's line each batch was a block of its own, a gap between
+   * one subtask and the next. In a conversation every subtask a turn has in view is drawn as one list
+   * where the first is (`SubtaskRows`), the rest left out of their own places.
+   */
+  const subtaskLists = new Map<string, TranscriptItem>();
+  const inSubtaskList = new Set<string>();
+  if (!taskThread) {
+    let list: Extract<TranscriptItem, { kind: "tools" }>[] = [];
+    const close = () => {
+      const [first, ...rest] = list;
+      if (first && rest.length) {
+        subtaskLists.set(first.id, {
+          kind: "tools",
+          id: first.id,
+          steps: list.flatMap((group) => group.steps),
+        });
+        for (const group of rest) inSubtaskList.add(group.id);
+      }
+      list = [];
+    };
+    for (const item of items) {
+      if (
+        (item.kind === "text" && isPersonSentMessage(item.role, item.text)) ||
+        item.kind === "attachments"
+      )
+        close();
+      else if (
+        item.kind === "tools" &&
+        item.steps.every(isSubtaskCall) &&
+        !folds.inside.has(item.id)
+      )
+        list.push(item);
+    }
+    close();
+  }
+  /*
    * Each finished reply's words, under its last line. A task's folded working is not what it said
    * back, and a steer note is the person's words, not the Bot's.
    */
@@ -2733,6 +3359,9 @@ export function ChatTranscript({
   );
   // The latest reply's Copy stays shown; earlier ones show on hover (`TranscriptMessage`).
   const newestReply = [...replies.keys()].at(-1);
+  // A reply whose turn ends on a line of steps has its actions under that line, not its words.
+  const actionsAfter = actionsAfterSteps(items, replies, folds);
+  const actionsMoved = new Set(actionsAfter.values());
   /*
    * What "Make this an artifact" asks for each answer the Bot drew, by its row. The newest one's
    * stays shown, as the newest reply's Copy does; earlier ones show on hover.
@@ -2800,7 +3429,10 @@ export function ChatTranscript({
     // A file from the Bot's computer, or one it sent with its contents: the same answer.
     if (!isSendFileTool(item.toolCall.function.name)) return [];
     const file = sentFileOf(readOutcome(item.result));
-    return file ? [{ name: file.name, url: file.url }] : [];
+    if (!file) return [];
+    // Where it was sent from, so a link to original/a.csv is never revised/a.csv.
+    const path = sentFromPath(item.toolCall.function.arguments);
+    return [{ name: file.name, url: file.url, ...(path ? { path } : {}) }];
   });
   const sentKey = JSON.stringify(sent);
   if (sentKey !== sentRef.current.key)
@@ -2843,6 +3475,36 @@ export function ChatTranscript({
    * says it is still working then, so the live line comes back under them until the Bot carries on.
    */
   const reconnectingNow = busy && reconnecting;
+  /*
+   * THINKING BETWEEN STEPS IS THE LINE'S OWN. With every step of the last line answered and the Bot
+   * working out what to do next, "Thinking" was drawn as a line of its own under "Used Gmail": a
+   * second thing under the turn that came and went between steps. The line itself says it, its
+   * icons kept, and turns back into "Using Gmail…" when the next step starts, or "Used Gmail" when
+   * the Bot speaks. A lone call's line the server ran says it too ("Looked for a tool" becomes
+   * "Thinking"); a card the app draws itself, and a task's "Worked for" line, keep it under them.
+   */
+  const thinkingInLine: Waiting | undefined =
+    (waitingOnTheModel || reconnectingNow) &&
+    !stopped &&
+    lastItem?.kind === "tools" &&
+    lastItem.steps.every((step) => step.result !== undefined) &&
+    // Subtasks' rows can't say it; "Thinking" stands under them.
+    !lastItem.steps.every(isSubtaskCall) &&
+    (drawnAsSteps(lastItem.steps, isDrawn, {
+      folds: true,
+      openAmongRows: false,
+    }) ||
+      // A lone call drawn as the server's line (`ServerToolLine`): "Looked for a tool".
+      lastItem.steps.every(
+        ({ toolCall: { function: call } }) =>
+          call.name.startsWith("mcp__") || !isDrawn(call.name),
+      )) &&
+    !taskWork.folds.inside.has(lastItem.id) &&
+    !taskWork.folds.at.has(lastItem.id)
+      ? reconnectingNow
+        ? "reconnecting"
+        : "thinking"
+      : undefined;
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const newestUserMessageId =
@@ -2927,23 +3589,37 @@ export function ChatTranscript({
   const pages = useTranscriptPages(
     items.map((item) => item.id),
     restoring,
+    older !== undefined,
   );
   const { drawEarlier, drawTo, from: pagesFrom } = pages;
+  /*
+   * EVERY ROW HELD IS DRAWN BEFORE AN OLDER PAGE IS READ. Near the top with rows held and not drawn,
+   * the page before is drawn; near the top with every row held drawn and older messages still to
+   * come, the next older page is read (`older`), and drawn here as it arrives, a page of rows at a
+   * time, the reader held where they were. Not while a page is on its way, nor once one failed: that
+   * waits for the person's Try again. A turn going holds the read back (`loadOlder`), and the check
+   * runs again when it ends, since `busy` is one of what it hangs on.
+   */
+  const olderReading = older?.reading ?? false;
+  const olderFailed = older?.failed ?? false;
+  const loadOlderRef = useRef(older?.load);
+  loadOlderRef.current = older?.load;
+  const olderToRead = older !== undefined && !olderReading && !olderFailed;
   const drawEarlierNearTop = useCallback(
     (from: number) => {
       const element = viewportRef.current;
-      if (
-        element !== null &&
-        shouldDrawEarlier({
-          from,
-          scrollTop: element.scrollTop,
-          scrollHeight: element.scrollHeight,
-        })
-      ) {
+      if (element === null) return;
+      const view = {
+        scrollTop: element.scrollTop,
+        scrollHeight: element.scrollHeight,
+      };
+      if (shouldDrawEarlier({ from, ...view })) {
         drawEarlier();
+      } else if (from === 0 && olderToRead && !busy && shouldReadOlder(view)) {
+        loadOlderRef.current?.();
       }
     },
-    [drawEarlier],
+    [drawEarlier, olderToRead, busy],
   );
   /*
    * After every page: a page that does not reach LOAD_MARGIN_PX above the fold (short rows, a tall
@@ -3176,13 +3852,20 @@ export function ChatTranscript({
       >
         <ToolRow
           active={busy && index === items.length - 1}
-          conversation={!taskThread}
           expanded={expanded}
+          folds={item.kind === "tools"}
           id={item.id}
           inFlight={busy && index >= turnStart}
           latest={index >= latestIndex}
           spokeAfter={lastBotWords > index}
           steps={item.kind === "tools" ? item.steps : [item]}
+          recovered={recovered}
+          workAlone={mended.has(
+            item.kind === "tools" ? (item.steps[0]?.id ?? "") : item.id,
+          )}
+          {...(thinkingInLine && index === items.length - 1
+            ? { thinking: thinkingInLine }
+            : {})}
         />
       </SpeakerIndent>
     ) : item.kind === "activity" ? (
@@ -3191,7 +3874,7 @@ export function ChatTranscript({
       <TranscriptMessage
         threadId={threadId}
         messageId={item.id}
-        copy={replies.get(item.id)}
+        copy={actionsMoved.has(item.id) ? undefined : replies.get(item.id)}
         newestReply={item.id === newestReply}
         settled={!busy || index < turnStart}
         commandLabels={commandLabels}
@@ -3206,6 +3889,8 @@ export function ChatTranscript({
       />
     ) : item.kind === "attachments" ? (
       <TranscriptAttachments attachments={item.attachments} />
+    ) : item.kind === "files" ? (
+      <TranscriptBotFiles attachments={item.attachments} />
     ) : (
       // Every member of the union is handled above. `assertNever` types `item` as
       // `never` here, so a future addition to `VisibleChatItem` fails to typecheck at
@@ -3222,28 +3907,85 @@ export function ChatTranscript({
   const rowGuard = readOnly ? READ_ONLY_ROW : LIVE_ROW;
   const renderRow = (item: TranscriptItem, index: number) => {
     const work = taskWork.folds.at.get(item.id);
+    // The reply this line ends, when its turn ends on it: its actions go under the line.
+    const replyEnded = work ? actionsAfter.get(item.id) : undefined;
+    const replyCopy =
+      replyEnded === undefined ? undefined : replies.get(replyEnded);
+    const opened = openingProps(item.id);
     if (work)
       return (
         <MessageScrollerItem
           key={work.id}
           messageId={work.id}
-          {...openingProps(item.id)}
+          {...opened}
           {...rowGuard}
+          // The actions show on hover over the turn's last row, as they do under its words.
+          className={cn(
+            opened.className,
+            replyCopy !== undefined && "group/message",
+          )}
         >
           <WorkedFor
+            conversation={!taskThread}
             last={work.askId === taskWork.lastAskId}
             threadId={taskThread ? threadId : undefined}
             work={work}
           >
-            {work.rows.map((row) => (
-              <Fragment key={row.item.id}>
-                {rowContent(row.item, row.index, !taskThread)}
-              </Fragment>
-            ))}
+            {work.rows.map((row, at) => {
+              // Steps the Bot's words had split into rows of their own sit as one list: its words
+              // are drawn outside this line, and the gap they left says nothing in here. Only rows
+              // drawn alike: a card is not a step. In a conversation every run of steps is drawn
+              // open, as a list (`drawnAsSteps`); in a task's thread, only an app's are joined.
+              const above = work.rows[at - 1];
+              const listOfSteps = (item: TranscriptItem) =>
+                item.kind === "tools" &&
+                drawnAsSteps(item.steps, isDrawn, {
+                  folds: true,
+                  openAmongRows: true,
+                });
+              const shape = taskThread ? stepsShape(row.item) : "list";
+              const joins =
+                above !== undefined &&
+                (taskThread
+                  ? stepsShape(above.item) === shape &&
+                    rowApps(above.item).last !== undefined &&
+                    rowApps(row.item).first !== undefined
+                  : listOfSteps(above.item) && listOfSteps(row.item));
+              const content = rowContent(row.item, row.index, !taskThread);
+              /*
+               * What the Bot said on the way, among its steps in a conversation's line: its own
+               * words, quieter than its answer, as the steps' rows are.
+               */
+              const drawn =
+                !taskThread &&
+                row.item.kind === "text" &&
+                row.item.role === "assistant" ? (
+                  <div className="text-muted-foreground text-sm [&_*]:text-inherit">
+                    {content}
+                  </div>
+                ) : (
+                  content
+                );
+              return (
+                <Fragment key={row.item.id}>
+                  {joins ? <div className={JOINED[shape]}>{drawn}</div> : drawn}
+                </Fragment>
+              );
+            })}
           </WorkedFor>
+          {replyEnded !== undefined && replyCopy !== undefined ? (
+            <ReplyActions
+              copy={replyCopy}
+              messageId={replyEnded}
+              newestReply={replyEnded === newestReply}
+              settled={!busy || index < turnStart}
+              threadId={threadId}
+            />
+          ) : null}
         </MessageScrollerItem>
       );
     if (taskWork.folds.inside.has(item.id)) return null;
+    if (inSubtaskList.has(item.id)) return null;
     // A refused turn's notice, under the last row of the person's message it answered.
     const refusal = refusedUnder.get(item.id);
     /*
@@ -3271,7 +4013,7 @@ export function ChatTranscript({
           : {})}
         {...rowGuard}
       >
-        {rowContent(item, index)}
+        {rowContent(subtaskLists.get(item.id) ?? item, index)}
         {/*
          * Beside the drawn answer, never around it: wrapping the row once its turn ended would mount
          * the interface again, and an interface drawn in a frame would load again.
@@ -3341,7 +4083,11 @@ export function ChatTranscript({
                      * first child and every page drawn under it would be read as appended rows instead.
                      * Drawn in the same commit as the earliest page, it is the prepend.
                      */}
-                    {pages.from === 0 ? intro : null}
+                    {/*
+                     * A long conversation's intro comes with its first message: not while older
+                     * messages are still to be read (`older`).
+                     */}
+                    {pages.from === 0 && !older ? intro : null}
                     {/*
                      * DRAWN LAST, WRITTEN FIRST, AND THE SCROLLER IS WHY. Three reviewers have now arrived
                      * at this block, worked the mechanism out from the library's bundle, and reached the
@@ -3417,12 +4163,25 @@ export function ChatTranscript({
                         stoppedDismissed ? null : (
                           <Stopped
                             notice={stoppedNotice}
+                            threadId={threadId}
+                            messageId={
+                              turnStart > 0
+                                ? turnOf(items[turnStart - 1])
+                                : undefined
+                            }
                             onCarryOn={onCarryOn}
                             onDismiss={onDismissStopped}
                             reason={stopped}
                           />
                         )
-                      ) : waitingOnTheModel || reconnectingNow ? (
+                      ) : (waitingOnTheModel || reconnectingNow) &&
+                        !thinkingInLine &&
+                        // A conversation's turn whose line is running says it on that line.
+                        !(
+                          !taskThread &&
+                          lastItem !== undefined &&
+                          taskWork.folds.inside.has(lastItem.id)
+                        ) ? (
                         <Thinking reconnecting={reconnectingNow} />
                       ) : null}
                       {working}
@@ -3463,6 +4222,10 @@ export function ChatTranscript({
                   newest={queued.at(-1)?.id ?? null}
                   onQueued={followOnQueued}
                 />
+                {/* An older page on its way, or one that couldn't be read: over the top of the view. */}
+                {older && (older.reading || older.failed) ? (
+                  <OlderMessagesRow older={older} />
+                ) : null}
                 <FollowScroll request={follow.request} />
                 {/*
                  * Not while every turn is in view: beside two short turns its marks read as a stray

@@ -43,6 +43,8 @@ export const getDeploymentResponseSecurityMinimumClientsMobileRegExp =
 export const getDeploymentResponseSecurityMinimumClientsRecorderRegExp =
   new RegExp("^\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}(-[0-9A-Za-z.-]{1,64})?$");
 
+export const getDeploymentResponseArtifactsUrlMax = 2048;
+
 export const GetDeploymentResponse = zod
   .object({
     edition: zod
@@ -65,11 +67,41 @@ export const GetDeploymentResponse = zod
       .boolean()
       .describe("Whether a person can dictate a message."),
     voice: zod.boolean().describe("Whether a person can talk to a Bot."),
+    bugReports: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a person can report a bug from an app (createBugReport). A report goes to OpenBot by CopilotKit, the people who make OpenBot, and nowhere else. False where whoever runs this OpenBot has switched bug reporting off: an app then offers no way to report a bug, and createBugReport answers 404 with BUG_REPORTS_OFF. Absent from a server older than it, where a person can report a bug.",
+      ),
     runStop: zod
       .boolean()
       .optional()
       .describe(
         "Whether a person can stop a Bot's run from an app with stopConversationRun. Absent from a server older than it.",
+      ),
+    conversationBotChange: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId.",
+      ),
+    midTurnMessages: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then.",
+      ),
+    auditSearch: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether listAuditEvents and exportAuditEvents take search, so text typed to search the audit trail is matched over the whole trail and the export holds the same events as the list. Absent from a server older than it, which ignores search: an app there searches only the events it has loaded, and its export is not searched.",
+      ),
+    auditFacets: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether listAuditEvents and exportAuditEvents take outcome, startedBy and noBot, so the audit trail can be narrowed by how an event came out, what started it, and events about no Bot, over the whole trail, with the export holding the same events as the list. Absent from a server older than them, which ignores them: an app there narrows only the events it has loaded by these, and its export is not narrowed by them.",
       ),
     mobileConnections: zod
       .boolean()
@@ -83,12 +115,24 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether an app's sign-in page can send the person back to a page that closes the window it ran in (returnTo window on connectApp, connectSharedApp and authorizeAction), so OpenBot embedded in another app's page can open the sign-in in a window of its own and stay where it is. Absent from a server older than it.",
       ),
+    hostTokenApps: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an administrator can mark a server added by its address to be reached as the signed-in person through the app OpenBot is part of (hostToken on replaceApp): embedded sign-in is set up and the deployment has the key it signs its assertions with (OPENBOT_EMBED_HOST_TOKEN_KEY). A client offers the token endpoint only where it is true. An organization that requires single sign-on still refuses it. Absent from a server older than it.",
+      ),
     durableHistory: zod
       .boolean()
       .describe("Whether conversations are kept between restarts."),
     authProviders: zod
       .array(zod.enum(["google", "microsoft", "okta", "apple"]))
       .describe("The social sign-ins offered, by id."),
+    tokenUsage: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this OpenBot keeps how many tokens its model calls used, and answers getTokenUsage and exportTokenUsage. Absent or false, it keeps no token counts.",
+      ),
     hostedSignIn: zod
       .boolean()
       .optional()
@@ -120,6 +164,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether this OpenBot has computers for Bots at all. False, a Bot has no computer, browser or sign-in to a website, and the computers answer 503 to every call. Not isolatedBots: an OpenBot whose Bots share one computer has computers (true) and cannot give a Bot one of its own (isolatedBots false).",
       ),
+    botBrowserSignIns: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this OpenBot lists the sites a person signed a Bot's browser in to, and signs it out of one (listBotBrowserSignIns, signOutOfBotBrowserSite). Absent from a server older than it, where neither is offered.",
+      ),
     computerStepsByReference: zod
       .boolean()
       .optional()
@@ -137,6 +187,12 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         'Whether, where `runPartsByReference` is true, a run or a join of a conversation may also send the large pieces of its `state` by reference: each one under `openbotRunParts.state`, a list of `{ "path", "hash", "value"? }` where `path` is the keys that lead to the piece from the top of `state` (none for the whole state) and `hash` is the SHA-256, in hex, of the piece\'s JSON, with `null` sent in `state` where each piece sits. Which pieces go is the shared rule in `shared/run-parts.ts` (`stateParts`). The server keeps the state every run ends on, so the pieces of a state the server\'s own runs left may be named by hash from the next run on; it puts each piece back where it sat before the run goes anywhere, so the state each Bot is sent is the state as it would have been sent whole. A piece it doesn\'t hold is refused like any part, 409 RUN_PARTS_NEEDED, and nothing runs: send the run again with every value. Absent or false, send `state` whole, as an OpenBot from before this refuses a run that names its state\'s pieces (400).',
+      ),
+    runHistoryByReference: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether, where `runPartsByReference` is true, a run may leave out the older part of its conversation, so a client that holds only the newest messages of a long conversation (the newest page of the thread's messages, and the older pages the person scrolled back to) need not read and send the rest. The run then sends `openbotRunParts.history`, `{ \"before\": \"<id>\" }`, where the id is its first message's, and that message is one the conversation's stored history holds. The server puts every stored message before it back in front of the run's messages before the run goes anywhere, so the conversation each Bot is sent is the one the client would have sent whole. A message the stored history doesn't hold is refused like a part the server doesn't hold, 409 RUN_PARTS_NEEDED, and nothing runs: read the whole history and send the run again with every message. Absent or false, send every message, as an OpenBot from before this refuses a run that names its history (400).",
       ),
     managedWindowsComputers: zod
       .boolean()
@@ -173,6 +229,12 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "Whether a Bot can read the whole of an attached text file or document, page by page, past the first 120000 characters it is shown with the message. Absent or false, as from an older OpenBot, a Bot reads only those first 120000 characters.",
+      ),
+    attachmentsSentWithMessage: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the files a person holds for their next message in a conversation (uploaded with uploadConversationAttachment, or in parts, with no uploadGroup) go to the Bots with the message sendConversationMessage sends there. Absent or false, as from an older OpenBot, sendConversationMessage sends the text alone and the files stay where they are, so an app that sends messages with it doesn't offer attaching files.",
       ),
     api: zod
       .array(zod.string().regex(getDeploymentResponseApiItemRegExp))
@@ -254,6 +316,13 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "The model providers whose sign-in OpenBot Desktop runs on the person's computer and this OpenBot then serves model calls on (replaceAiConnection with the login oauth). OpenBot Desktop offers a provider's sign-in only where it is named here, so a Desktop newer than the OpenBot it started never signs a person in to a provider whose calls would then be refused. Empty where this OpenBot is not run by OpenBot Desktop. Absent from a release before it was published, which serves xai alone: a client then offers xai's sign-in as it did, and no other.",
+      ),
+    artifactsUrl: zod
+      .url()
+      .max(getDeploymentResponseArtifactsUrlMax)
+      .optional()
+      .describe(
+        "The artifacts host's address, where an artifact's link opens (https://artifacts.open.bot on OpenBot Cloud, http://127.0.0.1:3011 in OpenBot Desktop): an origin, with no path. A client opens a link to an artifact on it in its own window, as the person who is signed in there, rather than sending it to a browser that may not know them. Absent where this OpenBot has no artifacts host, where an artifact's link is the app's own address, and from a server older than it.",
       ),
     dataChanged: zod
       .array(zod.string())
@@ -414,7 +483,7 @@ export const GetOrganizationSettingsResponse = zod
     modelSelection: zod
       .boolean()
       .describe(
-        "Whether people may pick the model a built-in Bot answers on, per conversation.",
+        "Deprecated, and it changes nothing: people can always pick the model a built-in Bot answers on, per conversation. A value sent is saved and read back, and has no effect. To limit which models people may pick, set modelAllowlist (or a team's models, replaceTeamModels) instead.",
       ),
   })
   .describe(
@@ -595,7 +664,7 @@ export const UpdateOrganizationSettingsBody = zod
       .boolean()
       .optional()
       .describe(
-        "Whether people may pick the model a built-in Bot answers on, per conversation.",
+        "Deprecated, and it changes nothing: people can always pick the model a built-in Bot answers on, per conversation. A value sent is saved and read back, and has no effect. To limit which models people may pick, set modelAllowlist (or a team's models, replaceTeamModels) instead.",
       ),
   })
   .describe(
@@ -743,7 +812,7 @@ export const UpdateOrganizationSettingsResponse = zod
     modelSelection: zod
       .boolean()
       .describe(
-        "Whether people may pick the model a built-in Bot answers on, per conversation.",
+        "Deprecated, and it changes nothing: people can always pick the model a built-in Bot answers on, per conversation. A value sent is saved and read back, and has no effect. To limit which models people may pick, set modelAllowlist (or a team's models, replaceTeamModels) instead.",
       ),
   })
   .describe(

@@ -24,6 +24,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { RoutineRoutePage } from "@/components/routines/routine-page";
 import type { AgentProfile } from "@/lib/agents/queries";
 import type { ApprovalQueueData, ApprovalSettingsData } from "@/lib/approvals";
@@ -432,6 +433,8 @@ function serve(
     attention?: BotAttention[];
     /** Fuse's own Activity. */
     activity?: BotActivity;
+    /** The Bots the person can reach, when not Scout and Fuse alone. */
+    bots?: unknown[];
   } = {},
 ) {
   const calls: Call[] = [];
@@ -492,12 +495,16 @@ function serve(
         )
       )
         return noContent();
+      // The Bots read by id (readBots) are a read, though a POST.
+      const bots = answerBotsList(input, init, {
+        visible: options.bots ?? [scout, fuse],
+        pageSize: 50,
+      });
+      if (bots) return bots;
       if (method !== "GET")
         return (
           approvalWriteResponse(input, init) ?? Response.json({ ok: true })
         );
-      const bots = answerBotsList(input, init, { visible: [scout, fuse] });
-      if (bots) return bots;
       const apps = answerAppsApi(input, init, plugins);
       if (apps) return apps;
       const waiting = answerBotAttention(input, init, {
@@ -806,6 +813,52 @@ describe("the frame", () => {
     expect(window.localStorage.getItem(chosenBotKey("u-2"))).toBeNull();
   });
 
+  test("with hundreds of Bots the sheet lists a page, keeps the centre first, and finds a Bot past the first page by typing", async () => {
+    const many = [
+      fuse,
+      scout,
+      ...Array.from({ length: 240 }, (_, index) => {
+        const n = String(index + 1).padStart(3, "0");
+        return agent({ id: `bot-${n}`, name: `Helper ${n}`, title: "Helps" });
+      }),
+      agent({ id: "zephyr", name: "Zephyr", title: "Forecasts" }),
+    ];
+    serve({ userId: "u-1", bots: many });
+    renderAt("/s/activity");
+    fireEvent.click(await page().findByRole("button", { name: /Switch Bot$/ }));
+    const sheet = await page().findByRole("dialog");
+    const rows = () =>
+      within(sheet)
+        .queryAllByRole("button", { pressed: false })
+        .concat(within(sheet).queryAllByRole("button", { pressed: true }))
+        .filter((row) => row.hasAttribute("aria-pressed"));
+    // A page and the centre, never every Bot.
+    await waitFor(() => expect(rows().length).toBeGreaterThan(5));
+    expect(rows().length).toBeLessThanOrEqual(22);
+    expect(
+      within(sheet).getByRole("button", { name: /^Fuse/, pressed: true }),
+    ).toBeTruthy();
+    expect(within(sheet).queryByRole("button", { name: /^Zephyr/ })).toBeNull();
+    expect(
+      within(sheet).getByRole("button", { name: "Show more" }),
+    ).toBeTruthy();
+
+    await userEvent
+      .setup({ document })
+      .type(
+        within(sheet).getByRole("textbox", { name: "Search your Bots" }),
+        "zeph",
+      );
+    const zephyr = await within(sheet).findByRole(
+      "button",
+      { name: /^Zephyr/ },
+      { timeout: 2000 },
+    );
+    fireEvent.click(zephyr);
+    await page().findByRole("button", { name: /^Zephyr, / });
+    expect(window.localStorage.getItem(chosenBotKey("u-1"))).toBe("zephyr");
+  });
+
   test("a Bot chosen while the skin was called OpenMuse is still at the centre", async () => {
     window.localStorage.setItem("openmuse-bot:u-1", scout.id);
     forgetChosenBots();
@@ -1043,7 +1096,7 @@ describe("each tab is OpenBot's own sections for the centre Bot", () => {
     ).toBeTruthy();
     expect(page().queryByText("Compare pricing pages")).toBeNull();
     // OpenBot's own check-ins section for the Bot sits under the suggestions.
-    expect(page().getByRole("heading", { name: "Check-ins" })).toBeTruthy();
+    expect(page().getByRole("heading", { name: "Proactivity" })).toBeTruthy();
     fireEvent.click(page().getByRole("button", { name: "Work on it" }));
     await waitFor(() =>
       expect(

@@ -20,6 +20,11 @@ Setting it up takes three hands, and none of them can do another's:
 | Each person      | Asks for access to an app a Bot needs and only an administrator can fix    | The Bot's page, or the card in a conversation                     |
 | An administrator | Approves or dismisses that request — approving does the change            | `/admin/plugins/composio-<slug>`                                  |
 
+The administrator rows above are for an organization whose apps are locked down. While its apps are
+open, which is the default (**Giving apps** on Admin's Apps page), anybody may connect an app from
+the directory at `/connections/browse/composio`, which adds it for everyone, and a Bot's owner may
+give it to their own Bot. Locked down, a member asks an administrator for it instead.
+
 The key is the row that is easiest to misread, so it is stated twice: it is an environment variable
 and nothing else. No administrator, however permissioned, can turn Composio on from a page, and
 `/admin/plugins/composio` is where a key that is already set gets used rather than where one is set.
@@ -43,7 +48,7 @@ In OpenBot Desktop, once you sign in to CopilotKit, OpenBot connects this instal
 The CopilotKit CLI bundled with the app uses its own sign-in to create or reuse the installation's
 isolated Composio project. The app saves the project key in protected local storage and supplies it
 to the server when you start or restart OpenBot. No terminal or key copying is needed. If it fails,
-the Account step offers Connect apps to try again or Continue without apps, and every Start tries
+the Account step offers Connect apps to try again or Continue to go on without them, and every Start tries
 again by itself; OpenBot starts with apps unavailable until it succeeds. An installation that
 signed in with an earlier release gets its key on its next Start. A `COMPOSIO_API_KEY` you put in
 `.env` or the environment always wins over a provisioned key, and OpenBot never moves or removes
@@ -179,20 +184,21 @@ so what is on screen is a whole listing and not a page of one.
 **It is the whole CONNECTABLE listing, which is not the whole catalogue.** The apps that want an
 OAuth application registered by whoever runs this deployment are filtered out before the search
 runs: 56 of the 1540 apps Composio published on 2026-09-13, hidden because there is nowhere here to
-put a client id and secret, and an **Add** button that could only ever meet a refusal is worse than
+put a client id and secret, and a **Connect** button that could only ever meet a refusal is worse than
 an app that is honestly absent. Every other kind is offered. What each of those kinds asks, and of
 whom, is the section after this one. Composio's own tooling, which its catalogue lists beside the
 apps (Composio, Composio Search and Browser Tool), is left out too, and a request to enable one is
 refused as not listed. One enabled before it was left out keeps working.
 
 Each row carries the app's **action count**, and that number is worth reading before pressing
-**Add**. Slack publishes 167 actions, 73 of them reads — several times more than a model handles
+**Connect**. Slack publishes 167 actions, 73 of them reads — several times more than a model handles
 well. There is no cap: grants remain the only ceiling, so a large app is possible and merely never
 accidental.
 
 ### 2. Enable the app
 
-**Add** takes the slug, which has to be one the directory itself answered with — a slug that arrived
+**Connect** on a directory row enables the app and goes straight on to the presser's own consent
+screen or key form in the same press; there is no press that only adds. It takes the slug, which has to be one the directory itself answered with — a slug that arrived
 from a caller and was written into a row's url would become the app every future call runs in.
 
 **The authorization config is created here, not on somebody's first click, and it is created
@@ -272,10 +278,17 @@ The resolved answer is written onto the app's row (`mcp_servers.auth_scheme`) wh
 enables it, and every later step — the form, the connect call, the disconnect sentence, the call
 gate — reads the row rather than the catalogue. A connection is a lasting attachment to the
 authorization config it was made against, so a vendor that starts publishing a new scheme for an app
-next month must not move live connections onto a different flow. Pressing **Add** again therefore
+next month must not move live connections onto a different flow. Enabling it again therefore
 does not rewrite the scheme, with one exception: where nobody has connected there is nothing to
 strand, so the rewrite happens and is how an operator picks up a vendor's change without removing
 the app.
+
+**A key app whose vendor runs its own sign-in server is connected there instead.** Where an app
+would otherwise ask for a key and its vendor runs its own MCP server that signs people in (a
+reviewed list of about 130, PostHog's among them), Connect adds the vendor's server by its address
+and opens the vendor's sign-in, as a [server added by URL](mcp-by-url.md) does. Where the directory
+has a sibling app that signs in through the vendor (`POSTHOG_MCP` beside the key-only `POSTHOG`),
+that one is connected instead. Only where neither exists does Connect ask for the key.
 
 ### Composio's consent screen, and an OAuth app that registers itself
 
@@ -375,9 +388,9 @@ and is the person's own, so taking it away would destroy the thing they came to 
 
 Either way the row is written unverified and the person is told what is true rather than a verdict
 on their key: *Your key didn't pass a check with Perplexity. That may be the key, or Perplexity
-itself. Your account is still connected. Press Re-check to try again, or disconnect and connect with
-a new key.* Both ways out are named because neither is obvious from a row that still reads
-"Connected": the account ends with the button beside the line, and a check that failed for a
+itself. Your account is still connected. Press Re-check to try again, or Reconnect with a new key.*
+Both ways out are named because neither is obvious from a row that still reads "Connected":
+**Reconnect** opens the key form and the new key replaces the old one, and a check that failed for a
 passing reason is worth a second press rather than a second connection. An audit row naming the
 action that was tried records the same state for whoever reads the trail a week later, because a
 sentence one person read once outlives nothing.
@@ -460,7 +473,7 @@ year later, from rows where somebody did.
 
 Fifty-six apps want an OAuth application registered by whoever runs this deployment — a client id
 and a client secret, obtained from each vendor in turn, per app. They are filtered out of the
-picker, so an administrator never meets an **Add** button that cannot work; where one is reached
+picker, so an administrator never meets a **Connect** button that cannot work; where one is reached
 anyway, the refusal comes before anything is written and names what the app is asking for.
 
 They are hidden here rather than at the vendor, because the filter is a fact about what this
@@ -515,8 +528,10 @@ them), or everyone — and separately, whether outside input (email, Slack, webh
 than a schedule or Run now) may. Every call is checked against that, including runs handed on from
 another Bot, which are judged by what started the first run.
 
-**Owners can decide, if an administrator lets them.** By default only an administrator gives a
-Shared app to a Bot. If the app's page says Bot owners can give it to their Bots, an owner who gives
+**Owners can decide, if an administrator lets them.** While the organization's apps are open (the
+default), a Bot's owner can give a Shared app to a Bot they own unless an administrator keeps the
+app to admins on its page. Locked down, only an administrator gives one unless the app's page says
+Bot owners can give it to their Bots. An owner who gives
 it to a Bot they own also sets who may use the account through that Bot: the people who can use the
 Bot when they give it (only the owner for a private Bot, its published audience for a Team Bot),
 and never outside input. No separate approval is needed. The trail records it as
@@ -549,17 +564,19 @@ already holds, **Connect** goes nowhere: it opens a form and asks for it. The re
 is about the trip; the section above is about the form.
 
 **The address they come back to is built here, and a caller has no say in it.** It is this
-deployment's `OPENBOT_APP_URL` plus one of three known pages, so what a request can choose is which
+deployment's app address plus one of a few known pages, so what a request can choose is which
 page and never which site: an address taken from a body or a query would be an open redirect with a
 consent screen in front of it, which is the same reason this deployment's own OAuth flow narrows its
-`returnTo` to a name. The third page is for OpenBot Desktop, whose window opens the consent screen in
+`returnTo` to a name. One page is for OpenBot Desktop, whose window opens the consent screen in
 the person's browser: it comes back to `/desktop-return`, which records the account and brings the
-Desktop window forward, rather than leaving OpenBot open in a browser tab. A deployment with no app
-URL configured has no absolute address to hand over (the consent screen is on Composio's origin,
-so a relative one resolves against theirs), and **Connect** refuses there rather than minting a
-link that would strand somebody on Composio's page having just granted access to their mailbox. The
-person is told to ask an administrator to set OpenBot's address, and the server log names
-`OPENBOT_APP_URL`.
+Desktop window forward, rather than leaving OpenBot open in a browser tab. OpenBot Mobile and an
+OpenBot embedded in another app's page have return pages of their own the same way. The app address
+is `OPENBOT_APP_URL`, else the first of `TRUSTED_ORIGINS`, else `OPENBOT_PUBLIC_URL`, else the auth
+base URL. A deployment with none of those has no absolute address to hand over (the consent screen
+is on Composio's origin, so a relative one resolves against theirs), and **Connect** refuses there
+rather than minting a link that would strand somebody on Composio's page having just granted access
+to their mailbox. The person is told to ask an administrator to set OpenBot's address, and the
+server log names `OPENBOT_APP_URL`.
 
 **The link is yours alone.** It is minted for the session's own id and can be asked for on nobody
 else's behalf. It is a bearer capability — whoever opens it binds *their* account to the id it was
@@ -584,7 +601,7 @@ the vendor reported a failure and said nothing about it, the sentence is this de
 names the step to take rather than echoing a placeholder.
 
 **A person can connect more than one account of an app.** Once an app is connected, its page under
-Connections (and, for an administrator's own account, the app's page under Plugins) offers
+Connections (and, for an administrator's own account, the app's page under Admin's Apps) offers
 **Connect another account**: two Gmail mailboxes, a work calendar beside a personal one. Composio
 files every account a person holds under one user id and tells them apart by a connected account
 id, and a call names which account it runs in, so which mailbox a Bot reads is never Composio's
@@ -627,8 +644,9 @@ finds out is refused with a card offering **Reconnect** (below).
 
 On the Bot's page, Connect opens the app's consent screen in a new tab through the same connect route
 Connections uses, and the row turns ready once the connection is recorded. An app connected with a typed
-key, and Reconnect on a Composio app (whose row has to be disconnected before a new account can be
-attached), go to the app's own page under `/connections` instead.
+key, and Reconnect on a Composio consent app (whose row has to be disconnected before a new account
+can be attached), go to the app's own page under `/connections` instead. Reconnect on a key app
+opens the key form there, and the new key replaces the old one.
 
 ### In a conversation
 
@@ -651,9 +669,9 @@ the refusal ends that. The card is drawn in the transcript, never folded into th
 `GET /api/v2/organizations/{organizationId}/bots/{botId}/apps` lists every app the Bot holds,
 including a grant whose app is gone; `.../bots/{botId}/apps/{appId}` answers for one app by key or
 by name, held or not.
-Both answer only for a Bot the person may use. Connections still lists only enabled apps, and the
-directory is never listed to anybody but an administrator: an app nobody enabled appears only where
-a Bot needs it.
+Both answer only for a Bot the person may use. Connections lists only enabled apps on its own tab;
+the directory (**Browse apps**) is readable by anybody signed in, and while the organization's apps
+are open anybody may add what they find there.
 
 ### Requesting access
 
@@ -669,10 +687,12 @@ Apps list, with a count on each app's row — an app nobody has switched on has 
 show who asked and for which Bot — they asked — and nothing about anybody's connections.
 **Approve** does what was asked in the same press:
 
-- **enable** switches the app on through the same path as the directory's Add, then grants it to
+- **enable** switches the app on through the same path as the directory's Connect, then grants it to
   the Bot;
-- **grant** grants the Bot every action the app advertises — or the ones the administrator picked —
-  with the Shared approval a grant from the app's page would record;
+- **grant** grants the Bot the actions the request named; where it named none, every action the app
+  advertises while the organization's apps are open, and its read-only actions while they are
+  locked down. It records the Shared approval a grant from the app's
+  page would record;
 - **connect_shared** is approved once the team account is connected, which only the consent screen
   on the app's page can do.
 
@@ -730,7 +750,7 @@ before every write the same way, whatever Composio labels it.
 
 **No way to give a Bot a whole large app to search.** A Bot carries only the actions granted to it.
 An administrator can pick many at once, by the read-only bulk action or by describing them in a
-sentence, and a built-in Bot whose run would carry more than 50 tools keeps its app tools behind a
+sentence, and a Bot whose run would carry more than 50 tools keeps its app tools behind a
 search over what it was granted. There is no path that lets a Bot search and run an app's actions
 without each one being granted, which is why an app's action count is worth reading before it is
 enabled rather than afterwards.

@@ -564,7 +564,8 @@ OpenBot through the relay: true for the person's browser, false for the window i
 no relay is showing, and then the rule for an OpenBot on this computer decides, as it always has.
 
 The relay's own origin is OpenBot in the window, and stays. So do the setup page, the frames
-OpenBot's pages embed, and anything that is not `http` or `https`. Every other address is outside,
+OpenBot's pages embed (an artifact's page from that OpenBot's artifacts host among them), and
+anything that is not `http` or `https`. Every other address is outside,
 whatever its host: the OpenBot the app is connected to has pages meant for the person's own browser,
 where they hold a session of their own, and its address can be on this computer (`127.0.0.1` behind
 a port forward). By its host alone that address looked like part of the window, and would have
@@ -578,8 +579,17 @@ pub fn leaves_for_browser<R: tauri::Runtime>(
     let stays = !matches!(destination.scheme(), "http" | "https")
         || destination.origin().ascii_serialization() == shown
         || crate::on_setup_page(app, destination)
-        || crate::outside_links::loads_in_a_frame(destination);
+        || crate::outside_links::loads_in_a_frame(destination)
+        || crate::outside_links::an_artifacts_page(destination, artifacts_origin(app).as_deref());
     Some(!stays)
+}
+
+/// Where the OpenBot the app is connected to serves its artifacts' pages, as it last said
+/// (`address::artifacts_origin`). None on this computer's OpenBot.
+pub fn artifacts_origin<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
+    chosen(app)
+        .connected_to()
+        .and_then(address::artifacts_origin)
 }
 
 /// Refuse something that is about this computer's own OpenBot, while connected to another.
@@ -1607,19 +1617,27 @@ fn show<R: tauri::Runtime>(
     let host = session.host().to_owned();
     let listening = app.clone();
     let listening_host = host.clone();
-    let relay = relay::Relay::start(session.clone(), organization, move |why| match why {
-        relay::Ended::SessionEnded => session_ended(&listening, &listening_host),
-        relay::Ended::Unreachable => {
-            let _ = listening.emit(
-                ENDED_EVENT,
-                Notice {
-                    kind: Kind::Unreachable.id(),
-                    message: Some(Kind::Unreachable.said(&listening_host)),
-                },
-            );
-        }
-        relay::Ended::WindowLostItsCookie => window_lost_its_cookie(&listening),
-    })
+    // The one before is stopped first, so the new relay can listen at the port it had: the
+    // window's origin, and what the webview keeps for it, stays the same (`relay`'s WHY).
+    stop_relay(app);
+    let relay = relay::Relay::start_remembering(
+        config_dir(app).as_deref(),
+        session.clone(),
+        organization,
+        move |why| match why {
+            relay::Ended::SessionEnded => session_ended(&listening, &listening_host),
+            relay::Ended::Unreachable => {
+                let _ = listening.emit(
+                    ENDED_EVENT,
+                    Notice {
+                        kind: Kind::Unreachable.id(),
+                        message: Some(Kind::Unreachable.said(&listening_host)),
+                    },
+                );
+            }
+            relay::Ended::WindowLostItsCookie => window_lost_its_cookie(&listening),
+        },
+    )
     .map_err(|detail| {
         Problem::with(
             "OpenBot couldn't open its connection on this computer. Try again.",
@@ -1628,7 +1646,6 @@ fn show<R: tauri::Runtime>(
     })?;
     let origin = relay.origin();
     let entry = relay.entry_to(to);
-    stop_relay(app);
     stop_window(app);
     *state(app).connected.live.lock().unwrap() = Some(Live {
         relay,
@@ -1967,6 +1984,24 @@ pub fn status<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> crate::DesktopSta
     crate::DesktopStatus::of_the_app_alone(app)
 }
 
+/**
+Sign Out in the tray and the window menu: signed out on a thread of its own, since it asks the
+OpenBot it signs out of, then the setup window. Until then both menus say Signing Out… and the item
+can't be chosen again (`crate::sign_out_menu_item`). Before, nothing showed until that OpenBot
+answered.
+*/
+pub fn sign_out_from_menu<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
+    let Some(signing_out) = crate::MenuWork::begin(&crate::SIGNING_OUT, &app) else {
+        return;
+    };
+    std::thread::spawn(move || {
+        sign_out_now(&signing_out.app);
+        if let Err(error) = crate::show_setup_and_focus(signing_out.app.clone()) {
+            log::warn!("[connect] could not show setup after signing out: {error}");
+        }
+    });
+}
+
 /// Quit while connected: only the relay stops. Nothing on this computer runs because of it.
 pub fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if let Some(attempt) = state(app).connected.attempt.lock().unwrap().take() {
@@ -1975,16 +2010,6 @@ pub fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     stop_relay(app);
     stop_window(app);
     log::info!("[quit] connected to an OpenBot that runs elsewhere; nothing to stop here");
-}
-
-/// Sign Out in the tray and the window menu.
-pub fn sign_out_from_menu<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
-    std::thread::spawn(move || {
-        sign_out_now(&app);
-        if let Err(error) = crate::show_setup_and_focus(app) {
-            log::warn!("[connect] could not show setup after signing out: {error}");
-        }
-    });
 }
 
 /**
@@ -1997,7 +2022,13 @@ reads the variable.
 pub fn connect_at_launch_for_test<R: tauri::Runtime>(app: &tauri::AppHandle<R>, address: String) {
     let app = app.clone();
     std::thread::spawn(move || {
-        let signed_in = chosen(&app).window_origin().is_some();
+        // Signed in already: at the window's own origin, or with a sign-in of this app's own that
+        // the relay shows.
+        let on_record = chosen(&app);
+        let signed_in = on_record.window_origin().is_some()
+            || on_record
+                .connected_to()
+                .is_some_and(|at| store(&app).get(at).is_ok_and(|kept| kept.is_some()));
         log::info!("[connect] a test launch, signed in already: {signed_in}");
         let shown = if signed_in {
             show_connected_now(&app)

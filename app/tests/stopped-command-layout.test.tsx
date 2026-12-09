@@ -463,12 +463,15 @@ describe.skipIf(!asked)("a command the person stopped", () => {
             await page.keyboard.type(ASKED);
             await page.getByRole("button", { name: "Send message" }).click();
 
-            // Under way: the line says so and shimmers, and Stop is offered.
-            await page
-              .getByText("Running a command")
-              .first()
-              .waitFor({ timeout: 30_000 });
-            expect((await readLine(page)).shimmers).toBe(1);
+            // Under way: the turn's one line shimmers, reading what the Bot said ("I'll build the
+            // report now."), and Stop is offered. The command's own line is inside it.
+            const turnLine = page
+              .locator('[data-slot="worked-for"][data-running] summary')
+              .first();
+            await turnLine.waitFor({ timeout: 30_000 });
+            expect(await turnLine.locator(".tool-line-running").count()).toBe(
+              1,
+            );
             await shoot(page, name("running"));
 
             const stop = page.getByRole("button", { name: "Stop the Bot" });

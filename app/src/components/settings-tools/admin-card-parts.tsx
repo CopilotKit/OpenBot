@@ -1,6 +1,6 @@
-import { IconArrowRight, IconUsers } from "@/components/icons";
 import type { ComponentType, ReactNode } from "react";
 import { Badge, type Tone } from "@/components/gallery/frame";
+import { IconArrowRight, IconUsers } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
 import {
   Item,
@@ -21,7 +21,7 @@ import type {
   ChangeLine,
   ChangeView,
 } from "./admin-tool-results";
-import { ScreenLinks as SettingsScreenLinks } from "./screen-link";
+import { openScreen, ScreenLinks as SettingsScreenLinks } from "./screen-link";
 
 /**
  * The pieces every admin settings card is drawn from, so a change a Bot made reads as the Admin
@@ -207,7 +207,12 @@ export function AffectedRows({ affected }: { affected: Affected }) {
           <IconUsers />
         </ItemMedia>
         <ItemContent className="min-w-0">
-          <ItemTitle className="line-clamp-2 w-auto">
+          {/*
+           * Never cut: the sentence is who the change reaches, and its end is often the part that
+           * matters ("These people own those Bots.", "It can't be undone."). Drawn as the server
+           * wrote it, which ends the sentence with its full stop; the card adds none.
+           */}
+          <ItemTitle className="line-clamp-none w-auto break-words">
             {affected.summary}
           </ItemTitle>
         </ItemContent>
@@ -259,7 +264,7 @@ export function ScreenLinks({ screens }: { screens: readonly AdminScreen[] }) {
     <SettingsScreenLinks
       links={screens.map((screen) => ({
         to: screen.path,
-        label: `Open ${screen.label}`,
+        label: openScreen(screen.label),
       }))}
     />
   );
@@ -282,7 +287,9 @@ export function AdminChangeDetails({
   return (
     <div className="space-y-3">
       {headline ? (
-        <p className="font-medium text-sm">{result.summary}</p>
+        <p className="font-medium text-sm [overflow-wrap:anywhere]">
+          {result.summary}
+        </p>
       ) : null}
       {result.changes.length > 0 ? (
         <div>
@@ -352,8 +359,13 @@ export function AdminChangeCard({
           <Icon className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="font-medium text-sm leading-snug">{title}</p>
-          <p className="mt-0.5 text-muted-foreground text-xs">{caption}</p>
+          {/* An address in a title is one long word: it breaks inside, never past the card. */}
+          <p className="font-medium text-sm leading-snug [overflow-wrap:anywhere]">
+            {title}
+          </p>
+          <p className="mt-0.5 text-muted-foreground text-xs [overflow-wrap:anywhere]">
+            {caption}
+          </p>
         </div>
         <span className="flex h-5 shrink-0 items-center">
           <Badge tone={badge.tone}>{badge.label}</Badge>

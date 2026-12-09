@@ -16,8 +16,14 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { AppToolRows } from "@/components/manage/app-tool-rows";
 import { BotRows } from "@/components/manage/bot-switch-rows";
 import { ORGANIZATION_SWITCH } from "@/components/manage/organization-app-switch";
+import {
+  PagedBots,
+  reachWords,
+  useRosterGlance,
+} from "@/components/manage/paged-bots";
 import { AccessRequestsSection } from "@/components/plugins/access-requests";
 import { AccountModeDialog } from "@/components/plugins/account-mode-dialog";
 import {
@@ -28,6 +34,7 @@ import {
 import { KeyVersionOffer } from "@/components/plugins/key-version";
 import { SkippedToolsNotice } from "@/components/plugins/skipped-tools-notice";
 import { AppTeamGrantsRow } from "@/components/team-grants/team-grants-row";
+import { useTeamsNamed } from "@/components/teams/use-teams";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -52,11 +59,16 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { grantRoster } from "@/lib/agents/grant-roster";
-import { grantSummary } from "@/lib/agents/grant-summary";
 import { useBotListScope } from "@/lib/agents/list-scope";
-import { botLabels, inRowOrder } from "@/lib/agents/owners";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import { botLabels, labelWithOwner } from "@/lib/agents/owners";
+import { type AgentProfile, botsByIdQueryOptions } from "@/lib/agents/queries";
 import {
+  type BulkGrantOutcome,
+  type BulkGrantProgress,
+  grantToBotsMutationOptions,
+} from "@/lib/app-grants/mutations";
+import {
+  accountModePreview,
   addCuratedServerMutationOptions,
   refreshPluginServerMutationOptions,
   registerOAuthClientMutationOptions,
@@ -83,14 +95,12 @@ import {
   loadFailure,
 } from "@/lib/load-failure";
 import { atStart, useManagePaths } from "@/lib/manage-paths";
+import { useConsentTab } from "@/lib/plugins/consent-tab";
 import { signsInForDirectory } from "@/lib/plugins/directory-state";
 import {
   connectAccountMutationOptions,
   disconnectBrokeredMutationOptions,
-  grantPlugin,
-  invalidatePlugins,
 } from "@/lib/plugins/mutations";
-import { useConsentTab } from "@/lib/plugins/consent-tab";
 import {
   brokeredConnectionDescription,
   brokeredDisconnectNote,
@@ -106,15 +116,15 @@ import {
   sharedConnectionQueryOptions,
 } from "@/lib/plugins/queries";
 import {
+  approvalTeamIds,
   botSharedAppsQueryOptions,
   describeApproval,
 } from "@/lib/plugins/shared-use";
-import { toolInWords, toolName } from "@/lib/plugins/tool-words";
+import { toolName } from "@/lib/plugins/tool-words";
 import {
   listsToolsOnceConnected,
   toolsListError,
 } from "@/lib/plugins/tools-error";
-import { teamListQueryOptions } from "@/lib/teams/queries";
 
 /**
  * One vendor: what it needs from this deployment, and which Bots hold its tools.
@@ -140,8 +150,18 @@ function toggled(
   return next;
 }
 
+/** The ticked Bots with one toggled, as a new map so React sees the change. */
+function toggledBot(
+  ticked: ReadonlyMap<string, AgentProfile>,
+  bot: AgentProfile,
+): ReadonlyMap<string, AgentProfile> {
+  const next = new Map(ticked);
+  if (!next.delete(bot.id)) next.set(bot.id, bot);
+  return next;
+}
+
 /**
- * How much of this vendor one Bot holds, in the same voice as `grantSummary`.
+ * How much of this vendor one Bot holds, in the same voice as `reachWords`.
  *
  * The same decision counted the other way round, for the rows that open a Bot's own page against
  * this app. Named ends rather than a fraction, for the reason recorded above: "0/167" reads as a
@@ -171,40 +191,18 @@ function BotApprovalText({
 }) {
   const exposure = useQuery(botSharedAppsQueryOptions(botId));
   const app = exposure.data?.apps.find((one) => one.serverId === serverId);
-  /* An approval that names a team is read by the team's name: one read, shared by every row. */
-  const teams = useQuery({
-    ...teamListQueryOptions(),
-    enabled: Boolean(
-      app?.approval?.members.some((member) => member.kind === "team"),
-    ),
-  });
+  /*
+   * An approval that names a team is read by the team's name: each team it names read on its own,
+   * and each read shared by every row that names the same team. Never the whole organization.
+   */
+  const teams = useTeamsNamed(approvalTeamIds(app?.approval));
   if (!app) return null;
   return (
     <span className="text-muted-foreground text-xs">
       {app.approval
-        ? describeApproval(app.approval, teams.data?.teams)
+        ? describeApproval(app.approval, teams.teams)
         : "Not approved"}
     </span>
-  );
-}
-
-/**
- * One tool's row content in the personal edition: its words, as Activity names the same tool, and
- * the first sentence of what it does. Admin keeps the stored name. See `toolInWords`.
- */
-function ToolInWords({
-  serverId,
-  tool,
-}: {
-  serverId: string;
-  tool: { name: string; description: string };
-}) {
-  const { label, summary } = toolInWords(serverId, tool);
-  return (
-    <>
-      <ItemTitle>{label}</ItemTitle>
-      {summary ? <ItemDescription>{summary}</ItemDescription> : null}
-    </>
   );
 }
 
@@ -329,8 +327,8 @@ export function PluginPage({
 }) {
   const paths = useManagePaths();
   // One person: adding and connecting are one step, and nothing here is about other people.
-  const personal =
-    useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
+  const personal = capabilities?.edition === "personal";
   // Whether this person may add apps, for the offer of an app's key version below.
   const role = useQuery(currentUserQueryOptions()).data?.role;
   // Whose vault a secret saved here goes into: each organization has its own.
@@ -351,11 +349,13 @@ export function PluginPage({
    * only ever returns the caller's, so this cannot become a list of who has connected what.
    */
   const connections = useQuery(connectionsQueryOptions());
-  // Under Admin, every Bot in the organization (lib/agents/list-scope.tsx).
+  /*
+   * Under Admin, every Bot in the organization (lib/agents/list-scope.tsx), which can be tens of
+   * thousands. The lists below read them a page at a time (`PagedBots`); the counts read the first
+   * page, which in most organizations holds them all (`useRosterGlance`).
+   */
   const scope = useBotListScope();
-  const { data: agents } = useQuery(agentListQueryOptions(false, scope));
-  /* The ones this person has hidden, so a grant one of them holds is still on this page. */
-  const { data: hiddenAgents } = useQuery(agentListQueryOptions(true, scope));
+  const roster = useRosterGlance(scope);
   /*
    * The row itself rather than whether there is one, because the brokered row below wants what the
    * last re-check found and that is written on this same row. Asking a second time for it would be
@@ -405,24 +405,30 @@ export function PluginPage({
   const [token, setToken] = useState("");
   const [instanceHost, setInstanceHost] = useState("");
   const [client, setClient] = useState({ clientId: "", clientSecret: "" });
-  /** Who gets the tools, and which, while the grant dialog is open. */
-  const [selectedBots, setSelectedBots] = useState<ReadonlySet<string>>(
-    new Set(),
-  );
+  /**
+   * Who gets the tools, and which, while the grant dialog is open. The Bots themselves, not their
+   * ids: the dialog lists a page at a time and searches, so a Bot ticked earlier may not be on the
+   * list now, and the sentence above Grant still names it.
+   */
+  const [selectedBots, setSelectedBots] = useState<
+    ReadonlyMap<string, AgentProfile>
+  >(new Map());
   const [selectedRefs, setSelectedRefs] = useState<ReadonlySet<string>>(
     new Set(),
   );
   /**
-   * How far through a batch of grants we are, or null when none is running.
+   * How many of the chosen Bots a bulk grant has finished, or null when none is running.
    *
-   * A count rather than a boolean because a bulk grant is honestly N writes: a Bot times twelve
-   * tools is twelve requests, and a button that says only "Granting…" for the length of them gives
-   * an administrator no way to tell a slow batch from a stuck one.
+   * A count rather than a boolean because a bulk grant is one write per Bot, and a button that says
+   * only "Granting…" for the length of them gives an admin no way to tell a slow batch from a stuck
+   * one.
    */
-  const [granting, setGranting] = useState<{
-    done: number;
-    total: number;
-  } | null>(null);
+  const [granting, setGranting] = useState<BulkGrantProgress | null>(null);
+  /** The Bots the last bulk grant couldn't give the tools to, each with why. */
+  const [grantFailures, setGrantFailures] = useState<
+    BulkGrantOutcome["failed"]
+  >([]);
+  const grantToBots = useMutation(grantToBotsMutationOptions(queryClient));
 
   /* Every write reports into one banner rather than each growing its own handler. */
   const report = { onError: (thrown: Error) => setError(thrown) };
@@ -524,28 +530,44 @@ export function PluginPage({
   const entry = catalogue.data?.find((item) => item.key === key);
   const server = plugins.data?.find((item) => item.id === key);
   /*
-   * Everybody on the roster, and anybody hidden from it who holds one of this app's grants,
-   * withdrawn ones included: see `grantRoster`. Named from the roster rows themselves, because the
-   * id-to-name lookup other admin screens use is built from the visible roster alone.
+   * The Bots holding any of this app's grants, withdrawn ones included: anybody hidden from this
+   * person's list who is one of them is still listed (`grantRoster`, `PagedBots`).
    */
-  const bots = grantRoster({
-    roster: agents ?? [],
-    hidden: hiddenAgents ?? [],
-    holders: [
-      ...(server?.tools ?? []).flatMap((tool) => tool.grantedTo),
-      ...(server?.withdrawn ?? []).flatMap((held) => held.grantedTo),
-    ],
-  });
+  const holders = [
+    ...(server?.tools ?? []).flatMap((tool) => tool.grantedTo),
+    ...(server?.withdrawn ?? []).flatMap((held) => held.grantedTo),
+  ];
   /*
-   * Every Bot this admin can see, hidden ones included. The mode-switch dialog's dry run can name
-   * a Bot that holds no grant on this app today — the default team rule a Shared switch writes
-   * reaches `*` — or a Bot hidden from the roster that still holds one of this app's grants, so the
-   * lookup has to cover both. A name more than one Bot has says whose each is (`botLabels`), so the
-   * dry run doesn't list "General Assistant" once per person.
+   * Every Bot, where they all came on the first page: then a grant's count says "2 of 3 Bots" as it
+   * always did. Past that the total isn't known without reading them all, and it says "2 Bots".
    */
-  const botNames = Object.fromEntries(
-    botLabels([...(agents ?? []), ...(hiddenAgents ?? [])]),
-  );
+  const botCount = roster.whole
+    ? grantRoster({
+        roster: roster.whole.shown,
+        hidden: roster.whole.hidden,
+        holders,
+      }).length
+    : null;
+  /*
+   * The Bots the mode-switch dialog's dry run names, read by id with their owners, hidden ones too.
+   * The dry run can name a Bot that holds no grant on this app today (the default team rule a
+   * Shared switch writes reaches `*`), so it is asked for the very Bots it names, never the whole
+   * organization. The same read as the dialog's own, so it is one request.
+   */
+  const modePreview = useQuery({
+    queryKey: ["account-mode", key, modeTarget ?? "shared"],
+    queryFn: () => accountModePreview(key, modeTarget ?? "shared"),
+    enabled: modeTarget !== null,
+  });
+  const namedInPreview = useQuery({
+    ...botsByIdQueryOptions(
+      (modePreview.data?.bots ?? []).map((bot) => bot.botId),
+      scope,
+    ),
+    enabled: (modePreview.data?.bots.length ?? 0) > 0,
+  });
+  // A name more than one of them has says whose each is (`botLabels`).
+  const botNames = Object.fromEntries(botLabels(namedInPreview.data ?? []));
 
   const auth = connectionKindFor(server, entry?.auth);
   /* Added by its address, and it answered with no account at all: nothing is missing here. */
@@ -556,6 +578,32 @@ export function PluginPage({
     !server.hostTokenEndpoint &&
     !server.hasCredential;
   const title = entry?.title ?? server?.title ?? key;
+  /*
+   * WHO MAY MARK IT REACHED AS THE PERSON, through the app OpenBot is part of: an organization's
+   * admin, on a server added by its address, where the deployment can (`hostTokenApps`), on its own
+   * screen (`HostTokenPage`). Not on one marked with an Entra scope, which replaceApp refuses beside
+   * it. One already marked can always be changed or stopped, even where the deployment no longer has
+   * the key, since replaceApp still takes the mark away there.
+   *
+   * A SERVER WITH A KEY IS TOLD, NOT OFFERED. replaceApp keeps a key the server has when none is
+   * sent and refuses hostToken beside it, so the way there is removing the server, which retires its
+   * key, and adding it again with a token endpoint.
+   */
+  const mayMark =
+    !personal &&
+    isOrganizationAdmin(role) &&
+    server?.source === "address" &&
+    !server.entraScope;
+  const hostTokenHere =
+    mayMark &&
+    capabilities?.hostTokenApps === true &&
+    auth === "deployment-bearer";
+  const offerHostToken = hostTokenHere && !server?.hasCredential;
+  const keyBlocksHostToken = hostTokenHere && server?.hasCredential === true;
+  const changeHostToken = mayMark && auth === "person-host";
+  const hostTokenScreen = (
+    <Link params={{ key }} to="/admin/plugins/$key/host-token" />
+  );
 
   /* Bound once because the brokered row below is told it twice — once inside the whole
      disconnected sentence and once on its own — and two copies of it would drift. */
@@ -716,36 +764,39 @@ export function PluginPage({
   };
 
   /*
-   * One write per grant, in selection order. The server records each grant as its own audit row, so
-   * a bulk action here is honestly N decisions; a refusal stops the rest and leaves the dialog open
-   * with the banner saying why.
-   *
-   * One refetch for the batch, at the end. Going through the grant mutation invalidated every plugin
-   * query after each write and awaited it, so a batch of twenty grants was twenty round trips
-   * interleaved with twenty refetches of a list nobody could see behind the dialog — most of the
-   * wait, for nothing anybody read. It is invalidated even when a grant is refused, because the ones
-   * before it landed and the screen behind is now stale about them.
+   * One write per Bot, a few Bots at a time (`grantToBotsMutationOptions`). It was one write per
+   * tool per Bot, one after another: "Select all" on an app of two hundred tools for six Bots was
+   * twelve hundred requests in a row. Each Bot is given every chosen tool or none, and one Bot
+   * refused never stops the others: the dialog stays open naming each Bot it couldn't give them to,
+   * with the reason, and Try again asks only for those.
    */
-  const grantSelected = async () => {
+  const grantSelected = async (agentIds: readonly string[]) => {
     setError(null);
-    const total = selectedBots.size * selectedRefs.size;
-    setGranting({ done: 0, total });
-    let done = 0;
+    setGrantFailures([]);
+    let outcome: BulkGrantOutcome;
     try {
-      for (const agentId of selectedBots) {
-        for (const ref of selectedRefs) {
-          await grantPlugin({ agentId, kind: "mcp", ref });
-          done += 1;
-          setGranting({ done, total });
-        }
-      }
-      setDialog(null);
+      outcome = await grantToBots.mutateAsync({
+        app: key,
+        refs: [...selectedRefs],
+        agentIds,
+        onProgress: setGranting,
+      });
     } catch (thrown) {
       setError(failureOf(thrown, String(thrown)));
+      return;
     } finally {
-      await invalidatePlugins(queryClient);
       setGranting(null);
     }
+    if (outcome.failed.length === 0) {
+      setDialog(null);
+      return;
+    }
+    setGrantFailures(outcome.failed);
+    // Only the Bots still to give them to stay chosen, so Try again asks for those alone.
+    const refused = new Set(outcome.failed.map((failed) => failed.agentId));
+    setSelectedBots(
+      (previous) => new Map([...previous].filter(([id]) => refused.has(id))),
+    );
   };
 
   /*
@@ -829,9 +880,17 @@ export function PluginPage({
   const chosenWrites = writes.filter((tool) =>
     selectedRefs.has(tool.ref),
   ).length;
-  const chosenNames = bots
-    .filter((bot) => selectedBots.has(bot.id))
-    .map((bot) => botNames[bot.id] ?? bot.name);
+  /*
+   * Under Admin any person's copy of a Bot could be the one ticked, so each says whose it is
+   * (`labelWithOwner`). A person's own list names their Bots alone, as it always did.
+   */
+  const nameOfChosen = (bot: AgentProfile) =>
+    scope === "organization" ? labelWithOwner(bot) : bot.name;
+  const chosenNames = [...selectedBots.values()].map(nameOfChosen);
+  const chosenName = (agentId: string) => {
+    const bot = selectedBots.get(agentId);
+    return bot ? nameOfChosen(bot) : agentId;
+  };
 
   return (
     <PageShell
@@ -1195,11 +1254,13 @@ export function PluginPage({
 
             {auth === "person-host" ? (
               /*
-               * Nothing to click, as with Entra above. The token endpoint is set when the server is
-               * added by URL, and each call swaps a signed statement about the asking person for a
-               * token there.
+               * Each call swaps a signed statement about the asking person for a token at the token
+               * endpoint. An admin changes the endpoint or stops it on its screen (`HostTokenPage`).
                */
-              <Item size="sm">
+              <Item
+                {...(changeHostToken ? { render: hostTokenScreen } : {})}
+                size="sm"
+              >
                 <ItemContent>
                   <ItemTitle>How this is reached</ItemTitle>
                   <ItemDescription>
@@ -1214,6 +1275,9 @@ export function PluginPage({
                   <span className="text-muted-foreground text-xs">
                     {endpointHost(server?.hostTokenEndpoint)}
                   </span>
+                  {changeHostToken ? (
+                    <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                  ) : null}
                 </ItemActions>
               </Item>
             ) : null}
@@ -1242,6 +1306,42 @@ export function PluginPage({
                         : "Not set"}
                   </span>
                   <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                </ItemActions>
+              </Item>
+            ) : null}
+
+            {offerHostToken ? (
+              /*
+               * The other way to reach a server added by its address, where OpenBot is part of
+               * another app that signs people in: as each person, on a token that app issues.
+               */
+              <Item render={hostTokenScreen} size="sm">
+                <ItemContent>
+                  <ItemTitle>Reach as the person asking</ItemTitle>
+                  <ItemDescription>
+                    Use a token the app OpenBot is part of issues for each
+                    person, instead of one for everybody.
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <span className="text-muted-foreground text-xs">Off</span>
+                  <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                </ItemActions>
+              </Item>
+            ) : null}
+
+            {keyBlocksHostToken ? (
+              /* Read-only: the server refuses it beside a key, and says how to get there. */
+              <Item size="sm">
+                <ItemContent>
+                  <ItemTitle>Reach as the person asking</ItemTitle>
+                  <ItemDescription className="line-clamp-none">
+                    Not while it has an access token. Remove it, which retires
+                    the token, and add it again with a token endpoint.
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <span className="text-muted-foreground text-xs">Off</span>
                 </ItemActions>
               </Item>
             ) : null}
@@ -1632,11 +1732,12 @@ export function PluginPage({
                * over an empty list could only explain its own emptiness.
                */}
               {/* Not in the personal edition, where every Bot has every tool already. */}
-              {!personal && server.tools.length > 0 && bots.length > 0 ? (
+              {!personal && server.tools.length > 0 && roster.any ? (
                 <Button
                   onClick={() => {
-                    setSelectedBots(new Set());
+                    setSelectedBots(new Map());
                     setSelectedRefs(new Set());
+                    setGrantFailures([]);
                     setDialog("grant");
                   }}
                   size="sm"
@@ -1678,67 +1779,17 @@ export function PluginPage({
                   })?.text ?? "Refresh tools to check again.")}
             </PageEmpty>
           ) : (
-            <PageRows>
-              {listed.map((tool, index) => (
-                <React.Fragment key={tool.ref}>
-                  {/* A real link with no children: children passed to `render` replace the row's own. */}
-                  {/* A list in the personal edition: there is nobody to give a tool to one at a time. */}
-                  <Item
-                    render={
-                      personal ? undefined : (
-                        <Link {...paths.pluginTool(key, tool.name)} />
-                      )
-                    }
-                    size="sm"
-                  >
-                    <ItemContent>
-                      {personal ? (
-                        <ToolInWords serverId={key} tool={tool} />
-                      ) : (
-                        <>
-                          <ItemTitle className="line-clamp-none font-mono text-xs [overflow-wrap:anywhere]">
-                            {tool.name}
-                          </ItemTitle>
-                          <ItemDescription>{tool.description}</ItemDescription>
-                        </>
-                      )}
-                    </ItemContent>
-                    <ItemActions>
-                      {/*
-                       * How many Bots hold it, not which. The names were here as a chip each and
-                       * turned every row into a wrapping cluster of controls — twenty-four of them
-                       * across this list — with the tool's own name losing the fight for attention.
-                       * A count is what a reader scanning for "what is exposed, and how widely" is
-                       * actually asking, and the names are one click away where they can be switched
-                       * one at a time.
-                       */}
-                      {personal ? null : (
-                        <span className="text-muted-foreground text-xs">
-                          {grantSummary(tool.grantedTo.length, bots.length)}
-                        </span>
-                      )}
-                      {/*
-                       * The effect, not a description. It is what a boundary written about writes
-                       * evaluates, and an operator writing that rule has no other way to know.
-                       */}
-                      <span
-                        className={
-                          tool.effect === "write"
-                            ? "text-warning text-xs"
-                            : "text-muted-foreground text-xs"
-                        }
-                      >
-                        {tool.effect === "write" ? "changes things" : "reads"}
-                      </span>
-                      {personal ? null : (
-                        <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
-                      )}
-                    </ItemActions>
-                  </Item>
-                  {index !== server.tools.length - 1 && <Separator />}
-                </React.Fragment>
-              ))}
-            </PageRows>
+            /*
+             * A page at a time, with a search: an app can offer hundreds of tools. Each row says how
+             * many Bots hold it, not which; the names are one click away on the tool's own page.
+             */
+            <AppToolRows
+              appId={key}
+              botCount={botCount}
+              countPending={roster.pending}
+              listed={listed}
+              personal={personal}
+            />
           )}
 
           {/*
@@ -1750,54 +1801,64 @@ export function PluginPage({
            * about an action, or set a Bot up — and an app of a hundred and sixty-seven actions is
            * only approachable from this end.
            */}
-          {!personal && server.tools.length > 0 && bots.length > 0 ? (
+          {!personal && server.tools.length > 0 && roster.any ? (
             <>
               <p className="mt-8 font-medium text-sm">By Bot</p>
               {/*
                * A row per Bot saying whose it is, each person's copy of one Bot gathered under one
                * row that opens (`BotRows`): under Admin this is every Bot in the organization, and
-               * a list of names alone drew "General Assistant" once per person.
+               * a list of names alone drew "General Assistant" once per person. A page at a time,
+               * by name, with a search that asks the server (`PagedBots`).
                */}
-              <BotRows
-                bots={bots}
-                copies={(group) => {
-                  const holding = group.filter((bot) =>
-                    server.tools.some((tool) =>
-                      tool.grantedTo.includes(bot.id),
-                    ),
-                  ).length;
-                  return holding === 0
-                    ? "None can call its actions."
-                    : `${holding} of ${group.length} can call some of its actions.`;
-                }}
-                row={(bot) => ({
-                  note: bot.hidden
-                    ? "Hidden from your roster. Turn this app's actions on or off one at a time."
-                    : "Turn this app's actions on or off one at a time.",
-                  // A real link with no children: children passed to `render` replace the row's own.
-                  render: <Link {...paths.pluginBot(key, bot.id)} />,
-                  action: (
-                    <>
-                      {/*
-                       * Only on a Shared app: a Personal one has no one account behind it for a
-                       * Bot to stand with, so there is nothing here to approve.
-                       */}
-                      {shared ? (
-                        <BotApprovalText botId={bot.id} serverId={key} />
-                      ) : null}
-                      <span className="text-muted-foreground text-xs">
-                        {heldSummary(
-                          server.tools.filter((tool) =>
-                            tool.grantedTo.includes(bot.id),
-                          ).length,
-                          server.tools.length,
-                        )}
-                      </span>
-                      <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
-                    </>
-                  ),
-                })}
-              />
+              <PagedBots empty={null} holders={holders} scope={scope}>
+                {({ bots, more }) => (
+                  <BotRows
+                    bots={bots}
+                    copies={(group, partial) => {
+                      const holding = group.filter((bot) =>
+                        server.tools.some((tool) =>
+                          tool.grantedTo.includes(bot.id),
+                        ),
+                      ).length;
+                      return holding === 0
+                        ? partial
+                          ? "None of these can call its actions."
+                          : "None can call its actions."
+                        : partial
+                          ? `${holding} of these can call some of its actions.`
+                          : `${holding} of ${group.length} can call some of its actions.`;
+                    }}
+                    more={more}
+                    row={(bot) => ({
+                      note: bot.hidden
+                        ? "Hidden from your roster. Turn this app's actions on or off one at a time."
+                        : "Turn this app's actions on or off one at a time.",
+                      // A real link with no children: children passed to `render` replace the row's own.
+                      render: <Link {...paths.pluginBot(key, bot.id)} />,
+                      action: (
+                        <>
+                          {/*
+                           * Only on a Shared app: a Personal one has no one account behind it for a
+                           * Bot to stand with, so there is nothing here to approve.
+                           */}
+                          {shared ? (
+                            <BotApprovalText botId={bot.id} serverId={key} />
+                          ) : null}
+                          <span className="text-muted-foreground text-xs">
+                            {heldSummary(
+                              server.tools.filter((tool) =>
+                                tool.grantedTo.includes(bot.id),
+                              ).length,
+                              server.tools.length,
+                            )}
+                          </span>
+                          <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                        </>
+                      ),
+                    })}
+                  />
+                )}
+              </PagedBots>
             </>
           ) : null}
         </PageSection>
@@ -1831,9 +1892,11 @@ export function PluginPage({
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
-                    <span className="text-muted-foreground text-xs">
-                      {grantSummary(held.grantedTo.length, bots.length)}
-                    </span>
+                    {roster.pending ? null : (
+                      <span className="text-muted-foreground text-xs">
+                        {reachWords(held.grantedTo.length, botCount)}
+                      </span>
+                    )}
                   </ItemActions>
                 </Item>
                 {index !== server.withdrawn.length - 1 && <Separator />}
@@ -1976,12 +2039,44 @@ export function PluginPage({
             <DialogHeader>
               <DialogTitle>Grant tools</DialogTitle>
               <DialogDescription>
-                Each grant is its own row in {paths.auditLabel}. Tools that
+                Each Bot's grant is one row in {paths.auditLabel}. Tools that
                 change things are still checked against the boundaries on every
                 call.
               </DialogDescription>
             </DialogHeader>
-            <DialogBody className="mt-4 space-y-5">
+            <DialogBody className="mt-4 space-y-5 overflow-y-auto">
+              {/*
+               * What the last Grant couldn't do, Bot by Bot, with the server's reason. The Bots it
+               * gave them to are done; those named here stay chosen, so Try again asks for them.
+               */}
+              {grantFailures.length > 0 ? (
+                <div
+                  className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm"
+                  role="alert"
+                >
+                  <p className="font-medium text-destructive">
+                    {`Couldn't grant to ${grantFailures.length} of the Bots you chose. The others have the tools.`}
+                  </p>
+                  <ul className="mt-2 space-y-1">
+                    {grantFailures.map((failed) => (
+                      <li key={failed.agentId}>
+                        <span className="font-medium">
+                          {chosenName(failed.agentId)}
+                        </span>
+                        {": "}
+                        <span className="text-muted-foreground">
+                          {failureSaid(
+                            failureOf(
+                              failed.failure,
+                              "Couldn't change that Bot.",
+                            ),
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
               {/*
                * Each set of tickboxes is a group named by its own heading, so a screen reader
                * reaching a bare tool name is told which list it is in. "Changes things" is the whole
@@ -1997,28 +2092,48 @@ export function PluginPage({
                 <p className="mb-2 font-medium text-sm" id="grant-to-heading">
                   To
                 </p>
-                <div className="space-y-2">
-                  {/* By name, each name's copies together, yours first: the order the By Bot rows have. */}
-                  {inRowOrder(bots).map((bot) => (
-                    <div className="flex items-center gap-2" key={bot.id}>
-                      <Checkbox
-                        checked={selectedBots.has(bot.id)}
-                        id={`grant-bot-${bot.id}`}
-                        onCheckedChange={() =>
-                          setSelectedBots((previous) =>
-                            toggled(previous, bot.id),
-                          )
-                        }
-                      />
-                      <label
-                        className="text-sm"
-                        htmlFor={`grant-bot-${bot.id}`}
-                      >
-                        {botNames[bot.id] ?? bot.name}
-                      </label>
-                    </div>
-                  ))}
-                </div>
+                {/*
+                 * By name, each name's copies together: the order the By Bot rows have. A page at a
+                 * time with a search that asks the server (`PagedBots`): under Admin this is every
+                 * Bot in the organization. A name more than one Bot here has says whose each is.
+                 */}
+                <PagedBots
+                  className="mt-0 mb-2"
+                  empty={null}
+                  holders={holders}
+                  label="Search Bots to grant to"
+                  scope={scope}
+                >
+                  {({ bots }) => {
+                    const labels = botLabels([
+                      ...bots,
+                      ...selectedBots.values(),
+                    ]);
+                    return (
+                      <div className="max-h-48 space-y-2 overflow-y-auto">
+                        {bots.map((bot) => (
+                          <div className="flex items-center gap-2" key={bot.id}>
+                            <Checkbox
+                              checked={selectedBots.has(bot.id)}
+                              id={`grant-bot-${bot.id}`}
+                              onCheckedChange={() =>
+                                setSelectedBots((previous) =>
+                                  toggledBot(previous, bot),
+                                )
+                              }
+                            />
+                            <label
+                              className="text-sm"
+                              htmlFor={`grant-bot-${bot.id}`}
+                            >
+                              {labels.get(bot.id) ?? bot.name}
+                            </label>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  }}
+                </PagedBots>
               </fieldset>
               <div className="max-h-64 space-y-5 overflow-y-auto">
                 {reads.length > 0 ? (
@@ -2147,13 +2262,17 @@ export function PluginPage({
                   selectedBots.size === 0 ||
                   selectedRefs.size === 0
                 }
-                onClick={() => void grantSelected()}
+                onClick={() => void grantSelected([...selectedBots.keys()])}
                 size="sm"
               >
-                {/* The one in flight, not the ones finished: a count that starts at zero of twelve reads as nothing happening. */}
+                {/* Bots finished of Bots chosen, once there is more than one to count. */}
                 {granting
-                  ? `Granting ${Math.min(granting.done + 1, granting.total)} of ${granting.total}…`
-                  : "Grant"}
+                  ? granting.total > 1
+                    ? `Granting… ${granting.done} of ${granting.total} Bots done`
+                    : "Granting…"
+                  : grantFailures.length > 0
+                    ? "Try again"
+                    : "Grant"}
               </Button>
             </DialogFooter>
           </DialogContent>

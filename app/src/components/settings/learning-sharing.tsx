@@ -1,5 +1,5 @@
 import type { LearningSharingMode } from "@openbot/shared/learning";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
 import React from "react";
 import {
   IconCheck,
@@ -30,6 +30,7 @@ import {
   requestSkillSharingMutationOptions,
   setLearnedSkillOpenMutationOptions,
   setLearningSharingModeMutationOptions,
+  skillSharingWriteKey,
 } from "@/lib/learning/mutations";
 import {
   type PersonalLearningSharing,
@@ -80,24 +81,17 @@ function choiceSentence(data: PersonalLearningSharing): string {
     : `${off} Your choice below applies again if an admin turns it on.`;
 }
 
-/** What the Skills list says when it has none to show. */
-function emptySentence(
-  data: PersonalLearningSharing,
-  mode: LearningSharingMode,
-  personal: boolean,
-): string {
-  if (personal) {
-    return data.skills === null
-      ? "Couldn't read your Skills from the backend just now. Try again in a moment."
-      : "No skills learned from your recordings and conversations yet. Once there are, they show up here.";
-  }
-  if (data.unavailable === "off")
-    return "An admin has turned off automatic learning, so no skills are learned from your recordings.";
-  if (data.skills === null)
-    return "Couldn't read your skills just now. Your choice below still applies to them.";
-  return mode === "choose"
-    ? "No Skills learned from your recordings yet. Once there are, each one you open here reaches every Bot."
-    : "No Skills learned from your recordings yet. Once there are, they show up here.";
+/**
+ * What Your skills says when it has none to show: the app's empty state, as every other list says
+ * it. Learned skills Intelligence didn't hand over (`skills: null`) are none to show, not a failure
+ * to report: with a written skill in the list the page says nothing about them either, and on a new
+ * account there are none to read. A read of this page that fails is said in red above (`failureSaid`).
+ * Only an admin turning automatic learning off is said, since that is why none will come.
+ */
+function emptySentence(data: PersonalLearningSharing): string {
+  return data.unavailable === "off"
+    ? "An admin has turned off automatic learning, so no skills are learned from your recordings."
+    : "No skills yet. Write one with New skill, or teach a Bot a task.";
 }
 
 /** What the Your Skills section says about who draws on them, in the mode chosen. */
@@ -159,6 +153,17 @@ export function LearningSharing({
   const requestShare = useMutation(
     requestSkillSharingMutationOptions(queryClient),
   );
+  // The skills with a write out (their switch, or a request to share), by name.
+  const skillsWriting = useMutationState({
+    filters: { mutationKey: skillSharingWriteKey, status: "pending" },
+    select: (write) => {
+      const variables = write.state.variables as
+        | string
+        | { name: string }
+        | undefined;
+      return typeof variables === "string" ? variables : variables?.name;
+    },
+  });
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   const [reading, setReading] = React.useState<string | null>(null);
   const writtenRows = written.map((row, index) => (
@@ -193,8 +198,8 @@ export function LearningSharing({
     );
   }
   const data = sharing.data;
-  // Shown at once while the save is on its way, as a switch is.
-  const mode = (setMode.isPending ? setMode.variables : undefined) ?? data.mode;
+  // Drawn from the read, which holds the pressed choice from the frame it is pressed in.
+  const mode = data.mode;
   const failure = setMode.error ?? setOpen.error ?? requestShare.error;
   // The dialog shows the title its row did.
   const readingSkill = data.skills?.find((skill) => skill.name === reading);
@@ -220,11 +225,7 @@ export function LearningSharing({
         >
           {none ? (
             writtenKnown ? (
-              <PageEmpty>
-                {data.skills === null
-                  ? emptySentence(data, mode, true)
-                  : "No skills yet. Write one with New skill, or teach a Bot a task."}
-              </PageEmpty>
+              <PageEmpty>{emptySentence(data)}</PageEmpty>
             ) : null
           ) : (
             <PageRows>
@@ -331,20 +332,15 @@ export function LearningSharing({
       >
         {learned.length === 0 && written.length === 0 ? (
           writtenKnown ? (
-            <PageEmpty>
-              {data.skills === null || data.unavailable === "off"
-                ? emptySentence(data, mode, false)
-                : "No skills yet. Write one with New skill, or teach a Bot a task."}
-            </PageEmpty>
+            <PageEmpty>{emptySentence(data)}</PageEmpty>
           ) : null
         ) : (
           <PageRows>
             {writtenRows}
             {learned.map((skill, index) => {
-              const open =
-                (setOpen.isPending && setOpen.variables?.name === skill.name
-                  ? setOpen.variables.open
-                  : undefined) ?? skill.open;
+              const open = skill.open;
+              // Only this skill's row waits on its own write.
+              const writing = skillsWriting.includes(skill.name);
               // A skill the person approved reaches other Bots only once an admin approves sharing it.
               const needsAdmin =
                 mode !== "closed" &&
@@ -395,9 +391,7 @@ export function LearningSharing({
                               checked={open}
                               // An open Skill can always be closed; opening one waits for an admin.
                               disabled={
-                                setOpen.isPending ||
-                                requestShare.isPending ||
-                                (!data.sharingAllowed && !open)
+                                writing || (!data.sharingAllowed && !open)
                               }
                               onCheckedChange={(checked) => {
                                 if (
@@ -428,7 +422,7 @@ export function LearningSharing({
                           </span>
                         ) : (
                           <Button
-                            disabled={requestShare.isPending}
+                            disabled={writing}
                             onClick={() => requestShare.mutate(skill.name)}
                             size="sm"
                             type="button"

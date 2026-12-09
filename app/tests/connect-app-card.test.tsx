@@ -125,8 +125,14 @@ function mounted(
       });
     if (url === "/api/plugins/arcade/verify") {
       verifierCalls.push(init ?? {});
-      // The verifier always answers with somewhere to go, which a manual redirect does not follow.
-      return new Response(null, { status: 303, headers: { location: "/" } });
+      // The verifier finished what was held, and sent the window to the app's page.
+      const landed = new Response("<!doctype html>", {
+        headers: { "content-type": "text/html" },
+      });
+      Object.defineProperty(landed, "url", {
+        value: "http://localhost/connections/srv_notion",
+      });
+      return landed;
     }
     if (url.endsWith("/deployment"))
       return json({
@@ -490,7 +496,8 @@ test("in OpenBot Desktop, coming back finishes a held consent in the background,
     expect(card.verifierCalls).toEqual([
       {
         credentials: "same-origin",
-        redirect: "manual",
+        // Followed, to read where the verifier sends the window, and whether it held anything.
+        redirect: "follow",
         // Naming this app, and what it understands, as every request to OpenBot does.
         headers: {
           [CLIENT_HEADER]: CLIENT_NAME,

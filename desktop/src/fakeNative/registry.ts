@@ -76,6 +76,7 @@ export const COMMANDS = [
   "show_openbot",
   "sign_in_to_copilotkit",
   "start_early_downloads",
+  "start_from_status_ended",
   "start_openbot_from_status",
   "start_stack",
   "stop_openbot_from_status",

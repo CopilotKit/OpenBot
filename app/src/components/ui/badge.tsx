@@ -5,29 +5,46 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 /*
- * shadcn's Badge, in its Base UI flavor. Two edits, both to the look (docs/app-guidelines.md):
- * the corner is `rounded-full`, the step for round things, where shadcn writes `rounded-4xl`; and
- * the `dark:` overrides are gone, since every token already carries its dark value.
+ * shadcn's Badge, in its Base UI flavor. Three edits, all to the look (docs/app-guidelines.md):
+ * the corner is `rounded-full`, the step for round things, where shadcn writes `rounded-4xl`; the
+ * `dark:` overrides are gone, since every token already carries its dark value; and keyboard focus
+ * is the button's solid ring, with no halo over it.
  *
- * `muted` and `warning` are ours, beside shadcn's variants and never in place of one: `muted` for a
- * quiet state ("Paused"), `warning` for one that wants a look ("needs review").
+ * `muted`, `success`, `warning` and `in-progress` are ours, beside shadcn's variants and never in
+ * place of one: `muted` for a quiet state ("Paused"), `success` for what worked or is working
+ * ("Connected"), `warning` for one that wants a look ("Needs review"), `in-progress` for one still
+ * going.
+ *
+ * A STATUS IS ITS COLOR'S WORDS ON ITS 10% TINT, as the design's kit draws every badge, in 12px
+ * regular words. tokens/tests/contrast.test.ts holds each status's words at 4.5:1 on its tint over
+ * the page, a card, a menu, a muted row and the sidebar, in light and dark; light `warning` is the
+ * kit's warning/25 so that it does on a muted row.
+ *
+ * A CHIP IS THE SAME BADGE, rendered as a link or a button (`render`). Only then does the pointer
+ * change it, its tint deepening to 12% as the design's chip does, and only then can the keyboard
+ * reach it. Disabled is half strength.
  */
 const badgeVariants = cva(
-  "inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-full border border-transparent px-2 py-0.5 text-xs font-medium whitespace-nowrap transition-all focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 aria-invalid:border-destructive aria-invalid:ring-destructive/20 [&>svg]:pointer-events-none [&>svg]:size-3!",
+  "inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-full border border-transparent px-2 py-0.5 text-xs font-normal whitespace-nowrap transition-all focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 aria-invalid:border-destructive [&>svg]:pointer-events-none [&>svg]:size-3!",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground [a]:hover:bg-primary/80",
+        default:
+          "bg-primary text-primary-foreground [a,button]:hover:bg-primary/80",
         secondary:
-          "bg-secondary text-secondary-foreground [a]:hover:bg-secondary/80",
+          "bg-secondary text-secondary-foreground [a,button]:hover:bg-secondary/80",
         destructive:
-          "bg-destructive/10 text-destructive focus-visible:ring-destructive/20 [a]:hover:bg-destructive/20",
+          "bg-destructive/10 text-destructive [a,button]:hover:bg-destructive/12",
         outline:
-          "border-border text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground",
-        ghost: "hover:bg-muted hover:text-muted-foreground",
-        link: "text-primary underline-offset-4 hover:underline",
+          "border-border text-foreground [a,button]:hover:bg-muted [a,button]:hover:text-muted-foreground",
+        ghost:
+          "[a,button]:hover:bg-muted [a,button]:hover:text-muted-foreground",
+        link: "text-primary underline-offset-4 [a,button]:hover:underline",
         muted: "bg-muted text-muted-foreground",
-        warning: "bg-warning/10 text-warning",
+        success: "bg-success/10 text-success [a,button]:hover:bg-success/12",
+        warning: "bg-warning/10 text-warning [a,button]:hover:bg-warning/12",
+        "in-progress":
+          "bg-in-progress/10 text-in-progress [a,button]:hover:bg-in-progress/12",
       },
     },
     defaultVariants: {

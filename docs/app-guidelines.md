@@ -17,11 +17,12 @@ one of the rules below is not merged.
 
 The scheme is the set of tokens in [`tokens/src/scheme.ts`](../tokens/src/scheme.ts), each with a
 light and a dark value and what it means: `background`, `foreground`, `card`, `popover`, `primary`,
-`secondary`, `muted`, `accent`, `destructive`, `success`, `warning`, `border`, `input` and `ring`,
-and the chart and sidebar sets.
+`secondary`, `muted`, `accent`, `destructive`, `success`, `warning`, `in-progress`, `border`,
+`input` and `ring`, and the chart and sidebar sets.
 
-The grays are Tailwind's slate. In light each gray is slate at its own lightness; in dark, slate's
-hue moves from 265 to 252 with 40% of its tint, since slate's own dark leans indigo and reads purple.
+The grays are quiet blue-grays, the neutrals of the design's UI kit. In light each sits on one of
+Tailwind slate's hues with a fainter tint, and the panel is a near-white with none; in dark every
+gray sits on one hue, 252, with a faint tint, since slate's own dark leans indigo and reads purple.
 CopilotKit's lavender marks only what it means: the `ring`, the selected sidebar row
 (`sidebar-accent`) and the empty pattern. `tokens/tests/slate.test.ts` holds both.
 
@@ -32,8 +33,9 @@ CopilotKit's lavender marks only what it means: the `ring`, the selected sidebar
   colored to decorate it or to make it stand out.
 - **A color means one thing.** `destructive` is for what deletes or what failed. `success` is for
   what worked, or is working. `warning` is for what needs the person: something waits on them, or
-  may not go as they expect. `ring` is for focus. If none of those is what you mean, the answer is
-  no color.
+  may not go as they expect. `in-progress` is for what is under way and has no outcome yet: a run,
+  a task or a step that hasn't finished. `ring` is for focus. If none of those is what you mean,
+  the answer is no color.
 - **The token has the dark value.** Write the class once. No `dark:` override of a color.
 - **Light and dark, both.** A token carries both values, so a screen drawn with tokens has both.
   Check both before you ask for a review.
@@ -55,7 +57,8 @@ copy, and the copies are written, never edited:
 | `desktop/src-tauri/src/first_paint.rs` (the window's color before the page draws) | RGB |
 | `mobile/src/scheme.ts` (OpenBot Mobile's old screens) | Hex, since React Native draws no `oklch()` |
 | `mobile/global.css` (OpenBot Mobile, under HeroUI Native's names) | CSS custom properties, light under `@variant light` and dark under `@variant dark` |
-| `app/public/manifest.webmanifest` (the web app on a phone's home screen or installed) | Hex, the light `background` only |
+| `app/public/manifest.webmanifest`, `app/public/manifest-staging.webmanifest` (the web app on a phone's home screen or installed) | Hex, the light `background` only |
+| `app/src/lib/artifacts/tokens.css` (the page a Bot builds as an artifact, which has none of the app's stylesheets) | CSS custom properties, light in `:root` and dark in `.dark`, with the app's `--radius` |
 
 To change a color: change it in `tokens/src/scheme.ts`, run `bun run tokens:generate`, and commit
 the scheme with every copy it rewrites. A copy inside a hand-written file sits between two marker
@@ -220,7 +223,8 @@ Native's, and builds its own only when neither fits. The development build shows
   it reaches. `src/icons.ts` imports each icon the app uses from its own file.
 - **HeroUI Native from its own paths:** `heroui-native/button`, never `heroui-native`, for the same
   reason.
-- **The look is the web app's.** Inter, Tabler at a 1.75 line, buttons as rounded rectangles
+- **The look is the web app's, in its own type and icons.** Inter and Tabler at a 1.75 line (the
+  web app and OpenBot Desktop use Figtree and Hugeicons), buttons as rounded rectangles
   rather than HeroUI's pills, rows as one card with hairline dividers and 32px icon tiles, the
   person's messages in a quiet bubble and a Bot's as plain text, and the message box the one
   control that lights while someone types.
@@ -242,7 +246,7 @@ Native's, and builds its own only when neither fits. The development build shows
   (the computer, the setup checklist, troubleshooting logs) and an admin's consoles stay on the web
   app.
 - **Notifications is one place**, a tab: everything that waits on the person, by kind: approvals
-  and questions from their Bots, what the Bots' check-ins found, and the tasks that wait. While
+  and questions from their Bots, what the Bots' proactivity found, and the tasks that wait. While
   this phone isn't told, its switch is the first row; once it is, the switch goes. Which kinds go
   where is Account, Notifications. The address `needs-you`, which a ping's notification opens,
   goes there.
@@ -358,25 +362,30 @@ changes, for every screen at once, in a change agreed first.
 1. **Colors.** Only the scheme's tokens, as above.
 2. **Type.** Figtree on Tailwind's own type scale, in whole pixels: `text-xs` is 12px, `text-sm`
    14px, `text-base` 16px and a page title's `text-2xl` 24px. Controls, rows and navigation are
-   `text-sm`; labels, times and counts are `text-xs`. The line under a row's name
-   (`ItemDescription`) is `text-sm` too, in `muted-foreground`: the name's weight and color set it
-   apart. No text size written by hand (`text-[13px]`).
-3. **Corners.** All from `--radius`, 10px, the design's radius base. Controls are `rounded-md`
-   (8px), cards and the page's panel `rounded-lg` (10px), menus, dialogs and the message box
-   `rounded-xl` (14px), round things `rounded-full`. `rounded-none` squares a part off. No other
-   step and no corner of its own (`rounded-[20px]`).
+   `text-sm`; labels (a table's column headings among them), times and counts are `text-xs`. A
+   button's label is semibold. The line under a row's name (`ItemDescription`) is `text-sm` too, in
+   `muted-foreground`: the name's weight and color set it apart. No text size written by hand
+   (`text-[13px]`).
+3. **Corners.** All from `--radius`, 12px, the design's radius base. Controls are `rounded-md`
+   (9.6px), cards and the page's panel `rounded-lg` (12px), menus, tooltips, dialogs and the
+   message box `rounded-xl` (16.8px), round things `rounded-full`. `rounded-none` squares a part
+   off. No other step and no corner of its own (`rounded-[20px]`).
 4. **Surfaces.** The frame (`sidebar`), the panel the page sits in (`background`), cards on it
    (`card`). A card has a hairline border in light and in dark. Every line (`border`, a field's
-   `input`, the sidebar's `sidebar-border`) is the text color at 10% in light and 12% in dark,
-   about 1.25:1 against a card in light and 1.38:1 in dark, so no line in the app is fainter than
-   another. A line is never the only cue of a control: a checkbox's edge is `muted-foreground`.
+   `input`, the sidebar's `sidebar-border`) is one opaque gray, the design's `Lines/border`:
+   #E7E7E8 in light and #2B323A in dark, about 1.24:1 against a card in light and 1.38:1 in dark,
+   fainter on a gray fill. That is a field's edge at rest: under the pointer it darkens to
+   `foreground/30`. An invalid field keeps its surface and takes a `destructive` edge, with no fill,
+   and a read-only one a `muted` fill. A line is never the only cue of a control: a checkbox's edge
+   is `muted-foreground`.
 5. **Shadows.** A shadow says how far something floats, as Linear draws it, and Tailwind's own
    steps only:
    - none for everything in the page: the panel, cards, rows, fields, the sidebar;
-   - `shadow-xs` for a control pressed on a surface: an outlined button, a switch's knob, the
-     chosen tab, a checkbox;
+   - `shadow-xs` for a control pressed on a surface: an outlined button, a switch's knob. A
+     checkbox, a radio and the chosen tab are flat;
    - `shadow-lg` and a border for what opens beside the thing that opened it: menus, selects,
-     popovers, tooltips, toasts;
+     popovers, toasts. A tooltip is flat, as the design draws it: its `foreground` fill sets it
+     apart;
    - `shadow-2xl` and a border for what sits over the app: dialogs, the command menu, sheets.
 
    Nothing else has a shadow, and none is written by hand.

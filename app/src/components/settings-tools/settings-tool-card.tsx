@@ -1,5 +1,6 @@
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import {
+  routinesToolOf,
   type SettingsApprovalBody,
   type SettingsToolCard,
   settingsArgs,
@@ -10,49 +11,100 @@ import {
   adminSettingsApprovalBodies,
   adminSettingsToolCards,
 } from "./settings-tool-cards-admin";
+import {
+  botSettingsApprovalBodies,
+  botSettingsToolCards,
+} from "./settings-tool-cards-bots";
 import { coreSettingsToolCards } from "./settings-tool-cards-core";
+import { docsSettingsToolCards } from "./settings-tool-cards-docs";
+import {
+  governanceSettingsApprovalBodies,
+  governanceSettingsToolCards,
+} from "./settings-tool-cards-governance";
+import { mineSettingsToolCards } from "./settings-tool-cards-mine";
+import { modelSettingsToolCards } from "./settings-tool-cards-model";
+import {
+  organizationSettingsApprovalBodies,
+  organizationSettingsToolCards,
+} from "./settings-tool-cards-organization";
 import {
   personalSettingsApprovalBodies,
   personalSettingsToolCards,
 } from "./settings-tool-cards-personal";
+import {
+  routinesApprovalBodies,
+  routinesToolCards,
+} from "./settings-tool-cards-routines";
+import {
+  skillsSettingsApprovalBodies,
+  skillsSettingsToolCards,
+} from "./settings-tool-cards-skills";
 
 /** Every settings card, by tool name. */
 const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...coreSettingsToolCards,
   ...personalSettingsToolCards,
   ...adminSettingsToolCards,
+  ...organizationSettingsToolCards,
+  ...modelSettingsToolCards,
+  ...skillsSettingsToolCards,
+  ...docsSettingsToolCards,
+  ...botSettingsToolCards,
+  ...governanceSettingsToolCards,
+  ...mineSettingsToolCards,
 };
 
 /** Every tool's own approval body, by tool name. */
 const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...personalSettingsApprovalBodies,
   ...adminSettingsApprovalBodies,
+  ...organizationSettingsApprovalBodies,
+  ...skillsSettingsApprovalBodies,
+  ...botSettingsApprovalBodies,
+  ...governanceSettingsApprovalBodies,
 };
 
 /** The settings app's half of a tool's ref (`openbot-settings/<tool>`). */
 const SETTINGS_REF_PREFIX = "openbot-settings/";
+/** The Routines app's half of a tool's ref (`routines/<tool>`). */
+const ROUTINES_REF_PREFIX = "routines/";
 
-/** The card for a call by this name, or null when it isn't a settings tool with one. */
+/** One of a registry's entries by its tool's name, never an inherited key. */
+function own<Value>(
+  registry: Readonly<Record<string, Value>>,
+  tool: string | null,
+): Value | null {
+  return tool && Object.hasOwn(registry, tool)
+    ? (registry[tool] ?? null)
+    : null;
+}
+
+/**
+ * The card for a call by this name, or null when it isn't a settings tool (or a Routines tool that
+ * does what a Routines screen does) with one.
+ */
 export function settingsToolCardFor(name: string): SettingsToolCard | null {
-  const tool = settingsToolOf(name);
-  return tool && Object.hasOwn(CARDS, tool) ? (CARDS[tool] ?? null) : null;
+  const settings = settingsToolOf(name);
+  if (settings) return own(CARDS, settings);
+  return own(routinesToolCards, routinesToolOf(name));
 }
 
 /**
  * A settings tool's own approval body, by the ref an approval names it by
- * (`openbot-settings/<tool>`), or null where it has none and the shared rows are drawn.
+ * (`openbot-settings/<tool>`, or `routines/<tool>` for a Routines tool), or null where it has none
+ * and the shared rows are drawn.
  */
 export function settingsApprovalBodyFor(
   toolRef: string,
 ): { tool: string; Body: SettingsApprovalBody } | null {
-  if (!toolRef.startsWith(SETTINGS_REF_PREFIX)) return null;
-  const tool = toolRef.slice(SETTINGS_REF_PREFIX.length);
-  const Body: SettingsApprovalBody | undefined = Object.hasOwn(
-    APPROVAL_BODIES,
-    tool,
-  )
-    ? APPROVAL_BODIES[tool]
-    : undefined;
+  const [prefix, bodies] = toolRef.startsWith(SETTINGS_REF_PREFIX)
+    ? [SETTINGS_REF_PREFIX, APPROVAL_BODIES]
+    : toolRef.startsWith(ROUTINES_REF_PREFIX)
+      ? [ROUTINES_REF_PREFIX, routinesApprovalBodies]
+      : [null, null];
+  if (!prefix || !bodies) return null;
+  const tool = toolRef.slice(prefix.length);
+  const Body = own(bodies, tool);
   return Body ? { tool, Body } : null;
 }
 
@@ -72,7 +124,7 @@ export function SettingsToolCall({
   /** Where this call sits in the conversation, for a card that may carry the task on. */
   place?: CardPlace;
 }) {
-  const tool = settingsToolOf(name);
+  const tool = settingsToolOf(name) ?? routinesToolOf(name);
   const Card = settingsToolCardFor(name);
   if (!tool || !Card) return null;
   const read = settingsResult(result);

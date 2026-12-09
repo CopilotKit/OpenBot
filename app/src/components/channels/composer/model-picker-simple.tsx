@@ -4,6 +4,7 @@ import {
   IconChevronDown,
   IconChevronRight,
   IconCpu,
+  IconPlus,
 } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,6 +19,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useConnectProviderAddress } from "@/lib/ai-connection/can-connect";
 import { connectionName } from "@/lib/ai-connection/describe";
 import { effortLabel, type ModelPick, shownEffort } from "@/lib/models/effort";
 import type { ManualMode } from "@/lib/models/picker-mode";
@@ -38,6 +40,7 @@ import { cn } from "@/lib/utils";
 import {
   AUTO_SAYS,
   AutoRow,
+  CONNECT_MORE,
   ConnectionMark,
   composerAlign,
   ManualModeChoice,
@@ -88,6 +91,93 @@ function ModelLine({
   );
 }
 
+/** A provider's button and the plus share one look: a square the size of an icon button. */
+const PROVIDER_BUTTON =
+  "relative flex size-9 shrink-0 items-center justify-center rounded-lg outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50";
+
+/**
+ * The row of providers over the slider: one button per connection, the one in use pressed, and, for
+ * whoever can connect another AI, a plus after them that goes straight to Settings → AI providers →
+ * Connect another AI (`useConnectProviderAddress`), as the plus beside All models' search does.
+ *
+ * With one connection the row is its mark and the plus, so the way to a second provider is in the
+ * picker the person already uses. Simplified is the picker most people see, and it once had no way
+ * to another provider: a tester with keys for three providers read it as one provider only. Nothing
+ * at all where there is neither a second provider nor a plus. Drawn in the open popup only, so who
+ * may connect is asked when the person opens the picker.
+ */
+function ProviderRow({
+  connections,
+  inUse,
+  onPick,
+  offerConnect,
+  listed,
+}: {
+  connections: CatalogueConnection[];
+  inUse: string | undefined;
+  /** Undefined with one connection: there is no other to switch to. */
+  onPick: ((connection: CatalogueConnection) => void) | undefined;
+  offerConnect: boolean;
+  /** The catalogue lists its connections: a server that keeps several. */
+  listed: boolean;
+}) {
+  const address = useConnectProviderAddress(offerConnect, listed);
+  if (connections.length < 2 && address === null) return null;
+  return (
+    <fieldset className="m-0 flex min-w-0 flex-wrap justify-center gap-1 border-0 p-0">
+      <legend className="sr-only">AI providers</legend>
+      {connections.map((one) => {
+        const name = connectionName(one);
+        const on = one.id === inUse;
+        return (
+          <Tooltip key={one.id}>
+            <TooltipTrigger
+              render={
+                <button
+                  aria-disabled={one.ready ? undefined : true}
+                  aria-label={one.ready ? name : `${name}, can't run now`}
+                  aria-pressed={on}
+                  className={cn(
+                    PROVIDER_BUTTON,
+                    on && "bg-muted",
+                    !one.ready && "opacity-50",
+                  )}
+                  onClick={() => onPick?.(one)}
+                  type="button"
+                />
+              }
+            >
+              <ConnectionMark connection={one} />
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              {one.ready
+                ? name
+                : (one.problem?.detail ?? `${name} can't run now.`)}
+            </TooltipContent>
+          </Tooltip>
+        );
+      })}
+      {address === null ? null : (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              // A link: it opens a page of its own, and leaves the conversation as a link does.
+              <a
+                aria-label={CONNECT_MORE}
+                className={cn(PROVIDER_BUTTON, "text-muted-foreground")}
+                href={address}
+              />
+            }
+          >
+            <IconPlus aria-hidden className="size-4" />
+          </TooltipTrigger>
+          <TooltipContent side="top">{CONNECT_MORE}</TooltipContent>
+        </Tooltip>
+      )}
+    </fieldset>
+  );
+}
+
 /**
  * The model picker in Auto and Simplified (lib/models/picker-mode.ts), one popup for both, with the
  * Auto switch at its top.
@@ -99,9 +189,10 @@ function ModelLine({
  *
  * SIMPLIFIED: a slider of five sizes, Extra small to Extra large, on one provider, as ChatGPT draws its
  * thinking slider. The sizes and what each runs are lib/models/sizes.ts. Over the slider, the size and
- * the model it runs, and a row of providers where several are connected; another provider keeps the
- * size. A pick made in All models that no size runs is shown by its size where its model says one,
- * and by its name where it doesn't; moving the slider picks a size again.
+ * the model it runs, and a row of providers where several are connected, with a plus to connect
+ * another (`ProviderRow`); another provider keeps the size. A pick made in All models that no size
+ * runs is shown by its size where its model says one, and by its name where it doesn't; moving the
+ * slider picks a size again.
  *
  * In Simplified the trigger says the maker's mark and the size ("Large"); its tooltip and accessible
  * name say the model and effort. Each size the slider settles on is picked at once and the popup stays
@@ -123,12 +214,15 @@ export function SimplePicker({
   showValue,
   disabled,
   stopped,
+  connectMore,
   className,
   defaultOpen,
   onOpenChange,
 }: {
   mode: "auto" | "simplified";
   catalogue: ModelCatalogue;
+  /** Whether the providers row may offer "Connect more providers" (the picker's `connectMore`). */
+  connectMore: boolean;
   /** Several connections, the default first; empty with one. */
   connections: CatalogueConnection[];
   defaultConnection?: string;
@@ -312,44 +406,22 @@ export function SimplePicker({
               mode="simplified"
               onModeChange={onModeChange}
             />
-            {providers ? (
-              <fieldset className="m-0 flex min-w-0 flex-wrap justify-center gap-1 border-0 p-0">
-                <legend className="sr-only">AI providers</legend>
-                {connections.map((one) => {
-                  const name = connectionName(one);
-                  const on = one.id === connection?.id;
-                  return (
-                    <Tooltip key={one.id}>
-                      <TooltipTrigger
-                        render={
-                          <button
-                            aria-disabled={one.ready ? undefined : true}
-                            aria-label={
-                              one.ready ? name : `${name}, can't run now`
-                            }
-                            aria-pressed={on}
-                            className={cn(
-                              "relative flex size-9 shrink-0 items-center justify-center rounded-lg outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
-                              on && "bg-muted",
-                              !one.ready && "opacity-50",
-                            )}
-                            onClick={() => pickProvider(one)}
-                            type="button"
-                          />
-                        }
-                      >
-                        <ConnectionMark connection={one} />
-                      </TooltipTrigger>
-                      <TooltipContent side="top">
-                        {one.ready
-                          ? name
-                          : (one.problem?.detail ?? `${name} can't run now.`)}
-                      </TooltipContent>
-                    </Tooltip>
-                  );
-                })}
-              </fieldset>
-            ) : null}
+            <ProviderRow
+              connections={
+                providers
+                  ? connections
+                  : // One connection: its mark alone, in use, so the plus beside it reads as "another".
+                    catalogue.connections?.length === 1
+                    ? catalogue.connections
+                    : []
+              }
+              inUse={
+                providers ? connection?.id : catalogue.connections?.[0]?.id
+              }
+              listed={catalogue.connections !== undefined}
+              offerConnect={connectMore}
+              onPick={providers ? pickProvider : undefined}
+            />
             <div className="flex flex-col items-center gap-1 text-center">
               <PopoverTitle className="font-semibold text-base">
                 {heading}

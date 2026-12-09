@@ -7,8 +7,10 @@ COPY agent-mastra/package.json agent-mastra/bun.lock ./
 RUN bun install --frozen-lockfile
 
 COPY shared/listen-port.ts /shared/listen-port.ts
+COPY shared/model-pass.ts /shared/model-pass.ts
 COPY shared/model-providers.ts /shared/model-providers.ts
 COPY shared/model-providers.json /shared/model-providers.json
+COPY shared/plan-reminder.ts /shared/plan-reminder.ts
 COPY agent-mastra/src ./src
 
 # Built at image time, not at start: `mastra start` runs a bundle, and building on every container

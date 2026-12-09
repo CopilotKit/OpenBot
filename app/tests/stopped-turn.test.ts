@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { AgentThreadLockedError } from "@copilotkit/react-core/v2";
 import {
+  asksToCarryOn,
   BOT_CANNOT_RUN,
   BOT_CANNOT_RUN_MESSAGE_NOT_SENT,
   CONNECT_NOT_OPENED,
@@ -7,10 +9,13 @@ import {
   failedRunReason,
   laterRunFailure,
   RUN_NOT_STARTED,
+  STOPPED_UNNAMED,
   stoppedReason,
+  THREAD_BUSY,
   TURN_CUT_OFF,
   TURN_INTERRUPTED,
   TURN_REFUSED,
+  threadBusy,
 } from "../src/lib/copilot/stopped-turn";
 
 /**
@@ -117,6 +122,68 @@ describe("a later run of a turn that fails", () => {
     expect(
       laterRunFailure(new Error("signal is aborted without reason")),
     ).toBeNull();
+  });
+});
+
+/*
+ * FOUND ON OPENBOT CLOUD, 2026-12-05: a turn sent while the stopped run before it still held the
+ * conversation ended "Thread 0b7e2c1a-4f3d-4e8a-9c21-6d5f8a3b2e10 is locked", word for word, under
+ * the person's message.
+ */
+describe("a run refused because the conversation still had a run going", () => {
+  test("is known in both shapes the client reports it, and in no other", () => {
+    // Through the backend's event store: CopilotKit's client, on the runtime's 409.
+    expect(
+      threadBusy(
+        new AgentThreadLockedError("0b7e2c1a-4f3d-4e8a-9c21-6d5f8a3b2e10"),
+      ),
+    ).toBe(true);
+    expect(threadBusy(new AgentThreadLockedError())).toBe(true);
+    // Over the runtime's own event stream: its RUN_ERROR, and that RUN_ERROR's words.
+    expect(
+      threadBusy({
+        type: "RUN_ERROR",
+        message: "Thread already running",
+        code: "THREAD_ALREADY_RUNNING",
+      }),
+    ).toBe(true);
+    expect(threadBusy("Thread already running")).toBe(true);
+    for (const other of [
+      new Error("The endpoint refused the connection"),
+      "Thread access denied",
+      "REST run request failed: Failed to fetch",
+      undefined,
+    ])
+      expect([other, threadBusy(other)]).toEqual([other, false]);
+  });
+
+  test("is said in plain words with a way on, never with the conversation's id", () => {
+    const said = stoppedReason(
+      new AgentThreadLockedError("0b7e2c1a-4f3d-4e8a-9c21-6d5f8a3b2e10"),
+    );
+    expect(said).toBe(THREAD_BUSY);
+    expect(said).not.toContain("0b7e2c1a");
+    expect(asksToCarryOn(said)).toBe(true);
+    expect(stoppedReason("Thread already running")).toBe(THREAD_BUSY);
+    // A later run of a turn refused the same way.
+    expect(
+      laterRunFailure(
+        new AgentThreadLockedError("0b7e2c1a-4f3d-4e8a-9c21-6d5f8a3b2e10"),
+      ),
+    ).toBe(THREAD_BUSY);
+  });
+});
+
+describe("words from upstream that name something by its id", () => {
+  test("are never said to a person", () => {
+    for (const raw of [
+      "Run 0f9c2e7a-41b3-4c1d-9a8e-2b6f1d3c4e5a not found",
+      "Thread 0b7e2c1a-4f3d-4e8a-9c21-6d5f8a3b2e10 has no runner",
+    ])
+      expect([raw, stoppedReason(new Error(raw))]).toEqual([
+        raw,
+        STOPPED_UNNAMED,
+      ]);
   });
 });
 

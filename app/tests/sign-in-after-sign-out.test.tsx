@@ -274,7 +274,7 @@ test("signed out of an organization that isn't default, the sign-in screen shows
   await view.findByRole(
     "link",
     // OpenBot Cloud's sign-in screen (components/auth/cloud-sign-in.tsx).
-    { name: "Sign in or create an account" },
+    { name: "Sign in or start a free trial" },
     { timeout: 5_000 },
   );
   expect(router.state.location.pathname).toBe("/sign");

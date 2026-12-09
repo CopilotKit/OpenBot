@@ -13,11 +13,13 @@ import { TaskBoardRow } from "@/components/tasks/task-row";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import { botsByIdQueryOptions } from "@/lib/agents/queries";
+import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { isHeld, loadFailure, unavailableSaid } from "@/lib/load-failure";
 import {
   type ProactiveSetting,
   proactiveSettingsQueryOptions,
+  watchedSubject,
 } from "@/lib/proactive";
 import type { ReadFailure } from "@/lib/read-failure";
 import { relativeTime } from "@/lib/relative-time";
@@ -26,8 +28,21 @@ import { cn } from "@/lib/utils";
 import { useNeedsYou } from "./needs-you";
 import { StalledHandoffBoardRow, useStalledHandoffs } from "./stalled-handoffs";
 
-/** How many of one Bot's finds show before the rest open in place. */
-const FINDS_SHOWN = 3;
+/**
+ * How many of one Bot's rows show before the rest open in place under "Show N more", for what waits
+ * on the person and for what its check-ins found alike: the fold the Needs you card already had.
+ */
+const ROWS_SHOWN = 3;
+/**
+ * How many Bots each half shows before the rest open in place under "Show N more Bots".
+ *
+ * A LONG BOARD STAYS SHORT. Every waiting item was drawn at once: 161 rows on one test board, with the
+ * Bots themselves pages below it. Each Bot's card now opens on its first few rows and each half on
+ * its first few Bots, the way grouped notifications stack by app and open in place, so the first
+ * screen is the same few rows whatever the count. Nothing is dropped: every row is a click away, and
+ * the counts in the header and the badges are of everything, folded or not.
+ */
+const BOTS_SHOWN = 3;
 
 /**
  * Everything waiting on the person, in two halves, each grouped under the Bot it came from.
@@ -42,9 +57,13 @@ const FINDS_SHOWN = 3;
  * its check-ins watch. Given a Bot (its own page), there is one group of each.
  */
 export function NeedsYouBoard({ agentId }: { agentId?: string }) {
-  const agents = useQuery(agentListQueryOptions());
   const settings = useQuery(proactiveSettingsQueryOptions());
   const list = useNeedsYou(agentId);
+  // Which Bot is the person's Chief of Staff, for its header: asked only once there are finds to head.
+  const chiefOfStaffId = useQuery({
+    ...chiefOfStaffQueryOptions(),
+    enabled: list.items.length > 0,
+  }).data?.chiefOfStaff?.botId;
   // A question or an action waiting in a task's own conversation is that task waiting: one row.
   const waiting = useWaitingByBot(
     agentId,
@@ -65,25 +84,46 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
    */
   const waitingOn = useWaitingOnYou();
   const waitingCount = waitingOn(agentId);
-  const blocked = new Map(waiting.byBot);
+  /*
+   * WHAT WAITS COMES FIRST. A Bot's card shows its first few rows (ROWS_SHOWN), so a row that waits on
+   * the person (a question, an action, a task to review, answer or try again, a stalled hand-off) is
+   * put before one that doesn't (a task still working): the fold never hides something to decide
+   * behind something only to watch. Questions and actions already wait (`useWaitingByBot`).
+   */
+  const blocked = new Map<
+    string,
+    { rows: ReactNode[]; working: ReactNode[]; times: string[] }
+  >();
+  const groupOf = (botId: string) => {
+    const group = blocked.get(botId) ?? { rows: [], working: [], times: [] };
+    blocked.set(botId, group);
+    return group;
+  };
+  for (const [botId, { rows, times }] of waiting.byBot) {
+    const group = groupOf(botId);
+    group.rows.push(...rows);
+    group.times.push(...times);
+  }
   for (const listed of list.tasks) {
-    const group = blocked.get(listed.task.agentId) ?? { rows: [], times: [] };
-    group.rows.push(
+    const group = groupOf(listed.task.agentId);
+    const row = (
       <TaskBoardRow
         held={
           listed.status === "needs_input" ? heldAnswer(listed.task) : undefined
         }
         key={`task-${listed.task.id}`}
         listed={listed}
-      />,
+      />
     );
     // Only what waits on the person says how long it has waited.
-    if (countsAsWaiting(listed)) group.times.push(listed.task.updatedAt);
-    blocked.set(listed.task.agentId, group);
+    if (countsAsWaiting(listed)) {
+      group.rows.push(row);
+      group.times.push(listed.task.updatedAt);
+    } else group.working.push(row);
   }
   // A hand-off that ran out of tries waits on the person too, and the badge counts it.
   for (const stalled of stalledHandoffs) {
-    const group = blocked.get(stalled.botId) ?? { rows: [], times: [] };
+    const group = groupOf(stalled.botId);
     group.rows.push(
       <StalledHandoffBoardRow
         key={`handoff-${stalled.item.id}`}
@@ -91,11 +131,18 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
       />,
     );
     group.times.push(stalled.item.at);
-    blocked.set(stalled.botId, group);
   }
+  // Bots with something waiting on the person before Bots with only work under way, for the same reason.
+  const blockedGroups = [...blocked].sort(
+    ([, a], [, b]) => Number(b.times.length > 0) - Number(a.times.length > 0),
+  );
   const found = new Map<string, typeof list.items>();
   for (const item of list.items)
     found.set(item.botId, [...(found.get(item.botId) ?? []), item]);
+  // Only the Bots on the board, by id: never every Bot the person reaches.
+  const agents = useQuery(
+    botsByIdQueryOptions([...blocked.keys(), ...found.keys()]),
+  );
 
   /*
    * Each read that failed, said on its own whatever else loaded. A failed read is never "nothing
@@ -110,7 +157,7 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
     { key: "tasks", what: "tasks", failure: list.failures.tasks },
     {
       key: "check-ins",
-      what: "check-in findings",
+      what: "what your Bots found",
       failure: list.failures.checkIns,
     },
   ].flatMap(({ failure, ...source }) =>
@@ -170,7 +217,7 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
         ) : null}
         {blocked.size ? (
           <Half title={waitingCount ? "Waiting on you" : "Your tasks"}>
-            {[...blocked].map(([botId, group]) => (
+            {blockedGroups.map(([botId, group]) => (
               <BotGroup
                 bot={bot(botId)}
                 botId={botId}
@@ -190,19 +237,30 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
                     : undefined
                 }
               >
-                {group.rows}
+                {[...group.rows, ...group.working]}
               </BotGroup>
             ))}
           </Half>
         ) : null}
         {found.size ? (
-          <Half title="From check-ins">
+          <Half title="From proactivity">
             {[...found].map(([botId, items]) => {
+              /*
+               * What its check-ins watch, never the Bot's own name again: the Chief of Staff's
+               * check-in once had its name as its subject, and the header read "Chief of Staff ·
+               * watching Chief of Staff". The Chief of Staff watches no one thing; it looks across
+               * the person's Bots, and says so.
+               */
               const watched = [
                 ...new Set(
                   items
-                    .map((item) => settingOf(item.checkInId)?.subject)
-                    .filter((subject): subject is string => Boolean(subject)),
+                    .map((item) =>
+                      watchedSubject(
+                        settingOf(item.checkInId)?.subject,
+                        bot(botId)?.name,
+                      ),
+                    )
+                    .filter(Boolean),
                 ),
               ];
               return (
@@ -212,9 +270,11 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
                   items={items}
                   key={botId}
                   note={
-                    watched.length
-                      ? `watching ${watched.join(", ")}`
-                      : "from its check-ins"
+                    botId === chiefOfStaffId
+                      ? "looking across your Bots"
+                      : watched.length
+                        ? `watching ${watched.join(", ")}`
+                        : "from its proactivity"
                   }
                   settingOf={settingOf}
                 />
@@ -265,18 +325,37 @@ function ReadFailureNotice({
   );
 }
 
-function Half({ title, children }: { title: string; children: ReactNode }) {
+/** One half of the board: its first few Bots' cards, the rest a click away. */
+function Half({ title, children }: { title: string; children: ReactNode[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const folded = expanded ? 0 : Math.max(0, children.length - BOTS_SHOWN);
   return (
     <div className="flex flex-col gap-2">
       <h3 className="font-semibold text-muted-foreground text-xs">{title}</h3>
-      <div className="flex flex-col gap-3">{children}</div>
+      <div className="flex flex-col gap-3">
+        {folded ? children.slice(0, BOTS_SHOWN) : children}
+        {folded ? (
+          <Button
+            className="self-start text-muted-foreground"
+            onClick={() => setExpanded(true)}
+            size="sm"
+            variant="outline"
+          >
+            Show {folded} more {folded === 1 ? "Bot" : "Bots"}
+            <IconChevronDown />
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 }
 
 type GroupBot = { name: string; avatarSeed: string } | undefined;
 
-/** One Bot's rows in a bordered card, opened by its orb, its name and a note on what they are. */
+/**
+ * One Bot's rows in a bordered card, opened by its orb, its name and a note on what they are: the
+ * first few rows, the rest a click away.
+ */
 function BotGroup({
   bot,
   botId,
@@ -288,6 +367,21 @@ function BotGroup({
   note?: string;
   children: ReactNode[];
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const folded = expanded ? 0 : Math.max(0, children.length - ROWS_SHOWN);
+  const rows = folded ? children.slice(0, ROWS_SHOWN) : children;
+  if (folded)
+    rows.push(
+      <button
+        className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-muted-foreground text-sm outline-none hover:bg-muted focus-visible:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+        key="more"
+        onClick={() => setExpanded(true)}
+        type="button"
+      >
+        Show {folded} more
+        <IconChevronDown className="size-4" />
+      </button>,
+    );
   const name = bot?.name ?? "Your Bot";
   return (
     <Card
@@ -307,7 +401,7 @@ function BotGroup({
         ) : null}
       </div>
       <div className="flex flex-col">
-        {children.map((row, index) => (
+        {rows.map((row, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: rows carry their own keys inside.
           <Fragment key={index}>
             {/* Short of each edge, lined up with the rows' text, as PageRows draws them. */}
@@ -320,7 +414,7 @@ function BotGroup({
   );
 }
 
-/** One Bot's finds, the newest few with the rest a click away. */
+/** One Bot's finds, newest first, the newest few with the rest a click away (`BotGroup`). */
 function FoundGroup({
   bot,
   botId,
@@ -334,10 +428,7 @@ function FoundGroup({
   items: ReturnType<typeof useNeedsYou>["items"];
   settingOf: (id: string | null | undefined) => ProactiveSetting | undefined;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const folded = expanded ? 0 : Math.max(0, items.length - FINDS_SHOWN);
-  const shown = folded ? items.slice(0, FINDS_SHOWN) : items;
-  const rows: ReactNode[] = shown.map((item) => (
+  const rows: ReactNode[] = items.map((item) => (
     <SuggestionRow
       botName={bot?.name ?? "Your Bot"}
       inGroup
@@ -346,18 +437,6 @@ function FoundGroup({
       suggestion={item}
     />
   ));
-  if (folded)
-    rows.push(
-      <button
-        className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-muted-foreground text-sm outline-none hover:bg-muted focus-visible:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
-        key="more"
-        onClick={() => setExpanded(true)}
-        type="button"
-      >
-        Show {folded} more
-        <IconChevronDown className="size-4" />
-      </button>,
-    );
   return (
     <BotGroup bot={bot} botId={botId} note={note}>
       {rows}

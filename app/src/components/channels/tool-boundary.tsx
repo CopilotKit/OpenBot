@@ -1,24 +1,39 @@
+import { readToolName } from "@openbot/shared/tool-name";
 import { Component, type ReactNode } from "react";
 import { ArgumentsArrivingContext } from "@/components/gallery/streaming";
+import { reportAppError } from "@/lib/error-reporting";
 
 /**
  * A component that throws must not take the conversation with it.
  *
  * Browser-authored components render in the transcript from model-supplied arguments, sometimes
- * while a tool call is still streaming. A render failure is isolated to the component card and shown
- * as a user-readable failure line; stacks stay in the developer console.
+ * while a tool call is still streaming. A render failure is isolated to the component card.
+ *
+ * WHAT TAKES ITS PLACE IS THE CALL'S PLAIN LINE (`fallback`), as Claude, ChatGPT and Cursor do with
+ * a tool result their interface can't draw: the call is still listed by its name, and its answer
+ * still opens under it. Only when the plain line fails too does the failure line stand in, and it
+ * names the call as the app does ("Slack · Find channels", `toolCallName`). It printed the id the
+ * model was offered (`mcp__composio-slack__SLACK_FIND_CHANNELS`), which means nothing to a person.
+ *
+ * A FAILURE ON A FINISHED CALL IS TOLD TO OPENBOT (`reportAppError`), stack and all. It was only
+ * written to the console of the person's window, so the one in OpenBot Desktop reported on 8
+ * December 2026 left no trace anywhere it could be read.
  */
 export class ToolRenderBoundary extends Component<
   {
+    /** The call or card as a person reads it: `toolCallName` for a tool call. */
     name: string;
     children: ReactNode;
     /**
-     * Changes when the call's arguments do. A card that failed on arguments still streaming gets
-     * another chance with the next chunk, because half an argument list is often what it choked on.
+     * Changes when what the card draws from does: the call's arguments, and its result. A card that
+     * failed gets another chance with new input, because half an argument list is often what it
+     * choked on, and a call drawn while it ran is drawn again from its answer.
      */
     resetKey?: unknown;
-    /** The call is complete: a failure now is about the arguments themselves, and it stays. */
+    /** The call is complete: a failure now is about what it was given, and it stays until that changes. */
     final?: boolean;
+    /** Drawn in place of a card that failed. Wrap each part in a boundary of its own. */
+    fallback?: ReactNode;
   },
   { failed: boolean; failedFinal: boolean; key: unknown }
 > {
@@ -36,20 +51,30 @@ export class ToolRenderBoundary extends Component<
     state: { failed: boolean; failedFinal: boolean; key: unknown },
   ) {
     if (props.resetKey === state.key) return null;
-    if (state.failed && !state.failedFinal && props.resetKey !== undefined) {
-      return { key: props.resetKey, failed: false };
+    /*
+     * NEW INPUT, ANOTHER TRY, finished or not. A failure on a finished call stayed for good, and a
+     * finished call's arguments never change, so a card that threw once while its call ran was the
+     * failure line for the rest of the conversation even after its answer came.
+     */
+    if (state.failed && props.resetKey !== undefined) {
+      return { key: props.resetKey, failed: false, failedFinal: false };
     }
     return { key: props.resetKey };
   }
 
   componentDidCatch(error: unknown) {
-    this.setState({ failedFinal: Boolean(this.props.final) });
-    // Keep stack details out of the conversation while preserving them for component authors.
+    const final = Boolean(this.props.final);
+    this.setState({ failedFinal: final });
+    // Kept out of the conversation, and kept for whoever fixes it.
     console.error(
       "[gallery] a component failed to render",
       this.props.name,
       error,
     );
+    // Half an argument list is expected to fail, and gets another chance: only a failure with no next
+    // chunk to wait for is told.
+    if (final || this.props.resetKey === undefined)
+      reportAppError("error_boundary", error);
   }
 
   render() {
@@ -67,6 +92,7 @@ export class ToolRenderBoundary extends Component<
       return null;
     }
     if (this.state.failed) {
+      if (this.props.fallback !== undefined) return this.props.fallback;
       return (
         <p className="my-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
           Couldn't show <span className="font-medium">{this.props.name}</span>.
@@ -76,6 +102,27 @@ export class ToolRenderBoundary extends Component<
     }
     return this.props.children;
   }
+}
+
+/**
+ * A tool call as the app names it, for a line that can't draw it: "Slack · Find channels", the app
+ * and then the action, or the action alone ("Search the web"). From `readToolName`, the name every
+ * step and line in the transcript reads, so a call is never called two things.
+ */
+export function toolCallName(name: string): string {
+  const { label, detail } = readToolName(name);
+  return detail ? `${detail} · ${label}` : label;
+}
+
+/**
+ * What a card draws from, as one value: its arguments, and its result once it has one. The boundary
+ * tries again whenever this changes (`resetKey`).
+ */
+export function toolCallInput(
+  args: string,
+  result: string | undefined,
+): string {
+  return result === undefined ? args : `${args}\u0000${result}`;
 }
 
 /**

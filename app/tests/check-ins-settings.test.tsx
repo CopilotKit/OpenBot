@@ -125,7 +125,7 @@ test("turning check-ins off for all Bots saves it and says so", async () => {
   serving();
   const view = await draw(<CheckInsSection />);
   const toggle = await view.findByRole("switch", {
-    name: "Check-ins for all your Bots",
+    name: "Proactivity for all your Bots",
   });
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   expect(
@@ -143,7 +143,7 @@ test("turning check-ins off for all Bots saves it and says so", async () => {
     ]),
   );
   expect(
-    await view.findByText("Off. None of your Bots check in for you."),
+    await view.findByText("Off. None of your Bots look for what needs you."),
   ).toBeTruthy();
   expect(toggle.getAttribute("aria-checked")).toBe("false");
 });
@@ -172,7 +172,7 @@ test("turned off by an admin, the switch says who and can't be turned back on", 
   const view = await draw(<CheckInsSection />);
   expect(await view.findByText("Turned off by your admin.")).toBeTruthy();
   const toggle = view.getByRole("switch", {
-    name: "Check-ins for all your Bots",
+    name: "Proactivity for all your Bots",
   });
   expect(toggle.getAttribute("aria-checked")).toBe("false");
   expect(toggle.hasAttribute("data-disabled")).toBe(true);
@@ -183,7 +183,7 @@ test("a Bot's own check-ins say they are off for all your Bots, and won't run no
   serving();
   const view = await draw(<ProactiveResearchSettings agentId="expenses" />);
   expect(
-    await view.findByText(/You turned off check-ins for all your Bots in/),
+    await view.findByText(/You turned off proactivity for all your Bots in/),
   ).toBeTruthy();
   const link = view.getByRole("link", { name: "Notifications" });
   expect(link.getAttribute("href")).toBe("/settings/notifications");
@@ -197,7 +197,7 @@ test("a Bot's own check-ins say an admin turned them off", async () => {
   serving();
   const view = await draw(<ProactiveResearchSettings agentId="expenses" />);
   expect(
-    await view.findByText("Your admin turned off check-ins for you."),
+    await view.findByText("Your admin turned off proactivity for you."),
   ).toBeTruthy();
   expect(
     view.getByText("Every hour · Tells you · Turned off by your admin"),

@@ -58,7 +58,11 @@ import { BotBrowserBar } from "./bot-browser";
 import { ComputerBlocked } from "./computer-blocked";
 import { ComputerControlButton } from "./computer-controls";
 import { ComputerStarting, ComputerTrouble } from "./computer-starting";
-import { LiveScreen, type LiveScreenHandle } from "./live-screen";
+import {
+  LiveScreen,
+  type LiveScreenHandle,
+  SHARPEST_FRAME_WIDTH,
+} from "./live-screen";
 import { useElementVisible, usePageVisible } from "./preview-visibility";
 
 /** Explicit blank-browser URLs use placeholder artwork; missing URL fields are treated as real pages. */
@@ -320,6 +324,7 @@ function BrowserWindow({
   botId,
   bar,
   aspectRatio,
+  minWidth,
   onNavigated,
   start,
   end,
@@ -332,8 +337,13 @@ function BrowserWindow({
   botId: string;
   /** The Bot's browser as this person sees it; undefined until it first answers, when the page is drawn barless. */
   bar: BotBrowserApiState | undefined;
-  /** The page's shape, width over height: the browser behind it has a fixed one. */
+  /**
+   * The page's shape, width over height, as the page drawn in the window has it: the one the live screen's frames say,
+   * which is not always the browser's usual 1280 by 800 (a sign-in window a page opens is taller than it is wide).
+   */
   aspectRatio: number;
+  /** The narrowest the window is drawn, whatever its page's shape, so it is never a sliver (`fittedWidth`). */
+  minWidth: number;
   /** An address typed in the bar went: the keyboard goes back to the page. */
   onNavigated: () => void;
   /**
@@ -351,9 +361,21 @@ function BrowserWindow({
 }) {
   const space = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
-  const width = useFittedWidth(space, frame, aspectRatio, { shown: live });
+  // Never wider than its page draws the Bot's screen 1:1, so the browser stretches no frame (`SHARPEST_FRAME_WIDTH`).
+  /*
+   * Sized for the page actually drawn in it. It was sized for 1280 by 800 whatever the page, and a page taller than
+   * that (Google's sign-in window, reported from OpenBot Desktop 8 Dec 2026) read as bars taller than the room, so the
+   * window came out no width at all: a white line over the dimmed app. The floor is what stops a shape it is not told
+   * of ever doing that again.
+   */
+  const width = useFittedWidth(space, frame, aspectRatio, {
+    shown: live,
+    minWidth,
+    sharpest: SHARPEST_FRAME_WIDTH,
+  });
   const tallest = useFullWidthHeight(space, frame, aspectRatio, {
     shown: live,
+    sharpest: SHARPEST_FRAME_WIDTH,
   });
   if (!live) return children;
   return (
@@ -493,6 +515,8 @@ export function ComputerView({
   /** The full-size view's live screen, which the bar hands the keyboard back to once an address goes. */
   const screen = useRef<LiveScreenHandle>(null);
   const [streamProblem, setStreamProblem] = useState<string | null>(null);
+  /** The live page's shape, width over height, as its frames say (`LiveScreen`'s `onPageRatio`). */
+  const [livePageRatio, setLivePageRatio] = useState<number | null>(null);
   /** A dropped live stream being retried on its own. A badge, never the overlay. */
   const [reconnecting, setReconnecting] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
@@ -997,6 +1021,10 @@ export function ComputerView({
    * about the page and a placeholder over it would be the view arguing with them.
    */
   const showLiveScreen = !settled && (showScreen || driving);
+  /** The shape the full-size view draws its page at: the live page's own while it is live, the browser's usual else. */
+  const pageRatio = showLiveScreen
+    ? (livePageRatio ?? aspectRatio)
+    : aspectRatio;
   /** A computer that can't be reached, or has gone past the wait, said over the tile in place of its screen. */
   const troubleShown =
     !showScreen && !settled && !startBlocked && shownProblem !== null;
@@ -1163,24 +1191,22 @@ export function ComputerView({
   );
 
   /**
-   * A line under the browser's toolbar saying who has the wheel: the person, someone else, the Bot asking for them, the
-   * wheel changing hands, or the Bot simply using its browser. That last says what the person can't do yet and how to:
-   * watching, the address, the tabs and the page take nothing, and without a word a person clicking + or scrolling the
-   * page took it for broken. Wrapped, never cut short: on a phone the sentence was "Click and type on t…", and the
-   * reason after it, the one thing the person was handed the wheel to do, was not shown. Or why the Bot's browser could
-   * not be read.
+   * A line under the browser's toolbar, only when it says what the toolbar can't: what the Bot asked the person to do
+   * (while it asks, and once they hold the wheel for it), that someone else holds the wheel, or why the Bot's browser
+   * could not be read.
+   *
+   * Who holds the wheel is the toolbar's to say, by Take control or Hand back, and the wheel changing hands is said
+   * under that button. A press on the page while the Bot drives asks whether to take it (`offer`). A line repeating
+   * all that ("You have control. Click and type on the page.", "The Bot has control. Take control to click, type or
+   * scroll.") stood between the toolbar and the page every time the view opened, and said nothing new.
+   *
+   * Wrapped, never cut short: on a phone the reason, the one thing the person was handed the wheel to do, was cut off
+   * after "Click and type on t…".
    */
-  const wheelNotice = control?.transitioning ? (
-    <span className="text-muted-foreground">
-      {someoneElse
-        ? "Finishing the current action…"
-        : "Finishing the current action before giving you control…"}
-    </span>
-  ) : driving ? (
-    <span className="text-muted-foreground">
-      You have control. Click and type on the page.
-      {drivingReason ? ` ${drivingReason}` : null}
-    </span>
+  const wheelNotice = control?.transitioning ? null : driving ? (
+    drivingReason ? (
+      <span className="text-muted-foreground">{drivingReason}</span>
+    ) : null
   ) : someoneElse ? (
     <span className="text-muted-foreground">Someone else has control.</span>
   ) : control?.requested ? (
@@ -1197,11 +1223,7 @@ export function ComputerView({
         "Couldn't load the Bot's browser. Close this and open it again.",
       )}
     </span>
-  ) : startBlocked || !control ? null : (
-    <span className="text-muted-foreground">
-      {`${name ?? "The Bot"} has control. Take control to click, type or scroll.`}
-    </span>
-  );
+  ) : null;
 
   const polledScreen = showScreen ? (
     <img
@@ -1612,7 +1634,8 @@ export function ComputerView({
                 live={!settled}
                 botId={computerId}
                 bar={barState}
-                aspectRatio={aspectRatio}
+                aspectRatio={pageRatio}
+                minWidth={minWidth}
                 onNavigated={() => screen.current?.focus()}
                 start={
                   name ? (
@@ -1663,13 +1686,17 @@ export function ComputerView({
                       />
                     </div>
                   ) : showLiveScreen ? (
-                    <div className="relative w-full" style={{ aspectRatio }}>
+                    <div
+                      className="relative w-full"
+                      style={{ aspectRatio: pageRatio }}
+                    >
                       <LiveScreen
                         // The person opened this view to drive: taking control puts the keyboard on the screen.
                         autoFocus
                         ref={screen}
                         computerId={computerId}
                         driving={driving}
+                        onPageRatio={setLivePageRatio}
                         onProblem={setStreamProblem}
                         onReconnecting={setReconnecting}
                         retryKey={retryKey}

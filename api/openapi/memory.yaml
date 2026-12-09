@@ -8,7 +8,8 @@
 # CopilotKit Intelligence's memory, Intelligence holds a copy of each memory the person accepted and
 # does the recall, and the memories Intelligence holds for the person that OpenBot formed no record
 # of are listed here too. Without it, OpenBot's record is the whole store. A single-person OpenBot
-# keeps no memory: every operation here answers not found there.
+# keeps no memory: every operation here answers not found there, but importMemories, which writes
+# what it brings into the person's standing instructions there instead.
 #
 # A person's memory is kept per organization. What their Bots remember in one organization is never
 # listed or recalled in another they belong to, and a memory named from another organization is
@@ -31,12 +32,26 @@ paths:
         no record of, after OpenBot's own. Paused memories are included;
         forgotten ones are not. Only the person themselves may list them: an
         administrator can't either. A missing cursor starts at the first page
-        and nextCursor null ends the list.
+        and nextCursor null ends the list. Every memory is listed, however
+        many there are: follow nextCursor to the end. A page can hold fewer
+        memories than limit, even none, and still have a nextCursor; only
+        nextCursor null ends the list.
       security:
         - webSession: []
         - appOAuth: [memories:read]
         - apiKey: []
       parameters:
+        - name: search
+          in: query
+          description: >-
+            Part of a memory's words or of where it came from, matched without
+            regard to case. Leading and trailing spaces are ignored; empty
+            lists every memory. A cursor from one search is refused with
+            another.
+          schema:
+            type: string
+            maxLength: 200
+            pattern: ^[^\x00]*$
         - $ref: './common.yaml#/components/parameters/Limit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
@@ -66,6 +81,8 @@ paths:
           $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MemoryListUnavailable'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
     post:
@@ -487,6 +504,78 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/memory-imports:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    post:
+      tags: [Memory]
+      operationId: importMemories
+      summary: Bring in memories from another assistant
+      description: >-
+        Read what another assistant (ChatGPT, Claude, Gemini, Grok) answered
+        to OpenBot's memory prompt, pasted in whole, and keep it: each fact
+        about the person as a memory of theirs, and the instructions they gave
+        it added to their standing instructions, under what they already
+        wrote. The answer is read by the model the person's Bots answer on,
+        and split by its lines where there is none or it fails. Imported
+        memories are the person's own and reviewed, so every Bot of theirs
+        recalls them at once. Sending the same answer again adds nothing: a
+        memory already kept, in any case or spacing, or already forgotten, is
+        left alone, and so are instructions already there. Instructions that
+        would take standing instructions past 4,000 characters are kept as
+        memories instead. Where OpenBot keeps no memory (a single-person
+        OpenBot), the facts are added to standing instructions as a list
+        instead, as far as they fit, and keptIn says so. Only the person
+        themselves may import into their memory.
+      security:
+        - webSession: []
+        - appOAuth: [memories:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportMemoriesRequest'
+            examples:
+              chatgpt:
+                value:
+                  assistant: chatgpt
+                  answer: "```\n## Instructions\n- Always answer in British English.\n\n## Memories\n- I have a dog called Biscuit.\n```"
+      responses:
+        '200':
+          description: What the import kept, and where.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemoryImport'
+              examples:
+                imported:
+                  $ref: '#/components/examples/MemoryImportExample'
+        '400':
+          $ref: '#/components/responses/InvalidMemory'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/MemoryOwnOnly'
+        '404':
+          $ref: '#/components/responses/MemoryNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/bots/{botId}/memory-source-tools:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -788,6 +877,68 @@ components:
           description: How many facts this sync read in.
         source:
           $ref: '#/components/schemas/MemorySource'
+    ImportMemoriesRequest:
+      type: object
+      additionalProperties: false
+      required: [answer]
+      properties:
+        answer:
+          type: string
+          minLength: 1
+          maxLength: 100000
+          pattern: \S
+          description: >-
+            What the other assistant answered to OpenBot's memory prompt,
+            pasted in whole.
+        assistant:
+          type: string
+          enum: [chatgpt, claude, gemini, grok, copilot, other]
+          description: >-
+            Which assistant it came from, for where each memory says it came
+            from. Absent: another assistant.
+    MemoryImport:
+      type: object
+      required: [keptIn, memories, added, unchanged, skipped, instructions, notes]
+      properties:
+        keptIn:
+          type: string
+          x-extensible-enum: [memory, instructions]
+          description: >-
+            Where the facts about the person went: their memory, or their
+            standing instructions where OpenBot keeps no memory.
+        memories:
+          type: array
+          description: >-
+            The memories this import added or changed, so the person can see
+            them and forget any. Empty where they went into standing
+            instructions.
+          items:
+            $ref: '#/components/schemas/Memory'
+        added:
+          type: integer
+          minimum: 0
+          description: How many facts were added.
+        unchanged:
+          type: integer
+          minimum: 0
+          description: How many were already kept, or forgotten before, and left alone.
+        skipped:
+          type: integer
+          minimum: 0
+          description: How many could not be kept, such as facts that didn't fit in standing instructions.
+        instructions:
+          type: string
+          x-extensible-enum: [added, unchanged, none, skipped]
+          description: >-
+            What happened to the instructions in the answer: added (to
+            standing instructions, or kept as memories when they didn't fit),
+            unchanged (already there), none (the answer had none) or skipped
+            (they didn't fit and there is no memory to keep them in).
+        notes:
+          type: array
+          description: What didn't come over, and why, in sentences a person reads.
+          items:
+            type: string
     MemorySourceTool:
       type: object
       required: [ref, title, description, inputSchema]
@@ -958,7 +1109,54 @@ components:
                 retryable: true
                 requestId: req_example
                 traceId: trace_example
+    MemoryListUnavailable:
+      description: >-
+        The list had reached the memories only the backend holds, and the
+        backend can't be reached right now, so the page can't go on from the
+        cursor. Asking again with the same cursor may work.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            unreachable:
+              value:
+                type: https://open.bot/errors/memory-unavailable
+                title: Memory is unavailable.
+                status: 503
+                detail: The rest of your memories are kept in OpenBot's backend, which can't be reached right now. Try again.
+                code: MEMORY_UNAVAILABLE
+                category: dependency
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
   examples:
+    MemoryImportExample:
+      summary: A ChatGPT answer read into memory and standing instructions.
+      value:
+        keptIn: memory
+        memories:
+          - id: 0c7d1e2a-5b3f-4a6c-8d9e-2f1a3b4c5d6e
+            content: I have a dog called Biscuit.
+            provenance: Imported from ChatGPT
+            sourceId: null
+            enabled: true
+            reviewState: confirmed
+            formedBy: import
+            formedByBotId: null
+            sourceApp: ChatGPT
+            sourceLink: null
+            observedAt: '2026-12-08T10:00:00.000Z'
+            createdAt: '2026-12-08T10:00:00.000Z'
+            updatedAt: '2026-12-08T10:00:00.000Z'
+        added: 1
+        unchanged: 0
+        skipped: 0
+        instructions: added
+        notes: []
     MemoryExample:
       summary: A fact the person wrote themselves.
       value:

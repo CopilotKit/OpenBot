@@ -8,6 +8,8 @@ import type {
   CreateRecorderConnectCodeRequest,
   ExchangeRecorderConnectCodeRequest,
   RecorderActivity,
+  RecorderBrowserTask,
+  RecorderBrowserTaskResult,
   RecorderConnectCode,
   RecorderConnectionGrant,
   RecorderConnectionPage,
@@ -97,6 +99,18 @@ export const getGetRecorderLearningResponseMock = (): RecorderLearning => ({
     containerId: "6d5c4b3a-2f1e-4d0c-9b8a-7f6e5d4c3b2a",
   },
 });
+
+export const getTakeRecorderBrowserTaskResponseMock =
+  (): RecorderBrowserTask => ({
+    id: "3b7e1c2a-9f4d-4e8b-a6c5-2d1f0e9a8b7c",
+    action: "open",
+    sessionId: "5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10",
+    botName: "Research Bot",
+    url: "https://admin.example.com/reports",
+    site: "example.com",
+    leaseMs: 60000,
+    expiresAt: 1794650120000,
+  });
 
 export const getCreateRecorderConnectCodeMockHandler = (
   overrideResponse?:
@@ -376,6 +390,70 @@ export const getReportRecorderActivityMockHandler = (
     options,
   );
 };
+
+export const getTakeRecorderBrowserTaskMockHandler = (
+  overrideResponse?:
+    | RecorderBrowserTask
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<RecorderBrowserTask | void> | RecorderBrowserTask | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/recorder/browser-tasks/next",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      const resolvedBody =
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTakeRecorderBrowserTaskResponseMock();
+      return resolvedBody === undefined
+        ? new HttpResponse(null, { status: 204 })
+        : HttpResponse.json(resolvedBody, { status: 200 });
+    },
+    options,
+  );
+};
+
+export const getFinishRecorderBrowserTaskMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; taskId: string },
+            RecorderBrowserTaskResult
+          >
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; taskId: string },
+    RecorderBrowserTaskResult
+  >(
+    "*/api/v2/organizations/:organizationId/recorder/browser-tasks/:taskId/result",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; taskId: string },
+          RecorderBrowserTaskResult
+        >
+      >[0],
+    ) => {
+      if (typeof overrideResponse === "function") {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
 export const getRecorderMock = () => [
   getCreateRecorderConnectCodeMockHandler(),
   getListRecorderConnectionsMockHandler(),
@@ -386,4 +464,6 @@ export const getRecorderMock = () => [
   getGetRecorderIdentityMockHandler(),
   getGetRecorderLearningMockHandler(),
   getReportRecorderActivityMockHandler(),
+  getTakeRecorderBrowserTaskMockHandler(),
+  getFinishRecorderBrowserTaskMockHandler(),
 ];

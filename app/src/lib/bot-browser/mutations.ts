@@ -10,6 +10,7 @@ import {
   narrateInBotBrowser,
   navigateBotBrowser,
   recordInBotBrowser,
+  signOutOfBotBrowserSite,
 } from "@/lib/api/generated/browsers/browsers";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import {
@@ -17,7 +18,8 @@ import {
   type NarrationPost,
   sendNarrationWith,
 } from "@/lib/browser/mutations";
-import { botBrowserKeys } from "./queries";
+import { inBackground } from "@/lib/in-background";
+import { type BotBrowserSite, botBrowserKeys } from "./queries";
 
 /*
  * WRITES TO A BOT'S BROWSER, by the person holding its wheel. The server refuses each of them (409, with its own
@@ -31,6 +33,21 @@ function invalidateBotBrowser(queryClient: QueryClient, botId: string) {
   return queryClient.invalidateQueries({
     queryKey: botBrowserKeys.state(botId),
   });
+}
+
+/**
+ * Every write here answers with the Bot's browser after it, as its read answers it: drawn at once,
+ * and read again behind the screen rather than waited for. The read is polled every second, so one
+ * already on its way, asked before the write, is dropped first: it would draw the browser as it was.
+ */
+async function answered(
+  queryClient: QueryClient,
+  botId: string,
+  state: BotBrowserApiState,
+) {
+  await queryClient.cancelQueries({ queryKey: botBrowserKeys.state(botId) });
+  queryClient.setQueryData(botBrowserKeys.state(botId), state);
+  inBackground(invalidateBotBrowser(queryClient, botId));
 }
 
 /**
@@ -59,7 +76,7 @@ export function startBotBrowserRecordingMutationOptions(
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't start recording. Try again." },
       ),
-    onSuccess: () => invalidateBotBrowser(queryClient, botId),
+    onSuccess: (state) => answered(queryClient, botId, state),
   });
 }
 
@@ -81,7 +98,8 @@ export function stopBotBrowserRecordingMutationOptions(
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't stop recording. Try again." },
       ),
-    onSettled: () => invalidateBotBrowser(queryClient, botId),
+    onSuccess: (state) => answered(queryClient, botId, state),
+    onError: () => inBackground(invalidateBotBrowser(queryClient, botId)),
   });
 }
 
@@ -99,7 +117,7 @@ export function botBrowserTabsMutationOptions(
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't change the tabs. Try again." },
       ),
-    onSuccess: () => invalidateBotBrowser(queryClient, botId),
+    onSuccess: (state) => answered(queryClient, botId, state),
   });
 }
 
@@ -119,7 +137,7 @@ export function navigateBotBrowserMutationOptions(
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't open that page. Try again." },
       ),
-    onSuccess: () => invalidateBotBrowser(queryClient, botId),
+    onSuccess: (state) => answered(queryClient, botId, state),
   });
 }
 
@@ -139,7 +157,50 @@ export function clearBotBrowserMutationOptions(
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't clear the browser. Try again." },
       ),
-    onSettled: () => invalidateBotBrowser(queryClient, botId),
+    onSuccess: async (state) => {
+      // A cleared browser is signed in nowhere, and the server empties its list with it.
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: botBrowserKeys.signIns(botId),
+        }),
+      );
+      await answered(queryClient, botId, state);
+    },
+    onError: () => inBackground(invalidateBotBrowser(queryClient, botId)),
+  });
+}
+
+/** The mutation key Sign out runs under, so each row can tell its own press from another's. */
+export const signOutOfBotBrowserSiteMutationKey = [
+  "bot-browser",
+  "sign-out",
+] as const;
+
+/**
+ * Signs this Bot's browser out of one site the person signed it in to: the site's cookies and
+ * storage go from the browser, and it leaves the list. The person needn't hold control. The answer is
+ * the list after it.
+ */
+export function signOutOfBotBrowserSiteMutationOptions(
+  queryClient: QueryClient,
+  botId: string,
+) {
+  return mutationOptions({
+    mutationKey: [...signOutOfBotBrowserSiteMutationKey, botId],
+    mutationFn: async (site: string): Promise<BotBrowserSite[]> =>
+      (
+        await signOutOfBotBrowserSite(
+          organizationId(),
+          botId,
+          { site },
+          { "Idempotency-Key": idempotencyKey() },
+          { fallback: "Couldn't sign out of that site. Try again." },
+        )
+      ).signIns,
+    onSettled: () =>
+      queryClient.invalidateQueries({
+        queryKey: botBrowserKeys.signIns(botId),
+      }),
   });
 }
 

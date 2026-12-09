@@ -1,15 +1,20 @@
 /**
- * Report a bug, and the reports a person has sent.
+ * Report a bug, sent to CopilotKit.
  *
  * Asked for on a dogfood of my.open.bot: "a very simple report bug flow that has a couple of text
  * fields and optional screenshot and/or file upload, and then let the server pull in that log info
  * behind the scenes". The person writes what went wrong and what they expected, and may add a
  * screenshot or a file. The app adds its version and its recent failed requests itself; a file the
- * server would refuse is refused before anything is sent. After Send the screen says the report is
- * saved, with its number. Your bug reports lists the person's own reports, and Admin lists everyone's.
+ * server would refuse is refused before anything is sent.
+ *
+ * Then, from David: a report goes to CopilotKit and nowhere else, never to the person's own
+ * organization, and OpenBot keeps no copy. So after Send the screen says the report went to
+ * CopilotKit, with CopilotKit's issue for it, and there is no Your bug reports or Admin's Bug
+ * reports to read them in. Whoever runs an OpenBot can switch bug reporting off
+ * (getDeployment's bugReports); then nothing offers Report a bug.
  *
  * The screens, the client and the router are the app's own; the server is a stand-in `fetch` at the
- * API's addresses.
+ * API's addresses, answering as api/openapi/bug-reports.yaml says.
  */
 import {
   afterAll,
@@ -28,16 +33,27 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor, within } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ADMIN_SECTIONS } from "@/components/admin/admin-sections";
+import { ReportBugMenuItem } from "@/components/app-sidebar/report-bug-item";
 import { ReportBugPage } from "@/components/bug-reports/report-bug-page";
-import { ReportDetailPage } from "@/components/bug-reports/report-detail-page";
-import { ReportListPage } from "@/components/bug-reports/report-list-page";
-import type { BugReport, BugReportPage } from "@/lib/api/generated/model";
-import { client } from "@/lib/client";
+import { ChatReportAction } from "@/components/channels/chat-report-action";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import type { BugReport } from "@/lib/api/generated/model";
 import { forgetRecentFailures } from "@/lib/bug-reports/recent-failures";
+import { client } from "@/lib/client";
+import {
+  type DeploymentCapabilities,
+  deploymentKeys,
+} from "@/lib/deployment/queries";
 import { setProblemClock } from "@/lib/desktop/problems";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { routeTree } from "@/routeTree.gen";
 import { settleReactWork } from "./settle-react-work";
 
 const ORGANIZATION = "Kd8fJ2pQ".repeat(4);
@@ -48,37 +64,28 @@ const originalFetch = globalThis.fetch;
 
 type Sent = { form: FormData; idempotencyKey: string | null };
 let sent: Sent[] = [];
-let listed: URL[] = [];
 /** How the next sends are answered, before the server takes one. */
 let postAnswers: Response[] = [];
 
-/** A report as the API answers it (BugReport in api/openapi/bug-reports.yaml). */
-const REPORT: BugReport = {
-  id: "bug_1",
-  number: 12,
-  status: "looked-at",
-  createdAt: "2026-12-02T10:30:00.000Z",
-  updatedAt: "2026-12-02T12:00:00.000Z",
-  whatHappened:
-    "My Bot stopped halfway through the email.\nIt said nothing after that.",
+/** A report as the API answers createBugReport (BugReport in api/openapi/bug-reports.yaml). */
+const SENT: BugReport = {
+  id: "0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f",
+  number: 13,
+  status: "received",
+  createdAt: "2026-12-08T10:30:00.000Z",
+  updatedAt: "2026-12-08T10:30:00.000Z",
+  whatHappened: "My Bot stopped halfway through the email.",
   expected: "The whole email.",
   pageUrl: "/channel/abc",
-  attachments: [
-    {
-      id: "file_1",
-      name: "screen.png",
-      contentType: "image/png",
-      bytes: 204800,
-      url: `${REPORTS}/bug_1/attachments/file_1`,
-    },
-  ],
+  attachments: [],
   reporter: { id: "person_1", name: "Maya Chen", email: "maya@example.com" },
+  sentTo: "copilotkit",
+  issue: "FOR-123",
 };
 
 beforeAll(() => GlobalRegistrator.register({ url: "https://my.open.bot/" }));
 beforeEach(() => {
   sent = [];
-  listed = [];
   postAnswers = [];
   setProblemClock();
   forgetRecentFailures();
@@ -93,25 +100,8 @@ beforeEach(() => {
         });
         const answer = postAnswers.shift();
         if (answer) return answer;
-        return Response.json(
-          {
-            ...REPORT,
-            id: "bug_2",
-            number: 13,
-            status: "received",
-            attachments: [],
-          } satisfies BugReport,
-          { status: 201 },
-        );
+        return Response.json(SENT, { status: 201 });
       }
-      if (url.pathname === REPORTS) {
-        listed.push(url);
-        return Response.json({
-          bugReports: [REPORT],
-          nextCursor: null,
-        } satisfies BugReportPage);
-      }
-      if (url.pathname === `${REPORTS}/bug_1`) return Response.json(REPORT);
       // Anything else fails, as a server would answer a request it can't serve.
       return Response.json(
         {
@@ -144,25 +134,46 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-function draw(at: string) {
+/** What the server says this OpenBot offers; `bugReports: false` is reporting switched off. */
+const CAPABILITIES: DeploymentCapabilities = {
+  generativeUi: true,
+  selfHostBanner: false,
+  localEvaluation: false,
+  edition: "team",
+  bugReports: true,
+};
+
+function draw(at: string, capabilities: DeploymentCapabilities = CAPABILITIES) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  queryClient.setQueryData(deploymentKeys.capabilities(), capabilities);
   const root = createRootRoute();
   const route = (path: string, component: () => React.ReactNode) =>
     createRoute({ path, getParentRoute: () => root, component });
   const router = createRouter({
     routeTree: root.addChildren([
       route("/report-a-bug", () => <ReportBugPage from="/channel/abc" />),
-      route("/bug-reports", () => <ReportListPage scope="mine" />),
-      route("/bug-reports/$reportId", () => (
-        <ReportDetailPage reportId="bug_1" scope="mine" />
-      )),
-      route("/admin/bug-reports", () => (
-        <ReportListPage scope="organization" />
-      )),
-      route("/admin/bug-reports/$reportId", () => (
-        <ReportDetailPage reportId="bug_1" scope="organization" />
+      // Every other place that offers Report a bug: Help, a stopped answer, a response's menu.
+      route("/channel/abc", () => (
+        <>
+          <DropdownMenu>
+            <DropdownMenuTrigger>Help</DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <ReportBugMenuItem />
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <ChatReportAction
+            kind="stopped"
+            reason="The Bot stopped before it finished."
+            threadId="thread_1"
+          />
+          <ChatReportAction
+            kind="response"
+            messageId="reply_1"
+            threadId="thread_1"
+          />
+        </>
       )),
     ]),
     history: createMemoryHistory({ initialEntries: [at] }),
@@ -189,7 +200,7 @@ async function somethingFailed() {
   await settleReactWork();
 }
 
-test("a report with no file sends what the person wrote, where they were, and the app's own details, then says it is saved", async () => {
+test("a report with no file sends what the person wrote, where they were, and the app's own details, then says it went to CopilotKit", async () => {
   await somethingFailed();
   const { view, user } = draw("/report-a-bug");
 
@@ -247,18 +258,83 @@ test("a report with no file sends what the person wrote, where they were, and th
   for (const secret of ["tok_abc123", "a private message", "?"])
     expect([secret, said.includes(secret)]).toEqual([secret, false]);
 
-  // The sent state: the report's number, saved for the OpenBot team. No reply is promised.
-  expect(await view.findByText("Report #13 is saved")).toBeTruthy();
+  // The sent state: where it went, and CopilotKit's issue for it. No reply is promised.
+  expect(
+    await view.findByRole("heading", { name: "Sent to OpenBot by CopilotKit" }),
+  ).toBeTruthy();
   expect(
     view.getByText(
-      "The OpenBot team will look at it. You can see where it stands in Your bug reports.",
+      "The OpenBot team will look into it. Its reference is FOR-123.",
     ),
   ).toBeTruthy();
   expect(view.queryByLabelText("What went wrong")).toBeNull();
-  expect(view.getByRole("link", { name: /Your bug reports/ })).toBeTruthy();
+  // OpenBot keeps no copy, so nothing offers a list of reports or one to open.
+  expect(view.queryByText(/Your bug reports/)).toBeNull();
+  expect(view.queryByRole("button", { name: "See the report" })).toBeNull();
+  expect(view.getByRole("button", { name: "Report another bug" })).toBeTruthy();
+});
+
+test("the app has no screen that lists bug reports, in the app or in Admin", () => {
+  const router = createRouter({ routeTree, context: {} as never });
+  const paths = Object.keys(router.routesByPath);
+  expect(paths).toContain("/report-a-bug");
+  expect(paths.filter((path) => path.includes("bug-reports"))).toEqual([]);
+  const admin = ADMIN_SECTIONS.flatMap((section) =>
+    section.items.map((item) => item.title),
+  );
+  expect(admin).not.toContain("Bug reports");
+});
+
+test("with bug reporting switched off, nothing offers Report a bug, and its page says it's off", async () => {
+  const on = draw("/channel/abc");
+  await on.user.click(await on.view.findByRole("button", { name: "Help" }));
+  expect(await on.view.findByRole("menuitem", { name: "Report a bug" }));
+  expect(on.view.getByRole("button", { name: "Report a bug" })).toBeTruthy();
   expect(
-    view.getByRole("button", { name: "See the report" }).getAttribute("href"),
-  ).toBe("/bug-reports/bug_2");
+    on.view.getByRole("button", { name: "Response options" }),
+  ).toBeTruthy();
+  cleanup();
+
+  const off = draw("/channel/abc", { ...CAPABILITIES, bugReports: false });
+  await off.user.click(await off.view.findByRole("button", { name: "Help" }));
+  await settleReactWork();
+  expect(off.view.queryByRole("menuitem", { name: "Report a bug" })).toBeNull();
+  expect(off.view.queryByRole("button", { name: "Report a bug" })).toBeNull();
+  // The response's options menu held only Report a problem, so it goes too.
+  expect(
+    off.view.queryByRole("button", { name: "Response options" }),
+  ).toBeNull();
+  cleanup();
+
+  // Opened by its address all the same: the page says so, and there is no form to send.
+  const page = draw("/report-a-bug", { ...CAPABILITIES, bugReports: false });
+  expect(
+    await page.view.findByText("Bug reporting is turned off for this OpenBot."),
+  ).toBeTruthy();
+  expect(page.view.queryByRole("button", { name: "Send report" })).toBeNull();
+  expect(sent).toHaveLength(0);
+});
+
+test("with bug reporting switched off, its page doesn't invite a report it then says is off", async () => {
+  // Seen on the fused end-to-end run: "Tell OpenBot by CopilotKit what went wrong" over "Bug
+  // reporting is turned off". Where it's off, the page says only that.
+  const page = draw("/report-a-bug", { ...CAPABILITIES, bugReports: false });
+  expect(
+    await page.view.findByRole("heading", { name: "Report a bug" }),
+  ).toBeTruthy();
+  expect(
+    page.view.getByText("Bug reporting is turned off for this OpenBot."),
+  ).toBeTruthy();
+  expect(page.view.queryByText(/Tell OpenBot by CopilotKit/)).toBeNull();
+  cleanup();
+
+  // Where it's on, the invitation stays.
+  const on = draw("/report-a-bug");
+  expect(
+    await on.view.findByText(
+      "Tell OpenBot by CopilotKit what went wrong, and they'll look into it.",
+    ),
+  ).toBeTruthy();
 });
 
 test("a screenshot is sent with the report, and can be taken off before sending", async () => {
@@ -288,7 +364,7 @@ test("a screenshot is sent with the report, and can be taken off before sending"
     ["screen.png", 2048],
   ]);
   expect(sent[0]?.form.get("expected")).toBeNull();
-  expect(await view.findByText("Report #13 is saved")).toBeTruthy();
+  expect(await view.findByText("Sent to OpenBot by CopilotKit")).toBeTruthy();
 });
 
 test("a file over 10 MB, a kind the server won't take, and a fourth file are refused before anything is sent", async () => {
@@ -333,74 +409,26 @@ test("a file over 10 MB, a kind the server won't take, and a fourth file are ref
   expect(sent).toHaveLength(0);
 });
 
-test("Your bug reports lists the person's own, each with its number, date, first line and status, and opens one", async () => {
-  const { view, user } = draw("/bug-reports");
-
-  const row = await view.findByRole("link", {
-    name: /My Bot stopped halfway through the email\./,
-  });
-  expect(within(row).getByText("Report #12 · Dec 2, 2026")).toBeTruthy();
-  expect(within(row).getByText("Looked at")).toBeTruthy();
-  // Only the first line: the rest is on the report.
-  expect(row.textContent).not.toContain("It said nothing after that.");
-  // The person's own: no scope asked for, and nobody else's name.
-  expect(listed.map((url) => url.searchParams.get("scope"))).toEqual([null]);
-  expect(row.textContent).not.toContain("Maya Chen");
-
-  await user.click(row);
-  expect(await view.findByRole("heading", { name: "Report #12" })).toBeTruthy();
-  expect(view.getByText("Reported Dec 2, 2026.")).toBeTruthy();
-  expect(view.getByText("Looked at")).toBeTruthy();
-  expect(view.getByText("/channel/abc")).toBeTruthy();
-  expect(view.getByText("The whole email.")).toBeTruthy();
-  expect(view.getByText("screen.png")).toBeTruthy();
-  expect(view.getByText("200 KB")).toBeTruthy();
-  expect(view.queryByText("Reported by")).toBeNull();
-});
-
-test("an admin's Bug reports lists everyone's in the organization, with who reported each", async () => {
-  const { view, user } = draw("/admin/bug-reports");
-
-  expect(
-    await view.findByRole("heading", { name: "Bug reports" }),
-  ).toBeTruthy();
-  const row = await view.findByRole("link", {
-    name: /My Bot stopped halfway through the email\./,
-  });
-  expect(
-    within(row).getByText("Report #12 · Maya Chen · Dec 2, 2026"),
-  ).toBeTruthy();
-  expect(listed.map((url) => url.searchParams.get("scope"))).toEqual([
-    "organization",
-  ]);
-  // Nobody reports a bug from Admin's list; it is for reading them.
-  expect(view.queryByRole("link", { name: "Report a bug" })).toBeNull();
-
-  await user.click(row);
-  expect(await view.findByRole("heading", { name: "Report #12" })).toBeTruthy();
-  expect(view.getByText("Reported by")).toBeTruthy();
-  expect(view.getByText("Maya Chen")).toBeTruthy();
-  // Back to Admin's list, not to the person's own.
-  expect(
-    view.getByRole("button", { name: "Bug reports" }).getAttribute("href"),
-  ).toBe("/admin/bug-reports");
-});
-
-test("Send again after a send that failed is the same report, and the server's refusal is said in its words", async () => {
+test("a report that couldn't be sent says so, and Send again is the same report; a refusal is said in its words", async () => {
   /*
    * A send that got no answer at all waits for OpenBot to answer again before it goes, as every write
-   * does (lib/desktop/connection-lost.ts); one the server failed on is pressed again by the person.
+   * does (lib/desktop/connection-lost.ts). One OpenBot couldn't pass on to CopilotKit (503
+   * BUG_REPORTS_UNAVAILABLE: nothing is kept) is pressed again by the person.
    */
   postAnswers = [
     Response.json(
       {
-        type: "https://open.bot/errors/internal",
-        title: "Internal error",
-        status: 500,
-        detail: "OpenBot couldn't save the report. Try again.",
+        type: "https://open.bot/errors/bug-reports-unavailable",
+        title: "Bug reports aren't available right now.",
+        status: 503,
+        detail:
+          "Couldn't send your bug report just now. Try again in a moment.",
+        code: "BUG_REPORTS_UNAVAILABLE",
+        category: "dependency",
+        retryable: true,
       },
       {
-        status: 500,
+        status: 503,
         headers: { "content-type": "application/problem+json" },
       },
     ),
@@ -426,8 +454,11 @@ test("Send again after a send that failed is the same report, and the server's r
 
   await user.click(view.getByRole("button", { name: "Send report" }));
   expect(
-    await view.findByText("OpenBot couldn't save the report. Try again."),
+    await view.findByText(
+      "Couldn't send your bug report just now. Try again in a moment.",
+    ),
   ).toBeTruthy();
+  expect(view.queryByText("Sent to OpenBot by CopilotKit")).toBeNull();
   await user.click(view.getByRole("button", { name: "Send report" }));
   expect(await view.findByText("screen.png is over 10 MB.")).toBeTruthy();
   // Nothing changed between the two, so the server is asked to make it once.
@@ -437,25 +468,6 @@ test("Send again after a send that failed is the same report, and the server's r
   // A change makes it another report, with a key of its own.
   await user.type(view.getByLabelText("What went wrong"), " Again.");
   await user.click(view.getByRole("button", { name: "Send report" }));
-  expect(await view.findByText("Report #13 is saved")).toBeTruthy();
+  expect(await view.findByText("Sent to OpenBot by CopilotKit")).toBeTruthy();
   expect(sent[2]?.idempotencyKey).not.toBe(sent[0]?.idempotencyKey);
-});
-
-test("a status this app doesn't know yet reads as received", async () => {
-  const { view } = draw("/bug-reports");
-  const row = await view.findByRole("link", { name: /My Bot stopped/ });
-  expect(within(row).getByText("Looked at")).toBeTruthy();
-  cleanup();
-  const later = { ...REPORT, status: "waiting-on-vendor" };
-  const answer = globalThis.fetch;
-  globalThis.fetch = Object.assign(
-    async (input: RequestInfo | URL, init?: RequestInit) =>
-      new URL(String(input), location.href).pathname === REPORTS
-        ? Response.json({ bugReports: [later], nextCursor: null })
-        : answer(input, init),
-    { preconnect: originalFetch.preconnect },
-  );
-  const again = draw("/bug-reports").view;
-  const one = await again.findByRole("link", { name: /My Bot stopped/ });
-  expect(within(one).getByText("Received")).toBeTruthy();
 });

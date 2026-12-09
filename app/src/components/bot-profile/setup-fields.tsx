@@ -65,7 +65,8 @@ export const IDENTITY_FIELDS: readonly SetupField[] = [
     field: "name",
     label: "Name",
     icon: IconId,
-    placeholder: "Expense Review",
+    // An example, said as one, as New Bot's name says it: a bare name read as typed.
+    placeholder: "Like Expense Review",
     schema: agentFormSchema.shape.name,
   },
   {

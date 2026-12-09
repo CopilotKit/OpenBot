@@ -1,5 +1,6 @@
-import { ChannelAvatar } from "@/components/channels/avatar";
+import { ChannelAvatar, useOneOrb } from "@/components/channels/avatar";
 import { IconPinFilled } from "@/components/icons";
+import { ImportedFromMark } from "@/components/imports/imported-from";
 import type { ConversationView } from "@/lib/settings/conversation-view";
 import type { MessageListEmphasis } from "@/lib/settings/message-list";
 
@@ -8,8 +9,25 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
  *
  * `view` picks the row's shape. Detailed (the default here) is two lines: the Bot's name and its
  * marks, then the title. Compact is one line, as Claude's sidebar lists chats: a small avatar and
- * the title, then the unread dot and the pin at the right. It draws no Bot name, and says it to a
+ * the title, then the pin and the unread dot at the right. It draws no Bot name, and says it to a
  * screen reader.
+ *
+ * A conversation with something new in it, unread, has its title in bold, and its Bot's orb is
+ * bolded too (`BotOrb`'s state `waiting`), as a Bot waiting on the person is in the Bots panel. Where
+ * there is no lone orb to bold (a group's avatar, a face, a row under its Bot with no avatar),
+ * the row ends in the unread dot instead. The dot has a place of its own at the row's end, kept
+ * empty on such a row with nothing unread, so every row's dot is in one column, and the pin and the
+ * age line up before it. The pin used to come after the dot, and on a pinned row pushed it out of
+ * the column. A row whose orb says it keeps no place for a dot. A row under its Bot in the Bots
+ * panel, which has no orb, says it with its bold title alone, as its Bot's bold name says it above
+ * it, and keeps no place for a dot either.
+ *
+ * A conversation a routine spoke in last, with nothing written since (`routine`), has a small clock
+ * drawn inside its Bot's orb (`BotOrb`'s `startedBy`), so a routine's conversations read apart from
+ * the person's own at a glance. Like the bold rim it needs a lone orb, and draws nothing elsewhere.
+ *
+ * A conversation imported from another assistant has a small import mark before the pin, saying
+ * where it came from on hover and to a screen reader ("Imported from ChatGPT").
  *
  * While its Bot works, the row says what the Bot is doing at the right, in place of the age and in
  * the age's muted style: `status`, or "Working" while `busy`. No line is added, so a row keeps its
@@ -29,6 +47,8 @@ export function ChannelItemContent({
   busy = false,
   status,
   unread = false,
+  routine = false,
+  importedFrom,
   pinned = false,
   revealing = false,
   view = "detailed",
@@ -44,23 +64,38 @@ export function ChannelItemContent({
   /** What the Bot is doing, said in place of the age. "Working" while `busy` if not given. */
   status?: string;
   unread?: boolean;
+  /** Whether a routine spoke last and nobody has written since: a clock in the orb. */
+  routine?: boolean;
+  /** The assistant an imported conversation came from ("ChatGPT"): a small import mark before the pin. */
+  importedFrom?: string;
   pinned?: boolean;
   revealing?: boolean;
   view?: ConversationView;
   /** False where the row sits under its Bot already (the Bots panel), so the orb is not said twice. */
   avatar?: boolean;
 }) {
-  const unreadDot = unread ? (
-    <span
-      className="size-2 shrink-0 rounded-full bg-primary"
-      data-slot="unread-dot"
-    />
-  ) : null;
+  // Whether the row's orb says it is unread: one Bot's orb, drawn (a compact row under its Bot has none).
+  const oneOrb = useOneOrb(participantIds);
+  const onOrb = oneOrb && (view !== "compact" || avatar);
+  // Under its Bot (a compact row with no avatar), the bold title alone says it.
+  const underItsBot = view === "compact" && !avatar;
+  const unreadDot =
+    onOrb || underItsBot ? null : unread ? (
+      <span
+        className="size-2 shrink-0 rounded-full bg-primary"
+        data-slot="unread-dot"
+      />
+    ) : (
+      <span aria-hidden="true" className="size-2 shrink-0" />
+    );
   const pin = pinned ? (
     <IconPinFilled
       className="size-3 shrink-0 text-muted-foreground"
       data-slot="pinned"
     />
+  ) : null;
+  const imported = importedFrom ? (
+    <ImportedFromMark importedFrom={{ sourceName: importedFrom }} />
   ) : null;
   /*
    * The age is for the row a person is looking at, so with a mouse it waits for the pointer or the
@@ -105,8 +140,10 @@ export function ChannelItemContent({
           <div className="shrink-0">
             <ChannelAvatar
               participantIds={participantIds}
+              routine={routine}
               size={20}
               typing={busy}
+              waiting={unread}
             />
           </div>
         ) : null}
@@ -125,8 +162,9 @@ export function ChannelItemContent({
           {caret}
         </span>
         {time}
-        {unreadDot}
+        {imported}
         {pin}
+        {unreadDot}
       </div>
     );
   }
@@ -139,8 +177,10 @@ export function ChannelItemContent({
       <div className="shrink-0">
         <ChannelAvatar
           participantIds={participantIds}
+          routine={routine}
           size={32}
           typing={busy}
+          waiting={unread}
         />
       </div>
       <div className="min-w-0 flex-1">
@@ -152,8 +192,9 @@ export function ChannelItemContent({
             {name}
           </span>
           {time}
-          {unreadDot}
+          {imported}
           {pin}
+          {unreadDot}
         </div>
         <div
           className={`mt-px truncate ${emphasis === "thread" ? primaryText : secondaryText}`}

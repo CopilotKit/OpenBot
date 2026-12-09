@@ -4,10 +4,12 @@ import {
   getAppSetup,
   listAppDirectory,
   listApps,
+  listAppTools,
 } from "@/lib/api/generated/apps/apps";
 import type {
   App,
   AppSetup,
+  AppTool,
   CatalogueAppEntry,
   DirectoryAppEntry,
 } from "@/lib/api/generated/model";
@@ -30,7 +32,50 @@ export const appKeys = {
   /** The same directory a page at a time: its own key, since what it caches is pages, not a list. */
   directoryPages: (search: string) =>
     ["plugins", "apps", "directory-pages", { search }] as const,
+  /** One app's actions a page at a time, for one search. */
+  tools: (appId: string, search: string) =>
+    ["plugins", "apps", "tools", appId, { search }] as const,
 };
+
+/** One page of an app's actions, where the next starts, and how many match across every page. */
+export type AppToolsPage = {
+  tools: AppTool[];
+  nextCursor: string | null;
+  total: number;
+};
+
+/** How many of an app's actions its page shows at a time. */
+export const TOOLS_PAGE = 50;
+
+/**
+ * One app's actions, a page at a time, by name, with the Bots that may use each: listAppTools, read
+ * from the database a page at a time. With a search, only the actions whose name or description holds
+ * it: the server's search, so an action past the first page is found.
+ */
+export function appToolsQueryOptions(appId: string, search = "") {
+  return infiniteQueryOptions({
+    queryKey: appKeys.tools(appId, search),
+    initialPageParam: "",
+    queryFn: async ({ pageParam, signal }): Promise<AppToolsPage> => {
+      const page = await listAppTools(
+        organizationId(),
+        appId,
+        {
+          limit: TOOLS_PAGE,
+          ...(search ? { search } : {}),
+          ...(pageParam ? { cursor: pageParam as string } : {}),
+        },
+        { signal, fallback: "Couldn't load this app's tools." },
+      );
+      return {
+        tools: page.tools,
+        nextCursor: page.nextCursor,
+        total: page.total,
+      };
+    },
+    getNextPageParam: (page: AppToolsPage) => page.nextCursor ?? undefined,
+  });
+}
 
 /** The most a page holds, so a whole list takes as few requests as it can. */
 const PAGE = 100;

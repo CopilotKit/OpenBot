@@ -83,9 +83,47 @@ let searchAnswer: "ok" | "fail" = "ok";
 let searchResults: ChannelSummary[] = [];
 const originalFetch = global.fetch;
 
+type Listed = {
+  id: string;
+  name: string;
+  avatarSeed: string;
+  pinned?: boolean;
+};
+const FEW: Listed[] = [
+  { id: "helper", name: "Helper", avatarSeed: "helper" },
+  { id: "budget", name: "Budget Buddy", avatarSeed: "budget" },
+];
+/** The Bots this person can reach, as the server pages them: 50 at most to a page. */
+let botsServed: Listed[] = FEW;
+
+/**
+ * Hundreds of Bots, with Zephyr the last made and the last by name, so on no first page, and
+ * Atlas and Nova pinned.
+ */
+const MANY: Listed[] = [
+  ...Array.from({ length: 240 }, (_, index) => {
+    const n = String(index + 1).padStart(3, "0");
+    return { id: `bot-${n}`, name: `Helper ${n}`, avatarSeed: n };
+  }),
+  { id: "nova", name: "Nova", avatarSeed: "nova", pinned: true },
+  { id: "atlas", name: "Atlas", avatarSeed: "atlas", pinned: true },
+  { id: "zephyr", name: "Zephyr", avatarSeed: "zephyr" },
+];
+
+/** Whether a request read a page of the Bots list past the first, without searching. */
+const readsBotsPastFirstPage = (request: string) => {
+  const url = new URL(request.split(" ")[1] ?? "", "http://localhost");
+  return (
+    url.pathname === "/api/v2/organizations/default/bots" &&
+    url.searchParams.has("cursor") &&
+    !url.searchParams.has("search")
+  );
+};
+
 beforeEach(() => {
   requests = [];
   searchAnswer = "ok";
+  botsServed = FEW;
   searchResults = [channel("old-1", "Quarterly budget review")];
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://localhost");
@@ -98,10 +136,8 @@ beforeEach(() => {
     if (url.pathname === CONVERSATIONS_PATH)
       return Response.json(conversationPage(RECENT));
     const bots = answerBotsList(url, init, {
-      visible: [
-        { id: "helper", name: "Helper", avatarSeed: "helper" },
-        { id: "budget", name: "Budget Buddy", avatarSeed: "budget" },
-      ],
+      visible: botsServed,
+      pageSize: 50,
     });
     if (bots) return bots;
     return Response.json({ error: "not served" }, { status: 404 });
@@ -211,9 +247,10 @@ async function openMenu() {
   return drawn;
 }
 
-test("Cmd/Ctrl+K opens it, and empty it lists pages, Bots and five recent conversations", async () => {
+test("Cmd/Ctrl+K opens it, and empty it lists pages, the first Bots by name and five recent conversations", async () => {
   await openMenu();
   await waitFor(() => expect(options("Conversations")).toHaveLength(5));
+  await waitFor(() => expect(options("Bots")).toHaveLength(2));
   expect(options("Pages")).toEqual([
     "New conversation",
     "Bots",
@@ -224,9 +261,67 @@ test("Cmd/Ctrl+K opens it, and empty it lists pages, Bots and five recent conver
     "Apps",
     "Settings",
   ]);
-  expect(options("Bots")).toEqual(["Helper", "Budget Buddy"]);
+  // With none pinned, the first ones by name.
+  expect(options("Bots")).toEqual(["Budget Buddy", "Helper"]);
   expect(options("Conversations")[0]).toContain("Recent talk 1");
   expect(document.activeElement).toBe(box());
+});
+
+test("with hundreds of Bots it shows the pinned ones, never reads the whole list, and finds one past the first page by typing", async () => {
+  botsServed = MANY;
+  const { router } = await openMenu();
+  // Nothing typed: the pinned Bots, by name, and nothing else.
+  await waitFor(() => expect(options("Bots")).toEqual(["Atlas", "Nova"]));
+
+  await typeIn("zeph");
+  await waitFor(() => expect(options("Bots")).toEqual(["Zephyr"]), {
+    timeout: 2000,
+  });
+  expect(
+    requests.some(
+      (request) =>
+        request.includes("/organizations/default/bots?") &&
+        request.includes("search=zeph"),
+    ),
+  ).toBe(true);
+  // Not one page of the whole list past the first was read.
+  expect(requests.filter(readsBotsPastFirstPage)).toEqual([]);
+
+  fireEvent.keyDown(box(), { key: "Enter" });
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/bots/zephyr"),
+  );
+});
+
+test("more Bots than a search shows are a press away, and a word no Bot has finds none", async () => {
+  botsServed = MANY;
+  await openMenu();
+  await typeIn("helper 1");
+  await waitFor(() => expect(options("Bots")).toHaveLength(8), {
+    timeout: 2000,
+  });
+  fireEvent.click(
+    await within(document.body).findByRole("button", { name: "More Bots" }),
+  );
+  await waitFor(() => expect(options("Bots")).toHaveLength(16));
+
+  searchResults = [];
+  await userEvent.setup({ document }).clear(box());
+  await typeIn("qqq");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  });
+  await waitFor(() => expect(options("Bots")).toEqual([]));
+  // Nothing anywhere: said once, for the whole menu.
+  expect(
+    await within(document.body).findByText(
+      "Nothing matches “qqq”. Try other words.",
+    ),
+  ).toBeTruthy();
+  expect(
+    within(document.body).queryByText("No conversations match."),
+  ).toBeNull();
+  expect(requests.filter(readsBotsPastFirstPage)).toEqual([]);
 });
 
 test("a member never sees Admin; an admin does; the personal edition has no Memory or Admin", async () => {
@@ -248,11 +343,11 @@ test("a member never sees Admin; an admin does; the personal edition has no Memo
   expect(options("Pages")).not.toContain("OpenBot for Business");
 });
 
-test("typing filters pages and Bots here, and one character asks for one more before searching history", async () => {
+test("typing filters pages here and searches Bots on the server, and one character asks for one more before searching history", async () => {
   await openMenu();
   await typeIn("b");
   expect(options("Pages")).toEqual(["Bots"]);
-  expect(options("Bots")).toEqual(["Budget Buddy"]);
+  await waitFor(() => expect(options("Bots")).toEqual(["Budget Buddy"]));
   expect(
     // The visible hint, not the screen reader's status line, which now says the same words.
     within(document.body).getByText(
@@ -277,8 +372,8 @@ test("two characters search every conversation's name and recent messages on the
   const searched = requests.filter(isSearch);
   expect(searched).toHaveLength(1);
   expect(searched[0]).toContain("q=budget");
-  // Local matches stay: the Bot is found here, not by the server.
-  expect(options("Bots")).toEqual(["Budget Buddy"]);
+  // The Bot is found by the server's search of Bots, beside the conversations.
+  await waitFor(() => expect(options("Bots")).toEqual(["Budget Buddy"]));
 });
 
 test("a failed history search says so, offers Retry, and keeps the pages and Bots it found", async () => {
@@ -297,7 +392,7 @@ test("a failed history search says so, offers Retry, and keeps the pages and Bot
   expect(within(document.body).getByRole("status").textContent).toBe(
     "Couldn't search conversations.",
   );
-  expect(options("Bots")).toEqual(["Budget Buddy"]);
+  await waitFor(() => expect(options("Bots")).toEqual(["Budget Buddy"]));
   expect(
     within(document.body).queryByText("No conversations match."),
   ).toBeNull();

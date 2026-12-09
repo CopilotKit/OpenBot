@@ -140,6 +140,16 @@ const ChartRef = z.strictObject({
   digest: ociDigest,
 });
 
+/** A Helm chart version, as Chart.yaml writes it: semantic, no leading v. */
+const chartVersion = z
+  .string()
+  .max(128)
+  .regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
+
+/** The agent's own chart in a release: where it is, its exact digest, and its chart version, which
+ * the agent compares with the chart it runs from. */
+const AgentChartRef = ChartRef.extend({ version: chartVersion });
+
 export const DesiredState = z.strictObject({
   version: text,
   releaseManifestSha256: sha256Hex,
@@ -152,9 +162,47 @@ export const DesiredState = z.strictObject({
     .string()
     .min(2)
     .max(256 * 1024),
-  charts: z.strictObject({ openbot: ChartRef, bundle: ChartRef }),
+  charts: z.strictObject({
+    openbot: ChartRef,
+    bundle: ChartRef,
+    /**
+     * The release's `openbot-agent` chart: the agent moves its own release to it before the product
+     * (management-agent/src/self-upgrade.ts). Optional, and sent only to an agent whose heartbeat
+     * names its own chart (`AGENT_CHART_HEADER`): an agent from before it reads `charts` strictly
+     * and would refuse the whole desired state over a field it does not know.
+     */
+    agent: AgentChartRef.optional(),
+  }),
 });
 export type DesiredState = z.infer<typeof DesiredState>;
+
+/**
+ * The header on a heartbeat that names the version of the `openbot-agent` chart the agent runs
+ * from, sent by an agent that moves its own release to the release's agent chart. The service puts
+ * `charts.agent` in the desired state it signs for that agent only (`forAgent`); every other agent
+ * gets the desired state without it, as before. A header for the same reason as
+ * `HELD_MANIFEST_HEADER`: a service from before it ignores a header, and would refuse a field.
+ */
+export const AGENT_CHART_HEADER = "openbot-agent-chart";
+
+/** The agent chart version a heartbeat names, or null when it names none or not a chart version. */
+export function agentChartVersion(header: string | null | undefined) {
+  const parsed = chartVersion.safeParse(header?.trim());
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * The desired state as it goes to one agent: without `charts.agent` unless the agent named its own
+ * chart (`agentChartVersion`). Null stays null.
+ */
+export function forAgent<T extends { charts: DesiredState["charts"] } | null>(
+  desired: T,
+  agentChart: string | null,
+): T {
+  if (!desired || agentChart !== null || !desired.charts.agent) return desired;
+  const { agent: _agent, ...charts } = desired.charts;
+  return { ...desired, charts };
+}
 
 export const MaintenanceWindow = z.strictObject({
   /** 0 is Sunday. */

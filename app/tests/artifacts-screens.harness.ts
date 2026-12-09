@@ -222,6 +222,25 @@ export async function open(options: {
       const path = url.pathname;
       if (path === "/screens.js")
         return route.fulfill({ contentType: "text/javascript", body: script });
+      /*
+       * The host's silent sign-in (`prompt=none`), answered as the real server answers somebody
+       * nobody is signed in as in the app: straight back to where they were, by way of
+       * `callback?error=login_required` (server: artifacts/sharing/host-sign-in.ts). Its page then
+       * offers Sign in. Sent back by the page itself: Playwright doesn't route the request a
+       * fulfilled redirect leads to, so a 302 here would land on the network.
+       */
+      if (
+        path === "/api/auth/artifacts-host/start" &&
+        url.searchParams.get("prompt") === "none"
+      ) {
+        const to = url.searchParams.get("to") ?? "/";
+        const back = to.startsWith("/") && !to.startsWith("//") ? to : "/";
+        return route.fulfill({
+          contentType: "text/html",
+          headers: { "cache-control": "no-store" },
+          body: `<!doctype html><script>location.replace(${JSON.stringify(back)})</script>`,
+        });
+      }
       // OpenBot's mark, which the bundle names by a file of its own.
       if (/openbot-logo.*\.png$/.test(path))
         return route.fulfill({

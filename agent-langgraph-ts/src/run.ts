@@ -20,7 +20,9 @@
  *  - Gemini's thought signature on a handed-back call travels the AG-UI way: a
  *    REASONING_ENCRYPTED_VALUE on the call, and `encryptedValue` on it in the snapshot, which the
  *    caller returns unchanged with the call (https://docs.ag-ui.com/spec/draft/events/reasoning).
- *  - Every run ends with RUN_FINISHED or one RUN_ERROR (`errors.ts`).
+ *  - Every run ends with RUN_FINISHED or one RUN_ERROR (`errors.ts`), which says what the run's
+ *    model calls used as AG-UI's `usage` (one entry per provider and model, `runUsage`), where the
+ *    provider counted any.
  *  - No closing MESSAGES_SNAPSHOT. Every message a step adds is already in the caller's thread from
  *    its events (TEXT_MESSAGE_*, TOOL_CALL_*, TOOL_CALL_RESULT, REASONING_ENCRYPTED_VALUE), and a
  *    snapshot is the whole thread: each step of a long task sent the whole conversation back, N²/2
@@ -51,7 +53,15 @@
  *    only in what the model is sent, never in the thread, the events or the snapshot.
  */
 import { randomUUID } from "node:crypto";
-import type { BaseEvent, Message, RunAgentInput, Tool } from "@ag-ui/core";
+import {
+  aggregateTokenUsage,
+  type BaseEvent,
+  type Message,
+  type RunAgentInput,
+  type TokenUsage,
+  type Tool,
+  tokenUsageFromLangChainMetadata,
+} from "@ag-ui/core";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import {
   AIMessage,
@@ -72,6 +82,8 @@ import {
 import { clearTriggerFor } from "../../shared/context-window.ts";
 import {
   clearsOnServer,
+  conversationTokens,
+  harderTrigger,
   LAST_STAGE,
   RECALL,
   recall,
@@ -104,7 +116,7 @@ import {
   type ReminderForm,
   refusesSystemReminder,
   reminderForm,
-  reminderPlaces,
+  remindersFor,
   stopSystemReminders,
   withReminders,
 } from "./progress-reminder.ts";
@@ -123,6 +135,11 @@ import {
   stopPromptCache,
   withCachedInstructions,
 } from "./prompt-cache.ts";
+import {
+  keysPromptCache,
+  promptCacheKey,
+  refusesPromptCacheKey,
+} from "./prompt-cache-key.ts";
 import {
   CONTINUE,
   type FailureKind,
@@ -173,8 +190,13 @@ export type RunContext = {
    */
   room: {
     stage: number;
-    /** Where stage 0 clears: late on the run's model's window, where the server said it. */
+    /**
+     * Where every stage clears: late on the run's model's window, where the server said it, and
+     * lowered by a refusal (`harderTrigger`).
+     */
     trigger: number;
+    /** The largest request of the turn the provider took, in tokens of conversation. */
+    accepted: number;
   };
   /**
    * The run asked Claude for its progress updates, so a thinking block with text is a line for the
@@ -187,6 +209,11 @@ export type RunContext = {
    */
   reminder: ReminderForm | undefined;
   /**
+   * The thread's key for OpenAI's prompt cache, sent on every call of the run (prompt-cache-key.ts),
+   * or undefined where the model's address does not take it or refused it.
+   */
+  cacheKey?: string | undefined;
+  /**
    * Whether a step whose model call failed for a passing reason is asked again here (`retry.ts`):
    * always, but for a run the server retries itself (`openbotSendOnce`).
    */
@@ -196,6 +223,11 @@ export type RunContext = {
    * caller's thread, and the run ends with a MESSAGES_SNAPSHOT that holds only what the step made.
    */
   brokeMidCall: boolean;
+  /**
+   * What each of this run's model calls used, as the provider counted it (`usage_metadata`), for the
+   * run's own RUN_FINISHED or RUN_ERROR (`runUsage`).
+   */
+  usage: TokenUsage[];
   log: Pick<Console, "warn" | "error">;
 };
 
@@ -206,19 +238,30 @@ export type RunContext = {
  * the first request of 293 of them. A new message from the person starts the thread at 0 again.
  * Held for the most recent threads only; a thread forgotten starts at 0, as every run once did.
  */
-const stages = new Map<string, number>();
+const stages = new Map<string, RunContext["room"]>();
 const MOST_THREADS = 1_000;
 
-function startingStage(input: RunAgentInput): number {
+/**
+ * Where a run starts: the stage its thread's turn last needed, and the trigger that stage lowered
+ * (`harderTrigger`), never above the run's own.
+ */
+function startingRoom(
+  input: RunAgentInput,
+  trigger: number,
+): RunContext["room"] {
   const latest = input.messages?.at(-1);
-  if (!input.threadId || !latest || latest.role === "user") return 0;
-  return stages.get(input.threadId) ?? 0;
+  if (!input.threadId || !latest || latest.role === "user")
+    return { stage: 0, trigger, accepted: 0 };
+  const kept = stages.get(input.threadId);
+  return kept
+    ? { ...kept, trigger: Math.min(kept.trigger, trigger) }
+    : { stage: 0, trigger, accepted: 0 };
 }
 
-function keepStage(threadId: string, stage: number): void {
+function keepStage(threadId: string, room: RunContext["room"]): void {
   if (!threadId) return;
   stages.delete(threadId);
-  if (stage > 0) stages.set(threadId, stage);
+  if (room.stage > 0 || room.accepted > 0) stages.set(threadId, { ...room });
   if (stages.size > MOST_THREADS) {
     const oldest = stages.keys().next().value;
     if (oldest !== undefined) stages.delete(oldest);
@@ -362,7 +405,11 @@ async function streamStep(
   // it was written: before the call it introduces.
   const words = run.progressUpdates ? new ProgressWords() : undefined;
   try {
-    const stream = await model.stream(messages, { signal: run.signal });
+    const stream = await model.stream(messages, {
+      signal: run.signal,
+      // LangChain's OpenAI clients send it as `prompt_cache_key`, on Responses and Chat Completions.
+      ...(run.cacheKey ? ({ promptCacheKey: run.cacheKey } as object) : {}),
+    });
     for await (const chunk of stream as AsyncIterable<AIMessageChunk>) {
       answering();
       whole = whole ? whole.concat(chunk) : chunk;
@@ -376,6 +423,7 @@ async function streamStep(
     throw error;
   }
   answering();
+  if (whole) counted(run, whole);
   if (carry.textOpen)
     run.emit({ type: "TEXT_MESSAGE_END", messageId } as BaseEvent);
   if (!whole) return new AIMessage({ id: messageId, content: before });
@@ -505,6 +553,44 @@ async function streamStep(
   }
 }
 
+/**
+ * One model call's usage, kept for the run's end: the provider's own counts as LangChain gives them
+ * (`usage_metadata`, which counts cache reads and writes inside the input, as AG-UI does), with the
+ * provider and the model the answer named. A call whose provider said nothing adds nothing.
+ */
+function counted(run: RunContext, whole: AIMessageChunk): void {
+  const metadata = (whole.response_metadata ?? {}) as {
+    model?: unknown;
+    model_name?: unknown;
+  };
+  // The model the answer named, else the one this run's model was asked for (Claude's stream names
+  // it only on `message_start`, which LangChain does not keep on the answer).
+  const named =
+    metadata.model ??
+    metadata.model_name ??
+    (run.model as { model?: unknown }).model;
+  let provider: string | undefined;
+  try {
+    provider = run.model._llmType();
+  } catch {
+    // No name: the entry goes without one.
+  }
+  const entry = tokenUsageFromLangChainMetadata(whole.usage_metadata, {
+    ...(provider ? { provider } : {}),
+    ...(typeof named === "string" && named ? { model: named } : {}),
+  });
+  if (entry) run.usage.push(entry);
+}
+
+/**
+ * A run's `usage` for its RUN_FINISHED or RUN_ERROR, as AG-UI 1.0 defines it: one entry per provider
+ * and model, summed over the run's calls (https://docs.ag-ui.com/spec/draft/events/lifecycle). None
+ * where no call reported any, never zeros.
+ */
+function runUsage(usage: readonly TokenUsage[]): { usage?: TokenUsage[] } {
+  return usage.length > 0 ? { usage: aggregateTokenUsage([...usage]) } : {};
+}
+
 /** Blocks a provider puts first in an answer, which a carried-on step's earlier words go after. */
 const LEADING = new Set(["thinking", "redacted_thinking", "reasoning"]);
 
@@ -599,12 +685,13 @@ async function answer(state: StateType, config: RunnableConfig) {
   const offered = boundTools(run.tools);
   const toolChars = JSON.stringify(offered).length;
   // Read from the run's own thread, before anything is cleared for room: where a silent stretch
-  // ends, the model is reminded to say a line (progress-reminder.ts).
+  // ends, the model is reminded to say a line, and where its plan has gone stale, to tick it
+  // (progress-reminder.ts).
   const places = run.reminder
-    ? reminderPlaces(state.messages, (message) =>
+    ? remindersFor(state.messages, (message) =>
         saidLine(message, run.progressUpdates),
       )
-    : [];
+    : new Map<number, string>();
   // This step's tries, and what it has put on the person's screen across them (`retry.ts`).
   const tries = new Retries();
   const carry: Carry = {
@@ -654,6 +741,13 @@ async function answer(state: StateType, config: RunnableConfig) {
       : messages;
     try {
       const message = await streamStep(model, asked, run, carry);
+      // The provider took this request: its window is at least this big. Not on Anthropic's own
+      // clearing, whose request goes whole and is cleared on Anthropic's side.
+      if (!(run.room.stage === 0 && clearsOnServer(run.model)))
+        run.room.accepted = Math.max(
+          run.room.accepted,
+          conversationTokens(room, toolChars),
+        );
       if (tries.count > 0)
         run.log.warn(
           JSON.stringify({
@@ -690,6 +784,12 @@ async function answer(state: StateType, config: RunnableConfig) {
         stopPromptCache(run.model);
         continue;
       }
+      // One that does not take OpenAI's prompt cache key: asked as before, with no key.
+      if (run.cacheKey && refusesPromptCacheKey(error)) {
+        run.log.warn(JSON.stringify({ type: "prompt-cache-key-refused" }));
+        run.cacheKey = undefined;
+        continue;
+      }
       // One that does not take Claude's progress updates: asked as before, with no lines.
       if (run.progressUpdates && refusesProgressUpdates(error)) {
         stopProgressUpdates(run.model);
@@ -699,7 +799,7 @@ async function answer(state: StateType, config: RunnableConfig) {
       // One that does not take a system message mid-thread: reminded in the person's turn instead.
       if (
         run.reminder === "system" &&
-        places.length > 0 &&
+        places.size > 0 &&
         refusesSystemReminder(error)
       ) {
         stopSystemReminders(run.model);
@@ -710,7 +810,13 @@ async function answer(state: StateType, config: RunnableConfig) {
       if (words === undefined) throw error;
       // Everything earlier is already cleared and cut: what is too long is the latest message.
       if (run.room.stage >= LAST_STAGE) throw new MessageTooLongError(words);
+      // Past the largest request taken (or a quarter of this one) from here on, held (context-room.ts).
       run.room.stage += 1;
+      run.room.trigger = harderTrigger(
+        run.room.trigger,
+        conversationTokens(room, toolChars),
+        run.room.accepted,
+      );
     }
   }
 }
@@ -940,6 +1046,8 @@ export async function runAgent(
     threadId: input.threadId,
     runId: input.runId,
   } as BaseEvent);
+  // Every call's usage, said on the run's own end however it ends.
+  const usage: TokenUsage[] = [];
 
   try {
     const model = (options.makeModel ?? chatModel)(choice, env);
@@ -952,14 +1060,16 @@ export async function runAgent(
       signal: options.signal,
       retries: !choice.sendOnce,
       brokeMidCall: false,
+      usage,
       log,
       answersRecall: !offered.some((tool) => tool.name === RECALL),
-      room: {
-        stage: startingStage(input),
-        trigger: clearTriggerFor(choice.contextWindow),
-      },
+      room: startingRoom(input, clearTriggerFor(choice.contextWindow)),
       progressUpdates: showsProgressUpdates(model),
       reminder: reminderForm(model),
+      // Every step and turn of the thread under one key, where the address takes it.
+      ...(input.threadId && keysPromptCache(model, choice.route, env)
+        ? { cacheKey: promptCacheKey(input.threadId) }
+        : {}),
     };
     const thread = modelMessages(input.messages ?? [], input.context ?? []);
     const final = await graph.invoke(
@@ -973,7 +1083,7 @@ export async function runAgent(
         signal: options.signal,
       },
     );
-    keepStage(input.threadId, run.room.stage);
+    keepStage(input.threadId, run.room);
     // No MESSAGES_SNAPSHOT: the step's events already built every message it added, in the
     // caller's thread (see the module comment). But for a step asked again after a try that broke
     // while it was writing a call: that call is in the caller's thread, half written, and only a
@@ -998,6 +1108,7 @@ export async function runAgent(
       ...(pending.length
         ? { outcome: { type: "success", pendingToolCallIds: pending } }
         : {}),
+      ...runUsage(usage),
     } as BaseEvent);
   } catch (error) {
     if (options.signal?.aborted) return;
@@ -1015,6 +1126,8 @@ export async function runAgent(
       ...(failure.category
         ? { metadata: { errorCategory: failure.category } }
         : {}),
+      // What the calls before the failure used, counted the same way.
+      ...runUsage(usage),
     } as BaseEvent);
   }
 }

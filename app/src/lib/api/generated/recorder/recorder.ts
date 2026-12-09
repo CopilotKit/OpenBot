@@ -24,6 +24,7 @@ import type {
   DeleteRecorderConnectionHeaders,
   ExchangeRecorderConnectCodeHeaders,
   ExchangeRecorderConnectCodeRequest,
+  FinishRecorderBrowserTaskHeaders,
   ForbiddenResponse,
   IdempotencyConflictResponse,
   InvalidRecorderConnectCodeResponse,
@@ -35,6 +36,9 @@ import type {
   PayloadTooLargeResponse,
   RecorderActivity,
   RecorderAuthorityUnavailableResponse,
+  RecorderBrowserTask,
+  RecorderBrowserTaskNotFoundResponse,
+  RecorderBrowserTaskResult,
   RecorderConnectCode,
   RecorderConnectionGrant,
   RecorderConnectionNotFoundResponse,
@@ -49,6 +53,7 @@ import type {
   RecordingsUnavailableResponse,
   ReportRecorderActivityHeaders,
   ServerErrorResponse,
+  TakeRecorderBrowserTaskParams,
   TooManyRecorderConnectCodesResponse,
   TooManyRequestsResponse,
   UnauthenticatedResponse,
@@ -1846,6 +1851,441 @@ export const useReportRecorderActivity = <
 > => {
   return useMutation(
     getReportRecorderActivityMutationOptions(options),
+    queryClient,
+  );
+};
+export const getTakeRecorderBrowserTaskUrl = (
+  organizationId: string,
+  params?: TakeRecorderBrowserTaskParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/recorder/browser-tasks/next?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/recorder/browser-tasks/next`;
+};
+
+/**
+ * Deprecated, with nothing to use instead: no Bot uses the person's own browser through the Recorder any more, so there is never a task to take. A Bot uses its own browser inside OpenBot. Hand this browser's Recorder the next thing a Bot asked to do in the person's own browser (open a page, read it, click, type), and lease it to this connection for `leaseMs`. A Bot asks only after the person approved the site. With `wait`, the request is held until there is a task or the wait is over, and the answer carries `OpenBot-Long-Poll`; without it, it is answered at once. Asking at all marks this browser as connected for the next 60 seconds. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the task is the connection's organization's.
+ * @deprecated
+ * @summary Take the next thing a Bot asked this browser to do
+ */
+export const takeRecorderBrowserTask = async (
+  organizationId: string,
+  params?: TakeRecorderBrowserTaskParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<RecorderBrowserTask | void> => {
+  return apiRequest<RecorderBrowserTask | void>(
+    getTakeRecorderBrowserTaskUrl(organizationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getTakeRecorderBrowserTaskQueryKey = (
+  organizationId: string,
+  params?: TakeRecorderBrowserTaskParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/recorder/browser-tasks/next`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getTakeRecorderBrowserTaskQueryOptions = <
+  TData = Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+  TError =
+    | InvalidRequestResponse
+    | RecorderSignedOutResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecorderAuthorityUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: TakeRecorderBrowserTaskParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getTakeRecorderBrowserTaskQueryKey(organizationId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof takeRecorderBrowserTask>>
+  > = ({ signal }) =>
+    takeRecorderBrowserTask(organizationId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type TakeRecorderBrowserTaskQueryResult = NonNullable<
+  Awaited<ReturnType<typeof takeRecorderBrowserTask>>
+>;
+export type TakeRecorderBrowserTaskQueryError =
+  | InvalidRequestResponse
+  | RecorderSignedOutResponse
+  | ForbiddenResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | RecorderAuthorityUnavailableResponse
+  | UnexpectedErrorResponse;
+
+export function useTakeRecorderBrowserTask<
+  TData = Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+  TError =
+    | InvalidRequestResponse
+    | RecorderSignedOutResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecorderAuthorityUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params: undefined | TakeRecorderBrowserTaskParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+          TError,
+          Awaited<ReturnType<typeof takeRecorderBrowserTask>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useTakeRecorderBrowserTask<
+  TData = Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+  TError =
+    | InvalidRequestResponse
+    | RecorderSignedOutResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecorderAuthorityUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: TakeRecorderBrowserTaskParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+          TError,
+          Awaited<ReturnType<typeof takeRecorderBrowserTask>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useTakeRecorderBrowserTask<
+  TData = Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+  TError =
+    | InvalidRequestResponse
+    | RecorderSignedOutResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecorderAuthorityUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: TakeRecorderBrowserTaskParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @deprecated
+ * @summary Take the next thing a Bot asked this browser to do
+ */
+
+export function useTakeRecorderBrowserTask<
+  TData = Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+  TError =
+    | InvalidRequestResponse
+    | RecorderSignedOutResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecorderAuthorityUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: TakeRecorderBrowserTaskParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getTakeRecorderBrowserTaskQueryOptions(
+    organizationId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getFinishRecorderBrowserTaskUrl = (
+  organizationId: string,
+  taskId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/recorder/browser-tasks/${encodeURIComponent(String(taskId))}/result`;
+};
+
+/**
+ * Deprecated, with nothing to use instead: no Bot uses the person's own browser through the Recorder any more, so no task is ever handed out and there is nothing to answer. A Bot uses its own browser inside OpenBot. Answer a task this Recorder took: what it did (`done`, with the page), that it could not (`failed`, with what broke in plain words), that the person said no on the Recorder's own page or has the browser switched off (`declined`), or that the person pressed Stop for this conversation (`stopped`). Only a task leased to this connection and not answered yet; anything else is not found. A repeat with the same Idempotency-Key is answered as the first. Signed with the Recorder's connection token and nothing else.
+ * @deprecated
+ * @summary Answer a task a Bot asked this browser to do
+ */
+export const finishRecorderBrowserTask = async (
+  organizationId: string,
+  taskId: string,
+  recorderBrowserTaskResult: RecorderBrowserTaskResult,
+  headers: FinishRecorderBrowserTaskHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(
+    getFinishRecorderBrowserTaskUrl(organizationId, taskId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(recorderBrowserTaskResult),
+    },
+  );
+};
+
+export const getFinishRecorderBrowserTaskMutationKey = () =>
+  ["finishRecorderBrowserTask"] as const;
+
+export const getFinishRecorderBrowserTaskMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | RecorderSignedOutResponse
+    | ForbiddenResponse
+    | RecorderBrowserTaskNotFoundResponse
+    | IdempotencyConflictResponse
+    | PayloadTooLargeResponse
+    | RecorderJsonOnlyResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecorderAuthorityUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof finishRecorderBrowserTask>>,
+    TError,
+    FinishRecorderBrowserTaskMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof finishRecorderBrowserTask>>,
+  TError,
+  FinishRecorderBrowserTaskMutationVariables,
+  TContext
+> => {
+  const mutationKey = getFinishRecorderBrowserTaskMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof finishRecorderBrowserTask>>,
+    FinishRecorderBrowserTaskMutationVariables
+  > = (props) => {
+    const { organizationId, taskId, data, headers } = props ?? {};
+
+    return finishRecorderBrowserTask(
+      organizationId,
+      taskId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type FinishRecorderBrowserTaskMutationResult = NonNullable<
+  Awaited<ReturnType<typeof finishRecorderBrowserTask>>
+>;
+export type FinishRecorderBrowserTaskMutationBody = RecorderBrowserTaskResult;
+export type FinishRecorderBrowserTaskMutationError =
+  | InvalidRequestResponse
+  | RecorderSignedOutResponse
+  | ForbiddenResponse
+  | RecorderBrowserTaskNotFoundResponse
+  | IdempotencyConflictResponse
+  | PayloadTooLargeResponse
+  | RecorderJsonOnlyResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | RecorderAuthorityUnavailableResponse
+  | UnexpectedErrorResponse;
+export type FinishRecorderBrowserTaskMutationVariables = {
+  organizationId: string;
+  taskId: string;
+  data: RecorderBrowserTaskResult;
+  headers: FinishRecorderBrowserTaskHeaders;
+};
+
+/**
+ * @deprecated
+ * @summary Answer a task a Bot asked this browser to do
+ */
+export const useFinishRecorderBrowserTask = <
+  TError =
+    | InvalidRequestResponse
+    | RecorderSignedOutResponse
+    | ForbiddenResponse
+    | RecorderBrowserTaskNotFoundResponse
+    | IdempotencyConflictResponse
+    | PayloadTooLargeResponse
+    | RecorderJsonOnlyResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecorderAuthorityUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof finishRecorderBrowserTask>>,
+      TError,
+      FinishRecorderBrowserTaskMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof finishRecorderBrowserTask>>,
+  TError,
+  FinishRecorderBrowserTaskMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getFinishRecorderBrowserTaskMutationOptions(options),
     queryClient,
   );
 };

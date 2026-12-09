@@ -9,8 +9,10 @@ import type {
   AppOAuthClientRequest,
   AppPage,
   AppSetup,
+  AppToolPage,
   CreateAppRequest,
   ListAppDirectoryParams,
+  ListAppToolsParams,
   ListAppsParams,
   ReplaceAppRequest,
   ShortenedToolNames,
@@ -103,7 +105,7 @@ export const getGetAppUrl = (organizationId: string, appId: string) => {
 };
 
 /**
- * Return one app added here, as listApps answers it. Anybody signed in may read it.
+ * Return one app added here, as listApps answers it, with every action it offers. To read an app's actions a page at a time, or search them, use listAppTools. Anybody signed in may read it.
  * @summary Read one app
  */
 export const getApp = async (
@@ -226,6 +228,45 @@ export const deleteApp = async (
     ...options,
     method: "DELETE",
   });
+};
+
+export const getListAppToolsUrl = (
+  organizationId: string,
+  appId: string,
+  params?: ListAppToolsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/apps/${encodeURIComponent(String(appId))}/tools?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/apps/${encodeURIComponent(String(appId))}/tools`;
+};
+
+/**
+ * Return one page of the actions an app added here offers, each as getApp's tools hold it, with the Bots that may use it. An app can offer hundreds of actions, so this reads them a page at a time where getApp answers every one. Actions come by name, compared character by character, so capitals come before small letters. search narrows the list to actions whose name or description holds it, ignoring case. total says how many actions match across every page. Anybody signed in may read it. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search that made it, so changing the search starts again without one.
+ * @summary List one app's actions
+ */
+export const listAppTools = async (
+  organizationId: string,
+  appId: string,
+  params?: ListAppToolsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AppToolPage> => {
+  return apiRequest<AppToolPage>(
+    getListAppToolsUrl(organizationId, appId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
 };
 
 export const getRefreshAppUrl = (organizationId: string, appId: string) => {

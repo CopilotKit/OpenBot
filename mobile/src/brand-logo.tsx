@@ -5,7 +5,7 @@
  * The one file besides ./orb-palette.ts with color values in it (docs/app-guidelines.md): a brand's mark is the
  * brand's, and is drawn in its colors, not the scheme's. OpenAI's and xAI's marks are black on white, so they are
  * drawn in the text color and follow light and dark. A provider with no mark of its own (TrustedRouter,
- * Privatemode, an endpoint of the person's own) gets a quiet glyph from the app's own set.
+ * Privatemode AI, an endpoint of the person's own) gets a quiet glyph from the app's own set.
  */
 import Svg, { Defs, LinearGradient, Path, Stop } from "react-native-svg";
 import { useCSSVariable } from "uniwind";

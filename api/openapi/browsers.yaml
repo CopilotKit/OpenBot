@@ -415,6 +415,124 @@ paths:
           $ref: '#/components/responses/BrowserNotAnswering'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/computers/{botId}/browser/sign-ins:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+    get:
+      tags: [Browsers]
+      operationId: listBotBrowserSignIns
+      summary: List the sites a Bot's browser is signed in to for you
+      description: >-
+        The sites the caller signed this Bot's browser in to through OpenBot's
+        sign-in (signInRequests), newest first, with when. Only the caller's
+        own: another person's sign-ins to the same Bot are never listed.
+        Reading it never starts the computer or opens the browser. A sign-in is
+        listed from the moment its request ends signed in, until the caller
+        signs out of the site (signOutOfBotBrowserSite) or the browser is
+        cleared or reset. Offered where botBrowserSignIns is true in
+        getDeployment.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [computers:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The sites, newest first.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotBrowserSignIns'
+              examples:
+                answer:
+                  $ref: '#/components/examples/BotBrowserSignInsExample'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BrowserForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/computers/{botId}/browser/sign-ins/sign-out:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+    post:
+      tags: [Browsers]
+      operationId: signOutOfBotBrowserSite
+      summary: Sign a Bot's browser out of one site
+      description: >-
+        Sign this Bot's browser out of one site the caller signed it in to:
+        the cookies of the site and of every address under it, and the site's
+        storage, are wiped from the browser, and the site leaves the list. The
+        caller needn't hold control. A computer that is not running is started
+        to do it, since its sign-ins are kept while it is off. A site that is
+        not on the caller's list is answered with the list as it is. The audit
+        trail records it.
+      security:
+        - webSession: []
+        - appOAuth: [computers:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotBrowserSignOutRequest'
+            examples:
+              site:
+                value:
+                  site: https://admin.example.com
+      responses:
+        '200':
+          description: The sites still signed in, newest first.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotBrowserSignIns'
+              examples:
+                answer:
+                  $ref: '#/components/examples/BotBrowserSignInsExample'
+        '400':
+          $ref: '#/components/responses/BrowserInvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BrowserForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/BotNotFound'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/BrowserRequestNotJson'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/BrowserUnfinished'
+        '502':
+          $ref: '#/components/responses/BrowserUnreachable'
+        '503':
+          $ref: '#/components/responses/BrowserUnavailable'
+        '504':
+          $ref: '#/components/responses/BrowserNotAnswering'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/browser:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -1312,6 +1430,37 @@ components:
         ok:
           type: boolean
           const: true
+    BotBrowserSignIn:
+      type: object
+      required: [site, signedInAt]
+      properties:
+        site:
+          type: string
+          maxLength: 2048
+          description: The site's scheme, host and port, e.g. https://admin.example.com. Never a path.
+        signedInAt:
+          type: string
+          format: date-time
+          description: When the caller last signed the Bot's browser in to it.
+    BotBrowserSignIns:
+      type: object
+      required: [signIns]
+      properties:
+        signIns:
+          type: array
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/BotBrowserSignIn'
+    BotBrowserSignOutRequest:
+      type: object
+      required: [site]
+      additionalProperties: false
+      properties:
+        site:
+          type: string
+          minLength: 1
+          maxLength: 2048
+          description: A site from listBotBrowserSignIns, as it was listed.
   responses:
     BrowserInvalidRequest:
       description: >-
@@ -1600,6 +1749,14 @@ components:
         recordingBy: user_2b8kq4
         mine: true
         recordingIsMine: true
+    BotBrowserSignInsExample:
+      summary: Two sites the caller signed the Bot's browser in to.
+      value:
+        signIns:
+          - site: https://admin.example.com
+            signedInAt: '2026-12-08T17:02:53Z'
+          - site: https://app.hubspot.com
+            signedInAt: '2026-12-01T09:14:00Z'
     PersonBrowserExample:
       summary: A person's browser, open on one page, with nothing recording.
       value:

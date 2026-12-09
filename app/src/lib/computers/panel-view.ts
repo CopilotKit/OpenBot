@@ -105,6 +105,17 @@ export function onComputerViewRequest(
   };
 }
 
+/** How many mounted routes own each computer's panel, so a control can open it in place. */
+const owners = new Map<string, number>();
+
+/**
+ * Whether a route on screen owns this computer's panel, so `showComputerView` opens it where the
+ * person is. Without one (a sign-in on its own page), the Bot's own page is where its browser is.
+ */
+export function computerPanelOnScreen(computerId: string): boolean {
+  return (owners.get(computerId) ?? 0) > 0;
+}
+
 /** Open the Computer panel when the person asks to see one of this Bot's views. For the routes that own the panel. */
 export function useOpenComputerOnRequest(
   computerId: string | undefined,
@@ -114,8 +125,15 @@ export function useOpenComputerOnRequest(
   latest.current = open;
   useEffect(() => {
     if (!computerId) return;
-    return onComputerViewRequest((request) => {
+    owners.set(computerId, (owners.get(computerId) ?? 0) + 1);
+    const stop = onComputerViewRequest((request) => {
       if (request.computerId === computerId) latest.current();
     });
+    return () => {
+      stop();
+      const left = (owners.get(computerId) ?? 1) - 1;
+      if (left > 0) owners.set(computerId, left);
+      else owners.delete(computerId);
+    };
   }, [computerId]);
 }

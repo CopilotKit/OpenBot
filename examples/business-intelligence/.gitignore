@@ -1,0 +1,3 @@
+stock-agent/.venv/
+stock-agent/__pycache__/
+runs/
