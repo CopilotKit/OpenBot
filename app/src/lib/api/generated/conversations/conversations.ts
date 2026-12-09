@@ -1094,8 +1094,8 @@ export const getUpdateConversationUrl = (
 };
 
 /**
- * Change what the conversation is called, whether the caller has it pinned, or both. Only the person who started a conversation may rename it; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. The answer holds what was changed.
- * @summary Rename or pin a conversation
+ * Change what the conversation is called, whether the caller has it pinned, which Bot carries it on, or any of them. Only the person who started a conversation may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can't use, and 409 with CONFLICT for a group conversation, a task's own conversation, or one a Bot is still answering in. A client offers it only where getDeployment says conversationBotChange.
+ * @summary Rename or pin a conversation, or change its Bot
  */
 export const updateConversation = async (
   organizationId: string,
@@ -1216,7 +1216,7 @@ export type UpdateConversationMutationVariables = {
 };
 
 /**
- * @summary Rename or pin a conversation
+ * @summary Rename or pin a conversation, or change its Bot
  */
 export const useUpdateConversation = <
   TError =

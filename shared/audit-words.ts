@@ -328,6 +328,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "conversation.member_added": "Add a person to a conversation",
   "conversation.member_removed": "Remove a person from a conversation",
   "conversation.model_changed": "Choose a conversation's model",
+  "conversation.bot_changed": "Choose which Bot carries a conversation on",
   "attachment.deleted": "Remove a file from a message",
   // A person at the wheel of a Bot's browser: Activity says they drove it, never what they typed.
   "computer.browser_steered": "Use a Bot's browser",
