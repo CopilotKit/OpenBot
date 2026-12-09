@@ -15,6 +15,7 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group";
+import { isComposing } from "@/lib/composing";
 import { failureSaid } from "@/lib/load-failure";
 import { DEACTIVATED } from "@/lib/organizations/words";
 import { completionOf, matchIn } from "@/lib/teams/people-search";
@@ -191,6 +192,8 @@ export function PeopleTypeahead({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // Enter, the arrows, Tab and Escape belong to the input method while it builds a character.
+    if (isComposing(event)) return;
     switch (event.key) {
       case "ArrowDown":
       case "ArrowUp":
