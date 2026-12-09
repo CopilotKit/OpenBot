@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { agentKeys } from "@/lib/agents/queries";
 import {
+  carryOnConversation,
   createConversation,
   deleteConversation,
   markConversationRead,
@@ -120,6 +121,39 @@ export function recordChannelActivityMutationOptions() {
       ).catch(() => undefined);
     },
   });
+}
+
+/**
+ * Have the server carry the conversation's Bot on, now the apps its cards asked for are ready, with
+ * nothing sent in the person's name (`Resume` in copilot/carry-on-group.ts). True when it started
+ * the Bot's turn, false when those cards were carried on already. Throws where the server can't: one
+ * released before carryOnConversation, which the caller answers with its message, as before.
+ *
+ * A plain function, not a mutation handle, as `setChannelBusy` is: a card that carries on by itself
+ * does so from the conversation's set of cards, not from a press on a screen. The conversation is
+ * read again once it has, so it reads as working without waiting for the server to say so.
+ */
+export async function carryOnInConversation(
+  queryClient: QueryClient,
+  variables: {
+    channelId: string;
+    botId: string;
+    apps: string[];
+    toolCallIds: string[];
+  },
+): Promise<boolean> {
+  const { channelId, ...request } = variables;
+  const { started } = await carryOnConversation(
+    organizationId(),
+    channelId,
+    request,
+    once(),
+    { fallback: "Couldn't carry the Bot on." },
+  );
+  inBackground(
+    queryClient.invalidateQueries({ queryKey: channelKeys.detail(channelId) }),
+  );
+  return started;
 }
 
 /**

@@ -27158,6 +27158,63 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/carry-on:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      tags:
+        - Conversations
+      operationId: carryOnConversation
+      summary: Carry a Bot on once the apps it stopped for are ready
+      description: 'Carry the conversation on after a Bot stopped for apps that are now ready for it, such as one the caller has just connected from the Bot''s card. Nothing is sent in the caller''s name and nothing is added to the conversation: the server starts the Bot''s next turn itself and tells the Bot, in that turn''s own message, which is never stored, that the apps are ready, so the Bot picks up the step it stopped on and the conversation shows only what it then says. In a conversation that is carrying a turn already, this one begins once that turn is over. The Bot''s cards are named by the tool calls they were drawn for, and each is carried on once: asked again for the same calls, started is false and nothing more happens. A server older than this operation answers not found, and the caller sends its message as before. Only a person in the conversation may ask, for a Bot in it.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarryOnConversationRequest'
+            examples:
+              slack:
+                $ref: '#/components/examples/CarryOnConversationRequestExample'
+      responses:
+        '202':
+          description: Whether the Bot's turn was started.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarriedOnConversation'
+              examples:
+                started:
+                  $ref: '#/components/examples/CarriedOnConversationExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/mid-turn-messages:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -53670,6 +53727,46 @@ components:
       properties:
         run:
           $ref: '#/components/schemas/ConversationRun'
+    CarryOnConversationRequest:
+      type: object
+      required:
+        - botId
+        - apps
+        - toolCallIds
+      additionalProperties: false
+      properties:
+        botId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The Bot that stopped for the apps, and carries on.
+        apps:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: The names of the apps that are ready now, as the Bot's cards showed them, in the order the cards were drawn. The Bot is told these, and the app's line names them.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 120
+            pattern: \S
+        toolCallIds:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: The tool calls the Bot's cards for these apps were drawn for. Each is carried on once.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+    CarriedOnConversation:
+      type: object
+      required:
+        - started
+      properties:
+        started:
+          type: boolean
+          description: True when the Bot's turn was started, or will begin once the turn the conversation is carrying is over. False when these tool calls were carried on already, from here or from another device, or the server could not start the turn; the caller sends nothing more.
     SendMidTurnMessageRequest:
       type: object
       required:
@@ -71666,6 +71763,18 @@ components:
           id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
           outcome: null
           endedAt: null
+    CarryOnConversationRequestExample:
+      summary: Slack was connected from the Bot's card.
+      value:
+        botId: general-assistant
+        apps:
+          - Slack
+        toolCallIds:
+          - call_7Qm2
+    CarriedOnConversationExample:
+      summary: The Bot carries on.
+      value:
+        started: true
     SendMidTurnMessageRequestExample:
       summary: A correction typed while the Bot works
       value:
