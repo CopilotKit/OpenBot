@@ -2090,6 +2090,8 @@ export * from "./updateChiefOfStaffCoverageHeaders";
 export * from "./updateChiefOfStaffCoverageRequest";
 export * from "./updateChiefOfStaffInstructionsHeaders";
 export * from "./updateChiefOfStaffInstructionsRequest";
+export * from "./updateChiefOfStaffScheduleHeaders";
+export * from "./updateChiefOfStaffScheduleRequest";
 export * from "./updateComputerHeaders";
 export * from "./updateConversationHeaders";
 export * from "./updateConversationRequest";
