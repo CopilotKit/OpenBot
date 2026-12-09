@@ -471,13 +471,17 @@ function settingsAsk(
     }
     case "manage_my_connections": {
       // A Bot's browser by the name its preview gives (`change.bot`).
-      if (asked === "reset_bot_browser") {
+      if (asked === "reset_bot_browser" || asked === "sign_out_of_site") {
         const change =
           target && typeof target === "object"
             ? (target as { change?: { bot?: { name?: unknown } } }).change
             : undefined;
         const name =
           typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+        if (asked === "sign_out_of_site")
+          return name
+            ? `sign ${name} out of a site`
+            : "sign a Bot out of a site";
         return name ? `reset ${name}'s browser` : "reset a Bot's browser";
       }
       return (
