@@ -105,8 +105,15 @@ const json = (status: number, body: unknown) =>
     },
   });
 
-window.fetch = (async (input: RequestInfo | URL) => {
+/** What the page asked the server to change, for the test to read: "PUT /api/...". */
+const writes: string[] = [];
+(window as unknown as { historySyncWrites: string[] }).historySyncWrites =
+  writes;
+
+window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const at = new URL(String(input), location.origin).pathname;
+  const method = init?.method ?? "GET";
+  if (method !== "GET") writes.push(`${method} ${at}`);
   if (at === DEPLOYMENT_PATH) return deploymentResponse();
   if (at === "/api/v2/organizations/default/management")
     return json(200, {

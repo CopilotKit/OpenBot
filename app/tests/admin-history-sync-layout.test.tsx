@@ -8,7 +8,9 @@ import { test } from "./renderer-crash";
 /**
  * Admin, Enterprise history, in a real browser, light and dark, at a desktop app's width and a
  * phone's, beside Managed updates (the neighbouring Admin page) drawn the same way: the list of
- * sources, a connected source with its last sync, a failed one, and the connect form.
+ * sources, a connected source with its last sync, a failed one, a running one, Disconnect's
+ * confirmation, and the connect form, which sends nothing when its fields are filled the way a
+ * browser's autofill fills them, only when Connect is pressed.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/admin-history-sync-layout.test.tsx
  *
@@ -162,14 +164,22 @@ async function open(
   return page;
 }
 
-async function shoot(page: Page, name: string) {
+/** The page, whole; or, with a dialog open, the window as a person sees it (`fullPage: false`). */
+async function shoot(page: Page, name: string, fullPage = true) {
   await style(page);
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
   await page.screenshot({
     path: join(shots, `history-sync-${name}.png`),
-    fullPage: true,
+    fullPage,
   });
+}
+
+/** What the page has asked the fixture's server to change so far. */
+function written(page: Page) {
+  return page.evaluate(() => [
+    ...(window as unknown as { historySyncWrites: string[] }).historySyncWrites,
+  ]);
 }
 
 /** Whether everything in `box` sits inside it, and nothing on the page scrolls sideways. */
@@ -268,6 +278,25 @@ describe.skipIf(!asked)("enterprise history in a browser", () => {
         }
       }, 90_000);
 
+      test(`Disconnect asks first, in ${name}`, async () => {
+        const page = await open(width, theme, "/claude");
+        try {
+          await page.getByText("…RxIA").waitFor({ timeout: 15_000 });
+          await page.getByRole("button", { name: "Disconnect" }).click();
+          const asked = page.getByRole("dialog");
+          await asked
+            .getByText("Disconnect Claude Enterprise?")
+            .waitFor({ timeout: 15_000 });
+          expect(await written(page)).toEqual([]);
+          await shoot(page, `claude-disconnect-${name}`, false);
+          await asked.getByRole("button", { name: "Keep syncing" }).click();
+          await asked.waitFor({ state: "hidden", timeout: 15_000 });
+          expect(await written(page)).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 90_000);
+
       test(`connecting ChatGPT Enterprise asks for the key and the workspace ID, in ${name}`, async () => {
         const page = await open(width, theme, "/chatgpt");
         try {
@@ -280,6 +309,26 @@ describe.skipIf(!asked)("enterprise history in a browser", () => {
             inside: true,
             sideways: false,
           });
+
+          // Filled the way a browser's autofill fills (the value set, then input and change):
+          // nothing goes until the button is pressed.
+          await page
+            .getByLabel("Compliance API key")
+            .fill("sk-proj-saved-password-not-a-key");
+          await page
+            .getByLabel("Workspace ID")
+            .fill("9f1c2e3a-0b1d-4c2e-8a3f-1122334455aa");
+          await page.waitForTimeout(500);
+          expect(await written(page)).toEqual([]);
+          await page.getByRole("button", { name: "Connect" }).click();
+          await page.waitForFunction(
+            () =>
+              (window as unknown as { historySyncWrites: string[] })
+                .historySyncWrites.length > 0,
+          );
+          expect(await written(page)).toEqual([
+            "PUT /api/v2/organizations/default/import-syncs/chatgpt-enterprise",
+          ]);
         } finally {
           await page.close();
         }
