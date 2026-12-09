@@ -19,6 +19,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { getCarryOnConversationUrl } from "@/lib/api/generated/conversations/conversations";
 import type { CarryOnConversationRequest } from "@/lib/api/generated/model";
 import type { AppAccess } from "@/lib/app-access/queries";
+import { VERIFIER_PATH } from "@/lib/auth/resume";
 import { carryOnInConversation } from "@/lib/channels/mutations";
 import { ConversationProvider } from "@/lib/copilot/conversation";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -37,6 +38,8 @@ import {
 } from "./bot-grants-api";
 import { botPath } from "./bots-api";
 import {
+  authorizationStartResponse,
+  authorizationsResponse,
   confirmationResponse,
   connectionPage,
   MY_CONNECTIONS_PATH,
@@ -55,8 +58,21 @@ import {
  * through `window.__confirmed()`, what the conversation is sent as the person is told to
  * `window.__asked()`, and the server being asked to carry the Bot on (carryOnConversation) to
  * `window.__carriedOn()`.
+ *
+ * Where each action is authorized on its own (`perAction`, Arcade with the verifier), nothing is
+ * confirmed: the person's browser comes back to the verifier, which the test plays, and the window
+ * asks the verifier to finish what that browser brought back. With Slack's account `connected`
+ * already, what the verifier records is one action of it, Slack.SendMessage, authorized.
  */
-type Server = { finished: boolean; recorded: boolean };
+type Server = {
+  finished: boolean;
+  recorded: boolean;
+  perAction: boolean;
+  connected: boolean;
+};
+
+/** The one action an account already connected authorizes on its own. */
+const ACTION = "Slack.SendMessage";
 type Page = Window & {
   __server: () => Promise<Server>;
   __confirmed: () => Promise<Server>;
@@ -108,6 +124,8 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(String(input), location.origin);
   const path = url.pathname;
   if (!path.startsWith("/api/")) return original(input, init);
+  // The verifier answers as the server does, with redirects, which the test's route plays.
+  if (path === VERIFIER_PATH) return original(input, init);
   if (path === myConnectionPath(APP, "confirm"))
     return confirmationResponse((await page.__confirmed()).recorded);
   if (path === getCarryOnConversationUrl("default", CHANNEL))
@@ -131,9 +149,22 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     return botAppResponse(state.recorded ? ready : notConnected);
   if (path === myConnectionPath(APP, "connect"))
     return startResponse({ authorizationUrl: "https://slack.test/consent" });
+  if (state.connected && path.endsWith("/authorizations"))
+    return authorizationsResponse([
+      state.recorded
+        ? {
+            action: ACTION,
+            state: "authorized",
+            scopes: ["chat:write"],
+            authorization: "held",
+          }
+        : { action: ACTION, state: "needs-consent", scopes: ["chat:write"] },
+    ]);
+  if (state.connected && path.endsWith("/authorize"))
+    return authorizationStartResponse("https://slack.test/consent");
   if (path.startsWith(MY_CONNECTIONS_PATH))
     return connectionPage(
-      state.recorded
+      state.recorded || state.connected
         ? [
             {
               serverId: APP,
@@ -150,7 +181,8 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     servers: [server],
     catalogue: [],
     composioConfigured: true,
-    provider: "composio",
+    provider: state.perAction ? "arcade" : "composio",
+    authorizesPerAction: state.perAction,
   });
   if (apps) return apps;
   return Response.json({ error: "Not found." }, { status: 404 });

@@ -394,7 +394,9 @@ paths:
         carried on once: asked again for the same calls, started is false
         and nothing more happens. A server older than this operation answers
         not found, and the caller sends its message as before. Only a person
-        in the conversation may ask, for a Bot in it.
+        in the conversation may ask, for a Bot in it. In a group
+        conversation, only the Bot named is carried on, as the caller, and no
+        other Bot there answers.
       security:
         - webSession: []
         - appOAuth: [conversations:write]
