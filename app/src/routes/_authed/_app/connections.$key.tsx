@@ -16,6 +16,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { AddedServerRows } from "@/components/manage/added-server-rows";
 import { OrganizationAppSwitch } from "@/components/manage/organization-app-switch";
 import { PluginPage } from "@/components/manage/plugin-page";
 import {
@@ -41,6 +42,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { addedByMe } from "@/lib/apps/added-server";
 import { refreshPluginServerMutationOptions } from "@/lib/apps/mutations";
 import {
   appSetupQueryOptions,
@@ -100,17 +102,8 @@ export function brokeredFor(server: PluginServer | undefined): boolean {
   );
 }
 
-/**
- * Whether the signed-in person is who added an app: OpenBot records the adder's email address, and
- * compares it the way the server does, without regard to case or surrounding spaces.
- */
-export function addedByMe(
-  addedBy: string | null | undefined,
-  email: string | null | undefined,
-): boolean {
-  if (!addedBy || !email) return false;
-  return addedBy.trim().toLowerCase() === email.trim().toLowerCase();
-}
+// Whether the signed-in person is who added an app, as the server compares it.
+export { addedByMe };
 
 // The sentence after a disconnect the app couldn't be asked to carry out, shared with the app's page.
 export { disconnectedHere };
@@ -463,31 +456,33 @@ function AppConnectionPage({
       ? { to: "/connections/$key", params: { key: app } }
       : paths.plugin(app),
   );
+  /*
+   * A SERVER ADDED BY ITS ADDRESS HAS NO SWITCH: who it is for, shown to everyone who sees it and
+   * changed by whoever the server lets, and Delete, which asks first (`AddedServerRows`). Its switch
+   * deleted it when turned off, and read as a choice of who it was for.
+   */
+  const organizationRows =
+    paths.edition === "team" && server?.source === "address" ? (
+      <AddedServerRows
+        onDeleted={() => navigate({ to: "/connections" })}
+        server={server}
+      />
+    ) : removable && server ? (
+      <OrganizationAppSwitch appId={server.id} title={server.title} />
+    ) : null;
   /* In the card under the row above it, where the page has one. */
-  const switchRow =
-    removable && server ? (
-      <>
-        <Separator />
-        <OrganizationAppSwitch
-          addedByAddress={server.source === "address"}
-          appId={server.id}
-          title={server.title}
-        />
-      </>
-    ) : null;
+  const switchRow = organizationRows ? (
+    <>
+      <Separator />
+      {organizationRows}
+    </>
+  ) : null;
   /* As a card of its own, where the page says what it is without one. */
-  const switchSection =
-    removable && server ? (
-      <PageSection>
-        <PageRows className="mt-0">
-          <OrganizationAppSwitch
-            addedByAddress={server.source === "address"}
-            appId={server.id}
-            title={server.title}
-          />
-        </PageRows>
-      </PageSection>
-    ) : null;
+  const switchSection = organizationRows ? (
+    <PageSection>
+      <PageRows className="mt-0">{organizationRows}</PageRows>
+    </PageSection>
+  ) : null;
 
   /*
    * THE SIGN-IN ON ARRIVAL, for an app OpenBot signs in to itself: one added by its address that
@@ -893,7 +888,9 @@ function AppConnectionPage({
           </PageEmpty>
         ) : (
           <PageEmpty icon={IconPlug} title="No account needed">
-            {`Bots use ${app.title} as it is, the same for everybody. It's at ${app.vendor}.`}
+            {server?.visibility === "private"
+              ? `Your Bots use ${app.title} as it is. It's at ${app.vendor}.`
+              : `Bots use ${app.title} as it is, the same for everybody. It's at ${app.vendor}.`}
           </PageEmpty>
         )}
         {switchSection}

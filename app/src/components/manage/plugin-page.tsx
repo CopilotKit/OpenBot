@@ -16,6 +16,10 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import {
+  AddedServerAudienceRow,
+  AddedServerDeleteRow,
+} from "@/components/manage/added-server-rows";
 import { AppToolRows } from "@/components/manage/app-tool-rows";
 import { BotRows } from "@/components/manage/bot-switch-rows";
 import { ORGANIZATION_SWITCH } from "@/components/manage/organization-app-switch";
@@ -24,7 +28,6 @@ import {
   reachWords,
   useRosterGlance,
 } from "@/components/manage/paged-bots";
-import { RemoveAddedServerDialog } from "@/components/manage/remove-added-server-dialog";
 import { AccessRequestsSection } from "@/components/plugins/access-requests";
 import { AccountModeDialog } from "@/components/plugins/account-mode-dialog";
 import {
@@ -445,8 +448,6 @@ export function PluginPage({
     ...refreshPluginServerMutationOptions(queryClient),
     ...report,
   });
-  // Turning off a server added by its address, asked about first (`RemoveAddedServerDialog`).
-  const [removeAsked, setRemoveAsked] = useState(false);
   const ownerGrants = useMutation({
     ...setOwnerGrantsMutationOptions(queryClient),
     ...report,
@@ -975,6 +976,15 @@ export function PluginPage({
                 </Button>
               </ItemActions>
             </Item>
+          ) : server.source === "address" ? (
+            /*
+             * A SERVER ADDED BY ITS ADDRESS HAS NO SWITCH. Off deleted it, nothing of it is kept to
+             * switch back on, and the switch read as a choice of who it was for. It has who it is
+             * for here, and Delete at the end of the list (`AddedServerRows`).
+             */
+            personal ? null : (
+              <AddedServerAudienceRow server={server} />
+            )
           ) : (
             <Item size="sm">
               <ItemContent>
@@ -998,24 +1008,10 @@ export function PluginPage({
                   onCheckedChange={(next) => {
                     setError(null);
                     if (next) void add();
-                    // One added by its address can't be switched back on: asked first.
-                    else if (server.source === "address") setRemoveAsked(true);
                     else remove.mutate(key);
                   }}
                 />
               </ItemActions>
-              <RemoveAddedServerDialog
-                onCancel={() => setRemoveAsked(false)}
-                onRemove={() =>
-                  remove.mutate(key, {
-                    onSettled: () => setRemoveAsked(false),
-                  })
-                }
-                open={removeAsked}
-                pending={remove.isPending}
-                personal={personal}
-                title={title}
-              />
             </Item>
           )}
 
@@ -1142,6 +1138,14 @@ export function PluginPage({
                */}
               <AppTeamGrantsRow appId={key} separator="before" title={title} />
             </>
+          ) : null}
+          {/* Last, under everything else about it; the only row in the personal edition. */}
+          {server?.source === "address" ? (
+            <AddedServerDeleteRow
+              onDeleted={() => navigate(paths.plugins())}
+              separator={personal ? undefined : "before"}
+              server={server}
+            />
           ) : null}
         </PageRows>
       </PageSection>

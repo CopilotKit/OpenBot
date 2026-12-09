@@ -1,7 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { RemoveAddedServerDialog } from "@/components/manage/remove-added-server-dialog";
 import {
   Item,
   ItemActions,
@@ -24,6 +23,9 @@ import { queryClient } from "@/query-client";
  * everyone. Adding the app is never a step of its own: Connect adds it and goes on to the admin's own
  * account in one press. "Enable for this organization" was a step before Connect, and nobody reads
  * "turn it on, then connect it" as one thing.
+ *
+ * ONLY FOR AN APP FROM THE CATALOGUE OR THE DIRECTORY, which comes back when it is switched on
+ * again. A server added by its address has who it is for and Delete instead (`AddedServerRows`).
  */
 export const ORGANIZATION_SWITCH = {
   title: "On for everyone",
@@ -42,26 +44,16 @@ export const ORGANIZATION_SWITCH = {
 export function OrganizationAppSwitch({
   appId,
   title,
-  addedByAddress = false,
 }: {
   appId: string;
   title: string;
-  /**
-   * A server added by its address, which can't be switched back on once it is off: turning it off
-   * asks first (`RemoveAddedServerDialog`), and the switch stays on until the removal is confirmed.
-   */
-  addedByAddress?: boolean;
 }) {
   const navigate = useNavigate();
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
   const [error, setError] = useState<Failure | null>(null);
-  const [asking, setAsking] = useState(false);
   const remove = useMutation({
     ...removePluginServerMutationOptions(queryClient),
-    onError: (thrown: Error) => {
-      setAsking(false);
-      setError(thrown);
-    },
+    onError: (thrown: Error) => setError(thrown),
     onSuccess: async () => {
       await navigate({ to: "/connections" });
     },
@@ -80,8 +72,7 @@ export function OrganizationAppSwitch({
           onCheckedChange={(next) => {
             if (next) return;
             setError(null);
-            if (addedByAddress) setAsking(true);
-            else remove.mutate(appId);
+            remove.mutate(appId);
           }}
         />
       </ItemActions>
@@ -92,14 +83,6 @@ export function OrganizationAppSwitch({
           </p>
         </ItemFooter>
       ) : null}
-      <RemoveAddedServerDialog
-        onCancel={() => setAsking(false)}
-        onRemove={() => remove.mutate(appId)}
-        open={asking && !remove.isSuccess}
-        pending={remove.isPending}
-        personal={false}
-        title={title}
-      />
     </Item>
   );
 }
