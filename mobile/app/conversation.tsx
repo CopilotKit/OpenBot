@@ -1212,7 +1212,13 @@ export function Conversation({
   /** Sends what is in the box, or `given` as the person (an app card carrying the task on), leaving the box alone. */
   async function send(given?: string) {
     const pendingText = given ?? text;
-    if (!pendingText.trim() || (!agentId && !isGroup) || sending) return;
+    if (
+      !pendingText.trim() ||
+      (!agentId && !isGroup) ||
+      sending ||
+      chatModel?.saving
+    )
+      return;
     // A file still uploading would miss this message and ride on the next one: it waits, and says so.
     const waiting = sendWaitsOn(chatFiles.files);
     if (waiting) {
@@ -1392,6 +1398,7 @@ export function Conversation({
                 message={
                   error ||
                   chatFiles.error ||
+                  chatModel?.error ||
                   channels.error ||
                   history.error ||
                   undefined

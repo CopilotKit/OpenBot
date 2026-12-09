@@ -12,7 +12,6 @@ import { useCSSVariable } from "uniwind";
 import { sendWaitsOn } from "../held-files";
 import {
   IconArrowUp,
-  IconChevronDown,
   IconFile,
   IconMicrophone,
   IconPhoto,
@@ -23,7 +22,10 @@ import {
 import { cn } from "./cn";
 import { Icon } from "./icon";
 import { IconButton } from "./icon-button";
+import { type ComposerModels, ModelPicker } from "./model-picker";
 import { Text } from "./text";
+
+export type { ComposerModels } from "./model-picker";
 
 /** Where a file to attach comes from: the phone's photos, or its files. */
 export type AttachFrom = "photos" | "files";
@@ -50,19 +52,11 @@ export type ComposerStop = {
   label?: string;
 };
 
-/** The model the next reply runs on, and the ones the person may pick. */
-export type ComposerModels = {
-  label: string;
-  options: { id: string; label: string; chosen: boolean }[];
-  onPick: (id: string) => void;
-};
-
 /**
  * The message box, shaped as the web app's: the text across the full width, the files going with it
- * above, and under it attach on the left, and the model, speak and send (or Stop, while a Bot's run
- * can be stopped and nothing is typed) on the right. A flat card at
+ * above, and under it attach and model on the left, with speak and send (or Stop) on the right. A flat card at
  * rest that lights in the focus color while someone types in it, the one control that does
- * (docs/app-guidelines.md, "The look"). Attach and the model are the platform's own menus.
+ * (docs/app-guidelines.md, "The look").
  */
 export function Composer({
   value,
@@ -102,6 +96,7 @@ export function Composer({
     value.trim().length > 0 &&
     !disabled &&
     !sending &&
+    !models?.saving &&
     sendWaitsOn(files) === null;
   const showStop = Boolean(stop) && !value.trim() && files.length === 0;
   return (
@@ -179,7 +174,7 @@ export function Composer({
         className="max-h-36 min-h-10 px-2 pt-1.5 pb-1 font-normal text-base text-field-foreground"
       />
       <View className="flex-row items-center justify-between">
-        <View className="flex-row items-center">
+        <View className="min-w-0 shrink flex-row items-center gap-1">
           {onAttach ? (
             <MenuView
               actions={[
@@ -203,33 +198,9 @@ export function Composer({
               </View>
             </MenuView>
           ) : null}
+          {models ? <ModelPicker models={models} /> : null}
         </View>
-        <View className="flex-row items-center gap-1">
-          {models ? (
-            <MenuView
-              title="Model"
-              actions={models.options.map((option) => ({
-                id: option.id,
-                title: option.label,
-                state: option.chosen ? ("on" as const) : ("off" as const),
-              }))}
-              onPressAction={({ nativeEvent }) =>
-                models.onPick(nativeEvent.event)
-              }
-            >
-              <View
-                accessible
-                accessibilityRole="button"
-                accessibilityLabel={`Model: ${models.label}. Change it`}
-                className="h-8 flex-row items-center gap-1 rounded-full px-2.5"
-              >
-                <Text tone="muted" className="font-medium text-sm">
-                  {models.label}
-                </Text>
-                <Icon icon={IconChevronDown} size={14} color="accent-muted" />
-              </View>
-            </MenuView>
-          ) : null}
+        <View className="shrink-0 flex-row items-center gap-1">
           {onSpeak ? (
             <IconButton
               icon={IconMicrophone}

@@ -57,6 +57,7 @@ export { default as IconMicrophone } from "@tabler/icons-react-native/IconMicrop
 export { default as IconPencil } from "@tabler/icons-react-native/IconPencil";
 export { default as IconPhoto } from "@tabler/icons-react-native/IconPhoto";
 export { default as IconPin } from "@tabler/icons-react-native/IconPin";
+export { default as IconPinnedOff } from "@tabler/icons-react-native/IconPinnedOff";
 export { default as IconPlayerPause } from "@tabler/icons-react-native/IconPlayerPause";
 export { default as IconPlayerStopFilled } from "@tabler/icons-react-native/IconPlayerStopFilled";
 export { default as IconPlug } from "@tabler/icons-react-native/IconPlug";

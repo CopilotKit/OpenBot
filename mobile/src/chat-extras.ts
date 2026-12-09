@@ -1,3 +1,4 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
@@ -11,6 +12,7 @@ import {
   getModelChoice,
   replaceModelChoice,
 } from "./api/generated/models/models";
+import { chatModelOptions } from "./chat-model";
 import type { AttachFrom, ComposerFile, ComposerModels } from "./components";
 import { queries } from "./queries";
 import { useLoad } from "./use-load";
@@ -155,38 +157,41 @@ export function useChatModel(
   channelId: string,
   enabled: boolean,
 ): ComposerModels | undefined {
+  const client = useQueryClient();
   const catalogue = useLoad(queries.modelCatalogue(), enabled);
   const choosable = Boolean(catalogue.data?.choosable);
+  const queryKey = ["models", "choice", channelId];
   const choice = useLoad(
     {
-      queryKey: ["models", "choice", channelId],
+      queryKey,
       queryFn: () => getModelChoice(ORGANIZATION_ID, ME, channelId),
     },
     enabled && choosable,
   );
-  const [picked, setPicked] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: async (input: Parameters<typeof replaceModelChoice>[3]) => {
+      const saved = await replaceModelChoice(
+        ORGANIZATION_ID,
+        ME,
+        channelId,
+        input,
+      );
+      await client.cancelQueries({ queryKey });
+      client.setQueryData(queryKey, saved);
+    },
+  });
   if (!catalogue.data || !choosable) return undefined;
-  const models = catalogue.data.models;
-  const current =
-    picked ?? choice.data?.model ?? catalogue.data.default ?? models[0]?.id;
-  const label =
-    models.find((model) => model.id === current)?.label ?? "Default model";
   return {
-    label,
-    options: models.map((model) => ({
-      id: model.id,
-      label: model.label,
-      chosen: model.id === current,
-    })),
-    onPick: (id) => {
-      setPicked(id);
-      void replaceModelChoice(ORGANIZATION_ID, ME, channelId, {
-        // The default is no choice at all, so a later default follows it.
-        model: id === catalogue.data?.default ? null : id,
-        effort: null,
-      })
-        .then(() => choice.refresh())
-        .catch(() => setPicked(null));
+    ...chatModelOptions(
+      catalogue.data,
+      choice.data ?? { model: null, effort: null },
+    ),
+    disabled: !choice.data || save.isPending,
+    saving: save.isPending,
+    error: save.error?.message ?? choice.error,
+    onPick: (input) => {
+      if (!choice.data || save.isPending) return;
+      save.mutate(input);
     },
   };
 }
