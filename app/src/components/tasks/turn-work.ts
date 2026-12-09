@@ -222,7 +222,51 @@ export function foldTurnWork(
      * its latest thought (`WorkLine`); once it has answered, the line says what it did and the answer
      * stands under it. Words before anything left out of the line (a chart, a card, a refusal) stay
      * beside it, in view.
+     *
+     * A TURN THAT ENDS ON STEPS HAS NO LAST WORDS TO STAND AS ITS ANSWER, SO NONE OF ITS WORDS FOLD.
+     * FOUND IN DOGFOODING: asked to total three receipts with a skill's script, a Bot wrote "Total:
+     * 22.85 (12.50 + 7.25 + 3.10)", then ran two more commands, said "I'll look for the script and
+     * run it with your amounts." and read the skill again, and the turn ended there. Its last words
+     * were taken for its answer and stood under "Worked through 9 steps"; the total was folded with
+     * the steps, as if it were a half-thought on the way. Claude Code collapses tool calls "with full
+     * text responses" and treats text hidden by a trailing tool call as a bug; ChatGPT and Cursor fold
+     * completed tool activity into "Worked for". So when a finished turn has a step after its last
+     * words, its words all stay in view, and each run of steps between them is a line of its own,
+     * where it ran.
      */
+    if (
+      scope === "conversation" &&
+      !inFlight &&
+      rows.some((row) => row.index > answer)
+    ) {
+      let run: TurnWork["rows"] = [];
+      const close = () => {
+        const [head] = run;
+        if (head) {
+          const work: TurnWork = {
+            id: `work:${head.item.id}`,
+            askId: start.askId,
+            rows: run,
+            running: false,
+          };
+          folds.at.set(head.item.id, work);
+          for (const row of run) folds.inside.add(row.item.id);
+        }
+        run = [];
+      };
+      for (const row of rows) {
+        const previous = run.at(-1);
+        // Words between two steps end one line and start the next.
+        if (
+          previous &&
+          said.some((at) => at > previous.index && at < row.index)
+        )
+          close();
+        run.push(row);
+      }
+      close();
+      return;
+    }
     if (scope === "conversation") {
       // Nothing done yet but words: they stand as words until the Bot takes a step.
       if (inFlight && rows.length === 0) return;
