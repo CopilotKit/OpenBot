@@ -338,6 +338,17 @@ function previousAgentChart(directory: string) {
   writeFileSync(allowlistFile, JSON.stringify(allowlist, null, 2));
   return chart;
 }
+/**
+ * The agent chart version a release publishes with `build`: the release's own version without its
+ * `v`, or, for a build whose version is not one (a main build's `main-<date>-<n>`), a pre-release
+ * above the "previous" chart's, as a test build's charts get a pre-release of their own.
+ */
+function agentChartVersion(build: Build) {
+  const version = build.version.replace(/^v/, "");
+  if (/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/.test(version))
+    return version;
+  return `0.0.2-${version.replace(/[^0-9A-Za-z-]/g, "-")}`;
+}
 /** Packages this checkout's agent chart at `version`, pushes it and signs it with the trusted key. */
 function pushAgentChart(directory: string, version: string) {
   const destination = join(directory, "next");
@@ -660,10 +671,7 @@ run("management agent on a real cluster", () => {
     expect(from.digest).not.toBe(to.digest);
     // The agent starts on the "previous" agent chart; `to` names this checkout's.
     agentCharts.current = previousAgentChart(pki.directory);
-    agentCharts.next = pushAgentChart(
-      pki.directory,
-      to.version.replace(/^v/, ""),
-    );
+    agentCharts.next = pushAgentChart(pki.directory, agentChartVersion(to));
 
     for (const namespace of [SYSTEM, PRODUCT])
       sh(
