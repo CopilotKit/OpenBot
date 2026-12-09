@@ -143,18 +143,26 @@ test("unhiding a hidden Bot keeps the person on its page", async () => {
   expectOneWrite(botOperationPath("expenses", "unhide"));
 });
 
+/**
+ * The writes sent so far. A press's write is waited for by what it is, not by counting every
+ * request: the reads its success sets off may still be going out, each in its turn
+ * (`REQUESTS_AT_ONCE`, lib/client.ts), when the next half of a test starts counting.
+ */
+const writesSent = () =>
+  requests.filter((request) => request.method !== "GET");
+
 test("pinning and unpinning a Bot are the API's pin and unpin", async () => {
   serving();
   const view = draw(BOT);
   fireEvent.click(view.getByRole("switch", { name: "Pinned" }));
-  await waitFor(() => expect(requests).toHaveLength(1));
+  await waitFor(() => expect(writesSent()).toHaveLength(1));
   expectOneWrite(botOperationPath("expenses", "pin"));
   cleanup();
 
   serving();
   const pinned = draw({ ...BOT, pinned: true });
   fireEvent.click(pinned.getByRole("switch", { name: "Pinned" }));
-  await waitFor(() => expect(requests).toHaveLength(1));
+  await waitFor(() => expect(writesSent()).toHaveLength(1));
   expectOneWrite(botOperationPath("expenses", "unpin"));
 });
 
