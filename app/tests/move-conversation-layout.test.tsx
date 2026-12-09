@@ -388,7 +388,9 @@ describe.skipIf(!asked)("moving a conversation to another Bot", () => {
             });
             await dialog.waitFor({ timeout: 15_000 });
             await dialog
-              .getByRole("option", { name: "Sales Bot, pipeline and deals, current" })
+              .getByRole("option", {
+                name: "Sales Bot, pipeline and deals, current",
+              })
               .waitFor({ timeout: 15_000 });
             await shot("4-dialog-from-list");
             const box = await dialog.boundingBox();
@@ -407,7 +409,9 @@ describe.skipIf(!asked)("moving a conversation to another Bot", () => {
 
             // 3. This conversation, in the Bot's panel: back to Inbox, and the card offers again.
             await page
-              .getByRole("button", { name: "Move conversation to another Bot…" })
+              .getByRole("button", {
+                name: "Move conversation to another Bot…",
+              })
               .click();
             await dialog.waitFor({ timeout: 15_000 });
             await dialog
