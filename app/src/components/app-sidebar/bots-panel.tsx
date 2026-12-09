@@ -39,6 +39,7 @@ import {
 import { SidebarContent } from "@/components/ui/sidebar";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
+import { useBotsConversationSearch } from "@/lib/bots/conversation-search";
 import {
   BOT_CONVERSATIONS_PAGE,
   orderBots,
@@ -50,12 +51,14 @@ import {
   channelKeys,
   channelListQueryOptions,
 } from "@/lib/channels/queries";
+import { useConversationSearchWords } from "@/lib/deployment/queries";
 import { isHeld, loadFailure } from "@/lib/load-failure";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { relativeTimeShort } from "@/lib/relative-time";
 import { useMessageListEmphasis } from "@/lib/settings/message-list";
 import { delegatingConversationsQueryOptions } from "@/lib/tasks/queries";
 import { cn } from "@/lib/utils";
+import { BotsPanelConversations } from "./bots-panel-conversations";
 import { Channel } from "./channel";
 import {
   isUnread,
@@ -427,7 +430,8 @@ function TemplatesRow() {
 /**
  * The Bots section's panel: every Bot, newest conversation first (`orderBots`), all of them closed
  * until one is pressed, and only one open at a time (`useOpenBot`). The search narrows the Bots by
- * name; New Bot is in the header, and Browse templates above the Bots.
+ * name and, where OpenBot offers it, lists the conversations it finds by their own words under them
+ * (`BotsPanelConversations`); New Bot is in the header, and Browse templates above the Bots.
  */
 export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
   const bots = useQuery(agentListQueryOptions());
@@ -444,6 +448,24 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
   const shown = term
     ? ordered.filter((bot) => bot.name.toLowerCase().includes(term))
     : ordered;
+  // The conversations the search finds by their own words, under the Bots, where OpenBot offers it.
+  const conversations = useBotsConversationSearch(search);
+  const searchesConversations = useConversationSearchWords();
+  /*
+   * NO BOTS MATCH IS NOT NOTHING FOUND. While conversations are searched, the line under the Bots
+   * waits for their answer: nothing at all while it comes or when some match (they are listed
+   * below), one line saying neither matches when none do, and "No Bots match" beside a search that
+   * failed, which says so itself.
+   */
+  const noBotsLine = !conversations.searching
+    ? `No Bots match “${search.trim()}”.`
+    : !conversations.settled || conversations.results.isPending
+      ? null
+      : conversations.results.data === undefined
+        ? `No Bots match “${search.trim()}”.`
+        : conversations.results.data.length === 0
+          ? `No Bots or conversations match “${search.trim()}”.`
+          : null;
   const waitingOf = (botId: string) => {
     const one = attention.data?.find((each) => each.botId === botId);
     return one ? attentionSummary(one) : "";
@@ -489,7 +511,11 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
           <InputGroupInput
             aria-label="Search Bots"
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search Bots…"
+            placeholder={
+              searchesConversations
+                ? "Search Bots and conversations…"
+                : "Search Bots…"
+            }
             value={search}
           />
           <InputGroupAddon>
@@ -523,11 +549,17 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
             </Button>
           </div>
         ) : shown.length === 0 ? (
-          <p className="px-2.5 py-2 text-muted-foreground text-xs">
-            {term
-              ? `No Bots match “${search.trim()}”.`
-              : "No Bots yet. Make one with New Bot."}
-          </p>
+          term ? (
+            noBotsLine ? (
+              <p className="px-2.5 py-2 text-muted-foreground text-xs">
+                {noBotsLine}
+              </p>
+            ) : null
+          ) : (
+            <p className="px-2.5 py-2 text-muted-foreground text-xs">
+              No Bots yet. Make one with New Bot.
+            </p>
+          )
         ) : (
           <HeldReads.Provider value={reportHeld}>
             {held !== undefined ? (
@@ -565,6 +597,9 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
             </ul>
           </HeldReads.Provider>
         )}
+        {conversations.searching ? (
+          <BotsPanelConversations search={conversations} />
+        ) : null}
       </SidebarContent>
     </SectionPanel>
   );

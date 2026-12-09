@@ -8,10 +8,10 @@
 export type WindowsComputerMachineProperty = {
   /** Where OpenBot runs it. More providers may be added, so a client shows one it doesn't know by its name. */
   provider: string;
-  /** Where it is: being created, ready, asleep (sleeping), starting again (waking), failed or being removed. */
+  /** Where it is: being created, ready, failed or being removed. */
   state: string;
   /**
-   * Why creating, waking or removing it failed, when it did. A sleeping machine whose wake failed says so, and the person can wake it again. A removing machine with an error is no longer being removed: remove it again. It is null for a ready machine whose sleep failed: the person isn't told about a failed sleep.
+   * Why creating or removing it failed, when it did. A removing machine with an error is no longer being removed: remove it again.
    * @nullable
    */
   error: string | null;

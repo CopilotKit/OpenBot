@@ -1,7 +1,7 @@
 # Using OpenBot
 
-The everyday things: starting a conversation, writing to a Bot while it works, opening the canvas
-again, signing a Bot in to a site, moving around, reporting a bug, bringing your history over, and deleting your account. What a
+The everyday things: starting a conversation, finding a Bot or a conversation, writing to a Bot while it works, opening the canvas
+again and making it wider, signing a Bot in to a site, moving around, reporting a bug, bringing your history over, and deleting your account. What a
 Bot has, and where each part is set, is in [How OpenBot works](how-openbot-works.md).
 
 ## Home
@@ -13,6 +13,24 @@ yourself.
 
 In the team edition, **Explore Bots** under the box shows up to four Bots shared with you. Press one
 to start a conversation with it. **All Bots** opens the Bots page, with the rest.
+
+## Find a Bot or a conversation
+
+The search box at the top of the Bots panel (**Search Bots**), and the one on the Bots page, find
+both. Type two characters or more: the Bots whose name matches come first, then **Conversations**,
+the conversations of yours whose own words match: what each is called, your first message in it, or
+the last thing said in it. Each conversation names its Bot and shows where the words were found.
+Press one to open it. **Show more** lists more of them.
+
+A conversation is found by its own words, not because its Bot's name matches, the way a message
+search in Slack doesn't return every message in a channel whose name matches. Searching for a Bot's
+name lists the Bot, not every conversation you had with it. Only your own conversations are
+searched. Where your OpenBot doesn't offer it yet, the Bots search finds Bots alone, and the
+Conversations panel's own search still finds your conversations.
+
+A Bot can do the same search for you. Ask it, for example, "find the conversation where we talked
+about the Acme invoice", and it shows the Bots and the conversations that match in the chat, each
+opening when you press it.
 
 ## Write to a Bot while it works
 
@@ -38,6 +56,21 @@ When a Bot stops to ask you before it uses a tool, see
 When a Bot draws in the canvas, the conversation's header gets a canvas button beside the
 Computer's. Press it (**Open canvas**) to bring the canvas back once its card has scrolled away,
 after a reload too.
+
+## Make the canvas wider or narrower
+
+The canvas, an artifact and the Computer open in a panel beside the conversation.
+Drag the line between the conversation and the panel to make the panel wider or narrower; both
+reflow as you drag. The conversation keeps at least 400 pixels and the panel 320.
+
+- **Double-click** the line to put the panel back at its usual width.
+- **From the keyboard**, press Tab until the line is focused, then use the left and right arrows.
+  Home and End take it as far as it goes either way.
+- The width is kept on this device for each kind of panel, after a reload too: widening the
+  Computer doesn't widen the canvas.
+
+On a window too narrow for both, the panel opens over the conversation instead, and has no line to
+drag.
 
 ## Sign a Bot in to a site
 

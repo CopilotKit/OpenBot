@@ -62,24 +62,6 @@ export default defineConfig({
           downloadArtifactExport: { mock: { data: new Blob([]) } },
           // A frame of a Bot's screen as a picture is bytes as well.
           getComputerScreenshotImage: { mock: { data: new Blob([]) } },
-          // Two answers (200 and 202, both the computer) would be picked between at random, with a
-          // package the app doesn't install: the one a test of Wake reads, a computer starting.
-          wakeWindowsComputer: {
-            mock: {
-              data: {
-                available: false,
-                connected: false,
-                unavailableReason: "starting",
-                control: null,
-                recording: {
-                  state: "idle",
-                  events: { received: 0, sent: 0, pending: 0, rejected: 0 },
-                  gaps: 0,
-                },
-                machine: { provider: "azure", state: "waking", error: null },
-              },
-            },
-          },
           // A bug report's attachment is bytes too.
           downloadBugReportAttachment: { mock: { data: new Blob([]) } },
         },

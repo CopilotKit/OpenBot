@@ -15,6 +15,7 @@ import type {
   Conversation,
   ConversationImportedFrom,
   ConversationSummary,
+  ListConversationsMatch,
 } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
 import { keepHeldBusy } from "./held-busy";
@@ -143,10 +144,14 @@ export const channelKeys = {
   searches: () => ["channels", "search"] as const,
   /**
    * One search, by its normalised text (see `normalizeChannelSearch`) and page size. Its own key,
-   * so a search never writes into the roster's pages and the roster never into a search's.
+   * so a search never writes into the roster's pages and the roster never into a search's. A search
+   * by the conversations' own words (`match`, the Bots search) is a different answer from the same
+   * text matched against everything, so it is a key of its own too.
    */
-  search: (query: string, limit: number) =>
-    ["channels", "search", { query, limit }] as const,
+  search: (query: string, limit: number, match?: ListConversationsMatch) =>
+    match
+      ? (["channels", "search", { query, limit, match }] as const)
+      : (["channels", "search", { query, limit }] as const),
   /** Every channel read by id, to refetch them together. */
   details: () => ["channels", "detail"] as const,
   detail: (channelId: string) => ["channels", "detail", channelId] as const,
@@ -431,15 +436,20 @@ export function isChannelSearchable(text: string): boolean {
  * to an earlier search cannot land on a later one, because each search is its own cache entry.
  * Pages are flattened like the roster's.
  *
- * Shared by the sidebar and the command menu.
+ * `match: "words"` leaves the Bots' names out, so a conversation is found only by its own words: the
+ * Bots search, which lists the Bots that match beside it, asks so, and only where the server says
+ * `conversationSearchWords` (`useConversationSearchWords`). Left out, the server matches everything.
+ *
+ * Shared by the sidebar, the command menu and the Bots search.
  */
 export function channelSearchInfiniteQueryOptions(
   query: string,
   limit: number = CHANNEL_SEARCH_PAGE,
+  { match }: { match?: ListConversationsMatch } = {},
 ) {
   const normalized = normalizeChannelSearch(query);
   return infiniteQueryOptions({
-    queryKey: channelKeys.search(normalized, limit),
+    queryKey: channelKeys.search(normalized, limit, match),
     enabled: isChannelSearchable(normalized),
     initialPageParam: "",
     queryFn: async ({ pageParam, signal }): Promise<ChannelPage> =>
@@ -448,6 +458,7 @@ export function channelSearchInfiniteQueryOptions(
           organizationId(),
           {
             q: normalized,
+            ...(match ? { match } : {}),
             limit,
             ...(pageParam ? { cursor: pageParam as string } : {}),
           },
