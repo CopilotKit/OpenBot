@@ -19,7 +19,7 @@ export const SCHEDULE_REACHES =
 
 /**
  * How often the Chief of Staff looks, as the person picks it: the same four choices a check-in
- * offers, in the same Select a check-in's page draws. `id` is the trigger's, for the row's label.
+ * offers. `id` is the trigger's, for the row's label.
  */
 export function HowOftenSelect({
   id,
@@ -41,7 +41,8 @@ export function HowOftenSelect({
       }}
       value={value}
     >
-      <SelectTrigger className="w-44" id={id}>
+      {/* Small, as every Select on the Chief of Staff's screens is, and as wide as the offer card's. */}
+      <SelectTrigger className="w-36" id={id} size="sm">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

@@ -394,7 +394,7 @@ test("a check-in whose Bot reports to the Chief of Staff looks on its schedule: 
   // The words the app's how-to guide names for this row.
   expect(
     change
-      .closest('[data-slot="follows-chief-of-staff"]')
+      .closest("[data-follows-chief-of-staff]")
       ?.textContent?.includes("On your Chief of Staff's schedule"),
   ).toBe(true);
   cleanup();

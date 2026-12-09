@@ -287,7 +287,7 @@ export function CheckInPage({
              * Its Bot reports to the person's Chief of Staff, so it looks when that runs: its own
              * schedule does nothing while it does, and the one place to change it is a link away.
              */
-            <Item data-slot="follows-chief-of-staff" size="sm">
+            <Item data-follows-chief-of-staff size="sm">
               <ItemContent>
                 <ItemTitle>How often</ItemTitle>
                 <ItemDescription>{ON_CHIEF_OF_STAFF_SCHEDULE}</ItemDescription>

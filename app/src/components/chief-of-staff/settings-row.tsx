@@ -31,7 +31,7 @@ export function ChiefOfStaffSection() {
       (state.error && unavailableSaid(state.error)) ? null : (
         <PageRows>
           <Item
-            data-slot="chief-of-staff-row"
+            data-chief-of-staff-row
             render={<Link to="/settings/chief-of-staff" />}
             size="sm"
           >
