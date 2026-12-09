@@ -237,6 +237,21 @@ export function mayBeTruncatedForModel(sizeBytes: number): boolean {
  * The model is handed its text, like any text file, named by the file's name. An SVG is still
  * refused, because an SVG is an image and images are the one kind served inline.
  *
+ * A DEVELOPER'S TEXT FILES ARE TEXT TOO: a change as a diff (.diff, .patch), data and config (TSV,
+ * YAML, TOML, XML, INI) and source code. Found when a Bot working on a pull request wanted to show
+ * the person its change, read that a .diff was not on this list, renamed it .diff.txt and sent a
+ * download nobody asked for. The server already took any UTF-8 file as plain text; what kept the
+ * Bot from sending it was this list, which is what it is told it may send.
+ *
+ * SERVED AS PLAIN TEXT: a kind a browser would run or apply from this app's origin. A row's type is
+ * the type the server serves the file as, and `Content-Disposition: attachment` does not stop
+ * `<script src>` or `<link rel=stylesheet>`: with `nosniff` a browser runs a file as script only
+ * when its type is a JavaScript type, and applies it as a stylesheet only when it is `text/css`. So
+ * JavaScript and CSS are served as `text/plain`, which no browser runs, and XML too, which a browser
+ * renders as a page that can carry script. Each is still a row of its own, so its name is in the
+ * list a person and a Bot read; `acceptedFileTypeOf("text/plain")` is the plain text row, which comes
+ * first.
+ *
  * DOCUMENTS ARE READ, NEVER RENDERED. A PDF is accepted only when the bytes start with the PDF
  * signature. A Word, Excel or PowerPoint file is accepted only in the Office Open XML form (.docx,
  * .xlsx, .pptx): a zip package naming its main part. The older binary forms (.doc, .xls, .ppt) and the
@@ -291,7 +306,7 @@ export const ACCEPTED_FILE_TYPES = [
     mimeType: "text/plain",
     kind: "text",
     name: "text",
-    extensions: ["txt", "text", "log"],
+    extensions: ["txt", "text", "log", "ini", "cfg", "conf"],
   },
   {
     mimeType: "text/markdown",
@@ -312,6 +327,89 @@ export const ACCEPTED_FILE_TYPES = [
     name: "HTML",
     extensions: ["html", "htm"],
   },
+  /*
+   * A developer's text files: a change as a diff, data and config, and source code. Each is text,
+   * read and never rendered, and served back only as a download, like every text type above. The
+   * types are the ones OpenAI's file search table gives these extensions, or the one the server's
+   * upload path already names them by (Bun's table), where that is a type no browser runs.
+   */
+  {
+    mimeType: "text/x-diff",
+    kind: "text",
+    name: "diff",
+    extensions: ["diff", "patch"],
+  },
+  {
+    mimeType: "text/tab-separated-values",
+    kind: "text",
+    name: "TSV",
+    extensions: ["tsv"],
+  },
+  {
+    mimeType: "text/yaml",
+    kind: "text",
+    name: "YAML",
+    extensions: ["yaml", "yml"],
+  },
+  {
+    mimeType: "application/toml",
+    kind: "text",
+    name: "TOML",
+    extensions: ["toml"],
+  },
+  // Served as plain text, never as an XML type: see "SERVED AS PLAIN TEXT" above.
+  { mimeType: "text/plain", kind: "text", name: "XML", extensions: ["xml"] },
+  {
+    mimeType: "application/x-sql",
+    kind: "text",
+    name: "SQL",
+    extensions: ["sql"],
+  },
+  {
+    mimeType: "text/x-python",
+    kind: "text",
+    name: "Python",
+    extensions: ["py", "pyi"],
+  },
+  // Served as plain text, never as a JavaScript type: see "SERVED AS PLAIN TEXT" above.
+  {
+    mimeType: "text/plain",
+    kind: "text",
+    name: "JavaScript",
+    extensions: ["js", "jsx", "mjs", "cjs"],
+  },
+  {
+    mimeType: "application/typescript",
+    kind: "text",
+    name: "TypeScript",
+    extensions: ["ts", "tsx", "mts", "cts"],
+  },
+  { mimeType: "text/x-golang", kind: "text", name: "Go", extensions: ["go"] },
+  { mimeType: "text/x-rust", kind: "text", name: "Rust", extensions: ["rs"] },
+  {
+    mimeType: "text/x-java-source",
+    kind: "text",
+    name: "Java",
+    extensions: ["java"],
+  },
+  { mimeType: "text/x-ruby", kind: "text", name: "Ruby", extensions: ["rb"] },
+  { mimeType: "text/x-c", kind: "text", name: "C", extensions: ["c", "h"] },
+  {
+    mimeType: "text/x-c++",
+    kind: "text",
+    name: "C++",
+    extensions: ["cpp", "cc", "cxx", "hpp", "hh"],
+  },
+  { mimeType: "text/x-csharp", kind: "text", name: "C#", extensions: ["cs"] },
+  { mimeType: "text/x-php", kind: "text", name: "PHP", extensions: ["php"] },
+  {
+    mimeType: "application/x-sh",
+    kind: "text",
+    name: "shell script",
+    extensions: ["sh", "bash", "zsh"],
+  },
+  // Served as plain text, never as a stylesheet: see "SERVED AS PLAIN TEXT" above.
+  { mimeType: "text/plain", kind: "text", name: "CSS", extensions: ["css"] },
 ] as const satisfies readonly {
   mimeType: string;
   kind: "image" | "text" | "document";
@@ -331,13 +429,20 @@ type MimeTypeOf<Kind extends AcceptedFileType["kind"]> = Extract<
   { kind: Kind }
 >["mimeType"];
 
-/** The media types of one kind, from {@link ACCEPTED_FILE_TYPES}. */
+/**
+ * The media types of one kind, from {@link ACCEPTED_FILE_TYPES}, each once: several rows are served
+ * as `text/plain`.
+ */
 function mimeTypesOf<Kind extends AcceptedFileType["kind"]>(
   kind: Kind,
 ): readonly MimeTypeOf<Kind>[] {
-  return ACCEPTED_FILE_TYPES.filter((type) => type.kind === kind).map(
-    (type) => type.mimeType as MimeTypeOf<Kind>,
-  );
+  return [
+    ...new Set(
+      ACCEPTED_FILE_TYPES.filter((type) => type.kind === kind).map(
+        (type) => type.mimeType as MimeTypeOf<Kind>,
+      ),
+    ),
+  ];
 }
 
 export const ACCEPTED_IMAGE_MIME = mimeTypesOf("image");
@@ -404,8 +509,8 @@ export function claimedTypeOfName(name: string): string {
 
 /**
  * What can be sent, as a person or a model reads it: "images (PNG, JPEG, GIF, WebP), PDFs, Word
- * documents, Excel workbooks, PowerPoint presentations, and text, Markdown, CSV, JSON or HTML
- * files". Built from {@link ACCEPTED_FILE_TYPES}, so it never lists a kind the server refuses or
+ * documents, Excel workbooks, PowerPoint presentations, and text, Markdown, CSV, JSON, HTML, diff,
+ * … or CSS files". Built from {@link ACCEPTED_FILE_TYPES}, so it never lists a kind the server refuses or
  * leaves out one it takes.
  */
 export function acceptedFilesInWords(): string {

@@ -161,7 +161,7 @@ function OutcomeStatus({
  * The first few rows, and a control for the rest. A row or two past the limit is shown rather than
  * hidden behind a button that would reveal less than it takes up.
  */
-function Folded({
+export function Folded({
   total,
   limit,
   children,

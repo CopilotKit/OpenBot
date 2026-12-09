@@ -185,6 +185,7 @@ import {
   slackNamesIn,
 } from "@/lib/slack/mentions";
 import { readTeamBotConsent } from "@/lib/team-bots";
+import { isDiffFile } from "@/lib/unified-diff";
 import { cn } from "@/lib/utils";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
 import { AnotherAccountCard } from "./another-account-card";
@@ -219,6 +220,7 @@ import { usePacedReveal } from "./paced-reveal";
 import { latestPlanPerTurn } from "./plan-turns";
 import { recoveredSteps } from "./recovered-steps";
 import { ResearchResults } from "./research-results";
+import { AttachedDiffButton } from "./sent-file-card";
 import { TeamBotConsentCard } from "./team-bot-consent";
 import {
   MakeArtifactToolbar,
@@ -2149,17 +2151,38 @@ function StoredAttachmentTile({ attachment }: { attachment: SentAttachment }) {
         <div className="flex items-start justify-between gap-2">
           <FileTypeIcon
             className="size-6 text-muted-foreground"
-            mimeType={attachment.mimeType}
+            mimeType={
+              isDiffFile(name, attachment.mimeType)
+                ? "text/x-diff"
+                : attachment.mimeType
+            }
           />
-          <Button
-            aria-label={`Download ${name}`}
-            nativeButton={false}
-            render={<a download={name} href={address} />}
-            size="icon-sm"
-            variant="outline"
-          >
-            <IconDownload />
-          </Button>
+          <div className="flex gap-1">
+            {/* A diff opens as the change itself; the tile is too small to draw one. */}
+            {isDiffFile(name, attachment.mimeType) ? (
+              <AttachedDiffButton
+                file={{
+                  name,
+                  url,
+                  ...(attachment.mimeType
+                    ? { mimeType: attachment.mimeType }
+                    : {}),
+                  ...(attachment.sizeBytes !== undefined
+                    ? { sizeBytes: attachment.sizeBytes }
+                    : {}),
+                }}
+              />
+            ) : null}
+            <Button
+              aria-label={`Download ${name}`}
+              nativeButton={false}
+              render={<a download={name} href={address} />}
+              size="icon-sm"
+              variant="outline"
+            >
+              <IconDownload />
+            </Button>
+          </div>
         </div>
         <div className="min-w-0">
           {/* `title` because the tile is fixed-width and a long name is cut, not wrapped. */}
