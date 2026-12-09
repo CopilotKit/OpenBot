@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { removePluginServerMutationOptions } from "@/lib/apps/mutations";
 import { type Failure, failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
+import { TurnAppOffDialog } from "./turn-app-off-dialog";
 
 /**
  * The words of the switch that turns an app off for the whole organization, in the team edition.
@@ -24,8 +25,9 @@ import { queryClient } from "@/query-client";
  * account in one press. "Enable for this organization" was a step before Connect, and nobody reads
  * "turn it on, then connect it" as one thing.
  *
- * ONLY FOR AN APP FROM THE CATALOGUE OR THE DIRECTORY, which comes back when it is switched on
- * again. A server added by its address has who it is for and Delete instead (`AddedServerRows`).
+ * ONLY FOR AN APP FROM THE CATALOGUE OR THE DIRECTORY, which can be switched on again, though
+ * without the connections and Bots' tools that off ended: so off asks first (`TurnAppOffDialog`). A
+ * server added by its address has who it is for and Delete instead (`AddedServerRows`).
  */
 export const ORGANIZATION_SWITCH = {
   title: "On for everyone",
@@ -51,10 +53,16 @@ export function OrganizationAppSwitch({
   const navigate = useNavigate();
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
   const [error, setError] = useState<Failure | null>(null);
+  // Off asks first: it ends everyone's connection and every Bot's tools, and on doesn't bring them back.
+  const [asking, setAsking] = useState(false);
   const remove = useMutation({
     ...removePluginServerMutationOptions(queryClient),
-    onError: (thrown: Error) => setError(thrown),
+    onError: (thrown: Error) => {
+      setAsking(false);
+      setError(thrown);
+    },
     onSuccess: async () => {
+      setAsking(false);
       await navigate({ to: "/connections" });
     },
   });
@@ -72,10 +80,18 @@ export function OrganizationAppSwitch({
           onCheckedChange={(next) => {
             if (next) return;
             setError(null);
-            remove.mutate(appId);
+            setAsking(true);
           }}
         />
       </ItemActions>
+      <TurnAppOffDialog
+        onCancel={() => setAsking(false)}
+        onTurnOff={() => remove.mutate(appId)}
+        open={asking}
+        pending={remove.isPending}
+        personal={false}
+        title={title}
+      />
       {error ? (
         <ItemFooter>
           <p className="text-destructive text-sm" role="alert">

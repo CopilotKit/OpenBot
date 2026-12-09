@@ -301,6 +301,16 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
             "Turning this off removes it for everyone, along with every Bot's access to its tools.",
           );
           await row.getByRole("switch").click();
+          // Off asks first: on again doesn't bring back the connections and Bots' tools it ends.
+          const asked = page.getByRole("dialog");
+          await asked.waitFor({ timeout: 15_000 });
+          expect(
+            (await events(page)).filter((event) => event.startsWith("DELETE")),
+          ).toEqual([]);
+          // The dialog's own classes, which the page's stylesheet was built before.
+          await style(page);
+          await shoot(page, "admin-turn-off-asked", name);
+          await asked.getByRole("button", { name: "Turn it off" }).click();
           await page.waitForURL(`${ORIGIN}/connections`, { timeout: 15_000 });
           // The one write the switch makes (the page's own account check aside).
           expect(
