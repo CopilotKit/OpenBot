@@ -1,6 +1,8 @@
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import {
+  ROUTINES_TOOL_PREFIX,
   routinesToolOf,
+  SETTINGS_TOOL_PREFIX,
   type SettingsApprovalBody,
   type SettingsToolCard,
   settingsArgs,
@@ -77,6 +79,20 @@ function own<Value>(
   return tool && Object.hasOwn(registry, tool)
     ? (registry[tool] ?? null)
     : null;
+}
+
+/**
+ * Every call that draws a card here, by the name the model calls it: each settings tool's
+ * (`mcp__openbot-settings__<tool>`) and each Routines tool's (`mcp__routines__<tool>`). For the tests
+ * that hold every card to a rule, so a card added later can't skip it.
+ */
+export function cardedToolNames(): string[] {
+  return [
+    ...Object.keys(CARDS).map((tool) => `${SETTINGS_TOOL_PREFIX}${tool}`),
+    ...Object.keys(routinesToolCards).map(
+      (tool) => `${ROUTINES_TOOL_PREFIX}${tool}`,
+    ),
+  ];
 }
 
 /**

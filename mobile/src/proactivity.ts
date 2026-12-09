@@ -19,6 +19,7 @@ import type {
   ChiefOfStaffOffBy,
   LastCheckIn,
 } from "./api/generated/model";
+import { withoutOpenBotNotes } from "./shared-copy/tool-name";
 import { momentWhen, shortWhen } from "./when";
 
 /**
@@ -36,7 +37,8 @@ export const SUGGEST_NEXT_STEP_TOOL = "suggest_next_step";
 
 /** The server's answer to a call, decoded however many times it was encoded as JSON text. */
 function decoded(result: unknown): unknown {
-  let value = result;
+  // Without OpenBot's notes to the model (shared/openbot-notes.ts), which would leave the answer no JSON at all.
+  let value = typeof result === "string" ? withoutOpenBotNotes(result) : result;
   for (let depth = 0; depth < 3 && typeof value === "string"; depth++) {
     try {
       value = JSON.parse(value);

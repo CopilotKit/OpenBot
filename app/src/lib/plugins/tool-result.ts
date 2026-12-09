@@ -1,4 +1,12 @@
 import { declinedByPerson } from "@openbot/shared/approval-outcomes";
+import { withoutOpenBotNotes } from "@openbot/shared/openbot-notes";
+
+/**
+ * A result without the notes OpenBot wrote onto it for the model ("Already fetched earlier in this
+ * run…" above a read answered again, the run guard's "[OpenBot: you are repeating yourself]…" after
+ * a step's result). Shared with OpenBot Mobile; see `shared/openbot-notes.ts`.
+ */
+export { withoutOpenBotNotes };
 
 /**
  * What the server puts in front of a refused call's reason.
@@ -35,72 +43,6 @@ const PART_PLACEHOLDERS: Record<string, string> = {
   video: "Returned a video.",
 };
 const OTHER_PART = "Returned a file.";
-
-/**
- * The opening of the line the server puts above a read it answered from earlier in the same run
- * ("Already fetched earlier in this run with these same arguments, …"), `ALREADY_FETCHED` in
- * `server/src/plugins/run-calls.ts`. Declared at both ends like {@link REFUSAL_MARKER}; the opening
- * only, as the server's own run guard reads it (`answerKey` in `toolkit/src/run-guard.ts`).
- */
-const ALREADY_FETCHED = /^\s*Already fetched earlier in this run\b[^\n]*\n*/;
-
-/**
- * The note the run guard puts on the end of a step's last result when the Bot keeps repeating
- * itself (`STEER_MARK` and `steerNote` in `toolkit/src/run-guard.ts`): one line, last. Declared at
- * both ends like {@link REFUSAL_MARKER}.
- */
-const STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
-
-function withoutNotes(text: string): string {
-  return text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "");
-}
-
-/**
- * A result without the notes OpenBot writes onto it for the model: the line above a read answered
- * again from earlier in the run, and the run guard's note on the end of a step's result.
- *
- * FOUND IN THE PRODUCT (2026-12-09): a Bot that asked `how_do_i` the same question twice got its
- * second answer with "Already fetched earlier in this run…" above it, and its card drew "This didn't
- * work" for a call that worked, because the tool's JSON no longer started where the card read it.
- * The notes are the harness talking to the model, as a system reminder is in Claude Code; they are
- * not the tool's answer, so nothing a person reads is drawn from them, and no reader parses them.
- *
- * Read wherever the note sits: on the text, or on the text inside a JSON-encoded string (which is
- * then encoded again, so a reader that decodes it still can). Nothing else is touched: a refusal
- * marker or a failure's opening is at the start of the tool's own answer, and still is.
- */
-export function withoutOpenBotNotes(text: string): string {
-  // Every result is read on every chunk of a streaming turn: one with no note costs a search, no more.
-  if (
-    !text.includes("Already fetched earlier in this run") &&
-    !text.includes("[OpenBot: you are repeating yourself]")
-  )
-    return text;
-  // Inside the encoding first: read on the encoded text, a note's line runs on to the closing quote.
-  const whole = encodedString(text);
-  if (whole !== undefined) {
-    const inner = withoutNotes(whole);
-    return inner === whole ? text : JSON.stringify(inner);
-  }
-  // A note after the encoding, as the built-in engine appends one to the stored text.
-  const outer = withoutNotes(text);
-  const after = encodedString(outer);
-  if (after === undefined) return outer;
-  const inner = withoutNotes(after);
-  return inner === after ? outer : JSON.stringify(inner);
-}
-
-/** The string a JSON-encoded string holds, or undefined when the text is not one. */
-function encodedString(text: string): string | undefined {
-  const trimmed = text.trim();
-  if (!trimmed.startsWith('"')) return undefined;
-  try {
-    const parsed: unknown = JSON.parse(trimmed);
-    return typeof parsed === "string" ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 /**
  * A tool message's `content` as text, or undefined when it has none.

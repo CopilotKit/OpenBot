@@ -11,7 +11,9 @@
  *   `readAnotherAccountPrompt`, the app a Bot couldn't use that its step names (shared/connect-prompt.ts), with
  *   everything they read from shared/ bundled in, so a step a Bot takes reads on the phone as it does in the web
  *   app, and an app it couldn't use is drawn as the same card; and `readLiveCheckIn` (shared/live-check-in.ts), the
- *   turn a check-in the person watches starts with, so it is drawn as that check-in rather than as their message.
+ *   turn a check-in the person watches starts with, so it is drawn as that check-in rather than as their message;
+ *   and `withoutOpenBotNotes` (shared/openbot-notes.ts), a tool's result without the notes OpenBot wrote onto it for
+ *   the model, so a step that worked never reads as one that didn't.
  */
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -21,7 +23,7 @@ const out = join(root, "mobile", "src", "shared-copy");
 const entry = join(out, ".entry.ts");
 
 const HEADER = `/**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/research.ts, shared/connect-prompt.ts and shared/live-check-in.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts and shared/openbot-notes.ts. Do not edit: change shared/ and run
  * \`bun run mobile:shared\`.
  */
 `;
@@ -34,6 +36,7 @@ await writeFile(
     'export { readToolName } from "../../../shared/tool-name";',
     'export { readAnotherAccountPrompt, readConnectPrompt, SHOW_APP_ACCESS_TOOL } from "../../../shared/connect-prompt";',
     'export { readLiveCheckIn } from "../../../shared/live-check-in";',
+    'export { withoutOpenBotNotes } from "../../../shared/openbot-notes";',
     "",
   ].join("\n"),
 );
