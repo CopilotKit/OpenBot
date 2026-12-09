@@ -2,6 +2,10 @@ import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useId, useState } from "react";
 import {
+  OnChiefOfStaffSchedule,
+  useReportsToChiefOfStaff,
+} from "@/components/chief-of-staff/schedule";
+import {
   IconBulb,
   IconChevronDown,
   IconChevronRight,
@@ -54,7 +58,11 @@ import {
   watchedSubject,
 } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
-import { CHECK_IN_INTERVALS, intervalLabel } from "@/lib/routines/merged";
+import {
+  CHECK_IN_INTERVALS,
+  intervalLabel,
+  ON_CHIEF_OF_STAFF_SCHEDULE,
+} from "@/lib/routines/merged";
 import { useUserPreferences } from "@/lib/settings/message-list";
 import { queryClient } from "@/query-client";
 import { SuggestionRow } from "./suggestion-row";
@@ -304,6 +312,8 @@ export function TurnOnResearchDialog({
       channel.active && !channel.task && channel.agentIds.includes(agentId),
   );
   const add = useMutation(createProactiveSettingMutationOptions(queryClient));
+  // A Bot that reports to the Chief of Staff looks on its schedule: no how often of its own.
+  const onChiefOfStaffSchedule = useReportsToChiefOfStaff()(agentId);
   return (
     <Dialog onOpenChange={(next) => !next && onClose()} open>
       <DialogContent>
@@ -326,7 +336,7 @@ export function TurnOnResearchDialog({
                   botId: agentId,
                   conversationId: channelId,
                   focus,
-                  intervalMinutes,
+                  ...(onChiefOfStaffSchedule ? {} : { intervalMinutes }),
                 },
                 { onSuccess: onClose },
               );
@@ -384,30 +394,37 @@ export function TurnOnResearchDialog({
                   </SelectContent>
                 </Select>
               </Field>
-              <Field>
-                <FieldLabel htmlFor={`${id}-interval`}>How often</FieldLabel>
-                <Select
-                  items={intervalItems}
-                  onValueChange={(value) => {
-                    if (value !== null) setIntervalMinutes(value);
-                  }}
-                  value={intervalMinutes}
-                >
-                  <SelectTrigger className="w-full" id={`${id}-interval`}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {intervals.map((interval) => (
-                      <SelectItem
-                        key={interval.minutes}
-                        value={interval.minutes}
-                      >
-                        {interval.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
+              {onChiefOfStaffSchedule ? (
+                <Field>
+                  <FieldLabel>How often</FieldLabel>
+                  <OnChiefOfStaffSchedule />
+                </Field>
+              ) : (
+                <Field>
+                  <FieldLabel htmlFor={`${id}-interval`}>How often</FieldLabel>
+                  <Select
+                    items={intervalItems}
+                    onValueChange={(value) => {
+                      if (value !== null) setIntervalMinutes(value);
+                    }}
+                    value={intervalMinutes}
+                  >
+                    <SelectTrigger className="w-full" id={`${id}-interval`}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {intervals.map((interval) => (
+                        <SelectItem
+                          key={interval.minutes}
+                          value={interval.minutes}
+                        >
+                          {interval.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
               <Field>
                 <FieldLabel htmlFor={`${id}-focus`}>
                   What to look for (optional)
@@ -518,7 +535,12 @@ export function SettingRow({
   agentId?: string;
 }) {
   // When it starts, what it does, and where it stands: the Routines list's sentence for a check-in.
-  const summary = `${intervalLabel(setting.intervalMinutes)} · Tells you · ${checkInStatus(setting, blocked)}`;
+  // While its Bot reports to the Chief of Staff it looks on that schedule; the row is a link, so the
+  // way to change it is on the page it opens.
+  const often = setting.followsChiefOfStaff
+    ? ON_CHIEF_OF_STAFF_SCHEDULE
+    : intervalLabel(setting.intervalMinutes);
+  const summary = `${often} · Tells you · ${checkInStatus(setting, blocked)}`;
   const last = lastCheckInLine(setting.lastRun);
   const outcome = setting.lastRun?.outcome;
   const subject = watchedSubject(setting.subject, botName);

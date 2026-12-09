@@ -189,6 +189,7 @@ import { cn } from "@/lib/utils";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
 import { AnotherAccountCard } from "./another-account-card";
 import { AppAccessCard } from "./app-access-card";
+import { oneCardPerArtifact } from "./artifact-turns";
 import {
   AttachmentLightbox,
   LightboxPicture,
@@ -3286,9 +3287,12 @@ export function ChatTranscript({
    */
   /* Which row each tool step was drawn in, so a row keeps its key; see `groupToolSteps`. */
   const rowIdsRef = useRef(new Map<string, string>());
-  // One plan per turn, filling in where it first appeared (`latestPlanPerTurn`).
+  // One plan per turn, filling in where it first appeared (`latestPlanPerTurn`), and one card per
+  // artifact per turn, showing the newest version the turn reached (`oneCardPerArtifact`).
   const visible = latestPlanPerTurn(
-    dropRepeatedAppCards(toVisibleChatItems(messages, isComponent)),
+    oneCardPerArtifact(
+      dropRepeatedAppCards(toVisibleChatItems(messages, isComponent)),
+    ),
   );
   const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
   // A send that delivered nothing and that its reply then made good is drawn as work (`mendedSends`).

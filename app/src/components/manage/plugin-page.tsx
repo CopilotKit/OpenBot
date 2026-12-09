@@ -16,15 +16,19 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import {
+  AddedServerAudienceRow,
+  AddedServerDeleteRow,
+} from "@/components/manage/added-server-rows";
 import { AppToolRows } from "@/components/manage/app-tool-rows";
 import { BotRows } from "@/components/manage/bot-switch-rows";
 import { ORGANIZATION_SWITCH } from "@/components/manage/organization-app-switch";
+import { TurnAppOffDialog } from "@/components/manage/turn-app-off-dialog";
 import {
   PagedBots,
   reachWords,
   useRosterGlance,
 } from "@/components/manage/paged-bots";
-import { RemoveAddedServerDialog } from "@/components/manage/remove-added-server-dialog";
 import { AccessRequestsSection } from "@/components/plugins/access-requests";
 import { AccountModeDialog } from "@/components/plugins/account-mode-dialog";
 import {
@@ -398,6 +402,8 @@ export function PluginPage({
 
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
   const [error, setError] = useState<Failure | null>(null);
+  // The switch's off, asked first (`TurnAppOffDialog`).
+  const [turningOff, setTurningOff] = useState(false);
   const [dialog, setDialog] = useState<OpenDialog>(startAdd ?? null);
   /** Which way the mode-switch confirmation is asking, or null while it is closed. */
   const [modeTarget, setModeTarget] = useState<"personal" | "shared" | null>(
@@ -445,8 +451,6 @@ export function PluginPage({
     ...refreshPluginServerMutationOptions(queryClient),
     ...report,
   });
-  // Turning off a server added by its address, asked about first (`RemoveAddedServerDialog`).
-  const [removeAsked, setRemoveAsked] = useState(false);
   const ownerGrants = useMutation({
     ...setOwnerGrantsMutationOptions(queryClient),
     ...report,
@@ -975,6 +979,15 @@ export function PluginPage({
                 </Button>
               </ItemActions>
             </Item>
+          ) : server.source === "address" ? (
+            /*
+             * A SERVER ADDED BY ITS ADDRESS HAS NO SWITCH. Off deleted it, nothing of it is kept to
+             * switch back on, and the switch read as a choice of who it was for. It has who it is
+             * for here, and Delete at the end of the list (`AddedServerRows`).
+             */
+            personal ? null : (
+              <AddedServerAudienceRow server={server} />
+            )
           ) : (
             <Item size="sm">
               <ItemContent>
@@ -994,24 +1007,21 @@ export function PluginPage({
                       ? `${title} on for your Bots`
                       : ORGANIZATION_SWITCH.label(title)
                   }
-                  checked={server !== undefined}
+                  checked={server !== undefined && !remove.isPending}
                   onCheckedChange={(next) => {
                     setError(null);
                     if (next) void add();
-                    // One added by its address can't be switched back on: asked first.
-                    else if (server.source === "address") setRemoveAsked(true);
-                    else remove.mutate(key);
+                    // Off asks first: on again doesn't bring back the connections and tools it ends.
+                    else setTurningOff(true);
                   }}
                 />
               </ItemActions>
-              <RemoveAddedServerDialog
-                onCancel={() => setRemoveAsked(false)}
-                onRemove={() =>
-                  remove.mutate(key, {
-                    onSettled: () => setRemoveAsked(false),
-                  })
+              <TurnAppOffDialog
+                onCancel={() => setTurningOff(false)}
+                onTurnOff={() =>
+                  remove.mutate(key, { onSettled: () => setTurningOff(false) })
                 }
-                open={removeAsked}
+                open={turningOff}
                 pending={remove.isPending}
                 personal={personal}
                 title={title}
@@ -1142,6 +1152,14 @@ export function PluginPage({
                */}
               <AppTeamGrantsRow appId={key} separator="before" title={title} />
             </>
+          ) : null}
+          {/* Last, under everything else about it; the only row in the personal edition. */}
+          {server?.source === "address" ? (
+            <AddedServerDeleteRow
+              onDeleted={() => navigate(paths.plugins())}
+              separator={personal ? undefined : "before"}
+              server={server}
+            />
           ) : null}
         </PageRows>
       </PageSection>

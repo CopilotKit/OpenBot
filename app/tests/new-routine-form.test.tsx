@@ -63,6 +63,33 @@ function writes(): Write[] {
   return recorded;
 }
 
+const CHIEF_OF_STAFF_PATH =
+  "/api/v2/organizations/default/people/me/chief-of-staff";
+
+/** The person's Chief of Staff, as the API answers it once set up. */
+const CHIEF_OF_STAFF = {
+  botId: "cos",
+  name: "Chief of Staff",
+  conversationId: "conv_cos",
+  checkInId: "chk_cos",
+  createdAt: "2026-12-07T09:00:00Z",
+  lastRun: null,
+  nextSweepAt: "2026-12-09T15:00:00Z",
+  intervalMinutes: 60,
+  covered: 1,
+};
+
+/** Bot One as the Chief of Staff covers it: reporting to it, or reaching the person directly. */
+const covered = (route: "reports" | "direct") => ({
+  botId: "bot-1",
+  name: "Bot One",
+  owned: true,
+  lastUsedAt: "2026-12-08T10:00:00Z",
+  enabled: true,
+  route,
+  proactive: false,
+});
+
 /** What `GET /api/v2/organizations/default/check-ins` answers now; `serving()` sets it, a test may change it later. */
 let proactiveAnswer: unknown;
 
@@ -72,7 +99,10 @@ function serving({
   routines = () => Response.json({ routine: { id: "r1" } }, { status: 201 }),
   goalDeletes = true,
   edition = "team",
+  chiefOfStaff,
 }: {
+  /** The person's Chief of Staff and the Bots it covers; none set up when left out. */
+  chiefOfStaff?: { coverage: unknown[] };
   /** What the API's `deployment` says this deployment is. */
   edition?: "team" | "personal";
   proactive?: unknown;
@@ -146,6 +176,13 @@ function serving({
     const schedules = answerScheduleLists(input, init);
     if (schedules) return schedules;
     if (url === DEPLOYMENT_PATH) return Response.json({ edition });
+    if (chiefOfStaff && url === CHIEF_OF_STAFF_PATH)
+      return Response.json({ chiefOfStaff: CHIEF_OF_STAFF, off: null });
+    if (chiefOfStaff && url.split("?")[0] === `${CHIEF_OF_STAFF_PATH}/coverage`)
+      return Response.json({
+        coverage: chiefOfStaff.coverage,
+        nextCursor: null,
+      });
     return Response.json({});
   }) as unknown as typeof fetch;
 }
@@ -439,6 +476,47 @@ test("How often sets the interval", async () => {
   await waitFor(() => expect(writes()).not.toHaveLength(0));
   await settleReactWork();
   expect(writes()[0][2]).toMatchObject({ intervalMinutes: 240 });
+});
+
+/*
+ * "No dead control that does nothing" (David, 2026-12-09): a Bot that reports to the Chief of Staff
+ * looks on its schedule, so an Only tell you for it offers no how often of its own and sends none.
+ * The same Bot reaching the person directly keeps its own.
+ */
+test("Only tell you for a Bot that reports to the Chief of Staff looks on its schedule, and sends no how often", async () => {
+  serving({ chiefOfStaff: { coverage: [covered("reports")] } });
+  const view = draw();
+  const user = userEvent.setup({ document });
+  await user.type(await view.findByLabelText("What to do"), "Watch my inbox");
+  await choose(view, user, "It should", "Only tell you");
+  const change = await view.findByRole("button", { name: "Change" });
+  expect(change.getAttribute("href")).toBe("/settings/chief-of-staff");
+  expect(view.queryByRole("combobox", { name: "How often" })).toBeNull();
+  await user.click(view.getByRole("button", { name: "Create routine" }));
+  await waitFor(() => expect(writes()).not.toHaveLength(0));
+  await settleReactWork();
+  expect(writes()[0][1]).toBe(
+    "/api/v2/organizations/default/check-ins?refuseExisting=true",
+  );
+  expect(writes()[0][2]).toMatchObject({ botId: "bot-1" });
+  expect(writes()[0][2]).not.toHaveProperty("intervalMinutes");
+});
+
+test("Only tell you for a Bot that reaches the person directly keeps its own how often", async () => {
+  serving({ chiefOfStaff: { coverage: [covered("direct")] } });
+  const view = draw();
+  const user = userEvent.setup({ document });
+  await user.type(await view.findByLabelText("What to do"), "Watch my inbox");
+  await choose(view, user, "It should", "Only tell you");
+  await choose(view, user, "How often", "Every 4 hours");
+  expect(view.queryByRole("button", { name: "Change" })).toBeNull();
+  await user.click(await view.findByRole("button", { name: "Create routine" }));
+  await waitFor(() => expect(writes()).not.toHaveLength(0));
+  await settleReactWork();
+  expect(writes()[0][2]).toMatchObject({
+    botId: "bot-1",
+    intervalMinutes: 240,
+  });
 });
 
 test("a long instruction that only tells you is refused on What to do", async () => {

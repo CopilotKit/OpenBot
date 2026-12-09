@@ -3,6 +3,10 @@ import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, linkOptions, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import {
+  OnChiefOfStaffSchedule,
+  useReportsToChiefOfStaff,
+} from "@/components/chief-of-staff/schedule";
 import { IconChevronRight } from "@/components/icons";
 import { PageCard, PageShell } from "@/components/layout/page-shell";
 import {
@@ -40,10 +44,12 @@ import {
   channelListQueryOptions,
 } from "@/lib/channels/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { failureSaid } from "@/lib/load-failure";
 import {
   proactiveAllowedQueryOptions,
   proactiveSettingsQueryOptions,
 } from "@/lib/proactive";
+import { draftValues } from "@/lib/routines/draft";
 import {
   browserTimeZone,
   DOES,
@@ -54,7 +60,6 @@ import {
   type RoutineFormValues,
   STARTS,
 } from "@/lib/routines/form";
-import { draftValues } from "@/lib/routines/draft";
 import { CHECK_IN_INTERVALS } from "@/lib/routines/merged";
 import {
   createFromPlanMutationOptions,
@@ -66,10 +71,9 @@ import {
   type RuleField,
   type RuleMessages,
 } from "@/lib/routines/rules";
+import { cn } from "@/lib/utils";
 import { openingOf } from "@/lib/voice/cut";
 import { queryClient } from "@/query-client";
-import { failureSaid } from "@/lib/load-failure";
-import { cn } from "@/lib/utils";
 
 /** The conversations a routine for this Bot may post in: live ones the Bot is in. */
 function conversationsWith(
@@ -176,6 +180,8 @@ export function NewRoutinePage({
     ? EVENT_SOURCES.filter((source) => source !== "slack")
     : EVENT_SOURCES;
   const timeZone = browserTimeZone();
+  // A check-in for a Bot that reports to the Chief of Staff looks on its schedule, not its own.
+  const reportsToChiefOfStaff = useReportsToChiefOfStaff();
   // A write was saved, or its answer was lost. Lock the form to prevent duplicate work.
   const saved = createFromPlan.error instanceof SavedButRefused;
   const plan = createFromPlan.variables;
@@ -212,7 +218,11 @@ export function NewRoutinePage({
       return;
     try {
       // A tell with check-ins off is held by the rule on It should, so this is what was chosen.
-      await createFromPlan.mutateAsync(planRoutine(value, timeZone));
+      await createFromPlan.mutateAsync(
+        planRoutine(value, timeZone, undefined, {
+          onChiefOfStaffSchedule: reportsToChiefOfStaff(value.agentId),
+        }),
+      );
     } catch {
       // The alert under the form says what happened, from `createFromPlan.error`.
       return;
@@ -580,10 +590,18 @@ export function NewRoutinePage({
                 state.values.does,
                 state.values.starts,
                 state.values.eventSource,
+                state.values.agentId,
               ]}
             >
-              {([does, starts, eventSource]) =>
-                does === "tell" ? (
+              {([does, starts, eventSource, agentId]) =>
+                does === "tell" && reportsToChiefOfStaff(agentId ?? "") ? (
+                  // Its Bot reports to the Chief of Staff, so it looks on that schedule: a how
+                  // often of its own would do nothing, and none is sent.
+                  <Field>
+                    <FieldLabel>How often</FieldLabel>
+                    <OnChiefOfStaffSchedule />
+                  </Field>
+                ) : does === "tell" ? (
                   <form.Field name="interval">
                     {(field) => (
                       <Field>

@@ -51,6 +51,21 @@ sent when the turn ends.
 When a Bot stops to ask you before it uses a tool, see
 [Approvals, "When a Bot asks by itself"](approvals.md#when-a-bot-asks-by-itself).
 
+## When a Bot goes round in circles
+
+A Bot sometimes gets stuck: it calls the same thing again and again and gets the same answer, or its
+steps stop turning up anything new. OpenBot watches every Bot's turn for this, whatever Bot it is,
+built in or connected.
+
+- The first time, OpenBot tells the Bot it is repeating itself, so it can finish with what it has or
+  try another way.
+- If it goes on, OpenBot stops the turn. The Bot writes its answer from what it found, with no more
+  steps, and OpenBot adds a note under it saying why it stopped.
+
+To carry on, reply in the conversation: say what to try differently, or ask the Bot to carry on. Your
+reply starts a new turn. A routine or a task that nobody is watching also stops after 100 steps; see
+[Routines, "A run that stops by itself"](routines.md#a-run-that-stops-by-itself).
+
 ## Open the canvas again
 
 When a Bot draws in the canvas, the conversation's header gets a canvas button beside the

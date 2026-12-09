@@ -175,6 +175,9 @@ connecting your account are the same decision when one person makes both:
   that needs a key or an OAuth client typed first. **Add custom MCP** adds a server by its address,
   and it is under **Your apps** from then on, whatever its state: **Connect** until you sign in to
   it, **Needs attention** if it couldn't be reached ([MCP servers added by URL](plugins/mcp-by-url.md#where-it-shows-up)).
+  It asks nothing about who the server is for, since you are the only person. Its page has a
+  **Delete** button in place of an on and off switch, which asks first; to use the server again
+  after deleting it, add it again ([Deleting it](plugins/mcp-by-url.md#deleting-it)).
   Routines is not listed: it is on for every Bot and has its own page in the main menu.
 - Connecting an app gives **every Bot every tool** it lists, including the ones that change things.
   Ordinary changes just happen. Deleting, sending, sharing, posting and paying ask first in the

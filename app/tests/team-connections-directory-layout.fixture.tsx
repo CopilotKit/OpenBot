@@ -9,12 +9,15 @@ import {
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import type { UpdateAppRequest } from "@/lib/api/generated/model";
 import { identityKeys } from "@/lib/identity/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { organizationKeys } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
 import { Route as ConnectionRoute } from "@/routes/_authed/_app/connections.$key";
 import { Route as BrowseRoute } from "@/routes/_authed/_app/connections.browse.composio";
 import { Route as ConnectionsRoute } from "@/routes/_authed/_app/connections.index";
+import { Route as AddServerRoute } from "@/routes/_authed/_app/connections.new";
 import { ME_PATH, meResponse } from "./accounts-api";
 import {
   APPS_SETTING_PATH,
@@ -27,6 +30,7 @@ import {
   appBody,
   type TodayDirectoryApp,
   type TodayServer,
+  updateAppBody,
 } from "./apps-api";
 import {
   APP_ACCESS_REQUESTS_PATH,
@@ -54,9 +58,11 @@ import {
  * filed for that app before, still waiting. Notion and Rootly are added; Slack, PostHog and Linear
  * are in the directory and not. What the page did is kept in order on `window.__events`.
  */
-type Page = Window & { __events: string[] };
+type Page = Window & { __events: string[]; __bodies: unknown[] };
 const page = window as unknown as Page;
 page.__events = [];
+/** The bodies of createApp and updateApp, in order. */
+page.__bodies = [];
 setCurrentOrganization("default");
 
 const params = new URLSearchParams(location.search);
@@ -192,12 +198,38 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (path === APPS_SETTING_PATH) return appsSettingResponse(lockedDown);
   if (path === MEMBERS_PATH) return membersResponse(url.toString(), MEMBERS);
   if (method === "POST" && path === APPS_PATH) {
-    const { directoryEntryId } = JSON.parse(String(init?.body)) as {
-      directoryEntryId: string;
+    const body = JSON.parse(String(init?.body)) as {
+      from?: "directory" | "address";
+      directoryEntryId?: string;
+      title?: string;
+      url?: string;
+      visibility?: "private" | "public";
     };
-    const app = added(directoryEntryId.replace(/^directory:/, ""));
+    page.__bodies.push(body);
+    const app =
+      body.from === "address"
+        ? {
+            ...byAddress(
+              String(body.title)
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, "-"),
+              String(body.title),
+              String(body.url),
+              false,
+            ),
+            addedBy: `${role}@northwind.test`,
+            visibility: body.visibility ?? ("private" as const),
+          }
+        : added(String(body.directoryEntryId).replace(/^directory:/, ""));
     servers = [...servers, app];
     return Response.json(appBody(app), { status: 201 });
+  }
+  if (method === "PATCH" && path.startsWith(`${APPS_PATH}/`)) {
+    const id = decodeURIComponent(path.slice(APPS_PATH.length + 1));
+    const body = JSON.parse(String(init?.body)) as UpdateAppRequest;
+    page.__bodies.push(body);
+    const standing = servers.find((server) => server.id === id);
+    if (standing) return Response.json(updateAppBody(standing, body));
   }
   if (method === "DELETE" && path.startsWith(`${APPS_PATH}/`)) {
     const id = decodeURIComponent(path.slice(APPS_PATH.length + 1));
@@ -271,6 +303,13 @@ queryClient.setQueryData(identityKeys.providers(), {
   slack: false,
   github: false,
 });
+// The organization this person works in, by name: Northwind.
+queryClient.setQueryDefaults(organizationKeys.mine(), { staleTime: Infinity });
+queryClient.setQueryData(organizationKeys.mine(), {
+  organizations: [{ id: "default", name: "Northwind", role }],
+  canCreate: false,
+  currentId: "default",
+} as never);
 
 const root = createRootRoute({
   component: () => (
@@ -301,6 +340,7 @@ const router = createRouter({
       shell.addChildren([
         routed(ConnectionsRoute, "/connections/"),
         routed(BrowseRoute, "/connections/browse/composio"),
+        routed(AddServerRoute, "/connections/new"),
         routed(ConnectionRoute, "/connections/$key"),
       ]),
     ]),
