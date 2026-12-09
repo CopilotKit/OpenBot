@@ -161,7 +161,8 @@ browser runs there instead.
 ## What the app shows
 
 The main menu is **Bots**, **Routines**, **Skills**, **Artifacts** and **Apps**. Under your name are
-**Admin**, **OpenBot for Business** and **Settings**. Each of the eight things a Bot has is set in two
+**OpenBot for Business** and **Settings**, and Admin is reached from Settings, by the **Admin** side
+of the switch at the top of its sidebar. Each of the eight things a Bot has is set in two
 places, for one Bot on its page and for every Bot in the main menu or Settings. See
 [How OpenBot works](how-openbot-works.md).
 
@@ -209,7 +210,7 @@ groups: **You** (General, Notifications, Vault, Usage where the server counts to
 Components gallery).
 Settings → Computer is the computer your Bots share with its Reset, the folders on this computer
 they may read, what OpenBot runs here (inside OpenBot Desktop), and the browsers signed in to the
-Recorder. Activity is the trail of everything your Bots did. Beside Admin, **OpenBot for Business**
+Recorder. Activity is the trail of everything your Bots did. Beside Settings, **OpenBot for Business**
 opens a list of what the team edition adds. An old `/settings/plugins/...`, `/capabilities/...`,
 `/settings/skills/...` or `/settings/learning` address opens the same page where it is now. There is no Sharing, Visibility, Isolated, or Reaching you, which are
 all about other people, other computers or Slack and Teams.

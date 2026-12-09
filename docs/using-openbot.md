@@ -80,8 +80,10 @@ with. The list is there where your OpenBot gives Bots computers.
   | Show or hide the sidebar | ⌘B or Ctrl+B. |
   | Keyboard shortcuts | ⌘/ or Ctrl+/. |
 
-- **Settings and Admin.** An admin sees a **Personal** and **Admin** switch at the top of the Settings
-  and Admin sidebars. Personal is your own settings; Admin is the organization's.
+- **Settings and Admin.** The menu under your name lists **Settings** once, for an admin too. An
+  admin sees a **Personal** and **Admin** switch at the top of the Settings and Admin sidebars, and
+  reaches Admin by choosing **Settings**, then **Admin**. Personal is your own settings; Admin is the
+  organization's.
 
 ## Report a bug
 
