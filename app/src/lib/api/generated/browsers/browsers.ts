@@ -19,6 +19,8 @@ import type {
 
 import type {
   BotBrowser,
+  BotBrowserSignIns,
+  BotBrowserSignOutRequest,
   BotNotFoundResponse,
   BrowserConflictResponse,
   BrowserForbiddenResponse,
@@ -49,6 +51,7 @@ import type {
   PersonBrowserOpened,
   RecordInBotBrowserHeaders,
   RecordInPersonBrowserHeaders,
+  SignOutOfBotBrowserSiteHeaders,
   TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
@@ -1170,6 +1173,410 @@ export const useClearBotBrowser = <
   TContext
 > => {
   return useMutation(getClearBotBrowserMutationOptions(options), queryClient);
+};
+export const getListBotBrowserSignInsUrl = (
+  organizationId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/browser/sign-ins`;
+};
+
+/**
+ * The sites the caller signed this Bot's browser in to through OpenBot's sign-in (signInRequests), newest first, with when. Only the caller's own: another person's sign-ins to the same Bot are never listed. Reading it never starts the computer or opens the browser. A sign-in is listed from the moment its request ends signed in, until the caller signs out of the site (signOutOfBotBrowserSite) or the browser is cleared or reset. Offered where botBrowserSignIns is true in getDeployment.
+ * @summary List the sites a Bot's browser is signed in to for you
+ */
+export const listBotBrowserSignIns = async (
+  organizationId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotBrowserSignIns> => {
+  return apiRequest<BotBrowserSignIns>(
+    getListBotBrowserSignInsUrl(organizationId, botId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListBotBrowserSignInsQueryKey = (
+  organizationId: string,
+  botId: string,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/computers/${botId}/browser/sign-ins`,
+  ] as const;
+};
+
+export const getListBotBrowserSignInsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+  TError =
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListBotBrowserSignInsQueryKey(organizationId, botId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listBotBrowserSignIns>>
+  > = ({ signal }) =>
+    listBotBrowserSignIns(organizationId, botId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      botId !== null &&
+      botId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListBotBrowserSignInsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listBotBrowserSignIns>>
+>;
+export type ListBotBrowserSignInsQueryError =
+  | UnauthenticatedResponse
+  | BrowserForbiddenResponse
+  | BotNotFoundResponse
+  | TooManyRequestsResponse
+  | UnexpectedErrorResponse;
+
+export function useListBotBrowserSignIns<
+  TData = Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+  TError =
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+          TError,
+          Awaited<ReturnType<typeof listBotBrowserSignIns>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListBotBrowserSignIns<
+  TData = Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+  TError =
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+          TError,
+          Awaited<ReturnType<typeof listBotBrowserSignIns>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListBotBrowserSignIns<
+  TData = Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+  TError =
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List the sites a Bot's browser is signed in to for you
+ */
+
+export function useListBotBrowserSignIns<
+  TData = Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+  TError =
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListBotBrowserSignInsQueryOptions(
+    organizationId,
+    botId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getSignOutOfBotBrowserSiteUrl = (
+  organizationId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/browser/sign-ins/sign-out`;
+};
+
+/**
+ * Sign this Bot's browser out of one site the caller signed it in to: the cookies of the site and of every address under it, and the site's storage, are wiped from the browser, and the site leaves the list. The caller needn't hold control. A computer that is not running is started to do it, since its sign-ins are kept while it is off. A site that is not on the caller's list is answered with the list as it is. The audit trail records it.
+ * @summary Sign a Bot's browser out of one site
+ */
+export const signOutOfBotBrowserSite = async (
+  organizationId: string,
+  botId: string,
+  botBrowserSignOutRequest: BotBrowserSignOutRequest,
+  headers: SignOutOfBotBrowserSiteHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotBrowserSignIns> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<BotBrowserSignIns>(
+    getSignOutOfBotBrowserSiteUrl(organizationId, botId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(botBrowserSignOutRequest),
+    },
+  );
+};
+
+export const getSignOutOfBotBrowserSiteMutationKey = () =>
+  ["signOutOfBotBrowserSite"] as const;
+
+export const getSignOutOfBotBrowserSiteMutationOptions = <
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | PayloadTooLargeResponse
+    | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof signOutOfBotBrowserSite>>,
+    TError,
+    SignOutOfBotBrowserSiteMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof signOutOfBotBrowserSite>>,
+  TError,
+  SignOutOfBotBrowserSiteMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSignOutOfBotBrowserSiteMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof signOutOfBotBrowserSite>>,
+    SignOutOfBotBrowserSiteMutationVariables
+  > = (props) => {
+    const { organizationId, botId, data, headers } = props ?? {};
+
+    return signOutOfBotBrowserSite(
+      organizationId,
+      botId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SignOutOfBotBrowserSiteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof signOutOfBotBrowserSite>>
+>;
+export type SignOutOfBotBrowserSiteMutationBody = BotBrowserSignOutRequest;
+export type SignOutOfBotBrowserSiteMutationError =
+  | BrowserInvalidRequestResponse
+  | UnauthenticatedResponse
+  | BrowserForbiddenResponse
+  | BotNotFoundResponse
+  | PayloadTooLargeResponse
+  | BrowserRequestNotJsonResponse
+  | TooManyRequestsResponse
+  | BrowserUnfinishedResponse
+  | BrowserUnreachableResponse
+  | BrowserUnavailableResponse
+  | BrowserNotAnsweringResponse
+  | UnexpectedErrorResponse;
+export type SignOutOfBotBrowserSiteMutationVariables = {
+  organizationId: string;
+  botId: string;
+  data: BotBrowserSignOutRequest;
+  headers: SignOutOfBotBrowserSiteHeaders;
+};
+
+/**
+ * @summary Sign a Bot's browser out of one site
+ */
+export const useSignOutOfBotBrowserSite = <
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | PayloadTooLargeResponse
+    | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof signOutOfBotBrowserSite>>,
+      TError,
+      SignOutOfBotBrowserSiteMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof signOutOfBotBrowserSite>>,
+  TError,
+  SignOutOfBotBrowserSiteMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getSignOutOfBotBrowserSiteMutationOptions(options),
+    queryClient,
+  );
 };
 export const getGetPersonBrowserUrl = (
   organizationId: string,

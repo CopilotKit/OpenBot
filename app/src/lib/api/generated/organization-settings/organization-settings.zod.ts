@@ -146,6 +146,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether this OpenBot has computers for Bots at all. False, a Bot has no computer, browser or sign-in to a website, and the computers answer 503 to every call. Not isolatedBots: an OpenBot whose Bots share one computer has computers (true) and cannot give a Bot one of its own (isolatedBots false).",
       ),
+    botBrowserSignIns: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this OpenBot lists the sites a person signed a Bot's browser in to, and signs it out of one (listBotBrowserSignIns, signOutOfBotBrowserSite). Absent from a server older than it, where neither is offered.",
+      ),
     computerStepsByReference: zod
       .boolean()
       .optional()
