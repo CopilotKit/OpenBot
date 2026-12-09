@@ -13,8 +13,11 @@ import type { AuditExcludedEventTypesParameter } from "./auditExcludedEventTypes
 import type { AuditFromParameter } from "./auditFromParameter";
 import type { AuditInitiatorKindsParameter } from "./auditInitiatorKindsParameter";
 import type { AuditIntentsParameter } from "./auditIntentsParameter";
+import type { AuditNoBotParameter } from "./auditNoBotParameter";
+import type { AuditOutcomesParameter } from "./auditOutcomesParameter";
 import type { AuditRuleParameter } from "./auditRuleParameter";
 import type { AuditSearchParameter } from "./auditSearchParameter";
+import type { AuditStartedByParameter } from "./auditStartedByParameter";
 import type { AuditTargetIdParameter } from "./auditTargetIdParameter";
 import type { AuditTargetTypesParameter } from "./auditTargetTypesParameter";
 import type { AuditToolsParameter } from "./auditToolsParameter";
@@ -138,4 +141,20 @@ export type ListAuditEventsParams = {
    * @pattern ^[^\x00]*$
    */
   search?: AuditSearchParameter;
+  /**
+   * Text a filter on the audit trail matches. Blank is no filter. It never holds a NUL character, which no event can.
+   * @maxLength 4096
+   * @pattern ^[^\x00]*$
+   */
+  outcome?: AuditOutcomesParameter;
+  /**
+   * Text a filter on the audit trail matches. Blank is no filter. It never holds a NUL character, which no event can.
+   * @maxLength 4096
+   * @pattern ^[^\x00]*$
+   */
+  startedBy?: AuditStartedByParameter;
+  /**
+   * With true, also the events about no Bot: those that name no Bot that did it or that it was done to. With bot, an event matches either; alone, only the events about no Bot. False, or leaving it out, changes nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets.
+   */
+  noBot?: AuditNoBotParameter;
 };
