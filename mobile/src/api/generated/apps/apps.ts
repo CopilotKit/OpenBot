@@ -14,6 +14,8 @@ import type {
   ListAppDirectoryParams,
   ListAppToolsParams,
   ListAppsParams,
+  McpAppRequest,
+  McpAppRequestResult,
   ReplaceAppRequest,
   ShortenedToolNames,
   UpdateAppRequest,
@@ -461,6 +463,60 @@ export const getShortenedToolNames = async (
     {
       ...options,
       method: "GET",
+    },
+  );
+};
+
+export const getSendMcpAppRequestUrl = (
+  organizationId: string,
+  botId: string,
+  appId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/apps/${encodeURIComponent(String(appId))}/mcp-app-requests`;
+};
+
+/**
+ * Answer one request from an MCP Apps widget that an app's action drew in a conversation with this Bot. resources/read reads the widget's page: params.uri must be a ui:// address that one of this app's actions declared as its widget, and anything else is refused. tools/call runs one of this app's own actions that this Bot holds, an action only a widget may call included, through the same grant, action rules, approvals and audit trail as the Bot's own call of it, for the signed-in person. An action a rule would hold for the person's approval is refused for now. A refusal is a 200 whose refusal says why and what to do, recorded on the audit trail like every refusal. The result is the app's answer as its server gave it: contents for resources/read, the whole tool result for tools/call. Anybody who can use the Bot may send one.
+ * @summary Answer a request from an app's widget
+ */
+export const sendMcpAppRequest = async (
+  organizationId: string,
+  botId: string,
+  appId: string,
+  mcpAppRequest: McpAppRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<McpAppRequestResult> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<McpAppRequestResult>(
+    getSendMcpAppRequestUrl(organizationId, botId, appId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(mcpAppRequest),
     },
   );
 };

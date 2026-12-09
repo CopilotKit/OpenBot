@@ -32497,6 +32497,82 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/mcp-app-requests:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+      - $ref: '#/components/parameters/AppId'
+    post:
+      tags:
+        - Apps
+      operationId: sendMcpAppRequest
+      summary: Answer a request from an app's widget
+      description: 'Answer one request from an MCP Apps widget that an app''s action drew in a conversation with this Bot. resources/read reads the widget''s page: params.uri must be a ui:// address that one of this app''s actions declared as its widget, and anything else is refused. tools/call runs one of this app''s own actions that this Bot holds, an action only a widget may call included, through the same grant, action rules, approvals and audit trail as the Bot''s own call of it, for the signed-in person. An action a rule would hold for the person''s approval is refused for now. A refusal is a 200 whose refusal says why and what to do, recorded on the audit trail like every refusal. The result is the app''s answer as its server gave it: contents for resources/read, the whole tool result for tools/call. Anybody who can use the Bot may send one.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpAppRequest'
+            examples:
+              readWidget:
+                value:
+                  method: resources/read
+                  params:
+                    uri: ui://weather/forecast.html
+                  conversationId: 5f0c2a8e-3b1d-4c7a-9e2f-1a6b8d4c3e70
+              callAction:
+                value:
+                  method: tools/call
+                  params:
+                    name: refresh_forecast
+                    arguments:
+                      city: Lisbon
+                  conversationId: 5f0c2a8e-3b1d-4c7a-9e2f-1a6b8d4c3e70
+      responses:
+        '200':
+          description: The app's answer, or why the request was refused.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpAppRequestResult'
+              examples:
+                widget:
+                  $ref: '#/components/examples/McpAppRequestResourceRead'
+                action:
+                  $ref: '#/components/examples/McpAppRequestToolCalled'
+                refused:
+                  $ref: '#/components/examples/McpAppRequestRefused'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BotOrAppNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '502':
+          $ref: '#/components/responses/AppServiceFailed'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
 components:
   securitySchemes:
     webSession:
@@ -57161,6 +57237,46 @@ components:
           maxLength: 200
           pattern: ^[A-Za-z0-9_-]+$
           description: 'ChatGPT Enterprise only, and needed there: the ChatGPT workspace id, or an `org-` organization id. Ignored for Claude Enterprise.'
+    McpAppRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - method
+        - params
+      properties:
+        method:
+          type: string
+          description: 'What the widget asks for, by its MCP method: resources/read to read its page, tools/call to run one of its own app''s actions.'
+          enum:
+            - resources/read
+            - tools/call
+        params:
+          type: object
+          additionalProperties: true
+          description: 'The MCP request''s params as the widget sent them: uri for resources/read; name and arguments for tools/call.'
+        conversationId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The conversation the widget is drawn in, recorded on the audit trail with the request. None when left out.
+    McpAppRequestResult:
+      type: object
+      required:
+        - outcome
+      properties:
+        outcome:
+          type: string
+          description: 'done: the app answered, and result is its answer. refused: OpenBot didn''t send the request, and refusal says why. A later OpenBot may add outcomes; read one you don''t know as refused.'
+          x-extensible-enum:
+            - done
+            - refused
+        result:
+          type: object
+          additionalProperties: true
+          description: 'When done, the MCP result as the app''s server answered it: contents for resources/read, the whole tool result (content, structuredContent, _meta, isError) for tools/call.'
+        refusal:
+          type: string
+          description: 'When refused, one sentence a person can read: why, and what to do.'
   responses:
     InvalidRequest:
       description: A parameter is malformed.
@@ -73071,3 +73187,36 @@ components:
             conversationsSkipped: 0
             botsAdded: 0
             botsUpdated: 0
+    McpAppRequestResourceRead:
+      summary: The widget's page, read from the app.
+      value:
+        outcome: done
+        result:
+          contents:
+            - uri: ui://weather/forecast.html
+              mimeType: text/html;profile=mcp-app
+              text: <!doctype html><html><body><div id="forecast"></div></body></html>
+              _meta:
+                ui:
+                  prefersBorder: true
+                  csp:
+                    connectDomains: []
+                    resourceDomains: []
+    McpAppRequestToolCalled:
+      summary: One of the app's own actions, run for the widget.
+      value:
+        outcome: done
+        result:
+          content:
+            - type: text
+              text: Lisbon, 21°C and sunny.
+          structuredContent:
+            city: Lisbon
+            temperature: 21
+            sky: sunny
+          isError: false
+    McpAppRequestRefused:
+      summary: The Bot doesn't hold the action the widget asked for.
+      value:
+        outcome: refused
+        refusal: This Bot can't use the Weather action refresh_forecast. Ask an admin to give it to the Bot.

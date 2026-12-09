@@ -14,6 +14,8 @@ import type {
   AppSetup,
   AppToolPage,
   CreateAppRequest,
+  McpAppRequest,
+  McpAppRequestResult,
   ReplaceAppRequest,
   ShortenedToolNames,
   UpdateAppRequest,
@@ -369,6 +371,25 @@ export const getGetShortenedToolNamesResponseMock = (): ShortenedToolNames => ({
   names: {
     "mcp__acme-wiki__search_pages_by_title_and_last_editor_i_a2c87460":
       "mcp__acme-wiki__search_pages_by_title_and_last_editor_in_a_shared_space",
+  },
+});
+
+export const getSendMcpAppRequestResponseMock = (): McpAppRequestResult => ({
+  outcome: "done",
+  result: {
+    contents: [
+      {
+        uri: "ui://weather/forecast.html",
+        mimeType: "text/html;profile=mcp-app",
+        text: '<!doctype html><html><body><div id="forecast"></div></body></html>',
+        _meta: {
+          ui: {
+            prefersBorder: true,
+            csp: { connectDomains: [], resourceDomains: [] },
+          },
+        },
+      },
+    ],
   },
 });
 
@@ -772,6 +793,45 @@ export const getGetShortenedToolNamesMockHandler = (
     options,
   );
 };
+
+export const getSendMcpAppRequestMockHandler = (
+  overrideResponse?:
+    | McpAppRequestResult
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; botId: string; appId: string },
+            McpAppRequest
+          >
+        >[0],
+      ) => Promise<McpAppRequestResult> | McpAppRequestResult),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; botId: string; appId: string },
+    McpAppRequest
+  >(
+    "*/api/v2/organizations/:organizationId/bots/:botId/apps/:appId/mcp-app-requests",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; botId: string; appId: string },
+          McpAppRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSendMcpAppRequestResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
 export const getAppsMock = () => [
   getListAppsMockHandler(),
   getCreateAppMockHandler(),
@@ -786,4 +846,5 @@ export const getAppsMock = () => [
   getListAppDirectoryMockHandler(),
   getGetAppSetupMockHandler(),
   getGetShortenedToolNamesMockHandler(),
+  getSendMcpAppRequestMockHandler(),
 ];
