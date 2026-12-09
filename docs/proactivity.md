@@ -5,7 +5,7 @@ It only reads. It never acts for you without asking. Each thing one Bot watches 
 listed on Routines and marked **Proactive** ([Routines](routines.md) says how they run).
 
 A Chief of Staff is one Bot of yours that hears from all your other Bots and brings you what needs
-you, each morning, in one place.
+you, every hour or on the schedule you choose, in one place.
 
 ## Turn proactivity on or off
 
@@ -41,19 +41,27 @@ What any Bot raised is also on the Bots page, under **Needs you**.
 1. Open Settings → Notifications, and turn on **Proactivity from all your Bots**. A Chief of Staff
    can't be set up, or run, while proactivity is off.
 2. Under **Chief of Staff**, press **Set up a Chief of Staff**.
-3. Under **Bots it covers**, every Bot you use is listed and switched on. Turn off any it shouldn't
+3. Under **Schedule**, choose **How often it looks**: **Every hour** (the default), **Every 4
+   hours**, **Twice a day** or **Once a day**.
+4. Under **Bots it covers**, every Bot you use is listed and switched on. Turn off any it shouldn't
    hear from. For each Bot it covers, choose **Reports to Chief of Staff** or **Reaches me
    directly**. A Bot that reaches you directly still tells you itself.
-4. Press **Set up**. Its conversation opens, and its first look runs there while you watch.
+5. Press **Set up**. Its conversation opens, and its first look runs there while you watch.
 
 New Bots you start using join switched on. A Bot shared with you counts once you have talked with
 it in the last 30 days.
 
 ## What a Chief of Staff does
 
-Each morning at 7, on your own clock, it asks the Bots it covers what they found, drops what doesn't
-need you, and raises the rest in one place: the Bots page, under **Needs you**. It also looks when a Bot that reports to it raised something, at most once an hour.
+On its schedule, every hour unless you choose another, it has the Bots it covers look, drops what
+doesn't need you, and raises the rest in one place: the Bots page, under **Needs you**. It also looks when a Bot that reports to it raised something, at most once an hour.
 One look asks up to 8 Bots; the rest wait for the next.
+
+Its schedule is the one schedule for every Bot that reports to it: those Bots look when it runs,
+not on their own **How often**. A Bot's proactive check says **On your Chief of Staff's schedule**
+in its place, with **Change**, which opens the Chief of Staff's page. Changing the Chief of Staff's
+schedule changes it for all of them at once. A Bot that reaches you directly, a Bot it doesn't
+cover, and every Bot while you have no Chief of Staff keep their own schedule.
 
 It never acts for you. Anything it suggests asks you first. It is an ordinary Bot, private to you,
 and you can talk to it in its conversation like any other.
@@ -63,7 +71,8 @@ and you can talk to it in its conversation like any other.
 Open Settings → Notifications and press your Chief of Staff's row. Its page has:
 
 - **Open conversation**, to talk to it.
-- **Each morning**: its **Last look**, and when the **Next morning sweep** runs.
+- **Schedule**: **How often it looks**, saved as soon as you pick it, its **Last look**, and its
+  **Next look**.
 - **Instructions**: how it decides what needs you and how it tells you. Open the row to change them
   and press **Save**. Every save is kept under **History**, where **Use this** puts an older version
   back in the box. **Reset to default** puts back OpenBot's own instructions, as a new version.
