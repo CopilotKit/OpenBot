@@ -61,9 +61,12 @@ export function teamBotsQueryOptions() {
   });
 }
 
-/** Where a teammate starts a private chat with a Team Bot; what "Copy link" copies. */
-export function teamBotLink(botId: string, origin = window.location.origin) {
-  return `${origin}/channel/new?agent=${encodeURIComponent(botId)}`;
+/**
+ * Where a teammate starts a private chat with a Team Bot; what "Copy link" copies. On this OpenBot's
+ * own web address (`usePublicAppAddress`), or a path where it has none.
+ */
+export function teamBotLink(botId: string, origin: string | null) {
+  return `${origin ?? ""}/channel/new?agent=${encodeURIComponent(botId)}`;
 }
 
 /**

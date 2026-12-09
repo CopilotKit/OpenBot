@@ -24,6 +24,10 @@ import {
   teamBotOf,
   teamBotPath,
 } from "./bots-api";
+import {
+  installDesktopShell,
+  removeDesktopShell,
+} from "./desktop-shell.fixture";
 import { settleReactWork } from "./settle-react-work";
 import { answerTeamsApi } from "./team-grants-api";
 
@@ -434,6 +438,40 @@ test("a published Bot of yours can be updated, unpublished and its link copied",
   const user = userEvent.setup({ document });
   await user.click(view.getByRole("button", { name: /Audience/ }));
   expect(await view.findByRole("button", { name: "Update" })).toBeTruthy();
+});
+
+/** Moves the page to `url`, as loading it there would. */
+function openAt(url: string) {
+  (
+    window as unknown as { happyDOM: { setURL(url: string): void } }
+  ).happyDOM.setURL(url);
+}
+
+test("in OpenBot Desktop connected to OpenBot Cloud, Copy link copies the link on my.open.bot, not on this computer", async () => {
+  // Desktop serves its window from this computer and relays to the OpenBot it is connected to.
+  openAt("http://127.0.0.1:62378/bots/expenses");
+  installDesktopShell({
+    connection: {
+      mode: "connected",
+      address: "https://my.open.bot",
+      organizationId: "org_1",
+      moveToCloud: false,
+    },
+  });
+  try {
+    serving([PUBLISHED], "user");
+    const view = draw(BOT);
+    // user-event puts a clipboard of its own in place, which keeps what is written to it.
+    const user = userEvent.setup({ document });
+    await user.click(await view.findByRole("button", { name: "Copy link" }));
+    expect(await view.findByRole("button", { name: "Copied" })).toBeTruthy();
+    expect(await navigator.clipboard.readText()).toBe(
+      "https://my.open.bot/channel/new?agent=expenses",
+    );
+  } finally {
+    removeDesktopShell();
+    openAt("about:blank");
+  }
 });
 
 test("unpublishing a Bot of yours is a delete at its Team Bot address", async () => {
