@@ -29,6 +29,10 @@ import { useOnePress } from "@/lib/one-press";
  * (updateConversation's botId), and answers from then on with its own instructions, apps and memory.
  * A Bot connected over AG-UI is moved to exactly as a built-in one is.
  *
+ * Its routines go with it, as ChatGPT ties a scheduled task to its chat. The first Bot's proactive
+ * checks and goals are its own work and stay with it, as its memory does: the server points them at
+ * the person's conversation with that Bot.
+ *
  * A dialog, like Rename and Delete beside it in the same menu, so the list stays where it was while
  * the Bot is picked.
  */
@@ -81,7 +85,9 @@ export function MoveConversationDialog({
           <DialogTitle>Move conversation</DialogTitle>
           <DialogDescription>
             The Bot you choose gets everything said so far. It answers from now
-            on with its own instructions, apps and memory.
+            on with its own instructions, apps and memory. Routines set in this
+            conversation go with it. {bot?.name ?? "The Bot it has now"} keeps
+            its own memory, proactive checks and goals.
           </DialogDescription>
         </DialogHeader>
         {/* 4px less margin and 4px of padding: the body scrolls, and the search box's focus ring would be cut. */}
