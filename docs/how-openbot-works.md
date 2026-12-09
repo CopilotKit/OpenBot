@@ -106,26 +106,42 @@ so you explain it once.
 
 A conversation that started with one Bot can go on with another. Right-click the conversation in the
 list, or open the Bot's panel beside it and find **This conversation**, then choose **Move to…** and
-pick the Bot. It moves at once. You can also ask any Bot: "move this conversation to the Sales Bot".
-It shows a card with the Bot it found, and the conversation moves only when you press **Move to** on
-it. The Bot never moves it by itself.
+pick the Bot. It moves at once.
+
+You can also ask any Bot, built in or connected over AG-UI, for this conversation or for one you
+name: "move this conversation to the Sales Bot", or "move my CEO talks conversation to the Sales
+Bot". It shows a card with the conversation (when it isn't this one) and the Bot it found, and the
+conversation moves only when you press **Move to** on it. The Bot never moves it by itself. If more
+than one conversation matches the words you used, the Bot asks which one you mean.
 
 The Bot you move it to gets everything said so far, and answers from then on with its own
 instructions, apps and memory. This is how ChatGPT's **Move to project** and Claude's **Move chat**
 work: the chat keeps its history and takes on the new place's instructions and files.
 
-- **Who can move it.** The person who started the conversation. Anybody else in it sees it move with
-  them, and keeps everything said so far.
+- **Who can move it.** The person who started the conversation. A conversation other people are in
+  is a group conversation, which keeps its Bots (below).
 - **Which Bots.** Any Bot you can use, your own or one shared with you or your team. A Bot you can't
   use isn't listed, and the server refuses it. A Bot connected over AG-UI is moved to exactly as a
   built-in one is.
-- **What stays.** A group conversation keeps the Bots it was started with, and a task's conversation
-  stays with the Bot doing the task. Start a new conversation to talk to another Bot there.
-- **A Bot still working.** The conversation moves once its reply is done. Stop it first to move it
-  now.
+- **Routines go with it.** A routine that posts into the conversation moves with it and runs as the
+  new Bot from then on, as a scheduled task in ChatGPT belongs to its chat. The card says how many
+  go.
+- **Proactive checks and goals stay.** They are the first Bot's own work, done with its apps. They
+  stay with that Bot and report into your conversation with it from then on (OpenBot starts one if
+  you have none).
+- **Memory stays with each Bot.** The first Bot keeps what it knows, and the new Bot answers with its
+  own memory. It has everything said in the conversation as its history.
+- **What stays put.** A group conversation keeps the Bots it was started with, even one that has
+  only one Bot left, and a task's conversation stays with the Bot doing the task. Start a new
+  conversation to talk to another Bot there.
+- **A Bot still working.** A Bot still replying, or a routine still running there, must finish
+  first: the server refuses the move until then. The menu and the card wait for it. Stop it to move
+  the conversation now.
 - **Files and the computer.** Files sent in the conversation go with it. What the first Bot made on
   its computer stays there: Bots that share your computer see it, and a Bot with its own computer
-  keeps its files to itself. The first Bot's memory stays with that Bot.
+  keeps its files to itself.
+- **On the record.** Every move is on the audit trail (`conversation.bot_changed`), with the
+  routines that went with it and the proactive checks and goals that now report to the first Bot.
 
 ## Your vault
 
