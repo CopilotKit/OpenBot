@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { BotBrowserSignIns } from "@/components/bot-profile/browser-sign-ins";
 import { PageSection } from "@/components/layout/page-shell";
 import { InvitationsPage } from "@/components/organizations/invitations-page";
 import { ApiKeysPage } from "@/components/settings/api-keys";
@@ -16,6 +17,7 @@ import { SettingsToolCall } from "@/components/settings-tools/settings-tool-card
 import { SavedLogins } from "@/components/vault/saved-logins";
 import { agentKeys } from "@/lib/agents/queries";
 import { apiKeyKeys } from "@/lib/api-keys/queries";
+import { botBrowserKeys } from "@/lib/bot-browser/queries";
 import { deliveryKeys } from "@/lib/delivery";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -24,13 +26,14 @@ import { passwordKeys } from "@/lib/passwords/queries";
 import { recorderKeys } from "@/lib/recorder/queries";
 import { queryClient } from "@/query-client";
 import { ranResult } from "./settings-tool-cards-admin.calls";
-import { MINE_CALLS } from "./settings-tool-cards-mine.calls";
+import { MINE_CALLS, SIGN_INS_OUTPUT } from "./settings-tool-cards-mine.calls";
 
 /**
  * Each of the person's-own cards beside the screen it lists or changes, as a page of its own for
  * settings-tool-cards-mine-layout.test.tsx: the card as the conversation draws it, and the screen's
  * own sections from the same answers (API keys, the Vault's saved logins, Computer's connected
- * browsers, Invitations, Notifications' Your devices). Side by side at a laptop's width, one over the
+ * browsers, Invitations, Notifications' Your devices, a Bot's Computer page's Signed in). Side by
+ * side at a laptop's width, one over the
  * other at a phone's. Nothing is asked of a server: every read is answered here, and a read the
  * screens repeat (Connected browsers asks again while it is open) waits, keeping what they showed.
  */
@@ -43,7 +46,17 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
   selfHostBanner: false,
   localEvaluation: false,
   edition: "team",
+  // Bots have computers here, so a Bot's Computer page lists the sites it is signed in to.
+  botBrowserSignIns: true,
 });
+// Scout's Computer page's Signed in list, from the same answer the card's list came from.
+queryClient.setQueryData(
+  botBrowserKeys.signIns("bot-scout"),
+  SIGN_INS_OUTPUT.signIns.sites.map(({ site, signedInAt }) => ({
+    site,
+    signedInAt,
+  })) as never,
+);
 queryClient.setQueryData(agentKeys.list(false), [] as never);
 queryClient.setQueryData(apiKeyKeys.list(), {
   state: "ready",
@@ -160,6 +173,12 @@ const PAIRS: { part: string; tool: string; call: string; screen: ReactNode }[] =
       tool: "update_my_settings",
       call: "call-phone-done",
       screen: <NativeDevices />,
+    },
+    {
+      part: "browser",
+      tool: "manage_my_connections",
+      call: "call-sign-ins",
+      screen: <BotBrowserSignIns agentId="bot-scout" />,
     },
   ];
 
