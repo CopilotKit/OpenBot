@@ -17,8 +17,21 @@ OpenBot asks the server, with no credential, how it is reached:
 | `401` or `403` with an OAuth challenge (the [MCP authorization spec](https://modelcontextprotocol.io/specification/latest/basic/authorization)) | Discovers its authorization server (RFC 9728 protected resource metadata, then RFC 8414 or OpenID discovery), introduces itself there (below), and sends the person to its sign-in page. Each person signs in with their own account; every call runs on their token. |
 | `401` or `403` with no sign-in to follow | Asks for a key. The key is the server's own, used by every Bot that uses it, so in the team edition only an admin may give one. It is sent as `Authorization: Bearer` unless **Key header** names the server's own header, such as `x-api-key`. |
 
+| An error in place of its tools (a tunnel whose server isn't running yet, a server that's down) | Adds it anyway, with the reason. It reads **Needs attention** until it lists its tools; **Try again** asks it again. A server that can't be reached at all is refused on the form: check the address. |
+
 Where only the server's host is given (`https://mcp.example.com`) and the server's metadata names
 its MCP address on that host (`https://mcp.example.com/mcp`), that address is added instead.
+
+## Where it shows up
+
+Every server added by its address is under **Apps → Your apps**, for everyone in the organization,
+whatever state it is in, and never under **Browse apps** (which is the directory, where there is
+one). Its line is its host. One that signs each person in reads **Not connected** with **Connect**
+until you sign in, then **Connected**; one press of its tile opens its page with the sign-in
+started. One with no account reads **On**. One that couldn't be reached reads **Needs attention**
+with **Try again**. Its page keeps the switch that removes it. This is how Claude lists a custom
+connector: in your own list straight away, with Connect until you sign in
+([Claude: getting started with connectors](https://claude.com/docs/connectors/getting-started)).
 
 In the team edition, where the deployment is embedded with host tokens turned on, an admin can also
 fill in **Token endpoint** on the form so the server is reached as the person asking with a token
