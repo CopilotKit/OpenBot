@@ -11,6 +11,7 @@ import { addProjectInstructionsMutationOptions } from "@/lib/imports/mutations";
 import { PROJECT_PROMPT } from "@/lib/imports/project-prompt";
 import { importQueryOptions } from "@/lib/imports/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { useOnePress } from "@/lib/one-press";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute(
@@ -44,6 +45,8 @@ function ProjectPage() {
   const add = useMutation(addProjectInstructionsMutationOptions(queryClient));
   const [answer, setAnswer] = useState("");
   const answerId = useId();
+  // One press at a time; the same paste pressed again goes with the same key, answered as the first.
+  const once = useOnePress();
 
   const back = {
     label: "Import",
@@ -79,12 +82,18 @@ function ProjectPage() {
   const home = one.source ? SOURCE_HOME[one.source] : undefined;
   const pasted = answer.trim().length > 0;
   const submit = () =>
-    add.mutate(
-      { importId, botId, answer },
-      {
-        onSuccess: () =>
-          navigate({ to: "/settings/imports/$importId", params: { importId } }),
-      },
+    once.press((done) =>
+      add.mutate(
+        { importId, botId, answer, key: once.keyFor(answer) },
+        {
+          onSuccess: () =>
+            navigate({
+              to: "/settings/imports/$importId",
+              params: { importId },
+            }),
+          onSettled: done,
+        },
+      ),
     );
 
   return (

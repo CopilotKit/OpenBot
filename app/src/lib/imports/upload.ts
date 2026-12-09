@@ -8,7 +8,11 @@ import type {
   AssistantImport,
   ImportSourceInput,
 } from "@/lib/api/generated/model";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+import {
+  idempotencyKey,
+  idempotencyKeyFor,
+  organizationId,
+} from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 
 /**
@@ -43,7 +47,28 @@ export type ExportUpload = {
   /** Told how many of the file's bytes have arrived, as they go. */
   onProgress?: (sentBytes: number, totalBytes: number) => void;
   signal?: AbortSignal;
+  /**
+   * The import's Idempotency-Key, the same for every press of the same file (`importKeyOf`): the
+   * file pressed again, or dropped in another tab, is the one import, never a second.
+   */
+  key?: string;
 };
+
+/**
+ * The key of a file's import: the files as they were picked (name, size, when each was last
+ * changed) and where they are from. The same files pressed again, in this tab or another, give the
+ * same key; a newer export of the same name is another file.
+ */
+export function importKeyOf(
+  files: readonly Pick<File, "name" | "size" | "lastModified">[],
+  source: string | undefined,
+): string {
+  return idempotencyKeyFor(
+    "assistant-import",
+    source ?? "",
+    ...files.flatMap((file) => [file.name, file.size, file.lastModified]),
+  );
+}
 
 /** An unfinished import of this same file, to carry on rather than start again. */
 export function unfinishedImportOf(
@@ -111,12 +136,33 @@ function worthAnotherTry(error: unknown): boolean {
  * Sends a file to a new import, or carries on an unfinished one of the same file, then starts it.
  * Answers the import as the server has it once it started.
  */
-export async function uploadExport({
+export async function uploadExport(
+  upload: ExportUpload,
+): Promise<AssistantImport> {
+  try {
+    return await sendExport(upload);
+  } catch (error) {
+    /*
+     * The import this file's key made before is gone (deleted since, or expired): the key would
+     * only ever answer with it, so the file starts a new import under a key of its own.
+     */
+    if (
+      upload.key &&
+      error instanceof ClientError &&
+      error.code === "ASSISTANT_IMPORT_NOT_FOUND"
+    )
+      return sendExport({ ...upload, key: undefined, earlier: [] });
+    throw error;
+  }
+}
+
+async function sendExport({
   file,
   source,
   earlier = [],
   onProgress,
   signal,
+  key,
 }: ExportUpload): Promise<AssistantImport> {
   const organization = organizationId();
   const unfinished = unfinishedImportOf(file, earlier);
@@ -137,7 +183,8 @@ export async function uploadExport({
     : undefined;
   // Started since, from another tab: the file is in already.
   if (current && !TAKING_PARTS.has(current.status)) return current;
-  const created =
+  let replayed = false;
+  const made =
     current ??
     (await createAssistantImport(
       organization,
@@ -146,9 +193,27 @@ export async function uploadExport({
         fileName: file.name,
         ...(source ? { source } : {}),
       },
-      { "Idempotency-Key": idempotencyKey() },
-      { signal, fallback: FALLBACK },
+      { "Idempotency-Key": key ?? idempotencyKey() },
+      {
+        signal,
+        fallback: FALLBACK,
+        onResponse: (response) => {
+          replayed = response.headers.get("idempotent-replayed") === "true";
+        },
+      },
     ));
+  /*
+   * The same file pressed before (this tab or another): the server answered with the import it made
+   * then, as it was then. Where it has got since is asked, so arrived parts aren't sent again, and
+   * an import already started is the answer.
+   */
+  const created = replayed
+    ? await getAssistantImport(organization, made.id, {
+        signal,
+        fallback: FALLBACK,
+      })
+    : made;
+  if (replayed && !TAKING_PARTS.has(created.status)) return created;
 
   /*
    * One part failing for good stops the whole upload: the parts still going are given up, and none

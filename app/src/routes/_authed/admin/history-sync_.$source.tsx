@@ -51,6 +51,7 @@ import {
   isHistorySyncSource,
 } from "@/lib/import-sync/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { useOnePress } from "@/lib/one-press";
 import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
 
@@ -84,6 +85,7 @@ export function HistorySyncSourcePage({
   const words = SOURCE_WORDS[source];
   const sync = useQuery(historySyncQueryOptions(source));
   const run = useMutation(runHistorySyncMutationOptions(queryClient));
+  const runOnce = useOnePress();
   const media = (
     <HarnessMark className="size-7" id={words.mark} name={words.name} />
   );
@@ -131,7 +133,20 @@ export function HistorySyncSourcePage({
       action={
         <Button
           disabled={paused || current.running || run.isPending}
-          onClick={() => run.mutate(source)}
+          onClick={() =>
+            runOnce.press((done) =>
+              run.mutate(
+                {
+                  source,
+                  // Sync now pressed again on the sync as it is shown here is the same press.
+                  key: runOnce.keyFor(
+                    `${current.lastSync?.finishedAt ?? ""}\u001f${current.nextSyncAt ?? ""}`,
+                  ),
+                },
+                { onSettled: done },
+              ),
+            )
+          }
         >
           {current.running ? "Syncing…" : "Sync now"}
         </Button>
@@ -186,7 +201,10 @@ function Status({
 }) {
   const pause = useMutation(pauseHistorySyncMutationOptions(queryClient));
   const resume = useMutation(resumeHistorySyncMutationOptions(queryClient));
+  const switchOnce = useOnePress();
   const paused = sync.state === "paused";
+  // The switch flipped again from the state it shows is the same press.
+  const shown = `${sync.state}\u001f${sync.nextSyncAt ?? ""}\u001f${sync.lastSync?.finishedAt ?? ""}`;
   const failure = pause.error ?? resume.error;
   const rows: {
     title: string;
@@ -232,7 +250,14 @@ function Status({
               checked={!paused}
               disabled={pause.isPending || resume.isPending}
               onCheckedChange={(checked) =>
-                checked ? resume.mutate(source) : pause.mutate(source)
+                switchOnce.press((done) => {
+                  const press = {
+                    source,
+                    key: switchOnce.keyFor(`${checked}\u001f${shown}`),
+                  };
+                  if (checked) resume.mutate(press, { onSettled: done });
+                  else pause.mutate(press, { onSettled: done });
+                })
               }
             />
           </ItemActions>
@@ -333,6 +358,7 @@ function KeyForm({
   defaultWorkspace?: string;
 }) {
   const connect = useMutation(connectHistorySyncMutationOptions(queryClient));
+  const connectOnce = useOnePress();
   const [apiKey, setApiKey] = useState("");
   const [workspaceId, setWorkspaceId] = useState(defaultWorkspace);
   const [tried, setTried] = useState(false);
@@ -349,20 +375,28 @@ function KeyForm({
         event.preventDefault();
         setTried(true);
         if (keyMissing || workspaceWrong) return;
-        connect.mutate(
-          {
-            source,
-            input: {
-              apiKey: apiKey.trim(),
-              ...(words.workspace ? { workspaceId: workspaceId.trim() } : {}),
+        const input = {
+          apiKey: apiKey.trim(),
+          ...(words.workspace ? { workspaceId: workspaceId.trim() } : {}),
+        };
+        connectOnce.press((done) =>
+          connect.mutate(
+            {
+              source,
+              input,
+              // The same key and workspace sent again is the same connect.
+              key: connectOnce.keyFor(
+                `${input.apiKey}\u001f${input.workspaceId ?? ""}`,
+              ),
             },
-          },
-          {
-            onSuccess: () => {
-              setApiKey("");
-              setTried(false);
+            {
+              onSuccess: () => {
+                setApiKey("");
+                setTried(false);
+              },
+              onSettled: done,
             },
-          },
+          ),
         );
       }}
     >
@@ -439,15 +473,22 @@ function Disconnect({
   const disconnect = useMutation(
     disconnectHistorySyncMutationOptions(queryClient),
   );
+  const disconnectOnce = useOnePress();
   return (
     <PageSection
       action={
         <Button
           disabled={disconnect.isPending}
           onClick={() =>
-            disconnect.mutate(source, {
-              onSuccess: () => navigate({ to: "/admin/history-sync" }),
-            })
+            disconnectOnce.press((done) =>
+              disconnect.mutate(
+                { source, key: disconnectOnce.keyFor(source) },
+                {
+                  onSuccess: () => navigate({ to: "/admin/history-sync" }),
+                  onSettled: done,
+                },
+              ),
+            )
           }
           size="sm"
           variant="destructive"

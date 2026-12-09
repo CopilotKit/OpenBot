@@ -31,6 +31,7 @@ import {
   type MemoryImportResult,
   memoriesQueryOptions,
 } from "@/lib/memory";
+import { useOnePress } from "@/lib/one-press";
 import { queryClient } from "@/query-client";
 
 /**
@@ -58,24 +59,35 @@ export function MemoryPromptSourceSteps() {
   const [result, setResult] = useState<MemoryImportResult | null>(null);
   const answerId = useId();
   const fromId = useId();
+  /*
+   * One press at a time, and the same paste pressed again (twice quickly, or again after it was
+   * added) goes with the same key: the server answers with what the first press added.
+   */
+  const once = useOnePress();
 
   // The words below change with the edition, so they wait for it, as every screen's pending does.
   if (capabilities.isPending) return null;
   const keepsMemory = offersMemory(capabilities.data);
   const pasted = answer.trim().length > 0;
 
-  const submit = () => {
-    setResult(null);
-    bring.mutate(
-      { answer, ...(assistant ? { assistant } : {}) },
-      {
-        onSuccess: (kept) => {
-          setResult(kept);
-          setAnswer("");
+  const submit = () =>
+    once.press((done) => {
+      setResult(null);
+      bring.mutate(
+        {
+          answer,
+          ...(assistant ? { assistant } : {}),
+          key: once.keyFor(`${assistant}\u001f${answer}`),
         },
-      },
-    );
-  };
+        {
+          onSuccess: (kept) => {
+            setResult(kept);
+            setAnswer("");
+          },
+          onSettled: done,
+        },
+      );
+    });
 
   return (
     <>

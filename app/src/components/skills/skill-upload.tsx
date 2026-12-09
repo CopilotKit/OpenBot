@@ -38,6 +38,9 @@ import { queryClient } from "@/query-client";
 export function useSkillUpload() {
   const picker = useRef<HTMLInputElement>(null);
   const upload = useMutation(uploadSkillsMutationOptions(queryClient));
+  // Set where a file is picked, before the button redraws as Uploading: a second pick in the same
+  // moment is not sent.
+  const going = useRef(false);
 
   const action = (
     <>
@@ -49,7 +52,13 @@ export function useSkillUpload() {
           const file = event.target.files?.[0];
           // The same file can be picked again, after it is changed on disk.
           event.target.value = "";
-          if (file) upload.mutate(file);
+          if (!file || going.current) return;
+          going.current = true;
+          upload.mutate(file, {
+            onSettled: () => {
+              going.current = false;
+            },
+          });
         }}
         ref={picker}
         tabIndex={-1}
@@ -57,7 +66,9 @@ export function useSkillUpload() {
       />
       <Button
         disabled={upload.isPending}
-        onClick={() => picker.current?.click()}
+        onClick={() => {
+          if (!going.current) picker.current?.click();
+        }}
         size="lg"
         variant="outline"
       >
