@@ -564,7 +564,8 @@ OpenBot through the relay: true for the person's browser, false for the window i
 no relay is showing, and then the rule for an OpenBot on this computer decides, as it always has.
 
 The relay's own origin is OpenBot in the window, and stays. So do the setup page, the frames
-OpenBot's pages embed, and anything that is not `http` or `https`. Every other address is outside,
+OpenBot's pages embed (an artifact's page from that OpenBot's artifacts host among them), and
+anything that is not `http` or `https`. Every other address is outside,
 whatever its host: the OpenBot the app is connected to has pages meant for the person's own browser,
 where they hold a session of their own, and its address can be on this computer (`127.0.0.1` behind
 a port forward). By its host alone that address looked like part of the window, and would have
@@ -578,8 +579,17 @@ pub fn leaves_for_browser<R: tauri::Runtime>(
     let stays = !matches!(destination.scheme(), "http" | "https")
         || destination.origin().ascii_serialization() == shown
         || crate::on_setup_page(app, destination)
-        || crate::outside_links::loads_in_a_frame(destination);
+        || crate::outside_links::loads_in_a_frame(destination)
+        || crate::outside_links::an_artifacts_page(destination, artifacts_origin(app).as_deref());
     Some(!stays)
+}
+
+/// Where the OpenBot the app is connected to serves its artifacts' pages, as it last said
+/// (`address::artifacts_origin`). None on this computer's OpenBot.
+pub fn artifacts_origin<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
+    chosen(app)
+        .connected_to()
+        .and_then(address::artifacts_origin)
 }
 
 /// Refuse something that is about this computer's own OpenBot, while connected to another.

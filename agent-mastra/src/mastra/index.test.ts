@@ -446,6 +446,32 @@ describe("OpenBot Mastra receiver instructions", () => {
     );
   });
 
+  test("in an imported conversation, tells the model its earlier replies are its own", () => {
+    // Without it a Bot asked "what did you suggest?" about an imported reply asked the person to share it.
+    const instructions = buildOpenBotInstructions({
+      requestContext: requestContextWith([
+        { description: "Components you can draw", value: "CALLER_MARKER" },
+        {
+          description: "OpenBot imported conversation",
+          value: "IMPORTED_MARKER",
+        },
+        {
+          description: "OpenBot person",
+          value: "You are working with Heidi Lund (heidi@example.test).",
+        },
+      ]),
+    });
+
+    expect(instructions).toBe(
+      [
+        openbotBaseInstructions,
+        "You are working with Heidi Lund (heidi@example.test).",
+        "IMPORTED_MARKER",
+        "Components you can draw: CALLER_MARKER",
+      ].join("\n\n"),
+    );
+  });
+
   test("keeps ordinary Mastra calls on the base receiver instruction", () => {
     expect(buildOpenBotInstructions()).toBe(openbotBaseInstructions);
     expect(

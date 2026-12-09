@@ -3,9 +3,9 @@ import { IconExternalLink } from "@/components/icons";
 /**
  * How to get a ChatGPT export, for the import screen: where the setting is, what ChatGPT sends, and
  * what to bring back. OpenAI's help center says it this way (help.openai.com, article 7260999,
- * checked 2026-12-08): Settings > Data controls > Export data, an email when it is ready (up to 7
- * days), and a link that lasts 24 hours. Business and Enterprise workspaces can't export by
- * themselves.
+ * checked 2026-12-08): Settings > Data controls > Export data, an email when it is ready (a text
+ * message for an account with only a phone number), up to 7 days, and a link that lasts 24 hours.
+ * Business and Enterprise workspaces can't export by themselves.
  */
 
 /** ChatGPT's data controls, where Export data is. */
@@ -34,7 +34,8 @@ export function ChatgptSourceSteps() {
         </Step>
         <Step number={2}>Under Export data, press Export, then confirm.</Step>
         <Step number={3}>
-          ChatGPT emails you a link when the export is ready. It can take a few
+          ChatGPT emails you a link when the export is ready. If your account
+          uses only a phone number, it texts you instead. It can take up to 7
           days.
         </Step>
         <Step number={4}>

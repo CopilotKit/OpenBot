@@ -75,6 +75,20 @@ export function openLinkInNewTab(url: string): void {
   window.open(parsed.href, "_blank", "noopener,noreferrer");
 }
 
+/**
+ * Whether the person is acting on the page now: a click or a key in the last moment, in OpenBot's
+ * page or in a frame of it (a browser passes the frame's activation up to every page above it, HTML
+ * "activation notification"). True where the browser can't say (no `navigator.userActivation`, before
+ * Safari 16.4), so links still open there.
+ */
+export function personIsActing(
+  activation: { isActive: boolean } | undefined = (
+    navigator as Navigator & { userActivation?: { isActive: boolean } }
+  ).userActivation,
+): boolean {
+  return activation === undefined || activation.isActive;
+}
+
 /** OpenBot's theme as the document draws it now: its mode and every token's value. */
 export function documentTheme(
   root: HTMLElement = document.documentElement,
@@ -222,6 +236,13 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
         });
         return;
       case "openLink":
+        // Only for a person's click or key in the page. A page's script alone opens nothing:
+        // on OpenBot Desktop a link goes straight to the person's browser, with no blocker of
+        // pop-ups in between, so a page that asked as it loaded sent them there unasked.
+        if (!personIsActing()) {
+          dropped += 1;
+          return;
+        }
         onOpenLink(message.url);
         return;
       case "call":

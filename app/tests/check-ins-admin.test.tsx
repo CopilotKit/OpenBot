@@ -210,6 +210,22 @@ async function draw() {
   );
 }
 
+test("the page is titled Proactivity and says what it holds, with no word of routines", async () => {
+  const view = await draw();
+  await view.findByRole("switch", { name: "Proactivity for everybody" });
+  const title = view.getByRole("heading", { level: 1 });
+  expect(title.textContent).toBe("Proactivity");
+  // The page's header and its sections speak of proactivity alone: no routine is set here.
+  const header = title.closest("header");
+  expect(header?.textContent?.toLowerCase()).not.toContain("routine");
+  // The section under the title doesn't say the title again.
+  expect(
+    view
+      .getAllByRole("heading")
+      .filter((heading) => heading.textContent === "Proactivity"),
+  ).toHaveLength(1);
+});
+
 test("each Bot shows how often people took up what it raised, and its breakdown counts only, skips by reason", async () => {
   const view = await draw();
   const row = await view.findByRole("button", { name: /Inbox Bot/ });

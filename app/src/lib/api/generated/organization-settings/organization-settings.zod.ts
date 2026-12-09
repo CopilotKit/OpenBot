@@ -91,6 +91,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then.",
       ),
+    auditSearch: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether listAuditEvents and exportAuditEvents take search, so text typed to search the audit trail is matched over the whole trail and the export holds the same events as the list. Absent from a server older than it, which ignores search: an app there searches only the events it has loaded, and its export is not searched.",
+      ),
     mobileConnections: zod
       .boolean()
       .optional()

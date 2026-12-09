@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { z } from "zod";
-import { BotRoster } from "@/components/bots/bot-roster";
+import { BotRoster, ROSTER_SECTIONS } from "@/components/bots/bot-roster";
 import { BotsNavigation } from "@/components/bots/bots-navigation";
 import { PageNewBotSheet } from "@/components/bots/page-new-bot-sheet";
 import { IconChevronRight } from "@/components/icons";
@@ -53,10 +53,10 @@ export const Route = createFileRoute("/_authed/_app/bots/")({
     await loadFirstScreen(context.queryClient, [
       deploymentCapabilitiesQueryOptions(),
       // The first page of each section the roster draws (components/bots/bot-roster.tsx).
-      botPagesQueryOptions({ group: "pinned" }),
-      botPagesQueryOptions({ group: "mine" }),
-      botPagesQueryOptions({ group: "shared" }),
-      botPagesQueryOptions({ group: "included" }),
+      botPagesQueryOptions(ROSTER_SECTIONS.pinned),
+      botPagesQueryOptions(ROSTER_SECTIONS.yours),
+      botPagesQueryOptions(ROSTER_SECTIONS.shared),
+      botPagesQueryOptions(ROSTER_SECTIONS.included),
       botPagesQueryOptions({ hidden: true }),
       botAttentionQueryOptions(),
       ...(capabilities?.edition === "team" && organization !== undefined

@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The file isn't an export OpenBot can read.
+ * The file isn't an export OpenBot can read (ASSISTANT_IMPORT_NOT_RECOGNIZED), or it holds more than one person's data (ASSISTANT_IMPORT_SEVERAL_PEOPLE).
  */
 export type AssistantImportNotRecognizedResponse = Problem;

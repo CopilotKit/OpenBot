@@ -58,19 +58,30 @@ export const NO_TURN_WORK: TurnWorkFolds = { at: new Map(), inside: new Set() };
 
 /**
  * Whether a call drawn on its own is a step of the work: Claude Code's own tools, the Bot computer's
- * (but not its requests to the person, nor a file it sent them), an app's call, a subtask. Finished,
- * and asking nothing.
+ * (but not its requests to the person, nor a file it sent them), a subtask, a plan. Finished, and
+ * asking nothing.
  *
  * A FILE SENT TO THE PERSON IS PART OF THE ANSWER, NOT A STEP. Folded with the rest, the card for
  * the CSV a task made sat behind "Worked for 13s", and the thread showed only the answer's words
  * (found by the end-to-end pass). A send that did not go through is a step like any other.
+ *
+ * A CARD DRAWN FOR THE PERSON IS PART OF THE ANSWER TOO, whichever Bot called its tool. Every call
+ * the app draws as a plain line is already in a run of lines (`tools`, from `groupToolSteps`), so a
+ * call that stands alone here is one the app draws itself: a guide, a settings or Routines card, an
+ * app's access card, a chart, a picture. Only the cards that show how the work went (a command and
+ * its terminal, a file changed, a page opened on the Bot's computer, a subtask, a plan) are steps.
+ * FOUND IN DOGFOODING: asked "how do I import from ChatGPT?", General Assistant drew the guide card
+ * with the steps and "Open Import", and once it answered the card was inside the closed "OpenBot
+ * settings worked through 1 step" line, under words that said "The steps are on the card". Every app
+ * call alone used to count as a step here. Claude and ChatGPT draw an app's card in the conversation
+ * above the words that follow it, and Cursor called its MCP widgets hidden in "Worked for" a bug.
  */
 function isWorkStep(item: Extract<TranscriptItem, { kind: "tool" }>): boolean {
   if (item.result === undefined || asksThePerson(item.result)) return false;
   const { name, arguments: args } = item.toolCall.function;
   if (isSendFileTool(name) && sentFileOf(readOutcome(item.result)))
     return false;
-  if (name.startsWith("mcp__") || name === SUBAGENT_TOOL) return true;
+  if (name === SUBAGENT_TOOL) return true;
   // A Bot's plan is how the work went, folded with it once the answer is in.
   if (isPlanStep(item)) return true;
   if (name.startsWith("computer_"))

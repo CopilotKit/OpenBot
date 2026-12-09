@@ -125,6 +125,35 @@ export function withoutOpenBotWorking(search: string): string {
   return `?${params.toString()}`;
 }
 
+/** The longest search the server takes (`search` on listAuditEvents). */
+export const AUDIT_SEARCH_MAX = 200;
+
+/**
+ * A view's query with what was typed in the search box asked for too, for the table and the export
+ * alike, so the count, "No matches" and the file all answer the same search over the whole trail.
+ * Only where the server searches (`auditSearch`): an older one ignores `search`, and its page searches
+ * the rows it has loaded, as it always did.
+ */
+export function withSearch(search: string, typed: string): string {
+  const text = typed.trim().slice(0, AUDIT_SEARCH_MAX);
+  if (!text) return search;
+  const params = new URLSearchParams(
+    search.startsWith("?") ? search.slice(1) : search,
+  );
+  params.set("search", text);
+  return `?${params.toString()}`;
+}
+
+/** `value`, once it has stopped changing for `ms`. */
+function useDebounced<T>(value: T, ms: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return settled;
+}
+
 /**
  * Each row about a skill with the title the skill's page shows, so "Give a Bot a skill" names
  * "Write a skill" and not `skill-creator`, on rows written before and after. A skill since deleted
@@ -287,10 +316,16 @@ export function AuditPage({
       : null;
   // The stored event names and OpenBot's own working are Admin's to read; the personal edition's
   // Activity is anybody's page. Its route has the edition loaded before this draws.
-  const edition = useQuery(deploymentCapabilitiesQueryOptions()).data?.edition;
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
+  const edition = capabilities?.edition;
+  // Whether the server searches the whole trail; an older one leaves the box to the rows loaded.
+  const serverSearch = capabilities?.auditSearch === true;
   const asked = ask ? withFilters(view, chips) : withBot(view, bot);
-  const search = edition === "personal" ? withoutOpenBotWorking(asked) : asked;
+  const viewed = edition === "personal" ? withoutOpenBotWorking(asked) : asked;
   const [query, setQuery] = useState("");
+  // Asked once typing pauses, not at every key.
+  const typed = useDebounced(query, 300);
+  const search = serverSearch ? withSearch(viewed, typed) : viewed;
   // A page at a time, newest first; "Show older events" under the last row asks for the next.
   /*
    * The rows already shown stay while the next filters' rows load, so the toolbar and the chip menu
@@ -385,7 +420,8 @@ export function AuditPage({
   /*
    * The same filtered query as the table, downloaded as a file. The server walks every
    * matching page up to its cap, so this stays a single request no matter how many pages
-   * the filter matches; the filename carries the day it was pulled.
+   * the filter matches; the filename carries the day it was pulled. The search is what the box
+   * holds now, even if the table hasn't caught up with the last key yet.
    */
   async function exportCsv() {
     if (exporting) return;
@@ -393,7 +429,9 @@ export function AuditPage({
     setExportError(null);
     setExportCapped(null);
     try {
-      const file = await exportAuditTrail(search);
+      const file = await exportAuditTrail(
+        serverSearch ? withSearch(viewed, query) : search,
+      );
       // A file that stopped early must say so, or it reads as the whole trail.
       if (file.truncatedAt) setExportCapped(file.truncatedAt);
       const blob = new Blob([file.csv], { type: "text/csv;charset=utf-8" });
@@ -491,7 +529,8 @@ export function AuditPage({
               }
               moreToLoad={events.hasNextPage}
               nameFor={nameFor}
-              query={query}
+              // The server has already searched the rows it sent, where it can.
+              query={serverSearch ? "" : query}
               storedNames={edition !== "personal"}
               {...(ask ? { rowAction: whyFor } : {})}
               toolbar={({ count, filters }) => (
@@ -537,6 +576,7 @@ export function AuditPage({
                       <Input
                         aria-label="Search events"
                         className="h-8 pl-8"
+                        maxLength={AUDIT_SEARCH_MAX}
                         onChange={(event) => setQuery(event.target.value)}
                         placeholder="Search events…"
                         type="search"
@@ -621,7 +661,9 @@ export function AuditPage({
                   ) : null}
                   {rows.length === 0 ? (
                     <PageEmpty icon={IconSearch} title="No matches">
-                      No events match this filter yet.
+                      {serverSearch && typed.trim()
+                        ? "No events match this search."
+                        : "No events match this filter yet."}
                     </PageEmpty>
                   ) : null}
                 </div>
