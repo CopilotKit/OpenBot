@@ -35,6 +35,10 @@ import {
   forgetFirstMessage,
   putBackFirstMessage,
 } from "@/components/channels/composer/kept-first-message";
+import {
+  BotSwitcher,
+  useMayChangeBot,
+} from "@/components/channels/composer/bot-switcher";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
@@ -826,6 +830,7 @@ export function ChannelChat({
   const botProfile = agentProfiles?.find(
     (profile) => profile.id === runtimeAgentId,
   );
+  const mayChangeBot = useMayChangeBot(channel.id, channel.agentIds.length);
   const localAgentId = channelAgentId(channel.id);
   /*
    * The agent this conversation had the last time it was open, so its join resumes the thread from
@@ -4010,16 +4015,32 @@ export function ChannelChat({
             // The `/` menu exposes only skills granted to this Bot.
             commands={skillCommands}
             modelPicker={
-              <ModelPicker
-                catalogue={picksModel ? models.data : undefined}
-                defaultModel={runModel.defaultModel}
-                defaultPick={runModel.defaultPick}
-                disabled={!channel.active}
-                onChange={runModel.choose}
-                saving={runModel.saving}
-                stopped={runModel.stopped !== null}
-                value={runModel.value}
-              />
+              <>
+                {/* Which Bot carries it on, beside the model: where the leaders put the switch. */}
+                {mayChangeBot ? (
+                  <BotSwitcher
+                    botId={runtimeAgentId}
+                    channelId={channel.id}
+                    disabled={
+                      !channel.active ||
+                      agent.isRunning ||
+                      turnsInFlight > 0 ||
+                      carryingOn ||
+                      carriedByServer
+                    }
+                  />
+                ) : null}
+                <ModelPicker
+                  catalogue={picksModel ? models.data : undefined}
+                  defaultModel={runModel.defaultModel}
+                  defaultPick={runModel.defaultPick}
+                  disabled={!channel.active}
+                  onChange={runModel.choose}
+                  saving={runModel.saving}
+                  stopped={runModel.stopped !== null}
+                  value={runModel.value}
+                />
+              </>
             }
             // Readiness is handled by `say`; deletion is the only disabled-chat state.
             disabled={!channel.active}

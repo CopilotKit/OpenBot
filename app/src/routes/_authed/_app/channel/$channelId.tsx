@@ -423,11 +423,15 @@ function ChannelBody({
     );
   }
 
-  // Remount on channel changes so CopilotKit agent/thread state cannot leak between channels.
+  /*
+   * Remount on channel changes so CopilotKit agent/thread state cannot leak between channels. And on
+   * a change of its Bot, which moves it to the new Bot's thread: the chat starts over there, with the
+   * whole conversation read from that thread and sent to the new Bot.
+   */
   return (
     <ChannelChat
       channel={channel}
-      key={channel.id}
+      key={`${channel.id}:${channel.threadId}`}
       runtimeAgentId={runtimeAgentId}
     />
   );

@@ -153,6 +153,12 @@ export type DeploymentCapabilities = {
    * say takes reports, as every one did before the switch.
    */
   bugReports?: boolean;
+  /**
+   * Whether the person who started a conversation with one Bot can carry it on with another
+   * (`conversationBotChange`), the whole conversation going to the new Bot. False from a server that
+   * doesn't say, which refuses it: the composer offers no Bot to switch to there.
+   */
+  conversationBotChange?: boolean;
 };
 
 /**
@@ -474,6 +480,7 @@ export function deploymentCapabilitiesQueryOptions() {
         tokenUsage: body.tokenUsage === true,
         // Like botComputers: a server that doesn't say takes reports.
         bugReports: body.bugReports !== false,
+        conversationBotChange: body.conversationBotChange === true,
         ...originOf(body.artifactsUrl),
       };
     },
@@ -563,6 +570,15 @@ export function useOffersBugReports(
     client,
   );
   return capabilities.data?.bugReports !== false;
+}
+
+/**
+ * Whether a conversation's Bot can be changed here: true only once the server has said so. False
+ * while the answer is on its way and from a server that doesn't say, which refuses it.
+ */
+export function useChangesConversationBots(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.conversationBotChange === true;
 }
 
 /** {@link offersMemory} for a route guard, which has the query client and no component. */
