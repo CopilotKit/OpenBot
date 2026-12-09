@@ -198,6 +198,7 @@ import {
 import {
   deploymentCapabilitiesQueryOptions,
   useAttachmentLimits,
+  useMidTurnMessages,
 } from "@/lib/deployment/queries";
 import {
   useConnectionLost,
@@ -1968,6 +1969,7 @@ export function ChannelChat({
 
   const skillCommands = useSkillCommands(runtimeAgentId);
   const attachmentLimits = useAttachmentLimits();
+  const midTurnMessages = useMidTurnMessages();
   /*
    * The model this conversation's Bot answers on. Only a Bot that runs inside OpenBot uses OpenBot's
    * model, so only it gets a picker; a Bot on its own framework picks its own model.
@@ -4195,6 +4197,8 @@ export function ChannelChat({
             queueWhileBusy
             // And kept by the conversation, so it outlives a switch to another one and a reload.
             queueKey={`conversation:${channel.id}`}
+            // Where the server takes one, a queued message also reaches the Bot at its next step.
+            midTurnMessages={midTurnMessages}
             // Not while what was kept from last time is up: that is a transcript, drawn as one.
             restoring={historyLoading && !shown.fromKept}
             kept={shown.fromKept}

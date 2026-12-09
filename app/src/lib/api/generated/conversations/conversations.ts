@@ -45,6 +45,7 @@ import type {
   ConversationMessagePage,
   ConversationNotFoundResponse,
   ConversationNotJoinableResponse,
+  ConversationNotWorkingResponse,
   ConversationPage,
   ConversationResponse,
   ConversationRunNotFoundResponse,
@@ -69,6 +70,8 @@ import type {
   ListRefusedTurnsParams,
   LiveChannelsUnavailableResponse,
   MarkConversationReadHeaders,
+  MidTurnMessageNotFoundResponse,
+  MidTurnMessageResponse,
   NoBotToAnswerResponse,
   NoSpeechResponse,
   OrganizationNotFoundResponse,
@@ -82,6 +85,8 @@ import type {
   RoutedMessage,
   SendConversationMessageHeaders,
   SendConversationMessageRequest,
+  SendMidTurnMessageHeaders,
+  SendMidTurnMessageRequest,
   SentConversationMessage,
   ServerErrorResponse,
   ServiceUnavailableResponse,
@@ -98,6 +103,7 @@ import type {
   UpdatedConversation,
   UploadAttachmentPartHeaders,
   UploadConversationAttachmentHeaders,
+  WithdrawMidTurnMessageHeaders,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -4898,6 +4904,334 @@ export const useCarryOnConversation = <
 > => {
   return useMutation(
     getCarryOnConversationMutationOptions(options),
+    queryClient,
+  );
+};
+export const getSendMidTurnMessageUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/mid-turn-messages`;
+};
+
+/**
+ * Hand the Bot a message while it is working on a turn in the conversation, as Claude Code and Codex take a message typed mid-turn. The turn is not stopped. At the Bot's next step, once the calls it is making have answered and before its model is asked again, the message goes into the conversation as the caller's, after that step, and the Bot reads it and carries on with it in front of it. The message's id in the conversation is mid-turn- followed by the id given here, and its state turns to read. A turn that ends before another step leaves the message unread, and withdrawMidTurnMessage then answers returned: send it as a message of its own. A Bot whose steps OpenBot cannot see (one that calls none of OpenBot's tools) never reads one, so its messages always come back that way. Only a person in the conversation may send one, into their own thread there, and only while a run of theirs is going there (409 otherwise, and in a group conversation). The same id sent twice is the same message. A client sends one only where getDeployment says midTurnMessages.
+ * @summary Tell a working Bot something without stopping it
+ */
+export const sendMidTurnMessage = async (
+  organizationId: string,
+  conversationId: string,
+  sendMidTurnMessageRequest: SendMidTurnMessageRequest,
+  headers: SendMidTurnMessageHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<MidTurnMessageResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<MidTurnMessageResponse>(
+    getSendMidTurnMessageUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(sendMidTurnMessageRequest),
+    },
+  );
+};
+
+export const getSendMidTurnMessageMutationKey = () =>
+  ["sendMidTurnMessage"] as const;
+
+export const getSendMidTurnMessageMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | ConversationNotWorkingResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sendMidTurnMessage>>,
+    TError,
+    SendMidTurnMessageMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof sendMidTurnMessage>>,
+  TError,
+  SendMidTurnMessageMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSendMidTurnMessageMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof sendMidTurnMessage>>,
+    SendMidTurnMessageMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, data, headers } = props ?? {};
+
+    return sendMidTurnMessage(
+      organizationId,
+      conversationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SendMidTurnMessageMutationResult = NonNullable<
+  Awaited<ReturnType<typeof sendMidTurnMessage>>
+>;
+export type SendMidTurnMessageMutationBody = SendMidTurnMessageRequest;
+export type SendMidTurnMessageMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationNotFoundResponse
+  | ConversationNotWorkingResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type SendMidTurnMessageMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  data: SendMidTurnMessageRequest;
+  headers: SendMidTurnMessageHeaders;
+};
+
+/**
+ * @summary Tell a working Bot something without stopping it
+ */
+export const useSendMidTurnMessage = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | ConversationNotWorkingResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof sendMidTurnMessage>>,
+      TError,
+      SendMidTurnMessageMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof sendMidTurnMessage>>,
+  TError,
+  SendMidTurnMessageMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getSendMidTurnMessageMutationOptions(options),
+    queryClient,
+  );
+};
+export const getWithdrawMidTurnMessageUrl = (
+  organizationId: string,
+  conversationId: string,
+  midTurnMessageId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/mid-turn-messages/${encodeURIComponent(String(midTurnMessageId))}/withdraw`;
+};
+
+/**
+ * Take back a message sent with sendMidTurnMessage, and say what became of it. returned: no step of the Bot's read it, and it never will; it is the caller's again, to send as a message of its own or to drop. read: the Bot already read it at one of its steps, and it is in the conversation; there is nothing to take back. A client asks this when the turn ends, for every message still waiting, and when the person removes one or sends it now. Asking twice is harmless. Only the person who sent it may ask.
+ * @summary Take back a message a working Bot hasn't read yet
+ */
+export const withdrawMidTurnMessage = async (
+  organizationId: string,
+  conversationId: string,
+  midTurnMessageId: string,
+  headers: WithdrawMidTurnMessageHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<MidTurnMessageResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<MidTurnMessageResponse>(
+    getWithdrawMidTurnMessageUrl(
+      organizationId,
+      conversationId,
+      midTurnMessageId,
+    ),
+    {
+      ...options,
+      method: "POST",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getWithdrawMidTurnMessageMutationKey = () =>
+  ["withdrawMidTurnMessage"] as const;
+
+export const getWithdrawMidTurnMessageMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | MidTurnMessageNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof withdrawMidTurnMessage>>,
+    TError,
+    WithdrawMidTurnMessageMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof withdrawMidTurnMessage>>,
+  TError,
+  WithdrawMidTurnMessageMutationVariables,
+  TContext
+> => {
+  const mutationKey = getWithdrawMidTurnMessageMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof withdrawMidTurnMessage>>,
+    WithdrawMidTurnMessageMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, midTurnMessageId, headers } =
+      props ?? {};
+
+    return withdrawMidTurnMessage(
+      organizationId,
+      conversationId,
+      midTurnMessageId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WithdrawMidTurnMessageMutationResult = NonNullable<
+  Awaited<ReturnType<typeof withdrawMidTurnMessage>>
+>;
+
+export type WithdrawMidTurnMessageMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | MidTurnMessageNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type WithdrawMidTurnMessageMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  midTurnMessageId: string;
+  headers: WithdrawMidTurnMessageHeaders;
+};
+
+/**
+ * @summary Take back a message a working Bot hasn't read yet
+ */
+export const useWithdrawMidTurnMessage = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | MidTurnMessageNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof withdrawMidTurnMessage>>,
+      TError,
+      WithdrawMidTurnMessageMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof withdrawMidTurnMessage>>,
+  TError,
+  WithdrawMidTurnMessageMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getWithdrawMidTurnMessageMutationOptions(options),
     queryClient,
   );
 };

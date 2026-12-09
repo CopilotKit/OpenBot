@@ -71,6 +71,12 @@ export type DeploymentCapabilities = {
    */
   hostTokenApps?: boolean;
   /**
+   * Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage), as
+   * Claude Code and Codex take one. Absent from a server older than it, where what is typed mid-turn
+   * waits for the turn to end, as before.
+   */
+  midTurnMessages?: boolean;
+  /**
    * The artifacts host's origin (`https://artifacts.open.bot`), where an artifact's link opens, or
    * undefined where there is none or the server is older than it. A link to an artifact there opens
    * in the app instead (lib/artifacts/artifact-links.ts), where the person is already signed in.
@@ -471,6 +477,7 @@ export function deploymentCapabilitiesQueryOptions() {
         managedWindowsComputers: body.managedWindowsComputers === true,
         windowConnections: body.windowConnections === true,
         hostTokenApps: body.hostTokenApps === true,
+        midTurnMessages: body.midTurnMessages === true,
         tokenUsage: body.tokenUsage === true,
         // Like botComputers: a server that doesn't say takes reports.
         bugReports: body.bugReports !== false,
@@ -563,6 +570,15 @@ export function useOffersBugReports(
     client,
   );
   return capabilities.data?.bugReports !== false;
+}
+
+/**
+ * Whether a message typed while a Bot works is handed to it for its next step: true only once the
+ * server has said so. Until then, and from a server that doesn't, it waits for the turn to end.
+ */
+export function useMidTurnMessages(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.midTurnMessages === true;
 }
 
 /** {@link offersMemory} for a route guard, which has the query client and no component. */
