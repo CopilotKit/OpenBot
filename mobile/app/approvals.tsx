@@ -20,7 +20,7 @@ import {
   type PhoneDecision,
 } from "../src/approval-words";
 import { authClient } from "../src/auth";
-import { hideItem, ItemRow, startItem, TaskRow } from "../src/check-ins";
+import { ItemRow, TaskRow } from "../src/check-ins";
 import {
   BotOrb,
   cn,
@@ -250,7 +250,10 @@ export default function ApprovalsScreen() {
           if (entry.kind === "approval") {
             const { request, first: firstOne } = entry;
             // In the web card's words: what the Bot wants to do, why it asks, and what would change.
-            const change = approvalChange(request.action.target);
+            const change = approvalChange(
+              request.action.target,
+              request.action.toolRef,
+            );
             const details = change ? [] : approvalDetails(request.action.args);
             const choices = approvalChoices(request.action);
             // Allow once and Deny side by side (I did it myself and Don't do it for a hand-off); the standing answers,
@@ -376,20 +379,7 @@ export default function ApprovalsScreen() {
                 item={item}
                 botName={botName(item.botId) ?? "A Bot"}
                 seed={botSeed(item.botId)}
-                busy={action.busy}
-                onStart={() => {
-                  void action.run(`start:${item.id}`, async () => {
-                    await startItem(item);
-                    void items.refresh();
-                    void tasks.refresh();
-                  });
-                }}
-                onHide={() => {
-                  void action.run(`hide:${item.id}`, async () => {
-                    await hideItem(item);
-                    await items.refresh();
-                  });
-                }}
+                seedOf={botSeed}
               />
             );
           }
@@ -408,12 +398,12 @@ export default function ApprovalsScreen() {
 }
 
 const KIND_ASKED = "Approvals and questions";
-const KIND_FOUND = "From check-ins";
+const KIND_FOUND = "From proactivity";
 const KIND_TASKS = "Tasks";
 
 type Approval = NonNullable<ApprovalInbox["requests"]>[number];
 type Question = ApprovalInbox["questions"][number];
-type CheckInItem = Parameters<typeof startItem>[0];
+type CheckInItem = Parameters<typeof ItemRow>[0]["item"];
 type WaitingTask = Parameters<typeof TaskRow>[0]["task"];
 
 /** One row of what waits on the person, in the order the screen shows them. */
@@ -460,7 +450,8 @@ function Item({
 
 /**
  * A settings change while it waits: its summary, each setting before over after (stacked, so a long
- * value wraps), and who it reaches. The after is what would be, not yet what is.
+ * value wraps), and who it reaches. The after is what would be, not yet what is. A routine's Run now
+ * changes nothing, so its rows are drawn as values: what the run does and where it posts.
  */
 function ChangeRows({ change }: { change: ApprovalChange }) {
   return (
@@ -479,16 +470,24 @@ function ChangeRows({ change }: { change: ApprovalChange }) {
               <Text variant="caption" tone="muted">
                 {row.label}
               </Text>
-              <Text
-                tone="muted"
-                className={cn(row.before !== null && "line-through")}
-              >
-                {row.before ?? "Not set"}
-              </Text>
-              <Text accessible={false} tone="muted">
-                ↓
-              </Text>
-              <Text className="font-semibold">{row.after ?? "Not set"}</Text>
+              {change.values ? (
+                <Text>{row.after}</Text>
+              ) : (
+                <>
+                  <Text
+                    tone="muted"
+                    className={cn(row.before !== null && "line-through")}
+                  >
+                    {row.before ?? "Not set"}
+                  </Text>
+                  <Text accessible={false} tone="muted">
+                    ↓
+                  </Text>
+                  <Text className="font-semibold">
+                    {row.after ?? "Not set"}
+                  </Text>
+                </>
+              )}
             </View>
           ))}
         </View>

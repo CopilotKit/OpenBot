@@ -65,6 +65,13 @@ const CATALOGUE = {
       defaultEffort: "medium",
     },
     { id: "gpt-6-luna", label: "GPT-6 Luna", vendor: "openai" },
+    // Dated snapshots, named as the server's catalogue names them: the model, then its date.
+    {
+      id: "gpt-4.1-2025-04-14",
+      label: "GPT-4.1 (2025-04-14)",
+      vendor: "openai",
+    },
+    { id: "o3-2025-04-16", label: "o3 (2025-04-16)", vendor: "openai" },
   ],
   imageModels: [],
   imageModel: null,

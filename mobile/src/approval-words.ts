@@ -167,6 +167,38 @@ function settingsAsk(
   }
 }
 
+/** The Routines app (`routines/<tool>`), whose screen tools are named by what they act on. */
+const ROUTINES_APP = "routines";
+
+/**
+ * What a Routines tool that does what a Routines screen does asks to do, by what it acts on: "run
+ * “Morning brief” now", "delete the goal “Ship 1.3”". Undefined for the other Routines tools. A copy of
+ * `routinesAsk` in shared/tool-name.ts: the phone read "run routine on routines".
+ */
+function routinesAsk(tool: string, target: unknown): string | undefined {
+  const subject =
+    target && typeof target === "object"
+      ? (target as { change?: { subject?: { name?: unknown } } }).change
+          ?.subject
+      : undefined;
+  const name =
+    typeof subject?.name === "string" && subject.name.trim()
+      ? `“${subject.name.trim()}”`
+      : null;
+  switch (tool) {
+    case "run_routine":
+      return name ? `run ${name} now` : "run a routine now";
+    case "delete_goal":
+      return name ? `delete the goal ${name}` : "delete a goal";
+    case "update_check_in":
+      return name ? `change the check-in ${name}` : "change a check-in";
+    case "delete_check_in":
+      return name ? `remove the check-in ${name}` : "remove a check-in";
+    default:
+      return undefined;
+  }
+}
+
 /** `send_email` as "send email", `getRequest` as "get request". */
 function words(name: string): string {
   return name
@@ -185,6 +217,13 @@ export function approvalAsk(action: ApprovalActionWords): string {
     const ask = settingsAsk(
       action.toolRef.slice(SETTINGS_APP.length + 1),
       action.args,
+      action.target,
+    );
+    if (ask) return ask;
+  }
+  if (action.toolRef.startsWith(`${ROUTINES_APP}/`)) {
+    const ask = routinesAsk(
+      action.toolRef.slice(ROUTINES_APP.length + 1),
       action.target,
     );
     if (ask) return ask;
@@ -313,6 +352,12 @@ export type ChangeRow = {
 export type ApprovalChange = {
   summary: string;
   rows: ChangeRow[];
+  /**
+   * The rows are values, each with nothing before it: running a routine now changes nothing about
+   * the routine, so what the run does and where it posts are drawn as they are, as the web card's
+   * `RunRoutineApproval` draws them, never as "Not set" over the value.
+   */
+  values?: true;
   /** Who it reaches: the sentence, up to 12 people by name, and how many more. */
   affected?: { summary: string; people: string[]; more: number };
 };
@@ -334,8 +379,17 @@ function inWords(value: unknown): string | null {
   return JSON.stringify(value);
 }
 
-/** The change a settings approval would make, or null when it isn't one. */
-export function approvalChange(target: unknown): ApprovalChange | null {
+/** Running a routine now, by the ref its approval names it by. */
+const RUN_ROUTINE_REF = `${ROUTINES_APP}/run_routine`;
+
+/**
+ * The change a settings approval would make, or null when it isn't one. `toolRef` names the tool:
+ * a routine's Run now carries values, not a change.
+ */
+export function approvalChange(
+  target: unknown,
+  toolRef?: string,
+): ApprovalChange | null {
   const value =
     target && typeof target === "object"
       ? (target as { change?: unknown }).change
@@ -357,6 +411,13 @@ export function approvalChange(target: unknown): ApprovalChange | null {
         ];
       })
     : [];
+  if (toolRef === RUN_ROUTINE_REF)
+    return {
+      summary: change.summary,
+      rows: given.filter((row) => row.after?.trim()),
+      values: true,
+      ...affectedOf(change.affected),
+    };
   const rows =
     given.length > 0 ? given : differing(change.before, change.after);
   return {
@@ -690,4 +751,33 @@ export function approvalDetails(
     const label = said ? upperFirst(said) : key;
     return [{ label, value: text }];
   });
+}
+
+/**
+ * What the decision card in a chat shows under the request's title. `caption` is why it asks, or
+ * the change's summary when nothing says why. `lead` is the summary when the caption is taken: a
+ * routine's Run now never drops "…now, for real", which Needs you shows too. `lines` are what the
+ * run does and where it posts for a Run now, labelled values for an action that carries no change,
+ * none for a settings change. `stacked` puts each label over its value, as Needs you does: a Run
+ * now's labels ("Where it posts") don't fit beside the value in the narrow card.
+ */
+export function approvalCard(action: ApprovalActionWords): {
+  caption?: string;
+  lead?: string;
+  lines: { label: string; value: string }[];
+  stacked?: true;
+} {
+  const caption = approvalCaption(action);
+  const change = approvalChange(action.target, action.toolRef);
+  if (!change) return { caption, lines: approvalDetails(action.args) };
+  if (!change.values) return { caption: caption ?? change.summary, lines: [] };
+  return {
+    caption: caption ?? change.summary,
+    ...(caption ? { lead: change.summary } : {}),
+    stacked: true,
+    lines: change.rows.map((row) => ({
+      label: row.label,
+      value: row.after ?? "",
+    })),
+  };
 }

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 mod desktop_about;
+mod desktop_agent_sync;
 mod desktop_connected;
 mod desktop_connection;
 mod desktop_host_access;
@@ -8364,11 +8365,13 @@ fn show_setup<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String>
 }
 
 /// The setup screens' background in light and in dark, which the macOS title bar takes while they
-/// show. The same values as `--surface-main` in styles.css (OpenBot's `--sidebar`, in sRGB).
+/// show: `--surface-main` in styles.css (OpenBot's `--sidebar`, in sRGB), read from the palette
+/// `bun run tokens:generate` writes into `first_paint`, so the bar and the window's ground can't
+/// drift from the scheme or from each other.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-const SETUP_BACKGROUND: tauri::window::Color = tauri::window::Color(0xe9, 0xee, 0xf4, 0xff);
+const SETUP_BACKGROUND: tauri::window::Color = ground_color(first_paint::LIGHT);
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-const SETUP_BACKGROUND_DARK: tauri::window::Color = tauri::window::Color(0x07, 0x0d, 0x14, 0xff);
+const SETUP_BACKGROUND_DARK: tauri::window::Color = ground_color(first_paint::DARK);
 
 /// Whether `url` is the setup page rather than OpenBot.
 fn on_setup_page<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url) -> bool {
@@ -8404,7 +8407,7 @@ fn setup_palette<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> first_paint::P
 
 /// The setup screens' ground as a window colour.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-fn ground_color(palette: first_paint::Palette) -> tauri::window::Color {
+const fn ground_color(palette: first_paint::Palette) -> tauri::window::Color {
     let (red, green, blue) = palette.ground;
     tauri::window::Color(red, green, blue, 0xff)
 }
@@ -16162,11 +16165,16 @@ fn main() {
             // The level kept from the last launch, on every page this window loads (`zoom`).
             let _ = window.set_zoom(saved_zoom(window.app_handle()));
             if matches!(page, WindowPage::OwnedApp | WindowPage::LocalApp) {
-                // On the relay's pages only the page's own origin is OpenBot (`page_for`).
-                let _ = window.eval(outside_links::page_for(desktop_connected::is_relay_page(
-                    window.app_handle(),
-                    payload.url(),
-                )));
+                // On the relay's pages only the page's own origin is OpenBot, and its frames are
+                // the frames the guard keeps, that OpenBot's artifacts host among them (`page_for`).
+                let connected =
+                    desktop_connected::is_relay_page(window.app_handle(), payload.url());
+                let _ = window.eval(outside_links::page_for(
+                    connected,
+                    desktop_connected::artifacts_origin(window.app_handle())
+                        .filter(|_| connected)
+                        .as_deref(),
+                ));
                 // What View → Reload would lose, and the reload (`desktop_reload`).
                 let _ = window.eval(desktop_reload::PAGE);
             }
@@ -16238,6 +16246,8 @@ fn main() {
             build_main_window(app.handle())?;
             log_launch(app.handle(), local_offset);
             desktop_onepassword::start(app.handle());
+            // Claude Code, Codex and Cursor kept in step, for the sources the person turned on.
+            desktop_agent_sync::start(app.handle());
             // The window is built visible, so this is its first show: a launch the installer
             // started comes forward now, while Starting OpenBot is what it shows.
             forward_at_first_show(from_installer, |why| bring_to_front(app.handle(), why));
@@ -22569,12 +22579,20 @@ mod tests {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     #[test]
     fn the_windows_title_bar_is_dark_from_its_first_show_and_redrawn_on_every_change() {
+        // The caption is the setup ground from the scheme, as a COLORREF (0x00BBGGRR).
+        let caption = |dark: bool| {
+            let (red, green, blue) = first_paint::palette(dark).ground;
+            u32::from(red) | u32::from(green) << 8 | u32::from(blue) << 16
+        };
         let dark = title_bar_attributes(Some(true));
         assert_eq!(dark[0], (IMMERSIVE_DARK_MODE, 1), "{dark:?}");
-        assert!(dark.contains(&(CAPTION_COLOR, 0x0014_0d07)), "{dark:?}");
+        assert!(dark.contains(&(CAPTION_COLOR, caption(true))), "{dark:?}");
         let light = title_bar_attributes(Some(false));
         assert_eq!(light[0], (IMMERSIVE_DARK_MODE, 0), "{light:?}");
-        assert!(light.contains(&(CAPTION_COLOR, 0x00f4_eee9)), "{light:?}");
+        assert!(
+            light.contains(&(CAPTION_COLOR, caption(false))),
+            "{light:?}"
+        );
         // Windows's own colours, and the window's theme left to decide its dark or light.
         let own = title_bar_attributes(None);
         assert!(own

@@ -6,16 +6,16 @@ import { compile } from "tailwindcss";
 import { test } from "./renderer-crash";
 
 /**
- * Report a bug, Your bug reports and Admin's Bug reports, in a real browser, in light and in dark,
- * at a desktop window's width and a phone's.
+ * Report a bug, in a real browser, in light and in dark, at a desktop window's width and a phone's.
  *
  * Asked for on a dogfood of my.open.bot: a simple way to report a bug, with a couple of text fields
- * and a screenshot or a file, the logs pulled in by the server behind the scenes. This drives the
- * real screens with the fixture playing the server to the API spec: the form, a file added and a
- * refused one, the report saved with its number, the list and one report, and Admin's list of
- * everyone's. Each is held against a screen the app already had, drawn the same way, so they read
- * as the app: the title, the column and the form's card sit where adding a credential has them,
- * and the rows are as tall as the Vault's. Nothing scrolls sideways, at either width.
+ * and a screenshot or a file, the logs pulled in by the server behind the scenes. A report goes to
+ * CopilotKit and nowhere else, and OpenBot keeps no list of them. This drives the real screens with
+ * the fixture playing the server to the API spec: the form, a file added and a refused one, and the
+ * report sent to CopilotKit with its issue. The form is held against a screen the app already had,
+ * drawn the same way, so it reads as the app: the title, the column and the form's card sit where
+ * adding a credential has them. Nothing scrolls sideways, at either width. Where bug reporting is
+ * switched off, a failed page and a conversation offer no Report a bug.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/bug-reports-layout.test.tsx
  *
@@ -185,7 +185,9 @@ async function open(
       body: `<!doctype html><html lang="en" class="light" style="color-scheme: light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/bug-reports.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}${path}?theme=${theme}`);
+  await page.goto(
+    `${ORIGIN}${path}${path.includes("?") ? "&" : "?"}theme=${theme}`,
+  );
   return page;
 }
 
@@ -221,16 +223,8 @@ function frame(page: Page) {
   });
 }
 
-/** The heights of the rows in the page's lists. */
-function rowHeights(page: Page) {
-  return page.evaluate(() =>
-    [
-      ...document.querySelectorAll(
-        "[data-slot=page-rows] > [data-slot=item], [data-slot=page-rows] > * > [data-slot=item]",
-      ),
-    ].map((row) => Math.round(row.getBoundingClientRect().height)),
-  );
-}
+/** What the page says once a report is sent. */
+const SENT = "Sent to OpenBot by CopilotKit";
 
 /** A file to add, made in the test. */
 const picked = (name: string, mimeType: string, bytes: number) => ({
@@ -240,6 +234,99 @@ const picked = (name: string, mimeType: string, bytes: number) => ({
 });
 
 describe.skipIf(!asked)("Report a bug, in a real browser", () => {
+  for (const engine of engines) {
+    for (const source of ["stopped", "response"] as const) {
+      test(`a ${source} chat report identifies its message in ${engine}`, async () => {
+        const page = await open(engine, 390, "light", "/channel/report-review");
+        try {
+          if (source === "stopped") {
+            const notice = page.getByTestId("transcript-stopped");
+            await notice.getByRole("button", { name: "Carry on" }).waitFor();
+            await notice.getByRole("button", { name: "Report a bug" }).click();
+          } else {
+            await page
+              .getByRole("button", { name: "Response options" })
+              .click();
+            await page
+              .getByRole("menuitem", {
+                name: "Report a problem with this response",
+              })
+              .click();
+          }
+          await page.getByText("View error details").click();
+          const details = await page.locator("details pre").innerText();
+          expect(details).toContain("Thread: thread-report-review");
+          expect(details).toContain(
+            source === "response" ? "Message: reply-1" : "Message: request-2",
+          );
+          expect(details).not.toContain("planning meeting");
+          await page.getByRole("button", { name: "Send report" }).click();
+          await page.getByText(SENT, { exact: true }).waitFor();
+        } finally {
+          await page.close();
+        }
+      }, 30000);
+    }
+    test(`with bug reporting off, a conversation offers no Report a bug in ${engine}`, async () => {
+      const page = await open(
+        engine,
+        390,
+        "light",
+        "/channel/report-review?bugReports=off",
+      );
+      try {
+        const notice = page.getByTestId("transcript-stopped");
+        await notice.getByRole("button", { name: "Carry on" }).waitFor();
+        expect(
+          await notice.getByRole("button", { name: "Report a bug" }).count(),
+        ).toBe(0);
+        // The response's options menu held only Report a problem, so it goes too.
+        expect(
+          await page.getByRole("button", { name: "Response options" }).count(),
+        ).toBe(0);
+        await shoot(page, "off-conversation", `${engine}-390-light`);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+    test(`with bug reporting off, a failed page offers no Report a bug in ${engine}`, async () => {
+      const page = await open(
+        engine,
+        390,
+        "light",
+        "/channel/c_8f2a1d?bugReports=off",
+      );
+      try {
+        await page.getByLabel("Error details").waitFor();
+        await page.getByRole("button", { name: "Reload" }).waitFor();
+        expect(
+          await page.getByRole("button", { name: "Report a bug" }).count(),
+        ).toBe(0);
+        await shoot(page, "off-failed-page", `${engine}-390-light`);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+    test(`a failed page carries its details into a report in ${engine}`, async () => {
+      const page = await open(
+        engine,
+        390,
+        "light",
+        "/channel/c_8f2a1d?private=value",
+      );
+      try {
+        const details = await page.getByLabel("Error details").textContent();
+        await page.getByRole("button", { name: "Report a bug" }).click();
+        await page.getByText("View error details").click();
+        expect(await page.locator("details pre").textContent()).toBe(details);
+        expect(page.url()).not.toContain("private");
+        await page.getByRole("button", { name: "Send report" }).click();
+        await page.getByText(SENT, { exact: true }).waitFor();
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+  }
   for (const engine of engines)
     for (const width of WIDTHS)
       for (const theme of THEMES) {
@@ -309,83 +396,21 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
 
             await page.getByRole("button", { name: "Send report" }).click();
             await page
-              .getByText("Report #15 is saved", { exact: true })
+              .getByText(SENT, { exact: true })
               .waitFor({ timeout: 15_000 });
-            await shoot(page, "sent", name);
-            expect((await frame(page)).sideways).toBe(false);
-          } finally {
-            await page.close();
-          }
-        }, 120_000);
-
-        test(`Your bug reports lists the person's own as the Vault lists credentials, and one opens, in ${name}`, async () => {
-          const vault = await open(engine, width, theme, "/admin/credentials");
-          let vaultRows: number[];
-          let vaultFrame: Awaited<ReturnType<typeof frame>>;
-          try {
-            await vault
-              .getByText("GitHub", { exact: false })
-              .first()
-              .waitFor({ timeout: 15_000 });
-            await shoot(vault, "compare-vault", name);
-            vaultRows = await rowHeights(vault);
-            vaultFrame = await frame(vault);
-          } finally {
-            await vault.close();
-          }
-
-          const page = await open(engine, width, theme, "/bug-reports");
-          try {
-            const row = page.getByRole("link", {
-              name: /My Bot stopped halfway/,
-            });
-            await row.waitFor({ timeout: 15_000 });
-            await shoot(page, "list", name);
-            const frameHere = await frame(page);
-            expect(frameHere.title?.left).toBe(vaultFrame.title?.left);
-            expect(frameHere.titleSize).toBe(vaultFrame.titleSize);
-            expect(frameHere.sideways).toBe(false);
-            // Rows as the app draws them: never under 48px, a two-line row as tall as the Vault's.
-            const heights = await rowHeights(page);
-            expect(heights.length).toBe(3);
-            for (const height of heights)
-              expect(height).toBeGreaterThanOrEqual(48);
-            expect(Math.min(...heights)).toBeGreaterThanOrEqual(
-              Math.min(...vaultRows),
-            );
-
-            await row.click();
             await page
-              .getByRole("heading", { name: "Report #12" })
-              .waitFor({ timeout: 15_000 });
-            await page.getByText("conversation-stuck.png").waitFor();
-            await shoot(page, "detail", name);
-            expect((await frame(page)).sideways).toBe(false);
-          } finally {
-            await page.close();
-          }
-        }, 120_000);
-
-        test(`Admin's Bug reports lists everyone's, with who reported each, in ${name}`, async () => {
-          const page = await open(engine, width, theme, "/admin/bug-reports");
-          try {
-            const row = page.getByRole("link", { name: /Connecting Notion/ });
-            await row.waitFor({ timeout: 15_000 });
-            await page
-              .getByText("Report #9 · Priya Raman · Nov 20, 2026", {
-                exact: true,
-              })
+              .getByText(
+                "The OpenBot team will look into it. Its reference is FOR-123.",
+                { exact: true },
+              )
               .waitFor();
-            await shoot(page, "admin-list", name);
-            expect((await frame(page)).sideways).toBe(false);
-            expect((await rowHeights(page)).length).toBe(4);
-            await page
-              .getByRole("link", { name: /My Bot stopped halfway/ })
-              .click();
-            await page.getByText("Reported by", { exact: true }).waitFor({
-              timeout: 15_000,
-            });
-            await shoot(page, "admin-detail", name);
+            // OpenBot keeps no list of reports, so nothing offers one.
+            expect(
+              await page
+                .getByText("Your bug reports", { exact: false })
+                .count(),
+            ).toBe(0);
+            await shoot(page, "sent", name);
             expect((await frame(page)).sideways).toBe(false);
           } finally {
             await page.close();

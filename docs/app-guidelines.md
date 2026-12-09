@@ -57,7 +57,8 @@ copy, and the copies are written, never edited:
 | `desktop/src-tauri/src/first_paint.rs` (the window's color before the page draws) | RGB |
 | `mobile/src/scheme.ts` (OpenBot Mobile's old screens) | Hex, since React Native draws no `oklch()` |
 | `mobile/global.css` (OpenBot Mobile, under HeroUI Native's names) | CSS custom properties, light under `@variant light` and dark under `@variant dark` |
-| `app/public/manifest.webmanifest` (the web app on a phone's home screen or installed) | Hex, the light `background` only |
+| `app/public/manifest.webmanifest`, `app/public/manifest-staging.webmanifest` (the web app on a phone's home screen or installed) | Hex, the light `background` only |
+| `app/src/lib/artifacts/tokens.css` (the page a Bot builds as an artifact, which has none of the app's stylesheets) | CSS custom properties, light in `:root` and dark in `.dark`, with the app's `--radius` |
 
 To change a color: change it in `tokens/src/scheme.ts`, run `bun run tokens:generate`, and commit
 the scheme with every copy it rewrites. A copy inside a hand-written file sits between two marker
@@ -222,7 +223,8 @@ Native's, and builds its own only when neither fits. The development build shows
   it reaches. `src/icons.ts` imports each icon the app uses from its own file.
 - **HeroUI Native from its own paths:** `heroui-native/button`, never `heroui-native`, for the same
   reason.
-- **The look is the web app's.** Inter, Tabler at a 1.75 line, buttons as rounded rectangles
+- **The look is the web app's, in its own type and icons.** Inter and Tabler at a 1.75 line (the
+  web app and OpenBot Desktop use Figtree and Hugeicons), buttons as rounded rectangles
   rather than HeroUI's pills, rows as one card with hairline dividers and 32px icon tiles, the
   person's messages in a quiet bubble and a Bot's as plain text, and the message box the one
   control that lights while someone types.
@@ -244,7 +246,7 @@ Native's, and builds its own only when neither fits. The development build shows
   (the computer, the setup checklist, troubleshooting logs) and an admin's consoles stay on the web
   app.
 - **Notifications is one place**, a tab: everything that waits on the person, by kind: approvals
-  and questions from their Bots, what the Bots' check-ins found, and the tasks that wait. While
+  and questions from their Bots, what the Bots' proactivity found, and the tasks that wait. While
   this phone isn't told, its switch is the first row; once it is, the switch goes. Which kinds go
   where is Account, Notifications. The address `needs-you`, which a ping's notification opens,
   goes there.
@@ -372,8 +374,10 @@ changes, for every screen at once, in a change agreed first.
    (`card`). A card has a hairline border in light and in dark. Every line (`border`, a field's
    `input`, the sidebar's `sidebar-border`) is one opaque gray, the design's `Lines/border`:
    #E7E7E8 in light and #2B323A in dark, about 1.24:1 against a card in light and 1.38:1 in dark,
-   fainter on a gray fill. A line is never the only cue of a control: a checkbox's edge is
-   `muted-foreground`.
+   fainter on a gray fill. That is a field's edge at rest: under the pointer it darkens to
+   `foreground/30`. An invalid field keeps its surface and takes a `destructive` edge, with no fill,
+   and a read-only one a `muted` fill. A line is never the only cue of a control: a checkbox's edge
+   is `muted-foreground`.
 5. **Shadows.** A shadow says how far something floats, as Linear draws it, and Tailwind's own
    steps only:
    - none for everything in the page: the panel, cards, rows, fields, the sidebar;

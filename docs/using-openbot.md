@@ -1,0 +1,120 @@
+# Using OpenBot
+
+The everyday things: starting a conversation, writing to a Bot while it works, opening the canvas
+again, signing a Bot in to a site, moving around, reporting a bug, bringing your history over, and deleting your account. What a
+Bot has, and where each part is set, is in [How OpenBot works](how-openbot-works.md).
+
+## Home
+
+Press OpenBot's orb at the top of the sidebar, or press **New conversation** (Shift+N; in OpenBot
+Desktop, ⌘⇧O on a Mac or Ctrl+Shift+O on Windows too). Home greets you and holds the message box.
+Write what you want and send it: OpenBot sends it to the Bot it is for. Type @ to choose the Bot
+yourself.
+
+In the team edition, **Explore Bots** under the box shows up to four Bots shared with you. Press one
+to start a conversation with it. **All Bots** opens the Bots page, with the rest.
+
+## Write to a Bot while it works
+
+You don't have to wait for a Bot to finish. Type your message and send it while it works. It shows
+under the conversation as **Queued**.
+
+- A message of words alone reaches the Bot at its next step, where your OpenBot offers it, so it can
+  change course mid-task, as Claude Code and Codex do. Once the Bot reads it, it moves into the
+  conversation at that point.
+- A message with files, or one the Bot didn't read before its turn ended, is sent when the turn ends,
+  together with anything else queued.
+- **Send now** stops the Bot's turn and sends that message the moment it ends. It shows as **Up
+  next** until then. **Remove** takes it back.
+
+What you queued stays queued when you open another conversation or another Bot, or reload, and is
+sent when the turn ends.
+
+When a Bot stops to ask you before it uses a tool, see
+[Approvals, "When a Bot asks by itself"](approvals.md#when-a-bot-asks-by-itself).
+
+## Open the canvas again
+
+When a Bot draws in the canvas, the conversation's header gets a canvas button beside the
+Computer's. Press it (**Open canvas**) to bring the canvas back once its card has scrolled away,
+after a reload too.
+
+## Sign a Bot in to a site
+
+When a Bot needs to sign in to a site, it asks you in the conversation. Type your login under
+**Enter your login**: it goes straight into the Bot's browser, and the Bot only learns whether it
+worked. Tick **Save to Vault** to keep it, and next time choose it under **Use a saved login**.
+
+### Sign in by hand
+
+Some sites sign you in with Google or your company's single sign-on. The Bot hands those to you by
+itself, and you can take any sign-in over:
+
+1. Press **Take over to sign in**.
+2. Press **Open the Bot's browser**. In a conversation it opens beside it, so you don't leave.
+3. Press **Take control**, and sign in there yourself.
+4. Press **I've signed in**, or **Hand back** in the Bot's browser. The Bot carries on.
+
+### The sites a Bot stays signed in to
+
+A Bot's browser keeps its sign-ins for later conversations: one browser per Bot, for each person. To
+see which sites you signed a Bot in to, open the Bot's page, and under **Settings for this Bot** open
+**Computer**. **Signed in** lists each site and the day. **Sign out** signs the Bot out of one site,
+whenever you like. It doesn't sign the Bot out of Google or another account the site signed you in
+with. The list is there where your OpenBot gives Bots computers.
+
+## Move around
+
+- **Back.** The back link at the top of a page goes back to where you came from. In OpenBot Desktop,
+  ⌘[ and ⌘] on a Mac, or Alt+← and Alt+→ on Windows, go back and forward, and so do your mouse's back
+  and forward buttons.
+- **Keyboard shortcuts.** Settings → General lists every shortcut under **Keyboard shortcuts**, with
+  its keys on your computer. ⌘/ on a Mac, or Ctrl+/ on Windows, opens that list from anywhere.
+
+  | Shortcut | Keys |
+  | --- | --- |
+  | New conversation | Shift+N. In OpenBot Desktop, also ⌘⇧O or Ctrl+Shift+O. |
+  | Command palette | ⌘K or Ctrl+K. Open a page, a Bot or a conversation by typing its name. |
+  | Open Settings | ⌘, or Ctrl+, in OpenBot Desktop. |
+  | Go back, go forward | ⌘[ and ⌘], or Alt+← and Alt+→, in OpenBot Desktop. |
+  | Show or hide the sidebar | ⌘B or Ctrl+B. |
+  | Keyboard shortcuts | ⌘/ or Ctrl+/. |
+
+- **Settings and Admin.** An admin sees a **Personal** and **Admin** switch at the top of the Settings
+  and Admin sidebars. Personal is your own settings; Admin is the organization's.
+
+## Report a bug
+
+Press your picture at the bottom of the sidebar, open **Help**, and choose **Report a bug**. Under
+a Bot's answer, **Report a problem with this response** in its menu does the same, with that answer
+named. Say what went wrong and what you expected, add a screenshot if you have one, and press **Send
+report**.
+
+The report goes to OpenBot by CopilotKit and nowhere else. OpenBot adds its version and recent errors
+itself. None of your messages are sent. Whoever runs your OpenBot can turn bug reporting off
+([Configuration, "Bug reports"](configuration.md#bug-reports)); Report a bug is then not offered.
+
+## Bring your history from another assistant
+
+Settings → Import brings your conversations, projects and memory over from ChatGPT, Claude or Grok.
+Choose the assistant under **Import from**, follow its steps to ask it for your export, and add the
+zip file as it came. In the team edition, an admin can bring everyone's Claude Enterprise or ChatGPT
+Enterprise history in, and keep it up to date every hour, under Admin → Enterprise history. Each
+person sees only their own.
+
+## Delete your account
+
+Settings → General → **Delete account**, at the bottom, in the team edition. It deletes your account
+and everything that's only yours, right away, and you can't undo it.
+
+1. If it lists organizations, sort those out first. One you are the only owner of: **Open its
+   settings**, and make someone else an owner or delete it. One with other owners: **Leave
+   organization**.
+2. Press **Delete account**. The dialog says what is deleted and what is kept, without your name:
+   messages you sent in conversations others are in, Bots others use (they pass to the
+   organization's owner), and security log entries, for 180 days.
+3. Type your email address, and type `delete my account`.
+4. Press **Delete account**. OpenBot says your account is deleted, and **Done** signs you out.
+
+If you signed in a while ago, it asks you to **Sign in again** first, and brings you back to the
+dialog.

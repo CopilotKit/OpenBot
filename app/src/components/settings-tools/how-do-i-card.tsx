@@ -6,7 +6,7 @@ import {
   IconRobot,
 } from "@/components/icons";
 import type { SettingsToolCardProps } from "./registry";
-import { ScreenLink } from "./screen-link";
+import { openScreen, ScreenLink } from "./screen-link";
 import { SettingsReadCard } from "./settings-read-card";
 
 /**
@@ -180,7 +180,7 @@ function Steps({ answer }: { answer: Answer }) {
       <WhoDoesIt answer={answer} />
       {answer.screen.path && answer.screen.title ? (
         <ScreenLink
-          label={`Open ${answer.screen.title}`}
+          label={openScreen(answer.screen.title)}
           to={answer.screen.path}
         />
       ) : null}

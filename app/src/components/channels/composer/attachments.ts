@@ -13,6 +13,7 @@ import { uploadAttachment } from "@/lib/channels/upload";
 import { wasCancelled } from "@/lib/channels/upload-progress";
 import { ClientError } from "@/lib/client";
 import { newId } from "@/lib/new-id";
+import { pastedTextOfFile } from "./pasted-text";
 
 /**
  * Uploads a picked file to this deployment and hands the composer a link to it, never the bytes.
@@ -279,6 +280,14 @@ export function attachmentsConfigFor(
           metadata: { ...answer.metadata, previewUrl },
         };
       }
+      // A paste keeps its words on its tile, so pressing the tile puts them back without a download.
+      const pastedText = pastedTextOfFile(file);
+      if (pastedText !== undefined) {
+        uploaded = {
+          ...uploaded,
+          metadata: { ...uploaded.metadata, pastedText },
+        };
+      }
       const rowId = stagedRowId(uploaded);
       /*
        * `uploadToChannel` has already refused any answer without a non-empty `id`
@@ -359,6 +368,7 @@ export function restoringFile(saved: {
   mimeType?: string;
   filename?: string;
   size?: number;
+  pastedText?: string;
 }): File {
   const name = saved.filename ?? "Attachment";
   const stand = new File([], name, { type: saved.mimeType ?? "" });
@@ -370,7 +380,14 @@ export function restoringFile(saved: {
     type: "url",
     value: saved.url,
     ...(saved.mimeType ? { mimeType: saved.mimeType } : {}),
-    metadata: { attachmentId: saved.attachmentId, filename: name },
+    metadata: {
+      attachmentId: saved.attachmentId,
+      filename: name,
+      // A long paste keeps its words, so its tile can still put them back in the box.
+      ...(typeof saved.pastedText === "string"
+        ? { pastedText: saved.pastedText }
+        : {}),
+    },
   });
   return stand;
 }

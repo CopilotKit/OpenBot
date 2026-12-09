@@ -91,7 +91,11 @@ function changeEveryList(
   );
 }
 
-/** A Bot that did not exist a moment ago, on the person's own list too. */
+/**
+ * A Bot that did not exist a moment ago, on the person's own list too, and at the head of every list
+ * read newest first that holds it (Yours on the Bots page), so the roster draws it on top at once
+ * rather than after the refetch that follows.
+ */
 function putNewBot(queryClient: QueryClient, bot: AgentProfile) {
   putBot(queryClient, bot);
   queryClient.setQueryData<AgentProfile[]>(
@@ -99,6 +103,38 @@ function putNewBot(queryClient: QueryClient, bot: AgentProfile) {
     (list) =>
       list && !list.some((each) => each.id === bot.id) ? [...list, bot] : list,
   );
+  queryClient.setQueriesData<InfiniteData<BotPage>>(
+    {
+      queryKey: [...agentKeys.lists(), "pages"],
+      predicate: (query) => newestListHolds(query.queryKey[3], bot),
+    },
+    (data) => {
+      const [first, ...rest] = data?.pages ?? [];
+      if (!data || !first) return data;
+      if (
+        data.pages.some((page) => page.bots.some((each) => each.id === bot.id))
+      )
+        return data;
+      return {
+        ...data,
+        pages: [{ ...first, bots: [bot, ...first.bots] }, ...rest],
+      };
+    },
+  );
+}
+
+/**
+ * Whether a page-at-a-time list (`botPagesQueryOptions`' key) is read newest first and a new Bot
+ * belongs in it: the person's own list or its Yours, unsearched. A new Bot is theirs, not pinned and
+ * not assigned to them, so it is in no other section.
+ */
+function newestListHolds(key: unknown, bot: AgentProfile): boolean {
+  if (typeof key !== "object" || key === null) return false;
+  const list = key as Record<string, unknown>;
+  if (list.orderBy !== "newest" || list.scope !== "caller") return false;
+  if (list.search !== "" || list.hidden !== bot.hidden) return false;
+  if (list.group === null) return true;
+  return list.group === "mine" && bot.mine && !bot.pinned && !bot.assignedToMe;
 }
 
 /** One Bot changed in place: `change` applied to it wherever it is read. */

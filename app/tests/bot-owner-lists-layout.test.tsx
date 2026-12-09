@@ -290,7 +290,7 @@ function answer(
     capabilities: [
       {
         capability: "proactive",
-        title: "Check-ins",
+        title: "Proactivity",
         description:
           "Bots check people's apps in the background and tell them when something needs them.",
         default: true,
@@ -454,6 +454,28 @@ const SCREENS: Screen[] = [
     name: "check-ins-open",
     path: "/admin/proactive",
     steps: [...openCopies, (page) => copiesRow(page).scrollIntoViewIfNeeded()],
+  },
+  {
+    /*
+     * Regression (dogfooding, Dec 8): Admin's entry and this page both read "Routines" and held
+     * only proactivity. The page is titled Proactivity, and so is the entry Admin's rail marks as
+     * the open page, under Routines.
+     */
+    name: "proactivity-top",
+    path: "/admin/proactive",
+    steps: [
+      (page) =>
+        page
+          .getByRole("heading", { level: 1, name: "Proactivity", exact: true })
+          .waitFor({ timeout: 15_000 }),
+      async (page) => {
+        if ((page.viewportSize()?.width ?? 0) < 768) return;
+        const current = page.locator(
+          '[data-sidebar="sidebar"] a[data-sidebar="menu-button"][aria-current="page"]',
+        );
+        expect(await current.allTextContents()).toEqual(["Proactivity"]);
+      },
+    ],
   },
 ];
 

@@ -13,6 +13,7 @@ import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
 import { useSyncExternalStore } from "react";
+import { Platform } from "react-native";
 import { BROWSER_OPTIONS, openWith } from "./link-company";
 import {
   authorizationUrl,
@@ -20,6 +21,7 @@ import {
   base64Url,
   CLIENT_ID,
   codeExchange,
+  endSessionUrl,
   type Grant,
   METADATA_PATH,
   type Metadata,
@@ -29,6 +31,7 @@ import {
   readMetadata,
   refreshExchange,
   SERVER_TOO_OLD,
+  SIGNED_OUT_URI,
   SignInError,
   signInEnded,
 } from "./oauth";
@@ -295,13 +298,28 @@ const snapshot = () => state;
  * The browser sign-in opens in: on iOS a private one (`preferEphemeralSession`), which keeps no cookies from Safari
  * and none after it closes. So signing in always asks who is signing in, at CopilotKit's sign-in page, and signing
  * out of the app is signing out: a browser that remembered the last person handed their sign-in straight back, so
- * Sign in after Sign out signed the same person in again without asking. Android's browser has no private session
- * to ask for (expo-web-browser's option is iOS's); there the browser's own sign-in is kept as before.
+ * Sign in after Sign out signed the same person in again without asking.
+ *
+ * Android's browser has no private session to ask for: expo-web-browser's option is iOS's, and Chrome's own
+ * (Ephemeral Custom Tabs) is only in an alpha of AndroidX Browser. A Custom Tab keeps Chrome's cookies, OpenBot's
+ * session and OpenBot by CopilotKit's with them. So on Android, signing out also signs that browser out
+ * ({@link endBrowserSession}), as OpenBot Desktop does in the person's own browser, and the next sign-in asks OpenBot
+ * to show its sign-in page whatever the browser remembers ({@link SIGNED_OUT_HERE}).
  */
 const SIGN_IN_BROWSER = {
   ...BROWSER_OPTIONS,
   preferEphemeralSession: true,
 } as const;
+
+/** Whether the phone's browser keeps the cookies of what it signs in to: Android's Custom Tabs, not iOS's session. */
+const browserRemembers = () => Platform.OS === "android";
+
+/**
+ * Kept from a sign-out on Android until the next sign-in finishes: that sign-in asks for `prompt=login`, so a browser
+ * that still remembers the last person (an OpenBot with no end-session address, or a sign-out tab closed before it
+ * finished) shows OpenBot's sign-in page instead of handing their sign-in straight back.
+ */
+const SIGNED_OUT_HERE = kept("signed-out");
 
 export async function signIn(
   options: { fresh?: boolean } = {},
@@ -309,6 +327,11 @@ export async function signIn(
   const found = await loadMetadata();
   // Signing in again replaces the sign-in this phone holds: the old one is ended at OpenBot once the new one is kept.
   const replaced = options.fresh ? await storedRefreshToken() : null;
+  const askWho =
+    options.fresh ||
+    (browserRemembers() &&
+      (await SecureStore.getItemAsync(SIGNED_OUT_HERE).catch(() => null)) !==
+        null);
   const verifier = base64Url(Crypto.getRandomBytes(32));
   const nonce = base64Url(Crypto.getRandomBytes(16));
   const challenge = base64ToBase64Url(
@@ -322,7 +345,7 @@ export async function signIn(
     authorizationUrl(found, {
       state: nonce,
       challenge,
-      ...(options.fresh ? { fresh: true } : {}),
+      ...(askWho ? { fresh: true } : {}),
     }),
     REDIRECT_URI,
     SIGN_IN_BROWSER,
@@ -345,10 +368,14 @@ export async function signIn(
   publish({ ...state, isPending: true });
   await readSession({ fresh: true });
   if (!state.data) throw state.error ?? new SignInError(NOT_FINISHED);
+  await SecureStore.deleteItemAsync(SIGNED_OUT_HERE).catch(() => undefined);
   return true;
 }
 
-/** End this phone's sign-in: both tokens revoked at OpenBot where it can be reached, and forgotten here either way. */
+/**
+ * End this phone's sign-in: both tokens revoked at OpenBot where it can be reached, and forgotten here either way. On
+ * Android, the browser's own sign-in is ended too ({@link endBrowserSession}).
+ */
 async function signOut(): Promise<void> {
   const tokens: [string, string][] = [];
   const token = await storedRefreshToken();
@@ -356,10 +383,31 @@ async function signOut(): Promise<void> {
   if (live) tokens.push([live.access, "access_token"]);
   await forget();
   publish({ data: null, isPending: false, error: null });
-  const revocation = await loadMetadata()
-    .then((found) => found.revocationEndpoint)
-    .catch(() => undefined);
-  await revoke(revocation, tokens);
+  if (browserRemembers())
+    await SecureStore.setItemAsync(SIGNED_OUT_HERE, "1").catch(() => undefined);
+  const found = await loadMetadata().catch(() => undefined);
+  await revoke(found?.revocationEndpoint, tokens);
+  if (browserRemembers() && found) await endBrowserSession(found);
+}
+
+/**
+ * Sign the phone's browser out of OpenBot, in the Custom Tab sign-in used: its end-session address ends OpenBot's
+ * session there and, on a hosted OpenBot, the person's OpenBot by CopilotKit session, and comes back to the app
+ * ({@link SIGNED_OUT_URI}). Revoking the app's tokens leaves both alive in Chrome, and the next Sign in went straight
+ * back as the person who had signed out: a black tab for a moment, and no way to type another address. The way the
+ * leaders' Android sign-in libraries sign out (Auth0's `WebAuthProvider.logout`, AppAuth's end-session request).
+ *
+ * The person is already signed out of the app whatever the browser does: a tab they close, or one that can't open,
+ * leaves the next sign-in to ask for `prompt=login` instead.
+ */
+async function endBrowserSession(found: Metadata): Promise<void> {
+  const address = endSessionUrl(found);
+  if (!address) return;
+  await WebBrowser.openAuthSessionAsync(
+    address,
+    SIGNED_OUT_URI,
+    BROWSER_OPTIONS,
+  ).catch(() => undefined);
 }
 
 /** End tokens at OpenBot, where it can be reached. A token it can't be told about ends by itself. */

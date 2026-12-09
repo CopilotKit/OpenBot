@@ -31,6 +31,8 @@ paths:
         Each filter narrows the events, and a filter that takes
         several values separated by commas matches any of them. A value that
         names nothing in the trail matches no event rather than being refused.
+        search narrows the events to those holding what was typed, over the
+        whole trail and not only one page of it.
         A missing cursor starts at the newest event and nextCursor null ends
         the list. A cursor belongs to the filters that made it, so changing a
         filter starts again without one; limit may change from page to page.
@@ -59,6 +61,7 @@ paths:
         - $ref: '#/components/parameters/AuditRule'
         - $ref: '#/components/parameters/AuditFrom'
         - $ref: '#/components/parameters/AuditTo'
+        - $ref: '#/components/parameters/AuditSearch'
       responses:
         '200':
           description: One page of audit events.
@@ -97,8 +100,9 @@ paths:
       summary: Export audit events as CSV
       description: >-
         Return every event the filters match, newest first, as one CSV file
-        (RFC 4180): the same filters as listing audit events, without its
-        paging, so the file and the list agree. The file holds at most 5,000
+        (RFC 4180): the same filters as listing audit events, search
+        included, without its paging, so the file and the list agree. The
+        file holds at most 5,000
         events; when more match, OpenBot-Export-Truncated says how many it
         holds, and narrowing the dates exports the rest. A cell a spreadsheet
         would run as a formula starts with an apostrophe. Each export is
@@ -127,6 +131,7 @@ paths:
         - $ref: '#/components/parameters/AuditRule'
         - $ref: '#/components/parameters/AuditFrom'
         - $ref: '#/components/parameters/AuditTo'
+        - $ref: '#/components/parameters/AuditSearch'
       responses:
         '200':
           description: >-
@@ -561,6 +566,25 @@ components:
       schema:
         type: string
         format: date-time
+    AuditSearch:
+      name: search
+      in: query
+      description: >-
+        Events holding this text anywhere, ignoring case, matched as itself:
+        the event's stored names and ids (its type, what it was about, who or
+        what started it and how they signed in), the words OpenBot's apps say
+        for what it did, every text its payload holds (an app, a tool, a page, a
+        file, a command, a rule, a reason), its Bot's name, and the name or
+        address of the person it ran for. `_`, `-`, `.` and `/` in a stored
+        name also read as spaces, so send email finds GMAIL_SEND_EMAIL.
+        Leading and trailing spaces are ignored, and blank is no filter. It
+        narrows the whole trail, not only the page an app has loaded. A
+        server older than it ignores it, so an app sends it only where
+        getDeployment says auditSearch.
+      schema:
+        type: string
+        maxLength: 200
+        pattern: ^[^\x00]*$
     AuditVocabularySince:
       name: since
       in: query

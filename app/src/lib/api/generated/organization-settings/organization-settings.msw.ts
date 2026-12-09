@@ -27,6 +27,7 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   selfHostBanner: false,
   transcription: true,
   voice: false,
+  bugReports: true,
   durableHistory: true,
   authProviders: ["google", "microsoft"],
   ssoConfigured: true,
@@ -46,11 +47,13 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   },
   attachmentUploadsInParts: true,
   attachmentsReadWhole: true,
+  attachmentsSentWithMessage: true,
   api: ["v2"],
   minimumClients: { desktop: "1.2.0" },
   launcherApi: 1,
   extensionApi: 1,
   desktopSignIns: [],
+  artifactsUrl: "https://artifacts.example.com",
 });
 
 export const getGetOrganizationSettingsResponseMock =

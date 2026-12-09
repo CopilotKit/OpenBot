@@ -9,9 +9,13 @@
 #
 # Not the root's network guard: it points the process's proxy at a refusing listener, and the
 # desktop's browser tests drive real browsers and servers from here.
+# tests/support/webkit-guard-preload.ts: on a Mac outside CI, WebKit will not film a window and the
+# display stays awake while it runs (tests/support/macos-webkit.ts); it loads nothing where
+# playwright-core is not installed.
 # tests/bunfig-preload.test.ts fails if this list stops being part of the root one, and
 # desktop/workbench/desktopOnlyInstall.test.ts fails if it does not load with only desktop/ installed.
 preload = [
   "../tests/support/one-react.ts",
+  "../tests/support/webkit-guard-preload.ts",
   "../tests/support/app-preload-if-installed.ts",
 ]

@@ -181,7 +181,7 @@ function Frame() {
   );
 }
 
-function renderPanel(attention: unknown[] = []) {
+function renderPanel(attention: unknown[] = [], at = "/bots") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -229,7 +229,7 @@ function renderPanel(attention: unknown[] = []) {
       ),
       notFoundComponent: () => null,
     }),
-    history: createMemoryHistory({ initialEntries: ["/bots"] }),
+    history: createMemoryHistory({ initialEntries: [at] }),
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
@@ -435,6 +435,37 @@ test("deleting a Bot's last conversation moves the Bot down the panel", async ()
   await waitFor(() => expect(botRows(view)[0]).toBe("Finance Ops"));
   expect(botRows(view)).toContain("Invoice Review");
   expect(botRows(view).indexOf("Invoice Review")).toBe(3);
+});
+
+/*
+ * The template library is the Bots page's Templates tab, and the panel is not that page: pressing
+ * Bots opens the panel. Without a way in from the panel, the library was New Bot and then Browse
+ * templates. From the sidebar it is two presses: Bots, then Browse templates.
+ */
+test("from the sidebar, Bots and then Browse templates reach the Templates tab", async () => {
+  const { view, user, router } = renderPanel([], "/");
+  await user.click(await view.findByRole("link", { name: "Bots" }));
+  await view.findByRole("heading", { level: 2, name: "Bots" });
+  const browse = view.getByRole("link", { name: "Browse templates" });
+  expect(browse.getAttribute("href")).toBe("/bots/templates");
+  // Above the Bots, so a long list never pushes it out of sight.
+  const firstBot = view.container.querySelector("[data-slot=bot-row]");
+  expect(
+    firstBot &&
+      browse.compareDocumentPosition(firstBot) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
+  await user.click(browse);
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/bots/templates"),
+  );
+  // Selected while the library is the page.
+  expect(
+    view
+      .getByRole("link", { name: "Browse templates" })
+      .getAttribute("data-status"),
+  ).toBe("active");
 });
 
 test("pressing a Bot opens it and leaves the page where it is, closing the Bot that was open", async () => {

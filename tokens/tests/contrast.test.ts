@@ -41,6 +41,8 @@ const PAIRS: [Token, Layer[], number][] = [
   ["sidebar-foreground", ["sidebar"], TEXT],
   ["sidebar-primary-foreground", ["sidebar-primary"], TEXT],
   ["sidebar-accent-foreground", ["sidebar-accent", "sidebar"], TEXT],
+  // A read-only field is filled with `muted`.
+  ["foreground", ["muted"], TEXT],
   // An alert's words on its tint, and its icon on its tile (the tint again, over the tint), wherever
   // an alert stands: the page, a card, a menu, a muted row.
   ...(["background", "card", "popover", "muted"] as const).flatMap(

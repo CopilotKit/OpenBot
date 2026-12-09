@@ -152,6 +152,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  server.resetHandlers();
 });
 afterAll(async () => {
   server.close();
@@ -206,12 +207,26 @@ test("an app's Teams row names a granted team far past the first page, and its d
   await person.click(box("Team 237") as HTMLElement);
 
   // Emptying the search keeps both chosen teams in sight, and Show more reads the next short page.
+  // Team 237 is named by what the search found: its own read, held here, is never waited on.
+  let answer237 = () => {};
+  const held237 = new Promise<void>((resolve) => {
+    answer237 = resolve;
+  });
+  server.use(
+    http.get(`*${ORGANIZATION}/teams/team_237`, async () => {
+      await held237;
+      return HttpResponse.json({
+        team: teams.find((one) => one.id === "team_237"),
+      });
+    }),
+  );
   await person.type(
     within(dialog).getByLabelText("Search teams"),
     "{Backspace}{Backspace}{Backspace}",
   );
   await waitFor(() => expect(box("Team 001")).not.toBeNull());
   expect(box("Team 237")?.getAttribute("aria-checked")).toBe("true");
+  answer237();
   await person.click(within(dialog).getByRole("button", { name: "Show more" }));
   await waitFor(() => expect(box("Team 021")).not.toBeNull());
   noWholeRead();

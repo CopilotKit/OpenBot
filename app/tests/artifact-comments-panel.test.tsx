@@ -24,6 +24,8 @@ import {
 import { PresenceAvatars } from "@/components/artifacts/presence/presence-avatars";
 import type { ArtifactCommentThread } from "@/lib/api/generated/model";
 import { deliverArtifactActivity } from "@/lib/artifacts/activity";
+import { forgetCommentDraftsInMemory } from "@/lib/artifacts/comments/draft";
+import { authKeys } from "@/lib/auth/queries";
 import { queryClient } from "@/query-client";
 import { fakeArtifactServer } from "./artifact-pages-api";
 import { answerBotsList } from "./bots-api";
@@ -165,6 +167,10 @@ function serving() {
 
 beforeEach(() => {
   queryClient.clear();
+  // Signed in, as the app always is when it draws an artifact's comments: a draft is this person's.
+  queryClient.setQueryData(authKeys.currentUser(), { id: "user_ana" });
+  window.localStorage.clear();
+  forgetCommentDraftsInMemory();
   threads = [];
   botsServed = FEW;
   serving();
@@ -217,6 +223,91 @@ test("with no threads it says how the first one arrives, and a comment is left o
     path: "",
     body: { version: 4, body: "Looks good" },
   });
+});
+
+/*
+ * REGRESSION (Alex Clarke, #openbot-dogfooding, 2026-12-08). He typed a review note in an
+ * artifact's Comments tab, looked at Preview, and came back to an empty box with Comment greyed
+ * out. The viewer's tabs draw only the open one, so the panel is drawn again each time, and the
+ * box held its words itself. They are kept per artifact now, for a reload too.
+ */
+test("an unsent comment is still there when the panel is drawn again, and after a reload; sending forgets it", async () => {
+  const note = "Can we confirm the baseline before we use this figure?";
+  const first = await draw();
+  await first.person.type(first.view.getByLabelText("New comment"), note);
+  cleanup();
+
+  // Drawn again, as coming back to the Comments tab draws it.
+  const again = await draw();
+  const box = again.view.getByLabelText("New comment") as HTMLTextAreaElement;
+  expect(box.value).toBe(note);
+  expect(
+    (again.view.getByRole("button", { name: "Comment" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(false);
+  // Another artifact's box is its own.
+  cleanup();
+  const other = await draw({ artifactId: "art_2" });
+  expect(
+    (other.view.getByLabelText("New comment") as HTMLTextAreaElement).value,
+  ).toBe("");
+  cleanup();
+
+  // A reload: nothing in memory, the words read back from this browser.
+  forgetCommentDraftsInMemory();
+  const reloaded = await draw();
+  expect(
+    (reloaded.view.getByLabelText("New comment") as HTMLTextAreaElement).value,
+  ).toBe(note);
+  await reloaded.person.click(
+    reloaded.view.getByRole("button", { name: "Comment" }),
+  );
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]?.body).toEqual({ version: 4, body: note });
+  await waitFor(() =>
+    expect(
+      (reloaded.view.getByLabelText("New comment") as HTMLTextAreaElement)
+        .value,
+    ).toBe(""),
+  );
+  cleanup();
+
+  // Sent, it is gone for good: drawn again after a reload, the box is empty.
+  forgetCommentDraftsInMemory();
+  const after = await draw();
+  expect(
+    (after.view.getByLabelText("New comment") as HTMLTextAreaElement).value,
+  ).toBe("");
+});
+
+test("an unsent reply stays open with its thread when the panel is drawn again; Cancel forgets it", async () => {
+  threads = [thread()];
+  const first = await draw();
+  const card = await first.view.findByRole("article");
+  await first.person.click(within(card).getByRole("button", { name: "Reply" }));
+  await first.person.type(within(card).getByLabelText("Reply"), "On it");
+  cleanup();
+
+  const again = await draw();
+  const back = await again.view.findByRole("article");
+  const reply = (await within(back).findByLabelText(
+    "Reply",
+  )) as HTMLTextAreaElement;
+  expect(reply.value).toBe("On it");
+  await again.person.click(
+    within(back).getByRole("button", { name: "Cancel" }),
+  );
+  cleanup();
+
+  const closed = await draw();
+  const card3 = await closed.view.findByRole("article");
+  expect(within(card3).queryByLabelText("Reply")).toBeNull();
+  await closed.person.click(
+    within(card3).getByRole("button", { name: "Reply" }),
+  );
+  expect(
+    (within(card3).getByLabelText("Reply") as HTMLTextAreaElement).value,
+  ).toBe("");
 });
 
 test("a selection from the viewer anchors the new thread, and can be dropped", async () => {

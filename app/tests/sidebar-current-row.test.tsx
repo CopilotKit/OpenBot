@@ -21,10 +21,11 @@ import { test } from "./renderer-crash";
  * were the open page. The menu had opened over the rows, the pointer was left resting on Bots when
  * it went, and a hover fill is the open page's fill.
  *
- * The sidebar is a strip of sections now (section-strip.tsx). The section that is open is pressed
- * (a panel's, `aria-pressed`) and its square is filled (`data-active`); the section whose page is
- * open says so (`aria-current="page"`); and a section kept open on a page none of them owns is
- * "shown open, not said current". So: on Bots, Bots is the open section and no page is said current.
+ * The sidebar is a strip of sections now (section-strip.tsx). The section that is open has its
+ * square filled (`data-active`), and Conversations, a panel only, is pressed (`aria-pressed`); the
+ * section whose page is open says so (`aria-current="page"`); and a section kept open on a page none
+ * of them owns is "shown open, not said current". So: on Bots, Bots is the open section and its page
+ * is the one said current.
  * Chosen from the account menu, /invitations is no section's page: no section says it is, and no
  * square is filled but the open one's, whatever the pointer was left resting on. With the pointer
  * moved onto a section afterwards, its square fills as hover always did.
@@ -243,11 +244,11 @@ describe.skipIf(!asked)("the strip on a page no section owns", () => {
           const page = await open(engine, "/bots", theme, width);
           try {
             const account = await showStrip(page, width);
-            // On Bots: Bots is the open section, and no page is said current (Bots is a panel's).
+            // On Bots: Bots is the open section, and its page is the one said current.
             const onBots = await strip(page);
-            expect(named(onBots, "pressed")).toEqual(["Bots"]);
             expect(named(onBots, "open")).toEqual(["Bots"]);
-            expect(named(onBots, "current")).toEqual([]);
+            expect(named(onBots, "current")).toEqual(["Bots"]);
+            expect(named(onBots, "pressed")).toEqual([]);
 
             // Invitations is in the organization's switcher, the account menu's organization row
             // (#2644): it lists the invitations waiting, and this person has one.

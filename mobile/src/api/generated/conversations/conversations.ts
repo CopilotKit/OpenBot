@@ -9,6 +9,8 @@ import type {
   AttachmentUploadPart,
   AttachmentUploadSession,
   AttachmentUploadStart,
+  CarriedOnConversation,
+  CarryOnConversationRequest,
   ConversationActivity,
   ConversationBusy,
   ConversationJoinToken,
@@ -25,10 +27,12 @@ import type {
   ListConversationMessagesParams,
   ListConversationsParams,
   ListRefusedTurnsParams,
+  MidTurnMessageResponse,
   RefusedTurnPage,
   RouteMessageRequest,
   RoutedMessage,
   SendConversationMessageRequest,
+  SendMidTurnMessageRequest,
   SentConversationMessage,
   Transcription,
   TranscriptionUpload,
@@ -229,8 +233,8 @@ export const getUpdateConversationUrl = (
 };
 
 /**
- * Change what the conversation is called, whether the caller has it pinned, or both. Only the person who started a conversation may rename it; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. The answer holds what was changed.
- * @summary Rename or pin a conversation
+ * Change what the conversation is called, whether the caller has it pinned, which Bot carries it on, or any of them. Only the person who started a conversation may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can't use, and 409 with CONFLICT for a group conversation, a task's own conversation, or one a Bot is still answering in. A client offers it only where getDeployment says conversationBotChange.
+ * @summary Rename or pin a conversation, or change its Bot
  */
 export const updateConversation = async (
   organizationId: string,
@@ -606,7 +610,7 @@ export const getSendConversationMessageUrl = (
 };
 
 /**
- * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one.
+ * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
  * @summary Send a message for the server to answer
  */
 export const sendConversationMessage = async (
@@ -888,6 +892,141 @@ export const stopConversationRun = async (
 ): Promise<ConversationRunResponse> => {
   return apiRequest<ConversationRunResponse>(
     getStopConversationRunUrl(organizationId, conversationId, runId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getCarryOnConversationUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/carry-on`;
+};
+
+/**
+ * Carry the conversation on after a Bot stopped for apps that are now ready for it, such as one the caller has just connected from the Bot's card. Nothing is sent in the caller's name and nothing is added to the conversation: the server starts the Bot's next turn itself and tells the Bot, in that turn's own message, which is never stored, that the apps are ready, so the Bot picks up the step it stopped on and the conversation shows only what it then says. In a conversation that is carrying a turn already, this one begins once that turn is over. The Bot's cards are named by the tool calls they were drawn for, and each is carried on once: asked again for the same calls, started is false and nothing more happens. A server older than this operation answers not found, and the caller sends its message as before. Only a person in the conversation may ask, for a Bot in it. In a group conversation, only the Bot named is carried on, as the caller, and no other Bot there answers.
+ * @summary Carry a Bot on once the apps it stopped for are ready
+ */
+export const carryOnConversation = async (
+  organizationId: string,
+  conversationId: string,
+  carryOnConversationRequest: CarryOnConversationRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<CarriedOnConversation> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<CarriedOnConversation>(
+    getCarryOnConversationUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(carryOnConversationRequest),
+    },
+  );
+};
+
+export const getSendMidTurnMessageUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/mid-turn-messages`;
+};
+
+/**
+ * Hand the Bot a message while it is working on a turn in the conversation, as Claude Code and Codex take a message typed mid-turn. The turn is not stopped. At the Bot's next step, once the calls it is making have answered and before its model is asked again, the message goes into the conversation as the caller's, after that step, and the Bot reads it and carries on with it in front of it. The message's id in the conversation is mid-turn- followed by the id given here, and its state turns to read. A turn that ends before another step leaves the message unread, and withdrawMidTurnMessage then answers returned: send it as a message of its own. A Bot whose steps OpenBot cannot see (one that calls none of OpenBot's tools) never reads one, so its messages always come back that way. Only a person in the conversation may send one, into their own thread there, and only while a run of theirs is going there (409 otherwise, and in a group conversation). The same id sent twice is the same message. A client sends one only where getDeployment says midTurnMessages.
+ * @summary Tell a working Bot something without stopping it
+ */
+export const sendMidTurnMessage = async (
+  organizationId: string,
+  conversationId: string,
+  sendMidTurnMessageRequest: SendMidTurnMessageRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<MidTurnMessageResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<MidTurnMessageResponse>(
+    getSendMidTurnMessageUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(sendMidTurnMessageRequest),
+    },
+  );
+};
+
+export const getWithdrawMidTurnMessageUrl = (
+  organizationId: string,
+  conversationId: string,
+  midTurnMessageId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/mid-turn-messages/${encodeURIComponent(String(midTurnMessageId))}/withdraw`;
+};
+
+/**
+ * Take back a message sent with sendMidTurnMessage, and say what became of it. returned: no step of the Bot's read it, and it never will; it is the caller's again, to send as a message of its own or to drop. read: the Bot already read it at one of its steps, and it is in the conversation; there is nothing to take back. A client asks this when the turn ends, for every message still waiting, and when the person removes one or sends it now. Asking twice is harmless. Only the person who sent it may ask.
+ * @summary Take back a message a working Bot hasn't read yet
+ */
+export const withdrawMidTurnMessage = async (
+  organizationId: string,
+  conversationId: string,
+  midTurnMessageId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<MidTurnMessageResponse> => {
+  return apiRequest<MidTurnMessageResponse>(
+    getWithdrawMidTurnMessageUrl(
+      organizationId,
+      conversationId,
+      midTurnMessageId,
+    ),
     {
       ...options,
       method: "POST",

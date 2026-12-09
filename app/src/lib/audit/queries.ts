@@ -123,6 +123,8 @@ const FILTERS = [
   "rule",
   "from",
   "to",
+  // What was typed in the search box, where the server searches the trail (`auditSearch`).
+  "search",
 ] as const satisfies readonly (keyof ExportAuditEventsParams)[];
 
 /**

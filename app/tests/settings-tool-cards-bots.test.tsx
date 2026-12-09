@@ -169,7 +169,7 @@ test("pinning asks with the Pinned switch before and after, then draws the switc
   expect(refused?.getByText("Not changed")).toBeTruthy();
 });
 
-test("reset lists exactly what it deletes and delete who loses the Bot, each saying it can't be undone", async () => {
+test("reset lists exactly what it deletes and delete who loses the Bot, each saying once that it can't be undone", async () => {
   const view = draw("reset");
   const regions = await view.findAllByRole("region", {
     name: "Waiting for your approval",
@@ -179,20 +179,26 @@ test("reset lists exactly what it deletes and delete who loses the Bot, each say
   expect(reset?.getByText("Reset Scout")).toBeTruthy();
   expect(
     reset?.getByText(
-      "Resetting a Bot deletes what it has with you and can't be undone, so it asks you every time.",
+      "Resetting a Bot deletes what it has with you, so it asks you every time.",
     ),
   ).toBeTruthy();
   expect(reset?.getByText("This will delete")).toBeTruthy();
   for (const label of ["Conversations", "Routines", "Goals"])
     expect(reset?.getByText(label)).toBeTruthy();
-  expect(reset?.getByText("You can't undo this.")).toBeTruthy();
+  // Said once, at the end of the server's sentence, the words Slack and the phone show. The card
+  // drew its own "You can't undo this." under it as well (found in the end-to-end check, 7 Dec 2026),
+  // and the reason it asks said it again (found after the copy follow-up).
+  expect(reset?.getAllByText(/You can't undo this\./).length).toBe(1);
+  expect(reset?.queryAllByText(/can't be undone/).length).toBe(0);
   // Asked every time: only once, or no.
   expect(reset?.queryByRole("radio", { name: "Always allow here" })).toBeNull();
 
   expect(remove?.getByText("Delete Ledger")).toBeTruthy();
   expect(remove?.getByText("Who loses it")).toBeTruthy();
   expect(remove?.getAllByText("Loses access").length).toBe(3);
-  expect(remove?.getByText("You can't undo this.")).toBeTruthy();
+  expect(remove?.getAllByText(/You can't undo this\./).length).toBe(1);
+  expect(remove?.queryAllByText(/can't be undone/).length).toBe(0);
+  expect(remove?.getByText("Deleting a Bot asks you every time.")).toBeTruthy();
 
   const cards = cardsOf(view.container);
   expect(cards.map((card) => card.dataset.state)).toEqual([

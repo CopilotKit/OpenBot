@@ -64,6 +64,30 @@ export type DeploymentCapabilities = {
    * (lib/plugins/consent-tab.ts). Absent from a server older than it.
    */
   windowConnections?: boolean;
+  /**
+   * Whether an admin can mark a server added by its address to be reached as the signed-in person
+   * through the app OpenBot is part of (`hostToken` on replaceApp): embedded sign-in with the key
+   * OpenBot signs its assertions with. Absent from a server older than it.
+   */
+  hostTokenApps?: boolean;
+  /**
+   * Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage), as
+   * Claude Code and Codex take one. Absent from a server older than it, where what is typed mid-turn
+   * waits for the turn to end, as before.
+   */
+  midTurnMessages?: boolean;
+  /**
+   * Whether the audit trail's list and export take `search`, so the Activity page's search box asks
+   * the server over the whole trail and Export CSV holds what the table shows. Absent from a server
+   * older than it, which ignores `search`: there the box narrows only the rows already loaded.
+   */
+  auditSearch?: boolean;
+  /**
+   * The artifacts host's origin (`https://artifacts.open.bot`), where an artifact's link opens, or
+   * undefined where there is none or the server is older than it. A link to an artifact there opens
+   * in the app instead (lib/artifacts/artifact-links.ts), where the person is already signed in.
+   */
+  artifactsOrigin?: string;
   transcription?: boolean;
   voice?: boolean;
   /** Whether a Bot can run inside OpenBot, with no address of its own. */
@@ -85,6 +109,11 @@ export type DeploymentCapabilities = {
    * and says so in place of asking.
    */
   botComputers?: boolean;
+  /**
+   * Whether this OpenBot lists the sites a person signed a Bot's browser in to, and signs it out of
+   * one (`lib/bot-browser/queries.ts`). Absent from a server older than it, where neither is offered.
+   */
+  botBrowserSignIns?: boolean;
   /**
    * Whether people sign in through the hosted sign-in, with their account with OpenBot by
    * CopilotKit: a hosted OpenBot. There an invitation is an email from OpenBot by CopilotKit, accepted
@@ -135,6 +164,18 @@ export type DeploymentCapabilities = {
    * report, so a newer app never asks an older server for one.
    */
   tokenUsage?: boolean;
+  /**
+   * Whether a person can report a bug, which goes to CopilotKit. False only where whoever runs this
+   * OpenBot switched bug reporting off: then no screen offers Report a bug. A server that doesn't
+   * say takes reports, as every one did before the switch.
+   */
+  bugReports?: boolean;
+  /**
+   * Whether the person who started a conversation with one Bot can carry it on with another
+   * (`conversationBotChange`), the whole conversation going to the new Bot. False from a server that
+   * doesn't say, which refuses it: the composer offers no Bot to switch to there.
+   */
+  conversationBotChange?: boolean;
 };
 
 /**
@@ -177,6 +218,31 @@ function showsOpenBotOnThisComputer(): Promise<boolean> {
  * told "not found" and drew the router's error in its place. Told "not found" in the organization
  * it knows (signed out since, or no longer in it), it is asked the way it is before signing in.
  */
+/**
+ * `deployment` at `default`, asked as nobody: without the page's cookies.
+ *
+ * ONE OPENBOT REFUSES NOBODY: a single-user one in a container, which answers only a browser that
+ * came in through its entry address, and knows that browser by a cookie (the server's
+ * request-trust.ts). Asked without cookies it said "permission denied", on every page, to the very
+ * browser it had let in: no deployment facts, so no release check and no attachment limits, and a
+ * failed request in the console each time. That refusal is about the browser, not about a person,
+ * so the page asks once more with its cookies. Any other OpenBot answers the first ask.
+ */
+async function asNobody(options: {
+  signal?: AbortSignal;
+  fallback: string;
+}): Promise<Deployment> {
+  try {
+    return await getDeployment(DEPLOYMENT_ORGANIZATION, {
+      ...options,
+      credentials: "omit",
+    });
+  } catch (error) {
+    if (!(error instanceof ClientError) || error.status !== 403) throw error;
+    return getDeployment(DEPLOYMENT_ORGANIZATION, options);
+  }
+}
+
 export async function readDeployment(options: {
   signal?: AbortSignal;
   fallback: string;
@@ -188,17 +254,10 @@ export async function readDeployment(options: {
     } catch (error) {
       if (!(error instanceof ClientError) || error.status !== 404) throw error;
       if (await showsOpenBotOnThisComputer()) throw error;
-      return getDeployment(DEPLOYMENT_ORGANIZATION, {
-        ...options,
-        credentials: "omit",
-      });
+      return asNobody(options);
     }
   }
-  if (!(await showsOpenBotOnThisComputer()))
-    return getDeployment(DEPLOYMENT_ORGANIZATION, {
-      ...options,
-      credentials: "omit",
-    });
+  if (!(await showsOpenBotOnThisComputer())) return asNobody(options);
   try {
     return await getDeployment(DEPLOYMENT_ORGANIZATION, options);
   } catch (error) {
@@ -207,11 +266,7 @@ export async function readDeployment(options: {
       .organizations[0];
     // In no organization (removed from the last one): what this OpenBot offers anybody, asked as nobody, so the
     // sign-in screen and the page for somebody in no organization can still offer a way back in.
-    if (!own)
-      return getDeployment(DEPLOYMENT_ORGANIZATION, {
-        ...options,
-        credentials: "omit",
-      });
+    if (!own) return asNobody(options);
     return getDeployment(own.id, options);
   }
 }
@@ -376,6 +431,19 @@ export function useAttachmentLimits(): ComposerAttachmentLimits {
   );
 }
 
+/** The artifacts host's origin, from the address the server names: nothing for one it can't read. */
+function originOf(address: unknown): { artifactsOrigin?: string } {
+  if (typeof address !== "string") return {};
+  try {
+    const url = new URL(address);
+    return url.protocol === "https:" || url.protocol === "http:"
+      ? { artifactsOrigin: url.origin }
+      : {};
+  } catch {
+    return {};
+  }
+}
+
 /**
  * What this deployment can do.
  *
@@ -416,6 +484,8 @@ export function deploymentCapabilitiesQueryOptions() {
         isolatedBots: body.isolatedBots === true,
         // The other way round from the rest: a server that doesn't say reads as having computers.
         botComputers: body.botComputers !== false,
+        botBrowserSignIns:
+          body.botComputers !== false && body.botBrowserSignIns === true,
         hostedSignIn: body.hostedSignIn === true,
         computerStepsByReference: body.computerStepsByReference === true,
         runPartsByReference: body.runPartsByReference === true,
@@ -425,7 +495,14 @@ export function deploymentCapabilitiesQueryOptions() {
           body.runHistoryByReference === true,
         managedWindowsComputers: body.managedWindowsComputers === true,
         windowConnections: body.windowConnections === true,
+        hostTokenApps: body.hostTokenApps === true,
+        midTurnMessages: body.midTurnMessages === true,
+        auditSearch: body.auditSearch === true,
         tokenUsage: body.tokenUsage === true,
+        // Like botComputers: a server that doesn't say takes reports.
+        bugReports: body.bugReports !== false,
+        conversationBotChange: body.conversationBotChange === true,
+        ...originOf(body.artifactsUrl),
       };
     },
   });
@@ -487,6 +564,15 @@ export function useNoBotComputers(): boolean | undefined {
 }
 
 /**
+ * Whether this OpenBot lists the sites a person signed a Bot's browser in to: true only once the
+ * server has said so, so an older server is never asked for a list it doesn't have.
+ */
+export function useOffersBotBrowserSignIns(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.botBrowserSignIns === true;
+}
+
+/**
  * Whether this OpenBot keeps the Windows computers it makes for people: true only once the server
  * has said so. False while the answer is on its way, and from a server that doesn't say, so a screen
  * asks for the list only where there is one.
@@ -494,6 +580,44 @@ export function useNoBotComputers(): boolean | undefined {
 export function useManagesWindowsComputers(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.managedWindowsComputers === true;
+}
+
+/**
+ * Whether to offer Report a bug: false only once the server has said bug reporting is off. While the
+ * answer is on its way, or when it couldn't be read, it is offered: a failed page is where a report
+ * matters most, and the server refuses one itself where reporting is off.
+ *
+ * `client` for a screen drawn above wherever the client is provided, as the failed-route screen is.
+ * `ask: false` reads only the answer the app already holds, asking the server nothing: a failed
+ * page sends its one error report and nothing else.
+ */
+export function useOffersBugReports(
+  client?: QueryClient,
+  { ask = true }: { ask?: boolean } = {},
+): boolean {
+  const capabilities = useQuery(
+    { ...deploymentCapabilitiesQueryOptions(), enabled: ask },
+    client,
+  );
+  return capabilities.data?.bugReports !== false;
+}
+
+/**
+ * Whether a conversation's Bot can be changed here: true only once the server has said so. False
+ * while the answer is on its way and from a server that doesn't say, which refuses it.
+ */
+export function useChangesConversationBots(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.conversationBotChange === true;
+}
+
+/**
+ * Whether a message typed while a Bot works is handed to it for its next step: true only once the
+ * server has said so. Until then, and from a server that doesn't, it waits for the turn to end.
+ */
+export function useMidTurnMessages(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.midTurnMessages === true;
 }
 
 /** {@link offersMemory} for a route guard, which has the query client and no component. */

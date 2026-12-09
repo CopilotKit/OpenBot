@@ -1,4 +1,8 @@
-import type { SkinId, UserPreferences } from "@openbot/shared/user-preferences";
+import type {
+  ModelPickerChoice,
+  SkinId,
+  UserPreferences,
+} from "@openbot/shared/user-preferences";
 import {
   mutationOptions,
   type QueryClient,
@@ -152,6 +156,47 @@ export function saveUserPreferencesMutationOptions(
         userPreferencesQueryOptions(userId).queryKey,
         preferences,
       ),
+  });
+}
+
+/** Held while a model picker save is out, so its account sync can tell its own write from a stale read. */
+export const savePickerModeMutationKey = [
+  ...settingsKeys.all,
+  "preferences",
+  "modelPicker",
+] as const;
+
+/**
+ * Keep how the model picker offers models on this person's account, on every device they sign in
+ * from. Only against a server that keeps it (one whose preferences answer `modelPicker`): an older
+ * one refuses a preference it doesn't know, and there the browser's copy is all there is.
+ *
+ * The picker has already switched (lib/models/picker-mode.ts), so the cached preferences are patched
+ * to match while the save is out, after cancelling a read in flight that would land the old choice.
+ * A failed save leaves the choice in this browser, where it was made, and the next read of the
+ * account says what it keeps. The reply seeds the cache with what the server stored.
+ */
+export function savePickerModeMutationOptions(
+  queryClient: QueryClient,
+  userId: string | undefined,
+) {
+  const queryKey = userPreferencesQueryOptions(userId).queryKey;
+  return mutationOptions({
+    mutationKey: savePickerModeMutationKey,
+    mutationFn: (modelPicker: ModelPickerChoice): Promise<UserPreferences> => {
+      if (!userId) throw new Error("Sign in to save your preferences.");
+      return savePreferences(
+        { modelPicker },
+        "Could not save how the model picker offers models",
+      );
+    },
+    onMutate: async (modelPicker) => {
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData(queryKey);
+      if (previous)
+        queryClient.setQueryData(queryKey, { ...previous, modelPicker });
+    },
+    onSuccess: (preferences) => queryClient.setQueryData(queryKey, preferences),
   });
 }
 

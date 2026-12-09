@@ -195,12 +195,15 @@ test("Bots in the personal edition does not ask who else is in the organization"
   );
 });
 
-/** The first page of each of the roster's sections and of the hidden Bots, never the whole list. */
+/**
+ * The first page of each of the roster's sections and of the hidden Bots, never the whole list.
+ * Yours and Shared with you are read newest first, so a Bot just made heads Yours.
+ */
 function rosterFirstPages() {
   return [
     botPagesQueryOptions({ group: "pinned" }),
-    botPagesQueryOptions({ group: "mine" }),
-    botPagesQueryOptions({ group: "shared" }),
+    botPagesQueryOptions({ group: "mine", orderBy: "newest" }),
+    botPagesQueryOptions({ group: "shared", orderBy: "newest" }),
     botPagesQueryOptions({ group: "included" }),
     botPagesQueryOptions({ hidden: true }),
   ];

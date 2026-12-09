@@ -51,6 +51,7 @@ import {
   proactiveAllowedQueryOptions,
   proactiveSettingsQueryOptions,
   proactiveSuggestionsQueryOptions,
+  watchedSubject,
 } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { CHECK_IN_INTERVALS, intervalLabel } from "@/lib/routines/merged";
@@ -133,7 +134,7 @@ export function SuggestionsInbox({
         </PageRows>
       ) : (
         <PageEmpty icon={IconBulb} title="Nothing needs you right now">
-          When a Bot's check-in finds something that needs you, it shows up
+          When a Bot's proactivity finds something that needs you, it shows up
           here.
         </PageEmpty>
       )}
@@ -146,10 +147,28 @@ export function SuggestionsInbox({
  * admin turned check-ins off for them, or they turned them off for all their Bots.
  */
 export function useCheckInsBlocked(): string | null {
+  return blockedLabel(useProactivityOff());
+}
+
+/** Who turned proactivity off for a person: their admin, or they themselves; null while it is on. */
+export type ProactivityOff = "admin" | "self" | null;
+
+/**
+ * Who turned proactivity off for this person, whatever each Bot's own setting says, or null while it
+ * is on: their admin, or they themselves for all their Bots in Notifications.
+ */
+export function useProactivityOff(): ProactivityOff {
   const allowed = useQuery(proactiveAllowedQueryOptions());
   const preferences = useUserPreferences();
-  if (allowed.data === false) return "Turned off by your admin";
-  if (preferences.data?.proactive === "off") return "Off for all your Bots";
+  if (allowed.data === false) return "admin";
+  if (preferences.data?.proactive === "off") return "self";
+  return null;
+}
+
+/** What a proactive check's row says in place of when it runs next, while proactivity is off. */
+export function blockedLabel(off: ProactivityOff): string | null {
+  if (off === "admin") return "Turned off by your admin";
+  if (off === "self") return "Off for all your Bots";
   return null;
 }
 
@@ -186,18 +205,18 @@ export function ProactiveResearchSettings({
         canAdd ? (
           <Button onClick={() => setAdding(true)} size="sm" variant="ghost">
             <IconPlus />
-            Turn on check-ins
+            Turn on proactivity
           </Button>
         ) : null
       }
-      description="A Bot offers a check-in when you look at something together that keeps changing, like a document or your inbox. It reads that once a day, or as often as you choose, and tells you when something there needs you. It can only read: it can't send messages, change anything in an app, or use a browser or computer."
-      title="Check-ins"
+      description="A Bot offers to be proactive when you look at something together that keeps changing, like a document or your inbox. It reads that once a day, or as often as you choose, and tells you when something there needs you. It can only read: it can't send messages, change anything in an app, or use a browser or computer."
+      title="Proactivity"
     >
       {blocked ? (
         <p className="mt-1 max-w-prose text-muted-foreground text-sm">
           {blocked === "Off for all your Bots" ? (
             <>
-              You turned off check-ins for all your Bots in{" "}
+              You turned off proactivity for all your Bots in{" "}
               <Link
                 className="underline underline-offset-4"
                 to="/settings/notifications"
@@ -207,7 +226,7 @@ export function ProactiveResearchSettings({
               .
             </>
           ) : (
-            "Your admin turned off check-ins for you."
+            "Your admin turned off proactivity for you."
           )}
         </p>
       ) : null}
@@ -220,11 +239,11 @@ export function ProactiveResearchSettings({
           action={
             <Button onClick={() => setAdding(true)} size="sm" variant="outline">
               <IconPlus />
-              Turn on check-ins
+              Turn on proactivity
             </Button>
           }
           icon={IconRadar}
-          title="No check-ins yet"
+          title="No proactive checks yet"
         />
       ) : (
         <PageRows>
@@ -289,7 +308,7 @@ export function TurnOnResearchDialog({
     <Dialog onOpenChange={(next) => !next && onClose()} open>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Turn on check-ins</DialogTitle>
+          <DialogTitle>Turn on proactivity</DialogTitle>
           <DialogDescription>
             It reads the apps it can use in this conversation and tells you when
             something needs you.
@@ -419,7 +438,7 @@ export function TurnOnResearchDialog({
             size="sm"
             type="submit"
           >
-            Turn on check-ins
+            Turn on proactivity
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -502,6 +521,7 @@ export function SettingRow({
   const summary = `${intervalLabel(setting.intervalMinutes)} · Tells you · ${checkInStatus(setting, blocked)}`;
   const last = lastCheckInLine(setting.lastRun);
   const outcome = setting.lastRun?.outcome;
+  const subject = watchedSubject(setting.subject, botName);
   return (
     <Item
       render={
@@ -516,7 +536,7 @@ export function SettingRow({
       <ItemContent>
         {/* What it watches leads, where it watches one thing; the Bot is who watches it. */}
         <ItemTitle>
-          {setting.subject || botName}
+          {subject || botName}
           {label ? (
             <span className="font-normal text-muted-foreground text-xs">
               {label}
@@ -524,7 +544,7 @@ export function SettingRow({
           ) : null}
         </ItemTitle>
         <ItemDescription>
-          {setting.subject && showBot ? `${botName} · ${summary}` : summary}
+          {subject && showBot ? `${botName} · ${summary}` : summary}
         </ItemDescription>
         {last && (outcome === "skipped" || outcome === "failed") ? (
           <ItemDescription

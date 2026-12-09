@@ -14,6 +14,7 @@ import type { AuditFromParameter } from "./auditFromParameter";
 import type { AuditInitiatorKindsParameter } from "./auditInitiatorKindsParameter";
 import type { AuditIntentsParameter } from "./auditIntentsParameter";
 import type { AuditRuleParameter } from "./auditRuleParameter";
+import type { AuditSearchParameter } from "./auditSearchParameter";
 import type { AuditTargetIdParameter } from "./auditTargetIdParameter";
 import type { AuditTargetTypesParameter } from "./auditTargetTypesParameter";
 import type { AuditToolsParameter } from "./auditToolsParameter";
@@ -131,4 +132,10 @@ export type ListAuditEventsParams = {
    * Events before this moment.
    */
   to?: AuditToParameter;
+  /**
+   * Events holding this text anywhere, ignoring case, matched as itself: the event's stored names and ids (its type, what it was about, who or what started it and how they signed in), the words OpenBot's apps say for what it did, every text its payload holds (an app, a tool, a page, a file, a command, a rule, a reason), its Bot's name, and the name or address of the person it ran for. `_`, `-`, `.` and `/` in a stored name also read as spaces, so send email finds GMAIL_SEND_EMAIL. Leading and trailing spaces are ignored, and blank is no filter. It narrows the whole trail, not only the page an app has loaded. A server older than it ignores it, so an app sends it only where getDeployment says auditSearch.
+   * @maxLength 200
+   * @pattern ^[^\x00]*$
+   */
+  search?: AuditSearchParameter;
 };

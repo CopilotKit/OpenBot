@@ -1,12 +1,14 @@
 {
   "$schema": "./shared/release-policy.schema.json",
-  "version": "v1.2.12",
+  "version": "v1.2.14",
   "compatibility": {
     "launcherApi": 1,
     "configSchema": 1,
     "extensionApi": 1,
     "database": {
       "from": [
+        "0233_users_signup_reported",
+        "0226_close_moved_on_approvals",
         "0219_action_policy_rules",
         "0218_ai_connections_cloudflare",
         "0215_windows_computer_machines",
@@ -30,13 +32,15 @@
         "0082_routine_goal",
         "0077_channel_opening"
       ],
-      "to": "0226_close_moved_on_approvals",
+      "to": "0241_bot_browser_sign_ins_backfill",
       "rollbackCompatible": false
     },
     "intelligenceCapabilities": []
   },
   "upgrade": {
     "fromVersions": [
+      "v1.2.13",
+      "v1.2.12",
       "v1.2.11",
       "v1.2.10",
       "v1.2.9",

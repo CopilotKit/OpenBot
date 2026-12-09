@@ -281,6 +281,27 @@ function Layout() {
               options={{ title: "Reaching you" }}
             />
             <Stack.Screen
+              name="bot-proactivity"
+              options={{ title: "Proactivity" }}
+            />
+            <Stack.Screen
+              name="chief-of-staff"
+              options={{ title: "Chief of Staff" }}
+            />
+            <Stack.Screen
+              name="chief-of-staff-instructions"
+              options={{ title: "Instructions" }}
+            />
+            <Stack.Screen name="check-in-item" options={{ title: "" }} />
+            <Stack.Screen
+              name="item-feedback"
+              options={{
+                title: "Not useful",
+                ...SHEET,
+                sheetAllowedDetents: [0.7, SHEET_FULL],
+              }}
+            />
+            <Stack.Screen
               name="setup/ai"
               options={{ title: "Connect your AI" }}
             />
@@ -295,13 +316,10 @@ function Layout() {
             name="oauth/callback"
             options={{ headerShown: false, animation: "none" }}
           />
-          {/*
-           * A deleted account's receipt (app/deletion-receipt.tsx), signed in or not: the account, and the sign-in
-           * with it, is gone by the time it shows.
-           */}
+          {/* Only the way back to Home after a sign-out ended the browser's session there (Android). */}
           <Stack.Screen
-            name="deletion-receipt"
-            options={{ title: "Receipt" }}
+            name="signed-out"
+            options={{ headerShown: false, animation: "none" }}
           />
           {/* The component gallery, in development builds only (app/gallery.tsx). */}
           <Stack.Screen name="gallery" options={{ title: "Components" }} />

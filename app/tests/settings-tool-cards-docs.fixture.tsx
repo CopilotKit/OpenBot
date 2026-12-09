@@ -53,6 +53,21 @@ const guide = answered({
       ],
       tool: null,
     },
+    // A screen whose title starts with an article: its link reads "Open a Bot's page" (found in
+    // the end-to-end check, 7 Dec 2026, as "Open A Bot's page").
+    {
+      task: "Pause a Bot, or start it again",
+      screen: {
+        topic: "bot_page",
+        title: "A Bot's page",
+        path: "/bots/bot-scout",
+      },
+      open: ["Open **Bots** in the sidebar.", "Choose the Bot."],
+      steps: [
+        "Under **For you**, turn off **Active** to pause it. Nothing runs for you until you turn it back on.",
+      ],
+      tool: "manage_bot",
+    },
   ],
 });
 

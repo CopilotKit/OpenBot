@@ -327,8 +327,8 @@ export function PluginPage({
 }) {
   const paths = useManagePaths();
   // One person: adding and connecting are one step, and nothing here is about other people.
-  const personal =
-    useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
+  const personal = capabilities?.edition === "personal";
   // Whether this person may add apps, for the offer of an app's key version below.
   const role = useQuery(currentUserQueryOptions()).data?.role;
   // Whose vault a secret saved here goes into: each organization has its own.
@@ -578,6 +578,32 @@ export function PluginPage({
     !server.hostTokenEndpoint &&
     !server.hasCredential;
   const title = entry?.title ?? server?.title ?? key;
+  /*
+   * WHO MAY MARK IT REACHED AS THE PERSON, through the app OpenBot is part of: an organization's
+   * admin, on a server added by its address, where the deployment can (`hostTokenApps`), on its own
+   * screen (`HostTokenPage`). Not on one marked with an Entra scope, which replaceApp refuses beside
+   * it. One already marked can always be changed or stopped, even where the deployment no longer has
+   * the key, since replaceApp still takes the mark away there.
+   *
+   * A SERVER WITH A KEY IS TOLD, NOT OFFERED. replaceApp keeps a key the server has when none is
+   * sent and refuses hostToken beside it, so the way there is removing the server, which retires its
+   * key, and adding it again with a token endpoint.
+   */
+  const mayMark =
+    !personal &&
+    isOrganizationAdmin(role) &&
+    server?.source === "address" &&
+    !server.entraScope;
+  const hostTokenHere =
+    mayMark &&
+    capabilities?.hostTokenApps === true &&
+    auth === "deployment-bearer";
+  const offerHostToken = hostTokenHere && !server?.hasCredential;
+  const keyBlocksHostToken = hostTokenHere && server?.hasCredential === true;
+  const changeHostToken = mayMark && auth === "person-host";
+  const hostTokenScreen = (
+    <Link params={{ key }} to="/admin/plugins/$key/host-token" />
+  );
 
   /* Bound once because the brokered row below is told it twice — once inside the whole
      disconnected sentence and once on its own — and two copies of it would drift. */
@@ -1228,11 +1254,13 @@ export function PluginPage({
 
             {auth === "person-host" ? (
               /*
-               * Nothing to click, as with Entra above. The token endpoint is set when the server is
-               * added by URL, and each call swaps a signed statement about the asking person for a
-               * token there.
+               * Each call swaps a signed statement about the asking person for a token at the token
+               * endpoint. An admin changes the endpoint or stops it on its screen (`HostTokenPage`).
                */
-              <Item size="sm">
+              <Item
+                {...(changeHostToken ? { render: hostTokenScreen } : {})}
+                size="sm"
+              >
                 <ItemContent>
                   <ItemTitle>How this is reached</ItemTitle>
                   <ItemDescription>
@@ -1247,6 +1275,9 @@ export function PluginPage({
                   <span className="text-muted-foreground text-xs">
                     {endpointHost(server?.hostTokenEndpoint)}
                   </span>
+                  {changeHostToken ? (
+                    <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                  ) : null}
                 </ItemActions>
               </Item>
             ) : null}
@@ -1275,6 +1306,42 @@ export function PluginPage({
                         : "Not set"}
                   </span>
                   <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                </ItemActions>
+              </Item>
+            ) : null}
+
+            {offerHostToken ? (
+              /*
+               * The other way to reach a server added by its address, where OpenBot is part of
+               * another app that signs people in: as each person, on a token that app issues.
+               */
+              <Item render={hostTokenScreen} size="sm">
+                <ItemContent>
+                  <ItemTitle>Reach as the person asking</ItemTitle>
+                  <ItemDescription>
+                    Use a token the app OpenBot is part of issues for each
+                    person, instead of one for everybody.
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <span className="text-muted-foreground text-xs">Off</span>
+                  <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                </ItemActions>
+              </Item>
+            ) : null}
+
+            {keyBlocksHostToken ? (
+              /* Read-only: the server refuses it beside a key, and says how to get there. */
+              <Item size="sm">
+                <ItemContent>
+                  <ItemTitle>Reach as the person asking</ItemTitle>
+                  <ItemDescription className="line-clamp-none">
+                    Not while it has an access token. Remove it, which retires
+                    the token, and add it again with a token endpoint.
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <span className="text-muted-foreground text-xs">Off</span>
                 </ItemActions>
               </Item>
             ) : null}

@@ -471,6 +471,21 @@
 }
 
 /*
+ * A Card a Bot draws is a card: it stands on the card surface, as the gallery's charts and every card
+ * in the app do. CopilotKit's Card fills itself only when the Bot names a background, so a Card in
+ * the conversation was transparent, a border round the panel's colour, and in the side panel it
+ * looked like a hole. A background the Bot names is an inline style and still wins; a Card drawn as
+ * a section or a transparent one, and a Card inside another, stay unfilled.
+ */
+.a2ui-surface
+[data-a2ui-card="top"]:not(
+  [data-a2ui-card-variant="section"],
+  [data-a2ui-card-variant="transparent"]
+) {
+  background-color: var(--card);
+}
+
+/*
  * Markdown and code in an interface a Bot generates are drawn by a reply's renderer (see
  * lib/copilot/a2ui-markdown.tsx), inside a surface that also carries CopilotKit's own stylesheet.
  * That stylesheet is in no layer, so its heading sizes, and the `color: inherit` it gives every
@@ -490,10 +505,13 @@
 
 /*
  * The frame CopilotKit draws around an interface in the conversation has a fixed light grey border,
- * which in the dark theme was a bright ring around the card. It takes the app's border colour.
+ * which in the dark theme was a bright ring around the card. It takes the app's border colour, and
+ * stands on the card surface as the gallery's charts and cards beside it do, rather than showing the
+ * panel through.
  */
 [data-generative-ui-chat-surface] {
   border-color: var(--border);
+  background-color: var(--card);
 }
 
 /*
@@ -640,51 +658,6 @@
       opacity: 0;
     }
   }
-}
-
-/*
- * A conversation under its Bot in the Bots panel with something new in it (`ChannelItemContent`, a
- * row with no orb of its own): two short arcs, like a phone ringing, coming out of the title (a
- * Bot's own orb is bolded instead, but this row has none). They are drawn round a point in the title's first
- * letter (4.5px in, at the line's middle) and sit at that letter's upper-left corner, as the orb's
- * sit at the orb's: the same 60° about twenty past ten. Their shape is the orb's, scaled to the letter:
- * the near arc 2.25px clear of the letter's corner (6.6px out), as the orb's is of the orb's edge,
- * the far one 3px past it, so the pair reads as short as it does round an orb. Drawn at the orb's
- * radii, with no orb inside, they read long and flat, and from below the title's start, not out of
- * it. In the dot's color (`--primary`: near black in light, near white in dark), the far arc a
- * shade fainter and half the weight, both fading out at their ends as the orb's do. They reach
- * 1-2px above the line, into the row's own padding, and about 8px before the title, clear of the
- * Bot's guide line. The box hangs off a place of no width before the title.
- */
-.waiting-arcs-left {
-  /* How far the far arc reaches from the centre, which is the box's right foot. */
-  --arcs-reach: 12.85px;
-  position: absolute;
-  right: -4.5px;
-  top: calc(50% - var(--arcs-reach));
-  width: var(--arcs-reach);
-  height: var(--arcs-reach);
-  pointer-events: none;
-  background: radial-gradient(
-    circle at var(--arcs-reach) var(--arcs-reach),
-    transparent 8.35px,
-    var(--primary) 8.85px 9.85px,
-    transparent 10.35px 11.35px,
-    color-mix(in oklab, var(--primary) 75%, transparent) 11.85px 12.35px,
-    transparent var(--arcs-reach)
-  );
-  -webkit-mask-image: conic-gradient(
-    from 280deg at var(--arcs-reach) var(--arcs-reach),
-    transparent 0deg,
-    #000 9deg 51deg,
-    transparent 60deg
-  );
-  mask-image: conic-gradient(
-    from 280deg at var(--arcs-reach) var(--arcs-reach),
-    transparent 0deg,
-    #000 9deg 51deg,
-    transparent 60deg
-  );
 }
 
 /*

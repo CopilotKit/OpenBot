@@ -12,7 +12,7 @@ A Bot asks you before some actions. What asks is decided in this order, and the 
 4. **Extra vigilant**, your own switch in Settings → Approvals. It is off unless you turn
    it on, in both editions.
 
-A task started from a check-in asks before every change, whatever the above says.
+A task started from something proactivity found asks before every change, whatever the above says.
 
 ## Answering a card
 
@@ -133,6 +133,19 @@ commands it runs there, are not account actions and don't ask unless Extra vigil
 Auto-review or a rule says so. A folder on your own computer is different: the OpenBot desktop app
 asks before every edit or command in it, and **Commands on your computer** in Settings → Approvals
 can refuse commands there altogether. Settings → Approvals says this above its switches.
+
+## When a Bot asks by itself
+
+A Bot you connect can stop its own run to ask you before it uses one of its tools, as an agent
+harness's own approval gate does. It isn't one of OpenBot's cards. The conversation says the Bot
+**asks before it goes on**, with the tool it wants to use and what it would give it:
+
+- **Allow** lets it go on.
+- **Don't allow** tells it no.
+
+Your answer goes to the Bot as the run's resume, the way AG-UI carries one. It isn't saved as a rule,
+and nothing else is allowed by it. When the Bot gave the question a time limit and it has passed, the
+card says it waited too long, and **Carry on without it** lets it go on without the answer.
 
 ## What isn't recognized
 

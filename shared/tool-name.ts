@@ -19,6 +19,7 @@ import {
   ARTIFACT_VERSIONS_TOOL,
   artifactShareAsk,
 } from "./artifacts/tools";
+import { READ_BOT_FINDINGS_TOOL } from "./bot-findings";
 import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
 import { CURRENT_TIME_TOOL } from "./clock";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
@@ -746,6 +747,14 @@ function approvalParts(action: {
   // A file on the Bot's own computer by its path, as its step names it, not the folder it is in.
   const path = computerFile(action.target);
   if (path) return { action: words, place: path, joiner: "" };
+  /*
+   * A command on the Bot's own computer, whose scope is its `workspace` (`approvalScopeOf` on the
+   * server), by whose computer it is. FOUND IN DOGFOODING (8 Dec 2026): on OpenBot Cloud the card
+   * read "Run a command on workspace" above a reason about the home folder and ~/.ssh, and the
+   * person took it for a folder on their own computer, which no Bot there can reach.
+   */
+  if (action.toolRef.startsWith("computer_") && action.scope === "workspace")
+    return { action: words, place: "its computer", joiner: "on" };
   return { action: words, place: action.scope, joiner: "on" };
 }
 
@@ -1265,6 +1274,8 @@ const CONTROL_WORDS: Record<string, string> = {
  * (`target.element`), never the ref and snapshot the model cited. Undefined for any other action.
  */
 function browserAction(toolRef: string, target: unknown): string | undefined {
+  const own = ownBrowserAction(toolRef, target);
+  if (own) return own;
   const base = BROWSER_ACTIONS[toolRef];
   if (!base) return undefined;
   const element =
@@ -1283,6 +1294,39 @@ function browserAction(toolRef: string, target: unknown): string | undefined {
   }
   if (toolRef === "computer_type" && name) return `fill in “${clipName(name)}”`;
   return base;
+}
+
+/**
+ * A Bot's step in the person's own signed-in browser (`own-browser/<action>`), on the site it acts
+ * on: "use your browser on copilotkit.ai", "click the button “Send” in your browser on
+ * copilotkit.ai". It always says "your browser", so the card never reads as the Bot's own.
+ */
+function ownBrowserAction(
+  toolRef: string,
+  target: unknown,
+): string | undefined {
+  if (!toolRef.startsWith("own-browser/")) return undefined;
+  const action = toolRef.slice("own-browser/".length);
+  const element =
+    target && typeof target === "object"
+      ? (target as { element?: { role?: unknown; name?: unknown } }).element
+      : undefined;
+  const name =
+    typeof element?.name === "string"
+      ? element.name.replace(/\s+/g, " ").trim()
+      : "";
+  const role =
+    typeof element?.role === "string" ? CONTROL_WORDS[element.role] : undefined;
+  if (action === "click") {
+    if (name)
+      return `click ${role ? `the ${role} ` : ""}“${clipName(name)}” in your browser`;
+    return "click in your browser";
+  }
+  if (action === "type")
+    return name
+      ? `fill in “${clipName(name)}” in your browser`
+      : "type in your browser";
+  return "use your browser";
 }
 
 /** A control's label, short enough for a title. */
@@ -1449,6 +1493,11 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   ask_person: { running: "Asking you", done: "Asked you" },
   message_bot: { running: "Asking another Bot", done: "Asked another Bot" },
   [SUBAGENT_TOOL]: { running: "Working on a subtask", done: "Ran a subtask" },
+  // What the person's other Bots found: their open items, last proactive run and routine results.
+  [READ_BOT_FINDINGS_TOOL]: {
+    running: "Reading what your Bots found",
+    done: "Read what your Bots found",
+  },
   [DELEGATE_TOOL]: { running: "Starting a task", done: "Started a task" },
   [FOLLOW_UP_TOOL]: {
     running: "Telling a task more",
@@ -1687,6 +1736,34 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   computer_screenshot: {
     running: "Taking a screenshot",
     done: "Took a screenshot",
+  },
+
+  // The person's own signed-in browser, through OpenBot Recorder. Every step says whose browser it is.
+  // Deprecated (8 Dec 2026): no Bot is offered these any more; kept so a call already in a
+  // conversation still reads in words.
+  openbot_own_browser_open: {
+    running: "Opening a page in your browser",
+    done: "Opened a page in your browser",
+    attempted: "Open a page in your browser",
+    failed: "Didn't open a page in your browser",
+  },
+  openbot_own_browser_read: {
+    running: "Reading a page in your browser",
+    done: "Read a page in your browser",
+    attempted: "Read a page in your browser",
+    failed: "Didn't read a page in your browser",
+  },
+  openbot_own_browser_click: {
+    running: "Clicking in your browser",
+    done: "Clicked in your browser",
+    attempted: "Click in your browser",
+    failed: "Didn't click in your browser",
+  },
+  openbot_own_browser_type: {
+    running: "Typing in your browser",
+    done: "Typed in your browser",
+    attempted: "Type in your browser",
+    failed: "Didn't type in your browser",
   },
 
   // A person's Windows computer, which they and their Bot take turns on. Its programs are "programs":

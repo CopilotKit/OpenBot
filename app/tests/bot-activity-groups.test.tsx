@@ -258,7 +258,7 @@ test("lists the Bot's threads by state: needs you, working, scheduled, done, fai
   expect(rows.Recurring).toEqual([
     "Morning digest",
     "Routines",
-    "Unpaid invoicesCheck-in",
+    "Unpaid invoicesProactive",
     "Watch OpenBot releases",
   ]);
   expect(view.queryByText("Task other")).toBeNull();

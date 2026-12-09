@@ -418,4 +418,64 @@ describe("the primitives keep the look", () => {
       expect(has(file, "bg-card")).toBe(true);
     },
   );
+
+  /*
+   * Keyboard focus is a solid ring in `ring`, drawn outside the control (docs/design-system.md,
+   * Primitives). shadcn's half-strength `ring-ring/50` is under the 3:1 a focus ring needs, and an
+   * invalid field's `ring-destructive/20` halo hid the focus ring of the field that needed it most.
+   */
+  const FIELDS = [
+    "input.tsx",
+    "textarea.tsx",
+    "select.tsx",
+    "input-group.tsx",
+    "combobox.tsx",
+  ];
+
+  test.each(FIELDS)(
+    "%s: keyboard focus is a solid ring in --ring, 4px in all",
+    (file) => {
+      const focus = classes(source(file)).filter((name) =>
+        /(^|:)focus-(visible|within):|:focus-visible\]:/.test(name),
+      );
+      expect(focus.some((name) => name.endsWith(":ring-ring"))).toBe(true);
+      expect(focus.some((name) => name.endsWith(":ring-3"))).toBe(true);
+      expect(focus.some((name) => name.endsWith(":border-ring"))).toBe(true);
+    },
+  );
+
+  test.each(FIELDS)(
+    "%s: no faded focus ring, and no halo that hides it",
+    (file) => {
+      const faded = classes(source(file)).filter((name) =>
+        /(^|:)ring-(ring|destructive)\/\d+$/.test(name),
+      );
+      expect(faded).toEqual([]);
+    },
+  );
+
+  // The UI kit draws an invalid field on its own surface, marked by its edge and the message under
+  // it: no fill.
+  test.each(FIELDS)(
+    "%s: an invalid field has a destructive edge and no fill",
+    (file) => {
+      const invalid = classes(source(file)).filter((name) =>
+        name.includes("invalid"),
+      );
+      expect(invalid.some((name) => name.endsWith(":border-destructive"))).toBe(
+        true,
+      );
+      expect(invalid.filter((name) => /:bg-destructive/.test(name))).toEqual(
+        [],
+      );
+    },
+  );
+
+  test("a field inside a combobox has a control's corner", () => {
+    const chips = /function ComboboxChips[\s\S]*?cn\(\s*"([^"]*)"/.exec(
+      source("combobox.tsx"),
+    )?.[1];
+    expect(chips?.split(/\s+/)).toContain("rounded-md");
+    expect(chips?.split(/\s+/)).not.toContain("rounded-lg");
+  });
 });

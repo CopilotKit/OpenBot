@@ -369,6 +369,16 @@ describe.skipIf(!asked)("the docs card", () => {
               docs: [],
             });
 
+            // how_do_i's links name each screen in sentence case: "Open a Bot's page", never
+            // "Open A Bot's page" (found in the end-to-end check, 7 Dec 2026).
+            const links = await page
+              .locator('[data-part="guide-done"] [data-screen-link]')
+              .allTextContents();
+            expect(links.map((link) => link.trim())).toEqual([
+              "Open Scout's Routines",
+              "Open a Bot's page",
+            ]);
+
             // Read more is drawn as every settings card's link is: primary, medium, small, not
             // underlined until hovered. Its arrow is a link out of OpenBot's, not a screen's chevron.
             const looks = await page.evaluate(() => {

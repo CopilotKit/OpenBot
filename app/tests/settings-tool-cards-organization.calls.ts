@@ -98,7 +98,7 @@ const APPROVE: OrgChange = {
     { label: "Give Gmail to Scout", before: "Waiting", after: "Approved" },
   ],
   affected: {
-    summary: "Sam Ortiz gets what they asked for, right away",
+    summary: "Sam Ortiz gets what they asked for, right away.",
     count: 1,
     people: [{ ...SAM, effect: "gains" }],
   },
@@ -110,7 +110,7 @@ const EVERY_BOT: OrgChange = {
   summary: "Give Gmail to every Bot",
   changes: [{ label: "Every Bot", before: "Off", after: "On" }],
   affected:
-    "Every Bot in Northwind Freight, Bots made later included, gets every Gmail action. What changes something still asks first",
+    "Every Bot in Northwind Freight, Bots made later included, gets every Gmail action. What changes something still asks first.",
 };
 
 const OWNER_GRANTS: OrgChange = {
@@ -124,7 +124,7 @@ const OWNER_GRANTS: OrgChange = {
       after: "On",
     },
   ],
-  affected: "Everyone in Northwind Freight who owns a Bot can give it Gmail",
+  affected: "Everyone in Northwind Freight who owns a Bot can give it Gmail.",
 };
 
 const ACCOUNT_MODE: OrgChange = {
@@ -139,7 +139,7 @@ const ACCOUNT_MODE: OrgChange = {
     },
   ],
   affected:
-    "3 people's own accounts are disconnected. Every Bot with Gmail acts as the shared account once it's connected on the app's card",
+    "3 people's own accounts are disconnected. Every Bot with Gmail acts as the shared account once it's connected on the app's card.",
 };
 
 const TEAM_GRANTS: OrgChange = {
@@ -147,7 +147,7 @@ const TEAM_GRANTS: OrgChange = {
   after: { app: GMAIL.id, teams: ["team_ops"] },
   summary: "Give Gmail to Ops",
   changes: [{ label: "Teams", before: "No team", after: "Ops" }],
-  affected: "People in Ops can be given Gmail for their Bots",
+  affected: "People in Ops can be given Gmail for their Bots.",
 };
 
 const LOSING = {
@@ -168,7 +168,7 @@ const TURN_OFF: OrgChange = {
   changes: [{ label: "On for everyone", before: "On", after: "Off" }],
   affected: {
     summary:
-      "Everyone in Northwind Freight loses Gmail: nobody can connect it, everybody's connection to it ends, and 6 Bots lose its tools. These people own those Bots",
+      "Everyone in Northwind Freight loses Gmail: nobody can connect it, everybody's connection to it ends, and 6 Bots lose its tools. These people own those Bots.",
     count: 3,
     people: [
       { ...SAM, effect: "loses" },
@@ -205,7 +205,7 @@ const PUBLISH: OrgChange = {
     { label: "JavaScript", before: null, after: CODE.javascript },
   ],
   affected:
-    "Everyone whose Bots display it: every Bot in Northwind Freight but 1 Bot held back can put this code in front of the people it talks to",
+    "Everyone whose Bots display it: every Bot in Northwind Freight but 1 Bot held back can put this code in front of the people it talks to.",
 };
 
 const SAVE: OrgChange = {
@@ -236,7 +236,8 @@ const SAVE: OrgChange = {
     },
     { label: "CSS", before: null, after: ".eta { display: flex; gap: 6px; }" },
   ],
-  affected: "Nobody yet. A draft shows only in Playground until it's published",
+  affected:
+    "Nobody yet. A draft shows only in Playground until it's published.",
 };
 
 const COMPONENT_BOTS: OrgChange = {
@@ -244,7 +245,7 @@ const COMPONENT_BOTS: OrgChange = {
   after: { component: WEATHER.name, bot: "scout", allowed: true },
   summary: "Let Scout display Weather",
   changes: [{ label: "Scout can display it", before: "No", after: "Yes" }],
-  affected: "Everyone who talks to Scout, once Weather is published",
+  affected: "Everyone who talks to Scout, once Weather is published.",
 };
 
 const RENAME: OrgChange = {
@@ -254,7 +255,7 @@ const RENAME: OrgChange = {
   changes: [
     { label: "Name", before: ORGANIZATION, after: "Northwind Freight Lines" },
   ],
-  affected: "Everyone in Northwind Freight sees the new name",
+  affected: "Everyone in Northwind Freight sees the new name.",
 };
 
 const DEFAULT_AI: OrgChange = {
@@ -269,7 +270,7 @@ const DEFAULT_AI: OrgChange = {
     },
   ],
   affected:
-    "Everyone in Northwind Freight: Bots run on it whenever nobody picked a model, and what they use is billed to it",
+    "Everyone in Northwind Freight: Bots run on it whenever nobody picked a model, and what they use is billed to it.",
 };
 
 const REVOKE: OrgChange = {
@@ -278,7 +279,7 @@ const REVOKE: OrgChange = {
   summary: "Revoke the key OpenAI · default",
   changes: [{ label: "OpenAI · default", before: "In use", after: "Revoked" }],
   affected:
-    "Everyone in Northwind Freight: Bots that run on this key stop answering until another key is added. It can't be undone",
+    "Everyone in Northwind Freight: Bots that run on this key stop answering until another key is added. It can't be undone.",
 };
 
 const RESET: OrgChange = {
@@ -294,7 +295,7 @@ const RESET: OrgChange = {
   ],
   affected: {
     summary:
-      "Sam Ortiz loses what was open on it, and any work in progress there stops",
+      "Sam Ortiz loses what was open on it, and any work in progress there stops. It can't be undone.",
     count: 1,
     people: [{ ...SAM, effect: "changes" }],
   },
@@ -309,7 +310,7 @@ const STOP: OrgChange = {
   ],
   affected: {
     summary:
-      "Priya Nair's Bots stop what they were doing on them. They start again when next needed",
+      "Priya Nair's Bots stop what they were doing on them. They start again when next needed.",
     count: 1,
     people: [{ ...PRIYA, effect: "changes" }],
   },
@@ -327,7 +328,7 @@ const CANCEL: OrgChange = {
     { label: "Invitation", before: "Member of Northwind Freight", after: null },
   ],
   affected: {
-    summary: "lena.koch@northwind.example can't join with it any more",
+    summary: "lena.koch@northwind.example can't join with it any more.",
     count: 1,
     people: [
       {
@@ -346,7 +347,7 @@ const DELETE_TEAM: OrgChange = {
   changes: [{ label: "Team", before: "Sales EMEA", after: null }],
   affected: {
     summary:
-      "Everyone in Sales EMEA (3 people) loses what the team was given, such as its Bots. They stay in the organization. It can't be undone",
+      "Everyone in Sales EMEA (3 people) loses what the team was given, such as its Bots. They stay in the organization. It can't be undone.",
     count: 3,
     people: [
       { ...PRIYA, effect: "loses" },
@@ -362,7 +363,7 @@ const LEAVE: OrgChange = {
   summary: "Leave Sales",
   changes: [{ label: "You", before: "Member", after: null }],
   affected: {
-    summary: "You lose what Sales was given, such as its Bots",
+    summary: "You lose what Sales was given, such as its Bots.",
     count: 1,
     people: [{ ...TOM, effect: "leaves" }],
   },

@@ -23,8 +23,11 @@ type Picked = { uri: string; name: string; mimeType: string; image: boolean };
 
 /**
  * Files for the next message in a chat, as the web app's message box holds them: each one uploads
- * as soon as it is picked, and the server holds it for the person's next message there, so sending
- * needs nothing more. Removing one takes it back off the server.
+ * as soon as it is picked, and the server holds it for the person's next message there. The message
+ * names none of them: where the server says `attachmentsSentWithMessage`, it sends what it holds
+ * with the message, and only then is attaching offered (held-files.ts). Send waits while one is
+ * still uploading, since the server holds a file only once it is up. Removing one takes it back off
+ * the server.
  */
 export function useChatFiles(channelId: string) {
   const [files, setFiles] = useState<(ComposerFile & { id?: string })[]>([]);
@@ -42,6 +45,14 @@ export function useChatFiles(channelId: string) {
         allowsMultipleSelection: true,
         selectionLimit: room,
         quality: 0.85,
+        /*
+         * A camera photo is HEIC on an iPhone, a type OpenBot does not take (the server refuses it,
+         * as Claude's and OpenAI's APIs do). Since expo-image-picker 17 the picker hands the photo over as it is stored
+         * (`.current`); asking for the most compatible representation has iOS give a JPEG instead,
+         * as the web app's file input gets from Safari. Android ignores it.
+         */
+        preferredAssetRepresentationMode:
+          ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
       });
       if (result.canceled) return [];
       return result.assets.map((asset, index) => ({

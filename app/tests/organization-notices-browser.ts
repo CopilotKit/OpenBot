@@ -461,6 +461,7 @@ const PREFERENCES = GetPreferencesResponse.parse({
   narration: null,
   skin: "openbot",
   proactive: "on",
+  modelPicker: null,
 });
 
 /** The vendored marks as data URIs, as Vite's `import.meta.glob` hands them to `@/lib/marks`. */
