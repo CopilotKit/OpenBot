@@ -459,6 +459,20 @@ agent_app = create_strands_app(
 `strands_agent` is your Strands `Agent`, and the other arguments are your own. Choose **AWS Strands**
 in New Bot.
 
+### AWS Strands Harness
+
+OpenBot also publishes Amazon's Strands agent harness as a Bot, the image
+`ghcr.io/copilotkit/openbot-agent-strands-harness`. It is the Strands agent with Amazon's harness
+assembled on it, which keeps a long conversation inside the model's context by itself. It already
+hands OpenBot's role and tool guidance to the model, so it needs no snippet. Run it, and choose
+**AWS Strands Harness** in New Bot with its address (it listens on port 4217).
+
+The harness's own tools (shell, file edits, web fetch and search, subagents) are off, and so are its
+own memory, skills and sessions: a Bot acts only through the tools OpenBot grants it, under OpenBot's
+approvals and audit, and its memory and skills come from OpenBot. Its model is OpenBot's, through
+the server, unless `STRANDS_HARNESS_MODEL` names one it reaches itself, as `provider/name` or an
+Amazon Bedrock model id, with the credentials of the process it runs in.
+
 ## A2A agents through the AG-UI A2A middleware
 
 `@ag-ui/a2a-middleware` puts its own prompt in place of a run's first system message, and its
