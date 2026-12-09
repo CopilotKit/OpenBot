@@ -1,7 +1,7 @@
 # Using OpenBot
 
 The everyday things: starting a conversation, finding a Bot or a conversation, writing to a Bot while it works, opening the canvas
-again, signing a Bot in to a site, waking your Windows computer, moving around, reporting a bug, bringing your history over, and deleting your account. What a
+again and making it wider, signing a Bot in to a site, waking your Windows computer, moving around, reporting a bug, bringing your history over, and deleting your account. What a
 Bot has, and where each part is set, is in [How OpenBot works](how-openbot-works.md).
 
 ## Home
@@ -56,6 +56,21 @@ When a Bot stops to ask you before it uses a tool, see
 When a Bot draws in the canvas, the conversation's header gets a canvas button beside the
 Computer's. Press it (**Open canvas**) to bring the canvas back once its card has scrolled away,
 after a reload too.
+
+## Make the canvas wider or narrower
+
+The canvas, an artifact and the Computer open in a panel beside the conversation.
+Drag the line between the conversation and the panel to make the panel wider or narrower; both
+reflow as you drag. The conversation keeps at least 400 pixels and the panel 320.
+
+- **Double-click** the line to put the panel back at its usual width.
+- **From the keyboard**, press Tab until the line is focused, then use the left and right arrows.
+  Home and End take it as far as it goes either way.
+- The width is kept on this device for each kind of panel, after a reload too: widening the
+  Computer doesn't widen the canvas.
+
+On a window too narrow for both, the panel opens over the conversation instead, and has no line to
+drag.
 
 ## Sign a Bot in to a site
 
