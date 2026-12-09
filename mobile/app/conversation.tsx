@@ -50,6 +50,7 @@ import {
 import { decideApproval } from "../src/api/generated/approvals/approvals";
 import { callComponentFunction } from "../src/api/generated/components/components";
 import {
+  carryOnConversation,
   listConversationMembers,
   listConversationMessages,
   listRefusedTurns,
@@ -631,6 +632,24 @@ export function Conversation({
     carryOn.setAsk((said) => sendAsPerson.current(said));
     return () => carryOn.setAsk(null);
   }, [carryOn]);
+  // The server carries the Bot on once the cards' apps are ready, with nothing sent as the person (../src/carry-on.ts).
+  useEffect(() => {
+    if (!channelId || !agentId) return;
+    carryOn.setResume(async (apps, stepIds) => {
+      const { started } = await carryOnConversation(
+        ORGANIZATION_ID,
+        channelId,
+        {
+          botId: agentId,
+          apps,
+          toolCallIds: stepIds,
+        },
+      );
+      readAgain(KINDS.conversations);
+      return started;
+    });
+    return () => carryOn.setResume(null);
+  }, [carryOn, channelId, agentId]);
   // Whether the socket has gone quiet on a live run: true until it carries an event, and QUIET_MS after its last.
   const [quiet, setQuiet] = useState(true);
   // When the last run's end was heard (nextInOrder): a read numbered after it was made after the run ended.
