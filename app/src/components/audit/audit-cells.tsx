@@ -11,7 +11,6 @@ import {
   type ConnectPrompt,
   readConnectPrompt,
 } from "@openbot/shared/connect-prompt";
-import { isOpenBotActor } from "@openbot/shared/openbot-actor";
 import { connectorName, humanise, inFolder } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -26,6 +25,7 @@ import {
   type AuditOutcome,
   changeOutcomeOf,
   outcomeOf,
+  startedByKindOf,
 } from "@/lib/audit/outcome";
 import { silenceOf } from "@/lib/audit/silence";
 import { turnedAwayLine } from "@/lib/audit/turned-away";
@@ -520,24 +520,6 @@ export function botText(event: AuditEvent, nameFor: NameFor): string {
 }
 
 /**
- * What started a row. Two kinds of row are OpenBot's own change: a configuration row that names
- * OpenBot as its actor (`openbot:always-on`), and a component a build brought, published on arrival
- * (the only publish row with a `note`). Rows written before the server recorded that say a person
- * started them, and the trail cannot be rewritten, so they are read that way here. A row the server
- * says something other than a person started keeps what it says.
- */
-function initiatorKindOf(event: AuditEvent): string | undefined {
-  if ((event.initiatorKind ?? "person") !== "person")
-    return event.initiatorKind;
-  const ownChange =
-    (event.eventType === "configuration.changed" &&
-      isOpenBotActor(event.payload?.actor)) ||
-    (event.eventType === "component.published" &&
-      typeof event.payload?.note === "string");
-  return ownChange ? "deployment" : event.initiatorKind;
-}
-
-/**
  * The person a row says started it, by the email the server records in `payload.by`, else the
  * address the page found for the person whose authority it ran on (`startedBy`). The row carries no
  * name, so the email is what every row can name. Undefined when the row names nobody.
@@ -611,16 +593,46 @@ export function startedByText(
   deployment = "this deployment",
   viewer?: string | null,
 ): string {
-  switch (initiatorKindOf(event)) {
-    case "routine":
-      return "A routine";
+  const kind = startedByKindOf(event);
+  switch (kind) {
     case "handoff": {
       const by = event.initiatorId
         ? `Handed on by ${nameFor(event.initiatorId)}`
-        : "Handed on";
+        : startedByKindText(kind, deployment);
       const began = chainBeganWith(event.payload?.origin);
       return began ? `${by}, started by ${began}` : by;
     }
+    case "routine":
+    case "memory":
+    case "responsibility":
+    case "directory":
+    case "unknown":
+    case "deployment":
+      return startedByKindText(kind, deployment);
+    default: {
+      const person = personOf(event);
+      if (!person) return "A person";
+      return viewer && person.toLowerCase() === viewer.trim().toLowerCase()
+        ? "You"
+        : person;
+    }
+  }
+}
+
+/**
+ * What Started by says for a kind of start (`startedByKindOf`), without what one row adds: who handed
+ * it on, which person. The personal edition's Activity offers these in its Started by filter where
+ * the server filters by them (`startedBy`), and a person there is the one person whose OpenBot it is.
+ */
+export function startedByKindText(
+  kind: string,
+  deployment = "this deployment",
+): string {
+  switch (kind) {
+    case "routine":
+      return "A routine";
+    case "handoff":
+      return "Handed on";
     case "memory":
       return "A memory source";
     case "responsibility":
@@ -632,13 +644,8 @@ export function startedByText(
       return NOT_RECORDED;
     case "deployment":
       return atStart(deployment);
-    default: {
-      const person = personOf(event);
-      if (!person) return "A person";
-      return viewer && person.toLowerCase() === viewer.trim().toLowerCase()
-        ? "You"
-        : person;
-    }
+    default:
+      return "You";
   }
 }
 

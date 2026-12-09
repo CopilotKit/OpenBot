@@ -49,6 +49,7 @@ export const Channel = memo(function Channel({
   view = "detailed",
   avatar = true,
   layout = "sidebar",
+  detail,
   "data-slot": slot,
 }: {
   channelId: string;
@@ -80,6 +81,8 @@ export const Channel = memo(function Channel({
    * Conversations page: taller, on the column's edge, with a divider between it and the next.
    */
   layout?: "sidebar" | "page";
+  /** Compact only: a search result's second line, its Bot and where the search was found. */
+  detail?: string;
   /** Names the row's link for tests, as under its Bot in the Bots panel. Draws nothing. */
   "data-slot"?: string;
 }) {
@@ -130,7 +133,9 @@ export const Channel = memo(function Channel({
                   // the column's edge, under the title, with a rounded hover like its other rows.
                   "min-h-14 rounded-md px-2 py-3 [contain-intrinsic-size:auto_3.5rem]"
                 : view === "compact"
-                  ? "px-2.5 rounded-lg py-1.5 [contain-intrinsic-size:auto_2rem]"
+                  ? detail
+                    ? "px-2.5 rounded-lg py-1.5 [contain-intrinsic-size:auto_3.75rem]"
+                    : "px-2.5 rounded-lg py-1.5 [contain-intrinsic-size:auto_2rem]"
                   : "px-2.5 rounded-lg py-2 [contain-intrinsic-size:auto_3.25rem]",
             )}
             activeProps={{
@@ -153,6 +158,7 @@ export const Channel = memo(function Channel({
               revealing={revealed.typing}
               view={view}
               avatar={avatar}
+              detail={detail}
             />
           </Link>
         </ContextMenuTrigger>

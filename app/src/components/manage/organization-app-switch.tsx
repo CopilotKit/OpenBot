@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { RemoveAddedServerDialog } from "@/components/manage/remove-added-server-dialog";
 import {
   Item,
   ItemActions,
@@ -41,16 +42,26 @@ export const ORGANIZATION_SWITCH = {
 export function OrganizationAppSwitch({
   appId,
   title,
+  addedByAddress = false,
 }: {
   appId: string;
   title: string;
+  /**
+   * A server added by its address, which can't be switched back on once it is off: turning it off
+   * asks first (`RemoveAddedServerDialog`), and the switch stays on until the removal is confirmed.
+   */
+  addedByAddress?: boolean;
 }) {
   const navigate = useNavigate();
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
   const [error, setError] = useState<Failure | null>(null);
+  const [asking, setAsking] = useState(false);
   const remove = useMutation({
     ...removePluginServerMutationOptions(queryClient),
-    onError: (thrown: Error) => setError(thrown),
+    onError: (thrown: Error) => {
+      setAsking(false);
+      setError(thrown);
+    },
     onSuccess: async () => {
       await navigate({ to: "/connections" });
     },
@@ -69,7 +80,8 @@ export function OrganizationAppSwitch({
           onCheckedChange={(next) => {
             if (next) return;
             setError(null);
-            remove.mutate(appId);
+            if (addedByAddress) setAsking(true);
+            else remove.mutate(appId);
           }}
         />
       </ItemActions>
@@ -80,6 +92,14 @@ export function OrganizationAppSwitch({
           </p>
         </ItemFooter>
       ) : null}
+      <RemoveAddedServerDialog
+        onCancel={() => setAsking(false)}
+        onRemove={() => remove.mutate(appId)}
+        open={asking && !remove.isSuccess}
+        pending={remove.isPending}
+        personal={false}
+        title={title}
+      />
     </Item>
   );
 }

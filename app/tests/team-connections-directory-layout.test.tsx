@@ -311,6 +311,61 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
         }
       }, 90_000);
 
+      /*
+       * The OpenBot Cloud report of 2026-12-09: servers added by their address were on neither tab
+       * until you signed in, and turning one's switch off just after adding it deleted it.
+       */
+      test(`servers added by their address are under Your apps, and turning one off asks first, in ${engine}, ${theme}`, async () => {
+        const page = await open(
+          engine,
+          theme,
+          "admin",
+          "/connections",
+          "locked",
+          "&added=address",
+        );
+        try {
+          const clay = page.getByTestId("account-clay-mcp");
+          await clay.waitFor({ timeout: 15_000 });
+          const revops = page.getByTestId("account-sample-revops-data");
+          await style(page);
+          await shoot(page, "added-your-apps", name);
+          expect(await clay.innerText()).toContain("api.clay.com");
+          expect(await clay.getByTestId("tile-not-connected").count()).toBe(1);
+          expect(await clay.innerText()).toContain("Connect");
+          expect(await revops.innerText()).toContain("On");
+          expect(await fits(page)).toEqual({ sideways: false, inside: true });
+
+          await revops.click();
+          const row = page.getByTestId("organization-app-switch");
+          await row.waitFor({ timeout: 15_000 });
+          await row.getByRole("switch").click();
+          const asked = page.getByRole("dialog");
+          await asked
+            .getByRole("heading", {
+              name: "Remove Sample RevOps data for everyone?",
+            })
+            .waitFor({ timeout: 15_000 });
+          await style(page);
+          await shoot(page, "added-remove-asked", name);
+          expect(
+            (await events(page)).filter((event) => event.startsWith("DELETE")),
+          ).toEqual([]);
+          await asked.getByRole("button", { name: "Cancel" }).click();
+          await asked.waitFor({ state: "detached", timeout: 15_000 });
+          expect(
+            await row.getByRole("switch").getAttribute("aria-checked"),
+          ).toBe("true");
+          await page.goBack();
+          await page
+            .getByTestId("account-sample-revops-data")
+            .waitFor({ timeout: 15_000 });
+          await shoot(page, "added-kept-after-cancel", name);
+        } finally {
+          await page.close();
+        }
+      }, 90_000);
+
       test(`apps open, a member finds an app nobody added and adds and connects it in one press, in ${engine}, ${theme}`, async () => {
         const page = await open(
           engine,

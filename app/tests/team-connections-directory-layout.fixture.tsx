@@ -104,7 +104,48 @@ const added = (slug: string): TodayServer => ({
   withdrawn: [],
   accountMode: "personal",
 });
-let servers = [added("notion"), added("rootly")];
+/**
+ * `?added=address` adds two servers by their address, as the OpenBot Cloud report of 2026-12-09
+ * had: Clay, which signs each person in and this person hasn't, and Sample RevOps data, which needs
+ * no account.
+ */
+const byAddress = (
+  id: string,
+  title: string,
+  url: string,
+  signIn: boolean,
+): TodayServer => ({
+  id,
+  title,
+  vendor: new URL(url).host,
+  url,
+  summary: "",
+  docsUrl: "",
+  provenance: "custom",
+  hasCredential: false,
+  toolsRefreshedAt: "2026-12-09T17:41:03.000Z",
+  lastError: null,
+  addedBy: "admin@example.com",
+  dynamicClient: signIn,
+  signIn,
+  tools: [{ name: "search", description: "Search." }],
+  withdrawn: [],
+});
+let servers = [
+  added("notion"),
+  added("rootly"),
+  ...(params.get("added") === "address"
+    ? [
+        byAddress("clay-mcp", "Clay", "https://api.clay.com/v3/mcp", true),
+        byAddress(
+          "sample-revops-data",
+          "Sample RevOps data",
+          "https://trading-published-selections-gourmet.trycloudflare.com/mcp",
+          false,
+        ),
+      ]
+    : []),
+];
 const connected = ["composio-notion"];
 /** A request this member filed before, for an app alone (`?asked=<slug>`), still waiting. */
 const askedBefore = params.get("asked");

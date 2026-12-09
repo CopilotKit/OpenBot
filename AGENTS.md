@@ -73,7 +73,7 @@ whoever gave you the task.
   later. Never give a built-in engine a private channel that a connected Bot can't use.
 - Prove it with a stock AG-UI agent, one that knows nothing about OpenBot, in the end-to-end test.
 
-**A feature isn't done until a Bot can explain it**
+**A feature isn't done until a Bot can explain it and use it**
 
 - Every Bot answers "how do I..." about OpenBot from two places: the screen guide served by the
   server (`how_do_i`: each screen, and its jobs click by click), and the docs under `docs/`
@@ -81,8 +81,18 @@ whoever gave you the task.
 - So a change that adds or changes something a person sees or does (a screen, a section, a button, a
   flow) also adds or updates its passage in `docs/` in the same pull request, and its entry in the
   screen guide served by the server. Name both in the pull request.
+- A person can also ask their Bot to do it. Each new job in the screen guide gets an OpenBot tool,
+  built in the server's pull request, or is marked by hand for one of the guide's fixed reasons (a
+  secret, a sign-in only the person can do, deleting for everyone, and the like). Never "not yet".
+- The tool is built the way [OpenBot settings MCP
+  v2](https://app.notion.com/p/42d3aa38185281c69babf73ec312c0fa) builds them, so every Bot gets it,
+  built-in or connected over AG-UI: it acts as the person, with their own role; a change asks on the
+  approval card, showing before and after, where the approval rules say so; admin changes, changes
+  that widen access and deletes ask every time and never run in a routine; it has its own card in
+  chat, built here under `app/src/components/settings-tools/`.
 - A test reads every route under `app/src/routes`: a screen with no screen-guide entry, and no
-  stated reason to have none, fails it.
+  stated reason to have none, fails it. Another fails on a new job marked "not yet", so that list
+  only shrinks.
 
 **Stay on the task**
 

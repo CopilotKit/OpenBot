@@ -76,6 +76,12 @@ export const listAuditEventsQueryRuleRegExp = new RegExp("^[^\\x00]*$");
 export const listAuditEventsQuerySearchMax = 200;
 
 export const listAuditEventsQuerySearchRegExp = new RegExp("^[^\\x00]*$");
+export const listAuditEventsQueryOutcomeMax = 4096;
+
+export const listAuditEventsQueryOutcomeRegExp = new RegExp("^[^\\x00]*$");
+export const listAuditEventsQueryStartedByMax = 4096;
+
+export const listAuditEventsQueryStartedByRegExp = new RegExp("^[^\\x00]*$");
 
 export const ListAuditEventsQueryParams = zod.object({
   limit: zod
@@ -220,6 +226,28 @@ export const ListAuditEventsQueryParams = zod.object({
     .optional()
     .describe(
       "Events holding this text anywhere, ignoring case, matched as itself: the event's stored names and ids (its type, what it was about, who or what started it and how they signed in), the words OpenBot's apps say for what it did, every text its payload holds (an app, a tool, a page, a file, a command, a rule, a reason), its Bot's name, and the name or address of the person it ran for. `_`, `-`, `.` and `/` in a stored name also read as spaces, so send email finds GMAIL_SEND_EMAIL. Leading and trailing spaces are ignored, and blank is no filter. It narrows the whole trail, not only the page an app has loaded. A server older than it ignores it, so an app sends it only where getDeployment says auditSearch.",
+    ),
+  outcome: zod
+    .string()
+    .max(listAuditEventsQueryOutcomeMax)
+    .regex(listAuditEventsQueryOutcomeRegExp)
+    .optional()
+    .describe(
+      "Events that came out any of these ways, separated by commas, as Activity draws each row: refused (this OpenBot turned it away, or a person or an approval rule denied it), did-not-happen (it was allowed and then failed, stopped or never finished, or its change failed or could not be confirmed), or allowed (everything else). A value outside those matches nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets.",
+    ),
+  startedBy: zod
+    .string()
+    .max(listAuditEventsQueryStartedByMax)
+    .regex(listAuditEventsQueryStartedByRegExp)
+    .optional()
+    .describe(
+      "Events started in any of these ways, separated by commas, as Activity's Started by says it: person, deployment, routine, responsibility, memory, handoff, directory or unknown. Like initiatorKind, except that a change OpenBot made itself and recorded before it said so (a configuration change whose actor is OpenBot, a component a build published) is deployment, not person, and any kind outside those is person. A value outside those matches nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets.",
+    ),
+  noBot: zod
+    .boolean()
+    .optional()
+    .describe(
+      "With true, also the events about no Bot: those that name no Bot that did it or that it was done to. With bot, an event matches either; alone, only the events about no Bot. False, or leaving it out, changes nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets.",
     ),
 });
 
@@ -373,6 +401,12 @@ export const exportAuditEventsQueryRuleRegExp = new RegExp("^[^\\x00]*$");
 export const exportAuditEventsQuerySearchMax = 200;
 
 export const exportAuditEventsQuerySearchRegExp = new RegExp("^[^\\x00]*$");
+export const exportAuditEventsQueryOutcomeMax = 4096;
+
+export const exportAuditEventsQueryOutcomeRegExp = new RegExp("^[^\\x00]*$");
+export const exportAuditEventsQueryStartedByMax = 4096;
+
+export const exportAuditEventsQueryStartedByRegExp = new RegExp("^[^\\x00]*$");
 
 export const ExportAuditEventsQueryParams = zod.object({
   eventType: zod
@@ -502,6 +536,28 @@ export const ExportAuditEventsQueryParams = zod.object({
     .optional()
     .describe(
       "Events holding this text anywhere, ignoring case, matched as itself: the event's stored names and ids (its type, what it was about, who or what started it and how they signed in), the words OpenBot's apps say for what it did, every text its payload holds (an app, a tool, a page, a file, a command, a rule, a reason), its Bot's name, and the name or address of the person it ran for. `_`, `-`, `.` and `/` in a stored name also read as spaces, so send email finds GMAIL_SEND_EMAIL. Leading and trailing spaces are ignored, and blank is no filter. It narrows the whole trail, not only the page an app has loaded. A server older than it ignores it, so an app sends it only where getDeployment says auditSearch.",
+    ),
+  outcome: zod
+    .string()
+    .max(exportAuditEventsQueryOutcomeMax)
+    .regex(exportAuditEventsQueryOutcomeRegExp)
+    .optional()
+    .describe(
+      "Events that came out any of these ways, separated by commas, as Activity draws each row: refused (this OpenBot turned it away, or a person or an approval rule denied it), did-not-happen (it was allowed and then failed, stopped or never finished, or its change failed or could not be confirmed), or allowed (everything else). A value outside those matches nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets.",
+    ),
+  startedBy: zod
+    .string()
+    .max(exportAuditEventsQueryStartedByMax)
+    .regex(exportAuditEventsQueryStartedByRegExp)
+    .optional()
+    .describe(
+      "Events started in any of these ways, separated by commas, as Activity's Started by says it: person, deployment, routine, responsibility, memory, handoff, directory or unknown. Like initiatorKind, except that a change OpenBot made itself and recorded before it said so (a configuration change whose actor is OpenBot, a component a build published) is deployment, not person, and any kind outside those is person. A value outside those matches nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets.",
+    ),
+  noBot: zod
+    .boolean()
+    .optional()
+    .describe(
+      "With true, also the events about no Bot: those that name no Bot that did it or that it was done to. With bot, an event matches either; alone, only the events about no Bot. False, or leaving it out, changes nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets.",
     ),
 });
 

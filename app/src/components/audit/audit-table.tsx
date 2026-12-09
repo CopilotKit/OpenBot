@@ -1,4 +1,3 @@
-import { IconCirclePlus, IconSearch } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import {
   type ColumnDef,
@@ -14,6 +13,7 @@ import {
 } from "@tanstack/react-table";
 import type * as React from "react";
 import { useMemo, useState } from "react";
+import { IconCirclePlus, IconSearch } from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -58,7 +58,8 @@ import {
  * The audit log as a table: newest first, sortable by time, searchable across everything a row
  * shows. Sorting and `query` act on the events already loaded; the saved views above it are what
  * ask the server for a different set. Where the server searches the trail itself (`auditSearch`),
- * the page asks it for the search too and gives this no `query`.
+ * the page asks it for the search too and gives this no `query`; where it narrows by the filter
+ * buttons (`auditFacets`), the page asks it for those and gives this `serverFacets`.
  */
 const features = tableFeatures({
   columnFilteringFeature,
@@ -96,21 +97,39 @@ function ariaSort(sorted: false | "asc" | "desc") {
   return undefined;
 }
 
-const OUTCOME_LABEL: Record<AuditOutcome, string> = {
+/** How the Outcome filter and its column name each outcome. */
+export const OUTCOME_LABEL: Record<AuditOutcome, string> = {
   allowed: "Allowed",
   refused: "Blocked",
   "did-not-happen": "Did not happen",
 };
 
 /**
- * The columns a toolbar button narrows by, each matching any of the values ticked. Like search, they
- * act on the rows already loaded.
+ * The columns a toolbar button narrows by, each matching any of the values ticked. Where the server
+ * narrows by them (`auditFacets`), the page asks it and gives this `serverFacets`; otherwise, like an
+ * older server's search, they act on the rows already loaded.
  */
 const FACETS = [
   { id: "mark", title: "Outcome" },
   { id: "bot", title: "Bot" },
   { id: "startedBy", title: "Started by" },
 ] as const;
+
+export type FacetId = (typeof FACETS)[number]["id"];
+
+/** One value a filter button offers: what is asked for, and the words it is shown in. */
+export type FacetChoice = { value: string; label: string };
+
+/**
+ * A filter button whose choice the page asks the server for, so the table, its count and Export CSV
+ * all hold the same events. Its choices are every value the filter can name, not only those loaded,
+ * and carry no count: a count of the rows loaded would read as one of the whole trail.
+ */
+export type ServerFacet = {
+  options: FacetChoice[];
+  selected: string[];
+  onChange: (next: string[]) => void;
+};
 
 export function AuditTable({
   deploymentName = "this deployment",
@@ -120,6 +139,7 @@ export function AuditTable({
   nameFor,
   query,
   rowAction,
+  serverFacets,
   storedNames = false,
   toolbar,
 }: {
@@ -132,6 +152,8 @@ export function AuditTable({
   moreToLoad?: boolean;
   nameFor: NameFor;
   query: string;
+  /** The filter buttons the server narrows by, where it does; see {@link ServerFacet}. */
+  serverFacets?: Record<FacetId, ServerFacet>;
   /** Whether a row's What shows the trail's stored name on hover: Admin's, not a person's. */
   storedNames?: boolean;
   /** Drawn under a row's Decision: Admin's "Why?" on the rows a control decided. */
@@ -188,6 +210,17 @@ export function AuditTable({
       {toolbar({
         count: countLabel(rows.length, events.length, moreToLoad),
         filters: FACETS.map((facet) => {
+          const asked = serverFacets?.[facet.id];
+          if (asked)
+            return (
+              <Facet
+                key={facet.id}
+                onChange={asked.onChange}
+                options={asked.options}
+                selected={asked.selected}
+                title={facet.title}
+              />
+            );
           const column = table.getColumn(facet.id);
           const selected = (column?.getFilterValue() as string[]) ?? [];
           return (
@@ -310,18 +343,21 @@ function anyOf(
 function tally(
   events: AuditEvent[],
   valueFor: (event: AuditEvent) => string,
-): { value: string; count: number }[] {
+): (FacetChoice & { count: number })[] {
   const counts = new Map<string, number>();
   for (const event of events) {
     const value = valueFor(event);
     counts.set(value, (counts.get(value) ?? 0) + 1);
   }
   return [...counts]
-    .map(([value, count]) => ({ value, count }))
+    .map(([value, count]) => ({ value, label: value, count }))
     .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
 }
 
-/** A dashed button that opens a list of a column's values to tick, as in a data table's toolbar. */
+/**
+ * A dashed button that opens a list of a column's values to tick, as in a data table's toolbar. A
+ * value's count is shown where it has one: the rows loaded that hold it.
+ */
 function Facet({
   title,
   options,
@@ -329,10 +365,12 @@ function Facet({
   onChange,
 }: {
   title: string;
-  options: { value: string; count: number }[];
+  options: (FacetChoice & { count?: number })[];
   selected: string[];
   onChange: (next: string[]) => void;
 }) {
+  const labelOf = (value: string) =>
+    options.find((option) => option.value === value)?.label ?? value;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -345,7 +383,7 @@ function Facet({
         {selected.length > 0 ? (
           <span className="ml-1 rounded-sm bg-muted px-1 font-normal text-xs">
             {selected.length === 1
-              ? selected[0]
+              ? labelOf(selected[0] as string)
               : `${selected.length} selected`}
           </span>
         ) : null}
@@ -363,10 +401,12 @@ function Facet({
               )
             }
           >
-            <span className="truncate">{option.value}</span>
-            <span className="ml-auto text-muted-foreground text-xs tabular-nums">
-              {option.count}
-            </span>
+            <span className="truncate">{option.label}</span>
+            {option.count === undefined ? null : (
+              <span className="ml-auto text-muted-foreground text-xs tabular-nums">
+                {option.count}
+              </span>
+            )}
           </DropdownMenuCheckboxItem>
         ))}
         {selected.length > 0 ? (

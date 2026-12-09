@@ -1,6 +1,6 @@
 # Using OpenBot
 
-The everyday things: starting a conversation, writing to a Bot while it works, opening the canvas
+The everyday things: starting a conversation, finding a Bot or a conversation, writing to a Bot while it works, opening the canvas
 again, signing a Bot in to a site, moving around, reporting a bug, bringing your history over, and deleting your account. What a
 Bot has, and where each part is set, is in [How OpenBot works](how-openbot-works.md).
 
@@ -13,6 +13,24 @@ yourself.
 
 In the team edition, **Explore Bots** under the box shows up to four Bots shared with you. Press one
 to start a conversation with it. **All Bots** opens the Bots page, with the rest.
+
+## Find a Bot or a conversation
+
+The search box at the top of the Bots panel (**Search Bots**), and the one on the Bots page, find
+both. Type two characters or more: the Bots whose name matches come first, then **Conversations**,
+the conversations of yours whose own words match: what each is called, your first message in it, or
+the last thing said in it. Each conversation names its Bot and shows where the words were found.
+Press one to open it. **Show more** lists more of them.
+
+A conversation is found by its own words, not because its Bot's name matches, the way a message
+search in Slack doesn't return every message in a channel whose name matches. Searching for a Bot's
+name lists the Bot, not every conversation you had with it. Only your own conversations are
+searched. Where your OpenBot doesn't offer it yet, the Bots search finds Bots alone, and the
+Conversations panel's own search still finds your conversations.
+
+A Bot can do the same search for you. Ask it, for example, "find the conversation where we talked
+about the Acme invoice", and it shows the Bots and the conversations that match in the chat, each
+opening when you press it.
 
 ## Write to a Bot while it works
 
@@ -80,8 +98,10 @@ with. The list is there where your OpenBot gives Bots computers.
   | Show or hide the sidebar | ⌘B or Ctrl+B. |
   | Keyboard shortcuts | ⌘/ or Ctrl+/. |
 
-- **Settings and Admin.** An admin sees a **Personal** and **Admin** switch at the top of the Settings
-  and Admin sidebars. Personal is your own settings; Admin is the organization's.
+- **Settings and Admin.** The menu under your name lists **Settings** once, for an admin too. An
+  admin sees a **Personal** and **Admin** switch at the top of the Settings and Admin sidebars, and
+  reaches Admin by choosing **Settings**, then **Admin**. Personal is your own settings; Admin is the
+  organization's.
 
 ## Report a bug
 
