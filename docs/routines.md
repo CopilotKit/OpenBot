@@ -252,9 +252,22 @@ OpenAI Agents SDK's `max_turns`, and GitHub Copilot's session limit, whose last 
 no more tool calls.
 
 When a run reaches the ceiling, the Bot writes its answer from what it has, with no more steps, and
-OpenBot adds a note under it in the routine's conversation saying it stopped and why. Nothing is
-lost: to finish the rest, reply in that conversation and the Bot carries on from where it stopped, or
-press **Run now** on the routine to start a fresh run. A conversation you are in has no ceiling.
+OpenBot adds a note under it in the routine's conversation saying it stopped and why. The routine's
+**Runs** list shows the run as stopped, not as succeeded, with the reason under it, and so do a
+goal's runs, a task, and a Bot asked how its routine went. Nothing is lost: to finish the rest, reply
+in that conversation and the Bot carries on from where it stopped, or press **Run now** on the
+routine to start a fresh run. A conversation you are in has no ceiling.
+
+The 100 steps are the same for every run, and are not a setting. A routine whose work needs more
+than one run every time is better split into smaller routines, each of which fits in one.
+
+A proactive check runs in a conversation of its own that you don't see, so a check that stops says
+so on its line in **Routines** and on its own page, and on the Chief of Staff's page for its run.
+What it raised before it stopped is in **Needs you**; **Run now** looks again.
+
+A stopped run is reported the way the leading agents report one: as its own outcome, never as a
+success. Claude Code's result is `error_max_turns`, and the OpenAI Agents SDK raises
+`MaxTurnsExceeded`.
 
 Any run, watched or not, also stops when the Bot goes round in circles: OpenBot tells it once that it
 is repeating itself, and stops the turn if it goes on. See
