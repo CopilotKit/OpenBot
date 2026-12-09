@@ -56,8 +56,9 @@ import {
 
 /**
  * The audit log as a table: newest first, sortable by time, searchable across everything a row
- * shows. Sorting and search act on the events already loaded; the saved views above it are what
- * ask the server for a different set.
+ * shows. Sorting and `query` act on the events already loaded; the saved views above it are what
+ * ask the server for a different set. Where the server searches the trail itself (`auditSearch`),
+ * the page asks it for the search too and gives this no `query`.
  */
 const features = tableFeatures({
   columnFilteringFeature,

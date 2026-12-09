@@ -200,6 +200,12 @@ model supplies any arguments, and the gateway writes that run's initiator on eve
 The Activity page's **Export CSV** downloads the current filter as
 `GET /api/v2/organizations/{organizationId}/audit-events/export`: the same filtered query as the table, walked page by
 page up to 5,000 rows and returned as RFC 4180 CSV with the redacted payload as one JSON column.
+What is typed in **Search events** is one of those filters (`search`), asked of the server over the
+whole trail, so the count, "No matches" and the file all answer the same search. It matches an
+event's stored names and ids, the words the page says for its action, every text its payload holds
+(an app, a tool, a page, a file, a command, a rule, a reason), its Bot's name, and the name or
+address of the person it ran for. A server from before `search` (the `deployment` answer has no
+`auditSearch`) is searched as before, in the rows already loaded.
 An export that hits the cap holds the newest 5,000 and answers with `OpenBot-Export-Truncated`
 (the row count), and the screen says so, so a reviewer narrows `from`/`to` or a filter instead of
 citing a partial trail. A cell that starts with `=`, `+`, `-` or `@` is prefixed with `'`, so a
