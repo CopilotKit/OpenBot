@@ -1,4 +1,5 @@
 import type { Task } from "./api";
+import { stoppedLabel } from "./routines";
 
 const TASK_LABEL: Record<string, string> = {
   ready_for_review: "Ready for review",
@@ -8,11 +9,15 @@ const TASK_LABEL: Record<string, string> = {
   resolved: "Resolved",
 };
 
-/** Top to bottom, as on the web: what to read, what to answer, what to retry. */
+/**
+ * Top to bottom, as on the web: what to read, what to answer, what to retry, and what OpenBot
+ * stopped before its Bot finished, which carries on when the person replies.
+ */
 export const WAITS_ON_YOU = [
   "ready_for_review",
   "needs_input",
   "failed",
+  "stopped",
 ] as const;
 
 const rank = (status: string) =>
@@ -31,10 +36,15 @@ export function waitingTasks(tasks: readonly Task[]): Task[] {
 }
 
 /**
- * A task card's second line: the Bot, and where the task stands. A status a newer server sends that
- * this app doesn't know leaves the Bot's name alone.
+ * A task card's second line: the Bot, and where the task stands. One OpenBot stopped says why. A
+ * status a newer server sends that this app doesn't know leaves the Bot's name alone.
  */
-export function taskLine(botName: string, status: string): string {
-  const label = TASK_LABEL[status];
+export function taskLine(
+  botName: string,
+  status: string,
+  stopReason?: string | null,
+): string {
+  const label =
+    status === "stopped" ? stoppedLabel(stopReason) : TASK_LABEL[status];
   return label ? `${botName} · ${label}` : botName;
 }

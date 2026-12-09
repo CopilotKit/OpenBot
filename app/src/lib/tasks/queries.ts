@@ -1,5 +1,10 @@
 import { queryOptions } from "@tanstack/react-query";
-import type { Reaction, Task, TaskTurn } from "@/lib/api/generated/model";
+import type {
+  Reaction,
+  RunStopReason,
+  Task,
+  TaskTurn,
+} from "@/lib/api/generated/model";
 import { listReactions } from "@/lib/api/generated/reactions/reactions";
 import {
   getTask,
@@ -9,6 +14,7 @@ import {
 import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { HINTED_STALE_MS, hintedInterval, hintsSent } from "@/lib/live/hinted";
+import { stoppedLabel } from "@/lib/run-stop";
 
 /*
  * The person's tasks: what Start makes of an item a Bot's check-in found. Each runs in a conversation
@@ -29,7 +35,9 @@ export type KnownTaskStatus =
   | "working"
   | "resolved"
   | "failed"
-  | "ready_for_review";
+  | "ready_for_review"
+  /** OpenBot stopped its turn before its Bot finished (`stopReason`); a reply carries it on. */
+  | "stopped";
 
 /**
  * A task's status as the server answers it: one of `KnownTaskStatus`, or one a newer server added
@@ -54,7 +62,15 @@ export type BotTask = {
   /** The conversation a delegated task was asked for in, where its result is said. */
   originChannelId: string | null;
   status: TaskStatus;
-  /** Why its turn couldn't finish, in plain words, while `failed`. Null otherwise. */
+  /**
+   * Why OpenBot stopped its turn, while `stopped`: the step limit, or a Bot that kept repeating
+   * itself. Null otherwise, and absent from a server that predates it.
+   */
+  stopReason?: RunStopReason | null;
+  /**
+   * Why its turn couldn't finish, in plain words, while `failed`, or why OpenBot stopped it, while
+   * `stopped`. Null otherwise.
+   */
   failure: string | null;
   failedAt: string | null;
   /**
@@ -314,7 +330,31 @@ export const TASK_STATUS_LABEL: Record<KnownTaskStatus, string> = {
   failed: "Failed",
   working: "Working",
   resolved: "Resolved",
+  stopped: "Stopped",
 };
+
+/**
+ * A task's status in a word or two, as every row and card says it: one OpenBot stopped says why
+ * (`stoppedLabel`), never Done or Failed. Nothing for a status a newer server sends that this app
+ * doesn't know.
+ */
+export function taskStateLabel(task: {
+  status: TaskStatus;
+  stopReason?: RunStopReason | null;
+}): string | null {
+  return task.status === "stopped"
+    ? stoppedLabel(task.stopReason)
+    : taskStatusLabel(task.status);
+}
+
+/**
+ * Whether OpenBot stopped this task's turn before its Bot finished: at the step limit of a run
+ * nobody watches, or because its Bot kept repeating itself. Not the person's own stop
+ * (`stoppedByYou`), and not a failure: a reply in its conversation carries it on.
+ */
+export function stoppedByOpenBot(task: { status?: TaskStatus }): boolean {
+  return task.status === "stopped";
+}
 
 /** A status in a word or two, or nothing for one a newer server sends that this app doesn't know. */
 export function taskStatusLabel(status: TaskStatus): string | null {
@@ -374,6 +414,12 @@ export const TASK_DONE_LABEL = "Done";
 
 /** A stopped task's status in a word, on its card and on every row that lists it. */
 export const TASK_STOPPED_LABEL = "Stopped";
+
+/**
+ * What a task OpenBot stopped says after its status, when the server gave no sentence of its own:
+ * the one way on. The limit is fixed, so nothing offers to raise it.
+ */
+export const TASK_STOPPED_SHORT = "Reply in its conversation to carry it on.";
 
 /** What a stopped task says after its status. Stopping never undoes what was already done. */
 export const TASK_STOPPED =

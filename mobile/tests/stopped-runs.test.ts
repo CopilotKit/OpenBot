@@ -1,0 +1,89 @@
+/**
+ * A run OpenBot stopped before its Bot finished: at the step limit of a run nobody watches, or
+ * because the Bot kept repeating itself. The server answers a routine's run and a task as
+ * `stopped` with a `stopReason`, and a check's last run as `failed` with a `stopReason` (its outcome
+ * is a closed list).
+ *
+ * FOUND IN THE PRODUCT: a routine run stopped at the 100-step limit read "Succeeded" on the web, and
+ * the phone said nothing at all about it, and a stopped check read as a failure. The phone says it
+ * stopped and why, in the tone of what needs the person, as the web app does.
+ */
+import { expect, test } from "bun:test";
+import type { LastCheckIn, Task } from "../src/api/generated/model";
+import { taskGroup, taskLabel } from "../src/bot-activity";
+import { checkStopped, lastRunLine as checkLine } from "../src/proactivity";
+import { lastRunLine, routineLines, runLabel, runTone } from "../src/routines";
+import { taskLine, waitingTasks } from "../src/tasks";
+
+test("a stopped routine run says it stopped and why, never Succeeded, in the tone of what needs the person", () => {
+  const stepLimit = runLabel("stopped", "step_limit");
+  const repeating = runLabel("stopped", "repeating");
+  const newer = runLabel("stopped", "out_of_time");
+  for (const label of [stepLimit, repeating, newer]) {
+    expect(label).not.toBeNull();
+    expect(label).toMatch(/^Stopped/);
+    expect(label).not.toBe("Succeeded");
+  }
+  // Each reason in its own words, and one the phone doesn't know is still a stop.
+  expect(new Set([stepLimit, repeating, newer]).size).toBe(3);
+  expect(runLabel("stopped", "no_progress")).toBe(repeating);
+  expect(runTone("stopped")).toBe("warning");
+  expect(lastRunLine("stopped", "step_limit")).toBe(`Last run: ${stepLimit}`);
+  // The routine's row says so, and it is not the row's failure alert.
+  const lines = routineLines({
+    enabled: true,
+    nextRunAt: null,
+    lastRun: { status: "stopped", stopReason: "step_limit" },
+  });
+  expect(lines.description).toContain(`Last run: ${stepLimit}`);
+  expect(lines.alert).toBeUndefined();
+});
+
+const look = (overrides: Partial<LastCheckIn>): LastCheckIn => ({
+  outcome: "failed",
+  trigger: "schedule",
+  skipReason: null,
+  why: null,
+  itemsRaised: 0,
+  startedAt: "2026-12-09T09:00:00Z",
+  finishedAt: "2026-12-09T09:05:00Z",
+  ...overrides,
+});
+
+test("a check OpenBot stopped says it stopped and why, never Checked as a failure", () => {
+  const why = "OpenBot stopped this check at the step limit.";
+  const now = new Date("2026-12-09T09:10:00Z");
+  const stopped = look({ stopReason: "step_limit", why });
+  expect(checkStopped(stopped)).toBe(true);
+  const line = checkLine(stopped, now);
+  expect(line).toMatch(/^Stopped /);
+  expect(line).toContain(why);
+  // A failure with no stopReason is still a failure.
+  const failed = look({ stopReason: null, why: "Gmail didn't answer." });
+  expect(checkStopped(failed)).toBe(false);
+  expect(checkLine(failed, now)).toMatch(/^Checked /);
+});
+
+const task = (overrides: Partial<Task>): Task =>
+  ({
+    id: "t1",
+    status: "stopped",
+    stopReason: "step_limit",
+    stoppedAt: null,
+    updatedAt: "2026-12-09T09:00:00Z",
+    ...overrides,
+  }) as unknown as Task;
+
+test("a task OpenBot stopped waits on the person and reads stopped, never Done", () => {
+  const stopped = task({});
+  expect(waitingTasks([stopped]).map((each) => each.status)).toEqual([
+    "stopped",
+  ]);
+  expect(taskLine("Ada", "stopped", "step_limit")).toBe(
+    `Ada · ${runLabel("stopped", "step_limit")}`,
+  );
+  expect(taskGroup(stopped)).toBe("stopped");
+  expect(taskLabel(stopped, taskGroup(stopped))).toBe(
+    runLabel("stopped", "step_limit"),
+  );
+});
