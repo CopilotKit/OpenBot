@@ -7,7 +7,9 @@ import { IconExternalLink } from "@/components/icons";
  * hours and may work only once, and a large export split into several zip files. On a Team or
  * Enterprise plan an owner turns exports on for members first. A Primary Owner has no Export data
  * button in their own settings: they export the whole organization from Organization settings >
- * Data and privacy.
+ * Data and privacy. That export holds every member's conversations, and the server refuses it here
+ * (ASSISTANT_IMPORT_SEVERAL_PEOPLE), so the note says so and points to Admin, Enterprise history,
+ * which brings each member's history to their own account.
  */
 
 /** Claude's privacy settings, where Export data is. The address Claude's help center gives. */
@@ -46,8 +48,10 @@ export function ClaudeSourceSteps() {
       <p className="text-muted-foreground text-sm text-pretty">
         On a Claude Team or Enterprise plan, an owner may need to let members
         export their own data first. If you're the Primary Owner, you won't see
-        Export data in your own settings. You export the whole organization's
-        data instead, from Organization settings, then Data and privacy.
+        Export data in your own settings. The export under Organization
+        settings, then Data and privacy, holds every member's chats, so it can't
+        be added here. To bring each member's chats to their own account, an
+        admin connects Claude Enterprise under Admin, Enterprise history.
       </p>
     </div>
   );
