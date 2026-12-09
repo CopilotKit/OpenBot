@@ -50,9 +50,9 @@ import {
 import { type Person, peopleListQueryOptions } from "@/lib/people/queries";
 import {
   createWindowsMachineMutationOptions,
+  type WindowsComputerMachine,
   windowsMachinesQueryOptions,
 } from "@/lib/windows-computer/machines";
-import { windowsMachineSaid } from "@/lib/windows-computer/words";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/people")({
@@ -109,6 +109,26 @@ function ownerHint(
   if (organization)
     return "Owners are always admins. An owner can change a member's role to Owner in Organization settings.";
   return "Owners are always admins.";
+}
+
+/** Where a person's Windows computer is, in the words a row says it in. */
+function windowsComputerSaid(machine: WindowsComputerMachine): string {
+  switch (machine.state) {
+    case "creating":
+      return "Creating…";
+    case "ready":
+      return "Ready";
+    case "failed":
+      return machine.error
+        ? `Couldn't create it. ${machine.error}`
+        : "Couldn't create it.";
+    case "removing":
+      return machine.error
+        ? `Couldn't remove it. ${machine.error}`
+        : "Removing…";
+    default:
+      return machine.state;
+  }
 }
 
 /** The organization the person is working in, where OpenBot offers organizations. */
@@ -293,10 +313,9 @@ function PeoplePage() {
                         {person.name ? `${person.email} · ` : ""}
                         {describe(person, organization)}
                       </ItemDescription>
-                      {/* A reason can be long, and an Azure id has no space to break at. */}
                       {machine ? (
-                        <ItemDescription className="line-clamp-none [overflow-wrap:anywhere]">
-                          Windows computer: {windowsMachineSaid(machine)}
+                        <ItemDescription>
+                          Windows computer: {windowsComputerSaid(machine)}
                         </ItemDescription>
                       ) : null}
                       {/* Why the owner's switch and Remove can't be used here. */}

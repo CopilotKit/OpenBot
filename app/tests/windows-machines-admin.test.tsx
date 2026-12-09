@@ -294,43 +294,6 @@ test("each row says where its computer is", async () => {
   expect(view.getByRole("button", { name: /^Retry/ })).toBeTruthy();
 });
 
-test("the admin list names sleeping and waking", async () => {
-  pages = [[machine("ada", "sleeping"), machine("bob", "waking")]];
-  const view = await draw();
-  expect(await view.findByText("Asleep")).toBeTruthy();
-  expect(view.getByText("Waking up")).toBeTruthy();
-});
-
-test("a sleeping row says why its wake failed once, and a ready row why its last sleep did", async () => {
-  const deadline = "It didn't wake. Asking again starts it again.";
-  const refused =
-    "Azure could not complete the request (OperationNotAllowed): Operation 'deallocate' is not allowed while the VM is being updated.";
-  pages = [
-    [machine("ada", "sleeping", deadline), machine("bob", "ready", refused)],
-  ];
-  const view = await draw();
-  const asleep = await view.findByText(/^Asleep\./);
-  expect(asleep.textContent).toBe(
-    `Asleep. ${deadline} They can wake it again from their Windows computer page.`,
-  );
-  expect(asleep.textContent).not.toContain("Couldn't wake it. It didn't wake.");
-  expect(
-    view.getByText(
-      `Ready. ${refused} OpenBot tries to put it to sleep again when it's next idle.`,
-    ),
-  ).toBeTruthy();
-});
-
-test("a long reason shows whole and wraps", async () => {
-  const unspaced = `Azure could not complete the request: /subscriptions/${"0".repeat(36)}/resourceGroups/openbot/providers/Microsoft.Compute/virtualMachines/openbot-ada-${"a".repeat(40)}`;
-  pages = [[machine("ada", "sleeping", unspaced)]];
-  const view = await draw();
-  const row = await view.findByText(/^Asleep\./);
-  expect(row.getAttribute("data-slot")).toBe("item-description");
-  expect(row.className).toContain("line-clamp-none");
-  expect(row.className).toContain("[overflow-wrap:anywhere]");
-});
-
 test("shows the machines of every page", async () => {
   pages = [[machine("ada", "ready")], [machine("bob", "creating")]];
   const view = await draw();
@@ -512,7 +475,7 @@ test("a refusal is said under the row it was made on", async () => {
   );
 });
 
-test("the list refetches only while a computer is being made, woken or removed", () => {
+test("the list refetches only while a computer is being made or removed", () => {
   const interval = windowsMachinesQueryOptions().refetchInterval as (query: {
     state: { data?: { machines: { state: string; error?: string }[] } };
   }) => number | false;
@@ -522,8 +485,6 @@ test("the list refetches only while a computer is being made, woken or removed",
     });
   expect(of("ready", "creating")).toBe(15_000);
   expect(of("ready", "removing")).toBe(15_000);
-  expect(of("ready", "waking")).toBe(15_000);
-  expect(of("ready", "sleeping")).toBe(false);
   expect(of("ready", "failed")).toBe(false);
   expect(
     interval({
