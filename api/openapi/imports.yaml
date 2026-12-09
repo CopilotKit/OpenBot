@@ -247,7 +247,13 @@ paths:
         Once every part has arrived, import the file in the background. The
         source is told from the file's contents first (or taken from the
         import's source), and a file OpenBot can't read is refused with 422
-        and the code ASSISTANT_IMPORT_NOT_RECOGNIZED before anything changes. Read
+        and the code ASSISTANT_IMPORT_NOT_RECOGNIZED before anything changes. An
+        upload is read as the caller's own, so a file that holds more than one
+        person's data (a Claude organization's export, which its Primary Owner
+        downloads with every member's conversations) is refused with 422 and
+        the code ASSISTANT_IMPORT_SEVERAL_PEOPLE before anything changes, each
+        time it is started; each member's history comes to their own account
+        through an Enterprise history sync (connectImportSync). Read
         getAssistantImport until status is imported or failed. Starting again
         while it runs, or after it finished, changes nothing and answers
         where it stands; starting a failed import tries again from where it
@@ -885,7 +891,10 @@ components:
                 requestId: req_example
                 traceId: trace_example
     AssistantImportNotRecognized:
-      description: The file isn't an export OpenBot can read.
+      description: >-
+        The file isn't an export OpenBot can read
+        (ASSISTANT_IMPORT_NOT_RECOGNIZED), or it holds more than one person's
+        data (ASSISTANT_IMPORT_SEVERAL_PEOPLE).
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -901,6 +910,17 @@ components:
                 status: 422
                 detail: This isn't a ChatGPT, Claude or Grok export. Upload the zip the assistant emailed you, as it came.
                 code: ASSISTANT_IMPORT_NOT_RECOGNIZED
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            severalPeople:
+              value:
+                type: https://open.bot/errors/assistant-import-several-people
+                title: This export holds more than one person's chats.
+                status: 422
+                detail: This export holds your whole organization's chats. To bring each member's chats to their own account, an admin connects Claude Enterprise under Admin, Enterprise history.
+                code: ASSISTANT_IMPORT_SEVERAL_PEOPLE
                 category: validation
                 retryable: false
                 requestId: req_example

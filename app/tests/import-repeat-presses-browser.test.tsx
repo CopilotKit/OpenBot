@@ -47,6 +47,8 @@ const ANSWER =
 const PROJECT_ANSWER =
   "```\nName: Garden\n\n## Instructions\nPlan the vegetable beds for the season.\n```";
 const CLAUDE_KEY = "sk-ant-api01-compliance-not-a-real-key-RxIA";
+const SEVERAL_PEOPLE =
+  "This export holds your whole organization's chats. To bring each member's chats to their own account, an admin connects Claude Enterprise under Admin, Enterprise history.";
 
 const json = (status: number, body: unknown, headers = {}) =>
   new Response(JSON.stringify(body), {
@@ -109,6 +111,8 @@ class Server extends HeldServer {
   memoryImports = 0;
   sync: Record<string, unknown> | null = null;
   bot = "general";
+  /** The refusal every start answers with, as the server refuses a file at start. */
+  refuseStart: Response | null = null;
 
   async answer(
     method: string,
@@ -198,6 +202,8 @@ class Server extends HeldServer {
     if (start) {
       const one = this.imports.get(start[1] ?? "");
       if (!one) return problem(404, "ASSISTANT_IMPORT_NOT_FOUND", "Gone.");
+      // Refused before anything changes: the import waits, ready, as it was.
+      if (this.refuseStart) return this.refuseStart.clone();
       if (one.status !== "ready")
         return problem(
           409,
@@ -547,6 +553,44 @@ describe.skipIf(!asked)("a write pressed again and again is made once", () => {
         await second.close();
       }
     }, 45_000);
+
+    test(`a whole organization's export is refused with where its chats go instead, and no Try again, in ${engine}`, async () => {
+      const server = new Server();
+      // As the server refuses it (server/src/api/problem.ts, imports/importers/claude.ts).
+      server.refuseStart = json(422, {
+        type: "https://open.bot/errors/assistant-import-several-people",
+        title: "This export holds more than one person's chats.",
+        status: 422,
+        detail: SEVERAL_PEOPLE,
+        code: "ASSISTANT_IMPORT_SEVERAL_PEOPLE",
+        category: "validation",
+        retryable: false,
+        requestId: "req_test",
+        traceId: "trace_test",
+      });
+      const page = await open(
+        server,
+        "/settings/imports/new",
+        "Drop your zip file here",
+      );
+      try {
+        await dropAtOnce(page, 1);
+        expect(await shows(page, { text: SEVERAL_PEOPLE, present: true })).toBe(
+          true,
+        );
+        expect(await alerts(page)).toEqual([SEVERAL_PEOPLE]);
+        // Sending the same file again can't change it: no Try again, and the drop box stays for
+        // another file.
+        expect(
+          await page.getByRole("button", { name: "Try again" }).count(),
+        ).toBe(0);
+        expect(await page.locator("[data-slot=export-drop]").count()).toBe(1);
+        expect(await landed(page)).toBe("");
+      } finally {
+        server.releaseAll();
+        await page.close();
+      }
+    }, 30_000);
 
     test(`Add to memory pressed again and again sends the answer once, and the same paste again shows what it added, in ${engine}`, async () => {
       const server = new Server();
