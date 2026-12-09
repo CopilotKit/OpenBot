@@ -1117,8 +1117,13 @@ run("management agent on a real cluster", () => {
     const out = env.OPENBOT_AGENT_E2E_OTLP_OUT;
     if (out) {
       mkdirSync(out, { recursive: true });
-      exportsSince(sentBefore)
-        .filter((entry) => carriesAnalytics(entry.text))
+      // From the new collector's first export on: the old one's last exports, stripped, can still
+      // arrive while its pod is replaced.
+      const analytics = exportsSince(sentBefore).filter((entry) =>
+        carriesAnalytics(entry.text),
+      );
+      analytics
+        .slice(analytics.findIndex((entry) => carriesTokenLabels(entry.text)))
         .forEach((entry, index) => {
           writeFileSync(join(out, `export-${index}.pb`), entry.bytes);
         });
