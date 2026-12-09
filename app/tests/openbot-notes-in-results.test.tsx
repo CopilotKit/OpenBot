@@ -38,6 +38,7 @@ import {
 } from "@/lib/plugins/tool-result";
 import { queryClient } from "@/query-client";
 import { CALLS as ADMIN_CALLS } from "./settings-tool-cards-admin.calls";
+import { CALLS as AUTHORING_CALLS } from "./settings-tool-cards-authoring.calls";
 import { CALLS as BOTS_CALLS } from "./settings-tool-cards-bots.calls";
 import DOCS_ANSWERS from "./settings-tool-cards-docs.answers.json";
 import { CALLS as GOVERNANCE_CALLS } from "./settings-tool-cards-governance.calls";
@@ -436,6 +437,7 @@ const CARD_ANSWERS: { name: string; result: string }[] = [
     ...SKILLS_CALLS,
     ...ORG_CALLS,
     ...MINE_CALLS,
+    ...AUTHORING_CALLS,
   ].flatMap((call) =>
     call.state === "done" && call.result
       ? [{ tool: call.tool as string, result: call.result }]
