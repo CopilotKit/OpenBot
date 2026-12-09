@@ -29,7 +29,9 @@ whatever state it is in, and never under **Browse apps** (which is the directory
 one). Its line is its host. One that signs each person in reads **Not connected** with **Connect**
 until you sign in, then **Connected**; one press of its tile opens its page with the sign-in
 started. One with no account reads **On**. One that couldn't be reached reads **Needs attention**
-with **Try again**. Its page keeps the switch that removes it. This is how Claude lists a custom
+with **Try again**. Its page keeps the switch that removes it: turning that off asks first
+(**Remove it** or **Cancel**), because a server added by its address isn't kept anywhere once it is
+removed, so it can't be switched back on, only added again. This is how Claude lists a custom
 connector: in your own list straight away, with Connect until you sign in
 ([Claude: getting started with connectors](https://claude.com/docs/connectors/getting-started)).
 

@@ -468,7 +468,11 @@ function AppConnectionPage({
     removable && server ? (
       <>
         <Separator />
-        <OrganizationAppSwitch appId={server.id} title={server.title} />
+        <OrganizationAppSwitch
+          addedByAddress={server.source === "address"}
+          appId={server.id}
+          title={server.title}
+        />
       </>
     ) : null;
   /* As a card of its own, where the page says what it is without one. */
@@ -476,7 +480,11 @@ function AppConnectionPage({
     removable && server ? (
       <PageSection>
         <PageRows className="mt-0">
-          <OrganizationAppSwitch appId={server.id} title={server.title} />
+          <OrganizationAppSwitch
+            addedByAddress={server.source === "address"}
+            appId={server.id}
+            title={server.title}
+          />
         </PageRows>
       </PageSection>
     ) : null;

@@ -21,6 +21,7 @@ import userEvent from "@testing-library/user-event";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { identityKeys } from "@/lib/identity/queries";
+import { Route as AppRoute } from "@/routes/_authed/_app/connections.$key";
 import { Route as BrowseRoute } from "@/routes/_authed/_app/connections.browse.composio";
 import { Route as ConnectionsRoute } from "@/routes/_authed/_app/connections.index";
 import { APPS_SETTING_PATH, appsSettingResponse } from "./admin-settings-api";
@@ -103,14 +104,24 @@ const DIRECTORY: TodayDirectoryApp[] = [
 
 let servers: TodayServer[] = [];
 let connected: string[] = [];
+/** Every app the page asked the server to remove (deleteApp), in order. */
+const deletes: string[] = [];
 const originalFetch = global.fetch;
 beforeEach(() => {
   servers = HIS_SERVERS;
   connected = HIS_CONNECTIONS;
+  deletes.length = 0;
   global.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = new URL(String(input), "http://openbot.invalid");
       if (url.pathname === APPS_SETTING_PATH) return appsSettingResponse(true);
+      const removing = /\/apps\/([^/]+)$/.exec(url.pathname);
+      if ((init?.method ?? "GET").toUpperCase() === "DELETE" && removing) {
+        const id = decodeURIComponent(removing[1] ?? "");
+        deletes.push(id);
+        servers = servers.filter((server) => server.id !== id);
+        return new Response(null, { status: 204 });
+      }
       const call = connectionsCall(url.pathname, init);
       if (call?.operation === "list")
         return connectionPage(
@@ -138,7 +149,7 @@ afterEach(() => {
 });
 
 /** OpenBot Cloud: the team edition, as the organization's owner. */
-function draw(at = "/connections") {
+function draw(at = "/connections", realPage = false) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -185,17 +196,23 @@ function draw(at = "/connections") {
     path: "/connections/browse/composio",
     getParentRoute: () => app,
   });
-  const page = createRoute({
-    path: "/connections/$key",
-    getParentRoute: () => app,
-    validateSearch: (search: Record<string, unknown>) => search,
-    component: () => <p data-testid="app-page">the app's page</p>,
-  });
+  const page = realPage
+    ? (AppRoute as unknown as { update: (o: unknown) => unknown }).update({
+        id: "/connections/$key",
+        path: "/connections/$key",
+        getParentRoute: () => app,
+      })
+    : createRoute({
+        path: "/connections/$key",
+        getParentRoute: () => app,
+        validateSearch: (search: Record<string, unknown>) => search,
+        component: () => <p data-testid="app-page">the app's page</p>,
+      });
   const history = createMemoryHistory({ initialEntries: [at] });
   const router = createRouter({
     routeTree: root.addChildren([
       authed.addChildren([
-        app.addChildren([list as never, browse as never, page]),
+        app.addChildren([list as never, browse as never, page as never]),
       ]),
     ]),
     history,
@@ -257,4 +274,64 @@ test("one that couldn't be reached stays under Your apps, to try again", async (
     expect(history.location.pathname).toBe("/connections/bi-data"),
   );
   expect(history.location.search).toContain("connect=true");
+});
+
+/*
+ * THE TRIGGER, found by the reporter on staging: just after adding a server, its page said "On for
+ * everyone", and turning that off to keep the server to himself deleted it for everyone (deleteApp),
+ * so it was on no tab at all. Cloud's audit trail shows it twice, five and nine seconds after each add.
+ * Off is removal that can't be switched back for a server added by its address, so it is asked first,
+ * and until it is confirmed the server stays, on, under Your apps.
+ */
+test("turning off a server he just added asks first, and Cancel keeps it under Your apps", async () => {
+  servers = [
+    byAddress(
+      "sample-revops-data",
+      "Sample RevOps data",
+      "https://trading-published-selections-gourmet.trycloudflare.com/mcp",
+      { signIn: false },
+    ),
+  ];
+  connected = [];
+  const { view, user, history } = draw("/connections/sample-revops-data", true);
+  const name = "Sample RevOps data on for everyone in the organization";
+  await user.click(await view.findByRole("switch", { name }));
+  const asked = await view.findByRole("dialog");
+  expect(
+    within(asked).getByRole("heading", {
+      name: "Remove Sample RevOps data for everyone?",
+    }),
+  ).toBeTruthy();
+  expect(deletes).toEqual([]);
+  await user.click(within(asked).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  expect(view.getByRole("switch", { name }).getAttribute("aria-checked")).toBe(
+    "true",
+  );
+  expect(deletes).toEqual([]);
+
+  await history.push("/connections");
+  const tile = await view.findByTestId("account-sample-revops-data");
+  expect(tile.textContent).toContain("On");
+});
+
+test("confirming the removal is what removes it", async () => {
+  servers = [
+    byAddress(
+      "sample-revops-data",
+      "Sample RevOps data",
+      "https://bi.example.com/mcp",
+      { signIn: false },
+    ),
+  ];
+  connected = [];
+  const { view, user } = draw("/connections/sample-revops-data", true);
+  await user.click(
+    await view.findByRole("switch", {
+      name: "Sample RevOps data on for everyone in the organization",
+    }),
+  );
+  const asked = await view.findByRole("dialog");
+  await user.click(within(asked).getByRole("button", { name: "Remove it" }));
+  await waitFor(() => expect(deletes).toEqual(["sample-revops-data"]));
 });

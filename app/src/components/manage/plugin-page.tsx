@@ -24,6 +24,7 @@ import {
   reachWords,
   useRosterGlance,
 } from "@/components/manage/paged-bots";
+import { RemoveAddedServerDialog } from "@/components/manage/remove-added-server-dialog";
 import { AccessRequestsSection } from "@/components/plugins/access-requests";
 import { AccountModeDialog } from "@/components/plugins/account-mode-dialog";
 import {
@@ -444,6 +445,8 @@ export function PluginPage({
     ...refreshPluginServerMutationOptions(queryClient),
     ...report,
   });
+  // Turning off a server added by its address, asked about first (`RemoveAddedServerDialog`).
+  const [removeAsked, setRemoveAsked] = useState(false);
   const ownerGrants = useMutation({
     ...setOwnerGrantsMutationOptions(queryClient),
     ...report,
@@ -995,10 +998,24 @@ export function PluginPage({
                   onCheckedChange={(next) => {
                     setError(null);
                     if (next) void add();
+                    // One added by its address can't be switched back on: asked first.
+                    else if (server.source === "address") setRemoveAsked(true);
                     else remove.mutate(key);
                   }}
                 />
               </ItemActions>
+              <RemoveAddedServerDialog
+                onCancel={() => setRemoveAsked(false)}
+                onRemove={() =>
+                  remove.mutate(key, {
+                    onSettled: () => setRemoveAsked(false),
+                  })
+                }
+                open={removeAsked}
+                pending={remove.isPending}
+                personal={personal}
+                title={title}
+              />
             </Item>
           )}
 
