@@ -57,3 +57,54 @@ test("Privatemode AI's mark is the one Privatemode AI supplied, drawn like the o
   expect(privatemode).toContain('width="1em"');
   expect(privatemode).toContain("<title>Privatemode AI</title>");
 });
+
+/*
+ * OpenRouter's glyph and LiteLLM's monogram, each exactly as its owner publishes it: OpenRouter's
+ * brand page (openrouter.ai/brand, `glyph-ink.svg`) asks that its marks are not recoloured or
+ * remixed, and LiteLLM's comes from its own repository. These pin every path and the colour, so a
+ * later edit can't quietly redraw either. Re-fetch and compare:
+ *
+ *   curl -s https://openrouter.ai/brand/logos/transparent/glyph/svg/glyph-ink.svg
+ *   curl -s https://raw.githubusercontent.com/BerriAI/litellm/main/litellm/ui/litellm-dashboard/public/assets/logos/litellm_monogram.svg
+ */
+const OFFICIAL: Record<string, { title: string; fill: string; paths: string[] }> =
+  {
+    openrouter: {
+      title: "OpenRouter",
+      fill: "#03080A",
+      paths: [
+        "ac39b3dfc86bc22ba314809db25a2f9f7f93eab3ad29760198beac013d5f5ebb",
+      ],
+    },
+    litellm: {
+      title: "LiteLLM",
+      fill: "#0117be",
+      paths: [
+        "122f76c461875493ff7969c03f662e256368af468bdce71798da332b1e3cdd29",
+        "34bd7f91b8e9c393a14474178fde1295549a54db1abaea2af005ff6ce8d04c74",
+        "7311bd86977fbed40d0450d67776e616c62c7ed548fcd92ff4d9aecb57e134fe",
+        "f38067f41694af6717fab71e43b7e9841bc78705c63a4178a991783154467495",
+        "7535b0a5ce0c3b1132c71937ea5406490c5ed75d47315de2f0d14fcddbe70463",
+        "39078b11aacb7d4c0ad71a6579718744814e01d626c6b0c58bd32519dcfa71a7",
+        "4b076b0c3c0ce36fbc4d9c9d1ffad68fd9109ca698ef4aa5324ba390070b3d56",
+      ],
+    },
+  };
+
+for (const [id, official] of Object.entries(OFFICIAL)) {
+  test(`${official.title}'s mark is its owner's own, in its own colour, sized like the other marks`, async () => {
+    const svg = await Bun.file(`${import.meta.dir}/marks/${id}.svg`).text();
+    const hashes = [...svg.matchAll(/\sd="([^"]+)"/g)].map((m) =>
+      createHash("sha256")
+        .update(m[1] ?? "")
+        .digest("hex"),
+    );
+    expect(hashes).toEqual(official.paths);
+    expect(svg).toContain(`fill="${official.fill}"`);
+    expect(svg).toContain('width="1em"');
+    expect(svg).toContain(`<title>${official.title}</title>`);
+    // Square, so it sits in a square tile at the size every other mark does.
+    const box = /viewBox="([^"]+)"/.exec(svg)?.[1]?.split(" ").map(Number);
+    expect(box?.[2]).toBe(box?.[3]);
+  });
+}

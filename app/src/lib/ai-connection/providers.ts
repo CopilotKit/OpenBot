@@ -1,3 +1,8 @@
+import {
+  type EndpointPreset,
+  ENDPOINT_PRESETS as SHARED_PRESETS,
+  shownFirst,
+} from "@openbot/shared/ai-providers";
 import type {
   AiConnectionLogin,
   AiConnectionProvider,
@@ -5,7 +10,8 @@ import type {
 } from "@/lib/api/generated/model";
 
 /**
- * The providers Settings offers for the AI connection, in the setup window's order and words.
+ * The providers Settings offers for the AI connection, in the setup window's order and words: the
+ * six it shows first, then the ones behind "Show more" (`providersShownFirst`).
  *
  * The same list as Desktop's setup window (`catalogue()` in desktop/src-tauri/src/provider.rs), so
  * a person sees the same rows in the app as at setup; ai-connection-providers.test.ts holds the two
@@ -61,15 +67,29 @@ export const AI_PROVIDERS: AiProvider[] = [
     mark: "xai",
   },
   {
-    id: "cloudflare",
-    name: "Cloudflare",
-    summary:
-      "Sign in with Cloudflare to use AI Gateway models on your credits.",
-    // Never drawn: the row has no key or address to offer, so a plain browser does not list it.
+    id: "openrouter",
+    name: "OpenRouter",
+    summary: "Use an OpenRouter API key for models from many providers.",
+    keySummary: "Use an OpenRouter API key for models from many providers.",
+    logins: ["endpoint"],
+    mark: "openrouter",
+  },
+  {
+    id: "openai-compatible",
+    name: "Any OpenAI-compatible endpoint",
+    summary: "Azure, Bedrock, Mistral, DeepSeek, Ollama, vLLM or your own.",
+    keySummary: "Azure, Bedrock, Mistral, DeepSeek, Ollama, vLLM or your own.",
+    logins: ["endpoint"],
+    mark: null,
+  },
+  {
+    id: "litellm",
+    name: "LiteLLM",
+    summary: "Use your LiteLLM proxy's address and, if it asks for one, a key.",
     keySummary:
-      "Sign in with Cloudflare to use AI Gateway models on your credits.",
-    logins: ["oauth"],
-    mark: "cloudflare",
+      "Use your LiteLLM proxy's address and, if it asks for one, a key.",
+    logins: ["endpoint"],
+    mark: "litellm",
   },
   {
     id: "trustedrouter",
@@ -90,50 +110,45 @@ export const AI_PROVIDERS: AiProvider[] = [
     mark: "privatemode",
   },
   {
-    id: "openai-compatible",
-    name: "Any OpenAI-compatible endpoint",
-    summary: "Azure, Bedrock, Mistral, DeepSeek, Ollama, vLLM or your own.",
-    keySummary: "Azure, Bedrock, Mistral, DeepSeek, Ollama, vLLM or your own.",
-    logins: ["endpoint"],
-    mark: null,
+    id: "cloudflare",
+    name: "Cloudflare",
+    summary:
+      "Sign in with Cloudflare to use AI Gateway models on your credits.",
+    // Never drawn: the row has no key or address to offer, so a plain browser does not list it.
+    keySummary:
+      "Sign in with Cloudflare to use AI Gateway models on your credits.",
+    logins: ["oauth"],
+    mark: "cloudflare",
   },
 ];
 
 /**
- * The address, model and key page a named provider's endpoint row fills in, as the setup window's
- * `endpointPresets` (desktop/src/ProviderPicker.tsx). The person types only the key.
+ * The address, model and key page a named provider's endpoint row fills in, the same ones the
+ * setup window fills (shared/ai-providers.ts). The person types only the key, except where the
+ * address is their own (`ownAddress`: a LiteLLM proxy), where the row starts from the provider's
+ * default address and asks for the address, the model and, if it needs one, the key.
  */
-export const ENDPOINT_PRESETS: Partial<
-  Record<
-    AiConnectionProvider,
-    { baseUrl: string; model: string; keyUrl: string; keyLink: string }
-  >
-> = {
-  google: {
-    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
-    model: "gemini-3.8-flash",
-    keyUrl: "https://aistudio.google.com/apikey",
-    keyLink: "Get a Google Gemini API key",
-  },
-  xai: {
-    baseUrl: "https://api.x.ai/v1",
-    model: "grok-4.7",
-    keyUrl: "https://console.x.ai/",
-    keyLink: "Get an xAI API key",
-  },
-  trustedrouter: {
-    baseUrl: "https://api.trustedrouter.com/v1",
-    model: "anthropic/claude-sonnet-5.5",
-    keyUrl: "https://trustedrouter.com/console/api-keys",
-    keyLink: "Get a TrustedRouter API key",
-  },
-  privatemode: {
-    baseUrl: "https://proxyless-api.privatemode.ai/v1",
-    model: "glm-latest",
-    keyUrl: "https://portal.privatemode.ai",
-    keyLink: "Get a Privatemode AI API key",
-  },
-};
+export const ENDPOINT_PRESETS = SHARED_PRESETS as Partial<
+  Record<AiConnectionProvider, EndpointPreset>
+>;
+
+/** A named provider's preset whose address is the provider's own: the row asks for the key alone. */
+export function fixedPreset(
+  id: AiConnectionProvider | null | undefined,
+): EndpointPreset | undefined {
+  const preset = id ? ENDPOINT_PRESETS[id] : undefined;
+  return preset && !preset.ownAddress ? preset : undefined;
+}
+
+/**
+ * The rows a list shows before "Show more", in order, and the rest after it (shared/ai-providers.ts
+ * `PROVIDERS_SHOWN_FIRST`).
+ */
+export function providersShownFirst<Row extends { id: string }>(
+  rows: readonly Row[],
+): { first: Row[]; more: Row[] } {
+  return shownFirst(rows);
+}
 
 /**
  * The model a sign-in row starts with where the provider has no endpoint preset to take it from.
