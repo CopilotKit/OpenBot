@@ -1,7 +1,7 @@
 # Using OpenBot
 
 The everyday things: starting a conversation, finding a Bot or a conversation, writing to a Bot while it works, opening the canvas
-again, signing a Bot in to a site, moving around, reporting a bug, bringing your history over, and deleting your account. What a
+again, signing a Bot in to a site, waking your Windows computer, moving around, reporting a bug, bringing your history over, and deleting your account. What a
 Bot has, and where each part is set, is in [How OpenBot works](how-openbot-works.md).
 
 ## Home
@@ -80,6 +80,27 @@ see which sites you signed a Bot in to, open the Bot's page, and under **Setting
 **Computer**. **Signed in** lists each site and the day. **Sign out** signs the Bot out of one site,
 whenever you like. It doesn't sign the Bot out of Google or another account the site signed you in
 with. The list is there where your OpenBot gives Bots computers.
+
+## When your Windows computer is asleep
+
+Where OpenBot made a Windows computer for you, it puts it to sleep while nobody uses it: it is
+stopped, not removed, and isn't paid for while it sleeps. It falls asleep once it has been idle for
+the time your OpenBot sets, 30 minutes unless that was changed, and nobody has taken it over or is
+recording on it. Idle counts from the last thing done with it: a Bot's step, someone taking
+control, a recording, or its screen open in OpenBot.
+
+You don't have to wake it for a Bot. When a Bot's step needs it, OpenBot wakes it and the step
+waits for it, up to about 3 minutes.
+
+To wake it yourself, open it (the Computer beside a conversation with a Bot that works on it, or
+**Open your Windows computer** under the Bot's **Computer** settings) and press **Wake it**. It
+shows **Starting your Windows computer** while it wakes, and its screen once it is up. A wake
+usually takes a minute or two. One that hasn't connected after 10 minutes goes back to sleep, and
+the page says the wake failed beside **Wake it**: press it to try again.
+
+A Windows computer OpenBot is still creating shows as starting too, with "OpenBot is creating your
+Windows computer. This takes a few minutes." Creating one takes longer than a wake, up to about 30
+minutes.
 
 ## Move around
 
