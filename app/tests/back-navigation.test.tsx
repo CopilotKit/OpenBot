@@ -371,7 +371,7 @@ describe.skipIf(!asked)("Back goes back to where the person came from", () => {
           .getByRole("link", { name: "Research Bot in the sidebar" })
           .click();
         await on(page, "Research Bot");
-        await page.waitForTimeout(100);
+        await still(page);
         expect(
           await page
             .getByRole("button", { name: "Research", exact: true })

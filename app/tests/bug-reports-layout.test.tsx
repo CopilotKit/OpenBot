@@ -343,11 +343,19 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
           const REPLY = "answer-3";
           const reply = page.locator(`[data-message-id="${REPLY}"]`);
           /** The reply on screen, under the conversation's top, as the person left it. */
-          const replyInView = () =>
-            reply.evaluate((row) => {
-              const box = row.getBoundingClientRect();
-              return box.bottom > 0 && box.top < window.innerHeight;
-            });
+          const replyInView = (shown: boolean) =>
+            page.waitForFunction(
+              ([id, wanted]) => {
+                const row = document.querySelector(`[data-message-id="${id}"]`);
+                if (!row) return false;
+                const box = row.getBoundingClientRect();
+                return (
+                  (box.bottom > 0 && box.top < window.innerHeight) === wanted
+                );
+              },
+              [REPLY, shown] as const,
+              { timeout: 5_000 },
+            );
           const openReport = async () => {
             await reply.scrollIntoViewIfNeeded();
             await reply
@@ -370,18 +378,14 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
             );
             await reply.waitFor();
             // The conversation lands on it a frame after it has opened at its end.
-            for (let tries = 0; tries < 50 && !(await replyInView()); tries++)
-              await page.waitForTimeout(100);
-            expect(await replyInView()).toBe(true);
+            await replyInView(true);
           };
           try {
             await reply.waitFor({ timeout: 15_000 });
             // Styled, so the conversation scrolls in its own pane, as the app draws it.
             await style(page);
             // It opens at its end, with the reply well above it.
-            for (let tries = 0; tries < 50 && (await replyInView()); tries++)
-              await page.waitForTimeout(100);
-            expect(await replyInView()).toBe(false);
+            await replyInView(false);
 
             await openReport();
             await shoot(page, "from-reply", name);
