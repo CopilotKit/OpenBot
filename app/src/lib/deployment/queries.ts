@@ -77,6 +77,12 @@ export type DeploymentCapabilities = {
    */
   midTurnMessages?: boolean;
   /**
+   * Whether the audit trail's list and export take `search`, so the Activity page's search box asks
+   * the server over the whole trail and Export CSV holds what the table shows. Absent from a server
+   * older than it, which ignores `search`: there the box narrows only the rows already loaded.
+   */
+  auditSearch?: boolean;
+  /**
    * The artifacts host's origin (`https://artifacts.open.bot`), where an artifact's link opens, or
    * undefined where there is none or the server is older than it. A link to an artifact there opens
    * in the app instead (lib/artifacts/artifact-links.ts), where the person is already signed in.
@@ -491,6 +497,7 @@ export function deploymentCapabilitiesQueryOptions() {
         windowConnections: body.windowConnections === true,
         hostTokenApps: body.hostTokenApps === true,
         midTurnMessages: body.midTurnMessages === true,
+        auditSearch: body.auditSearch === true,
         tokenUsage: body.tokenUsage === true,
         // Like botComputers: a server that doesn't say takes reports.
         bugReports: body.bugReports !== false,

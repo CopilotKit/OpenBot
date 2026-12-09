@@ -352,6 +352,7 @@ export * from "./auditIntentsParameter";
 export * from "./auditQuestion";
 export * from "./auditQuestionNotUnderstoodResponse";
 export * from "./auditRuleParameter";
+export * from "./auditSearchParameter";
 export * from "./auditTargetIdParameter";
 export * from "./auditTargetTypesParameter";
 export * from "./auditToolsParameter";
