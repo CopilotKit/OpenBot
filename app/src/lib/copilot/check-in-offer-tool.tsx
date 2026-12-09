@@ -1,10 +1,10 @@
 import { useRenderTool } from "@copilotkit/react-core/v2";
 import { OFFER_CHECK_IN_TOOL } from "@openbot/shared/check-in-offer";
-import { IconRadar } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
+import { IconRadar } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -15,13 +15,13 @@ import {
 } from "@/components/ui/select";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { useDeclaredBotId } from "@/lib/copilot/active-bot";
+import { failureSaid } from "@/lib/load-failure";
 import {
   createProactiveSettingMutationOptions,
   proactiveAllowedQueryOptions,
   proactiveSettingsQueryOptions,
 } from "@/lib/proactive";
 import { queryClient } from "@/query-client";
-import { failureSaid } from "@/lib/load-failure";
 
 /**
  * A Bot offering to keep an eye on one thing for the person: the card `offer_check_in` draws.
@@ -125,9 +125,11 @@ export function CheckInOfferCard({
       <p className="my-2 flex items-center gap-2 text-muted-foreground text-sm">
         <IconRadar aria-hidden className="size-4 shrink-0" />
         {who} checks {subject}{" "}
-        {INTERVALS.find(
-          (interval) => interval.minutes === watching.intervalMinutes,
-        )?.label.toLowerCase() ?? "regularly"}
+        {watching.followsChiefOfStaff
+          ? "on your Chief of Staff's schedule"
+          : (INTERVALS.find(
+              (interval) => interval.minutes === watching.intervalMinutes,
+            )?.label.toLowerCase() ?? "regularly")}
         . Change it in {who}'s Routines.
       </p>
     );

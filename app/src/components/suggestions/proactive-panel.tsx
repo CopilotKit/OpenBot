@@ -54,7 +54,11 @@ import {
   watchedSubject,
 } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
-import { CHECK_IN_INTERVALS, intervalLabel } from "@/lib/routines/merged";
+import {
+  CHECK_IN_INTERVALS,
+  intervalLabel,
+  ON_CHIEF_OF_STAFF_SCHEDULE,
+} from "@/lib/routines/merged";
 import { useUserPreferences } from "@/lib/settings/message-list";
 import { queryClient } from "@/query-client";
 import { SuggestionRow } from "./suggestion-row";
@@ -518,7 +522,12 @@ export function SettingRow({
   agentId?: string;
 }) {
   // When it starts, what it does, and where it stands: the Routines list's sentence for a check-in.
-  const summary = `${intervalLabel(setting.intervalMinutes)} · Tells you · ${checkInStatus(setting, blocked)}`;
+  // While its Bot reports to the Chief of Staff it looks on that schedule; the row is a link, so the
+  // way to change it is on the page it opens.
+  const often = setting.followsChiefOfStaff
+    ? ON_CHIEF_OF_STAFF_SCHEDULE
+    : intervalLabel(setting.intervalMinutes);
+  const summary = `${often} · Tells you · ${checkInStatus(setting, blocked)}`;
   const last = lastCheckInLine(setting.lastRun);
   const outcome = setting.lastRun?.outcome;
   const subject = watchedSubject(setting.subject, botName);

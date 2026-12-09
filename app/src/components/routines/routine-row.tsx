@@ -38,8 +38,8 @@ import {
 } from "@/lib/routines/by-bot";
 import { describeEvent } from "@/lib/routines/events";
 import {
+  checkInWhen,
   goalStarts,
-  intervalLabel,
   type MergedRoutine,
 } from "@/lib/routines/merged";
 import { setRoutineEnabledMutationOptions } from "@/lib/routines/mutations";
@@ -223,7 +223,7 @@ function pausedWhen(row: MergedRoutine): string | null {
     case "routine":
       return scheduleWords(row.routine);
     case "check-in":
-      return `Checks ${intervalLabel(row.checkIn.intervalMinutes).toLowerCase()}`;
+      return checkInWhen(row.checkIn);
     case "goal":
       return null;
   }
