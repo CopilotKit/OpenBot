@@ -55,15 +55,18 @@ type Refusal = Extract<AddServerByUrlOutcome, { added: false }>;
  * `reconnect` is a moved app's id, when the list of apps to reconnect after a move opened the form
  * for a server the person had added by its address on their computer: its name (`title`) is filled
  * in, and Back, Cancel and a server added with nothing more to do go back to that list. The move
- * doesn't bring the address or the key, so those are the admin's to type.
+ * doesn't bring the address or the key, so those are the admin's to type. An app an import named by
+ * its address brings it (`url`), filled in as well, so only the key is left to type.
  */
 export function AddServerPage({
   from = "connections",
   title = "",
+  url = "",
   reconnect,
 }: {
   from?: "connections" | "admin";
   title?: string;
+  url?: string;
   reconnect?: string;
 } = {}) {
   const navigate = useNavigate();
@@ -220,7 +223,7 @@ export function AddServerPage({
 
   const defaultValues: AddServerFormValues = {
     title,
-    url: "",
+    url,
     token: "",
     tokenHeader: "",
     hostTokenEndpoint: "",
@@ -278,9 +281,11 @@ export function AddServerPage({
     <PageShell
       backButton={back}
       description={
-        reconnect && title
-          ? `${title} was added by its address in OpenBot on your computer. Add it here with the same address, and its key if it needs one.`
-          : "Give your Bots the tools of an MCP server OpenBot doesn't list, from its address. If it asks you to sign in, you'll go to its sign-in page next."
+        reconnect && title && url
+          ? `Add ${title} at the address it had before, and its key if it needs one.`
+          : reconnect && title
+            ? `${title} was added by its address in OpenBot on your computer. Add it here with the same address, and its key if it needs one.`
+            : "Give your Bots the tools of an MCP server OpenBot doesn't list, from its address. If it asks you to sign in, you'll go to its sign-in page next."
       }
       title="Add custom MCP"
     >

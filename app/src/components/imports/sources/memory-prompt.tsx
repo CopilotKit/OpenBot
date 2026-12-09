@@ -19,6 +19,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
+import { PromptBlock } from "@/components/imports/prompt-block";
 import { Textarea } from "@/components/ui/textarea";
 import type { ImportMemoriesRequestAssistant } from "@/lib/api/generated/model";
 import {
@@ -84,12 +85,10 @@ export function MemoryPromptSourceSteps() {
         description="Paste it into a new chat in ChatGPT, Claude, Gemini or Grok."
         title="Copy this prompt"
       >
-        {/* Read-only, so it scrolls, takes focus and can be selected by hand where Copy is refused. */}
-        <Textarea
-          aria-label="The memory prompt"
-          className="mt-2 h-56 resize-none font-mono text-muted-foreground text-xs leading-relaxed md:text-xs"
-          readOnly
-          value={MEMORY_PROMPT}
+        <PromptBlock
+          className="mt-2"
+          label="The memory prompt"
+          prompt={MEMORY_PROMPT}
         />
       </PageSection>
 

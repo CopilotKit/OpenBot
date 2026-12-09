@@ -6,6 +6,7 @@ import { IconExternalLink } from "@/components/icons";
 import { PageSection, PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
+import { PromptBlock } from "@/components/imports/prompt-block";
 import { Textarea } from "@/components/ui/textarea";
 import { addProjectInstructionsMutationOptions } from "@/lib/imports/mutations";
 import { PROJECT_PROMPT } from "@/lib/imports/project-prompt";
@@ -119,12 +120,10 @@ function ProjectPage() {
           <Step number={2}>Copy this prompt, paste it there and send it.</Step>
           <Step number={3}>Copy its whole answer and paste it below.</Step>
         </ol>
-        {/* Read-only, so it scrolls, takes focus and can be selected by hand where Copy is refused. */}
-        <Textarea
-          aria-label="The project prompt"
-          className="mt-4 h-48 resize-none font-mono text-muted-foreground text-xs leading-relaxed md:text-xs"
-          readOnly
-          value={PROJECT_PROMPT}
+        <PromptBlock
+          className="mt-4"
+          label="The project prompt"
+          prompt={PROJECT_PROMPT}
         />
       </PageSection>
 

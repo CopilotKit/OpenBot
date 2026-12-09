@@ -143,7 +143,7 @@ test("the pasted answer is sent whole, and what was added is listed with Forget"
   const sent = serving("memory");
   const screen = draw("team");
   const prompt = await screen.findByLabelText("The memory prompt");
-  expect((prompt as HTMLTextAreaElement).value).toBe(MEMORY_PROMPT);
+  expect(prompt.textContent).toBe(MEMORY_PROMPT);
   screen.getByRole("button", { name: "Copy the prompt" });
 
   const add = screen.getByRole("button", { name: "Add to memory" });

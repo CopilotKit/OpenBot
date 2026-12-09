@@ -21,6 +21,9 @@ import { ROUTINES_PATH, routineRunsPath } from "./schedules-api";
 setCurrentOrganization("default");
 queryClient.setDefaultOptions({ queries: { retry: false } });
 
+// `?conversation=none`: a routine an import brought, whose conversation begins at its first run.
+const notStarted =
+  new URLSearchParams(location.search).get("conversation") === "none";
 const ROUTINE = {
   id: "routine-1",
   botId: "lead-desk",
@@ -29,12 +32,20 @@ const ROUTINE = {
   timezone: "Europe/Madrid",
   instruction: "Send me a summary of yesterday's new leads",
   title: "Morning leads",
-  conversation: {
-    id: "conversation-1",
-    name: "Lead Desk",
-    title: "Leads",
-    gone: false,
-  },
+  conversation: notStarted
+    ? {
+        id: "channel_not-begun",
+        name: null,
+        title: null,
+        gone: false,
+        started: false,
+      }
+    : {
+        id: "conversation-1",
+        name: "Lead Desk",
+        title: "Leads",
+        gone: false,
+      },
   enabled: true,
   nextRunAt: "2099-01-01T08:00:00.000Z",
   lastRun: null,
