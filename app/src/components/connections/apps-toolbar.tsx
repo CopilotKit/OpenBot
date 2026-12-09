@@ -35,6 +35,7 @@ export function AppsToolbar({
   label = "Search apps",
   placeholder = "Search apps",
   narrow = false,
+  ruled = !narrow,
   children,
 }: {
   search: string;
@@ -49,6 +50,11 @@ export function AppsToolbar({
    * far end, with no line under the row. A phone's box takes the row.
    */
   narrow?: boolean;
+  /**
+   * A line under the row, parting it from the list as the list scrolls under it. Browse apps has
+   * none, as the design draws it: its category chips lead straight into Popular apps.
+   */
+  ruled?: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -56,7 +62,7 @@ export function AppsToolbar({
       ref={ref}
       className={cn(
         "sticky top-0 z-10 bg-background py-2",
-        !narrow && "border-b",
+        ruled && "border-b",
       )}
     >
       <div className="flex items-center gap-2">

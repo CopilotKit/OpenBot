@@ -340,6 +340,8 @@ export function BrokerDirectory({
       {discover && (
         <AppsToolbar
           ref={toolbar}
+          // No line under the chips: they lead straight into Popular apps, as the design draws it.
+          ruled={false}
           search={search}
           onSearch={setSearch}
           placeholder="Search the app directory"
