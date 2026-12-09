@@ -1364,6 +1364,7 @@ export * from "./listConversationApprovalsParams";
 export * from "./listConversationGrantsParams";
 export * from "./listConversationMembersParams";
 export * from "./listConversationMessagesParams";
+export * from "./listConversationsMatch";
 export * from "./listConversationsParams";
 export * from "./listCredentialsParams";
 export * from "./listDeliveriesParams";

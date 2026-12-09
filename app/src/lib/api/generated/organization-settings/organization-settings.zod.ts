@@ -85,6 +85,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId.",
       ),
+    conversationSearchWords: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether listConversations takes match=words, finding a conversation by its own words and not by its Bots' names. An app's Bots search lists the conversations that match beside the Bots only where it is true. Absent from a server older than it, where that search finds Bots alone.",
+      ),
     midTurnMessages: zod
       .boolean()
       .optional()
