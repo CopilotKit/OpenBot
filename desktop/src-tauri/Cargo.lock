@@ -3168,7 +3168,7 @@ dependencies = [
 
 [[package]]
 name = "openbot-desktop"
-version = "1.2.13"
+version = "1.2.14"
 dependencies = [
  "base64 0.22.1",
  "block2",
