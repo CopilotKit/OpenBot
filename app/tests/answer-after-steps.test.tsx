@@ -141,6 +141,16 @@ test("a turn that ends on steps after its answer keeps the answer, and every wor
   expect(before(answered, after) && before(after, lastWords)).toBe(true);
   expect(before(lastWords, last)).toBe(true);
 
+  // The reply's actions (Copy) once, at the end of the whole turn: under its last line of steps.
+  const actions = [...view.container.querySelectorAll("[data-reply-actions]")];
+  expect(actions).toHaveLength(1);
+  const [copy] = actions as [HTMLElement];
+  expect(before(last, copy)).toBe(true);
+  expect(copy.closest("details")).toBeNull();
+  expect(
+    copy.querySelector('[data-testid="copilot-copy-button"]'),
+  ).not.toBeNull();
+
   // Opened, the lines hold the steps, and none of the Bot's words.
   openWorkedFor(view.container);
   const opened = [

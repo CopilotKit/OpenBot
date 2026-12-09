@@ -257,9 +257,32 @@ describe.skipIf(!asked)("a turn that ends on steps after its answer", () => {
                 const scroller = column.closest(
                   '[data-slot="message-scroller-viewport"]',
                 );
+                // The reply's actions (Copy), and the bottom of everything else the turn draws.
+                const actions = [
+                  ...column.querySelectorAll<HTMLElement>(
+                    "[data-reply-actions]",
+                  ),
+                ].map((element) => {
+                  const box = element.getBoundingClientRect();
+                  return { top: box.top, height: box.height, left: box.left };
+                });
+                const rowsAbove = [
+                  ...column.querySelectorAll<HTMLElement>(
+                    '[data-slot="message-scroller-item"]',
+                  ),
+                ].map((row) => {
+                  const actionsIn = row.querySelector("[data-reply-actions]");
+                  const box = (
+                    actionsIn?.previousElementSibling ?? row
+                  ).getBoundingClientRect();
+                  return box.bottom;
+                });
                 return {
                   said,
                   summaries,
+                  actions,
+                  lowestRow: Math.max(...rowsAbove),
+                  columnLeft: columnBox.left,
                   sideways: scroller
                     ? scroller.scrollWidth - scroller.clientWidth
                     : document.documentElement.scrollWidth - innerWidth,
@@ -294,6 +317,22 @@ describe.skipIf(!asked)("a turn that ends on steps after its answer", () => {
             expect(run?.top).toBeLessThan(answer?.top ?? 0);
             expect(after?.top).toBeGreaterThan(answer?.top ?? 0);
             expect(after?.top).toBeLessThan(lastWords?.top ?? 0);
+            // The reply's actions come last, once: under the turn's last line of steps, below
+            // everything else the turn draws, at the column's start, a paragraph's space below.
+            expect(placed.actions).toHaveLength(1);
+            const [actions] = placed.actions;
+            const last = placed.summaries.at(-1);
+            expect(actions?.height).toBeGreaterThan(0);
+            expect(actions?.top).toBeGreaterThan(
+              (last?.top ?? 0) + (last?.height ?? 0),
+            );
+            expect(actions?.top).toBeGreaterThanOrEqual(placed.lowestRow);
+            expect(
+              (actions?.top ?? 0) - ((last?.top ?? 0) + (last?.height ?? 0)),
+            ).toBeLessThanOrEqual(24);
+            expect(
+              Math.abs((actions?.left ?? 0) - placed.columnLeft),
+            ).toBeLessThan(24);
             expect(placed.sideways).toBeLessThanOrEqual(0);
           } finally {
             await page.close();

@@ -312,6 +312,44 @@ export function foldTurnWork(
   return folds.at.size ? folds : NO_TURN_WORK;
 }
 
+/**
+ * Where a finished reply's actions (Copy) are drawn when its turn ends on a line of steps after its
+ * last words: by the id that line is drawn at, the id of the reply's last words, which `replyCopies`
+ * keys it on. A reply whose turn ends on words, or on anything but such a line, is not in it.
+ *
+ * AT THE END OF THE TURN, AS CLAUDE AND CHATGPT PUT IT. A turn that ends on steps keeps its words in
+ * view with a line for each run of steps between them (`foldTurnWork`), and the toolbar under its
+ * last words then sat mid-turn, with "Worked through 1 step" under it.
+ */
+export function actionsAfterSteps(
+  items: readonly TranscriptItem[],
+  replies: ReadonlyMap<string, string>,
+  folds: TurnWorkFolds,
+): Map<string, string> {
+  const after = new Map<string, string>();
+  if (folds.at.size === 0) return after;
+  for (const id of replies.keys()) {
+    const at = items.findIndex((item) => item.id === id);
+    if (at < 0) continue;
+    // The turn's last row: the one before the next ask, or the end.
+    let end = at + 1;
+    while (end < items.length) {
+      const item = items[end];
+      if (item && (isPersons(item) || originTurn(item) !== null)) break;
+      end += 1;
+    }
+    const last = items[end - 1];
+    if (!last || end - 1 === at || !folds.inside.has(last.id)) continue;
+    for (const [anchor, work] of folds.at)
+      if (
+        (work.rows[0]?.index ?? -1) > at &&
+        work.rows.some((row) => row.item.id === last.id)
+      )
+        after.set(anchor, id);
+  }
+  return after;
+}
+
 /** How many steps a fold holds: each tool call in it, a run of them counted call by call. */
 export function stepsIn(work: TurnWork): number {
   return work.rows.reduce(
