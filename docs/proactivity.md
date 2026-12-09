@@ -36,6 +36,12 @@ Each Bot's page has a **Proactivity** row under Settings for this Bot. Its page 
 
 What any Bot raised is also on the Bots page, under **Needs you**.
 
+You can also ask a Bot to do these for you, in a conversation: "only tell me about invoices over
+$1,000", "that newsletter wasn't useful", or "turn Inbox Bot's proactivity back on". It shows what
+it would change before it changes it. Teaching a Bot what's worth raising follows your own **Ask
+before making changes**. Turning its proactivity back on asks you every time, and never happens from
+a routine, a goal or another Bot, because it lets the Bot look and raise things without being asked.
+
 ## Set up a Chief of Staff
 
 1. Open Settings → Notifications, and turn on **Proactivity from all your Bots**. A Chief of Staff

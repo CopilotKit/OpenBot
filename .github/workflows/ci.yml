@@ -939,6 +939,7 @@ jobs:
             app/tests/settings-tool-cards-mine-layout.test.tsx
             app/tests/settings-tool-cards-organization-layout.test.tsx
             app/tests/settings-tool-cards-personal.test.tsx
+            app/tests/settings-tool-cards-proactivity-layout.test.tsx
             app/tests/settings-tool-cards-skills-layout.test.tsx
             app/tests/sidebar-current-row.test.tsx
             app/tests/sidebar-long-roster.test.tsx

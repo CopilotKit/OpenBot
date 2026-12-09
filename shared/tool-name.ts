@@ -606,6 +606,15 @@ function manageBotAsk(action: unknown, name: string): string {
       return `let ${bot} hand work to another Bot`;
     case "stop_handoff":
       return `stop ${bot} handing work to another Bot`;
+    // A Bot's Proactivity page, as it says it: what it has learned, Useful and Not useful, Turn back on.
+    case "read_proactivity":
+      return `read ${name ? `${name}'s` : "a Bot's"} proactivity`;
+    case "teach_proactivity":
+      return `teach ${bot} what's worth raising`;
+    case "rate_raised":
+      return `tell ${bot} whether what it raised was useful`;
+    case "turn_proactivity_back_on":
+      return `turn ${name ? `${name}'s` : "a Bot's"} proactivity back on`;
     default:
       return `change ${bot}`;
   }

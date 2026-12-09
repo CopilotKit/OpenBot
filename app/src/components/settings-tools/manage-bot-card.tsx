@@ -35,6 +35,13 @@ import {
   type ManageBotResult,
   manageBotResultOf,
 } from "./bot-tool-results";
+import {
+  isProactivityAction,
+  PROACTIVITY_LOOK,
+  ProactivityApproval,
+  ProactivityDone,
+  proactivityCaption,
+} from "./manage-bot-proactivity";
 import type { SettingsToolCardProps } from "./registry";
 import { openScreen } from "./screen-link";
 import type { SettingsChange } from "./settings-change-card";
@@ -88,6 +95,7 @@ const ACTIONS: Record<
     done: "Stopped",
     takes: true,
   },
+  ...PROACTIVITY_LOOK,
 };
 
 const actionOf = (value: unknown): ManageBotAction | undefined =>
@@ -307,6 +315,13 @@ function Done({ result }: { result: ManageBotResult }) {
     case "allow_handoff":
     case "stop_handoff":
       return result.handoff ? <HandoffRow {...result.handoff} /> : null;
+    case "read_proactivity":
+    case "teach_proactivity":
+    case "rate_raised":
+    case "turn_proactivity_back_on":
+      return result.proactivity ? (
+        <ProactivityDone action={action} shown={result.proactivity} />
+      ) : null;
   }
 }
 
@@ -340,6 +355,11 @@ function doneCaption(result: ManageBotResult): string {
       return `It can hand work to ${to} now.`;
     case "stop_handoff":
       return `It no longer hands work to ${to}.`;
+    case "read_proactivity":
+    case "teach_proactivity":
+    case "rate_raised":
+    case "turn_proactivity_back_on":
+      return proactivityCaption(result.action, result.proactivity);
   }
 }
 
@@ -356,6 +376,14 @@ export function ManageBotCard({
   const words: StateWords = look
     ? { running: look.running, done: look.done }
     : {};
+  // A read changes nothing: its badge is the Bot's proactivity as it stands, never "Not changed".
+  const paused = result?.proactivity?.paused === true;
+  if (action === "read_proactivity")
+    Object.assign(words, {
+      done: paused ? "Paused" : "On",
+      refused: "Not read",
+      failed: "Couldn't be read",
+    });
   const link =
     result && state === "done"
       ? result.action === "duplicate" && result.copy
@@ -369,7 +397,13 @@ export function ManageBotCard({
     <BotCardFrame
       bot={result?.bot ?? asked}
       caption={result && state === "done" ? doneCaption(result) : undefined}
-      doneTone={look?.takes ? "caution" : "positive"}
+      doneTone={
+        action === "read_proactivity" && paused
+          ? "caution"
+          : look?.takes
+            ? "caution"
+            : "positive"
+      }
       fallbackTitle="Your Bot"
       icon={look?.icon ?? IconRobot}
       {...(link ? { link } : {})}
@@ -401,6 +435,14 @@ export function ManageBotApproval({
   const lines = changeLinesOf(change.changes);
   const affected = affectedOf(change.affected);
   const icon = action ? ACTIONS[action].icon : IconRobot;
+  if (isProactivityAction(action))
+    return (
+      <ProactivityApproval
+        action={action}
+        changes={lines}
+        summary={change.summary}
+      />
+    );
   if (action === "reset")
     return (
       <div className="flex flex-col gap-3">
