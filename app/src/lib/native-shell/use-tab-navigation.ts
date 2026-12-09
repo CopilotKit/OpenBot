@@ -30,7 +30,8 @@ import {
  *   here): another tab's root switches to that tab where it was left, the current tab's pops it to
  *   its root, or scrolls its list to the top at the root.
  * - Back is `openbot:back` from native, or the page's own back control (`goBackInShell`): the
- *   current tab's stack popped once, never into another tab; nothing at a root.
+ *   current tab's stack popped once, never into another tab; nothing at a root. A navigation to the
+ *   page just under the one on screen (a Cancel that is a link) is Back too, and said as Back.
  * - The `route` message says which tab's stack the page is in and whether Back can go anywhere
  *   (`shellTabState`, read by `route-reports.ts`).
  * - A list keeps its scroll: the panel's is saved as the page is left and put back when it is shown
@@ -50,10 +51,28 @@ let apply: ((next: TabStep, direction?: Direction) => void) | null = null;
 
 type Direction = "push" | "back" | "replace";
 
+/**
+ * How many page changes have been said to the app (`will-navigate`) and not yet made: while there
+ * is one, the page on screen is being left, and what it does to its own address is no step of the
+ * tab's stack.
+ *
+ * FOUND ON THE MOCK STACK: Open, under a Bot's name in a conversation's Details sheet. The sheet is
+ * closed for the app's picture (`withoutOverlays`), its close is a navigation (the sheet is open
+ * while the address says so), and that landed on the stack above the Bot's page being opened. Back
+ * on the Bot's page then did nothing, and Back from a page under it showed the conversation.
+ */
+let leaving = 0;
+
+/** Whether the page on screen is being left: `route-reports.ts` says nothing more of it. */
+export function leavingPage(): boolean {
+  return leaving > 0;
+}
+
 /** For tests: forget the stacks, as a new page load does. */
 export function forgetTabStacksForTests(): void {
   stacks = null;
   apply = null;
+  leaving = 0;
   scrolls.clear();
   restoring = null;
 }
@@ -244,7 +263,13 @@ function withoutOverlays(then: () => void): void {
  * received the message, nor on Android, which does not answer.
  */
 function announce(direction: Direction, next: TabStacks, go: () => void): void {
-  withoutOverlays(() => say(direction, next, go));
+  leaving += 1;
+  withoutOverlays(() =>
+    say(direction, next, () => {
+      leaving = Math.max(0, leaving - 1);
+      go();
+    }),
+  );
 }
 
 /** `announce`, once nothing is drawn over the page. */
@@ -295,27 +320,44 @@ export function useTabNavigation(): void {
     /** Whether going from `from` to `to` changes the page, as opposed to its search or fragment. */
     const changesPage = (from: string, to: string) =>
       pathOf(from) !== pathOf(to);
+    /**
+     * The page being left changing its own address (a sheet closed for the app's picture, whose
+     * close is a navigation): written to the address, and no step of the stack, which already has
+     * the page being opened on top. Back from that page returns to this one as it was left.
+     */
+    const withinPageBeingLeft = (from: string, to: string) =>
+      leaving > 0 && !signedOut(to) && !changesPage(from, to);
 
     history.push = (path, state, options) => {
       stopRestoring();
       const from = here();
+      if (withinPageBeingLeft(from, path)) return replace(path, state, options);
       saveScroll(from);
-      stacks = signedOut(path)
-        ? cleared()
-        : pushLocation(stacks ?? stacksFor(from), path).state;
+      const next = signedOut(path)
+        ? null
+        : pushLocation(stacks ?? stacksFor(from), path);
+      stacks = next ? next.state : cleared();
       if (signedOut(path) || !changesPage(from, path))
         replace(path, state, options);
-      else announce("push", stacks, () => replace(path, state, options));
+      else
+        announce(next?.back ? "back" : "push", stacks, () =>
+          replace(path, state, options),
+        );
     };
     history.replace = (path, state, options) => {
       stopRestoring();
       const from = here();
-      stacks = signedOut(path)
-        ? cleared()
-        : replaceLocation(stacks ?? stacksFor(from), path).state;
+      if (withinPageBeingLeft(from, path)) return replace(path, state, options);
+      const next = signedOut(path)
+        ? null
+        : replaceLocation(stacks ?? stacksFor(from), path);
+      stacks = next ? next.state : cleared();
       if (signedOut(path) || !changesPage(from, path))
         replace(path, state, options);
-      else announce("replace", stacks, () => replace(path, state, options));
+      else
+        announce(next?.back ? "back" : "replace", stacks, () =>
+          replace(path, state, options),
+        );
     };
     apply = (next, direction) => {
       if (next.show !== here()) stopRestoring();
@@ -342,6 +384,7 @@ export function useTabNavigation(): void {
       history.push = push;
       history.replace = replace;
       apply = null;
+      leaving = 0;
       window.removeEventListener(BACK_REQUEST, onBack);
     };
   }, [router]);

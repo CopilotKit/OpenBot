@@ -2,7 +2,11 @@ import { useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { postToShell, type ShellMessage, tabForPath } from "./bridge";
 import { nativeShell } from "./shell";
-import { shellTabState, whenScrollRestored } from "./use-tab-navigation";
+import {
+  leavingPage,
+  shellTabState,
+  whenScrollRestored,
+} from "./use-tab-navigation";
 
 /**
  * WHEN THE SHELL HEARS `ready`: once per page load, when the first page has drawn something a person
@@ -165,6 +169,11 @@ export function useNativeShellRouteReports(): void {
 
   useEffect(() => {
     if (!inShell || settled === null) return;
+    /*
+     * Nothing more of a page that is being left (a sheet of its closing for the app's picture): the
+     * app has been told the next page is coming, and hears of that one when it has settled.
+     */
+    if (leavingPage()) return;
     const path = settled.slice(1);
     /*
      * The tab whose stack the page is in, whether Back can go anywhere in it and how deep it is. The

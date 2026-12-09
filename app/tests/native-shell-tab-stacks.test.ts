@@ -153,6 +153,73 @@ describe("the phone app's tab stacks", () => {
     expect(state.stacks.bots).toEqual(["/bots", "/bots/research-bot"]);
   });
 
+  test("going to the page just under this one is Back to it, by a push or in this page's place", () => {
+    const form = "/report-a-bug?from=%2Fchannel%2Fc-forecast&at=c-forecast-2";
+    const reply = "/channel/c-forecast#message-c-forecast-2";
+    const opened = walk("/conversations", [
+      ["push", "/channel/c-forecast"],
+      ["push", form],
+    ]).state;
+    // Cancel, a link to the conversation at the reply: the form is popped, not kept under it.
+    const cancelled = pushLocation(opened, reply);
+    expect(cancelled.back).toBe(true);
+    expect(cancelled.show).toBe(reply);
+    expect(cancelled.state.stacks.conversations).toEqual([
+      "/conversations",
+      reply,
+    ]);
+    // Send, which puts the conversation in the form's place: the conversation once, not twice.
+    const sent = replaceLocation(opened, reply);
+    expect(sent.back).toBe(true);
+    expect(sent.state.stacks.conversations).toEqual(["/conversations", reply]);
+    // One Back from there leaves the conversation.
+    expect(goBack(sent.state).show).toBe("/conversations");
+  });
+
+  test("Back to the page beneath never leaves the same location twice in a row", () => {
+    // The Details sheet open, a Bot's page from it, and the conversation's own row on that page.
+    const { state } = walk("/conversations", [
+      ["push", "/channel/c-forecast"],
+      ["push", "/channel/c-forecast?settings=true"],
+      ["push", "/bots/general-assistant"],
+      ["push", "/channel/c-forecast"],
+    ]);
+    expect(state.stacks.conversations).toEqual([
+      "/conversations",
+      "/channel/c-forecast",
+    ]);
+  });
+
+  test("any other page is not Back: a search change, a third page, the page two under", () => {
+    const sheet = walk("/conversations", [
+      ["push", "/channel/c-forecast"],
+      ["push", "/channel/c-forecast?settings=true"],
+    ]).state;
+    // The sheet closed by its X: the top's own page, a step as before.
+    const closed = pushLocation(sheet, "/channel/c-forecast");
+    expect(closed.back).toBeUndefined();
+    expect(closed.state.stacks.conversations).toHaveLength(4);
+    const deep = walk("/bots", [
+      ["push", "/bots/research-bot"],
+      ["push", "/bots/research-bot/routines"],
+      ["push", "/bots/research-bot/routines/new"],
+    ]).state;
+    const elsewhere = pushLocation(deep, "/bots/research-bot/memory");
+    expect(elsewhere.back).toBeUndefined();
+    expect(elsewhere.state.stacks.bots).toHaveLength(5);
+    const twoUnder = pushLocation(deep, "/bots/research-bot");
+    expect(twoUnder.back).toBeUndefined();
+    expect(twoUnder.state.stacks.bots).toHaveLength(5);
+    const replaced = replaceLocation(deep, "/bots/research-bot/routines/r-1");
+    expect(replaced.back).toBeUndefined();
+    expect(replaced.state.stacks.bots).toEqual([
+      "/bots",
+      "/bots/research-bot",
+      "/bots/research-bot/routines",
+      "/bots/research-bot/routines/r-1",
+    ]);
+  });
+
   test("signing out clears every stack", () => {
     const { state } = walk("/conversations", [
       ["push", "/channel/c-forecast"],

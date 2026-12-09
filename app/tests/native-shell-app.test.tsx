@@ -869,6 +869,119 @@ describe("the app's swipe back", () => {
     expect(announced[0]?.menu).toBe(false);
   });
 
+  test("a sheet that closes as its page is left is no step: Back from the page opened returns to the page left", async () => {
+    inShell(true);
+    // Never answers, so the page change waits its 120 ms and the sheet's close arrives meanwhile.
+    const heard = hear("ios");
+    serve([]);
+    const { view, router } = renderApp("/conversations");
+    await view.findByText("No conversations yet");
+    await act(() => router.navigate(toConversation("c-1")));
+    await view.findByText("A conversation");
+    // The conversation's Details sheet, open while the address says so: a step of its own.
+    await act(() =>
+      router.navigate({ href: "/channel/c-1?settings=true" } as never),
+    );
+    await waitFor(() =>
+      expect(of(heard, "route").at(-1)).toMatchObject({ depth: 3 }),
+    );
+    const before = heard.length;
+    await act(async () => {
+      // A link in the sheet opens another page, and the sheet's close follows before the page goes.
+      const opened = router.navigate(toConversation("c-2"));
+      void router.navigate({ href: "/channel/c-1" } as never);
+      await opened;
+    });
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/channel/c-2"),
+    );
+    await waitFor(() =>
+      expect(of(heard, "route").at(-1)).toMatchObject({
+        path: "/channel/c-2",
+        depth: 4,
+      }),
+    );
+    // The app hears that the page is coming and then of that page, and nothing of the one left.
+    expect(
+      heard.slice(before).map(({ type, path, depth }) => [type, path, depth]),
+    ).toEqual([
+      ["will-navigate", undefined, 4],
+      ["route", "/channel/c-2", 4],
+    ]);
+    fireEvent.click(view.getByRole("button", { name: "Back" }));
+    await waitFor(() =>
+      expect(router.state.location.href).toBe("/channel/c-1?settings=true"),
+    );
+    await waitFor(() =>
+      expect(of(heard, "route").at(-1)).toMatchObject({
+        path: "/channel/c-1",
+        depth: 3,
+      }),
+    );
+  });
+
+  test("a link to the page this one was opened from is Back to it, and said to the app as Back", async () => {
+    inShell(true);
+    const heard = hear("ios", true);
+    serve([]);
+    const { view, router } = renderApp("/conversations");
+    await view.findByText("No conversations yet");
+    await act(() => router.navigate(toConversation("c-1")));
+    await view.findByText("A conversation");
+    await act(() => router.navigate({ to: "/channel/new" }));
+    await view.findByText("New conversation");
+    // A Cancel that is a link to the conversation, at a place in it.
+    await act(() =>
+      router.navigate({ ...toConversation("c-1"), hash: "message-m-2" }),
+    );
+    await view.findByText("A conversation");
+    expect(
+      of(heard, "will-navigate").map(({ direction, depth }) => [
+        direction,
+        depth,
+      ]),
+    ).toEqual([
+      ["push", 2],
+      ["push", 3],
+      ["back", 2],
+    ]);
+    await waitFor(() =>
+      expect(of(heard, "route").at(-1)).toMatchObject({
+        path: "/channel/c-1",
+        depth: 2,
+      }),
+    );
+    expect(router.state.location.hash).toBe("message-m-2");
+    // One Back leaves the conversation: the page it came back from is not under it.
+    fireEvent.click(view.getByRole("button", { name: "Back" }));
+    await view.findByText("No conversations yet");
+  });
+
+  test("a page that puts the page it was opened from in its own place goes Back to it", async () => {
+    inShell(true);
+    const heard = hear("ios", true);
+    serve([]);
+    const { view, router } = renderApp("/conversations");
+    await view.findByText("No conversations yet");
+    await act(() => router.navigate(toConversation("c-1")));
+    await view.findByText("A conversation");
+    await act(() => router.navigate({ to: "/channel/new" }));
+    await view.findByText("New conversation");
+    // A form that leaves once it is sent, as Report a bug does.
+    await act(() => router.navigate(toConversation("c-1", true)));
+    await view.findByText("A conversation");
+    expect(of(heard, "will-navigate").at(-1)).toMatchObject({
+      direction: "back",
+      depth: 2,
+    });
+    fireEvent.click(view.getByRole("button", { name: "Back" }));
+    await view.findByText("No conversations yet");
+    expect(of(heard, "will-navigate").at(-1)).toMatchObject({
+      direction: "back",
+      depth: 1,
+    });
+  });
+
   test("Back the app asks for is not announced back to it", async () => {
     inShell(true);
     const heard = hear("ios", true);

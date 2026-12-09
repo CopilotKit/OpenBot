@@ -14,6 +14,9 @@ import { type NativeTab, tabForPath } from "./bridge";
  *   where it was left. The current tab's root: pop it to its root, and at its root, scroll to the top.
  * - Back pops the current tab's stack only, never into another tab; at a root it does nothing, and
  *   `canGoBack` is false there.
+ * - Going from a page to the page just under it is Back to it, however the page asked (a Cancel
+ *   that is a link, a form that leaves once it is sent): the stack never holds a page, the one
+ *   opened from it, and the first page again.
  * - With no stacks yet (a cold start, a reload, a deep link) the stack is built from the address:
  *   the tab that owns it, with its root under it, so a deep page always has a way out.
  * - Signing out clears every stack.
@@ -44,6 +47,8 @@ export type TabStep = {
   show: string;
   /** The current tab was tapped at its root: scroll its list to the top. */
   scrollToTop?: true;
+  /** The page went to the page just under it: Back to it, and said to the app as Back. */
+  back?: true;
 };
 
 /** A location's path, without its search or fragment. */
@@ -101,8 +106,32 @@ function withStack(
   return { current: tab, stacks: { ...state.stacks, [tab]: stack } };
 }
 
-function step(state: TabStacks, extra?: { scrollToTop: true }): TabStep {
+function step(
+  state: TabStacks,
+  extra?: { scrollToTop: true } | { back: true },
+): TabStep {
   return { state, show: topOf(state), ...extra };
+}
+
+/**
+ * The stack once the page on top has gone to `location`, when that is the page just under it (the
+ * same path; its search or fragment may be new, as the reply a report was about is): popped to it
+ * and shown as `location`. Null when `location` is any other page, or the top's own page (a search
+ * change, a sheet closed).
+ *
+ * FOUND ON THE MOCK STACK, once a page opened from a conversation had a Cancel back to it: Cancel
+ * on Report a bug put the conversation above the form, so Back from the conversation showed the
+ * form again; Send put it in the form's place, above itself, so the first Back did nothing.
+ */
+function backToPageBeneath(stack: string[], location: string): string[] | null {
+  const top = stack[stack.length - 1];
+  const beneath = stack[stack.length - 2];
+  if (top === undefined || beneath === undefined) return null;
+  if (pathOf(beneath) !== pathOf(location)) return null;
+  if (pathOf(top) === pathOf(location)) return null;
+  const under = stack.slice(0, -2);
+  // Never the same location twice in a row: Back from it would change nothing.
+  return under[under.length - 1] === location ? under : [...under, location];
 }
 
 /**
@@ -121,25 +150,30 @@ export function tapTab(state: TabStacks, location: string): TabStep {
 /**
  * Going somewhere from inside the page (a row, a link, a button). Deeper: onto the current tab's
  * stack. A tab's root: that tab at its root, as following a link to a list does. The same location
- * again: nothing.
+ * again: nothing. The page just under this one: Back to it (`back`).
  */
 export function pushLocation(state: TabStacks, location: string): TabStep {
   const tab = rootTabOf(location);
   if (tab) return step(withStack(state, tab, [location]));
   const stack = state.stacks[state.current];
   if (stack[stack.length - 1] === location) return step(state);
+  const back = backToPageBeneath(stack, location);
+  if (back) return step(withStack(state, state.current, back), { back: true });
   return step(withStack(state, state.current, [...stack, location]));
 }
 
 /**
  * The page put another location in place of the one on screen (a search change, a closed sheet):
  * the current tab's top is replaced. A tab's root replacing a deeper page is that tab at its root.
+ * The page just under this one in its place: Back to it (`back`), not that page twice.
  */
 export function replaceLocation(state: TabStacks, location: string): TabStep {
   const tab = rootTabOf(location);
   const stack = state.stacks[state.current];
   if (tab && (tab !== state.current || stack.length > 1))
     return step(withStack(state, tab, [location]));
+  const back = backToPageBeneath(stack, location);
+  if (back) return step(withStack(state, state.current, back), { back: true });
   return step(
     withStack(state, state.current, [...stack.slice(0, -1), location]),
   );
