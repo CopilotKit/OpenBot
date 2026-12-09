@@ -14,10 +14,26 @@ import { fileSize } from "@/lib/bug-reports/attachments";
 import { uploadExportMutationOptions } from "@/lib/imports/mutations";
 import { packFiles } from "@/lib/imports/pack";
 import { importListQueryOptions } from "@/lib/imports/queries";
+import { ClientError } from "@/lib/client";
 import { importKeyOf } from "@/lib/imports/upload";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
+
+/**
+ * Refusals of the file itself, which sending the same files again can never change: a whole
+ * organization's export (ASSISTANT_IMPORT_SEVERAL_PEOPLE) is refused every time it is started. Its
+ * sentence says where to go instead, and Try again isn't offered.
+ */
+const REFUSED_FOR_GOOD = new Set(["ASSISTANT_IMPORT_SEVERAL_PEOPLE"]);
+
+function refusedForGood(failure: Failure): boolean {
+  return (
+    failure instanceof ClientError &&
+    failure.code !== undefined &&
+    REFUSED_FOR_GOOD.has(failure.code)
+  );
+}
 
 /**
  * Where the upload has got: getting several files ready as one (`preparing`), then sending it.
@@ -219,14 +235,16 @@ export function ExportDrop({
           <p className="text-destructive text-sm" role="alert">
             {failureSaid(failed.failure)}
           </p>
-          <Button
-            onClick={() => void send(failed.files)}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            Try again
-          </Button>
+          {refusedForGood(failed.failure) ? null : (
+            <Button
+              onClick={() => void send(failed.files)}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              Try again
+            </Button>
+          )}
         </div>
       ) : null}
     </div>

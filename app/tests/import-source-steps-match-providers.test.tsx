@@ -46,13 +46,23 @@ test("ChatGPT: up to 7 days, and a text for an account with only a phone number"
   expect(text).toContain("within 24 hours");
 });
 
-test("Claude: the link may work only once, and a Primary Owner exports from Organization settings", () => {
+test("Claude: the link may work only once, and a Primary Owner's organization export goes through Enterprise history, not here", () => {
   const text = said(ClaudeSourceSteps);
   expect(text).toContain("24 hours");
   expect(text).toContain("may work only once");
   expect(text).toContain("Primary Owner");
   expect(text).toContain("won't see Export data in your own settings");
   expect(text).toContain("Organization settings, then Data and privacy");
+  // The organization's export holds every member's chats: the server refuses it on this screen.
+  expect(text).toContain(
+    "holds every member's chats, so it can't be added here",
+  );
+  expect(text).toContain(
+    "an admin connects Claude Enterprise under Admin, Enterprise history",
+  );
+  expect(text).not.toContain(
+    "You export the whole organization's data instead",
+  );
 });
 
 test("Grok: no promise of an email, and the list says what the import brings", () => {
