@@ -1920,6 +1920,27 @@ export const TranscriptAttachments = memo(function TranscriptAttachments({
 }, sameAttachmentRow);
 
 /**
+ * The files a Bot's message carries (a picture ChatGPT drew, brought from there), as one row under
+ * its words: the same tiles as a person's files, on the Bot's side of the conversation.
+ */
+export const TranscriptBotFiles = memo(function TranscriptBotFiles({
+  attachments,
+}: AttachmentRowProps) {
+  return (
+    <MessageRow align="start">
+      <MessageContent>
+        <Arriving>
+          <AttachmentTiles
+            attachments={attachments}
+            className="self-start justify-start"
+          />
+        </Arriving>
+      </MessageContent>
+    </MessageRow>
+  );
+}, sameAttachmentRow);
+
+/**
  * The tiles themselves, as one row.
  *
  * Its own component because the QUEUE draws this row too, faded, for a message parked mid-turn —
@@ -3771,6 +3792,8 @@ export function ChatTranscript({
       />
     ) : item.kind === "attachments" ? (
       <TranscriptAttachments attachments={item.attachments} />
+    ) : item.kind === "files" ? (
+      <TranscriptBotFiles attachments={item.attachments} />
     ) : (
       // Every member of the union is handled above. `assertNever` types `item` as
       // `never` here, so a future addition to `VisibleChatItem` fails to typecheck at

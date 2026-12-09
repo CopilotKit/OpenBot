@@ -52,6 +52,25 @@ export function readNotInExportLines(text: string): {
   return { text: kept.join("\n").trim(), files };
 }
 
+/*
+ * WHICH MESSAGES CAME WITH THE IMPORT. The line above is drawn as a card only on a message the
+ * import brought: one a person types later in OpenBot is their own words and is drawn as they
+ * typed them, the same line included. A message the import brought carries it in its id, which
+ * the backend gives every message it imports (its id in the export, after this prefix and the
+ * source) and which the history keeps as the message's id.
+ */
+const IMPORTED = "imported:";
+
+/** The id a message the import brought has in its conversation. */
+export function importedMessageId(source: string, externalId: string): string {
+  return `${IMPORTED}${source}:${externalId}`;
+}
+
+/** Whether a message came with an import, rather than being said in OpenBot. */
+export function isImportedMessageId(id: string): boolean {
+  return id.startsWith(IMPORTED);
+}
+
 /** A name on one line: a line break in it would split the line in two. */
 function oneLine(value: string): string {
   return value.replace(/[\r\n]+/g, " ").trim();
