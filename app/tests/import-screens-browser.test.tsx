@@ -1102,6 +1102,22 @@ describe.skipIf(!asked)("importing a ChatGPT export", () => {
           for (const part of PARTS)
             expect(bytes.includes(part.buffer)).toBe(true);
           expect(server.starts.get(one.id)).toBe(1);
+
+          /*
+           * Regression: the import was named after the zip the files were packed into
+           * ("data-2026-12-08-part-1 and 1 more.zip"), a file the person never had. It is named
+           * the way they picked them: the first file, and how many more.
+           */
+          expect(packed.name).toBe(
+            "data-2026-12-08-part-1.zip and 1 more file",
+          );
+          await page
+            .getByText(
+              /^You added data-2026-12-08-part-1\.zip and 1 more file \(\d+ KB\) on /,
+            )
+            .waitFor();
+          await shoot(page, "added-several", engine);
+          expect(await page.content()).not.toContain("more.zip");
         } finally {
           await page.close();
         }
