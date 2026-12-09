@@ -443,7 +443,7 @@
         "langchain-anthropic": "1.7.10",
         "langchain-core": "1.8.2",
         "langchain-google-genai": "4.4.3",
-        "langchain-openai": "1.8.1",
+        "langchain-openai": "1.8.3",
         "langgraph": "1.2.22",
         "openai": "3.55.0"
       },
