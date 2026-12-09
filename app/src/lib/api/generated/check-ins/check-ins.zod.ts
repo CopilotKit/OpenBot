@@ -738,6 +738,46 @@ export const ListCheckInItemsResponse = zod.object({
           createdAt: zod.iso
             .datetime({ offset: true })
             .describe("When it was raised."),
+          originBots: zod
+            .array(
+              zod
+                .object({
+                  id: zod.string().describe("The Bot's id."),
+                  name: zod.string().describe("The Bot's name."),
+                })
+                .describe("A Bot an item came from."),
+            )
+            .optional()
+            .describe(
+              "The Bots it came from, on an item a Bot raised from what other Bots found, as a Chief of Staff does: one Bot, or several when the same matter showed up in each. Absent on an item a Bot raised from its own reading, and from a server before Chief of Staff.",
+            ),
+          feedback: zod
+            .union([
+              zod
+                .object({
+                  verdict: zod.string().describe("useful or not_useful."),
+                  reasons: zod
+                    .array(zod.string())
+                    .describe(
+                      "Why it wasn't useful, from the reasons offered. Empty for useful, or when none was picked.",
+                    ),
+                  ownWords: zod
+                    .string()
+                    .nullable()
+                    .describe("Why, in the person's own words, or null."),
+                  at: zod.iso
+                    .datetime({ offset: true })
+                    .describe("When they said it."),
+                })
+                .describe(
+                  "Whether the person found an item useful and, for Not useful, why.",
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              "What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.",
+            ),
         })
         .describe(
           "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -751,6 +791,120 @@ export const ListCheckInItemsResponse = zod.object({
     .nullable()
     .describe(
       "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+    ),
+});
+
+/**
+ * Return one of the caller's items, open or not, with its status: open, started, hidden (dismissed) or cleared (superseded). For a card that shows an item where it was raised, such as in a conversation, and keeps showing what became of it. Somebody else's item is not found.
+ * @summary Get one item
+ */
+
+export const getCheckInItemPathCheckInItemIdMax = 200;
+
+export const getCheckInItemPathCheckInItemIdRegExp = new RegExp("\\S");
+
+export const GetCheckInItemParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  checkInItemId: zod
+    .string()
+    .min(1)
+    .max(getCheckInItemPathCheckInItemIdMax)
+    .regex(getCheckInItemPathCheckInItemIdRegExp)
+    .describe("The item's id."),
+});
+
+export const GetCheckInItemResponse = zod.object({
+  checkInItem: zod
+    .object({
+      id: zod.string().describe("The item's id."),
+      botId: zod.string().describe("The Bot that raised it."),
+      checkInId: zod.string().describe("The check-in that found it."),
+      title: zod.string().describe("What to do, in plain words."),
+      detail: zod
+        .string()
+        .describe("Why it was raised and what the Bot found."),
+      sourceApp: zod
+        .string()
+        .nullable()
+        .describe("The app the Bot read it in, or null."),
+      sourceRef: zod
+        .string()
+        .nullable()
+        .describe("What the Bot read it with, or null."),
+      sourceLink: zod
+        .string()
+        .nullable()
+        .describe("Where it can be opened, or null."),
+      status: zod
+        .string()
+        .describe(
+          "open until the person starts or hides it. superseded is the Bot's own: a later check-in cleared it as no longer needed.",
+        ),
+      pingId: zod
+        .string()
+        .nullable()
+        .describe(
+          "The notice that told the person about it, or null while it waits for their next one.",
+        ),
+      deliveredAt: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When that notice went out, or null."),
+      resolvedAt: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When it was started, hidden or cleared."),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .describe("When it was raised."),
+      originBots: zod
+        .array(
+          zod
+            .object({
+              id: zod.string().describe("The Bot's id."),
+              name: zod.string().describe("The Bot's name."),
+            })
+            .describe("A Bot an item came from."),
+        )
+        .optional()
+        .describe(
+          "The Bots it came from, on an item a Bot raised from what other Bots found, as a Chief of Staff does: one Bot, or several when the same matter showed up in each. Absent on an item a Bot raised from its own reading, and from a server before Chief of Staff.",
+        ),
+      feedback: zod
+        .union([
+          zod
+            .object({
+              verdict: zod.string().describe("useful or not_useful."),
+              reasons: zod
+                .array(zod.string())
+                .describe(
+                  "Why it wasn't useful, from the reasons offered. Empty for useful, or when none was picked.",
+                ),
+              ownWords: zod
+                .string()
+                .nullable()
+                .describe("Why, in the person's own words, or null."),
+              at: zod.iso
+                .datetime({ offset: true })
+                .describe("When they said it."),
+            })
+            .describe(
+              "Whether the person found an item useful and, for Not useful, why.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.",
+        ),
+    })
+    .describe(
+      "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
     ),
 });
 
@@ -834,6 +988,46 @@ export const StartCheckInItemResponse = zod.object({
       createdAt: zod.iso
         .datetime({ offset: true })
         .describe("When it was raised."),
+      originBots: zod
+        .array(
+          zod
+            .object({
+              id: zod.string().describe("The Bot's id."),
+              name: zod.string().describe("The Bot's name."),
+            })
+            .describe("A Bot an item came from."),
+        )
+        .optional()
+        .describe(
+          "The Bots it came from, on an item a Bot raised from what other Bots found, as a Chief of Staff does: one Bot, or several when the same matter showed up in each. Absent on an item a Bot raised from its own reading, and from a server before Chief of Staff.",
+        ),
+      feedback: zod
+        .union([
+          zod
+            .object({
+              verdict: zod.string().describe("useful or not_useful."),
+              reasons: zod
+                .array(zod.string())
+                .describe(
+                  "Why it wasn't useful, from the reasons offered. Empty for useful, or when none was picked.",
+                ),
+              ownWords: zod
+                .string()
+                .nullable()
+                .describe("Why, in the person's own words, or null."),
+              at: zod.iso
+                .datetime({ offset: true })
+                .describe("When they said it."),
+            })
+            .describe(
+              "Whether the person found an item useful and, for Not useful, why.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.",
+        ),
     })
     .describe(
       "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -847,7 +1041,7 @@ export const StartCheckInItemResponse = zod.object({
 });
 
 /**
- * Start an item the way this server takes work on. Where the server runs tasks in conversations of their own, it becomes a task, as startCheckInItem makes one, and `task` names it. Where it does not, no task and no conversation is made: the item is started, and `conversation` names the caller's own conversation with the item's Bot (made if they have none yet) and the message to send there as the caller's own, so the Bot works on it in that conversation like any other request. One that is no longer open, or is somebody else's, is refused.
+ * Start an item the way this server takes work on. Where the server runs tasks in conversations of their own, it becomes a task, as startCheckInItem makes one, and `task` names it. Where it does not, no task and no conversation is made: the item is started, and `conversation` names the caller's own conversation with the item's Bot (made if they have none yet) and the message to send there as the caller's own, so the Bot works on it in that conversation like any other request. Sent `startInConversation`, the server starts the Bot on the item in that conversation itself, nothing is sent in the caller's name, and `conversation.started` says so. One that is no longer open, or is somebody else's, is refused.
  * @summary Work on an item
  */
 
@@ -881,6 +1075,19 @@ export const WorkOnCheckInItemHeader = zod.object({
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
+
+export const WorkOnCheckInItemBody = zod
+  .object({
+    startInConversation: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Where the item goes to the caller's own conversation with its Bot, start the Bot on it there now, with the item as the Bot's instruction and nothing sent in the caller's name, and answer with `conversation.started` true. Absent or false, the caller is answered with the message to send, as before. Ignored where the item becomes a task.",
+      ),
+  })
+  .describe(
+    "How to work on an item. Every field is optional; an empty body or none works on it as before.",
+  );
 
 export const WorkOnCheckInItemResponse = zod
   .object({
@@ -927,6 +1134,46 @@ export const WorkOnCheckInItemResponse = zod
         createdAt: zod.iso
           .datetime({ offset: true })
           .describe("When it was raised."),
+        originBots: zod
+          .array(
+            zod
+              .object({
+                id: zod.string().describe("The Bot's id."),
+                name: zod.string().describe("The Bot's name."),
+              })
+              .describe("A Bot an item came from."),
+          )
+          .optional()
+          .describe(
+            "The Bots it came from, on an item a Bot raised from what other Bots found, as a Chief of Staff does: one Bot, or several when the same matter showed up in each. Absent on an item a Bot raised from its own reading, and from a server before Chief of Staff.",
+          ),
+        feedback: zod
+          .union([
+            zod
+              .object({
+                verdict: zod.string().describe("useful or not_useful."),
+                reasons: zod
+                  .array(zod.string())
+                  .describe(
+                    "Why it wasn't useful, from the reasons offered. Empty for useful, or when none was picked.",
+                  ),
+                ownWords: zod
+                  .string()
+                  .nullable()
+                  .describe("Why, in the person's own words, or null."),
+                at: zod.iso
+                  .datetime({ offset: true })
+                  .describe("When they said it."),
+              })
+              .describe(
+                "Whether the person found an item useful and, for Not useful, why.",
+              ),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            "What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.",
+          ),
       })
       .describe(
         "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -950,7 +1197,13 @@ export const WorkOnCheckInItemResponse = zod
         message: zod
           .string()
           .describe(
-            "The message to send in that conversation as the caller's own: the item's title, its detail and where it was read.",
+            "The message to send in that conversation as the caller's own: the item's title, its detail and where it was read. Not to be sent when `started` is true.",
+          ),
+        started: zod
+          .boolean()
+          .optional()
+          .describe(
+            "True when the server has already started the Bot on the item in that conversation, because the request asked it to (`startInConversation`). The caller then sends nothing and opens the conversation, where the Bot speaks first. Absent or false, the caller sends `message` as before.",
           ),
       })
       .nullable()
@@ -1042,11 +1295,393 @@ export const DismissCheckInItemResponse = zod.object({
       createdAt: zod.iso
         .datetime({ offset: true })
         .describe("When it was raised."),
+      originBots: zod
+        .array(
+          zod
+            .object({
+              id: zod.string().describe("The Bot's id."),
+              name: zod.string().describe("The Bot's name."),
+            })
+            .describe("A Bot an item came from."),
+        )
+        .optional()
+        .describe(
+          "The Bots it came from, on an item a Bot raised from what other Bots found, as a Chief of Staff does: one Bot, or several when the same matter showed up in each. Absent on an item a Bot raised from its own reading, and from a server before Chief of Staff.",
+        ),
+      feedback: zod
+        .union([
+          zod
+            .object({
+              verdict: zod.string().describe("useful or not_useful."),
+              reasons: zod
+                .array(zod.string())
+                .describe(
+                  "Why it wasn't useful, from the reasons offered. Empty for useful, or when none was picked.",
+                ),
+              ownWords: zod
+                .string()
+                .nullable()
+                .describe("Why, in the person's own words, or null."),
+              at: zod.iso
+                .datetime({ offset: true })
+                .describe("When they said it."),
+            })
+            .describe(
+              "Whether the person found an item useful and, for Not useful, why.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.",
+        ),
     })
     .describe(
       "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
     ),
 });
+
+/**
+ * Say whether an item was useful, and for Not useful, optionally why. What was said becomes a line of the item's Bot's note for the caller (getCheckInNote), which every later check-in of that Bot reads. Useful leaves the item open. Not useful also hides it, as dismissCheckInItem does. Saying it again replaces what was said before. An item that is somebody else's is refused.
+ * @summary Say whether an item was useful
+ */
+
+export const giveCheckInItemFeedbackPathCheckInItemIdMax = 200;
+
+export const giveCheckInItemFeedbackPathCheckInItemIdRegExp = new RegExp("\\S");
+
+export const GiveCheckInItemFeedbackParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  checkInItemId: zod
+    .string()
+    .min(1)
+    .max(giveCheckInItemFeedbackPathCheckInItemIdMax)
+    .regex(giveCheckInItemFeedbackPathCheckInItemIdRegExp)
+    .describe("The item's id."),
+});
+
+export const giveCheckInItemFeedbackHeaderIdempotencyKeyMax = 128;
+
+export const GiveCheckInItemFeedbackHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(giveCheckInItemFeedbackHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const giveCheckInItemFeedbackBodyReasonsMax = 3;
+
+export const giveCheckInItemFeedbackBodyOwnWordsMax = 280;
+
+export const GiveCheckInItemFeedbackBody = zod.object({
+  verdict: zod
+    .enum(["useful", "not_useful"])
+    .describe("useful leaves the item open; not_useful also hides it."),
+  reasons: zod
+    .array(zod.enum(["already_knew", "not_my_job", "too_small"]))
+    .max(giveCheckInItemFeedbackBodyReasonsMax)
+    .optional()
+    .describe(
+      "For not_useful, why, from the reasons offered. Ignored for useful.",
+    ),
+  ownWords: zod
+    .string()
+    .max(giveCheckInItemFeedbackBodyOwnWordsMax)
+    .optional()
+    .describe(
+      "For not_useful, why, in the person's own words. Ignored for useful.",
+    ),
+});
+
+export const GiveCheckInItemFeedbackResponse = zod.object({
+  checkInItem: zod
+    .object({
+      id: zod.string().describe("The item's id."),
+      botId: zod.string().describe("The Bot that raised it."),
+      checkInId: zod.string().describe("The check-in that found it."),
+      title: zod.string().describe("What to do, in plain words."),
+      detail: zod
+        .string()
+        .describe("Why it was raised and what the Bot found."),
+      sourceApp: zod
+        .string()
+        .nullable()
+        .describe("The app the Bot read it in, or null."),
+      sourceRef: zod
+        .string()
+        .nullable()
+        .describe("What the Bot read it with, or null."),
+      sourceLink: zod
+        .string()
+        .nullable()
+        .describe("Where it can be opened, or null."),
+      status: zod
+        .string()
+        .describe(
+          "open until the person starts or hides it. superseded is the Bot's own: a later check-in cleared it as no longer needed.",
+        ),
+      pingId: zod
+        .string()
+        .nullable()
+        .describe(
+          "The notice that told the person about it, or null while it waits for their next one.",
+        ),
+      deliveredAt: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When that notice went out, or null."),
+      resolvedAt: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When it was started, hidden or cleared."),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .describe("When it was raised."),
+      originBots: zod
+        .array(
+          zod
+            .object({
+              id: zod.string().describe("The Bot's id."),
+              name: zod.string().describe("The Bot's name."),
+            })
+            .describe("A Bot an item came from."),
+        )
+        .optional()
+        .describe(
+          "The Bots it came from, on an item a Bot raised from what other Bots found, as a Chief of Staff does: one Bot, or several when the same matter showed up in each. Absent on an item a Bot raised from its own reading, and from a server before Chief of Staff.",
+        ),
+      feedback: zod
+        .union([
+          zod
+            .object({
+              verdict: zod.string().describe("useful or not_useful."),
+              reasons: zod
+                .array(zod.string())
+                .describe(
+                  "Why it wasn't useful, from the reasons offered. Empty for useful, or when none was picked.",
+                ),
+              ownWords: zod
+                .string()
+                .nullable()
+                .describe("Why, in the person's own words, or null."),
+              at: zod.iso
+                .datetime({ offset: true })
+                .describe("When they said it."),
+            })
+            .describe(
+              "Whether the person found an item useful and, for Not useful, why.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.",
+        ),
+    })
+    .describe(
+      "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
+    ),
+});
+
+/**
+ * Read the caller's note for one Bot: what is and isn't worth raising for them, in plain lines. Each Useful, Not useful, hide and start adds a line, and the caller may rewrite it. Every check-in of that Bot for the caller reads it. Empty until something was said or written.
+ * @summary Read what a Bot has learned
+ */
+
+export const getCheckInNotePathBotIdRegExp = new RegExp("\\S");
+
+export const GetCheckInNoteParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(getCheckInNotePathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const getCheckInNoteResponseCheckInNoteContentMax = 2000;
+
+export const GetCheckInNoteResponse = zod.object({
+  checkInNote: zod
+    .object({
+      botId: zod.string().describe("The Bot the note is for."),
+      content: zod
+        .string()
+        .max(getCheckInNoteResponseCheckInNoteContentMax)
+        .describe(
+          "The note, one point per line. Empty when there is nothing yet.",
+        ),
+      updatedAt: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When it last changed, or null when it never has."),
+      editedAt: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When the person last rewrote it themselves, or null."),
+    })
+    .describe(
+      "What one Bot has learned is and isn't worth raising for the person: plain lines from their Useful, Not useful, hide and start answers, and anything they wrote themselves.",
+    ),
+});
+
+/**
+ * Replace the caller's note for one Bot with their own words. The next check-in of that Bot reads it as written. Later Useful, Not useful, hide and start answers add lines after it. Empty clears it.
+ * @summary Rewrite what a Bot has learned
+ */
+
+export const updateCheckInNotePathBotIdRegExp = new RegExp("\\S");
+
+export const UpdateCheckInNoteParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(updateCheckInNotePathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const updateCheckInNoteHeaderIdempotencyKeyMax = 128;
+
+export const UpdateCheckInNoteHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(updateCheckInNoteHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const updateCheckInNoteBodyContentMax = 2000;
+
+export const UpdateCheckInNoteBody = zod.object({
+  content: zod
+    .string()
+    .max(updateCheckInNoteBodyContentMax)
+    .describe("The whole note, in the person's words. Empty clears it."),
+});
+
+export const updateCheckInNoteResponseCheckInNoteContentMax = 2000;
+
+export const UpdateCheckInNoteResponse = zod.object({
+  checkInNote: zod
+    .object({
+      botId: zod.string().describe("The Bot the note is for."),
+      content: zod
+        .string()
+        .max(updateCheckInNoteResponseCheckInNoteContentMax)
+        .describe(
+          "The note, one point per line. Empty when there is nothing yet.",
+        ),
+      updatedAt: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When it last changed, or null when it never has."),
+      editedAt: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When the person last rewrote it themselves, or null."),
+    })
+    .describe(
+      "What one Bot has learned is and isn't worth raising for the person: plain lines from their Useful, Not useful, hide and start answers, and anything they wrote themselves.",
+    ),
+});
+
+/**
+ * Whether this Bot's check-ins are paused for the caller because nothing it raised got an answer for 14 days: no Useful, Not useful, hide, start or work on it. A paused Bot doesn't check in until the caller turns it back on (deleteCheckInPause). pause is null while it isn't paused.
+ * @summary Read whether a Bot's check-ins are paused
+ */
+
+export const getCheckInPausePathBotIdRegExp = new RegExp("\\S");
+
+export const GetCheckInPauseParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(getCheckInPausePathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const GetCheckInPauseResponse = zod.object({
+  pause: zod
+    .union([
+      zod
+        .object({
+          botId: zod.string().describe("The Bot whose check-ins are paused."),
+          pausedAt: zod.iso
+            .datetime({ offset: true })
+            .describe("When they were paused."),
+          why: zod
+            .string()
+            .describe("Why, in one sentence written for the person."),
+        })
+        .describe(
+          "A Bot's check-ins, paused because nothing it raised got an answer.",
+        ),
+      zod.null(),
+    ])
+    .describe("The pause, or null while the Bot's check-ins aren't paused."),
+});
+
+/**
+ * Turn back on a Bot's check-ins that were paused for the caller because nothing it raised got an answer. They run on their own schedules again, and the 14 days count from now. Nothing to turn back on answers the same.
+ * @summary Turn a paused Bot's check-ins back on
+ */
+
+export const deleteCheckInPausePathBotIdRegExp = new RegExp("\\S");
+
+export const DeleteCheckInPauseParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(deleteCheckInPausePathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const deleteCheckInPauseHeaderIdempotencyKeyMax = 128;
+
+export const DeleteCheckInPauseHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(deleteCheckInPauseHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const DeleteCheckInPauseResponse = zod.void();
 
 /**
  * Return, per Bot in the organization, over the last 7 or 30 days: how its check-ins ended, what they raised, what people did with it and how many notices carried it, with the organization's daily limit in force. Counts only: no item's title, source or person. Only an administrator of the organization may read it.
@@ -1102,6 +1737,10 @@ export const getCheckInUsageResponseBotsItemItemsHiddenMin = 0;
 export const getCheckInUsageResponseBotsItemItemsClearedMin = 0;
 
 export const getCheckInUsageResponseBotsItemItemsOpenMin = 0;
+
+export const getCheckInUsageResponseBotsItemItemsUsefulMin = 0;
+
+export const getCheckInUsageResponseBotsItemItemsNotUsefulMin = 0;
 
 export const getCheckInUsageResponseBotsItemPingedMin = 0;
 
@@ -1169,6 +1808,20 @@ export const GetCheckInUsageResponse = zod
               .int()
               .min(getCheckInUsageResponseBotsItemItemsClearedMin),
             open: zod.int().min(getCheckInUsageResponseBotsItemItemsOpenMin),
+            useful: zod
+              .int()
+              .min(getCheckInUsageResponseBotsItemItemsUsefulMin)
+              .optional()
+              .describe(
+                "Items people said were useful. Counted beside where each stands.",
+              ),
+            notUseful: zod
+              .int()
+              .min(getCheckInUsageResponseBotsItemItemsNotUsefulMin)
+              .optional()
+              .describe(
+                "Items people said were not useful. Counted beside where each stands; each is hidden too.",
+              ),
           })
           .describe(
             "The items it raised in the window, by where each stands now. raised is the sum of the other four.",
@@ -1177,7 +1830,7 @@ export const GetCheckInUsageResponse = zod
           .number()
           .nullable()
           .describe(
-            "Of the items people decided on, the share they started: started divided by started plus hidden. Null until somebody decided one.",
+            "Of the items people decided on, the share they took up: an item said to be useful, or started and not said to be not useful, is taken up; one said to be not useful, or hidden and not said to be useful, is not. Null until somebody decided one.",
           ),
         pinged: zod
           .int()

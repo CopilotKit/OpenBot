@@ -112,15 +112,14 @@ export function useConnectInNewTab(
     if (!waiting) return;
     /*
      * In OpenBot Desktop's window the consent ran in the person's browser, and where the verifier
-     * finishes it the window does that first, in the background ({@link finishInBackground}), so the
-     * connections read below sees it.
+     * finishes it the window does that at each return until there is something to finish, in the
+     * background ({@link finishInBackground}, asked for as the sign-in left), and reads the
+     * connections again once it has.
      */
     const finish = () => {
       onReturn.current = null;
       setWaiting(false);
-      void finishInBackground().then(() =>
-        queryClient.invalidateQueries({ queryKey: pluginKeys.all }),
-      );
+      void queryClient.invalidateQueries({ queryKey: pluginKeys.all });
     };
     const timer = setInterval(() => {
       if (!handle.current?.closed || onReturn.current) return;
@@ -322,6 +321,12 @@ export function useConnectInNewTab(
     }
     releaseConsentTab(tab);
     setWaiting(true);
+    /*
+     * Where the verifier finishes the consent, OpenBot Desktop's window asks it at each return until
+     * the person's browser has brought something back to finish (lib/plugins/finish-on-return.ts).
+     * Nothing anywhere else.
+     */
+    finishInBackground(queryClient);
     if (tab) tab.location.replace(destination);
     // The tab was blocked. The url is still good, so offer it as something to click.
     else setBlockedUrl(destination);

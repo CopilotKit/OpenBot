@@ -1,0 +1,388 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { Browser, Page } from "playwright-core";
+import { compile } from "tailwindcss";
+import { personBody } from "./accounts-api";
+import { launchBrowserEngines, selectedEngines } from "./browser-engines";
+import { still } from "./page-still";
+import { test } from "./renderer-crash";
+
+/**
+ * Back goes back to where the person came from, the way a desktop app and a browser do.
+ *
+ * Reported from OpenBot Desktop (Jordan, #openbot-dogfooding, 2026-12-08): from a conversation to
+ * Settings, then Settings' "Back to app", landed on the list of conversations, not the conversation.
+ * "Back to app" was a link to Home. And no shortcut went back at all: ⌘[ and ⌘] did nothing in
+ * OpenBot Desktop, where Claude's and ChatGPT's desktop apps, Slack and Safari go back and forward.
+ *
+ * In a real browser, Chromium and WebKit (the engine OpenBot Desktop's Mac window draws with), with
+ * a browser-history router followed as the app's is, Settings' real frame and sidebar, `PageShell`'s
+ * Back, and the app-wide shortcuts as `_authed` mounts them (back-navigation.fixture.tsx):
+ *
+ * - "Back to app" goes back to the conversation Settings was opened from, past the Settings pages in
+ *   between and across a reload; opened fresh from a link, it goes to Home.
+ * - A Back that names its page goes back through the history when that page is the one before.
+ * - In OpenBot Desktop, ⌘[ and ⌘] on a Mac, Alt+← and Alt+→ elsewhere, and a mouse's back and
+ *   forward buttons, go back and forward, and Back never leaves the window's first page.
+ *
+ *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/back-navigation.test.tsx
+ *
+ * With OPENBOT_APP_SHOTS=<dir> it saves the pages it lands on as back-navigation-<case>-<engine>.png.
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+
+const APP = join(import.meta.dir, "..");
+const ORIGIN = "http://openbot.test";
+const ORGANIZATION = "/api/v2/organizations/default";
+
+/** What the server answers Settings' sidebar: an admin of a company's own OpenBot. */
+function answer(path: string): unknown {
+  switch (path) {
+    case `${ORGANIZATION}/people/me`:
+      return {
+        person: personBody({
+          id: "jordan",
+          name: "Jordan Lee",
+          email: "jordan@example.com",
+          role: "admin",
+        }),
+        openbotVersion: "v1.2.14",
+      };
+    case `${ORGANIZATION}/deployment`:
+      return {
+        generativeUi: true,
+        selfHostBanner: false,
+        localEvaluation: false,
+        edition: "team",
+        authProviders: [],
+        ssoConfigured: false,
+        ssoRequired: false,
+        hostedSignIn: false,
+      };
+    case "/api/v2/people/me/organizations":
+      return {
+        organizations: [
+          {
+            id: "default",
+            slug: "default",
+            name: "Acme Freight",
+            role: "admin",
+            personal: false,
+            active: true,
+          },
+        ],
+        canCreate: true,
+        nextCursor: null,
+      };
+    default:
+      return undefined;
+  }
+}
+
+async function bundle(): Promise<string> {
+  const built = await Bun.build({
+    entrypoints: [join(import.meta.dir, "back-navigation.fixture.tsx")],
+    target: "browser",
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const script = built.outputs.find((output) => output.kind === "entry-point");
+  if (!script) throw new Error("bundle has no entry point");
+  return script.text();
+}
+
+/** The directory of an installed package, from the app or the repository root. */
+function packageDir(name: string): string {
+  const dir = [
+    join(APP, "node_modules", name),
+    join(APP, "..", "node_modules", name),
+  ].find(existsSync);
+  if (!dir) throw new Error(`no package ${name}`);
+  return dir;
+}
+
+/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
+function packageStylesheet(id: string): string {
+  const parts = id.split("/");
+  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+  const dir = packageDir(name);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const subpath = `.${id.slice(name.length)}`;
+  const entry = pkg.exports?.[subpath];
+  const file =
+    typeof entry === "string"
+      ? entry
+      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
+  return join(dir, file);
+}
+
+/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
+async function stylesheet(classes: string[]): Promise<string> {
+  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
+  const entry = join(APP, "src", "styles.css");
+  const compiler = await compile(readFileSync(entry, "utf8"), {
+    base: dirname(entry),
+    loadStylesheet: async (id, base) => {
+      const path =
+        id === "tailwindcss"
+          ? join(tailwind, "index.css")
+          : id.startsWith(".")
+            ? join(base, id)
+            : packageStylesheet(id);
+      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+    },
+  });
+  return compiler.build(classes);
+}
+
+let script: string;
+const engines: [string, Browser][] = [];
+
+beforeAll(async () => {
+  if (!asked) return;
+  script = await bundle();
+  await launchBrowserEngines(
+    await import("playwright-core"),
+    process.env.OPENBOT_APP_ENGINES,
+    engines,
+  );
+}, 120_000);
+
+afterAll(async () => {
+  for (const [, browser] of engines) await browser.close();
+});
+
+type Window = { desktop?: "MacIntel" | "Win32" };
+
+/**
+ * A new window, its own history and session storage, opening `path`. With `desktop`, the page is in
+ * OpenBot Desktop's window on that platform: Tauri's bridge is there, as the shell injects it.
+ */
+async function open(
+  browser: Browser,
+  path: string,
+  { desktop }: Window = {},
+): Promise<Page> {
+  const context = await browser.newContext({
+    viewport: { width: 1000, height: 640 },
+    colorScheme: "light",
+    reducedMotion: "reduce",
+  });
+  if (desktop)
+    await context.addInitScript((platform) => {
+      Object.defineProperty(navigator, "platform", {
+        configurable: true,
+        get: () => platform,
+      });
+      (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
+        invoke: async () => null,
+        transformCallback: () => 1,
+      };
+    }, desktop);
+  const page = await context.newPage();
+  page.on("pageerror", (error) => console.error(error));
+  await page.route(`${ORIGIN}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/shell.js")
+      return route.fulfill({ contentType: "text/javascript", body: script });
+    if (url.pathname.startsWith("/api/")) {
+      const json = answer(url.pathname);
+      return json === undefined
+        ? route.fulfill({ status: 404, json: { detail: "Not found." } })
+        : route.fulfill({ json });
+    }
+    // Every other address is the app's page, as the app's server answers a route it draws.
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="en" class="light"><head><meta charset="utf-8"></head><body class="bg-background text-foreground"><div id="root"></div><script type="module" src="/shell.js"></script></body></html>`,
+    });
+  });
+  await page.goto(`${ORIGIN}${path}`);
+  return page;
+}
+
+/** Waits for the page that says `title`, and answers where the window is. */
+async function on(page: Page, title: string): Promise<string> {
+  await page.locator(`[data-page="${title}"]`).waitFor();
+  return new URL(page.url()).pathname;
+}
+
+/** The page as the app draws it, saved when shots are asked for. */
+async function shoot(page: Page, name: string, engine: string) {
+  if (!shots) return;
+  const classes = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((element) => [
+      ...element.classList,
+    ]),
+  );
+  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await still(page);
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({
+    path: join(shots, `back-navigation-${name}-${engine}.png`),
+  });
+}
+
+const backToApp = (page: Page) =>
+  page.getByRole("link", { name: "Back to app" }).click();
+
+/** A mouse's back (3) or forward (4) button, pressed and let go over the page. */
+const mouseButton = (page: Page, button: 3 | 4) =>
+  page.evaluate((pressed) => {
+    for (const type of ["mousedown", "mouseup"])
+      document.body.dispatchEvent(
+        new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          button: pressed,
+        }),
+      );
+  }, button);
+
+describe.skipIf(!asked)("Back goes back to where the person came from", () => {
+  for (const name of selectedEngines(process.env.OPENBOT_APP_ENGINES)) {
+    const browser = () => {
+      const found = engines.find(([engine]) => engine === name)?.[1];
+      if (!found) throw new Error(`no ${name}`);
+      return found;
+    };
+
+    test(`a conversation, Settings and two of its pages, then Back to app: the conversation, in ${name}`, async () => {
+      const page = await open(browser(), "/");
+      try {
+        await on(page, "Conversations");
+        await page.getByRole("link", { name: "Research", exact: true }).click();
+        await on(page, "Research");
+        await page.getByRole("link", { name: "Settings" }).click();
+        await on(page, "General");
+        await page.getByRole("link", { name: "Notifications" }).click();
+        await on(page, "Notifications");
+        await shoot(page, "settings", name);
+
+        await backToApp(page);
+        expect(await on(page, "Research")).toBe("/channel/c-1");
+        await shoot(page, "back-to-the-conversation", name);
+
+        // It went back, not on: the window's Forward is Settings again, and Back from here is Home.
+        await page.goForward();
+        expect(await on(page, "General")).toBe("/settings");
+        await page.goBack();
+        await on(page, "Research");
+        await page.goBack();
+        expect(await on(page, "Conversations")).toBe("/");
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+
+    test(`Settings reloaded still goes back to the conversation, in ${name}`, async () => {
+      const page = await open(browser(), "/channel/c-1");
+      try {
+        await on(page, "Research");
+        await page.getByRole("link", { name: "Settings" }).click();
+        await on(page, "General");
+        await page.reload();
+        await on(page, "General");
+        await backToApp(page);
+        expect(await on(page, "Research")).toBe("/channel/c-1");
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+
+    test(`Settings opened fresh from a link, then Back to app: Home, in ${name}`, async () => {
+      const page = await open(browser(), "/settings/notifications");
+      try {
+        await on(page, "Notifications");
+        await backToApp(page);
+        expect(await on(page, "Conversations")).toBe("/");
+        await shoot(page, "back-to-home", name);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+
+    test(`a Back that names the page before goes back to it, and to it from a link, in ${name}`, async () => {
+      const page = await open(browser(), "/bots/research");
+      try {
+        await on(page, "Research Bot");
+        await page.getByRole("link", { name: "Setup" }).click();
+        await on(page, "Setup");
+        await page.getByRole("button", { name: "Research Bot" }).click();
+        expect(await on(page, "Research Bot")).toBe("/bots/research");
+        // Back through the history: Forward is Setup again.
+        await page.goForward();
+        await on(page, "Setup");
+      } finally {
+        await page.context().close();
+      }
+
+      const fresh = await open(browser(), "/bots/research/setup");
+      try {
+        await on(fresh, "Setup");
+        await fresh.getByRole("button", { name: "Research Bot" }).click();
+        expect(await on(fresh, "Research Bot")).toBe("/bots/research");
+        // Opened there, so Back from the Bot is the Setup it came from.
+        await fresh.goBack();
+        await on(fresh, "Setup");
+      } finally {
+        await fresh.context().close();
+      }
+    }, 60_000);
+
+    for (const [platform, back, forward] of [
+      ["MacIntel", "Meta+BracketLeft", "Meta+BracketRight"],
+      ["Win32", "Alt+ArrowLeft", "Alt+ArrowRight"],
+    ] as const)
+      test(`OpenBot Desktop on ${platform}: ${back} and ${forward} go back and forward, never out of OpenBot, in ${name}`, async () => {
+        const page = await open(browser(), "/", { desktop: platform });
+        try {
+          await on(page, "Conversations");
+          // The window's first page: there is nothing of OpenBot's before it.
+          await page.keyboard.press(back);
+          await page.waitForTimeout(150);
+          expect(await on(page, "Conversations")).toBe("/");
+
+          await page
+            .getByRole("link", { name: "Research", exact: true })
+            .click();
+          await on(page, "Research");
+          await page.getByRole("link", { name: "Settings" }).click();
+          await on(page, "General");
+
+          await page.keyboard.press(back);
+          expect(await on(page, "Research")).toBe("/channel/c-1");
+          await page.keyboard.press(back);
+          expect(await on(page, "Conversations")).toBe("/");
+          await page.keyboard.press(forward);
+          expect(await on(page, "Research")).toBe("/channel/c-1");
+          await page.keyboard.press(forward);
+          expect(await on(page, "General")).toBe("/settings");
+
+          // A mouse's back and forward buttons do the same.
+          await mouseButton(page, 3);
+          expect(await on(page, "Research")).toBe("/channel/c-1");
+          await mouseButton(page, 4);
+          expect(await on(page, "General")).toBe("/settings");
+        } finally {
+          await page.context().close();
+        }
+      }, 60_000);
+
+    test(`OpenBot Desktop: ⌘/ opens the list of shortcuts and ⌘⇧O a new conversation, in ${name}`, async () => {
+      const page = await open(browser(), "/", { desktop: "MacIntel" });
+      try {
+        await on(page, "Conversations");
+        await page.keyboard.press("Meta+Slash");
+        await on(page, "General");
+        expect(new URL(page.url()).hash).toBe("#keyboard-shortcuts");
+        await page.keyboard.press("Meta+Shift+KeyO");
+        await page.waitForURL(`${ORIGIN}/channel/new`);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+  }
+});

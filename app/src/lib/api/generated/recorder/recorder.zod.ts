@@ -564,3 +564,258 @@ export const ReportRecorderActivityBody = zod.object({
 });
 
 export const ReportRecorderActivityResponse = zod.void();
+
+/**
+ * Deprecated, with nothing to use instead: no Bot uses the person's own browser through the Recorder any more, so there is never a task to take. A Bot uses its own browser inside OpenBot. Hand this browser's Recorder the next thing a Bot asked to do in the person's own browser (open a page, read it, click, type), and lease it to this connection for `leaseMs`. A Bot asks only after the person approved the site. With `wait`, the request is held until there is a task or the wait is over, and the answer carries `OpenBot-Long-Poll`; without it, it is answered at once. Asking at all marks this browser as connected for the next 60 seconds. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the task is the connection's organization's.
+ * @deprecated
+ * @summary Take the next thing a Bot asked this browser to do
+ */
+
+export const TakeRecorderBrowserTaskParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const takeRecorderBrowserTaskQueryWaitMin = 0;
+export const takeRecorderBrowserTaskQueryWaitMax = 25;
+
+export const TakeRecorderBrowserTaskQueryParams = zod.object({
+  wait: zod
+    .int()
+    .min(takeRecorderBrowserTaskQueryWaitMin)
+    .max(takeRecorderBrowserTaskQueryWaitMax)
+    .optional()
+    .describe(
+      "How many seconds to hold the request for a task, at most 25. A longer wait is held 25 seconds. Absent or 0: answer at once.",
+    ),
+  consented: zod
+    .boolean()
+    .optional()
+    .describe(
+      'Whether the person has turned on "Let your Bots use this browser" in this Recorder. Kept on the connection as last seen, so a Bot can be told the browser is connected but not allowed yet. Absent: not known.',
+    ),
+});
+
+export const takeRecorderBrowserTaskResponseSessionIdMax = 200;
+
+export const takeRecorderBrowserTaskResponseBotNameMax = 200;
+
+export const takeRecorderBrowserTaskResponseUrlMax = 8192;
+
+export const takeRecorderBrowserTaskResponseTabIdMin = 0;
+export const takeRecorderBrowserTaskResponseTabIdMax = 2147483647;
+
+export const takeRecorderBrowserTaskResponseRefMax = 64;
+
+export const takeRecorderBrowserTaskResponseExpectNameMax = 1000;
+
+export const takeRecorderBrowserTaskResponseTextMax = 20000;
+
+export const takeRecorderBrowserTaskResponseSiteMax = 253;
+
+export const takeRecorderBrowserTaskResponseLeaseMsMin = 0;
+export const takeRecorderBrowserTaskResponseLeaseMsMax = 600000;
+
+export const takeRecorderBrowserTaskResponseExpiresAtMax = 9007199254740991;
+
+export const TakeRecorderBrowserTaskResponse = zod
+  .object({
+    id: zod.uuid(),
+    action: zod
+      .string()
+      .describe(
+        "open: open `url` in a new tab. read: read the page in `tabId`. click: click the element `ref` in `tabId`. type: type `text` into the element `ref` in `tabId`. A Recorder refuses an action it doesn't know and says to update it.",
+      ),
+    sessionId: zod
+      .string()
+      .min(1)
+      .max(takeRecorderBrowserTaskResponseSessionIdMax)
+      .describe(
+        "The conversation the task is for. Stop ends every task of one session; the tabs a session opened are grouped together.",
+      ),
+    botName: zod
+      .string()
+      .max(takeRecorderBrowserTaskResponseBotNameMax)
+      .describe("The Bot's name, shown on every page it uses."),
+    url: zod
+      .string()
+      .max(takeRecorderBrowserTaskResponseUrlMax)
+      .optional()
+      .describe("open: the address to open, http or https."),
+    tabId: zod
+      .int()
+      .min(takeRecorderBrowserTaskResponseTabIdMin)
+      .max(takeRecorderBrowserTaskResponseTabIdMax)
+      .optional()
+      .describe(
+        "read, click and type: a tab this Recorder opened for this session.",
+      ),
+    ref: zod
+      .string()
+      .max(takeRecorderBrowserTaskResponseRefMax)
+      .optional()
+      .describe(
+        "click and type: an element from the last page answer for this tab.",
+      ),
+    expectName: zod
+      .string()
+      .max(takeRecorderBrowserTaskResponseExpectNameMax)
+      .optional()
+      .describe(
+        "click and type: the element's name the person approved. The Recorder refuses if the element is now called something else.",
+      ),
+    text: zod
+      .string()
+      .max(takeRecorderBrowserTaskResponseTextMax)
+      .optional()
+      .describe("type: the text to type."),
+    submit: zod
+      .boolean()
+      .optional()
+      .describe("type: press Enter after typing."),
+    site: zod
+      .string()
+      .max(takeRecorderBrowserTaskResponseSiteMax)
+      .describe(
+        "The site approved for this task, as its registrable domain (example.com). The Recorder refuses if the tab is on another.",
+      ),
+    leaseMs: zod
+      .int()
+      .min(takeRecorderBrowserTaskResponseLeaseMsMin)
+      .max(takeRecorderBrowserTaskResponseLeaseMsMax)
+      .describe(
+        "How long the task is leased to this Recorder, in milliseconds.",
+      ),
+    expiresAt: zod
+      .int()
+      .min(1)
+      .max(takeRecorderBrowserTaskResponseExpiresAtMax)
+      .describe(
+        "When the task is given up unanswered, in milliseconds since 1970.",
+      ),
+  })
+  .describe(
+    "One thing a Bot asked to do in the person's own browser, on a site the person approved. The Recorder does it only in tabs it opened for this session, only on `site`, and only once the person has allowed Bots to use this browser.",
+  );
+
+/**
+ * Deprecated, with nothing to use instead: no Bot uses the person's own browser through the Recorder any more, so no task is ever handed out and there is nothing to answer. A Bot uses its own browser inside OpenBot. Answer a task this Recorder took: what it did (`done`, with the page), that it could not (`failed`, with what broke in plain words), that the person said no on the Recorder's own page or has the browser switched off (`declined`), or that the person pressed Stop for this conversation (`stopped`). Only a task leased to this connection and not answered yet; anything else is not found. A repeat with the same Idempotency-Key is answered as the first. Signed with the Recorder's connection token and nothing else.
+ * @deprecated
+ * @summary Answer a task a Bot asked this browser to do
+ */
+
+export const FinishRecorderBrowserTaskParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  taskId: zod
+    .uuid()
+    .describe("The browser task's id, as takeRecorderBrowserTask gave it."),
+});
+
+export const finishRecorderBrowserTaskHeaderIdempotencyKeyMax = 128;
+
+export const FinishRecorderBrowserTaskHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(finishRecorderBrowserTaskHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const finishRecorderBrowserTaskBodyErrorMax = 1000;
+
+export const finishRecorderBrowserTaskBodyPageTabIdMin = 0;
+export const finishRecorderBrowserTaskBodyPageTabIdMax = 2147483647;
+
+export const finishRecorderBrowserTaskBodyPageUrlMax = 8192;
+
+export const finishRecorderBrowserTaskBodyPageTitleMax = 1000;
+
+export const finishRecorderBrowserTaskBodyPageSiteMax = 253;
+
+export const finishRecorderBrowserTaskBodyPageTextMax = 20000;
+
+export const finishRecorderBrowserTaskBodyPageElementsItemRefMax = 64;
+
+export const finishRecorderBrowserTaskBodyPageElementsItemRoleMax = 64;
+
+export const finishRecorderBrowserTaskBodyPageElementsItemNameMax = 1000;
+
+export const finishRecorderBrowserTaskBodyPageElementsItemTypeMax = 64;
+
+export const finishRecorderBrowserTaskBodyPageElementsMax = 200;
+
+export const FinishRecorderBrowserTaskBody = zod.object({
+  outcome: zod
+    .enum(["done", "failed", "declined", "stopped"])
+    .describe(
+      "done: it was done; `page` is the page after. failed: it could not be done; `error` says why. declined: the person said no on the Recorder's own page, or has this browser switched off. stopped: the person pressed Stop for this conversation.",
+    ),
+  error: zod
+    .string()
+    .max(finishRecorderBrowserTaskBodyErrorMax)
+    .optional()
+    .describe("failed: what broke, in plain words."),
+  page: zod
+    .object({
+      tabId: zod
+        .int()
+        .min(finishRecorderBrowserTaskBodyPageTabIdMin)
+        .max(finishRecorderBrowserTaskBodyPageTabIdMax),
+      url: zod.string().max(finishRecorderBrowserTaskBodyPageUrlMax),
+      title: zod.string().max(finishRecorderBrowserTaskBodyPageTitleMax),
+      site: zod
+        .string()
+        .max(finishRecorderBrowserTaskBodyPageSiteMax)
+        .describe("The page's registrable domain, or empty for none."),
+      text: zod
+        .string()
+        .max(finishRecorderBrowserTaskBodyPageTextMax)
+        .describe("The page's visible text, at most 20,000 characters."),
+      truncated: zod
+        .boolean()
+        .describe("Whether the page had more text than `text` holds."),
+      elements: zod
+        .array(
+          zod.object({
+            ref: zod
+              .string()
+              .min(1)
+              .max(finishRecorderBrowserTaskBodyPageElementsItemRefMax),
+            role: zod
+              .string()
+              .max(finishRecorderBrowserTaskBodyPageElementsItemRoleMax)
+              .describe("The element's role, such as button, link or textbox."),
+            name: zod
+              .string()
+              .max(finishRecorderBrowserTaskBodyPageElementsItemNameMax)
+              .describe("The element's accessible name."),
+            type: zod
+              .string()
+              .max(finishRecorderBrowserTaskBodyPageElementsItemTypeMax)
+              .optional()
+              .describe("An input's type, such as email or search."),
+          }),
+        )
+        .max(finishRecorderBrowserTaskBodyPageElementsMax)
+        .describe(
+          "Up to 200 things on the page a Bot can click or type into. Each `ref` stays good until the next read of this tab.",
+        ),
+    })
+    .optional()
+    .describe(
+      "What a page in the person's browser shows, as text and the things on it a Bot can use.",
+    ),
+});
+
+export const FinishRecorderBrowserTaskResponse = zod.void();

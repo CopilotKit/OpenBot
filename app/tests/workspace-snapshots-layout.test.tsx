@@ -111,6 +111,7 @@ async function open(
   scene: string,
   theme: (typeof THEMES)[number],
   window: { width: number; height: number },
+  retention?: "warning" | "removed",
 ): Promise<Page> {
   const page = await browser.newPage({
     viewport: window,
@@ -133,7 +134,9 @@ async function open(
       return route.fulfill({ path: font });
     return route.fulfill({ status: 404 });
   });
-  await page.goto(`${ORIGIN}/?scene=${scene}&theme=${theme}`);
+  await page.goto(
+    `${ORIGIN}/?scene=${scene}&theme=${theme}${retention ? `&retention=${retention}` : ""}`,
+  );
   await page
     .getByRole("heading", { name: "Saved copies" })
     .waitFor({ timeout: 10_000 });
@@ -196,6 +199,33 @@ describe.skipIf(!asked)("a Bot's saved copies, drawn", () => {
           try {
             await shot(page, `${scene}-${at}`);
             await fits(page);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+      /*
+       * When an unused computer is removed: warned in its last days, and said after it was, at the
+       * top of the page under the card that says the computer is off, above the restore's own words.
+       */
+      for (const retention of ["warning", "removed"] as const)
+        test(`an unused computer ${retention}, ${at}`, async () => {
+          const page = await open("list", theme, window, retention);
+          try {
+            const notice = page.locator('[data-slot="computer-retention"]');
+            await notice.waitFor();
+            await style(page);
+            await shot(page, `retention-${retention}-${at}`);
+            await fits(page);
+            // Whole inside the column, and above the saved copies.
+            const box = await notice.boundingBox();
+            const copies = await page
+              .getByRole("heading", { name: "Saved copies" })
+              .boundingBox();
+            expect(box && copies && box.y + box.height < copies.y).toBe(true);
+            expect(box && box.x >= 0 && box.x + box.width <= window.width).toBe(
+              true,
+            );
           } finally {
             await page.close();
           }

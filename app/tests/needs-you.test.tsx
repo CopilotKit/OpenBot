@@ -91,6 +91,8 @@ type Item = {
   sourceLink: string | null;
   pingId: string | null;
   createdAt: string;
+  /** The check-in that found it. */
+  checkInId?: string;
 };
 
 type Task = {
@@ -172,6 +174,15 @@ let requests: unknown[] = [];
 let stalled: ReturnType<typeof activityOf>["inProgress"] = [];
 /** Whether the server runs task threads (OPENBOT_TASK_THREADS). Off, as a server is by default. */
 let taskThreads = false;
+/**
+ * Whether the server starts the Bot on an item itself when asked (`startInConversation`), as one
+ * does since nothing goes in the person's name. Off: a server from before, which answers a message.
+ */
+let serverStarts = false;
+/** The person's check-ins, as listCheckIns answers them. */
+let checkIns: unknown[] = [];
+/** The person's Chief of Staff's Bot, when they set one up. */
+let chiefOfStaffBot: string | null = null;
 const sent: { method: string; path: string }[] = [];
 /** Every read waits for this while a test holds it: the reads a write starts behind the screen. */
 let readsHeld: Promise<void> | null = null;
@@ -208,15 +219,23 @@ function serving() {
       if (!found) return Response.json({ error: "Not open" }, { status: 404 });
       items = items.filter((entry) => entry !== found);
       // Work on it, on a server with task threads off: no task, the person's own conversation.
-      if (started[2] === "work-on" && !taskThreads)
+      if (started[2] === "work-on" && !taskThreads) {
+        const asked =
+          typeof init?.body === "string" && init.body
+            ? (JSON.parse(init.body) as { startInConversation?: boolean })
+            : {};
         return Response.json({
           checkInItem: { ...found, status: "started" },
           task: null,
           conversation: {
             id: `own-${found.botId}`,
             message: `${found.title}\n\n${found.detail}${found.sourceLink ? `\n\nSource: ${found.sourceLink}` : ""}`,
+            ...(serverStarts && asked.startInConversation
+              ? { started: true }
+              : {}),
           },
         });
+      }
       const opened = task({
         id: `task-${found.id}`,
         agentId: found.botId,
@@ -305,12 +324,29 @@ function serving() {
       return Response.json(activityOf({ inProgress: stalled }));
     const waiting = answerBotAttention(input, init, { bots: waitingBots });
     if (waiting) return waiting;
-    const schedules = answerScheduleLists(input, init);
+    const schedules = answerScheduleLists(input, init, { checkIns });
     if (schedules) return schedules;
+    if (path === `${ORGANIZATION_PATH}/people/me/chief-of-staff`)
+      return Response.json({
+        chiefOfStaff: chiefOfStaffBot
+          ? {
+              botId: chiefOfStaffBot,
+              name: "Chief of Staff",
+              conversationId: "c-chief",
+              checkInId: "check-in-chief",
+              createdAt: now,
+              lastRun: null,
+              nextSweepAt: now,
+              covered: 2,
+            }
+          : null,
+        off: null,
+      });
     const bots = answerBotsList(input, init, {
       visible: [
         { id: "inbox", name: "Inbox Bot", mine: true },
         { id: "ops", name: "Ops Bot", mine: true },
+        { id: "chief", name: "Chief of Staff", mine: true },
       ],
       hidden: [],
     });
@@ -329,6 +365,9 @@ beforeEach(() => {
   stalled = [];
   requests = [];
   taskThreads = false;
+  serverStarts = false;
+  checkIns = [];
+  chiefOfStaffBot = null;
   // Work on it, Dismiss and a task's actions invalidate the app's one cache, so the lists draw from it.
   queryClient.clear();
 });
@@ -433,8 +472,8 @@ test("an item says what it is, why, which Bot found it and where, with Work on i
     bots.getByText("Dana asked for the Q3 numbers by Friday."),
   ).toBeTruthy();
   // Under its Bot's header, from the app it was read with.
-  expect(bots.getByText("From check-ins")).toBeTruthy();
-  expect(bots.getByText("· from its check-ins")).toBeTruthy();
+  expect(bots.getByText("From proactivity")).toBeTruthy();
+  expect(bots.getByText("· from its proactivity")).toBeTruthy();
   expect(bots.getByText("Gmail")).toBeTruthy();
   expect(bots.getByRole("button", { name: "Work on it" })).toBeTruthy();
   expect(
@@ -443,6 +482,68 @@ test("an item says what it is, why, which Bot found it and where, with Work on i
   const open = bots.getByRole("link", { name: "Open mail.example.com" });
   expect(open.getAttribute("href")).toBe("https://mail.example.com/1");
   expect(open.getAttribute("target")).toBe("_blank");
+});
+
+/** A check-in of `botId`'s, watching `subject` ("" for everything it reads). */
+const checkIn = (id: string, botId: string, subject: string) => ({
+  id,
+  botId,
+  conversationId: `c-${botId}`,
+  focus: "",
+  subject,
+  sourceLink: null,
+  enabled: true,
+  intervalMinutes: 60,
+  nextRunAt: now,
+  lastRunAt: null,
+  lastStatus: "idle",
+  lastError: null,
+  lastRun: null,
+  createdAt: now,
+  updatedAt: now,
+});
+
+test("a Bot's header says what its check-ins watch, never its own name again; the Chief of Staff's says it looks across your Bots", async () => {
+  /*
+   * Found in the end-to-end test: the Chief of Staff's check-in had its own name as its subject, and
+   * its header read "Chief of Staff · watching Chief of Staff".
+   */
+  chiefOfStaffBot = "chief";
+  checkIns = [
+    checkIn("check-in-chief", "chief", "Chief of Staff"),
+    checkIn("check-in-inbox", "inbox", "Inbox Bot"),
+    checkIn("check-in-ops", "ops", "the launch doc"),
+  ];
+  items = [
+    item({
+      id: "s-chief",
+      botId: "chief",
+      title: "Move Friday's review to make room for the launch",
+      checkInId: "check-in-chief",
+    }),
+    item({
+      id: "s-inbox",
+      title: "Send Dana the Q3 numbers",
+      checkInId: "check-in-inbox",
+    }),
+    item({
+      id: "s-ops",
+      botId: "ops",
+      title: "The launch doc lost its owner",
+      checkInId: "check-in-ops",
+    }),
+  ];
+  serving();
+  const { view, region } = await drawAll();
+  await view.findAllByText("Send Dana the Q3 numbers");
+  const bots = region("Bots page");
+  await bots.findByText("· looking across your Bots");
+  expect(bots.queryByText(/watching Chief of Staff/)).toBeNull();
+  // A subject that is only the Bot's own name says nothing more.
+  expect(bots.queryByText(/watching Inbox Bot/)).toBeNull();
+  expect(bots.getByText("· from its proactivity")).toBeTruthy();
+  // A subject of its own still says what it watches.
+  expect(bots.getByText("· watching the launch doc")).toBeTruthy();
 });
 
 test("Open names the site its link goes to, never the app the Bot read it with", async () => {
@@ -565,7 +666,8 @@ test("an item the server won't put down stays, and says why", async () => {
 /*
  * Task threads are off unless the server turns them on, and Work on it used to open one anyway: the
  * item became a task in a conversation of its own. Now the work happens where every other request
- * does, in the person's own conversation with the Bot, sent there as their message.
+ * does, in the person's own conversation with the Bot. A server from before this one answers with
+ * the item as a message to send there as theirs, and the app still sends it (12 months' support).
  */
 test("with task threads off, Work on it opens the person's own conversation with the Bot and sends the item there, and opens no task", async () => {
   items = [item({ id: "s1", title: "Send Dana the Q3 numbers" })];
@@ -584,6 +686,27 @@ test("with task threads off, Work on it opens the person's own conversation with
   expect(sent).toEqual([
     { method: "POST", path: `${CHECK_IN_ITEMS_PATH}/s1/work-on` },
   ]);
+  expect(tasks).toEqual([]);
+});
+
+/*
+ * NOTHING IN A PERSON'S NAME THEY DIDN'T TYPE (David, 2026-12-08). The server starts the Bot on the
+ * item in the person's own conversation, and the conversation opens with nothing to send as theirs:
+ * it shows the item as the app's own line and the Bot picking it up.
+ */
+test("Work on it on a server that starts the Bot itself opens the conversation with nothing sent in the person's name", async () => {
+  serverStarts = true;
+  items = [item({ id: "s1", title: "Send Dana the Q3 numbers" })];
+  serving();
+  const { view, region, router } = await drawAll();
+  fireEvent.click(
+    await region("Bots page").findByRole("button", { name: "Work on it" }),
+  );
+  const opened = await view.findByRole("region", {
+    name: "Conversation own-inbox",
+  });
+  expect(router.state.location.pathname).toBe("/channel/own-inbox");
+  expect(opened.textContent).toBe("Nothing to send");
   expect(tasks).toEqual([]);
 });
 
@@ -1430,7 +1553,7 @@ test("a board with well over a hundred waiting items draws a few rows per Bot, a
 });
 
 /*
- * A board drawn from three reads: questions and approvals, tasks, and check-in findings. One failing
+ * A board drawn from three reads: questions and approvals, tasks, and what proactivity found. One failing
  * must not hide what the others loaded, and must not read as "nothing waiting".
  */
 const APPROVALS = APPROVALS_PATH;
@@ -1446,7 +1569,7 @@ async function botPage() {
 const notice = (page: ReturnType<typeof within>, what: string) =>
   page.queryByText(`Couldn't load ${what}. Some may be missing here.`);
 
-test("approvals failing leaves the check-in findings on the board, with a notice and Retry", async () => {
+test("approvals failing leaves what proactivity found on the board, with a notice and Retry", async () => {
   items = [item({ id: "i1", title: "Reply to Dana" })];
   failing = new Set([APPROVALS]);
   serving();
@@ -1457,7 +1580,7 @@ test("approvals failing leaves the check-in findings on the board, with a notice
     { timeout: 3000 },
   );
   expect(notice(page, "tasks")).toBeNull();
-  expect(notice(page, "check-in findings")).toBeNull();
+  expect(notice(page, "what your Bots found")).toBeNull();
 });
 
 test("check-ins failing leaves the questions on the board, with a notice", async () => {
@@ -1475,7 +1598,7 @@ test("check-ins failing leaves the questions on the board, with a notice", async
   const page = await botPage();
   await page.findByText(/Which folder\?/);
   await waitFor(
-    () => expect(notice(page, "check-in findings")).not.toBeNull(),
+    () => expect(notice(page, "what your Bots found")).not.toBeNull(),
     { timeout: 3000 },
   );
   expect(notice(page, "questions and approvals")).toBeNull();
@@ -1491,7 +1614,7 @@ test("tasks alone failing says so, and says nothing about the rest", async () =>
     timeout: 3000,
   });
   expect(notice(page, "questions and approvals")).toBeNull();
-  expect(notice(page, "check-in findings")).toBeNull();
+  expect(notice(page, "what your Bots found")).toBeNull();
 });
 
 test("everything failing shows each notice, and never an empty board", async () => {
@@ -1502,7 +1625,7 @@ test("everything failing shows each notice, and never an empty board", async () 
     () => {
       expect(notice(page, "questions and approvals")).not.toBeNull();
       expect(notice(page, "tasks")).not.toBeNull();
-      expect(notice(page, "check-in findings")).not.toBeNull();
+      expect(notice(page, "what your Bots found")).not.toBeNull();
     },
     { timeout: 3000 },
   );
@@ -1552,7 +1675,7 @@ test("a refetch that fails after a good read keeps the rows and adds the notice"
   await queryClient.refetchQueries({ queryKey: ["proactive"] }).catch(() => {});
 
   await waitFor(
-    () => expect(notice(page, "check-in findings")).not.toBeNull(),
+    () => expect(notice(page, "what your Bots found")).not.toBeNull(),
     { timeout: 3000 },
   );
   expect(page.getByText("Reply to Dana")).toBeDefined();

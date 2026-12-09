@@ -11,6 +11,7 @@ import {
  * tells its viewer in `window.__events`.
  *
  *   __mount(name, src)    a sandboxed frame named `name` at `src`, with a bridge to it
+ *   __mountAsViewer(name, src)   the same, opening its links as the viewer does (window.open)
  *   __plain(name, src)    a sandboxed frame with no bridge: another frame on the same page
  *   __destroy(name)       end that frame's bridge
  */
@@ -31,6 +32,7 @@ type Page = Window & {
   __aborted: number;
   __hosts: Record<string, BridgeHost>;
   __mount: (name: string, src: string) => void;
+  __mountAsViewer: (name: string, src: string) => void;
   __plain: (name: string, src: string) => void;
   __destroy: (name: string) => void;
 };
@@ -98,6 +100,28 @@ page.__mount = (name, src) => {
       page.__events.push({ frame: name, type: "error", ...error }),
     onOpenLink: (url) =>
       page.__events.push({ frame: name, type: "openLink", url }),
+  });
+  iframe.src = src;
+  document.body.append(iframe);
+};
+
+/**
+ * A frame whose links the host opens as the viewer does (`openLinkInNewTab`, `window.open`), for a
+ * page that puts OpenBot Desktop's shim above it: there every window.open is handed to the browser.
+ */
+page.__mountAsViewer = (name, src) => {
+  const iframe = frame(name, "about:blank");
+  iframe.removeAttribute("src");
+  page.__hosts[name] = createBridgeHost({
+    iframe,
+    artifactId: "artifact-1",
+    version: 2,
+    registry,
+    onReady: () => page.__events.push({ frame: name, type: "ready" }),
+    onResize: (height) =>
+      page.__events.push({ frame: name, type: "resize", height }),
+    onError: (error) =>
+      page.__events.push({ frame: name, type: "error", ...error }),
   });
   iframe.src = src;
   document.body.append(iframe);

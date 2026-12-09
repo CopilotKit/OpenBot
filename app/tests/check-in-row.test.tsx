@@ -18,10 +18,17 @@ import {
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type * as React from "react";
+import { RoutineRow } from "@/components/routines/routine-row";
 import { CheckInRoutePage } from "@/components/suggestions/check-in-page";
 import { ProactiveResearchSettings } from "@/components/suggestions/proactive-panel";
+import type { ProactiveSetting } from "@/lib/proactive";
 import { queryClient } from "@/query-client";
-import { PREFERENCES_PATH, preferencesResponse } from "./accounts-api";
+import {
+  ME_PATH,
+  meResponse,
+  PREFERENCES_PATH,
+  preferencesResponse,
+} from "./accounts-api";
 import { answerBotsList } from "./bots-api";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { CHECK_INS_PATH, pathOf } from "./schedules-api";
@@ -30,7 +37,7 @@ import { settleReactWork } from "./settle-react-work";
 /*
  * One Bot's check-ins, against a server answering as the API's check-ins do: the row says how often
  * and when it runs next whatever the focus and links to the check-in's page, which says what the last
- * check-in did (a skip and why included) and what Run now did. Turn on check-ins is offered only for
+ * check-in did (a skip and why included) and what Run now did. Turn on proactivity is offered only for
  * a Bot that has none, over the person's own conversations with it, never a task's.
  */
 
@@ -84,6 +91,11 @@ let settings: ReturnType<typeof setting>[] = [];
 let runAnswer: Record<string, unknown> = { queued: true };
 let afterRun: LastRun | null = null;
 const writes: string[] = [];
+/** The Bots the list answers: OpenBot's own by default. */
+let listedBots: Record<string, unknown>[] = [];
+/** Whether an admin lets this person's Bots be proactive, and the person's own switch for all of them. */
+let allowed = true;
+let own: "on" | "off" = "on";
 
 const channel = (id: string, summary: string, task: boolean) => ({
   id,
@@ -116,8 +128,13 @@ function serving() {
     if (pathOf(path) === CHECK_INS_PATH)
       return Response.json({
         checkIns: settings,
-        allowed: true,
+        allowed,
         nextCursor: null,
+      });
+    // Who is signed in: their preferences are read once that is known.
+    if (path === ME_PATH)
+      return meResponse({
+        user: { id: "me", role: "user", email: "me@example.test", name: "Me" },
       });
     if (path === PREFERENCES_PATH)
       return preferencesResponse({
@@ -126,7 +143,7 @@ function serving() {
           selfHostBannerDismissed: true,
           narration: null,
           skin: "openbot",
-          proactive: "on",
+          proactive: own,
         },
       });
     if (path.split("?")[0] === CONVERSATIONS_PATH)
@@ -136,9 +153,7 @@ function serving() {
           channel("task", "Deno 2.9.8 Upgrade Review", true),
         ]),
       );
-    const bots = answerBotsList(input, init, {
-      visible: [{ id: "expenses", name: "Expenses" }],
-    });
+    const bots = answerBotsList(input, init, { visible: listedBots });
     if (bots) return bots;
     return Response.json({ error: "not served" }, { status: 404 });
   }) as unknown as typeof fetch;
@@ -148,6 +163,9 @@ beforeEach(() => {
   settings = [setting()];
   runAnswer = { queued: true };
   afterRun = null;
+  listedBots = [{ id: "expenses", name: "Expenses", endpoint: null }];
+  allowed = true;
+  own = "on";
   serving();
   // The app's one cache, which Run now's answer refreshes, as it does in the app.
   queryClient.clear();
@@ -259,14 +277,14 @@ test("Run now queued says it is on its way, and a check-in that ran says what it
   ).toBeTruthy();
   await user.click(view.getByRole("button", { name: /^Run now/ }));
   expect(
-    await view.findByText("Queued. It checks in within a minute."),
+    await view.findByText("Queued. It looks within a minute."),
   ).toBeTruthy();
 });
 
-test("Turn on check-ins is offered only for a Bot without them, and lists its own conversations, never a task's", async () => {
+test("Turn on proactivity is offered only for a Bot without them, and lists its own conversations, never a task's", async () => {
   const on = draw();
   await on.findByRole("link", { name: /Expenses/ });
-  expect(on.queryByRole("button", { name: "Turn on check-ins" })).toBeNull();
+  expect(on.queryByRole("button", { name: "Turn on proactivity" })).toBeNull();
   cleanup();
   queryClient.clear();
 
@@ -274,7 +292,7 @@ test("Turn on check-ins is offered only for a Bot without them, and lists its ow
   const off = draw();
   const user = userEvent.setup({ document });
   const [turnOn] = await off.findAllByRole("button", {
-    name: "Turn on check-ins",
+    name: "Turn on proactivity",
   });
   await user.click(turnOn as HTMLElement);
   await user.click(await off.findByRole("combobox", { name: "Conversation" }));
@@ -289,10 +307,10 @@ test("Remove asks first, and only then removes the check-in", async () => {
   const view = page();
   const user = userEvent.setup({ document });
   await user.click(
-    await view.findByRole("button", { name: /^Remove check-in/ }),
+    await view.findByRole("button", { name: /^Remove proactive check/ }),
   );
   const confirm = await view.findByRole("dialog", {
-    name: "Remove this check-in?",
+    name: "Remove this proactive check?",
   });
   expect(writes).toEqual([]);
   await user.click(within(confirm).getByRole("button", { name: "Remove" }));
@@ -301,12 +319,119 @@ test("Remove asks first, and only then removes the check-in", async () => {
 
 test("the check-in's switch and Remove are rows of its actions, not in the header", async () => {
   const view = page();
-  const remove = await view.findByRole("button", { name: /^Remove check-in/ });
+  const remove = await view.findByRole("button", {
+    name: /^Remove proactive check/,
+  });
   const header = view.getByRole("heading", { level: 1 }).closest("header");
   expect(header?.querySelector('[role="switch"]')).toBeNull();
   const actions = view
-    .getByRole("switch", { name: "Check-ins on" })
+    .getByRole("switch", { name: "Proactivity on" })
     .closest('[data-slot="page-rows"]');
   expect(remove.closest('[data-slot="page-rows"]')).toBe(actions);
   expect(actions?.lastElementChild).toBe(remove);
+});
+
+const OWN_AGENT =
+  "OpenBot can't stop that agent's own tools from making changes. Anything it raises still needs your approval.";
+
+test("a connected Bot's check-in says it looks with its own agent, and that what it raises still needs approval", async () => {
+  listedBots = [
+    {
+      id: "expenses",
+      name: "Expenses",
+      endpoint: "https://agents.example.com/expenses",
+    },
+  ];
+  const view = page();
+  expect(await view.findByText("Looks with its own agent")).toBeTruthy();
+  expect(view.getByText(OWN_AGENT)).toBeTruthy();
+  // Run now no longer promises it only reads: OpenBot can't hold that agent's own tools to it.
+  expect(
+    view.getByText("Looks now, instead of waiting for the next time."),
+  ).toBeTruthy();
+});
+
+test("a check-in on OpenBot's own Bot says nothing of another agent, and Run now only reads", async () => {
+  const view = page();
+  // Once the Bot is read, so the page knows where it runs.
+  await view.findByRole("heading", {
+    level: 1,
+    name: "Expenses's proactivity",
+  });
+  expect(
+    view.getByText(
+      "Looks now, instead of waiting for the next time. It only reads.",
+    ),
+  ).toBeTruthy();
+  expect(view.queryByText("Looks with its own agent")).toBeNull();
+  expect(view.queryByText(OWN_AGENT)).toBeNull();
+});
+
+/** A proactive check as the Routines page and a Bot's page draw it, in the shared routine row. */
+const routineRow = () =>
+  inRouter(
+    <RoutineRow
+      row={{
+        kind: "check-in",
+        id: "p1",
+        agentId: "expenses",
+        checkIn: setting() as unknown as ProactiveSetting,
+      }}
+    />,
+  );
+
+/*
+ * The admin switched proactivity off for everybody. The Routines page still said "Checks every hour ·
+ * Next run in 52 minutes" with the switch on, and the check-in's page said "It looks on its own" under
+ * a switch that was on: every place that shows a Bot's proactivity says it is off, the admin's switch
+ * locks the check's own off as the person's switch in Notifications is, and nothing promises a run.
+ */
+test("while an admin has proactivity off, a check's routine row and its page say so, and its switch is off and locked", async () => {
+  allowed = false;
+  const row = routineRow();
+  expect(
+    await row.findByText("Turned off by your admin · Checks every hour"),
+  ).toBeTruthy();
+  expect(row.queryByText(/Next run/)).toBeNull();
+  const rowSwitch = row.getByRole("switch", { name: "Everything it reads" });
+  expect(rowSwitch.getAttribute("aria-checked")).toBe("false");
+  expect(rowSwitch.hasAttribute("data-disabled")).toBe(true);
+  cleanup();
+
+  const details = page();
+  expect(await details.findByText("Turned off by your admin")).toBeTruthy();
+  expect(
+    details.getByText(
+      "It looks again once your admin turns proactivity back on.",
+    ),
+  ).toBeTruthy();
+  expect(
+    details.queryByText(
+      "It looks on its own, and tells you when something needs you.",
+    ),
+  ).toBeNull();
+  const pageSwitch = details.getByRole("switch", { name: "Proactivity on" });
+  expect(pageSwitch.getAttribute("aria-checked")).toBe("false");
+  expect(pageSwitch.hasAttribute("data-disabled")).toBe(true);
+  expect(writes).toEqual([]);
+});
+
+test("while the person has proactivity off for all their Bots, a check's row and page say so, and its own switch stays theirs", async () => {
+  own = "off";
+  const row = routineRow();
+  expect(
+    await row.findByText("Off for all your Bots · Checks every hour"),
+  ).toBeTruthy();
+  expect(row.queryByText(/Next run/)).toBeNull();
+  const rowSwitch = row.getByRole("switch", { name: "Everything it reads" });
+  expect(rowSwitch.getAttribute("aria-checked")).toBe("true");
+  expect(rowSwitch.hasAttribute("data-disabled")).toBe(false);
+  cleanup();
+
+  const details = page();
+  expect(
+    await details.findByText(
+      "It looks again once you turn proactivity back on in Notifications.",
+    ),
+  ).toBeTruthy();
 });

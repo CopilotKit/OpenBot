@@ -10,11 +10,14 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  AGENT_CHART_HEADER,
+  agentChartVersion,
   type Command,
   CommandResult,
   DESIRED_STATE_KIND,
   DESIRED_STATE_TTL_SECONDS,
   type DesiredState,
+  forAgent,
   HEARTBEAT_PATH,
   HELD_MANIFEST_HEADER,
   Heartbeat,
@@ -29,6 +32,9 @@ import {
   type UnsignedCommand,
   type UnsignedDesiredState,
 } from "../../shared/management-contract";
+
+/** Where the metrics collector sends, under the management URL (the agent chart's exporter). */
+const OTLP_PATH_PREFIX = "/v1/otlp/";
 
 export interface TestPki {
   directory: string;
@@ -162,6 +168,14 @@ export class FakeManagementService {
   readonly heartbeats: Heartbeat[] = [];
   /** The held manifest each heartbeat named (`HELD_MANIFEST_HEADER`), null where it named none. */
   readonly held: (string | null)[] = [];
+  /** The agent chart each heartbeat named (`AGENT_CHART_HEADER`), null where it named none. */
+  readonly agentCharts: (string | null)[] = [];
+  /** Every OTLP metrics export the collector sent, as it sent it. */
+  readonly metrics: {
+    path: string;
+    encoding: string | null;
+    body: Uint8Array<ArrayBuffer>;
+  }[] = [];
   /** The size of each heartbeat reply's body, in bytes. */
   readonly replyBytes: number[] = [];
   readonly results: CommandResult[] = [];
@@ -275,6 +289,20 @@ export class FakeManagementService {
   /** Bun has verified the client certificate chains to the test CA before a request gets here. */
   private async handle(request: Request) {
     const url = new URL(request.url);
+    // The metrics collector's OTLP export (protobuf, gzip): kept as sent, for a test to read.
+    if (
+      request.method === "POST" &&
+      url.pathname.startsWith(OTLP_PATH_PREFIX)
+    ) {
+      this.metrics.push({
+        path: url.pathname,
+        encoding: request.headers.get("content-encoding"),
+        body: new Uint8Array(await request.arrayBuffer()),
+      });
+      return new Response(new Uint8Array(), {
+        headers: { "content-type": "application/x-protobuf" },
+      });
+    }
     let body: unknown;
     try {
       body = await request.json();
@@ -294,16 +322,26 @@ export class FakeManagementService {
         request.headers.get(HELD_MANIFEST_HEADER),
       );
       this.held.push(held);
+      const agentChart = agentChartVersion(
+        request.headers.get(AGENT_CHART_HEADER),
+      );
+      this.agentCharts.push(agentChart);
+      // As the service signs it: the release's agent chart only for an agent that named its own.
       const signed =
         this.signedDesired === undefined
-          ? await this.signDesired()
+          ? await this.signDesired({
+              desired: forAgent(this.desired, agentChart),
+            })
           : this.signedDesired;
-      // As the service sends it: what it signs, and the unsigned fields older agents read.
+      // As the service sends it: what it signs, and the unsigned fields older agents read, never
+      // with the agent chart.
       const reply: HeartbeatReply = {
-        desired:
+        desired: forAgent(
           this.unsignedDesired === undefined
             ? this.desired
             : this.unsignedDesired,
+          null,
+        ),
         window: this.window,
         paused: this.paused,
         commands: this.pending.splice(0),

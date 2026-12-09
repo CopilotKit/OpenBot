@@ -112,6 +112,7 @@ export function AttachmentLightbox({
   url,
   trigger,
   rounded,
+  fill = false,
 }: {
   children: React.ReactNode;
   filename?: string;
@@ -127,6 +128,12 @@ export function AttachmentLightbox({
    * takes the card's corners, so it is square where it meets the caption under it.
    */
   rounded?: string;
+  /**
+   * The thumbnail covers the frame it sits in (a positioned box of the picture's shape), rather than
+   * sizing itself. A button is as wide as what is in it even when it is `block`, so a picture
+   * smaller than its frame drew at its own pixels in the frame's corner.
+   */
+  fill?: boolean;
 }) {
   const label = filename ?? "Attachment";
   /*
@@ -145,7 +152,7 @@ export function AttachmentLightbox({
         className={
           trigger
             ? undefined
-            : `block cursor-zoom-in overflow-hidden ${rounded ?? "rounded-xl"}`
+            : `${fill ? "absolute inset-0 size-full " : ""}block cursor-zoom-in overflow-hidden ${rounded ?? "rounded-xl"}`
         }
         render={
           trigger ?? <button aria-label={`Open ${label}`} type="button" />

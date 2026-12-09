@@ -8,6 +8,31 @@
   if (window.__openbotOutsideLinks) return;
   window.__openbotOutsideLinks = true;
 
+  // A frame of this page loads only what the window keeps as a frame (`frame_sources` in
+  // outside_links.rs). One that sends itself anywhere else, such as an artifact's page setting its
+  // own `location`, is refused by the web view in place, before the window's guard is asked: on
+  // macOS and Linux the guard can't tell a frame's navigation from the window's, and handed the
+  // address to the person's browser. The frame fires `load` as if it had left, which is how the
+  // artifact viewer knows to stop the page and say so. The window's own navigation is no frame's,
+  // so a link still goes out. The policy holds for the page from when it is in the head.
+  const frames = window.__openbotFrameSources;
+  if (typeof frames === "string" && frames) {
+    const policy = document.createElement("meta");
+    policy.httpEquiv = "Content-Security-Policy";
+    policy.content = `frame-src ${frames}`;
+    const keep = () => {
+      if (!document.head) return false;
+      document.head.prepend(policy);
+      return true;
+    };
+    if (!keep()) {
+      const waiting = new MutationObserver(() => {
+        if (keep()) waiting.disconnect();
+      });
+      waiting.observe(document, { childList: true, subtree: true });
+    }
+  }
+
   const loopback = (host) =>
     host === "127.0.0.1" ||
     host === "localhost" ||

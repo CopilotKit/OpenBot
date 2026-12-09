@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { PageShell } from "@/components/layout/page-shell";
 import { ComputersPage } from "@/components/manage/computers-page";
 import { BrowserSections } from "@/components/settings/browsers/browser-sections";
+import { CodingAgentsSection } from "@/components/settings/coding-agents";
 import {
   ConnectInsteadSection,
   ConnectionSections,
@@ -23,7 +24,9 @@ import { useScrollToSection } from "@/lib/settings/computer-sections";
  *    computer they may read: the personal edition's. In the team edition those are an admin's,
  *    under Admin.
  * 2. This computer: what OpenBot runs here, with Restart and Stop. Only inside OpenBot Desktop.
- * 3. The browsers signed in to the Recorder as you.
+ * 3. Coding agents: Claude Code, Codex and Cursor kept in step, on a screen of its own. Only inside
+ *    OpenBot Desktop, which reads their folders here, wherever OpenBot runs.
+ * 4. The browsers signed in to the Recorder as you.
  *
  * An address may name a section in its hash (`COMPUTER_SECTION`), and the page opens there.
  *
@@ -70,10 +73,14 @@ function ComputerPage() {
     >
       {personal ? <ComputersPage embedded /> : null}
       {!desktop || !connection ? null : connection.mode === "connected" ? (
-        <ConnectionSections address={connection.address} />
+        <>
+          <ConnectionSections address={connection.address} />
+          <CodingAgentsSection />
+        </>
       ) : (
         <>
           <ThisComputerSections />
+          <CodingAgentsSection />
           {connection.canConnect ? (
             <ConnectInsteadSection moveToCloud={connection.moveToCloud} />
           ) : null}

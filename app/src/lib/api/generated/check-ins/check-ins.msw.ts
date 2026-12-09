@@ -5,16 +5,21 @@ import { HttpResponse, http } from "msw";
 import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 
 import type {
+  CheckInItemFeedbackRequest,
   CheckInItemPage,
   CheckInItemResponse,
   CheckInItemWork,
+  CheckInNoteResponse,
   CheckInPage,
+  CheckInPauseAnswer,
   CheckInResponse,
   CheckInRunAnswer,
   CheckInUsage,
   CreateCheckInRequest,
   StartedCheckInItem,
+  UpdateCheckInNoteRequest,
   UpdateCheckInRequest,
+  WorkOnCheckInItemRequest,
 } from "../model";
 
 export const getListCheckInsResponseMock = (): CheckInPage => ({
@@ -131,6 +136,29 @@ export const getListCheckInItemsResponseMock = (): CheckInItemPage => ({
   nextCursor: null,
 });
 
+export const getGetCheckInItemResponseMock = (): CheckInItemResponse => ({
+  checkInItem: {
+    id: "4b2a1f0e-9d8c-4b7a-a6f5-e4d3c2b1a090",
+    botId: "agent_3c7e2d1a-8b4f-4a6e-9c0d-5f1e2a3b4c5d",
+    checkInId: "7d6c5b4a-3f2e-4d1c-8b0a-9f8e7d6c5b4a",
+    title: "Move the launch sync",
+    detail:
+      "Friday's review clashes with the launch sync, and Dana asked for a decision today.",
+    sourceApp: null,
+    sourceRef: "openbot_read_bot_findings",
+    sourceLink: null,
+    status: "open",
+    pingId: null,
+    deliveredAt: null,
+    resolvedAt: null,
+    createdAt: "2026-11-14T07:02:10.000Z",
+    originBots: [
+      { id: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21", name: "Inbox" },
+      { id: "agent_5e4d3c2b-1a09-4f8e-b7d6-c5b4a3928170", name: "Calendar" },
+    ],
+  },
+});
+
 export const getStartCheckInItemResponseMock = (): StartedCheckInItem => ({
   checkInItem: {
     id: "9e8d7c6b-5a4f-4e3d-2c1b-0a9f8e7d6c5b",
@@ -192,6 +220,60 @@ export const getDismissCheckInItemResponseMock = (): CheckInItemResponse => ({
     deliveredAt: null,
     resolvedAt: "2026-11-14T10:12:00.000Z",
     createdAt: "2026-11-14T09:00:36.000Z",
+  },
+});
+
+export const getGiveCheckInItemFeedbackResponseMock =
+  (): CheckInItemResponse => ({
+    checkInItem: {
+      id: "9e8d7c6b-5a4f-4e3d-2c1b-0a9f8e7d6c5b",
+      botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+      checkInId: "c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90",
+      title: "Reply to the vendor about the renewal",
+      detail:
+        "The vendor answered yesterday and asked for a decision by Friday.",
+      sourceApp: "Gmail",
+      sourceRef: null,
+      sourceLink: "https://mail.google.com/mail/u/0/#inbox/18c2f0a1b2c3d4e5",
+      status: "dismissed",
+      pingId: null,
+      deliveredAt: null,
+      resolvedAt: "2026-11-14T10:12:00.000Z",
+      createdAt: "2026-11-14T09:00:36.000Z",
+      feedback: {
+        verdict: "not_useful",
+        reasons: ["already_knew"],
+        ownWords: "The team already handles renewals.",
+        at: "2026-11-14T10:12:00.000Z",
+      },
+    },
+  });
+
+export const getGetCheckInNoteResponseMock = (): CheckInNoteResponse => ({
+  checkInNote: {
+    botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+    content:
+      '- Not worth raising: "Reply to the vendor about the renewal" (already knew; "The team already handles renewals.")\n- Worth raising: "Sign the contract before Friday"',
+    updatedAt: "2026-11-14T10:12:00.000Z",
+    editedAt: null,
+  },
+});
+
+export const getUpdateCheckInNoteResponseMock = (): CheckInNoteResponse => ({
+  checkInNote: {
+    botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+    content:
+      '- Not worth raising: "Reply to the vendor about the renewal" (already knew; "The team already handles renewals.")\n- Worth raising: "Sign the contract before Friday"',
+    updatedAt: "2026-11-14T10:12:00.000Z",
+    editedAt: null,
+  },
+});
+
+export const getGetCheckInPauseResponseMock = (): CheckInPauseAnswer => ({
+  pause: {
+    botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+    pausedAt: "2026-11-28T09:00:00.000Z",
+    why: "Nothing this Bot raised got an answer in 14 days, so it stopped checking.",
   },
 });
 
@@ -404,6 +486,39 @@ export const getListCheckInItemsMockHandler = (
   );
 };
 
+export const getGetCheckInItemMockHandler = (
+  overrideResponse?:
+    | CheckInItemResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            checkInItemId: string;
+          }>
+        >[0],
+      ) => Promise<CheckInItemResponse> | CheckInItemResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; checkInItemId: string }>(
+    "*/api/v2/organizations/:organizationId/check-in-items/:checkInItemId",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; checkInItemId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetCheckInItemResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getStartCheckInItemMockHandler = (
   overrideResponse?:
     | StartedCheckInItem
@@ -442,19 +557,25 @@ export const getWorkOnCheckInItemMockHandler = (
     | CheckInItemWork
     | ((
         info: Parameters<
-          HttpResponseResolver<{
-            organizationId: string;
-            checkInItemId: string;
-          }>
+          HttpResponseResolver<
+            { organizationId: string; checkInItemId: string },
+            WorkOnCheckInItemRequest
+          >
         >[0],
       ) => Promise<CheckInItemWork> | CheckInItemWork),
   options?: RequestHandlerOptions,
 ) => {
-  return http.post<{ organizationId: string; checkInItemId: string }>(
+  return http.post<
+    { organizationId: string; checkInItemId: string },
+    WorkOnCheckInItemRequest
+  >(
     "*/api/v2/organizations/:organizationId/check-in-items/:checkInItemId/work-on",
     async (
       info: Parameters<
-        HttpResponseResolver<{ organizationId: string; checkInItemId: string }>
+        HttpResponseResolver<
+          { organizationId: string; checkInItemId: string },
+          WorkOnCheckInItemRequest
+        >
       >[0],
     ) => {
       return HttpResponse.json(
@@ -503,6 +624,171 @@ export const getDismissCheckInItemMockHandler = (
   );
 };
 
+export const getGiveCheckInItemFeedbackMockHandler = (
+  overrideResponse?:
+    | CheckInItemResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; checkInItemId: string },
+            CheckInItemFeedbackRequest
+          >
+        >[0],
+      ) => Promise<CheckInItemResponse> | CheckInItemResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; checkInItemId: string },
+    CheckInItemFeedbackRequest
+  >(
+    "*/api/v2/organizations/:organizationId/check-in-items/:checkInItemId/feedback",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; checkInItemId: string },
+          CheckInItemFeedbackRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGiveCheckInItemFeedbackResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGetCheckInNoteMockHandler = (
+  overrideResponse?:
+    | CheckInNoteResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<CheckInNoteResponse> | CheckInNoteResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/bots/:botId/check-in-note",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetCheckInNoteResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateCheckInNoteMockHandler = (
+  overrideResponse?:
+    | CheckInNoteResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; botId: string },
+            UpdateCheckInNoteRequest
+          >
+        >[0],
+      ) => Promise<CheckInNoteResponse> | CheckInNoteResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { organizationId: string; botId: string },
+    UpdateCheckInNoteRequest
+  >(
+    "*/api/v2/organizations/:organizationId/bots/:botId/check-in-note",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; botId: string },
+          UpdateCheckInNoteRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateCheckInNoteResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGetCheckInPauseMockHandler = (
+  overrideResponse?:
+    | CheckInPauseAnswer
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<CheckInPauseAnswer> | CheckInPauseAnswer),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/bots/:botId/check-in-pause",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetCheckInPauseResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDeleteCheckInPauseMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/bots/:botId/check-in-pause",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === "function") {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
 export const getGetCheckInUsageMockHandler = (
   overrideResponse?:
     | CheckInUsage
@@ -535,8 +821,14 @@ export const getCheckInsMock = () => [
   getDeleteCheckInMockHandler(),
   getRunCheckInMockHandler(),
   getListCheckInItemsMockHandler(),
+  getGetCheckInItemMockHandler(),
   getStartCheckInItemMockHandler(),
   getWorkOnCheckInItemMockHandler(),
   getDismissCheckInItemMockHandler(),
+  getGiveCheckInItemFeedbackMockHandler(),
+  getGetCheckInNoteMockHandler(),
+  getUpdateCheckInNoteMockHandler(),
+  getGetCheckInPauseMockHandler(),
+  getDeleteCheckInPauseMockHandler(),
   getGetCheckInUsageMockHandler(),
 ];

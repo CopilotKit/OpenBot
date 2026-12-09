@@ -8,6 +8,9 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { ChatAnthropic } from "@langchain/anthropic";
+import { ChatOpenAI } from "@langchain/openai";
+import { keysPromptCache, promptCacheKey } from "../src/prompt-cache-key.ts";
 import { always, fakeProvider } from "./fake-provider.ts";
 import { conversation, run, WEATHER_TOOL, withEngine } from "./helpers.ts";
 
@@ -109,6 +112,166 @@ test("OpenAI is sent no cache marks: it caches a prefix by itself", async () => 
     });
     assert.ok(
       !JSON.stringify(provider.requests[0]!.body).includes("cache_control"),
+    );
+    // An address of its own: no key either.
+    assert.ok(
+      !JSON.stringify(provider.requests[0]!.body).includes("prompt_cache_key"),
+    );
+  } finally {
+    await provider.close();
+  }
+});
+
+/*
+ * OpenAI's prompt cache key (prompt-cache-key.ts). FOUND ON OPENBOT CLOUD, 8 DEC 2026: no call of
+ * this engine carried one, so a conversation's steps were not sent to the machine holding their
+ * prefix. Through OpenBot's model gateway (the run's `openai` route), as Cloud runs every Bot.
+ */
+const routed = (gateway: string) => ({
+  OPENBOT_MODEL_GATEWAY_URL: gateway,
+  BOT_PROVIDER: "openai",
+  OPENAI_API_KEY: "",
+});
+
+const keysOf = (provider: { requests: { body: Record<string, unknown> }[] }) =>
+  provider.requests.map((request) => request.body.prompt_cache_key);
+
+for (const [api, model] of [
+  ["Responses", "gpt-5.6-terra"],
+  ["Chat Completions", "gpt-4.1-mini"],
+] as const)
+  test(`OpenAI through the gateway (${api}): every run of a thread carries the thread's key, another thread its own`, async () => {
+    const provider = await fakeProvider(always({ text: "ok" }));
+    try {
+      await withEngine({ env: routed(provider.base) }, async (base) => {
+        for (const [runId, threadId] of [
+          ["run-1", "thread-a"],
+          ["run-2", "thread-a"],
+          ["run-3", "thread-b"],
+        ]) {
+          const result = await run(
+            base,
+            conversation({
+              runId,
+              threadId,
+              tools: [WEATHER_TOOL],
+              forwardedProps: {
+                openbotModel: { model },
+                openbotModelRoute: { via: "openai", token: `token-${runId}` },
+              },
+            }),
+          );
+          assert.equal(result.events.at(-1)!.type, "RUN_FINISHED");
+        }
+      });
+      assert.ok(
+        provider.requests.every((request) =>
+          request.path.endsWith(
+            api === "Responses" ? "/v1/responses" : "/v1/chat/completions",
+          ),
+        ),
+      );
+      const keys = keysOf(provider);
+      assert.equal(keys.length, 3);
+      assert.equal(typeof keys[0], "string");
+      assert.equal(keys[0], keys[1]);
+      assert.notEqual(keys[0], keys[2]);
+      // A hash of the thread, never its id, inside the 64 characters a key may be.
+      assert.ok(!String(keys[0]).includes("thread-a"));
+      assert.ok(String(keys[0]).length <= 64);
+    } finally {
+      await provider.close();
+    }
+  });
+
+test("which runs carry the key: OpenAI's own API and the gateway's openai route", () => {
+  const openai = new ChatOpenAI({ model: "gpt-5.6", apiKey: "sk-test" });
+  const claude = new ChatAnthropic({
+    model: "claude-sonnet-5-5",
+    apiKey: "sk-ant-test",
+  });
+  const route = { via: "openai", token: "t" } as const;
+  assert.equal(keysPromptCache(openai, undefined, {}), true);
+  assert.equal(
+    keysPromptCache(openai, undefined, {
+      OPENAI_BASE_URL: "https://api.openai.com/v1",
+    }),
+    true,
+  );
+  assert.equal(keysPromptCache(openai, route, {}), true);
+  // Gemini's OpenAI endpoint, a local model server, an unreadable address, Claude.
+  for (const base of [
+    "https://generativelanguage.googleapis.com/v1beta/openai",
+    "http://localhost:11434/v1",
+    "not a url",
+  ])
+    assert.equal(
+      keysPromptCache(openai, undefined, { OPENAI_BASE_URL: base }),
+      false,
+      base,
+    );
+  assert.equal(keysPromptCache(claude, undefined, {}), false);
+  // The same key for a thread every time, and the same as OpenBot's built-in Bots send.
+  assert.equal(promptCacheKey("thread-a"), promptCacheKey("thread-a"));
+  assert.match(promptCacheKey("thread-a"), /^openbot-[0-9a-f]{32}$/);
+});
+
+test("another OpenAI-compatible address is sent no key", async () => {
+  const provider = await fakeProvider(always({ text: "ok" }));
+  try {
+    const env = {
+      BOT_PROVIDER: "openai",
+      OPENAI_API_KEY: "sk-test",
+      OPENAI_BASE_URL: `${provider.base}/v1`,
+    };
+    await withEngine({ env }, async (base) => {
+      await run(
+        base,
+        conversation({
+          forwardedProps: { openbotModel: { model: "gpt-5.2" } },
+        }),
+      );
+    });
+    assert.equal(provider.requests.length, 1);
+    assert.ok(
+      !JSON.stringify(provider.requests[0]!.body).includes("prompt_cache_key"),
+    );
+  } finally {
+    await provider.close();
+  }
+});
+
+test("a gateway that refuses prompt_cache_key has the step asked again without it", async () => {
+  const provider = await fakeProvider((request) =>
+    request.body.prompt_cache_key
+      ? {
+          status: 400,
+          body: {
+            error: {
+              message:
+                "Unrecognized request argument supplied: prompt_cache_key",
+              type: "invalid_request_error",
+            },
+          },
+        }
+      : { text: "ok" },
+  );
+  try {
+    await withEngine({ env: routed(provider.base) }, async (base) => {
+      const result = await run(
+        base,
+        conversation({
+          forwardedProps: {
+            openbotModel: { model: "gpt-4.1-mini" },
+            openbotModelRoute: { via: "openai", token: "token-refused" },
+          },
+        }),
+      );
+      assert.equal(result.events.at(-1)!.type, "RUN_FINISHED");
+    });
+    assert.deepEqual(
+      keysOf(provider).map((key) => typeof key),
+      ["string", "undefined"],
     );
   } finally {
     await provider.close();

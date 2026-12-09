@@ -246,7 +246,7 @@ Native's, and builds its own only when neither fits. The development build shows
   (the computer, the setup checklist, troubleshooting logs) and an admin's consoles stay on the web
   app.
 - **Notifications is one place**, a tab: everything that waits on the person, by kind: approvals
-  and questions from their Bots, what the Bots' check-ins found, and the tasks that wait. While
+  and questions from their Bots, what the Bots' proactivity found, and the tasks that wait. While
   this phone isn't told, its switch is the first row; once it is, the switch goes. Which kinds go
   where is Account, Notifications. The address `needs-you`, which a ping's notification opens,
   goes there.

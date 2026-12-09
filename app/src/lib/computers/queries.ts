@@ -5,6 +5,7 @@ import {
 } from "@/lib/api/generated/boundaries/boundaries";
 import {
   getComputer,
+  getComputerRetention,
   getWorkspaceSnapshots,
   listComputers,
 } from "@/lib/api/generated/computers/computers";
@@ -12,6 +13,7 @@ import type {
   Boundaries,
   BoundariesDraft,
   ComputerRestore,
+  ComputerRetention,
   WorkspaceSnapshot,
   WorkspaceSnapshots,
 } from "@/lib/api/generated/model";
@@ -127,6 +129,9 @@ export const computerKeys = {
   /** `computer` absent is the caller's own computer for this Bot; an admin may name another. */
   snapshots: (botId: string, computer?: string) =>
     ["computers", "snapshots", botId, { computer: computer ?? null }] as const,
+  /** When the computer this Bot runs on is removed for going unused, and when it last was. */
+  retention: (botId: string, computer?: string) =>
+    ["computers", "retention", botId, { computer: computer ?? null }] as const,
 };
 
 /** How often a running restore is read again, until it is done or failed. */
@@ -155,6 +160,33 @@ export function workspaceSnapshotsQueryOptions(
     retry: false,
     refetchInterval: (query) =>
       query.state.data?.restore?.state === "running" ? RESTORE_POLL_MS : false,
+  });
+}
+
+/**
+ * When OpenBot removes the computer this Bot runs on because no Bot has used it, and when it last
+ * did. `removeUnusedAfterDays` null is an OpenBot that never removes them.
+ *
+ * Reading it never starts the computer. A refusal is not retried: it is the answer, and the screen
+ * draws nothing for it.
+ */
+export function computerRetentionQueryOptions(
+  botId: string,
+  computer?: string,
+) {
+  return queryOptions({
+    queryKey: computerKeys.retention(botId, computer),
+    queryFn: ({ signal }): Promise<ComputerRetention> =>
+      getComputerRetention(
+        organizationId(),
+        botId,
+        computer ? { computer } : undefined,
+        {
+          signal,
+          fallback: "Couldn't check when this computer's files are removed.",
+        },
+      ),
+    retry: false,
   });
 }
 

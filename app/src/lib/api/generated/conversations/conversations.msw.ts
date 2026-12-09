@@ -12,6 +12,8 @@ import type {
   AttachmentUploadPart,
   AttachmentUploadSession,
   AttachmentUploadStart,
+  CarriedOnConversation,
+  CarryOnConversationRequest,
   ConversationActivity,
   ConversationBusy,
   ConversationJoinToken,
@@ -23,10 +25,12 @@ import type {
   ConversationThread,
   ConversationThreadStatus,
   CreateConversationRequest,
+  MidTurnMessageResponse,
   RefusedTurnPage,
   RouteMessageRequest,
   RoutedMessage,
   SendConversationMessageRequest,
+  SendMidTurnMessageRequest,
   SentConversationMessage,
   Transcription,
   TranscriptionUpload,
@@ -219,6 +223,19 @@ export const getStopConversationRunResponseMock = () => ({
     endedAt: null,
   },
 });
+
+export const getCarryOnConversationResponseMock =
+  (): CarriedOnConversation => ({ started: true });
+
+export const getSendMidTurnMessageResponseMock =
+  (): MidTurnMessageResponse => ({
+    message: { id: "3c9e1f2a-8b7d-4e6f-a1b2-c3d4e5f6a7b8", state: "waiting" },
+  });
+
+export const getWithdrawMidTurnMessageResponseMock =
+  (): MidTurnMessageResponse => ({
+    message: { id: "3c9e1f2a-8b7d-4e6f-a1b2-c3d4e5f6a7b8", state: "returned" },
+  });
 
 export const getCreateAttachmentUploadResponseMock =
   (): AttachmentUploadSession => ({
@@ -1046,6 +1063,126 @@ export const getStopConversationRunMockHandler = (
   );
 };
 
+export const getCarryOnConversationMockHandler = (
+  overrideResponse?:
+    | CarriedOnConversation
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; conversationId: string },
+            CarryOnConversationRequest
+          >
+        >[0],
+      ) => Promise<CarriedOnConversation> | CarriedOnConversation),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; conversationId: string },
+    CarryOnConversationRequest
+  >(
+    "*/api/v2/organizations/:organizationId/conversations/:conversationId/carry-on",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; conversationId: string },
+          CarryOnConversationRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getCarryOnConversationResponseMock(),
+        { status: 202 },
+      );
+    },
+    options,
+  );
+};
+
+export const getSendMidTurnMessageMockHandler = (
+  overrideResponse?:
+    | MidTurnMessageResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; conversationId: string },
+            SendMidTurnMessageRequest
+          >
+        >[0],
+      ) => Promise<MidTurnMessageResponse> | MidTurnMessageResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; conversationId: string },
+    SendMidTurnMessageRequest
+  >(
+    "*/api/v2/organizations/:organizationId/conversations/:conversationId/mid-turn-messages",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; conversationId: string },
+          SendMidTurnMessageRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSendMidTurnMessageResponseMock(),
+        { status: 202 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWithdrawMidTurnMessageMockHandler = (
+  overrideResponse?:
+    | MidTurnMessageResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            conversationId: string;
+            midTurnMessageId: string;
+          }>
+        >[0],
+      ) => Promise<MidTurnMessageResponse> | MidTurnMessageResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{
+    organizationId: string;
+    conversationId: string;
+    midTurnMessageId: string;
+  }>(
+    "*/api/v2/organizations/:organizationId/conversations/:conversationId/mid-turn-messages/:midTurnMessageId/withdraw",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{
+          organizationId: string;
+          conversationId: string;
+          midTurnMessageId: string;
+        }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWithdrawMidTurnMessageResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getCreateAttachmentUploadMockHandler = (
   overrideResponse?:
     | AttachmentUploadSession
@@ -1205,6 +1342,9 @@ export const getConversationsMock = () => [
   getCreateTranscriptionMockHandler(),
   getGetConversationRunMockHandler(),
   getStopConversationRunMockHandler(),
+  getCarryOnConversationMockHandler(),
+  getSendMidTurnMessageMockHandler(),
+  getWithdrawMidTurnMessageMockHandler(),
   getCreateAttachmentUploadMockHandler(),
   getCancelAttachmentUploadMockHandler(),
   getUploadAttachmentPartMockHandler(),

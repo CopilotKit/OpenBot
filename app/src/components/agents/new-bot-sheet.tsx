@@ -383,13 +383,48 @@ function NewBotFlow({
       : agentFormSchema.shape.endpoint.safeParse(endpoint).error?.issues[0]
           ?.message;
   const busy = checking || createAgent.isPending;
+  /*
+   * Never a dead button while an answer is missing: Create and Continue stay pressable, and a press
+   * with the name or the address missing says so under that field and takes the person there
+   * (`showField`). Only a press already under way holds them.
+   */
   const canContinue =
-    !busy &&
-    (step === "about"
-      ? named && (custom || builtInAvailable)
-      : step === "runtime"
-        ? runtime?.kind === "managed"
-        : endpointIssue === undefined || !tried);
+    !busy && (step !== "runtime" || runtime?.kind === "managed");
+
+  /*
+   * The field whose error a press has just shown, counted so a second press with the same error
+   * still takes the person back to it.
+   */
+  const [shown, setShown] = useState<{ id: string; press: number }>();
+  const showField = (id: string) =>
+    setShown((last) => ({ id, press: (last?.press ?? 0) + 1 }));
+  useEffect(() => {
+    if (!shown) return;
+    const input = document.getElementById(shown.id);
+    /*
+     * The whole field, its label and its error with it, scrolled into the sheet's view, then the
+     * input focused without a second scroll. Focus alone was not enough: in Safari and OpenBot
+     * Desktop's window a pressed button doesn't take focus, so the name the sheet opened on was
+     * still focused, focusing it again scrolled nothing, and the error stayed out of sight.
+     */
+    (input?.closest('[data-slot="field"]') ?? input)?.scrollIntoView({
+      block: "nearest",
+      behavior: reduceMotion ? "auto" : "smooth",
+    });
+    input?.focus({ preventScroll: true });
+  }, [shown, reduceMotion]);
+
+  /** Whether the name is there, and if not, the press says so at the name. */
+  const nameGiven = () => {
+    const parsed = agentFormSchema.shape.name.safeParse(name);
+    if (parsed.success) {
+      setNameError(undefined);
+      return true;
+    }
+    setNameError(parsed.error.issues[0]?.message);
+    showField("new-bot-name");
+    return false;
+  };
 
   const go = (to: Step) => {
     setDirection(STEPS.indexOf(to) > STEPS.indexOf(step) ? 1 : -1);
@@ -463,20 +498,15 @@ function NewBotFlow({
       return go("endpoint");
     }
     if (step === "endpoint") return connect();
-    if (step === "about")
+    if (step === "about") {
+      if (!nameGiven()) return;
       return custom ? go("runtime") : create({ kind: "builtin" });
+    }
   };
 
   /** Into the custom-agent steps, once the Bot has a name. */
   const toCustom = () => {
-    const parsed = agentFormSchema.shape.name.safeParse(name);
-    if (!parsed.success) {
-      setNameError(parsed.error.issues[0]?.message);
-      document.getElementById("new-bot-name")?.focus();
-      return;
-    }
-    setNameError(undefined);
-    go("runtime");
+    if (nameGiven()) go("runtime");
   };
 
   /** Back returns to the previous screen without resetting any answers. */
@@ -484,9 +514,8 @@ function NewBotFlow({
 
   /** Verify the endpoint before creating a custom Bot. */
   const connect = async () => {
-    const focusAddress = () =>
-      // Focus would otherwise fall to the page while the button below is busy or disabled.
-      document.getElementById("new-bot-endpoint")?.focus();
+    // Focus would otherwise fall to the page while the button below is busy.
+    const focusAddress = () => showField("new-bot-endpoint");
     if (endpointIssue) {
       setTried(true);
       focusAddress();
@@ -1002,28 +1031,27 @@ function AboutStep({
   return (
     <FieldGroup>
       {templateNote}
-      <Field>
+      {/* Room above it when a press scrolls back to it, so its label isn't cut by the sheet's edge. */}
+      <Field
+        className="scroll-mt-6"
+        data-invalid={nameError ? true : undefined}
+      >
         <FieldLabel htmlFor="new-bot-name">Name</FieldLabel>
         <Input
           autoComplete="off"
           autoFocus
           id="new-bot-name"
-          aria-invalid={Boolean(nameError)}
+          aria-invalid={nameError ? true : undefined}
           aria-describedby={nameError ? "new-bot-name-error" : undefined}
           maxLength={80}
           onChange={(event) => onName(event.target.value)}
-          placeholder="Expense Review"
+          // An example, said as one, as the app's other examples are: a bare name read as typed.
+          placeholder="Like Expense Review"
           value={name}
         />
-        {nameError && (
-          <p
-            id="new-bot-name-error"
-            role="alert"
-            className="text-sm text-destructive"
-          >
-            {nameError}
-          </p>
-        )}
+        {nameError ? (
+          <FieldError id="new-bot-name-error">{nameError}</FieldError>
+        ) : null}
       </Field>
       <Field>
         <FieldLabel htmlFor="new-bot-instructions">
@@ -1489,7 +1517,10 @@ export function EndpointStep({
       </div>
 
       <FieldGroup>
-        <Field data-invalid={endpointError ? true : undefined}>
+        <Field
+          className="scroll-mt-6"
+          data-invalid={endpointError ? true : undefined}
+        >
           <FieldLabel htmlFor="new-bot-endpoint">Agent address</FieldLabel>
           <Input
             aria-invalid={endpointError ? true : undefined}

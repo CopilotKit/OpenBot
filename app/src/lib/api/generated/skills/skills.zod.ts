@@ -45,6 +45,8 @@ export const ListSkillsQueryParams = zod.object({
 export const listSkillsResponseSkillsItemSlugMin = 2;
 export const listSkillsResponseSkillsItemSlugMax = 40;
 
+export const listSkillsResponseSkillsItemFilesItemBytesMin = 0;
+
 export const listSkillsResponseNextCursorMax = 4096;
 
 export const listSkillsResponseNextCursorRegExp = new RegExp(
@@ -86,6 +88,29 @@ export const ListSkillsResponse = zod.object({
             .boolean()
             .describe(
               "Whether the caller may put it on a Bot they own: it is their own, or it is granted to a team they are in. A Bot's Skills page offers these.",
+            ),
+          files: zod
+            .array(
+              zod.object({
+                path: zod
+                  .string()
+                  .describe(
+                    "Relative to the skill's folder, with forward slashes.",
+                  ),
+                bytes: zod
+                  .int()
+                  .min(listSkillsResponseSkillsItemFilesItemBytesMin),
+              }),
+            )
+            .optional()
+            .describe(
+              "The files that came with a skill in the Agent Skills format, SKILL.md first, by path inside the skill's folder. A Bot that offers the skill finds them on its computer under skills/<slug>/. Empty for a skill written here.",
+            ),
+          importedFrom: zod
+            .string()
+            .nullish()
+            .describe(
+              "Where the skill was brought in from: skill-upload for an uploaded SKILL.md folder or zip, otherwise the assistant it came over from. Null for a skill written here. A later OpenBot may add a value; read one you don't know as an import from elsewhere.",
             ),
         })
         .describe(
@@ -135,6 +160,8 @@ export const GetSkillParams = zod.object({
 export const getSkillResponseSlugMin = 2;
 export const getSkillResponseSlugMax = 40;
 
+export const getSkillResponseFilesItemBytesMin = 0;
+
 export const GetSkillResponse = zod
   .object({
     slug: zod
@@ -165,6 +192,25 @@ export const GetSkillResponse = zod
       .boolean()
       .describe(
         "Whether the caller may put it on a Bot they own: it is their own, or it is granted to a team they are in. A Bot's Skills page offers these.",
+      ),
+    files: zod
+      .array(
+        zod.object({
+          path: zod
+            .string()
+            .describe("Relative to the skill's folder, with forward slashes."),
+          bytes: zod.int().min(getSkillResponseFilesItemBytesMin),
+        }),
+      )
+      .optional()
+      .describe(
+        "The files that came with a skill in the Agent Skills format, SKILL.md first, by path inside the skill's folder. A Bot that offers the skill finds them on its computer under skills/<slug>/. Empty for a skill written here.",
+      ),
+    importedFrom: zod
+      .string()
+      .nullish()
+      .describe(
+        "Where the skill was brought in from: skill-upload for an uploaded SKILL.md folder or zip, otherwise the assistant it came over from. Null for a skill written here. A later OpenBot may add a value; read one you don't know as an import from elsewhere.",
       ),
   })
   .describe(
@@ -251,6 +297,8 @@ export const ReplaceSkillBody = zod.object({
 export const replaceSkillResponseSlugMin = 2;
 export const replaceSkillResponseSlugMax = 40;
 
+export const replaceSkillResponseFilesItemBytesMin = 0;
+
 export const ReplaceSkillResponse = zod
   .object({
     slug: zod
@@ -281,6 +329,25 @@ export const ReplaceSkillResponse = zod
       .boolean()
       .describe(
         "Whether the caller may put it on a Bot they own: it is their own, or it is granted to a team they are in. A Bot's Skills page offers these.",
+      ),
+    files: zod
+      .array(
+        zod.object({
+          path: zod
+            .string()
+            .describe("Relative to the skill's folder, with forward slashes."),
+          bytes: zod.int().min(replaceSkillResponseFilesItemBytesMin),
+        }),
+      )
+      .optional()
+      .describe(
+        "The files that came with a skill in the Agent Skills format, SKILL.md first, by path inside the skill's folder. A Bot that offers the skill finds them on its computer under skills/<slug>/. Empty for a skill written here.",
+      ),
+    importedFrom: zod
+      .string()
+      .nullish()
+      .describe(
+        "Where the skill was brought in from: skill-upload for an uploaded SKILL.md folder or zip, otherwise the assistant it came over from. Null for a skill written here. A later OpenBot may add a value; read one you don't know as an import from elsewhere.",
       ),
   })
   .describe(
@@ -431,3 +498,79 @@ export const ReplaceSkillTeamGrantsResponse = zod
     teams: zod.array(zod.string()).describe("Each team's id, in order."),
   })
   .describe("The teams the skill is granted to.");
+
+/**
+ * Add skills in the Agent Skills format (agentskills.io): a folder whose SKILL.md starts with a name and a description, with any scripts, references and assets beside it. Send a zip of one skill folder (as Claude's Download gives it), a zip of several, or one SKILL.md on its own. Each skill becomes one of the caller's own, with its files. A Bot that offers it finds those files on its computer under skills/<slug>/, and is told the skill's name and description so it opens SKILL.md when a task calls for it. Uploading the same skill again updates it in place, and one that did not change is left as it is; nothing is made twice. A name another person already uses gets a number after it (pdf-2). A skill the format forbids (no name or description, a name that isn't lower-case letters, numbers and hyphens, a name that doesn't match its folder) and one with a file that holds a key or a password is refused, and the answer says why. The body is at most 30 MiB, and each skill at most 30 MiB once unzipped. Recorded on the audit trail.
+ * @summary Upload skills
+ */
+
+export const UploadSkillsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const uploadSkillsHeaderIdempotencyKeyMax = 128;
+
+export const UploadSkillsHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(uploadSkillsHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const uploadSkillsResponseNotesItemCountMin = 0;
+
+export const UploadSkillsResponse = zod
+  .object({
+    skills: zod
+      .array(
+        zod.object({
+          name: zod
+            .string()
+            .describe(
+              "The name its SKILL.md gives, or its folder's where it gives none.",
+            ),
+          slug: zod
+            .string()
+            .nullable()
+            .describe(
+              "The skill's slug here, the command after /. It differs from name where another person already uses that name, or the name is longer than a slug may be. Null when it was refused.",
+            ),
+          title: zod.string(),
+          outcome: zod
+            .string()
+            .describe(
+              "added: a new skill. updated: one uploaded before, changed now. unchanged: the same as last time. refused: not saved; reason says why. A later OpenBot may add a value; read one you don't know as added.",
+            ),
+          reason: zod
+            .string()
+            .optional()
+            .describe("Why it was refused, in a sentence a person reads."),
+        }),
+      )
+      .describe("In the order the upload holds them."),
+    notes: zod
+      .array(
+        zod.object({
+          code: zod.string(),
+          message: zod.string(),
+          count: zod
+            .int()
+            .min(uploadSkillsResponseNotesItemCountMin)
+            .optional(),
+        }),
+      )
+      .describe(
+        "Anything about the upload as a whole, such as files left out.",
+      ),
+  })
+  .describe(
+    "What became of each skill in an upload, and anything said about it.",
+  );

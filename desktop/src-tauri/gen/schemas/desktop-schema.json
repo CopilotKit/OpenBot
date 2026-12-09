@@ -2733,6 +2733,12 @@
           "markdownDescription": "Denies the show command without any pre-configured scope."
         },
         {
+          "description": "Enables the agent_sync command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-agent-sync",
+          "markdownDescription": "Enables the agent_sync command without any pre-configured scope."
+        },
+        {
           "description": "Enables the ai_connection command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:allow-ai-connection",
@@ -2913,6 +2919,12 @@
           "markdownDescription": "Enables the save_logs command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_agent_sync command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-set-agent-sync",
+          "markdownDescription": "Enables the set_agent_sync command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_organization command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:allow-set-organization",
@@ -2991,6 +3003,12 @@
           "markdownDescription": "Enables the stop command without any pre-configured scope."
         },
         {
+          "description": "Enables the sync_agents_now command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-sync-agents-now",
+          "markdownDescription": "Enables the sync_agents_now command without any pre-configured scope."
+        },
+        {
           "description": "Enables the update_offer command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:allow-update-offer",
@@ -3013,6 +3031,12 @@
           "type": "string",
           "const": "openbot-desktop:allow-zoom",
           "markdownDescription": "Enables the zoom command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_sync command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-agent-sync",
+          "markdownDescription": "Denies the agent_sync command without any pre-configured scope."
         },
         {
           "description": "Denies the ai_connection command without any pre-configured scope.",
@@ -3195,6 +3219,12 @@
           "markdownDescription": "Denies the save_logs command without any pre-configured scope."
         },
         {
+          "description": "Denies the set_agent_sync command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-set-agent-sync",
+          "markdownDescription": "Denies the set_agent_sync command without any pre-configured scope."
+        },
+        {
           "description": "Denies the set_organization command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:deny-set-organization",
@@ -3271,6 +3301,12 @@
           "type": "string",
           "const": "openbot-desktop:deny-stop",
           "markdownDescription": "Denies the stop command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sync_agents_now command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-sync-agents-now",
+          "markdownDescription": "Denies the sync_agents_now command without any pre-configured scope."
         },
         {
           "description": "Denies the update_offer command without any pre-configured scope.",

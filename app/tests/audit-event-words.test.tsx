@@ -444,3 +444,22 @@ test("an app's tool reads in Activity as it does on the app's page", async () =>
     "Who am I",
   ]);
 });
+
+test("signing a Bot's browser out of a site reads in words, with the site", async () => {
+  const view = await renderAs("personal", [
+    row(
+      "s1",
+      50,
+      "computer.browser_signed_out",
+      "computer",
+      { host: "hubspot.com", cookies: 14 },
+      "research-bot",
+    ),
+  ]);
+  expect(whats(view.container).map((line) => line.textContent)).toEqual([
+    "Sign the browser out of a site",
+  ]);
+  const table = view.container.querySelector("tbody")?.textContent ?? "";
+  expect(table).toContain("hubspot.com");
+  expect(table).not.toContain("computer.browser_signed_out");
+});
