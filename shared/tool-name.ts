@@ -351,6 +351,10 @@ function settingsAsk(
         typeof change?.app?.name === "string" ? change.app.name.trim() : "";
       return app ? `add ${app} as an app` : "add an MCP server as an app";
     }
+    case "create_bot":
+      return createBotAsk(args, target);
+    case "write_skill":
+      return writeSkillAsk(target);
     case "manage_bot":
       return manageBotAsk(asked, botNamed(target));
     case "share_bot":
@@ -609,6 +613,57 @@ function manageBotAsk(action: unknown, name: string): string {
     default:
       return `change ${bot}`;
   }
+}
+
+/**
+ * What `create_bot` asks to do, as the New Bot sheet does it: "make a new Bot, CEO talks", by the
+ * name its preview gives (`change.after.bot`), or the one asked for. A saved rule names none.
+ */
+function createBotAsk(args: unknown, target: unknown): string {
+  const change =
+    target && typeof target === "object"
+      ? (target as { change?: { after?: { bot?: { name?: unknown } } } }).change
+      : undefined;
+  const previewed = change?.after?.bot?.name;
+  const asked =
+    args && typeof args === "object"
+      ? (args as { name?: unknown }).name
+      : undefined;
+  const name =
+    typeof previewed === "string" && previewed.trim()
+      ? previewed.trim()
+      : typeof asked === "string"
+        ? asked.trim()
+        : "";
+  return name ? `make a new Bot, ${name}` : "make a new Bot";
+}
+
+/**
+ * What `write_skill` asks to do, as its preview says it: "write a new skill, /weekly-report" when
+ * there is no skill of the person's by that command (`change.before.skill` is null), "change your
+ * skill /weekly-report" when there is. A saved rule, or a preview with no skill, says "write a skill".
+ */
+function writeSkillAsk(target: unknown): string {
+  const change =
+    target && typeof target === "object"
+      ? (
+          target as {
+            change?: {
+              before?: { skill?: unknown };
+              after?: { skill?: { slug?: unknown } };
+            };
+          }
+        ).change
+      : undefined;
+  const slug =
+    typeof change?.after?.skill?.slug === "string"
+      ? change.after.skill.slug.trim().replace(/^\//, "")
+      : "";
+  if (!slug || !change?.before || !("skill" in change.before))
+    return "write a skill";
+  return change.before.skill
+    ? `change your skill /${slug}`
+    : `write a new skill, /${slug}`;
 }
 
 /** What `share_bot` asks to do, as the Bot's Sharing page says it: "publish Scout". */
