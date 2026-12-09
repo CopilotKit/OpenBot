@@ -34,13 +34,10 @@ import { cn } from "@/lib/utils";
 export function ComputerStarting({
   owner,
   className,
-  said = "The first start takes about a minute.",
 }: {
   /** Whose computer, possessive and lower case: "Sales's", or "the Bot's" without a name. */
   owner: string;
   className?: string;
-  /** The line under the title: how long it takes. A first start by default. */
-  said?: string;
 }) {
   const title = `Starting ${owner} computer`;
   return (
@@ -64,7 +61,7 @@ export function ComputerStarting({
           {title}
         </span>
         <span className="text-muted-foreground text-xs @sm:text-sm">
-          {said}
+          The first start takes about a minute.
         </span>
       </span>
       <Progress
