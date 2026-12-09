@@ -35,21 +35,26 @@ export function ImportedFromMark({
   );
 }
 
-/** The label over an imported conversation, with when it was last brought in on hover. */
+/**
+ * The label over an imported conversation, with when it was last brought in on hover. In a narrow
+ * conversation (the `conversation-header` container under 32rem) it is its icon alone, so the
+ * conversation's name is shown whole; its words stay its accessible name and its tooltip.
+ */
 export function ImportedFromBadge({
   importedFrom,
 }: {
   importedFrom: ConversationImportedFrom;
 }) {
+  const said = importedFromSaid(importedFrom);
   return (
     <Badge
-      className="shrink-0"
+      className="shrink-0 @max-lg/conversation-header:w-5 @max-lg/conversation-header:px-0!"
       data-slot="imported-from"
-      title={`Last brought in ${importDate(importedFrom.importedAt)}`}
+      title={`${said}. Last brought in ${importDate(importedFrom.importedAt)}.`}
       variant="muted"
     >
-      <IconDownload data-icon="inline-start" />
-      {importedFromSaid(importedFrom)}
+      <IconDownload aria-hidden="true" data-icon="inline-start" />
+      <span className="@max-lg/conversation-header:sr-only">{said}</span>
     </Badge>
   );
 }

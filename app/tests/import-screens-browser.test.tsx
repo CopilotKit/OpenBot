@@ -1253,6 +1253,76 @@ describe.skipIf(!asked)("importing a ChatGPT export", () => {
     }, 120_000);
 
   /*
+   * Regression: at 390 wide, "Imported from ChatGPT" beside a conversation's name cut the name to
+   * "Stock L…". The name wins: in a narrow conversation the label is its icon alone, its words still
+   * its accessible name and its tooltip, and the name is shown whole. Wide, the label is in words.
+   */
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const window of [PHONE, WIDE])
+        test(`an imported conversation's name wins over where it came from, ${theme} at ${window.width}, in ${engine}`, async () => {
+          const server = new FakeServer();
+          server.conversations = [
+            { ...IMPORTED_CONVERSATION, name: "Stock LangGraph" },
+            OWN_CONVERSATION,
+          ];
+          const page = await open(
+            `/channel/${IMPORTED_CONVERSATION.id}`,
+            server,
+            engine,
+            theme,
+            window,
+          );
+          try {
+            const header = page.locator("[data-slot=conversation-header]");
+            const name = header.locator("span[title='Stock LangGraph']");
+            await name.getByText("Stock LangGraph").waitFor();
+            const label = header.locator("[data-slot=imported-from]");
+            await label.waitFor();
+            await page.waitForLoadState("networkidle");
+            await style(page);
+            const drawn = await header.evaluate((element) => {
+              const named = element.querySelector<HTMLElement>(
+                "span[title='Stock LangGraph']",
+              );
+              const from = element.querySelector<HTMLElement>(
+                "[data-slot=imported-from]",
+              );
+              const words = [...(from?.querySelectorAll("span") ?? [])].find(
+                (span) => span.textContent === "Imported from ChatGPT",
+              );
+              return {
+                nameCut: named ? named.scrollWidth > named.clientWidth : true,
+                said: from?.textContent,
+                tooltip: from?.title.startsWith("Imported from ChatGPT."),
+                wordsShown: words
+                  ? words.getBoundingClientRect().width > 2
+                  : false,
+                width: from?.getBoundingClientRect().width ?? 0,
+              };
+            });
+            const narrow = window.width === PHONE.width;
+            expect({
+              nameCut: drawn.nameCut,
+              said: drawn.said,
+              tooltip: drawn.tooltip,
+              wordsShown: drawn.wordsShown,
+              iconOnly: drawn.width <= 24,
+            }).toEqual({
+              nameCut: false,
+              said: "Imported from ChatGPT",
+              tooltip: true,
+              wordsShown: !narrow,
+              iconOnly: narrow,
+            });
+            expect(await measured(page)).toEqual(FINE);
+            await shoot(page, "conversation-name-wins", engine, theme, window);
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+
+  /*
    * ChatGPT's export holds a project's conversations but not its name or instructions, so the
    * project's Bot came over without them. Its row on the import leads to the project prompt; the
    * project's answer, pasted, gives the Bot both. An answer that isn't one says why.

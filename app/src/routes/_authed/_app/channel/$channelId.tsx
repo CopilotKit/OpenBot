@@ -262,7 +262,8 @@ function RouteComponent() {
       >
         <div className="flex flex-col">
           <div
-            className="min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2"
+            // A container, so what sits beside the name can give way to it when the header is narrow.
+            className="@container/conversation-header min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2"
             data-slot="conversation-header"
           >
             {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}

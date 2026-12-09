@@ -323,7 +323,7 @@ function LastSync({ counts }: { counts: ImportSyncCounts }) {
       : []),
   ];
   return (
-    <PageSection title="Last sync">
+    <PageSection title="Brought in by the last sync">
       <PageRows>
         {rows.map((row, index) => (
           <Fragment key={row.title}>

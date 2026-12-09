@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { test } from "./renderer-crash";
 
 /**
@@ -14,10 +15,12 @@ import { test } from "./renderer-crash";
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/admin-history-sync-layout.test.tsx
  *
- * With OPENBOT_APP_SHOTS=<dir> each page is saved as history-sync-<page>-<theme>-<width>.png.
+ * Chromium by default; OPENBOT_APP_ENGINES=chromium,webkit adds WebKit. With OPENBOT_APP_SHOTS=<dir>
+ * each page is saved as history-sync-<page>-<engine>-<theme>-<width>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
+const engines = [...selectedEngines(process.env.OPENBOT_APP_ENGINES)];
 
 const APP = join(import.meta.dir, "..");
 const MARKS = join(APP, "..", "shared", "marks");
@@ -104,19 +107,22 @@ async function stylesheet(classes: string[]): Promise<string> {
   return compiler.build(classes);
 }
 
-let browser: Browser | undefined;
+const browsers: [string, Browser][] = [];
 let script: string;
 
 beforeAll(async () => {
   if (!asked) return;
   script = await bundle();
   const playwright = await import("playwright-core");
-  // The CI job installs full Chromium without the headless shell.
-  browser = await playwright.chromium.launch({ channel: "chromium" });
+  await launchBrowserEngines(
+    playwright,
+    process.env.OPENBOT_APP_ENGINES,
+    browsers,
+  );
 }, 120_000);
 
 afterAll(async () => {
-  await browser?.close();
+  for (const [, browser] of browsers) await browser.close();
 });
 
 async function style(page: Page) {
@@ -128,18 +134,25 @@ async function style(page: Page) {
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
   // The stylesheet arrives after the page is drawn, so a row's `transition-colors` would otherwise
-  // be caught on its way from the browser's own link blue to the row's colours.
+  // be caught on its way from the browser's own link blue to the row's colours. An animation the
+  // page replaces is cancelled, and WebKit rejects its `finished` (AbortError): that one is done too.
   await page.evaluate(() =>
-    Promise.all(document.getAnimations().map((running) => running.finished)),
+    Promise.all(
+      document
+        .getAnimations()
+        .map((running) => running.finished.catch(() => undefined)),
+    ),
   );
 }
 
-async function open(
+async function openIn(
+  engine: string,
   width: number,
   theme: "light" | "dark",
   at: string,
 ): Promise<Page> {
-  if (!browser) throw new Error("no browser");
+  const browser = browsers.find(([name]) => name === engine)?.[1];
+  if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({
     viewport: { width, height: 900 },
     colorScheme: theme,
@@ -203,145 +216,157 @@ function fits(box: Locator) {
 }
 
 describe.skipIf(!asked)("enterprise history in a browser", () => {
-  for (const width of WIDTHS)
-    for (const theme of ["light", "dark"] as const) {
-      const name = `${theme}-${width}`;
+  for (const engine of engines)
+    for (const width of WIDTHS)
+      for (const theme of ["light", "dark"] as const) {
+        const name = `${engine}-${theme}-${width}`;
+        const open = (at: string) => openIn(engine, width, theme, at);
 
-      test(`the list of sources, with marks, in ${name}`, async () => {
-        const page = await open(width, theme, "/list");
-        try {
-          await page
-            .getByText(/^Synced \d+ minutes ago$/)
-            .waitFor({ timeout: 15_000 });
-          expect(await page.getByText("Not connected").count()).toBe(1);
-          // Each source beside its own mark: Claude's, and OpenAI's for ChatGPT.
-          expect(
-            await page.locator('img[data-mark="Claude Enterprise"]').count(),
-          ).toBe(1);
-          expect(
-            await page.locator('img[data-mark="ChatGPT Enterprise"]').count(),
-          ).toBe(1);
-          await shoot(page, `list-${name}`);
-          expect(await fits(page.locator("main, body").first())).toEqual({
-            inside: true,
-            sideways: false,
-          });
-        } finally {
-          await page.close();
-        }
-      }, 90_000);
+        test(`the list of sources, with marks, in ${name}`, async () => {
+          const page = await open("/list");
+          try {
+            await page
+              .getByText(/^Synced \d+ minutes ago$/)
+              .waitFor({ timeout: 15_000 });
+            expect(await page.getByText("Not connected").count()).toBe(1);
+            // Each source beside its own mark: Claude's, and OpenAI's for ChatGPT.
+            expect(
+              await page.locator('img[data-mark="Claude Enterprise"]').count(),
+            ).toBe(1);
+            expect(
+              await page.locator('img[data-mark="ChatGPT Enterprise"]').count(),
+            ).toBe(1);
+            await shoot(page, `list-${name}`);
+            expect(await fits(page.locator("main, body").first())).toEqual({
+              inside: true,
+              sideways: false,
+            });
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
 
-      test(`a connected source with its last sync, in ${name}`, async () => {
-        const page = await open(width, theme, "/claude");
-        try {
-          await page
-            .getByText(
-              "1,284 new conversations and 57 updated ones, for 41 people.",
-            )
-            .waitFor({ timeout: 15_000 });
-          expect(await page.getByText("…RxIA").count()).toBe(1);
-          await shoot(page, `claude-${name}`);
-          expect(await fits(page.locator("body"))).toEqual({
-            inside: true,
-            sideways: false,
-          });
-        } finally {
-          await page.close();
-        }
-      }, 90_000);
+        test(`a connected source with its last sync, in ${name}`, async () => {
+          const page = await open("/claude");
+          try {
+            await page
+              .getByText(
+                "1,284 new conversations and 57 updated ones, for 41 people.",
+              )
+              .waitFor({ timeout: 15_000 });
+            expect(await page.getByText("…RxIA").count()).toBe(1);
+            // Regression: "Last sync" was the row's title and again the heading of its counts below.
+            // The row says when; the counts' heading says what it brought.
+            expect(
+              await page.getByText("Last sync", { exact: true }).count(),
+            ).toBe(1);
+            expect(
+              await page
+                .getByRole("heading", { name: "Brought in by the last sync" })
+                .count(),
+            ).toBe(1);
+            await shoot(page, `claude-${name}`);
+            expect(await fits(page.locator("body"))).toEqual({
+              inside: true,
+              sideways: false,
+            });
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
 
-      test(`a failed sync says why, in ${name}`, async () => {
-        const page = await open(width, theme, "/claude-failed");
-        try {
-          await page
-            .getByText(
-              "The Claude key was revoked in the vault. Connect again with a new key to keep syncing.",
-            )
-            .waitFor({ timeout: 15_000 });
-          await shoot(page, `claude-failed-${name}`);
-        } finally {
-          await page.close();
-        }
-      }, 90_000);
+        test(`a failed sync says why, in ${name}`, async () => {
+          const page = await open("/claude-failed");
+          try {
+            await page
+              .getByText(
+                "The Claude key was revoked in the vault. Connect again with a new key to keep syncing.",
+              )
+              .waitFor({ timeout: 15_000 });
+            await shoot(page, `claude-failed-${name}`);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
 
-      test(`a running sync says so on the switch, in ${name}`, async () => {
-        const page = await open(width, theme, "/claude-running");
-        try {
-          await page
-            .getByText(
-              "Syncing now. The next sync starts an hour after this one ends.",
-            )
-            .waitFor({ timeout: 15_000 });
-          await shoot(page, `claude-running-${name}`);
-        } finally {
-          await page.close();
-        }
-      }, 90_000);
+        test(`a running sync says so on the switch, in ${name}`, async () => {
+          const page = await open("/claude-running");
+          try {
+            await page
+              .getByText(
+                "Syncing now. The next sync starts an hour after this one ends.",
+              )
+              .waitFor({ timeout: 15_000 });
+            await shoot(page, `claude-running-${name}`);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
 
-      test(`Disconnect asks first, in ${name}`, async () => {
-        const page = await open(width, theme, "/claude");
-        try {
-          await page.getByText("…RxIA").waitFor({ timeout: 15_000 });
-          await page.getByRole("button", { name: "Disconnect" }).click();
-          const asked = page.getByRole("dialog");
-          await asked
-            .getByText("Disconnect Claude Enterprise?")
-            .waitFor({ timeout: 15_000 });
-          expect(await written(page)).toEqual([]);
-          await shoot(page, `claude-disconnect-${name}`, false);
-          await asked.getByRole("button", { name: "Keep syncing" }).click();
-          await asked.waitFor({ state: "hidden", timeout: 15_000 });
-          expect(await written(page)).toEqual([]);
-        } finally {
-          await page.close();
-        }
-      }, 90_000);
+        test(`Disconnect asks first, in ${name}`, async () => {
+          const page = await open("/claude");
+          try {
+            await page.getByText("…RxIA").waitFor({ timeout: 15_000 });
+            await page.getByRole("button", { name: "Disconnect" }).click();
+            const asked = page.getByRole("dialog");
+            await asked
+              .getByText("Disconnect Claude Enterprise?")
+              .waitFor({ timeout: 15_000 });
+            expect(await written(page)).toEqual([]);
+            await shoot(page, `claude-disconnect-${name}`, false);
+            await asked.getByRole("button", { name: "Keep syncing" }).click();
+            await asked.waitFor({ state: "hidden", timeout: 15_000 });
+            expect(await written(page)).toEqual([]);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
 
-      test(`connecting ChatGPT Enterprise asks for the key and the workspace ID, in ${name}`, async () => {
-        const page = await open(width, theme, "/chatgpt");
-        try {
-          await page.getByLabel("Workspace ID").waitFor({ timeout: 15_000 });
-          expect(
-            await page.getByLabel("Compliance API key").getAttribute("type"),
-          ).toBe("password");
-          await shoot(page, `chatgpt-connect-${name}`);
-          expect(await fits(page.locator("body"))).toEqual({
-            inside: true,
-            sideways: false,
-          });
+        test(`connecting ChatGPT Enterprise asks for the key and the workspace ID, in ${name}`, async () => {
+          const page = await open("/chatgpt");
+          try {
+            await page.getByLabel("Workspace ID").waitFor({ timeout: 15_000 });
+            expect(
+              await page.getByLabel("Compliance API key").getAttribute("type"),
+            ).toBe("password");
+            await shoot(page, `chatgpt-connect-${name}`);
+            expect(await fits(page.locator("body"))).toEqual({
+              inside: true,
+              sideways: false,
+            });
 
-          // Filled the way a browser's autofill fills (the value set, then input and change):
-          // nothing goes until the button is pressed.
-          await page
-            .getByLabel("Compliance API key")
-            .fill("sk-proj-saved-password-not-a-key");
-          await page
-            .getByLabel("Workspace ID")
-            .fill("9f1c2e3a-0b1d-4c2e-8a3f-1122334455aa");
-          await page.waitForTimeout(500);
-          expect(await written(page)).toEqual([]);
-          await page.getByRole("button", { name: "Connect" }).click();
-          await page.waitForFunction(
-            () =>
-              (window as unknown as { historySyncWrites: string[] })
-                .historySyncWrites.length > 0,
-          );
-          expect(await written(page)).toEqual([
-            "PUT /api/v2/organizations/default/import-syncs/chatgpt-enterprise",
-          ]);
-        } finally {
-          await page.close();
-        }
-      }, 90_000);
+            // Filled the way a browser's autofill fills (the value set, then input and change):
+            // nothing goes until the button is pressed.
+            await page
+              .getByLabel("Compliance API key")
+              .fill("sk-proj-saved-password-not-a-key");
+            await page
+              .getByLabel("Workspace ID")
+              .fill("9f1c2e3a-0b1d-4c2e-8a3f-1122334455aa");
+            await page.waitForTimeout(500);
+            expect(await written(page)).toEqual([]);
+            await page.getByRole("button", { name: "Connect" }).click();
+            await page.waitForFunction(
+              () =>
+                (window as unknown as { historySyncWrites: string[] })
+                  .historySyncWrites.length > 0,
+            );
+            expect(await written(page)).toEqual([
+              "PUT /api/v2/organizations/default/import-syncs/chatgpt-enterprise",
+            ]);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
 
-      test(`Managed updates, the neighbouring page, in ${name}`, async () => {
-        const page = await open(width, theme, "/management");
-        try {
-          await page.getByText("Install ID").waitFor({ timeout: 15_000 });
-          await shoot(page, `neighbour-management-${name}`);
-        } finally {
-          await page.close();
-        }
-      }, 90_000);
-    }
+        test(`Managed updates, the neighbouring page, in ${name}`, async () => {
+          const page = await open("/management");
+          try {
+            await page.getByText("Install ID").waitFor({ timeout: 15_000 });
+            await shoot(page, `neighbour-management-${name}`);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+      }
 });

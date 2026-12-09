@@ -529,7 +529,6 @@ jobs:
           files=(
             app/tests/a2ui-frame.test.tsx
             app/tests/account-row-layout.test.tsx
-            app/tests/admin-history-sync-layout.test.tsx
             app/tests/admin-people-remove-layout.test.tsx
             app/tests/admin-providers-connection.test.tsx
             app/tests/ai-connection-dialog.test.tsx
@@ -769,6 +768,7 @@ jobs:
             app/tests/a2ui-table-links.test.tsx
             app/tests/access-requests-layout.test.tsx
             app/tests/add-custom-mcp-card-layout.test.tsx
+            app/tests/admin-history-sync-layout.test.tsx
             app/tests/admin-notion-one-press-layout.test.tsx
             app/tests/admin-path-layout.test.tsx
             app/tests/admin-request-notify-layout.test.tsx
