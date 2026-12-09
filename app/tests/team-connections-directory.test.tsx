@@ -594,14 +594,15 @@ describe("apps open, a member adds and connects in one press", () => {
     await waitFor(() => expect(writes).toEqual(["add catalogue:exa"]));
   });
 
-  test("Your apps offers a direct Add custom MCP action to members when apps are open", async () => {
+  test("Apps offers Add custom MCP on its title row to members when apps are open", async () => {
     lockedDown = false;
     const open = draw("member");
     const add = await open.view.findByRole("button", {
       name: "Add custom MCP",
     });
     expect(add.getAttribute("href")).toBe("/connections/new");
-    const browse = open.view.getByRole("tab", { name: "Browse apps" });
+    expect(add.closest("header")).not.toBeNull();
+    const browse = await open.view.findByTestId("account-browse");
     expect(browse.getAttribute("href")).toBe("/connections/browse/composio");
     cleanup();
 
@@ -614,12 +615,17 @@ describe("apps open, a member adds and connects in one press", () => {
     ).toBeNull();
   });
 
-  test("Browse apps offers Add custom MCP directly beside search", async () => {
+  test("Browse apps offers Add custom MCP on its title row, and leads back to Apps", async () => {
     const drawn = draw("admin", "/connections/browse/composio");
     const add = await drawn.view.findByRole("button", {
       name: "Add custom MCP",
     });
     expect(add.getAttribute("href")).toBe("/connections/new");
+    // The page's back button, a link drawn as a button (`PageShell`'s `backButton`).
+    expect(
+      drawn.view.getByRole("button", { name: "Apps" }).getAttribute("href"),
+    ).toBe("/connections");
+    expect(drawn.view.queryByRole("tab")).toBeNull();
   });
 
   test("locked down, the catalogue's apps nobody has added aren't offered to anybody", async () => {

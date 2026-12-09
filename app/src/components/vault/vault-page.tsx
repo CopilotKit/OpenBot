@@ -45,18 +45,21 @@ export function VaultPage() {
       {personal ? (
         <PageSection
           description="You approve each use of a login you saved while signing a Bot in."
+          // Saved logins on Apps opens the page here, and Keys at `#keys`.
+          id="logins"
           title={loginsTitle}
         >
           <SavedLogins />
         </PageSection>
       ) : (
-        <PageSection>
+        <PageSection id="logins">
           <SavedLogins />
         </PageSection>
       )}
       {personal ? (
         <PageSection
           description="Your apps and models use these keys, and a saved key can't be viewed again."
+          id="keys"
           title="Keys"
         >
           <CredentialsList />

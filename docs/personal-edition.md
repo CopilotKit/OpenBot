@@ -168,11 +168,15 @@ places, for one Bot on its page and for every Bot in the main menu or Settings. 
 **Apps** (`/connections`) is every way a Bot signs in to something, because adding an app and
 connecting your account are the same decision when one person makes both:
 
-- It has two tabs, each with its own search. **Your apps** lists the apps your Bots use and your
-  GitHub account. **Browse apps** lists every other app: **Connect** adds the app and goes straight
-  to signing in (an app with no account is just turned on), and **Set up** opens the page of an app
-  that needs a key or an OAuth client typed first. **Add custom MCP** adds a server by its address.
-  Routines is not listed: it is on for every Bot and has its own page in the main menu.
+- It is one page of cards, two to a row, with one search over all of them and a count ("2 in use ·
+  5 in all"). The apps your Bots use and your GitHub account come first, each saying **On** or
+  **Connected** on its right, or **Reconnect** when the account needs signing in again. Then every
+  app one press connects: **Connect** adds the app and goes straight to signing in (an app with no
+  account is just turned on). The apps that need a key or an OAuth client typed first wait behind
+  **Show N apps that need setup**; their **Set up** opens the app's page. A search looks through all
+  of them, folded or not. When a directory is set up, **Browse apps** is the last card, and opens it.
+  **Add custom MCP**, beside the page's title, adds a server by its address. Routines is not listed:
+  it is on for every Bot and has its own page in the main menu.
 - Connecting an app gives **every Bot every tool** it lists, including the ones that change things.
   Ordinary changes just happen. Deleting, sending, sharing, posting and paying ask first in the
   conversation, where you can allow each once, for the conversation, or always. Turn on **Ask before
@@ -180,8 +184,8 @@ connecting your account are the same decision when one person makes both:
   [Approvals](approvals.md). An app can't be taken from one Bot; turning it off takes it from all of
   them.
 - A connected tile opens `/connections/<app>`: its tools, your account, and turning it off.
-- **Vault**, below the grid, opens Settings → Vault, where your saved website logins and API keys
-  are.
+- **Sign-ins and keys**, below the cards, has **Saved logins** and **Keys**. Each opens its part of
+  Settings → Vault, where your saved website logins and API keys are.
 - **Routines is always on**, here as in the team edition: every Bot has all of its tools, and it
   can't be turned off. See [Routines](routines.md).
 - **Web search is on from the start**, and runs in the background, out of the list. See

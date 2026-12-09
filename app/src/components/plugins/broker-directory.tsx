@@ -6,12 +6,10 @@ import {
 } from "@tanstack/react-query";
 import { Link, type LinkOptions } from "@tanstack/react-router";
 import * as React from "react";
-import {
-  AppsNavigation,
-  AppsToolbar,
-} from "@/components/connections/apps-toolbar";
+import { AppsToolbar } from "@/components/connections/apps-toolbar";
 import { IconKey, IconPlug, IconSearch } from "@/components/icons";
 import {
+  PageAddButton,
   PageEmpty,
   PageRows,
   PageSection,
@@ -323,59 +321,57 @@ export function BrokerDirectory({
 
   return (
     <PageShell
+      // From Apps, where this is the last card of the list, it leads back there.
+      action={
+        discover && mode === "connect" ? (
+          <PageAddButton link={{ to: "/connections/new" }}>
+            Add custom MCP
+          </PageAddButton>
+        ) : undefined
+      }
       backButton={
         discover
-          ? undefined
+          ? { label: "Apps", linkProps: { to: "/connections" } }
           : { label: paths.pluginsLabel, linkProps: paths.plugins() }
       }
       description={description.page}
       title={directoryLabel}
     >
       {discover && (
-        <>
-          <AppsNavigation
-            browsing
-            mayAdd={mode === "connect"}
-            provider={provider}
-          />
-          <AppsToolbar
-            ref={toolbar}
-            search={search}
-            onSearch={setSearch}
-            mayAdd={false}
-            placeholder="Search the app directory"
+        <AppsToolbar
+          ref={toolbar}
+          search={search}
+          onSearch={setSearch}
+          placeholder="Search the app directory"
+        >
+          {/*
+           * The chosen category is `secondary`, pressed: the filled main variant stays the
+           * title row's Add custom MCP, the page's one filled button.
+           */}
+          <fieldset
+            className="mt-2 flex flex-wrap gap-1.5"
+            aria-label="Categories"
           >
-            {/*
-             * The chosen category is `secondary`, pressed: the filled main variant stays the
-             * tabs' Add custom MCP, the page's one filled button.
-             */}
-            <fieldset
-              className="mt-2 flex flex-wrap gap-1.5"
-              aria-label="Categories"
-            >
-              {categories.map((name) => (
-                <Button
-                  key={name}
-                  size="xs"
-                  variant={category === name ? "secondary" : "outline"}
-                  aria-pressed={category === name}
-                  onClick={() => choose(category === name ? null : name)}
-                >
-                  {name}
-                </Button>
-              ))}
+            {categories.map((name) => (
               <Button
+                key={name}
                 size="xs"
-                variant="outline"
-                render={
-                  <Link to="/connections" search={{ view: "catalogue" }} />
-                }
+                variant={category === name ? "secondary" : "outline"}
+                aria-pressed={category === name}
+                onClick={() => choose(category === name ? null : name)}
               >
-                Available here
+                {name}
               </Button>
-            </fieldset>
-          </AppsToolbar>
-        </>
+            ))}
+            <Button
+              size="xs"
+              variant="outline"
+              render={<Link to="/connections" search={{ view: "catalogue" }} />}
+            >
+              Available here
+            </Button>
+          </fieldset>
+        </AppsToolbar>
       )}
       <PageSection
         className={discover ? "mt-4" : undefined}
