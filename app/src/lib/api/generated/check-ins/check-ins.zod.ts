@@ -112,7 +112,7 @@ export const ListCheckInsResponse = zod.object({
                   outcome: zod
                     .enum(["running", "quiet", "raised", "failed", "skipped"])
                     .describe(
-                      "quiet found nothing; raised opened at least one item; skipped never looked.",
+                      "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).",
                     ),
                   trigger: zod
                     .enum(["schedule", "run_now"])
@@ -144,7 +144,7 @@ export const ListCheckInsResponse = zod.object({
                     ])
                     .optional()
                     .describe(
-                      "Why OpenBot stopped it before the Bot finished looking, or null when it was not stopped. Its outcome is still quiet or raised, by what it raised before it stopped, and `why` says it stopped. Absent from a server that predates it.",
+                      "Why OpenBot stopped it before the Bot finished looking, or null when it was not stopped. A stopped check-in could not finish, so its outcome is failed, `why` says in words that OpenBot stopped it, and `itemsRaised` counts what it raised before it stopped; an app that reads this shows it as stopped, not as a failure. Absent from a server that predates it.",
                     ),
                   why: zod
                     .string()
@@ -355,7 +355,7 @@ export const CreateCheckInResponse = zod.object({
               outcome: zod
                 .enum(["running", "quiet", "raised", "failed", "skipped"])
                 .describe(
-                  "quiet found nothing; raised opened at least one item; skipped never looked.",
+                  "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).",
                 ),
               trigger: zod
                 .enum(["schedule", "run_now"])
@@ -387,7 +387,7 @@ export const CreateCheckInResponse = zod.object({
                 ])
                 .optional()
                 .describe(
-                  "Why OpenBot stopped it before the Bot finished looking, or null when it was not stopped. Its outcome is still quiet or raised, by what it raised before it stopped, and `why` says it stopped. Absent from a server that predates it.",
+                  "Why OpenBot stopped it before the Bot finished looking, or null when it was not stopped. A stopped check-in could not finish, so its outcome is failed, `why` says in words that OpenBot stopped it, and `itemsRaised` counts what it raised before it stopped; an app that reads this shows it as stopped, not as a failure. Absent from a server that predates it.",
                 ),
               why: zod
                 .string()
@@ -544,7 +544,7 @@ export const UpdateCheckInResponse = zod.object({
               outcome: zod
                 .enum(["running", "quiet", "raised", "failed", "skipped"])
                 .describe(
-                  "quiet found nothing; raised opened at least one item; skipped never looked.",
+                  "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).",
                 ),
               trigger: zod
                 .enum(["schedule", "run_now"])
@@ -576,7 +576,7 @@ export const UpdateCheckInResponse = zod.object({
                 ])
                 .optional()
                 .describe(
-                  "Why OpenBot stopped it before the Bot finished looking, or null when it was not stopped. Its outcome is still quiet or raised, by what it raised before it stopped, and `why` says it stopped. Absent from a server that predates it.",
+                  "Why OpenBot stopped it before the Bot finished looking, or null when it was not stopped. A stopped check-in could not finish, so its outcome is failed, `why` says in words that OpenBot stopped it, and `itemsRaised` counts what it raised before it stopped; an app that reads this shows it as stopped, not as a failure. Absent from a server that predates it.",
                 ),
               why: zod
                 .string()
