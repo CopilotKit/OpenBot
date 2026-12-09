@@ -10,6 +10,7 @@ import type {
   AssistantImportPage,
   ImportReminder,
   ImportReminderInput,
+  ImportedProjectInstructionsInput,
 } from "../model";
 
 export const getCreateAssistantImportResponseMock = (): AssistantImport => ({
@@ -96,6 +97,48 @@ export const getStartAssistantImportResponseMock = (): AssistantImport => ({
   createdAt: "2026-12-08T10:00:00Z",
   startedAt: "2026-12-08T10:01:00Z",
 });
+
+export const getAddImportedProjectInstructionsResponseMock =
+  (): AssistantImport => ({
+    id: "aim_0e1f2a3b4c5d6f1d",
+    status: "imported",
+    source: "chatgpt",
+    sourceName: "ChatGPT",
+    fileName: "chatgpt-export.zip",
+    sizeBytes: 73400320,
+    partBytes: 33554432,
+    partCount: 3,
+    maxFileBytes: 10737418240,
+    receivedParts: [1, 2, 3],
+    summary: {
+      conversations: { added: 12, updated: 3, unchanged: 1265, skipped: 0 },
+      bots: { added: 1, updated: 0, unchanged: 0, skipped: 0 },
+      routines: { added: 0, updated: 0, unchanged: 0, skipped: 0 },
+      skills: { added: 0, updated: 0, unchanged: 0, skipped: 0 },
+      memories: { added: 0, updated: 0, unchanged: 0, skipped: 0 },
+      instructions: "added",
+      apps: { added: 0, updated: 0, unchanged: 0, skipped: 0 },
+      reconnect: [],
+      notes: [
+        {
+          code: "branch-left",
+          message:
+            "Earlier versions of 9 edited or regenerated answers were left out. The version you last saw came in.",
+          count: 9,
+        },
+      ],
+      projects: [
+        {
+          botId: "agt_kitchen_remodel",
+          name: "ChatGPT project: Cabinet quotes",
+          instructions: "missing",
+        },
+      ],
+    },
+    createdAt: "2026-12-08T10:00:00Z",
+    startedAt: "2026-12-08T10:01:00Z",
+    finishedAt: "2026-12-08T10:04:00Z",
+  });
 
 export const getGetImportReminderResponseMock = (): ImportReminder => ({
   enabled: true,
@@ -296,6 +339,49 @@ export const getStartAssistantImportMockHandler = (
   );
 };
 
+export const getAddImportedProjectInstructionsMockHandler = (
+  overrideResponse?:
+    | AssistantImport
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            {
+              organizationId: string;
+              assistantImportId: string;
+              botId: string;
+            },
+            ImportedProjectInstructionsInput
+          >
+        >[0],
+      ) => Promise<AssistantImport> | AssistantImport),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; assistantImportId: string; botId: string },
+    ImportedProjectInstructionsInput
+  >(
+    "*/api/v2/organizations/:organizationId/assistant-imports/:assistantImportId/projects/:botId/instructions",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; assistantImportId: string; botId: string },
+          ImportedProjectInstructionsInput
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAddImportedProjectInstructionsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGetImportReminderMockHandler = (
   overrideResponse?:
     | ImportReminder
@@ -357,6 +443,7 @@ export const getImportsMock = () => [
   getGetAssistantImportMockHandler(),
   getUploadAssistantImportPartMockHandler(),
   getStartAssistantImportMockHandler(),
+  getAddImportedProjectInstructionsMockHandler(),
   getGetImportReminderMockHandler(),
   getUpdateImportReminderMockHandler(),
 ];

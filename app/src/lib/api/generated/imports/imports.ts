@@ -18,6 +18,7 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+  AddImportedProjectInstructionsHeaders,
   AssistantImport,
   AssistantImportConflictResponse,
   AssistantImportInput,
@@ -26,8 +27,10 @@ import type {
   AssistantImportPage,
   CreateAssistantImportHeaders,
   IdempotencyConflictResponse,
+  ImportProjectAnswerNotRecognizedResponse,
   ImportReminder,
   ImportReminderInput,
+  ImportedProjectInstructionsInput,
   InvalidRequestResponse,
   ListAssistantImportsParams,
   PayloadTooLargeResponse,
@@ -1012,6 +1015,183 @@ export const useStartAssistantImport = <
 > => {
   return useMutation(
     getStartAssistantImportMutationOptions(options),
+    queryClient,
+  );
+};
+export const getAddImportedProjectInstructionsUrl = (
+  organizationId: string,
+  assistantImportId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/assistant-imports/${encodeURIComponent(String(assistantImportId))}/projects/${encodeURIComponent(String(botId))}/instructions`;
+};
+
+/**
+ * Some exports hold a project's conversations but not its name or instructions (ChatGPT's). The import lists those projects in summary.projects, each a Bot of the caller's. The person opens a chat in the project there, pastes the project prompt, and sends its whole answer here: the Bot takes the project's name and instructions from it, word for word, as a Bot's instructions are kept (instructions over the role description's limit go on in a file on the Bot's computer). Sending again replaces them. Importing the same export again leaves them as they are.
+ *
+ * The answer is read in the prompt's shape: a line PROJECT NAME:, then INSTRUCTIONS: on a line of its own, the instructions, and END OF INSTRUCTIONS. UNKNOWN for the name keeps the Bot's name; NONE for the instructions sets only the name. An answer not in that shape is refused with 422 and the code IMPORT_PROJECT_ANSWER_NOT_RECOGNIZED, and nothing changes. Answers with the import as it now stands.
+ * @summary Give an imported project its name and instructions
+ */
+export const addImportedProjectInstructions = async (
+  organizationId: string,
+  assistantImportId: string,
+  botId: string,
+  importedProjectInstructionsInput: ImportedProjectInstructionsInput,
+  headers: AddImportedProjectInstructionsHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AssistantImport> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<AssistantImport>(
+    getAddImportedProjectInstructionsUrl(
+      organizationId,
+      assistantImportId,
+      botId,
+    ),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(importedProjectInstructionsInput),
+    },
+  );
+};
+
+export const getAddImportedProjectInstructionsMutationKey = () =>
+  ["addImportedProjectInstructions"] as const;
+
+export const getAddImportedProjectInstructionsMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AssistantImportNotFoundResponse
+    | IdempotencyConflictResponse
+    | ImportProjectAnswerNotRecognizedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addImportedProjectInstructions>>,
+    TError,
+    AddImportedProjectInstructionsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof addImportedProjectInstructions>>,
+  TError,
+  AddImportedProjectInstructionsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAddImportedProjectInstructionsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof addImportedProjectInstructions>>,
+    AddImportedProjectInstructionsMutationVariables
+  > = (props) => {
+    const { organizationId, assistantImportId, botId, data, headers } =
+      props ?? {};
+
+    return addImportedProjectInstructions(
+      organizationId,
+      assistantImportId,
+      botId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AddImportedProjectInstructionsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof addImportedProjectInstructions>>
+>;
+export type AddImportedProjectInstructionsMutationBody =
+  ImportedProjectInstructionsInput;
+export type AddImportedProjectInstructionsMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AssistantImportNotFoundResponse
+  | IdempotencyConflictResponse
+  | ImportProjectAnswerNotRecognizedResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type AddImportedProjectInstructionsMutationVariables = {
+  organizationId: string;
+  assistantImportId: string;
+  botId: string;
+  data: ImportedProjectInstructionsInput;
+  headers: AddImportedProjectInstructionsHeaders;
+};
+
+/**
+ * @summary Give an imported project its name and instructions
+ */
+export const useAddImportedProjectInstructions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AssistantImportNotFoundResponse
+    | IdempotencyConflictResponse
+    | ImportProjectAnswerNotRecognizedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof addImportedProjectInstructions>>,
+      TError,
+      AddImportedProjectInstructionsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof addImportedProjectInstructions>>,
+  TError,
+  AddImportedProjectInstructionsMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getAddImportedProjectInstructionsMutationOptions(options),
     queryClient,
   );
 };

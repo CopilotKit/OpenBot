@@ -31732,6 +31732,81 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}/projects/{botId}/instructions:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AssistantImportId'
+      - name: botId
+        in: path
+        required: true
+        description: The Bot the project became, as summary.projects names it.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+    post:
+      tags:
+        - Imports
+      operationId: addImportedProjectInstructions
+      summary: Give an imported project its name and instructions
+      description: |-
+        Some exports hold a project's conversations but not its name or instructions (ChatGPT's). The import lists those projects in summary.projects, each a Bot of the caller's. The person opens a chat in the project there, pastes the project prompt, and sends its whole answer here: the Bot takes the project's name and instructions from it, word for word, as a Bot's instructions are kept (instructions over the role description's limit go on in a file on the Bot's computer). Sending again replaces them. Importing the same export again leaves them as they are.
+
+        The answer is read in the prompt's shape: a line PROJECT NAME:, then INSTRUCTIONS: on a line of its own, the instructions, and END OF INSTRUCTIONS. UNKNOWN for the name keeps the Bot's name; NONE for the instructions sets only the name. An answer not in that shape is refused with 422 and the code IMPORT_PROJECT_ANSWER_NOT_RECOGNIZED, and nothing changes. Answers with the import as it now stands.
+      security:
+        - webSession: []
+        - appOAuth:
+            - assistant-imports:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportedProjectInstructionsInput'
+            examples:
+              answer:
+                value:
+                  answer: |-
+                    ```
+                    PROJECT NAME: Kitchen remodel
+                    INSTRUCTIONS:
+                    You help me plan the kitchen remodel. Keep a running budget and flag anything over 500.
+                    END OF INSTRUCTIONS
+                    ```
+      responses:
+        '200':
+          description: The import, with the project's Bot named and its instructions added.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantImport'
+              examples:
+                imported:
+                  $ref: '#/components/examples/AssistantImportImportedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/AssistantImportNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '422':
+          $ref: '#/components/responses/ImportProjectAnswerNotRecognized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/import-reminder:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -56200,6 +56275,27 @@ components:
           type: integer
           minimum: 1
           description: How many items the note is about.
+    ImportedProject:
+      type: object
+      required:
+        - botId
+        - name
+        - instructions
+      properties:
+        botId:
+          type: string
+          minLength: 1
+          description: The Bot the project became.
+        name:
+          type: string
+          minLength: 1
+          description: The Bot's name, as imported or as the answer set it.
+        instructions:
+          type: string
+          x-extensible-enum:
+            - missing
+            - added
+          description: 'missing: the Bot has no instructions from the project yet. added: they came from the project prompt''s answer. A later OpenBot may add a value; read one you don''t know as added.'
     ImportSummary:
       type: object
       required:
@@ -56244,6 +56340,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ImportNote'
+        projects:
+          type: array
+          description: The projects that became Bots without their instructions, because the export doesn't hold them (ChatGPT's holds neither a project's name nor its instructions). Each takes them from the project prompt's answer (addImportedProjectInstructions). Absent when there are none.
+          items:
+            $ref: '#/components/schemas/ImportedProject'
     AssistantImport:
       type: object
       required:
@@ -56353,6 +56454,17 @@ components:
         source:
           $ref: '#/components/schemas/ImportSourceInput'
           description: 'Where the file comes from, when the app knows: OpenBot Desktop sends claude-code, codex or cursor with a coding agent''s folders. Left out, the source is told from the file''s contents.'
+    ImportedProjectInstructionsInput:
+      type: object
+      additionalProperties: false
+      required:
+        - answer
+      properties:
+        answer:
+          type: string
+          minLength: 1
+          maxLength: 100000
+          description: The other assistant's whole answer to the project prompt, as pasted.
     ImportReminderDue:
       type: object
       required:
@@ -65616,6 +65728,8 @@ components:
                 traceId: trace_example
     ImportSyncNotFound:
       description: This source isn't connected.
+    ImportProjectAnswerNotRecognized:
+      description: The pasted answer isn't in the project prompt's shape.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -65695,6 +65809,14 @@ components:
                 detail: This sync is paused. Resume it to sync now.
                 code: IMPORT_SYNC_PAUSED
                 category: conflict
+            notRecognized:
+              value:
+                type: https://open.bot/errors/import-project-answer-not-recognized
+                title: OpenBot can't read that answer.
+                status: 422
+                detail: That answer doesn't have the project's instructions in it. Paste the prompt into a chat in the project, then paste its whole answer here.
+                code: IMPORT_PROJECT_ANSWER_NOT_RECOGNIZED
+                category: validation
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
@@ -72217,7 +72339,7 @@ components:
             unchanged: 1265
             skipped: 0
           bots:
-            added: 0
+            added: 1
             updated: 0
             unchanged: 0
             skipped: 0
@@ -72247,6 +72369,10 @@ components:
             - code: branch-left
               message: Earlier versions of 9 edited or regenerated answers were left out. The version you last saw came in.
               count: 9
+          projects:
+            - botId: agt_kitchen_remodel
+              name: 'ChatGPT project: Cabinet quotes'
+              instructions: missing
         createdAt: '2026-12-08T10:00:00Z'
         startedAt: '2026-12-08T10:01:00Z'
         finishedAt: '2026-12-08T10:04:00Z'

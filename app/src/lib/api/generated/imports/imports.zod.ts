@@ -358,6 +358,25 @@ export const CreateAssistantImportResponse = zod.object({
             "Something that came in differently, or not at all, and why, in a sentence a person reads.",
           ),
       ),
+      projects: zod
+        .array(
+          zod.object({
+            botId: zod.string().min(1).describe("The Bot the project became."),
+            name: zod
+              .string()
+              .min(1)
+              .describe("The Bot's name, as imported or as the answer set it."),
+            instructions: zod
+              .string()
+              .describe(
+                "missing: the Bot has no instructions from the project yet. added: they came from the project prompt's answer. A later OpenBot may add a value; read one you don't know as added.",
+              ),
+          }),
+        )
+        .optional()
+        .describe(
+          "The projects that became Bots without their instructions, because the export doesn't hold them (ChatGPT's holds neither a project's name nor its instructions). Each takes them from the project prompt's answer (addImportedProjectInstructions). Absent when there are none.",
+        ),
     })
     .optional()
     .describe("What came in, once imported."),
@@ -824,6 +843,30 @@ export const ListAssistantImportsResponse = zod.object({
                 "Something that came in differently, or not at all, and why, in a sentence a person reads.",
               ),
           ),
+          projects: zod
+            .array(
+              zod.object({
+                botId: zod
+                  .string()
+                  .min(1)
+                  .describe("The Bot the project became."),
+                name: zod
+                  .string()
+                  .min(1)
+                  .describe(
+                    "The Bot's name, as imported or as the answer set it.",
+                  ),
+                instructions: zod
+                  .string()
+                  .describe(
+                    "missing: the Bot has no instructions from the project yet. added: they came from the project prompt's answer. A later OpenBot may add a value; read one you don't know as added.",
+                  ),
+              }),
+            )
+            .optional()
+            .describe(
+              "The projects that became Bots without their instructions, because the export doesn't hold them (ChatGPT's holds neither a project's name nor its instructions). Each takes them from the project prompt's answer (addImportedProjectInstructions). Absent when there are none.",
+            ),
         })
         .optional()
         .describe("What came in, once imported."),
@@ -1211,6 +1254,25 @@ export const GetAssistantImportResponse = zod.object({
             "Something that came in differently, or not at all, and why, in a sentence a person reads.",
           ),
       ),
+      projects: zod
+        .array(
+          zod.object({
+            botId: zod.string().min(1).describe("The Bot the project became."),
+            name: zod
+              .string()
+              .min(1)
+              .describe("The Bot's name, as imported or as the answer set it."),
+            instructions: zod
+              .string()
+              .describe(
+                "missing: the Bot has no instructions from the project yet. added: they came from the project prompt's answer. A later OpenBot may add a value; read one you don't know as added.",
+              ),
+          }),
+        )
+        .optional()
+        .describe(
+          "The projects that became Bots without their instructions, because the export doesn't hold them (ChatGPT's holds neither a project's name nor its instructions). Each takes them from the project prompt's answer (addImportedProjectInstructions). Absent when there are none.",
+        ),
     })
     .optional()
     .describe("What came in, once imported."),
@@ -1620,6 +1682,25 @@ export const UploadAssistantImportPartResponse = zod.object({
             "Something that came in differently, or not at all, and why, in a sentence a person reads.",
           ),
       ),
+      projects: zod
+        .array(
+          zod.object({
+            botId: zod.string().min(1).describe("The Bot the project became."),
+            name: zod
+              .string()
+              .min(1)
+              .describe("The Bot's name, as imported or as the answer set it."),
+            instructions: zod
+              .string()
+              .describe(
+                "missing: the Bot has no instructions from the project yet. added: they came from the project prompt's answer. A later OpenBot may add a value; read one you don't know as added.",
+              ),
+          }),
+        )
+        .optional()
+        .describe(
+          "The projects that became Bots without their instructions, because the export doesn't hold them (ChatGPT's holds neither a project's name nor its instructions). Each takes them from the project prompt's answer (addImportedProjectInstructions). Absent when there are none.",
+        ),
     })
     .optional()
     .describe("What came in, once imported."),
@@ -2015,6 +2096,470 @@ export const StartAssistantImportResponse = zod.object({
             "Something that came in differently, or not at all, and why, in a sentence a person reads.",
           ),
       ),
+      projects: zod
+        .array(
+          zod.object({
+            botId: zod.string().min(1).describe("The Bot the project became."),
+            name: zod
+              .string()
+              .min(1)
+              .describe("The Bot's name, as imported or as the answer set it."),
+            instructions: zod
+              .string()
+              .describe(
+                "missing: the Bot has no instructions from the project yet. added: they came from the project prompt's answer. A later OpenBot may add a value; read one you don't know as added.",
+              ),
+          }),
+        )
+        .optional()
+        .describe(
+          "The projects that became Bots without their instructions, because the export doesn't hold them (ChatGPT's holds neither a project's name nor its instructions). Each takes them from the project prompt's answer (addImportedProjectInstructions). Absent when there are none.",
+        ),
+    })
+    .optional()
+    .describe("What came in, once imported."),
+  reconnect: zod
+    .array(
+      zod
+        .object({
+          appId: zod
+            .string()
+            .min(1)
+            .describe(
+              "The app's id in the app directory, such as gmail or slack.",
+            ),
+          appName: zod
+            .string()
+            .min(1)
+            .describe("The app's name as a person reads it."),
+          accountLabel: zod
+            .string()
+            .min(1)
+            .optional()
+            .describe(
+              "Which account it was connected as, such as an email address or a workspace name, when known.",
+            ),
+          iconUrl: zod
+            .url()
+            .optional()
+            .describe("The app's icon, when the directory has one."),
+          botNames: zod
+            .array(zod.string())
+            .optional()
+            .describe(
+              "The Bots that used it, so the person knows which to check.",
+            ),
+          reason: zod
+            .string()
+            .min(1)
+            .optional()
+            .describe(
+              "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
+            ),
+        })
+        .describe(
+          "A connection to an app that doesn't move, because its sign-in stays on the person's computer: the person connects it again on OpenBot Cloud. Never carries a token, a password or a key.",
+        ),
+    )
+    .optional()
+    .describe(
+      "Once imported, the apps to connect again (the same list as summary.reconnect), so the list of imports says what is still to connect without reading each one.",
+    ),
+  error: zod
+    .string()
+    .min(1)
+    .optional()
+    .describe("What went wrong, when failed, in a sentence a person reads."),
+  createdAt: zod.iso.datetime({ offset: true }),
+  startedAt: zod.iso.datetime({ offset: true }).optional(),
+  finishedAt: zod.iso.datetime({ offset: true }).optional(),
+});
+
+/**
+ * Some exports hold a project's conversations but not its name or instructions (ChatGPT's). The import lists those projects in summary.projects, each a Bot of the caller's. The person opens a chat in the project there, pastes the project prompt, and sends its whole answer here: the Bot takes the project's name and instructions from it, word for word, as a Bot's instructions are kept (instructions over the role description's limit go on in a file on the Bot's computer). Sending again replaces them. Importing the same export again leaves them as they are.
+ *
+ * The answer is read in the prompt's shape: a line PROJECT NAME:, then INSTRUCTIONS: on a line of its own, the instructions, and END OF INSTRUCTIONS. UNKNOWN for the name keeps the Bot's name; NONE for the instructions sets only the name. An answer not in that shape is refused with 422 and the code IMPORT_PROJECT_ANSWER_NOT_RECOGNIZED, and nothing changes. Answers with the import as it now stands.
+ * @summary Give an imported project its name and instructions
+ */
+
+export const addImportedProjectInstructionsPathAssistantImportIdMax = 64;
+
+export const addImportedProjectInstructionsPathAssistantImportIdRegExp =
+  new RegExp("^[A-Za-z0-9_-]+$");
+export const addImportedProjectInstructionsPathBotIdMax = 128;
+
+export const AddImportedProjectInstructionsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  assistantImportId: zod
+    .string()
+    .min(1)
+    .max(addImportedProjectInstructionsPathAssistantImportIdMax)
+    .regex(addImportedProjectInstructionsPathAssistantImportIdRegExp)
+    .describe("The import's id."),
+  botId: zod
+    .string()
+    .min(1)
+    .max(addImportedProjectInstructionsPathBotIdMax)
+    .describe("The Bot the project became, as summary.projects names it."),
+});
+
+export const addImportedProjectInstructionsHeaderIdempotencyKeyMax = 128;
+
+export const AddImportedProjectInstructionsHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(addImportedProjectInstructionsHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const addImportedProjectInstructionsBodyAnswerMax = 100000;
+
+export const AddImportedProjectInstructionsBody = zod.object({
+  answer: zod
+    .string()
+    .min(1)
+    .max(addImportedProjectInstructionsBodyAnswerMax)
+    .describe(
+      "The other assistant's whole answer to the project prompt, as pasted.",
+    ),
+});
+
+export const addImportedProjectInstructionsResponseProgressConversationsMin = 0;
+
+export const addImportedProjectInstructionsResponseProgressConversationsTotalMin = 0;
+
+export const addImportedProjectInstructionsResponseSummaryConversationsAddedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummaryConversationsUpdatedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummaryConversationsUnchangedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummaryConversationsSkippedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummaryBotsAddedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummaryBotsUpdatedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummaryBotsUnchangedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummaryBotsSkippedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummaryRoutinesAddedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummaryRoutinesUpdatedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummaryRoutinesUnchangedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummaryRoutinesSkippedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummarySkillsAddedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummarySkillsUpdatedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummarySkillsUnchangedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummarySkillsSkippedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummaryMemoriesAddedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummaryMemoriesUpdatedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummaryMemoriesUnchangedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummaryMemoriesSkippedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummaryAppsAddedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummaryAppsUpdatedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummaryAppsUnchangedMin = 0;
+
+export const addImportedProjectInstructionsResponseSummaryAppsSkippedMin = 0;
+
+export const AddImportedProjectInstructionsResponse = zod.object({
+  id: zod.string().min(1),
+  status: zod
+    .string()
+    .describe(
+      "waiting-for-file: no part has arrived. receiving: some parts have arrived. ready: every part arrived; start it. importing: being imported. imported: done; read summary. failed: it stopped; error says why, and starting again goes on from there. A later OpenBot may add a status; read one you don't know as importing.",
+    ),
+  source: zod
+    .string()
+    .optional()
+    .describe(
+      "Where it came from, once known (sent with the import, or told from the file when it starts).",
+    ),
+  sourceName: zod
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Where it came from as a person reads it, such as ChatGPT, once known.",
+    ),
+  fileName: zod.string().optional(),
+  sizeBytes: zod.int().min(1),
+  partBytes: zod
+    .int()
+    .min(1)
+    .describe("How many bytes each part holds; the last holds what is left."),
+  partCount: zod.int().min(1),
+  maxFileBytes: zod
+    .int()
+    .min(1)
+    .describe("The largest file this OpenBot takes."),
+  receivedParts: zod
+    .array(zod.int().min(1))
+    .describe("The numbers of the parts that arrived."),
+  progress: zod
+    .object({
+      stage: zod
+        .string()
+        .describe(
+          "What it is bringing in now, in the order it goes. A later OpenBot may add a stage; show it as importing.",
+        ),
+      conversations: zod
+        .int()
+        .min(addImportedProjectInstructionsResponseProgressConversationsMin)
+        .describe("How many conversations are in so far."),
+      conversationsTotal: zod
+        .int()
+        .min(
+          addImportedProjectInstructionsResponseProgressConversationsTotalMin,
+        )
+        .optional()
+        .describe("How many conversations the file holds, once known."),
+    })
+    .optional()
+    .describe("How far an import has got, while importing."),
+  summary: zod
+    .object({
+      conversations: zod
+        .object({
+          added: zod
+            .int()
+            .min(
+              addImportedProjectInstructionsResponseSummaryConversationsAddedMin,
+            ),
+          updated: zod
+            .int()
+            .min(
+              addImportedProjectInstructionsResponseSummaryConversationsUpdatedMin,
+            ),
+          unchanged: zod
+            .int()
+            .min(
+              addImportedProjectInstructionsResponseSummaryConversationsUnchangedMin,
+            ),
+          skipped: zod
+            .int()
+            .min(
+              addImportedProjectInstructionsResponseSummaryConversationsSkippedMin,
+            ),
+        })
+        .describe(
+          "What an import did with one kind of thing: added new, updated in place because it changed there, left alone because it hadn't, or skipped (notes say why).",
+        ),
+      bots: zod
+        .object({
+          added: zod
+            .int()
+            .min(addImportedProjectInstructionsResponseSummaryBotsAddedMin),
+          updated: zod
+            .int()
+            .min(addImportedProjectInstructionsResponseSummaryBotsUpdatedMin),
+          unchanged: zod
+            .int()
+            .min(addImportedProjectInstructionsResponseSummaryBotsUnchangedMin),
+          skipped: zod
+            .int()
+            .min(addImportedProjectInstructionsResponseSummaryBotsSkippedMin),
+        })
+        .describe(
+          "What an import did with one kind of thing: added new, updated in place because it changed there, left alone because it hadn't, or skipped (notes say why).",
+        ),
+      routines: zod
+        .object({
+          added: zod
+            .int()
+            .min(addImportedProjectInstructionsResponseSummaryRoutinesAddedMin),
+          updated: zod
+            .int()
+            .min(
+              addImportedProjectInstructionsResponseSummaryRoutinesUpdatedMin,
+            ),
+          unchanged: zod
+            .int()
+            .min(
+              addImportedProjectInstructionsResponseSummaryRoutinesUnchangedMin,
+            ),
+          skipped: zod
+            .int()
+            .min(
+              addImportedProjectInstructionsResponseSummaryRoutinesSkippedMin,
+            ),
+        })
+        .describe(
+          "Routines always arrive switched off; the person turns each on.",
+        ),
+      skills: zod
+        .object({
+          added: zod
+            .int()
+            .min(addImportedProjectInstructionsResponseSummarySkillsAddedMin),
+          updated: zod
+            .int()
+            .min(addImportedProjectInstructionsResponseSummarySkillsUpdatedMin),
+          unchanged: zod
+            .int()
+            .min(
+              addImportedProjectInstructionsResponseSummarySkillsUnchangedMin,
+            ),
+          skipped: zod
+            .int()
+            .min(addImportedProjectInstructionsResponseSummarySkillsSkippedMin),
+        })
+        .describe(
+          "What an import did with one kind of thing: added new, updated in place because it changed there, left alone because it hadn't, or skipped (notes say why).",
+        ),
+      memories: zod
+        .object({
+          added: zod
+            .int()
+            .min(addImportedProjectInstructionsResponseSummaryMemoriesAddedMin),
+          updated: zod
+            .int()
+            .min(
+              addImportedProjectInstructionsResponseSummaryMemoriesUpdatedMin,
+            ),
+          unchanged: zod
+            .int()
+            .min(
+              addImportedProjectInstructionsResponseSummaryMemoriesUnchangedMin,
+            ),
+          skipped: zod
+            .int()
+            .min(
+              addImportedProjectInstructionsResponseSummaryMemoriesSkippedMin,
+            ),
+        })
+        .describe(
+          "What an import did with one kind of thing: added new, updated in place because it changed there, left alone because it hadn't, or skipped (notes say why).",
+        ),
+      instructions: zod
+        .string()
+        .describe(
+          "added: custom instructions from there were added to the person's standing instructions. unchanged: they were there already. none: the file held none.",
+        ),
+      apps: zod
+        .object({
+          added: zod
+            .int()
+            .min(addImportedProjectInstructionsResponseSummaryAppsAddedMin),
+          updated: zod
+            .int()
+            .min(addImportedProjectInstructionsResponseSummaryAppsUpdatedMin),
+          unchanged: zod
+            .int()
+            .min(addImportedProjectInstructionsResponseSummaryAppsUnchangedMin),
+          skipped: zod
+            .int()
+            .min(addImportedProjectInstructionsResponseSummaryAppsSkippedMin),
+        })
+        .describe(
+          "What an import did with one kind of thing: added new, updated in place because it changed there, left alone because it hadn't, or skipped (notes say why).",
+        ),
+      reconnect: zod
+        .array(
+          zod
+            .object({
+              appId: zod
+                .string()
+                .min(1)
+                .describe(
+                  "The app's id in the app directory, such as gmail or slack.",
+                ),
+              appName: zod
+                .string()
+                .min(1)
+                .describe("The app's name as a person reads it."),
+              accountLabel: zod
+                .string()
+                .min(1)
+                .optional()
+                .describe(
+                  "Which account it was connected as, such as an email address or a workspace name, when known.",
+                ),
+              iconUrl: zod
+                .url()
+                .optional()
+                .describe("The app's icon, when the directory has one."),
+              botNames: zod
+                .array(zod.string())
+                .optional()
+                .describe(
+                  "The Bots that used it, so the person knows which to check.",
+                ),
+              reason: zod
+                .string()
+                .min(1)
+                .optional()
+                .describe(
+                  "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
+                ),
+            })
+            .describe(
+              "A connection to an app that doesn't move, because its sign-in stays on the person's computer: the person connects it again on OpenBot Cloud. Never carries a token, a password or a key.",
+            ),
+        )
+        .describe(
+          "The apps to connect again, one press each. No sign-in ever moves.",
+        ),
+      notes: zod.array(
+        zod
+          .object({
+            code: zod
+              .string()
+              .describe(
+                "secret-dropped: a key, token or password was found and left behind. file-missing: the export names a file it doesn't hold. branch-left: earlier versions of edited or regenerated answers were left out; the version last shown came. item-skipped: an item couldn't be imported; message says which and why. format-unknown: part of the file wasn't in a shape OpenBot knows. partial: some of the file couldn't be read. A later OpenBot may add a code; show the message.",
+              ),
+            message: zod.string().min(1),
+            count: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe("How many items the note is about."),
+          })
+          .describe(
+            "Something that came in differently, or not at all, and why, in a sentence a person reads.",
+          ),
+      ),
+      projects: zod
+        .array(
+          zod.object({
+            botId: zod.string().min(1).describe("The Bot the project became."),
+            name: zod
+              .string()
+              .min(1)
+              .describe("The Bot's name, as imported or as the answer set it."),
+            instructions: zod
+              .string()
+              .describe(
+                "missing: the Bot has no instructions from the project yet. added: they came from the project prompt's answer. A later OpenBot may add a value; read one you don't know as added.",
+              ),
+          }),
+        )
+        .optional()
+        .describe(
+          "The projects that became Bots without their instructions, because the export doesn't hold them (ChatGPT's holds neither a project's name nor its instructions). Each takes them from the project prompt's answer (addImportedProjectInstructions). Absent when there are none.",
+        ),
     })
     .optional()
     .describe("What came in, once imported."),

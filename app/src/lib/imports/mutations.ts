@@ -1,5 +1,7 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import { agentKeys } from "@/lib/agents/queries";
 import {
+  addImportedProjectInstructions,
   startAssistantImport,
   updateImportReminder,
 } from "@/lib/api/generated/imports/imports";
@@ -77,6 +79,39 @@ export function updateImportReminderMutationOptions(queryClient: QueryClient) {
     }),
     onSuccess: (reminder) =>
       queryClient.setQueryData(importKeys.reminder(), reminder),
+  });
+}
+
+/**
+ * Gives a project that came over without them its name and instructions, from the answer the
+ * project gave to the project prompt. The import comes back as it now stands, so its screen says
+ * the project is done; the Bot's name changed, so the Bots and channels are read again.
+ */
+export function addProjectInstructionsMutationOptions(
+  queryClient: QueryClient,
+) {
+  return mutationOptions({
+    mutationFn: (input: {
+      importId: string;
+      botId: string;
+      answer: string;
+    }): Promise<AssistantImport> =>
+      addImportedProjectInstructions(
+        organizationId(),
+        input.importId,
+        input.botId,
+        { answer: input.answer },
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: "Couldn't add the project's instructions. Try again." },
+      ),
+    onSuccess: (one) => {
+      queryClient.setQueryData(importKeys.detail(one.id), one);
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: importKeys.all }),
+        queryClient.invalidateQueries({ queryKey: agentKeys.all }),
+        queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+      ]);
+    },
   });
 }
 

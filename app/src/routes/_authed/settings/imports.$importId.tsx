@@ -7,6 +7,7 @@ import {
   IconBook,
   IconBrain,
   IconCalendarRepeat,
+  IconChevronRight,
   IconInfoCircle,
   IconMessages,
   IconNotes,
@@ -33,7 +34,11 @@ import {
   ProgressValue,
 } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
-import type { AssistantImport, ImportSummary } from "@/lib/api/generated/model";
+import type {
+  AssistantImport,
+  ImportedProject,
+  ImportSummary,
+} from "@/lib/api/generated/model";
 import { fileSize } from "@/lib/bug-reports/attachments";
 import {
   importFinished,
@@ -112,7 +117,7 @@ function ImportPage() {
       title={importTitle(one)}
     >
       {one.status === "imported" && one.summary ? (
-        <Summary summary={one.summary} />
+        <Summary importId={one.id} summary={one.summary} />
       ) : one.status === "failed" ? (
         <Stopped one={one} />
       ) : one.status === "waiting-for-file" || one.status === "receiving" ? (
@@ -232,8 +237,73 @@ const INSTRUCTIONS_SAID: Record<string, string> = {
   unchanged: "Already in your standing instructions.",
 };
 
+/**
+ * The projects that came over as Bots without their name and instructions (ChatGPT's export holds
+ * neither), each opening the screen that brings them over with the project prompt.
+ */
+function Projects({
+  importId,
+  projects,
+}: {
+  importId: string;
+  projects: ImportedProject[];
+}) {
+  const missing = projects.filter(
+    (project) => project.instructions === "missing",
+  ).length;
+  return (
+    <PageSection
+      description={
+        missing > 0
+          ? "The export doesn't hold a project's name or instructions. Ask the project for them, one project at a time."
+          : "Each project has its name and instructions."
+      }
+      title="Projects"
+    >
+      <PageRows>
+        {projects.map((project, index) => (
+          <React.Fragment key={project.botId}>
+            {index > 0 ? <Separator /> : null}
+            <Item
+              data-project-instructions={project.instructions}
+              render={
+                <Link
+                  params={{ importId, botId: project.botId }}
+                  to="/settings/imports/$importId/projects/$botId"
+                />
+              }
+              size="sm"
+            >
+              <ItemMedia variant="icon">
+                <IconRobot />
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle>{project.name}</ItemTitle>
+                <ItemDescription>
+                  {project.instructions === "missing"
+                    ? "Add its name and instructions"
+                    : "Name and instructions added"}
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <IconChevronRight className="size-4 text-muted-foreground" />
+              </ItemActions>
+            </Item>
+          </React.Fragment>
+        ))}
+      </PageRows>
+    </PageSection>
+  );
+}
+
 /** What a finished import brought: each kind it had any of, the apps to connect, and its notes. */
-function Summary({ summary }: { summary: ImportSummary }) {
+function Summary({
+  importId,
+  summary,
+}: {
+  importId: string;
+  summary: ImportSummary;
+}) {
   const kinds = SUMMARY_KINDS.filter((kind) => {
     const count = summary[kind.key];
     return (
@@ -284,6 +354,9 @@ function Summary({ summary }: { summary: ImportSummary }) {
           ) : null}
         </PageRows>
       </PageSection>
+      {summary.projects?.length ? (
+        <Projects importId={importId} projects={summary.projects} />
+      ) : null}
       {summary.reconnect.length > 0 ? (
         <PageSection title="Apps to connect again">
           <PageRows>
