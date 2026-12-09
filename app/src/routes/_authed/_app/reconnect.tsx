@@ -1,5 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Link,
+  useNavigate,
+  useRouterState,
+} from "@tanstack/react-router";
 import * as React from "react";
 import { IconCheck, IconX } from "@/components/icons";
 import { PageRows, PageShell } from "@/components/layout/page-shell";
@@ -50,6 +55,18 @@ export const Route = createFileRoute("/_authed/_app/reconnect")({
     searchTextEntry("notAdded", search.notAdded),
 });
 
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    /**
+     * Set by `/reconnect/<appId>` coming back with `?notAdded=`: the server's own words for why
+     * adding the app was refused (it couldn't be reached, say). In navigation state, not the
+     * address, so a link can't put words on the list; a reload has none, and the row says it
+     * couldn't turn the app on.
+     */
+    reconnectRefused?: string;
+  }
+}
+
 const TITLE = "Reconnect your apps";
 /*
  * True of every app listed: one the person signed in to, whose sign-in stayed with the service it
@@ -64,9 +81,12 @@ const describe = (apps: readonly MovedApp[]) =>
 
 function ReconnectPage() {
   const { notAdded } = Route.useSearch();
+  const refused = useRouterState({
+    select: (state) => state.location.state.reconnectRefused,
+  });
   // Arriving at the list means no app page is waiting to bring the person back.
   React.useEffect(() => clearReconnectReturn(), []);
-  return <ReconnectList notAdded={notAdded} />;
+  return <ReconnectList notAdded={notAdded} refused={refused} />;
 }
 
 /**
@@ -76,9 +96,12 @@ function ReconnectPage() {
  */
 export function ReconnectList({
   notAdded,
+  refused,
   working,
 }: {
   notAdded?: string;
+  /** Why adding `notAdded` was refused, in the server's words, where it gave them. */
+  refused?: string;
   working?: string;
 }) {
   const moved = useMovedApps();
@@ -165,6 +188,7 @@ export function ReconnectList({
               mayAdd={moved.mayAdd}
               notAdded={notAdded === app.appId}
               onDismiss={() => moved.dismiss(app)}
+              refused={notAdded === app.appId ? refused : undefined}
               working={working === app.appId}
             />
             {index !== moved.apps.length - 1 && <Separator />}
@@ -201,13 +225,15 @@ export function movedAppSummary(app: MovedApp): string {
 /**
  * Why a moved app can't be connected from here yet, or null when it can: the organization hasn't
  * added it, and either only an admin may (the person isn't one, and is told who they are), or adding
- * it was just refused.
+ * it was just refused, in the server's words where it gave them (`refused`: "Couldn't reach
+ * mcp.example.com.").
  */
 function blockedBecause(
   app: MovedApp,
   mayAdd: boolean,
   notAdded: boolean,
   admins: readonly AdminName[],
+  refused?: string,
 ): string | null {
   if (app.cloudId !== null) return null;
   if (!mayAdd)
@@ -216,7 +242,9 @@ function blockedBecause(
       admins,
     );
   if (notAdded)
-    return `Couldn't turn ${app.appName} on here. Try again in a moment.`;
+    return (
+      refused ?? `Couldn't turn ${app.appName} on here. Try again in a moment.`
+    );
   return null;
 }
 
@@ -232,9 +260,10 @@ export function movedAppNote(
   mayAdd: boolean,
   notAdded: boolean,
   admins: readonly AdminName[],
+  refused?: string,
 ): { said: string; reason: boolean } | null {
   if (app.reconnected) return null;
-  const blocked = blockedBecause(app, mayAdd, notAdded, admins);
+  const blocked = blockedBecause(app, mayAdd, notAdded, admins, refused);
   if (blocked && notAdded) return { said: blocked, reason: false };
   if (app.reason) {
     const who = blocked ? yourAdmins(admins) : "";
@@ -251,6 +280,7 @@ function MovedAppRow({
   notAdded,
   dismissing,
   onDismiss,
+  refused,
   working,
 }: {
   admins: readonly AdminName[];
@@ -260,11 +290,13 @@ function MovedAppRow({
   notAdded: boolean;
   dismissing: boolean;
   onDismiss: () => void;
+  /** Why its add was just refused, in the server's words, where it gave them. */
+  refused?: string;
   /** Its Reconnect is under way: the button says so, and nothing on the row can be pressed. */
   working: boolean;
 }) {
   const summary = movedAppSummary(app);
-  const note = movedAppNote(app, mayAdd, notAdded, admins);
+  const note = movedAppNote(app, mayAdd, notAdded, admins, refused);
   return (
     <Item data-moved-app={app.appId} size="sm">
       <RowMark>
