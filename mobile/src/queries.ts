@@ -26,6 +26,7 @@ import {
   getCheckInNote,
   getCheckInPause,
   listCheckInItems,
+  listCheckIns,
 } from "./api/generated/check-ins/check-ins";
 import {
   getChiefOfStaff,
@@ -200,6 +201,19 @@ export const queries = {
       everyPage(
         (page) => listCheckInItems(ORGANIZATION_ID, page),
         (page) => page.checkInItems,
+      ),
+  }),
+  /**
+   * The person's proactive checks, every page: what each Bot watches and whether it looks on the Chief of Staff's
+   * schedule (`followsChiefOfStaff`). Under `needsYou`, with the Chief of Staff, so a change of what it covers or of
+   * its schedule reads them again.
+   */
+  proactiveChecks: () => ({
+    queryKey: [...KINDS.needsYou, "proactiveChecks"],
+    queryFn: () =>
+      everyPage(
+        (page) => listCheckIns(ORGANIZATION_ID, page),
+        (page) => page.checkIns,
       ),
   }),
   /**

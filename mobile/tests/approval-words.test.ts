@@ -183,6 +183,34 @@ test("every settings tool reads exactly as the web names it", () => {
       "stop_person_computers",
     ].map((action) => settings("manage_organization", { action })),
     settings("manage_organization"),
+    settings(
+      "create_bot",
+      { name: "CEO talks" },
+      { change: { after: { bot: { name: "CEO talks" } } } },
+    ),
+    settings("create_bot", { name: "CEO talks" }),
+    settings("create_bot"),
+    settings(
+      "write_skill",
+      { slug: "weekly-report" },
+      {
+        change: {
+          before: { skill: null },
+          after: { skill: { slug: "weekly-report" } },
+        },
+      },
+    ),
+    settings(
+      "write_skill",
+      { slug: "weekly-report" },
+      {
+        change: {
+          before: { skill: { slug: "weekly-report" } },
+          after: { skill: { slug: "weekly-report" } },
+        },
+      },
+    ),
+    settings("write_skill"),
   ];
   for (const action of cases)
     expect(approvalAsk(action)).toBe(webApprovalPhrase(action));

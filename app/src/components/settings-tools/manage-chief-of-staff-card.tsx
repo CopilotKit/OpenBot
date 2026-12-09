@@ -2,7 +2,7 @@ import { diffLines } from "diff";
 import type { ReactNode } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { useBotSeeds } from "@/components/chief-of-staff/coverage-rows";
-import { sweepWhen } from "@/components/chief-of-staff/overview";
+import { lookWhen } from "@/components/chief-of-staff/overview";
 import {
   type Icon,
   IconFileText,
@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/item";
 import type { LastCheckIn } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
+import { intervalLabel } from "@/lib/routines/merged";
 import { cn } from "@/lib/utils";
 import { OwnSection } from "./own-rows";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
@@ -42,8 +43,8 @@ import {
  * `manage_chief_of_staff`, drawn: the person's Chief of Staff as its page shows it, what it raised or
  * held back, its instructions, and each change to it while it waits and once made.
  *
- * Each read is drawn in the page's own words and rows (chief-of-staff/overview.tsx): **Each morning**
- * with its **Last look** and **Next morning sweep**, **Instructions**, **Bots it covers** (each Bot's
+ * Each read is drawn in the page's own words and rows (chief-of-staff/overview.tsx): **Schedule**
+ * with **How often it looks** (where the server sends it), **Last look** and **Next look**, **Instructions**, **Bots it covers** (each Bot's
  * avatar, whose it is and where it reports) and **What it closed** (each item's Bot, when, and
  * **Raised** or **Held back**). A change is the shared change card; a change to the instructions
  * shows the lines that change, not twenty thousand characters twice.
@@ -101,6 +102,8 @@ export type ChiefOfStaffOutput = {
     conversationId: string;
     lastRun: LastCheckIn | null;
     nextSweepAt: string | null;
+    /** How often it looks, where the server has schedules; a server from before them sends none. */
+    intervalMinutes?: number;
     covered: number;
   };
   coverage?: CoveredBot[];
@@ -344,14 +347,19 @@ function StatusCard({
     >
       <OffNotice off={output.off} />
       {chief ? (
-        <SettingsSection title="Each morning">
+        <SettingsSection title="Schedule">
+          {chief.intervalMinutes === undefined ? null : (
+            <SettingsRow label="How often it looks">
+              {intervalLabel(chief.intervalMinutes)}
+            </SettingsRow>
+          )}
           <SettingsRow label="Last look">
             {lastCheckInLine(chief.lastRun) ??
               "Not yet. Its first look runs in its conversation."}
           </SettingsRow>
-          <SettingsRow label="Next morning sweep">
+          <SettingsRow label="Next look">
             {chief.nextSweepAt
-              ? sweepWhen(chief.nextSweepAt)
+              ? lookWhen(chief.nextSweepAt)
               : "None while proactivity is off."}
           </SettingsRow>
         </SettingsSection>

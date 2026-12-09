@@ -61,6 +61,7 @@ export const STATE = {
     createdAt: ago(48),
     lastRun: LAST_RUN,
     nextSweepAt: NEXT_SWEEP,
+    intervalMinutes: 240,
     covered: 3,
   },
   off: null,
@@ -156,6 +157,7 @@ const CHIEF = {
   conversationId: STATE.chiefOfStaff.conversationId,
   lastRun: LAST_RUN,
   nextSweepAt: NEXT_SWEEP,
+  intervalMinutes: 240,
   covered: 3,
 };
 

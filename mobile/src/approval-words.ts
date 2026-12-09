@@ -58,6 +58,49 @@ function settingsAsk(
         typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
       return name ? `change ${name}'s settings` : "change a Bot's settings";
     }
+    case "create_bot": {
+      // The Bot by the name its preview gives (`change.after.bot`), or the one asked for.
+      const change =
+        target && typeof target === "object"
+          ? (target as { change?: { after?: { bot?: { name?: unknown } } } })
+              .change
+          : undefined;
+      const previewed = change?.after?.bot?.name;
+      const named =
+        args && typeof args === "object"
+          ? (args as { name?: unknown }).name
+          : undefined;
+      const name =
+        typeof previewed === "string" && previewed.trim()
+          ? previewed.trim()
+          : typeof named === "string"
+            ? named.trim()
+            : "";
+      return name ? `make a new Bot, ${name}` : "make a new Bot";
+    }
+    case "write_skill": {
+      // A new skill or one of the person's own, by what its preview says it was (`change.before`).
+      const change =
+        target && typeof target === "object"
+          ? (
+              target as {
+                change?: {
+                  before?: { skill?: unknown };
+                  after?: { skill?: { slug?: unknown } };
+                };
+              }
+            ).change
+          : undefined;
+      const slug =
+        typeof change?.after?.skill?.slug === "string"
+          ? change.after.skill.slug.trim().replace(/^\//, "")
+          : "";
+      if (!slug || !change?.before || !("skill" in change.before))
+        return "write a skill";
+      return change.before.skill
+        ? `change your skill /${slug}`
+        : `write a new skill, /${slug}`;
+    }
     case "update_organization_settings":
       return "change your organization's settings";
     case "manage_people":

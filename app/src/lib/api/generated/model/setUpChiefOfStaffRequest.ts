@@ -5,6 +5,12 @@ import type { ChiefOfStaffCoverageChange } from "./chiefOfStaffCoverageChange";
 
 export interface SetUpChiefOfStaffRequest {
   /**
+   * How often it runs, in minutes. Left out, every hour. For a person who has one already, left out keeps its schedule.
+   * @minimum 60
+   * @maximum 1440
+   */
+  intervalMinutes?: number;
+  /**
    * Changes to the default, where every Bot the person uses is covered and reports to the Chief of Staff.
    * @maxItems 500
    */

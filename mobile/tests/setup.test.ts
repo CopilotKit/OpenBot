@@ -304,13 +304,26 @@ test("a named provider's key asks for no model name; only an address of the pers
   }
 });
 
+/*
+ * The web app and OpenBot Desktop gained OpenRouter and LiteLLM, and their six-first order with
+ * Show more, on 2026-12-09 (shared/ai-providers.ts). OpenBot Mobile takes them in a change of its
+ * own; until then the phone offers every other provider, in its own order. Once the phone lists
+ * one, take it off here: the test then holds the phone to it like the rest.
+ */
+const NOT_ON_THE_PHONE_YET = ["openrouter", "litellm"];
+
 test("the phone offers every provider the web app does, with its key way in and the same presets", () => {
   // Every one with a key or an address to give: a provider whose only way in is a sign-in OpenBot
   // Desktop runs (Cloudflare) has nothing a phone can offer.
-  expect(PHONE_PROVIDERS.map((one) => one.id)).toEqual(
+  const phone = PHONE_PROVIDERS.map((one) => one.id);
+  expect(phone.filter((id) => NOT_ON_THE_PHONE_YET.includes(id))).toEqual([]);
+  expect([...phone].sort()).toEqual(
     WEB_PROVIDERS.filter((one) =>
       one.logins.some((login) => login === "api-key" || login === "endpoint"),
-    ).map((one) => one.id),
+    )
+      .map((one) => one.id)
+      .filter((id) => !NOT_ON_THE_PHONE_YET.includes(id))
+      .sort(),
   );
   for (const phone of PHONE_PROVIDERS) {
     const web = WEB_PROVIDERS.find((one) => one.id === phone.id);

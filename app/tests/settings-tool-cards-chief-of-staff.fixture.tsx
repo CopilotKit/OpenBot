@@ -34,7 +34,7 @@ import {
  *   turn leaves, the same transcript a conversation draws live and after a reload. A change waiting
  *   on the person is the approval card, from the approvals the test's routes serve.
  * - `/beside`: each read card beside its screen, from the same answers: the Chief of Staff's page
- *   (Each morning, Instructions, Bots it covers, What it closed) and its Instructions page. Side by
+ *   (Schedule, Instructions, Bots it covers, What it closed) and its Instructions page. Side by
  *   side at a laptop's width, one over the other at a phone's.
  *
  * The Chief of Staff's routes and the Bots list are answered here; anything else goes to the test.

@@ -51,6 +51,21 @@ sent when the turn ends.
 When a Bot stops to ask you before it uses a tool, see
 [Approvals, "When a Bot asks by itself"](approvals.md#when-a-bot-asks-by-itself).
 
+## When a Bot goes round in circles
+
+A Bot sometimes gets stuck: it calls the same thing again and again and gets the same answer, or its
+steps stop turning up anything new. OpenBot watches every Bot's turn for this, whatever Bot it is,
+built in or connected.
+
+- The first time, OpenBot tells the Bot it is repeating itself, so it can finish with what it has or
+  try another way.
+- If it goes on, OpenBot stops the turn. The Bot writes its answer from what it found, with no more
+  steps, and OpenBot adds a note under it saying why it stopped.
+
+To carry on, reply in the conversation: say what to try differently, or ask the Bot to carry on. Your
+reply starts a new turn. A routine or a task that nobody is watching also stops after 100 steps; see
+[Routines, "A run that stops by itself"](routines.md#a-run-that-stops-by-itself).
+
 ## Open the canvas again
 
 When a Bot draws in the canvas, the conversation's header gets a canvas button beside the
@@ -104,7 +119,9 @@ go together), and the card names each of them.
 
 ## Move around
 
-- **Back.** The back link at the top of a page goes back to where you came from. In OpenBot Desktop,
+- **Back.** The back link at the top of a page goes back to where you came from. A page you opened
+  from inside a conversation (a card's link, an answer's menu, a notice) has a back link named for
+  that conversation, and it takes you back there. In OpenBot Desktop,
   ⌘[ and ⌘] on a Mac, or Alt+← and Alt+→ on Windows, go back and forward, and so do your mouse's back
   and forward buttons.
 - **Keyboard shortcuts.** Settings → General lists every shortcut under **Keyboard shortcuts**, with
@@ -129,7 +146,8 @@ go together), and the card names each of them.
 Press your picture at the bottom of the sidebar, open **Help**, and choose **Report a bug**. Under
 a Bot's answer, **Report a problem with this response** in its menu does the same, with that answer
 named. Say what went wrong and what you expected, add a screenshot if you have one, and press **Send
-report**.
+report**. You go back to where you were, at that answer if you reported one, and a note says the
+report went. Press **Cancel**, or the back link above the title, to go back without sending.
 
 The report goes to OpenBot by CopilotKit and nowhere else. OpenBot adds its version and recent errors
 itself. None of your messages are sent. Whoever runs your OpenBot can turn bug reporting off

@@ -75,7 +75,15 @@ info:
     Every signed-in operation can answer 429 with the code RATE_LIMITED
     (category rate_limit, retryable) when the caller, a person, an API key
     or an organization, asks faster than this OpenBot answers for it. Wait
-    the whole seconds its Retry-After header gives, then try again.
+    the whole seconds its Retry-After header gives, then try again. The
+    limit is counted in fixed windows: a client asking steadily below it is
+    never refused, however long it runs. An answer under /api/v2 that the
+    limit counted says what is left of the caller's window in
+    `X-RateLimit-Limit` (the requests the window lets through),
+    `X-RateLimit-Remaining` (how many are left) and `X-RateLimit-Reset`
+    (when it starts again, in seconds since the Unix epoch), and so does the
+    429 it refuses with. An OpenBot of several servers counts on each, so
+    the numbers are the server's that answered.
 
 
     OpenBot's own apps name themselves on every request in the header
@@ -677,6 +685,7 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff' }
   /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/set-up: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1set-up' }
   /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/coverage: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1coverage' }
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/schedule: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1schedule' }
   /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/instructions: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1instructions' }
   /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/instructions/versions: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1instructions~1versions' }
   /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/instructions/reset: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1instructions~1reset' }
@@ -1051,6 +1060,31 @@ components:
         minLength: 1
         maxLength: 128
       example: req_5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+    RateLimitLimit:
+      description: >-
+        How many requests the caller's window lets through on the server
+        that answered. Sent on an answer under /api/v2 that the limit every
+        signed-in operation has counted, and on the 429 it refuses with.
+      schema:
+        type: integer
+        minimum: 1
+      example: 40
+    RateLimitRemaining:
+      description: >-
+        How many requests are left in the caller's window on the server that
+        answered. 0 on the 429 it refuses with.
+      schema:
+        type: integer
+        minimum: 0
+      example: 39
+    RateLimitReset:
+      description: >-
+        When the caller's window starts again, in seconds since the Unix
+        epoch.
+      schema:
+        type: integer
+        minimum: 0
+      example: 1765324800
   schemas:
     BotVisibility: { $ref: './bots.yaml#/components/schemas/BotVisibility' }
     Bot: { $ref: './bots.yaml#/components/schemas/Bot' }
@@ -1734,6 +1768,12 @@ components:
           schema:
             type: integer
             minimum: 0
+        X-RateLimit-Limit:
+          $ref: '#/components/headers/RateLimitLimit'
+        X-RateLimit-Remaining:
+          $ref: '#/components/headers/RateLimitRemaining'
+        X-RateLimit-Reset:
+          $ref: '#/components/headers/RateLimitReset'
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
       content:

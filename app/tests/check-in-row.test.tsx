@@ -368,17 +368,62 @@ test("a check-in on OpenBot's own Bot says nothing of another agent, and Run now
 });
 
 /** A proactive check as the Routines page and a Bot's page draw it, in the shared routine row. */
-const routineRow = () =>
+const routineRow = (overrides: Record<string, unknown> = {}) =>
   inRouter(
     <RoutineRow
       row={{
         kind: "check-in",
         id: "p1",
         agentId: "expenses",
-        checkIn: setting() as unknown as ProactiveSetting,
+        checkIn: setting(overrides) as unknown as ProactiveSetting,
       }}
     />,
   );
+
+/*
+ * The Chief of Staff's schedule is the one that counts for the Bots that report to it (David,
+ * 2026-12-09): a check-in that follows it shows no how often of its own, which would do nothing, but
+ * says whose schedule it looks on and links to where that is changed. Its row says the same.
+ */
+test("a check-in whose Bot reports to the Chief of Staff looks on its schedule: no Select of its own, and a way to change it", async () => {
+  settings = [setting({ followsChiefOfStaff: true })];
+  const details = page();
+  const change = await details.findByRole("button", { name: "Change" });
+  expect(change.getAttribute("href")).toBe("/settings/chief-of-staff");
+  expect(details.queryByRole("combobox", { name: "How often" })).toBeNull();
+  // The words the app's how-to guide names for this row.
+  expect(
+    change
+      .closest("[data-follows-chief-of-staff]")
+      ?.textContent?.includes("On your Chief of Staff's schedule"),
+  ).toBe(true);
+  cleanup();
+
+  const list = draw();
+  const row = await list.findByRole("link", { name: /Expenses/ });
+  expect(row.querySelector("[data-slot=item-description]")?.textContent).toBe(
+    "On your Chief of Staff's schedule · Tells you · Next check in 45 minutes",
+  );
+  cleanup();
+
+  const routine = routineRow({ followsChiefOfStaff: true });
+  expect(
+    await routine.findByText(/^Checks on your Chief of Staff's schedule · /),
+  ).toBeTruthy();
+});
+
+test("a check-in from a server that predates Chief of Staff schedules keeps its own how often", async () => {
+  // `setting()` sends no followsChiefOfStaff, as such a server answers.
+  const details = page();
+  expect(
+    await details.findByRole("combobox", { name: "How often" }),
+  ).toBeTruthy();
+  expect(details.queryByRole("button", { name: "Change" })).toBeNull();
+  cleanup();
+
+  const routine = routineRow();
+  expect(await routine.findByText(/^Checks every hour · /)).toBeTruthy();
+});
 
 /*
  * The admin switched proactivity off for everybody. The Routines page still said "Checks every hour ·

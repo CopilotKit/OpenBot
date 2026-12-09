@@ -142,13 +142,15 @@ test("its status, what it closed and its instructions read as its pages do", asy
 
   // Status: the page's sections, in its words.
   expect(sections(status)).toEqual([
-    "Each morning",
+    "Schedule",
     "Instructions",
     "Bots it covers",
   ]);
   const page = within(status);
   page.getByText("Checked 2 hours ago. Found 3 things for you.");
   page.getByText(/^Tomorrow at /);
+  // How often it looks, as the page's Schedule section picks it (its Select's own words).
+  page.getByText("Every 4 hours");
   page.getByText("Your version 3");
   // A Bot switched off says so; one that reaches the person directly says that.
   const finance = status.querySelector('[data-own="finance"]');

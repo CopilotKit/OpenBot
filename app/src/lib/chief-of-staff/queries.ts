@@ -42,6 +42,26 @@ export type InstructionVersion = ChiefOfStaffInstructionVersion;
 /** An item a reporting Bot raised, and what the Chief of Staff did with it (`raised` or `held`). */
 export type ClosedItem = ChiefOfStaffClosedItem;
 
+/**
+ * Whether a Bot reports to the person's Chief of Staff, so a check-in made for it now looks on the
+ * Chief of Staff's schedule and a how often of its own would do nothing. It does when the person has
+ * a Chief of Staff and the Bot is covered and reports to it; a Bot the coverage list doesn't hold yet
+ * is covered, since a Bot the person starts using joins switched on and reporting. The Chief of
+ * Staff itself keeps its own. Not known (either read not in, or failed) is false: the Bot keeps the
+ * how often it always had.
+ */
+export function reportsToChiefOfStaff(
+  state: ChiefOfStaffAnswer | undefined,
+  coverage: readonly CoveredBot[] | undefined,
+  botId: string,
+): boolean {
+  const chiefOfStaff = state?.chiefOfStaff;
+  if (!chiefOfStaff || !coverage || !botId) return false;
+  if (botId === chiefOfStaff.botId) return false;
+  const bot = coverage.find((covered) => covered.botId === botId);
+  return bot === undefined || (bot.enabled && bot.route === "reports");
+}
+
 export const chiefOfStaffKeys = {
   all: ["chief-of-staff"] as const,
   state: ["chief-of-staff", "state"] as const,
@@ -56,7 +76,7 @@ export const chiefOfStaffKeys = {
 
 /**
  * Read again when a Bot's work moves on (`activity`: a run started or ended, which is when its last
- * run and its next sweep change) and when something new waits on the person (`needsYou`: what a
+ * run and its next look change) and when something new waits on the person (`needsYou`: what a
  * covered Bot raised, and what the Chief of Staff closed of it).
  */
 const LIVE = hinted(["activity", "needsYou"]);
