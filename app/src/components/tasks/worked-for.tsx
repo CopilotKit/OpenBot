@@ -19,6 +19,7 @@ import {
   stepsUnderWay,
   type TranscriptItem,
   useAppName,
+  useReportsDesktopActivity,
   WorkAppIcons,
   WorkingNow,
   WorkStepIcons,
@@ -305,16 +306,36 @@ function WorkLine({
   });
   // The one app the line's logo shows, if it shows one: named on the line, not again on its rows.
   const app = onlyApp(work.rows.map((row) => row.item));
+  /*
+   * A WINDOWS COMPUTER'S STEP UNDER WAY OPENS THE COMPUTER PANEL FROM HERE, the line, as its row did
+   * when the rows were drawn while the turn ran. They are drawn once the line is opened now, so the
+   * line says it for them, folded or not (`useReportsDesktopActivity`).
+   */
+  useReportsDesktopActivity(
+    running
+      ? work.rows.flatMap(({ item }) =>
+          item.kind === "tools"
+            ? item.steps
+            : item.kind === "tool"
+              ? [item]
+              : [],
+        )
+      : [],
+    running,
+  );
   return (
     <div data-slot="worked-for" data-running={running || undefined}>
       <ToolLine
         bare
         /*
-         * A finished turn's rows are drawn once it is opened: a long turn's run to thousands of
-         * steps (`useDrawnOnceOpened`). Not while it runs: a step under way reports to the computer
-         * panel from its row (`useReportsDesktopActivity`), folded or not.
+         * A TURN'S ROWS ARE DRAWN ONCE ITS LINE IS OPENED, RUNNING OR DONE: a long turn runs to
+         * thousands of steps (`useDrawnOnceOpened`). SEEN IN THE NIGHTLY SOAK, 6 to 9 December: drawn
+         * beneath the folded line while the turn ran, every step it had taken was on the page out of
+         * sight and drawn again at each of its events, 11,000 elements 18 minutes into a turn of
+         * 1,700 steps, and the tab following it crashed. Folded, the line itself says what the Bot is
+         * doing, and a step on the person's Windows computer is reported from it (above).
          */
-        drawnWhenOpened={!running}
+        drawnWhenOpened
         icon={
           apps.length ? (
             <WorkAppIcons names={apps} />
