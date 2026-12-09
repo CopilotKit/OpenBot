@@ -32,6 +32,8 @@ export interface Deployment {
   midTurnMessages?: boolean;
   /** Whether listAuditEvents and exportAuditEvents take search, so text typed to search the audit trail is matched over the whole trail and the export holds the same events as the list. Absent from a server older than it, which ignores search: an app there searches only the events it has loaded, and its export is not searched. */
   auditSearch?: boolean;
+  /** Whether listAuditEvents and exportAuditEvents take outcome, startedBy and noBot, so the audit trail can be narrowed by how an event came out, what started it, and events about no Bot, over the whole trail, with the export holding the same events as the list. Absent from a server older than them, which ignores them: an app there narrows only the events it has loaded by these, and its export is not narrowed by them. */
+  auditFacets?: boolean;
   /** Whether an app's sign-in page can send the person back to OpenBot Mobile (returnTo mobile on connectApp), so the phone can connect their apps. Absent from a server older than it. */
   mobileConnections?: boolean;
   /** Whether an app's sign-in page can send the person back to a page that closes the window it ran in (returnTo window on connectApp, connectSharedApp and authorizeAction), so OpenBot embedded in another app's page can open the sign-in in a window of its own and stay where it is. Absent from a server older than it. */

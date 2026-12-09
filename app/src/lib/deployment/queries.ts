@@ -83,6 +83,13 @@ export type DeploymentCapabilities = {
    */
   auditSearch?: boolean;
   /**
+   * Whether the server narrows the audit trail by outcome, by what started each event and to events
+   * about no Bot (`outcome`, `startedBy`, `noBot`), so the personal edition's Activity asks it for its
+   * Outcome, Bot and Started by filters and Export CSV holds what the table shows. Absent from a
+   * server older than them, which ignores them: there those filters narrow only the rows loaded.
+   */
+  auditFacets?: boolean;
+  /**
    * The artifacts host's origin (`https://artifacts.open.bot`), where an artifact's link opens, or
    * undefined where there is none or the server is older than it. A link to an artifact there opens
    * in the app instead (lib/artifacts/artifact-links.ts), where the person is already signed in.
@@ -498,6 +505,7 @@ export function deploymentCapabilitiesQueryOptions() {
         hostTokenApps: body.hostTokenApps === true,
         midTurnMessages: body.midTurnMessages === true,
         auditSearch: body.auditSearch === true,
+        auditFacets: body.auditFacets === true,
         tokenUsage: body.tokenUsage === true,
         // Like botComputers: a server that doesn't say takes reports.
         bugReports: body.bugReports !== false,

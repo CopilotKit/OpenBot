@@ -97,6 +97,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether listAuditEvents and exportAuditEvents take search, so text typed to search the audit trail is matched over the whole trail and the export holds the same events as the list. Absent from a server older than it, which ignores search: an app there searches only the events it has loaded, and its export is not searched.",
       ),
+    auditFacets: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether listAuditEvents and exportAuditEvents take outcome, startedBy and noBot, so the audit trail can be narrowed by how an event came out, what started it, and events about no Bot, over the whole trail, with the export holding the same events as the list. Absent from a server older than them, which ignores them: an app there narrows only the events it has loaded by these, and its export is not narrowed by them.",
+      ),
     mobileConnections: zod
       .boolean()
       .optional()

@@ -550,6 +550,9 @@ paths:
         - $ref: '#/components/parameters/AuditFrom'
         - $ref: '#/components/parameters/AuditTo'
         - $ref: '#/components/parameters/AuditSearch'
+        - $ref: '#/components/parameters/AuditOutcomes'
+        - $ref: '#/components/parameters/AuditStartedBy'
+        - $ref: '#/components/parameters/AuditNoBot'
       responses:
         '200':
           description: One page of audit events.
@@ -613,6 +616,9 @@ paths:
         - $ref: '#/components/parameters/AuditFrom'
         - $ref: '#/components/parameters/AuditTo'
         - $ref: '#/components/parameters/AuditSearch'
+        - $ref: '#/components/parameters/AuditOutcomes'
+        - $ref: '#/components/parameters/AuditStartedBy'
+        - $ref: '#/components/parameters/AuditNoBot'
       responses:
         '200':
           description: The matching events as CSV, one header row and one row per event. The columns are id, createdAt, eventType, actorUserId, initiatorKind, initiatorId, targetType, targetId, decisionAllowed, decisionRule, bot, payload (the event's payload as JSON), credentialKind and credentialId. A server older than the last two leaves them out.
@@ -32898,6 +32904,24 @@ components:
         type: string
         maxLength: 200
         pattern: ^[^\x00]*$
+    AuditOutcomes:
+      name: outcome
+      in: query
+      description: 'Events that came out any of these ways, separated by commas, as Activity draws each row: refused (this OpenBot turned it away, or a person or an approval rule denied it), did-not-happen (it was allowed and then failed, stopped or never finished, or its change failed or could not be confirmed), or allowed (everything else). A value outside those matches nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets.'
+      schema:
+        $ref: '#/components/schemas/AuditFilterText'
+    AuditStartedBy:
+      name: startedBy
+      in: query
+      description: 'Events started in any of these ways, separated by commas, as Activity''s Started by says it: person, deployment, routine, responsibility, memory, handoff, directory or unknown. Like initiatorKind, except that a change OpenBot made itself and recorded before it said so (a configuration change whose actor is OpenBot, a component a build published) is deployment, not person, and any kind outside those is person. A value outside those matches nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets.'
+      schema:
+        $ref: '#/components/schemas/AuditFilterText'
+    AuditNoBot:
+      name: noBot
+      in: query
+      description: 'With true, also the events about no Bot: those that name no Bot that did it or that it was done to. With bot, an event matches either; alone, only the events about no Bot. False, or leaving it out, changes nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets.'
+      schema:
+        type: boolean
     AuditVocabularySince:
       name: since
       in: query
@@ -35392,6 +35416,9 @@ components:
         auditSearch:
           type: boolean
           description: 'Whether listAuditEvents and exportAuditEvents take search, so text typed to search the audit trail is matched over the whole trail and the export holds the same events as the list. Absent from a server older than it, which ignores search: an app there searches only the events it has loaded, and its export is not searched.'
+        auditFacets:
+          type: boolean
+          description: 'Whether listAuditEvents and exportAuditEvents take outcome, startedBy and noBot, so the audit trail can be narrowed by how an event came out, what started it, and events about no Bot, over the whole trail, with the export holding the same events as the list. Absent from a server older than them, which ignores them: an app there narrows only the events it has loaded by these, and its export is not narrowed by them.'
         mobileConnections:
           type: boolean
           description: Whether an app's sign-in page can send the person back to OpenBot Mobile (returnTo mobile on connectApp), so the phone can connect their apps. Absent from a server older than it.
