@@ -101,6 +101,12 @@ export const ListRoutinesResponse = zod.object({
                 .describe(
                   "Whether the conversation was deleted. Such a routine is shown, not hidden.",
                 ),
+              started: zod
+                .boolean()
+                .optional()
+                .describe(
+                  "False while the conversation is yet to begin, as for a routine an import brought. Its first run posts in the person's conversation with its Bot, begins one if they have none, and from then on `id` names it. Missing means true. Before then `id` opens nothing, and sent back unchanged as `conversationId` it keeps the routine as it is.",
+                ),
             })
             .describe("Where a routine posts."),
           enabled: zod
@@ -279,6 +285,12 @@ export const CreateRoutineResponse = zod.object({
             .boolean()
             .describe(
               "Whether the conversation was deleted. Such a routine is shown, not hidden.",
+            ),
+          started: zod
+            .boolean()
+            .optional()
+            .describe(
+              "False while the conversation is yet to begin, as for a routine an import brought. Its first run posts in the person's conversation with its Bot, begins one if they have none, and from then on `id` names it. Missing means true. Before then `id` opens nothing, and sent back unchanged as `conversationId` it keeps the routine as it is.",
             ),
         })
         .describe("Where a routine posts."),
@@ -583,6 +595,12 @@ export const GetRoutineResponse = zod.object({
             .describe(
               "Whether the conversation was deleted. Such a routine is shown, not hidden.",
             ),
+          started: zod
+            .boolean()
+            .optional()
+            .describe(
+              "False while the conversation is yet to begin, as for a routine an import brought. Its first run posts in the person's conversation with its Bot, begins one if they have none, and from then on `id` names it. Missing means true. Before then `id` opens nothing, and sent back unchanged as `conversationId` it keeps the routine as it is.",
+            ),
         })
         .describe("Where a routine posts."),
       enabled: zod
@@ -748,6 +766,12 @@ export const UpdateRoutineResponse = zod.object({
             .boolean()
             .describe(
               "Whether the conversation was deleted. Such a routine is shown, not hidden.",
+            ),
+          started: zod
+            .boolean()
+            .optional()
+            .describe(
+              "False while the conversation is yet to begin, as for a routine an import brought. Its first run posts in the person's conversation with its Bot, begins one if they have none, and from then on `id` names it. Missing means true. Before then `id` opens nothing, and sent back unchanged as `conversationId` it keeps the routine as it is.",
             ),
         })
         .describe("Where a routine posts."),

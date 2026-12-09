@@ -3,6 +3,7 @@ import type {
   ImportApplyCount,
   ImportSummary,
 } from "@/lib/api/generated/model";
+import { fileSize } from "@/lib/bug-reports/attachments";
 
 /**
  * WHAT AN IMPORT SAYS ABOUT ITSELF, in the words a person reads on the import screens.
@@ -138,6 +139,37 @@ export function statusSaid(one: AssistantImport, uploading?: number): string {
     default:
       return progressSaid(one);
   }
+}
+
+/**
+ * The sources only OpenBot Desktop sends: it reads those coding tools' folders on the person's
+ * computer and keeps them in step, so nobody picked a file (Settings, Computer, Coding agents).
+ */
+const KEPT_IN_STEP_BY_DESKTOP = new Set(["claude-code", "codex", "cursor"]);
+
+/**
+ * The line under an import's title. A file the person added says its name, size and day; a sync
+ * from OpenBot Desktop says Desktop kept the tool in step, and when, and never names the upload
+ * Desktop made.
+ */
+export function importDescription(
+  one: Pick<
+    AssistantImport,
+    "source" | "sourceName" | "fileName" | "sizeBytes" | "createdAt"
+  >,
+  now: Date = new Date(),
+): string {
+  const day = importDate(one.createdAt, now);
+  if (one.source && KEPT_IN_STEP_BY_DESKTOP.has(one.source)) {
+    const time = new Date(one.createdAt).toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    return `OpenBot Desktop kept ${one.sourceName ?? "a coding tool"} in step on ${day} at ${time}.`;
+  }
+  return one.fileName
+    ? `You added ${one.fileName} (${fileSize(one.sizeBytes)}) on ${day}.`
+    : `You added this file on ${day}.`;
 }
 
 /** "Dec 8", or "Dec 8, 2025" for another year: when an import was made. */

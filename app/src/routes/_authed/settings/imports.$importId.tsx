@@ -39,7 +39,6 @@ import type {
   ImportedProject,
   ImportSummary,
 } from "@/lib/api/generated/model";
-import { fileSize } from "@/lib/bug-reports/attachments";
 import {
   importFinished,
   retryImportMutationOptions,
@@ -47,7 +46,7 @@ import {
 import { importQueryOptions, isRunning } from "@/lib/imports/queries";
 import {
   countSaid,
-  importDate,
+  importDescription,
   importTitle,
   progressPercent,
   progressSaid,
@@ -109,11 +108,7 @@ function ImportPage() {
   return (
     <PageShell
       backButton={BACK}
-      description={
-        one.fileName
-          ? `You added ${one.fileName} (${fileSize(one.sizeBytes)}) on ${importDate(one.createdAt)}.`
-          : `You added this file on ${importDate(one.createdAt)}.`
-      }
+      description={importDescription(one)}
       title={importTitle(one)}
     >
       {one.status === "imported" && one.summary ? (
@@ -232,6 +227,9 @@ const KIND_TITLES: Record<(typeof SUMMARY_KINDS)[number]["key"], string> = {
   apps: "Apps",
 };
 
+/** The note saying keys and tokens in the apps' settings stayed behind (the coding-tool syncs'). */
+const KEYS_KEPT = "secret-dropped";
+
 const INSTRUCTIONS_SAID: Record<string, string> = {
   added: "Added to your standing instructions.",
   unchanged: "Already in your standing instructions.",
@@ -312,6 +310,13 @@ function Summary({
     );
   });
   const instructions = INSTRUCTIONS_SAID[summary.instructions];
+  /*
+   * Keys and tokens an app's settings held stay where they were, so those apps are connected again.
+   * That is said with the apps to connect, next to their Reconnect, and not at all when the import
+   * brought none: on its own it asks the person to connect apps that aren't here.
+   */
+  const keysKept = summary.notes.filter((note) => note.code === KEYS_KEPT);
+  const notes = summary.notes.filter((note) => note.code !== KEYS_KEPT);
   return (
     <>
       <PageSection title="What came in">
@@ -358,7 +363,14 @@ function Summary({
         <Projects importId={importId} projects={summary.projects} />
       ) : null}
       {summary.reconnect.length > 0 ? (
-        <PageSection title="Apps to connect again">
+        <PageSection
+          description={
+            keysKept.length > 0
+              ? keysKept.map((note) => note.message).join(" ")
+              : undefined
+          }
+          title="Apps to connect again"
+        >
           <PageRows>
             <Item size="sm">
               <ItemMedia variant="icon">
@@ -384,12 +396,12 @@ function Summary({
           </PageRows>
         </PageSection>
       ) : null}
-      {summary.notes.length > 0 ? (
+      {notes.length > 0 ? (
         <PageSection title="Notes">
           <PageRows>
             {/* A note is what an importer says about the export (a branch left out, a file
                 missing), not a failure: its words are the server's sentence, drawn as they come. */}
-            {summary.notes.map(({ code, message: said }, index) => (
+            {notes.map(({ code, message: said }, index) => (
               <React.Fragment key={`${code}:${said}`}>
                 {index > 0 ? <Separator /> : null}
                 <Item data-note-code={code} size="sm">

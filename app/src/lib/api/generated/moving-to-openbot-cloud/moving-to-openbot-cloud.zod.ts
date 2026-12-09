@@ -96,6 +96,12 @@ export const GetExportEstimateResponse = zod.object({
             .describe(
               'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
             ),
+          address: zod
+            .url()
+            .optional()
+            .describe(
+              "The MCP server address of an app an import from another assistant named by its address and OpenBot couldn't add yet: it couldn't be reached, it needs a key, or the MCP allowlist doesn't name it. Reconnect adds it at this address. `appId` is then the id it will have here once added. Absent for every other app.",
+            ),
         })
         .describe(
           "A connection to an app that doesn't move, because its sign-in stays on the person's computer: the person connects it again on OpenBot Cloud. Never carries a token, a password or a key.",
@@ -304,6 +310,12 @@ export const CreateExportResponse = zod.object({
             .describe(
               'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
             ),
+          address: zod
+            .url()
+            .optional()
+            .describe(
+              "The MCP server address of an app an import from another assistant named by its address and OpenBot couldn't add yet: it couldn't be reached, it needs a key, or the MCP allowlist doesn't name it. Reconnect adds it at this address. `appId` is then the id it will have here once added. Absent for every other app.",
+            ),
         })
         .describe(
           "A connection to an app that doesn't move, because its sign-in stays on the person's computer: the person connects it again on OpenBot Cloud. Never carries a token, a password or a key.",
@@ -485,6 +497,12 @@ export const GetExportResponse = zod.object({
             .optional()
             .describe(
               'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
+            ),
+          address: zod
+            .url()
+            .optional()
+            .describe(
+              "The MCP server address of an app an import from another assistant named by its address and OpenBot couldn't add yet: it couldn't be reached, it needs a key, or the MCP allowlist doesn't name it. Reconnect adds it at this address. `appId` is then the id it will have here once added. Absent for every other app.",
             ),
         })
         .describe(
@@ -880,6 +898,12 @@ export const CreateImportResponse = zod.object({
             .describe(
               'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
             ),
+          address: zod
+            .url()
+            .optional()
+            .describe(
+              "The MCP server address of an app an import from another assistant named by its address and OpenBot couldn't add yet: it couldn't be reached, it needs a key, or the MCP allowlist doesn't name it. Reconnect adds it at this address. `appId` is then the id it will have here once added. Absent for every other app.",
+            ),
         })
         .describe(
           "A connection to an app that doesn't move, because its sign-in stays on the person's computer: the person connects it again on OpenBot Cloud. Never carries a token, a password or a key.",
@@ -1177,6 +1201,12 @@ export const ListImportsResponse = zod.object({
                 .describe(
                   'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
                 ),
+              address: zod
+                .url()
+                .optional()
+                .describe(
+                  "The MCP server address of an app an import from another assistant named by its address and OpenBot couldn't add yet: it couldn't be reached, it needs a key, or the MCP allowlist doesn't name it. Reconnect adds it at this address. `appId` is then the id it will have here once added. Absent for every other app.",
+                ),
             })
             .describe(
               "A connection to an app that doesn't move, because its sign-in stays on the person's computer: the person connects it again on OpenBot Cloud. Never carries a token, a password or a key.",
@@ -1447,6 +1477,12 @@ export const GetImportResponse = zod.object({
             .optional()
             .describe(
               'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
+            ),
+          address: zod
+            .url()
+            .optional()
+            .describe(
+              "The MCP server address of an app an import from another assistant named by its address and OpenBot couldn't add yet: it couldn't be reached, it needs a key, or the MCP allowlist doesn't name it. Reconnect adds it at this address. `appId` is then the id it will have here once added. Absent for every other app.",
             ),
         })
         .describe(
@@ -1734,6 +1770,12 @@ export const UploadImportPartResponse = zod.object({
             .describe(
               'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
             ),
+          address: zod
+            .url()
+            .optional()
+            .describe(
+              "The MCP server address of an app an import from another assistant named by its address and OpenBot couldn't add yet: it couldn't be reached, it needs a key, or the MCP allowlist doesn't name it. Reconnect adds it at this address. `appId` is then the id it will have here once added. Absent for every other app.",
+            ),
         })
         .describe(
           "A connection to an app that doesn't move, because its sign-in stays on the person's computer: the person connects it again on OpenBot Cloud. Never carries a token, a password or a key.",
@@ -2016,6 +2058,12 @@ export const ApplyImportResponse = zod.object({
             .describe(
               'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
             ),
+          address: zod
+            .url()
+            .optional()
+            .describe(
+              "The MCP server address of an app an import from another assistant named by its address and OpenBot couldn't add yet: it couldn't be reached, it needs a key, or the MCP allowlist doesn't name it. Reconnect adds it at this address. `appId` is then the id it will have here once added. Absent for every other app.",
+            ),
         })
         .describe(
           "A connection to an app that doesn't move, because its sign-in stays on the person's computer: the person connects it again on OpenBot Cloud. Never carries a token, a password or a key.",
@@ -2230,6 +2278,12 @@ export const GetImportVerificationResponse = zod.object({
           .optional()
           .describe(
             'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
+          ),
+        address: zod
+          .url()
+          .optional()
+          .describe(
+            "The MCP server address of an app an import from another assistant named by its address and OpenBot couldn't add yet: it couldn't be reached, it needs a key, or the MCP allowlist doesn't name it. Reconnect adds it at this address. `appId` is then the id it will have here once added. Absent for every other app.",
           ),
       })
       .describe(

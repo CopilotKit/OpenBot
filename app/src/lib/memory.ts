@@ -47,6 +47,22 @@ const ME = "me";
  * it; `intelligence` is one held by CopilotKit Intelligence for this person, formed outside OpenBot.
  */
 export type MemoryRecord = Memory;
+/**
+ * The assistant a memory was brought over from (ChatGPT, Claude, Gemini, Grok), or null for one that
+ * wasn't. An import keeps every memory as "Imported from <assistant>", with the assistant as its app
+ * (the backend's imports/apply-memories.ts), whether it is the person's or one Bot's own. One Bot's
+ * own (a Claude project's, a Grok Bot's) is `formedBy: "bot"` only so that just that Bot uses it:
+ * the Bot formed none of it.
+ */
+export function importedFrom(
+  memory: Pick<MemoryRecord, "provenance" | "sourceApp">,
+): string | null {
+  return memory.sourceApp &&
+    memory.provenance === `Imported from ${memory.sourceApp}`
+    ? memory.sourceApp
+    : null;
+}
+
 /** One app action a Bot reads facts in from: the API's `MemorySource`, with the Bot as `botId`. */
 export type MemorySource = ApiMemorySource;
 /** One of a Bot's read actions it could read facts in from. */

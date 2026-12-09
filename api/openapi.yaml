@@ -42318,6 +42318,9 @@ components:
         gone:
           type: boolean
           description: Whether the conversation was deleted. Such a routine is shown, not hidden.
+        started:
+          type: boolean
+          description: False while the conversation is yet to begin, as for a routine an import brought. Its first run posts in the person's conversation with its Bot, begins one if they have none, and from then on `id` names it. Missing means true. Before then `id` opens nothing, and sent back unchanged as `conversationId` it keeps the routine as it is.
     RoutineLastRun:
       type: object
       required:
@@ -53136,6 +53139,10 @@ components:
           type: string
           minLength: 1
           description: Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.
+        address:
+          type: string
+          format: uri
+          description: 'The MCP server address of an app an import from another assistant named by its address and OpenBot couldn''t add yet: it couldn''t be reached, it needs a key, or the MCP allowlist doesn''t name it. Reconnect adds it at this address. `appId` is then the id it will have here once added. Absent for every other app.'
     CarriedApp:
       type: object
       description: 'A connection to an app made with a key, which moves connected: the key travels sealed to the import''s recipientKey, and the import connects the app with it on OpenBot Cloud and gives it back to the Bots that used it. Never carries the key itself.'
@@ -68458,6 +68465,7 @@ components:
               name: General Assistant
               title: Morning brief
               gone: false
+              started: true
             enabled: true
             nextRunAt: '2026-11-16T14:00:00.000Z'
             lastRun:
@@ -68482,6 +68490,7 @@ components:
             name: General Assistant
             title: Morning brief
             gone: false
+            started: true
           enabled: true
           nextRunAt: '2026-11-16T14:00:00.000Z'
           lastRun:
