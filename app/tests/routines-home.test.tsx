@@ -7,7 +7,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { viewerTimeZone } from "@/components/routines/routine-page";
 import { RoutinesHome } from "@/components/routines/routines-home";
@@ -19,7 +19,8 @@ import { answerScheduleLists, pathOf, ROUTINES_PATH } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * The Routines page: one box, then the routines grouped by Bot, then nothing else: the check-ins switch is in Settings → Notifications.
+ * The Routines page: one box, then one card per routine across the person's Bots, then nothing
+ * else: the check-ins switch is in Settings → Notifications.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -111,8 +112,10 @@ function draw() {
   );
 }
 
-const groupNames = (view: ReturnType<typeof draw>) =>
-  view.getAllByRole("region").map((group) => group.getAttribute("aria-label"));
+/** A card's name, as its title says it: the card is labelled by its title. */
+const cardName = (card: HTMLElement) =>
+  document.getElementById(card.getAttribute("aria-labelledby") ?? "")
+    ?.textContent ?? null;
 
 test("the heading and the line under it", async () => {
   serving({ shown: [bot("atlas", "Atlas")] });
@@ -130,24 +133,49 @@ test("the heading and the line under it", async () => {
   ).toBeTruthy();
 });
 
-test("the groups follow the shown Bots' order, a hidden Bot's group last", async () => {
+test("one list across the Bots, by when each runs next, each card naming its Bot, a hidden Bot's too", async () => {
   serving({
-    // Atlas is listed before Juno, so its group is too, whatever order the routines came in.
     shown: [bot("atlas", "Atlas"), bot("juno", "Juno")],
     hidden: [bot("scout", "Scout")],
     routines: [
-      routine({ id: "r-scout", botId: "scout", title: "Scout's one" }),
-      routine({ id: "r-juno", botId: "juno", title: "Juno's one" }),
-      routine({ id: "r-atlas", botId: "atlas", title: "Atlas's one" }),
+      routine({
+        id: "r-atlas",
+        botId: "atlas",
+        title: "Atlas's one",
+        nextRunAt: "2999-01-03T09:00:00.000Z",
+      }),
+      routine({
+        id: "r-scout",
+        botId: "scout",
+        title: "Scout's one",
+        nextRunAt: "2999-01-01T09:00:00.000Z",
+      }),
+      routine({
+        id: "r-juno",
+        botId: "juno",
+        title: "Juno's one",
+        nextRunAt: "2999-01-02T09:00:00.000Z",
+      }),
     ],
   });
   const view = draw();
   await view.findByText("Scout's one");
-  expect(groupNames(view)).toEqual(["Atlas", "Juno", "Scout"]);
-  // Each routine is in its own Bot's group.
-  const atlas = view.getByRole("region", { name: "Atlas" });
-  expect(atlas.textContent).toContain("Atlas's one");
-  expect(atlas.textContent).not.toContain("Juno's one");
+  const cards = view
+    .getAllByRole("group")
+    .filter((card) => card.hasAttribute("data-routine-state"));
+  expect(cards.map(cardName)).toEqual([
+    "Scout's one",
+    "Juno's one",
+    "Atlas's one",
+  ]);
+  // Each card names its own Bot, and opens that Bot's own Routines page.
+  const scout = view.getByRole("group", { name: "Scout's one" });
+  expect(
+    within(scout).getByRole("link", { name: "Scout" }).getAttribute("href"),
+  ).toBe("/bots/scout/routines");
+  expect(within(scout).queryByText("Atlas")).toBeNull();
+  // No heading per Bot any more: one list.
+  expect(view.queryByRole("region")).toBeNull();
 });
 
 test("the empty page shows three examples, and pressing one fills the box and sends nothing", async () => {
@@ -178,6 +206,8 @@ test("the empty page shows three examples, and pressing one fills the box and se
   );
   await settleReactWork();
   expect(writes).toEqual([]);
+  // The empty page asks for a first routine with the box, not a button beside its heading.
+  expect(view.queryByRole("button", { name: "New routine" })).toBeNull();
 });
 
 test("a page with routines shows no examples", async () => {
@@ -192,6 +222,10 @@ test("a page with routines shows no examples", async () => {
       name: "Every weekday at 9, send me yesterday's new leads",
     }),
   ).toBeNull();
+  // New routine is on the title row, for what the box can't say in a sentence.
+  expect(
+    view.getByRole("button", { name: "New routine" }).getAttribute("href"),
+  ).toBe("/routines/new");
 });
 
 test("a failed read says so, shows no examples, and keeps the box", async () => {

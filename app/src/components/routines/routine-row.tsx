@@ -53,11 +53,6 @@ import { queryClient } from "@/query-client";
  * on/off switch beside the link, never inside it.
  */
 
-/** "1 routine", "3 routines": how a heading counts a list of routines, goals and check-ins. */
-export function routineCount(count: number): string {
-  return count === 1 ? "1 routine" : `${count} routines`;
-}
-
 /** Whether a row is switched on: a routine or check-in that is on, a goal that is active. */
 export function switchedOn(row: MergedRoutine): boolean {
   switch (row.kind) {
@@ -156,10 +151,17 @@ export function RoutineSwitch({
 }
 
 /** Whether this row is a proactive check that proactivity being off for the person stops. */
-const stoppedBy = (row: MergedRoutine, off: ProactivityOff) =>
+export const stoppedBy = (row: MergedRoutine, off: ProactivityOff) =>
   row.kind === "check-in" && off !== null;
 
-function RowIcon({ row, off }: { row: MergedRoutine; off: ProactivityOff }) {
+/** The glyph a row leads with: running, paused, or its kind. */
+export function RowIcon({
+  row,
+  off,
+}: {
+  row: MergedRoutine;
+  off: ProactivityOff;
+}) {
   if (isRunning(row))
     return <IconLoader2 className="animate-spin motion-reduce:animate-none" />;
   if (isOff(row) || stoppedBy(row, off)) return <IconPlayerPause />;
@@ -173,52 +175,57 @@ function RowIcon({ row, off }: { row: MergedRoutine; off: ProactivityOff }) {
   }
 }
 
-/** The address a row opens: its routine's, goal's or check-in's page. */
-function RowLink({
+/**
+ * The address a row opens: its routine's, goal's or check-in's page. `agentId` is the Bot whose
+ * Routines page it is on, so the page's back link returns there; `hash` opens the page at a section.
+ */
+export function RowLink({
   row,
-  className,
-  children,
+  agentId,
+  hash,
+  ...props
 }: {
   row: MergedRoutine;
-  className: string;
-  children: React.ReactNode;
-}) {
+  agentId?: string;
+  hash?: string;
+} & Omit<React.ComponentProps<"a">, "href">) {
+  const search = agentId ? { agentId } : {};
   switch (row.kind) {
     case "routine":
       return (
         <Link
-          className={className}
+          {...props}
+          hash={hash}
           params={{ routineId: row.routine.id }}
+          search={search}
           to="/routines/schedules/$routineId"
-        >
-          {children}
-        </Link>
+        />
       );
     case "goal":
       return (
         <Link
-          className={className}
+          {...props}
+          hash={hash}
           params={{ goalId: row.goal.id }}
+          search={search}
           to="/routines/goals/$goalId"
-        >
-          {children}
-        </Link>
+        />
       );
     case "check-in":
       return (
         <Link
-          className={className}
+          {...props}
+          hash={hash}
           params={{ checkInId: row.checkIn.id }}
+          search={search}
           to="/routines/check-ins/$checkInId"
-        >
-          {children}
-        </Link>
+        />
       );
   }
 }
 
 /** What a paused row still says after "Paused": when it would run, so turning it on is no guess. */
-function pausedWhen(row: MergedRoutine): string | null {
+export function pausedWhen(row: MergedRoutine): string | null {
   switch (row.kind) {
     case "routine":
       return scheduleWords(row.routine);

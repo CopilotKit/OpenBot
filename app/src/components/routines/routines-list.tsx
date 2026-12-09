@@ -211,7 +211,8 @@ function GoalItem({
   );
 }
 
-const EMPTY_BODY =
+/** What an empty Routines list suggests, on every list that has one. */
+export const EMPTY_BODY =
   "Like “every weekday at 9, send me yesterday's new leads”. Or ask a Bot in a conversation.";
 
 /**

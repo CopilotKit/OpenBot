@@ -920,6 +920,7 @@ jobs:
             app/tests/renewal-keeps-typing-browser.test.tsx
             app/tests/roster-working.test.tsx
             app/tests/routine-run-now-layout.test.tsx
+            app/tests/routines-cards-browser.test.tsx
             app/tests/routines-tool-cards.test.tsx
             app/tests/run-ended-unheard-layout.test.tsx
             app/tests/run-refused-browser.test.tsx
