@@ -71,6 +71,12 @@ export type DeploymentCapabilities = {
    */
   hostTokenApps?: boolean;
   /**
+   * Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage), as
+   * Claude Code and Codex take one. Absent from a server older than it, where what is typed mid-turn
+   * waits for the turn to end, as before.
+   */
+  midTurnMessages?: boolean;
+  /**
    * The artifacts host's origin (`https://artifacts.open.bot`), where an artifact's link opens, or
    * undefined where there is none or the server is older than it. A link to an artifact there opens
    * in the app instead (lib/artifacts/artifact-links.ts), where the person is already signed in.
@@ -97,6 +103,11 @@ export type DeploymentCapabilities = {
    * and says so in place of asking.
    */
   botComputers?: boolean;
+  /**
+   * Whether this OpenBot lists the sites a person signed a Bot's browser in to, and signs it out of
+   * one (`lib/bot-browser/queries.ts`). Absent from a server older than it, where neither is offered.
+   */
+  botBrowserSignIns?: boolean;
   /**
    * Whether people sign in through the hosted sign-in, with their account with OpenBot by
    * CopilotKit: a hosted OpenBot. There an invitation is an email from OpenBot by CopilotKit, accepted
@@ -153,6 +164,12 @@ export type DeploymentCapabilities = {
    * say takes reports, as every one did before the switch.
    */
   bugReports?: boolean;
+  /**
+   * Whether the person who started a conversation with one Bot can carry it on with another
+   * (`conversationBotChange`), the whole conversation going to the new Bot. False from a server that
+   * doesn't say, which refuses it: the composer offers no Bot to switch to there.
+   */
+  conversationBotChange?: boolean;
 };
 
 /**
@@ -461,6 +478,8 @@ export function deploymentCapabilitiesQueryOptions() {
         isolatedBots: body.isolatedBots === true,
         // The other way round from the rest: a server that doesn't say reads as having computers.
         botComputers: body.botComputers !== false,
+        botBrowserSignIns:
+          body.botComputers !== false && body.botBrowserSignIns === true,
         hostedSignIn: body.hostedSignIn === true,
         computerStepsByReference: body.computerStepsByReference === true,
         runPartsByReference: body.runPartsByReference === true,
@@ -471,9 +490,11 @@ export function deploymentCapabilitiesQueryOptions() {
         managedWindowsComputers: body.managedWindowsComputers === true,
         windowConnections: body.windowConnections === true,
         hostTokenApps: body.hostTokenApps === true,
+        midTurnMessages: body.midTurnMessages === true,
         tokenUsage: body.tokenUsage === true,
         // Like botComputers: a server that doesn't say takes reports.
         bugReports: body.bugReports !== false,
+        conversationBotChange: body.conversationBotChange === true,
         ...originOf(body.artifactsUrl),
       };
     },
@@ -536,6 +557,15 @@ export function useNoBotComputers(): boolean | undefined {
 }
 
 /**
+ * Whether this OpenBot lists the sites a person signed a Bot's browser in to: true only once the
+ * server has said so, so an older server is never asked for a list it doesn't have.
+ */
+export function useOffersBotBrowserSignIns(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.botBrowserSignIns === true;
+}
+
+/**
  * Whether this OpenBot keeps the Windows computers it makes for people: true only once the server
  * has said so. False while the answer is on its way, and from a server that doesn't say, so a screen
  * asks for the list only where there is one.
@@ -563,6 +593,24 @@ export function useOffersBugReports(
     client,
   );
   return capabilities.data?.bugReports !== false;
+}
+
+/**
+ * Whether a conversation's Bot can be changed here: true only once the server has said so. False
+ * while the answer is on its way and from a server that doesn't say, which refuses it.
+ */
+export function useChangesConversationBots(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.conversationBotChange === true;
+}
+
+/**
+ * Whether a message typed while a Bot works is handed to it for its next step: true only once the
+ * server has said so. Until then, and from a server that doesn't, it waits for the turn to end.
+ */
+export function useMidTurnMessages(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.midTurnMessages === true;
 }
 
 /** {@link offersMemory} for a route guard, which has the query client and no component. */

@@ -542,6 +542,7 @@ jobs:
             app/tests/checkbox-contrast.test.tsx
             app/tests/chief-of-staff-layout.test.tsx
             app/tests/compact-avatar-layout.test.tsx
+            app/tests/composer-bot-switcher-layout.test.tsx
             app/tests/composer-dictation-notice-layout.test.tsx
             app/tests/composer-keeps-draft-browser.test.tsx
             app/tests/connect-your-ai.test.tsx
@@ -553,6 +554,7 @@ jobs:
             app/tests/large-picture-tile.test.tsx
             app/tests/maths-rendering.test.tsx
             app/tests/memory-card-layout.test.tsx
+            app/tests/memory-prompt-import-layout.test.tsx
             app/tests/model-picker-phone-layout.test.tsx
             app/tests/needs-you-board-layout.test.tsx
             app/tests/onboarding-orb-room.test.tsx
@@ -766,6 +768,7 @@ jobs:
             app/tests/a2ui-table-links.test.tsx
             app/tests/access-requests-layout.test.tsx
             app/tests/add-custom-mcp-card-layout.test.tsx
+            app/tests/admin-history-sync-layout.test.tsx
             app/tests/admin-notion-one-press-layout.test.tsx
             app/tests/admin-path-layout.test.tsx
             app/tests/admin-request-notify-layout.test.tsx
@@ -773,6 +776,7 @@ jobs:
             app/tests/agent-orb-zoom.test.tsx
             app/tests/ai-connection-at-once-browser.test.tsx
             app/tests/another-account-layout.test.tsx
+            app/tests/answer-after-steps-layout.test.tsx
             app/tests/app-access-press.test.tsx
             app/tests/app-account-presses-browser.test.tsx
             app/tests/app-error-reporting-browser.test.ts
@@ -804,12 +808,14 @@ jobs:
             app/tests/back-navigation.test.tsx
             app/tests/board-row-layout.test.tsx
             app/tests/boot-screen.test.ts
+            app/tests/bot-browser-sign-ins-layout.test.tsx
             app/tests/bot-file-links-browser.test.tsx
             app/tests/bot-long-instructions-layout.test.tsx
             app/tests/bot-not-synced-browser.test.tsx
             app/tests/bot-owner-lists-layout.test.tsx
             app/tests/bot-screen-full-size-browser.test.tsx
             app/tests/bot-screen-sharp.test.tsx
+            app/tests/bot-setup-name-layout.test.tsx
             app/tests/bot-sharing-teams-layout.test.tsx
             app/tests/bot-templates-library.test.tsx
             app/tests/bots-panel-start-conversation.test.tsx
@@ -833,6 +839,7 @@ jobs:
             app/tests/computer-panel-phone-layout.test.tsx
             app/tests/computer-starting-browser.test.tsx
             app/tests/computers-press-at-once-browser.test.tsx
+            app/tests/connect-return-browser.test.tsx
             app/tests/connected-bot-mistakes-layout.test.tsx
             app/tests/conversation-access-ended.test.tsx
             app/tests/conversation-allowances-layout.test.tsx
@@ -857,17 +864,23 @@ jobs:
             app/tests/home-holds-still.test.tsx
             app/tests/home-no-answer.test.tsx
             app/tests/home-screen-connect-browser.test.tsx
+            app/tests/import-grok-steps-layout.test.tsx
+            app/tests/import-repeat-presses-browser.test.tsx
+            app/tests/import-screens-browser.test.tsx
             app/tests/long-conversation-browser.test.tsx
             app/tests/long-names-layout.test.tsx
             app/tests/long-turn-reopen.test.tsx
             app/tests/make-artifact-browser.test.tsx
             app/tests/member-rows-long-names.test.tsx
+            app/tests/memory-imported-origin-browser.test.tsx
             app/tests/memory-show-more-browser.test.tsx
             app/tests/model-picker-touch.test.tsx
             app/tests/move-to-cloud-settings.test.tsx
             app/tests/moved-apps-reconnect.test.tsx
             app/tests/moved-elsewhere.test.tsx
             app/tests/name-the-admins-layout.test.tsx
+            app/tests/new-bot-name-required-layout.test.tsx
+            app/tests/new-conversation-from-anywhere.test.tsx
             app/tests/new-conversation-picked-model.test.tsx
             app/tests/offer-model-choice-card-layout.test.tsx
             app/tests/offline-conversation-layout.test.tsx
@@ -913,6 +926,7 @@ jobs:
             app/tests/self-contained-account-menu.test.tsx
             app/tests/send-paints-at-once-browser.test.tsx
             app/tests/service-terms.test.tsx
+            app/tests/settings-admin-switch-browser.test.tsx
             app/tests/settings-switches-at-once-browser.test.tsx
             app/tests/settings-tool-cards-admin-layout.test.tsx
             app/tests/settings-tool-cards-bots-layout.test.tsx
@@ -932,6 +946,7 @@ jobs:
             app/tests/sign-in-returns-there.test.tsx
             app/tests/sign-in-take-over-layout.test.tsx
             app/tests/sign-in-with-apple-layout.test.tsx
+            app/tests/skills-upload-layout.test.tsx
             app/tests/slider-look.test.tsx
             app/tests/staging-icon-browser.test.ts
             app/tests/stay-signed-in-browser.test.tsx
@@ -945,6 +960,7 @@ jobs:
             app/tests/teams-presses-at-once-browser.test.tsx
             app/tests/token-usage-screens-layout.test.tsx
             app/tests/too-many-follow-ups.test.tsx
+            app/tests/tool-card-fails-browser.test.tsx
             app/tests/transcript-table-end.test.tsx
             app/tests/trusted-types-build.test.ts
             app/tests/trusted-types.test.ts
@@ -1311,6 +1327,7 @@ jobs:
           - agent-llamaindex
           - agent-agno
           - agent-strands
+          - agent-strands-harness
           - agent-pydantic-ai
           - agent-adk
           - agent-antigravity

@@ -385,6 +385,12 @@ export function subjectText(event: AuditEvent, storedNames = true): string {
       ? `${where} · ${payload.count} times`
       : where;
   }
+  // Which site the Bot's browser was signed out of.
+  if (
+    event.eventType === "computer.browser_signed_out" &&
+    typeof payload.host === "string"
+  )
+    return payload.host;
   // How much the retention policy deleted.
   if (
     event.eventType === "audit.retention_swept" &&
@@ -1730,6 +1736,7 @@ const DECISIONS: Record<string, string> = {
   "computer.secret_supplied": "A person supplied a secret",
   "computer.reset": "The computer was reset",
   "computer.browser_cleared": "A person cleared the browser",
+  "computer.browser_signed_out": "A person signed the browser out of a site",
   "computer.updated": "The computer was updated",
   "computer.stopped": "A person pressed stop",
   // Not "Allowed": nobody asked. The computer was idle, and its files and sign-ins are kept.
@@ -1737,6 +1744,9 @@ const DECISIONS: Record<string, string> = {
   "computer.resumed": "Started again",
   // Not "Allowed": nobody asked. OpenBot replaced it, and its files and sign-ins are kept.
   "computer.replaced": "Replaced by OpenBot",
+  // Not "Allowed": nobody asked. No Bot had used it for the set number of days, so OpenBot removed
+  // its files and sign-ins; the next Bot that needs it starts on a fresh one.
+  "computer.removed_unused": "Removed after going unused",
   "computer.network_refused": "Blocked by the network rules",
   "computer.terminal_command": "Typed by a person in control",
   "computer.reports_dropped": "Some of the record was lost",

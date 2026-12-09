@@ -17,7 +17,11 @@ import { PagedBots } from "@/components/manage/paged-bots";
 import { DeleteRow } from "@/components/routines/delete-row";
 import { SkillAgents } from "@/components/skills/skill-agents";
 import { SkillFields } from "@/components/skills/skill-fields";
-import { SkillOverview, skillByline } from "@/components/skills/skill-overview";
+import {
+  SkillFiles,
+  SkillOverview,
+  skillByline,
+} from "@/components/skills/skill-overview";
 import { SkillTeamGrantsRow } from "@/components/team-grants/team-grants-row";
 import { Button } from "@/components/ui/button";
 import {
@@ -213,6 +217,7 @@ export function SkillPage({
       title={skill.title}
     >
       <SkillOverview skill={skill} />
+      <SkillFiles skill={skill} />
 
       {error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">

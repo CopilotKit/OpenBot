@@ -28,10 +28,12 @@ import type { AgentProfile } from "@/lib/agents/queries";
 import { approvalSettingsOptions, ruleCoversBot } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { botBrowserSignInsQueryOptions } from "@/lib/bot-browser/queries";
 import { hostAccessQueryOptions } from "@/lib/computers/host-access";
 import { destinationsQueryOptions } from "@/lib/delivery";
 import {
   deploymentCapabilitiesQueryOptions,
+  useOffersBotBrowserSignIns,
   useOffersMemory,
 } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
@@ -75,8 +77,8 @@ type Row = {
  * Both editions draw the same rows. A row shows only where it has something to set
  * (`docs/how-openbot-works.md`): Conversations and Activity are never rows, Memory only where
  * OpenBot offers it, and Computer only where this Bot has something of its own there (folders on
- * this computer inside OpenBot Desktop, its browser in the personal edition, or a computer of its
- * own for someone who may list computers).
+ * this computer inside OpenBot Desktop, its browser in the personal edition, a computer of its
+ * own for someone who may list computers, or the sites the person signed its browser in to).
  */
 export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
   const me = useQuery(currentUserQueryOptions()).data;
@@ -117,7 +119,18 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
     refetchInterval: false,
   });
   const desktop = inDesktop && folderAccess.data?.desktop !== false;
-  const hasComputer = desktop || personal || (agent.isolated && admin);
+  const ownComputer = desktop || personal || (agent.isolated && admin);
+  /*
+   * Anyone who may use the Bot signs its browser in to sites, and sees and signs out of them on its
+   * Computer page, so the row is there for them too where the server lists sign-ins. Its summary is
+   * then the count, read only where no other reason for the row already says what it holds.
+   */
+  const signInsOffered = useOffersBotBrowserSignIns();
+  const signIns = useQuery({
+    ...botBrowserSignInsQueryOptions(agent.id),
+    enabled: signInsOffered && !ownComputer,
+  });
+  const hasComputer = ownComputer || signInsOffered;
 
   const row = (
     id: "routines" | "memory" | "skills" | "apps" | "computer" | "approvals",
@@ -205,13 +218,22 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
           row(
             "computer",
             "/bots/$agentId/computer",
-            agent.isolated
-              ? agent.isolationActive
-                ? "A computer of its own"
-                : "Shares a computer for now"
-              : desktop
-                ? "Folders on this computer, and its browser"
-                : "Its browser on your computer",
+            !ownComputer
+              ? signIns.data
+                ? countLabel(
+                    signIns.data.length,
+                    "site signed in",
+                    "sites signed in",
+                    "No sites signed in",
+                  )
+                : ""
+              : agent.isolated
+                ? agent.isolationActive
+                  ? "A computer of its own"
+                  : "Shares a computer for now"
+                : desktop
+                  ? "Folders on this computer, and its browser"
+                  : "Its browser on your computer",
           ),
         ]
       : []),

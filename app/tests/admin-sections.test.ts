@@ -26,6 +26,7 @@ describe("Admin's groups", () => {
       "Teams",
       "Permissions",
       "Artifacts",
+      "Enterprise history",
       "Identity providers",
       "AI providers",
     ]);
@@ -70,6 +71,7 @@ describe("Admin's groups", () => {
         "/admin/components",
         "/admin/computers",
         "/admin/credentials",
+        "/admin/history-sync",
         "/admin/identity-providers",
         "/admin/learning",
         "/admin/people",

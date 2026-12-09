@@ -3,7 +3,7 @@ import type * as React from "react";
 import { useAdminSections } from "@/components/admin/admin-sections";
 import { IconArrowLeft } from "@/components/icons";
 import { usePendingRequestCounts } from "@/components/plugins/access-requests";
-import { OtherSettingsRow } from "@/components/settings/other-settings-row";
+import { SettingsAreaSwitch } from "@/components/settings/settings-area-switch";
 import {
   Sidebar,
   SidebarContent,
@@ -73,7 +73,7 @@ export function AdminSidebar({
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <OtherSettingsRow to="settings" />
+        <SettingsAreaSwitch area="admin" />
         <SidebarGroup>
           <SidebarMenu>
             <SidebarMenuItem>

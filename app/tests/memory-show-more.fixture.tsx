@@ -14,8 +14,8 @@ import { queryClient } from "@/query-client";
 import { Route as MemoryRoute } from "@/routes/_authed/_app/memory";
 
 /**
- * The Memory screen, as a page of its own for memory-show-more-browser.test.tsx to bundle and load
- * in a browser. It is the real route's page, in a frame as tall as the window that scrolls its page
+ * The Memory screen, as a page of its own for memory-show-more-browser.test.tsx and
+ * memory-imported-origin-browser.test.tsx to bundle and load in a browser. It is the real route's page, in a frame as tall as the window that scrolls its page
  * column as the app's shell does; what the server answers comes from the test's routes at the API's
  * addresses.
  */

@@ -1,4 +1,5 @@
 import { createRouter } from "@tanstack/react-router";
+import { PagePending } from "./components/layout/page-pending";
 import { restoreParkedReturn } from "./lib/auth/return-address";
 import { reportRoutesOf } from "./lib/error-context";
 import { ReportedErrorComponent } from "./lib/error-reporting";
@@ -22,6 +23,13 @@ export const router = createRouter({
   parseSearch: parseSearchText,
   // The router's own error screen, which also tells OpenBot what it caught (lib/error-reporting.tsx).
   defaultErrorComponent: ReportedErrorComponent,
+  /*
+   * A page whose code or first data is slow says so in its own place once the router's pending wait
+   * (its default, a second) is up, instead of the router keeping the last page drawn under the new
+   * address. Without it no page had anything to show while it loaded, and Skills stayed on screen
+   * at /channel/new for over twenty seconds (components/layout/page-pending.tsx).
+   */
+  defaultPendingComponent: PagePending,
   /*
    * Links load their page when a pointer rests on them. The query cache decides what is fresh, so
    * the router asks its loaders every time and does not keep a second opinion of its own. The

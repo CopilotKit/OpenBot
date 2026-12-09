@@ -49,6 +49,7 @@ import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
   createMemoryMutationOptions,
   deleteMemoryMutationOptions,
+  importedFrom,
   MEMORY_SEARCH_MAX,
   type MemoryRecord,
   type MemorySource,
@@ -538,7 +539,7 @@ function NeedsReview() {
  * One memory: the fact itself, then where it came from. Whether Bots use it is a switch; editing
  * its words opens a dialog, and confirming or forgetting it are the buttons beneath.
  */
-function MemoryRow({
+export function MemoryRow({
   memory,
   botName,
   source,
@@ -559,21 +560,30 @@ function MemoryRow({
   // Intelligence keeps only the words of a memory it holds for this person, so it can be edited or
   // forgotten here but not paused or reviewed.
   const heldByIntelligence = memory.formedBy === "intelligence";
+  /*
+   * Brought over from another assistant. One kept as a Bot's own (a Claude project's, a Grok Bot's)
+   * is said to be imported, as every imported memory is, never formed by the Bot: only that Bot uses
+   * it, which is what the person needs to know of the Bot.
+   */
+  const broughtOver = importedFrom(memory) !== null;
+  const botsOwn = memory.formedBy === "bot";
+  const formedByBot = botsOwn && !broughtOver;
   const status = heldByIntelligence
     ? "Kept in the backend"
     : !memory.enabled
       ? "Turned off"
-      : memory.formedBy === "bot"
+      : formedByBot
         ? `Formed by ${botName}`
-        : memory.reviewState === "unreviewed"
-          ? "Imported"
-          : "Reviewed";
+        : botsOwn
+          ? `Only ${botName} uses it`
+          : memory.reviewState === "unreviewed"
+            ? "Imported"
+            : "Reviewed";
   // A label of its own, not words at the end of the line: it waits on the person.
   const needsReview =
     !heldByIntelligence &&
     memory.enabled &&
     memory.reviewState === "unreviewed";
-  const formedByBot = memory.formedBy === "bot";
   const readDay = memory.observedAt ? dayOf(memory.observedAt) : null;
   const imported = memory.formedBy === "import";
   // The record an imported memory came from. The source it was read in by is said on the line below.
@@ -582,6 +592,16 @@ function MemoryRow({
     imported && sourceName && memory.provenance.startsWith(`${sourceName}: `)
       ? memory.provenance.slice(sourceName.length + 2)
       : memory.provenance;
+  /*
+   * Brought from another assistant ("Imported from ChatGPT"): the first line already says where it
+   * came from, and there is no source to turn off or record to open, so no second line saying it
+   * again.
+   */
+  const saysWhereAlready =
+    !source &&
+    !memory.sourceLink &&
+    !!memory.sourceApp &&
+    memory.provenance.includes(memory.sourceApp);
   return (
     <Item size="sm">
       <ItemContent>
@@ -612,7 +632,7 @@ function MemoryRow({
           · {status}
           {needsReview ? <NeedsReview /> : null}
         </ItemDescription>
-        {imported && (
+        {imported && !saysWhereAlready && (
           <ItemDescription className="line-clamp-none">
             {source
               ? `Read in by ${botName} from ${source.title}`

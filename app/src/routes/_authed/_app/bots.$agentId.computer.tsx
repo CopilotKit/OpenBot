@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { BotSubpage } from "@/components/bot-profile/bot-subpage";
+import { BotBrowserSignIns } from "@/components/bot-profile/browser-sign-ins";
 import { BotComputerState } from "@/components/bot-profile/computer-state";
 import { ComputersPage } from "@/components/manage/computers-page";
 import { WindowsComputerChoice } from "@/components/windows-computer/windows-computer-choice";
@@ -8,8 +9,9 @@ import { hostAccessQueryOptions } from "@/lib/computers/host-access";
 
 /**
  * This Bot's Computer: what is this Bot's own of where it works. Its folders on this computer
- * (where OpenBot Desktop runs this OpenBot), and its own computer or browser for whoever may list
- * computers. The Bot's page offers the row only where one of those exists (`settings-rows.tsx`).
+ * (where OpenBot Desktop runs this OpenBot), the sites the person signed its browser in to, and its
+ * own computer or browser for whoever may list computers. The Bot's page offers the row only where
+ * one of those exists (`settings-rows.tsx`).
  */
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/computer")({
   component: ComputerPage,
@@ -36,6 +38,7 @@ function ComputerPage() {
         <>
           <BotComputerState agentId={agent.id} />
           <WindowsComputerChoice agentId={agent.id} />
+          <BotBrowserSignIns agentId={agent.id} />
           <ComputersPage agentId={agent.id} />
         </>
       )}

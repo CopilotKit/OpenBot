@@ -42,6 +42,12 @@ import { StarPrompt } from "@/components/star-prompt/star-prompt";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import {
+  canHandToBot,
+  handToBot,
+  readByTheBot,
+  takeBack,
+} from "@/lib/channels/mid-turn";
+import {
   onTurnFinishedAway,
   turnsGoingAway,
 } from "@/lib/channels/turns-finished-away";
@@ -83,6 +89,7 @@ export function ConversationView({
   stoppable,
   queueWhileBusy = false,
   queueKey,
+  midTurnMessages = false,
   freeToSend,
   restoring = false,
   readOnly = false,
@@ -191,6 +198,12 @@ export function ConversationView({
    * it the queue is this view's own and goes when the view does.
    */
   queueKey?: string;
+  /**
+   * The server hands a message typed while the Bot works to the Bot at its next step
+   * (`useMidTurnMessages`). With `queueKey`, a queued message of words alone is handed to it, and
+   * leaves the queue once the Bot has read it (`lib/channels/mid-turn.ts`).
+   */
+  midTurnMessages?: boolean;
   /**
    * Whether the conversation is free for the next message, asked before what is queued goes:
    * `true` or `false` when the answer is known here, a promise when the server has to be asked
@@ -301,6 +314,14 @@ export function ConversationView({
   const [running, setRunning] = useState(false);
   const notificationPermission = useNotificationPermission();
   const inFlight = pending || running;
+  /**
+   * Where a parked message of words goes to the Bot for its next step (`lib/channels/mid-turn.ts`):
+   * a conversation that keeps its queue, on a server that takes them.
+   */
+  const handsTo =
+    midTurnMessages && queueWhileBusy && queueKey !== undefined
+      ? channelId
+      : undefined;
 
   /**
    * Every change to the queue goes through here.
@@ -341,6 +362,17 @@ export function ConversationView({
     },
     [key, queueKey],
   );
+
+  /**
+   * THE BOT READ A HANDED MESSAGE AT ONE OF ITS STEPS: its run streamed it into the conversation as
+   * the person's message, so it leaves the queue and is in the transcript where the Bot read it.
+   */
+  useEffect(() => {
+    const read = readByTheBot(messages);
+    if (read.size === 0) return;
+    if (!queuedIn(key).some((message) => read.has(message.id))) return;
+    apply({ ids: read, type: "read" });
+  }, [apply, key, messages]);
 
   /**
    * LEAVING WITH SOMETHING QUEUED.
@@ -456,6 +488,8 @@ export function ConversationView({
   freeToSendRef.current = freeToSend;
   /** A drain asking `freeToSend` and not answered yet: one ask at a time. */
   const askingFree = useRef(false);
+  /** A drain taking back what was handed to the Bot, not answered yet (`takeBackHanded`). */
+  const takingBack = useRef(false);
   /** `inFlight` and `disabled` as of now, for a drain that goes once the server has answered. */
   const nowIdle = useRef(true);
   nowIdle.current = !(pending || running) && !disabled;
@@ -480,6 +514,10 @@ export function ConversationView({
   const submit = useCallback(
     (draft: ComposerDraft, whileBusy: boolean) => {
       const id = newId();
+      // Sent now, with the queue: whatever of it was handed to the Bot is taken back, so no step
+      // of the next turn reads it a second time.
+      if (!whileBusy)
+        void takeBackHanded(key, channelId, queueKey !== undefined);
       const next = apply({
         busy: whileBusy,
         draft,
@@ -487,6 +525,18 @@ export function ConversationView({
         type: "submit",
       });
       if (!next.run) {
+        /*
+         * PARKED WHILE THE BOT WORKS, AND HANDED TO IT FOR ITS NEXT STEP, where the server takes
+         * them. Marked before it goes, so a turn that ends meanwhile takes it back before sending
+         * the queue rather than sending it twice. Refused, it is an ordinary queued message.
+         */
+        const parked = next.queue.find((message) => message.id === id);
+        if (whileBusy && handsTo && parked && canHandToBot(parked)) {
+          apply({ id, type: "handed" });
+          void handToBot(handsTo, parked).then((taken) => {
+            if (!taken) apply({ ids: new Set([id]), type: "returned" });
+          });
+        }
         return undefined;
       }
       const run = next.run;
@@ -551,7 +601,7 @@ export function ConversationView({
       }
       return parkWhenBusy;
     },
-    [apply, restoreFailedRun],
+    [apply, channelId, handsTo, key, queueKey, restoreFailedRun],
   );
 
   /**
@@ -570,6 +620,22 @@ export function ConversationView({
   const stopWhenStoppable = useRef(false);
   const canStop = Boolean(onStop) && (stoppable ?? pending);
   const sendQueuedNow = (id: string) => {
+    /*
+     * A HANDED MESSAGE IS TAKEN BACK FIRST. Read already, the Bot has it and is acting on it, so
+     * there is nothing to stop the turn for: it leaves the queue. Unread, it is sent now like any
+     * other queued message.
+     */
+    if (queuedIn(key).some((message) => message.id === id && message.handed)) {
+      void takeBack(channelId, id).then((answer) => {
+        if (answer === "read") {
+          apply({ ids: new Set([id]), type: "read" });
+          return;
+        }
+        apply({ ids: new Set([id]), type: "returned" });
+        sendQueuedNowRef.current(id);
+      });
+      return;
+    }
     const next = apply({ busy: inFlight, id, type: "sendNow" });
     if (next.run) {
       const carried = next.restoreIfRunFails;
@@ -582,6 +648,23 @@ export function ConversationView({
     if (!next.queue.some((message) => message.next)) return;
     if (canStop) onStop?.();
     else stopWhenStoppable.current = true;
+  };
+  /** The latest, for a Send now that goes once its message is taken back. */
+  const sendQueuedNowRef = useRef(sendQueuedNow);
+  sendQueuedNowRef.current = sendQueuedNow;
+  /** Remove on a queued message; a handed one is taken back first, and goes if the Bot read it. */
+  const removeQueued = (id: string) => {
+    if (!queuedIn(key).some((message) => message.id === id && message.handed)) {
+      apply({ id, type: "remove" });
+      return;
+    }
+    void takeBack(channelId, id).then((answer) => {
+      apply(
+        answer === "read"
+          ? { ids: new Set([id]), type: "read" }
+          : { id, type: "remove" },
+      );
+    });
   };
   useEffect(() => {
     if (!inFlight) {
@@ -753,6 +836,22 @@ export function ConversationView({
         });
       return;
     }
+    /*
+     * WHAT WAS HANDED TO THE BOT IS TAKEN BACK BEFORE THE QUEUE GOES: a message a step of the turn
+     * read is in the conversation already and leaves the queue, and one the turn ended without
+     * reading goes with the rest, as everything queued did before.
+     */
+    if (queuedIn(key).some((message) => message.handed)) {
+      if (takingBack.current) return;
+      takingBack.current = true;
+      void takeBackHanded(key, channelId, queueKey !== undefined).finally(
+        () => {
+          takingBack.current = false;
+          if (nowIdle.current) setBusyRetry((tick) => tick + 1);
+        },
+      );
+      return;
+    }
     const next = apply({ type: "settle" });
     if (!next.run) {
       return;
@@ -794,9 +893,11 @@ export function ConversationView({
     });
   }, [
     apply,
+    channelId,
     disabled,
     inFlight,
     key,
+    queueKey,
     restoreFailedRun,
     tryAgainSoon,
     busyRetry,
@@ -819,9 +920,7 @@ export function ConversationView({
           commandLabels={skillLabels(commands ?? [])}
           {...(orbs && intro ? { intro } : {})}
           messages={messages}
-          onRemoveQueued={(id) => {
-            apply({ id, type: "remove" });
-          }}
+          onRemoveQueued={removeQueued}
           onSendQueuedNow={disabled ? undefined : sendQueuedNow}
           queued={queued}
           restoring={restoring}
@@ -982,6 +1081,35 @@ function applyToQueue(
   return next;
 }
 
+/**
+ * Take back every queued message handed to the Bot (`lib/channels/mid-turn.ts`): one a step read
+ * leaves the queue, being in the conversation already; one no step read is an ordinary queued
+ * message again, and goes with the next turn. Never rejects: a take-back the server could not answer
+ * reads as unread, so the message goes rather than being lost.
+ */
+async function takeBackHanded(
+  key: string,
+  conversationId: string | undefined,
+  keep: boolean,
+): Promise<void> {
+  const handed = queuedIn(key).filter((message) => message.handed);
+  if (handed.length === 0) return;
+  const answers = await Promise.all(
+    handed.map(async (message) => ({
+      answer: await takeBack(conversationId, message.id),
+      id: message.id,
+    })),
+  );
+  const read = new Set(
+    answers.filter(({ answer }) => answer === "read").map(({ id }) => id),
+  );
+  const returned = new Set(
+    answers.filter(({ answer }) => answer !== "read").map(({ id }) => id),
+  );
+  applyToQueue(key, { ids: read, type: "read" }, keep);
+  applyToQueue(key, { ids: returned, type: "returned" }, keep);
+}
+
 /** How many times a send away from the conversation goes again while the Bot is still busy. */
 const AWAY_TRIES = 6;
 
@@ -1046,6 +1174,15 @@ function sendQueuedWhenTurnEndsAway({
     }
     // Another of its turns is still going: its end comes here too.
     if (turnsGoingAway(channelId) > 0) return;
+    // What was handed to the Bot is taken back first, as the open view does.
+    if (queuedIn(key).some((message) => message.handed)) {
+      sending = true;
+      void takeBackHanded(key, channelId, true).finally(() => {
+        sending = false;
+        drain();
+      });
+      return;
+    }
     const next = applyToQueue(key, { type: "settle" }, true);
     if (!next.run) {
       stop();

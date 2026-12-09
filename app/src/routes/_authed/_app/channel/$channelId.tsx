@@ -25,6 +25,7 @@ import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
 import { useCardsFirst } from "@/components/computer/use-cards-first";
 import { IconListDetails, IconSettings } from "@/components/icons";
+import { ImportedFromBadge } from "@/components/imports/imported-from";
 import {
   DetailPanel,
   detailFitsBeside,
@@ -265,7 +266,8 @@ function RouteComponent() {
         <div className="flex flex-col">
           <div
             className={cn(
-              "min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2",
+              // A container, so what sits beside the name can give way to it when the header is narrow.
+              "@container/conversation-header min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2",
               // In the phone app the buttons are 44px, as Back and Account are, and the bar keeps its 48px.
               nativeShell() && "py-0.5 [&_[data-slot=button]]:size-11",
             )}
@@ -314,6 +316,10 @@ function RouteComponent() {
                 {/* Nothing while it loads, unless the list names it; one that could not load is still a conversation. */}
                 {named?.name ?? (channel.error ? "Conversation" : null)}
               </motion.span>
+              {/* Where it came from, for a conversation imported from another assistant. */}
+              {channel.data?.importedFrom ? (
+                <ImportedFromBadge importedFrom={channel.data.importedFrom} />
+              ) : null}
             </div>
             <div className="flex shrink-0 flex-row gap-1.5">
               {task ? (
@@ -426,11 +432,15 @@ function ChannelBody({
     );
   }
 
-  // Remount on channel changes so CopilotKit agent/thread state cannot leak between channels.
+  /*
+   * Remount on channel changes so CopilotKit agent/thread state cannot leak between channels. And on
+   * a change of its Bot, which moves it to the new Bot's thread: the chat starts over there, with the
+   * whole conversation read from that thread and sent to the new Bot.
+   */
   return (
     <ChannelChat
       channel={channel}
-      key={channel.id}
+      key={`${channel.id}:${channel.threadId}`}
       runtimeAgentId={runtimeAgentId}
     />
   );

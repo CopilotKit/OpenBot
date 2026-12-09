@@ -35,6 +35,10 @@ import {
   forgetFirstMessage,
   putBackFirstMessage,
 } from "@/components/channels/composer/kept-first-message";
+import {
+  BotSwitcher,
+  useMayChangeBot,
+} from "@/components/channels/composer/bot-switcher";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
@@ -72,6 +76,7 @@ import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import { runEndedIn } from "@/lib/channels/mark-read";
 import {
+  carryOnInConversation,
   recordChannelActivityMutationOptions,
   setChannelBusy,
 } from "@/lib/channels/mutations";
@@ -197,6 +202,7 @@ import {
 import {
   deploymentCapabilitiesQueryOptions,
   useAttachmentLimits,
+  useMidTurnMessages,
 } from "@/lib/deployment/queries";
 import {
   useConnectionLost,
@@ -827,6 +833,7 @@ export function ChannelChat({
   const botProfile = agentProfiles?.find(
     (profile) => profile.id === runtimeAgentId,
   );
+  const mayChangeBot = useMayChangeBot(channel.id, channel.agentIds.length);
   const localAgentId = channelAgentId(channel.id);
   /*
    * The agent this conversation had the last time it was open, so its join resumes the thread from
@@ -1968,6 +1975,7 @@ export function ChannelChat({
 
   const skillCommands = useSkillCommands(runtimeAgentId);
   const attachmentLimits = useAttachmentLimits();
+  const midTurnMessages = useMidTurnMessages();
   /*
    * The model this conversation's Bot answers on. Only a Bot that runs inside OpenBot uses OpenBot's
    * model, so only it gets a picker; a Bot on its own framework picks its own model.
@@ -3806,6 +3814,25 @@ export function ChannelChat({
   }, []);
 
   /**
+   * The Bot carried on by the server once the apps its cards asked for are ready, with nothing said
+   * in the person's name (`Resume`, copilot/carry-on-group.ts). The run is the server's, so this
+   * conversation follows it as it follows any turn the server carries (`carriedByServer`).
+   */
+  const resumeFromCards = useCallback(
+    async (apps: string[], toolCallIds: string[]) => {
+      // As a button a Bot drew: Bots can't run until a card is added, and the dialog says why.
+      if (stopIfNeedsCard()) return true;
+      return carryOnInConversation(queries, {
+        channelId: channel.id,
+        botId: runtimeAgentId,
+        apps,
+        toolCallIds,
+      });
+    },
+    [queries, channel.id, runtimeAgentId],
+  );
+
+  /**
    * Send the create-channel seed once. No waiting of its own: `say` owns that for every turn, and a
    * second copy of the ordering here was the one that could disagree with it.
    */
@@ -3921,7 +3948,10 @@ export function ChannelChat({
       agentId={localAgentId}
       threadId={channel.threadId}
     >
-      <ConversationProvider ask={copyShown ? null : askFromComponent}>
+      <ConversationProvider
+        ask={copyShown ? null : askFromComponent}
+        resume={resumeFromCards}
+      >
         <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
           <VoiceCallWidget
             call={call}
@@ -4012,16 +4042,32 @@ export function ChannelChat({
             // The `/` menu exposes only skills granted to this Bot.
             commands={skillCommands}
             modelPicker={
-              <ModelPicker
-                catalogue={picksModel ? models.data : undefined}
-                defaultModel={runModel.defaultModel}
-                defaultPick={runModel.defaultPick}
-                disabled={!channel.active}
-                onChange={runModel.choose}
-                saving={runModel.saving}
-                stopped={runModel.stopped !== null}
-                value={runModel.value}
-              />
+              <>
+                {/* Which Bot carries it on, beside the model: where the leaders put the switch. */}
+                {mayChangeBot ? (
+                  <BotSwitcher
+                    botId={runtimeAgentId}
+                    channelId={channel.id}
+                    disabled={
+                      !channel.active ||
+                      agent.isRunning ||
+                      turnsInFlight > 0 ||
+                      carryingOn ||
+                      carriedByServer
+                    }
+                  />
+                ) : null}
+                <ModelPicker
+                  catalogue={picksModel ? models.data : undefined}
+                  defaultModel={runModel.defaultModel}
+                  defaultPick={runModel.defaultPick}
+                  disabled={!channel.active}
+                  onChange={runModel.choose}
+                  saving={runModel.saving}
+                  stopped={runModel.stopped !== null}
+                  value={runModel.value}
+                />
+              </>
             }
             // Readiness is handled by `say`; deletion is the only disabled-chat state.
             disabled={!channel.active}
@@ -4174,6 +4220,8 @@ export function ChannelChat({
             queueWhileBusy
             // And kept by the conversation, so it outlives a switch to another one and a reload.
             queueKey={`conversation:${channel.id}`}
+            // Where the server takes one, a queued message also reaches the Bot at its next step.
+            midTurnMessages={midTurnMessages}
             // Not while what was kept from last time is up: that is a transcript, drawn as one.
             restoring={historyLoading && !shown.fromKept}
             kept={shown.fromKept}

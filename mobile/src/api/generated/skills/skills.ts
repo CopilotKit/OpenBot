@@ -8,6 +8,7 @@ import type {
   SkillPage,
   SkillTeamGrants,
   SkillTeamGrantsInput,
+  SkillUpload,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -205,4 +206,24 @@ export const replaceSkillTeamGrants = async (
       body: JSON.stringify(skillTeamGrantsInput),
     },
   );
+};
+
+export const getUploadSkillsUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/skill-uploads`;
+};
+
+/**
+ * Add skills in the Agent Skills format (agentskills.io): a folder whose SKILL.md starts with a name and a description, with any scripts, references and assets beside it. Send a zip of one skill folder (as Claude's Download gives it), a zip of several, or one SKILL.md on its own. Each skill becomes one of the caller's own, with its files. A Bot that offers it finds those files on its computer under skills/<slug>/, and is told the skill's name and description so it opens SKILL.md when a task calls for it. Uploading the same skill again updates it in place, and one that did not change is left as it is; nothing is made twice. A name another person already uses gets a number after it (pdf-2). A skill the format forbids (no name or description, a name that isn't lower-case letters, numbers and hyphens, a name that doesn't match its folder) and one with a file that holds a key or a password is refused, and the answer says why. The body is at most 30 MiB, and each skill at most 30 MiB once unzipped. Recorded on the audit trail.
+ * @summary Upload skills
+ */
+export const uploadSkills = async (
+  organizationId: string,
+  uploadSkillsBody: Blob | string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<SkillUpload> => {
+  return apiRequest<SkillUpload>(getUploadSkillsUrl(organizationId), {
+    ...options,
+    method: "POST",
+    body: uploadSkillsBody,
+  });
 };

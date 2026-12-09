@@ -128,6 +128,17 @@ export function adminFrame({ method, url }: ApiRequest): Response | undefined {
   return undefined;
 }
 
+/**
+ * What every page's frame asks for whatever the page is, where a test gives no answer of its own:
+ * the person's imports from other assistants, which list apps to connect again (the moved-apps
+ * notice), answered as for somebody who has imported nothing.
+ */
+function importsFrame(method: string, url: URL): Response | undefined {
+  if (method === "GET" && url.pathname === `${ORGANIZATION}/assistant-imports`)
+    return Response.json({ items: [], nextCursor: null });
+  return undefined;
+}
+
 async function bundle(): Promise<string> {
   const built = await Bun.build({
     entrypoints: [join(import.meta.dir, "app-presses.fixture.tsx")],
@@ -261,11 +272,12 @@ export function presses() {
         return route.fulfill({ path: font });
       if (url.pathname.startsWith("/api/")) {
         const text = request.postData();
-        const response = await answer({
-          method: request.method(),
-          url,
-          body: text ? (JSON.parse(text) as Record<string, unknown>) : null,
-        });
+        const response =
+          (await answer({
+            method: request.method(),
+            url,
+            body: text ? (JSON.parse(text) as Record<string, unknown>) : null,
+          })) ?? importsFrame(request.method(), url);
         if (!response) unanswered.push(`${request.method()} ${url.pathname}`);
         return response
           ? route

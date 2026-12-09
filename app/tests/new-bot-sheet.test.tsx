@@ -395,13 +395,17 @@ test("opens on New Bot details and creates locally without another screen", asyn
       name: /Claude Agent SDK, LangChain, Google ADK or \d+ other frameworks\.$/,
     }),
   ).toBeTruthy();
-  expect(
-    view.getByRole("button", { name: "Create Bot" }).hasAttribute("disabled"),
-  ).toBe(true);
+  // Never a dead button: with no name, Create says the name is needed and creates nothing.
+  const create = view.getByRole("button", { name: "Create Bot" });
+  expect(create.hasAttribute("disabled")).toBe(false);
+  await user.click(create);
+  expect((await view.findByRole("alert")).textContent).toBe(
+    "Name is required.",
+  );
+  expect(document.activeElement).toBe(view.getByLabelText("Name"));
+  expect(creates).toHaveLength(0);
   await user.type(view.getByLabelText("Name"), "Expense Review");
-  expect(
-    view.getByRole("button", { name: "Create Bot" }).hasAttribute("disabled"),
-  ).toBe(false);
+  expect(view.queryByRole("alert")).toBeNull();
 });
 
 test("unavailable hosting still permits the custom path", async () => {
@@ -415,13 +419,13 @@ test("unavailable hosting still permits the custom path", async () => {
   expect(
     view.queryByRole("button", { name: /^Bring your own agent/ }),
   ).toBeNull();
-  expect(
-    view.getByRole("button", { name: "Continue" }).hasAttribute("disabled"),
-  ).toBe(true);
+  // Continue with no name says so and stays on the details.
+  await user.click(view.getByRole("button", { name: "Continue" }));
+  expect((await view.findByRole("alert")).textContent).toBe(
+    "Name is required.",
+  );
+  expect(view.queryByRole("button", { name: /^LangChain/ })).toBeNull();
   await user.type(view.getByLabelText("Name"), "External");
-  expect(
-    view.getByRole("button", { name: "Continue" }).hasAttribute("disabled"),
-  ).toBe(false);
   await user.click(view.getByRole("button", { name: "Continue" }));
   const framework = view.getByRole("button", { name: /^LangChain/ });
   expect(framework.hasAttribute("aria-pressed")).toBe(false);

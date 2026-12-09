@@ -89,7 +89,7 @@ import {
   publishThreadWork,
   threadWorkOf,
 } from "@/components/tasks/thread-work";
-import { foldTurnWork } from "@/components/tasks/turn-work";
+import { actionsAfterSteps, foldTurnWork } from "@/components/tasks/turn-work";
 import {
   isTaskThread,
   useWaitingToolCalls,
@@ -126,10 +126,11 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   attachmentAddress,
   attachmentUrl,
+  claimedTypeOfName,
   LARGEST_PICTURE_DRAWN_INLINE,
 } from "@/lib/channels/attachments";
-import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
 import { readLiveCheckIn } from "@/lib/channels/live-check-in";
+import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
 import { readFiring } from "@/lib/channels/routine-firing";
 import { readOutcome } from "@/lib/computers/activity";
 import {
@@ -243,7 +244,12 @@ import {
   useReportsDesktopActivity,
   type Waiting,
 } from "./tool-activity";
-import { ToolRenderBoundary, toolCallFinal } from "./tool-boundary";
+import {
+  ToolRenderBoundary,
+  toolCallFinal,
+  toolCallInput,
+  toolCallName,
+} from "./tool-boundary";
 import { DrawnWhenOpened, ToolLine } from "./tool-line";
 import {
   shouldDrawEarlier,
@@ -1515,6 +1521,37 @@ function ResponsibilityFiring({
 const ON_HOVER =
   "transition-opacity focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/message:opacity-100";
 
+/**
+ * A finished reply's actions (Copy), under the last row of its turn. Drawn by the reply's last words,
+ * or, when its turn ends on a line of steps after them, under that line (`actionsAfterSteps`).
+ */
+function ReplyActions({
+  copy,
+  messageId,
+  newestReply,
+  settled,
+  threadId,
+}: {
+  /** The reply's words, as `replyCopies` joins them. */
+  copy: string;
+  /** The reply's last words, which the toolbar is about. */
+  messageId: string;
+  newestReply: boolean;
+  settled: boolean;
+  threadId: string | undefined;
+}) {
+  return (
+    <div
+      aria-hidden={settled ? undefined : true}
+      className={cn("mt-3", !settled && "invisible", !newestReply && ON_HOVER)}
+      data-reply-actions=""
+      inert={!settled}
+    >
+      <ReplyToolbar messageId={messageId} text={copy} threadId={threadId} />
+    </div>
+  );
+}
+
 const TranscriptMessage = memo(function TranscriptMessage({
   commandLabels = "",
   copy,
@@ -1763,22 +1800,13 @@ const TranscriptMessage = memo(function TranscriptMessage({
            * Bot said its next line (step-rows-layout.test.tsx).
            */}
           {!isUser && copy !== undefined && (settled || streaming) ? (
-            <div
-              aria-hidden={settled ? undefined : true}
-              className={cn(
-                "mt-3",
-                !settled && "invisible",
-                !newestReply && ON_HOVER,
-              )}
-              data-reply-actions=""
-              inert={!settled}
-            >
-              <ReplyToolbar
-                messageId={messageId}
-                text={copy}
-                threadId={threadId}
-              />
-            </div>
+            <ReplyActions
+              copy={copy}
+              messageId={messageId}
+              newestReply={newestReply}
+              settled={settled}
+              threadId={threadId}
+            />
           ) : null}
           {isUser && threadId ? (
             <MessageReactions messageId={messageId} threadId={threadId} />
@@ -1898,7 +1926,8 @@ export function sameAttachmentRow(
       attachment.attachmentId === other.attachmentId &&
       attachment.url === other.url &&
       attachment.filename === other.filename &&
-      attachment.modality === other.modality
+      attachment.modality === other.modality &&
+      attachment.notInExport === other.notInExport
     );
   });
 }
@@ -1911,6 +1940,27 @@ export const TranscriptAttachments = memo(function TranscriptAttachments({
       <MessageContent>
         <Arriving>
           <AttachmentTiles attachments={attachments} />
+        </Arriving>
+      </MessageContent>
+    </MessageRow>
+  );
+}, sameAttachmentRow);
+
+/**
+ * The files a Bot's message carries (a picture ChatGPT drew, brought from there), as one row under
+ * its words: the same tiles as a person's files, on the Bot's side of the conversation.
+ */
+export const TranscriptBotFiles = memo(function TranscriptBotFiles({
+  attachments,
+}: AttachmentRowProps) {
+  return (
+    <MessageRow align="start">
+      <MessageContent>
+        <Arriving>
+          <AttachmentTiles
+            attachments={attachments}
+            className="self-start justify-start"
+          />
         </Arriving>
       </MessageContent>
     </MessageRow>
@@ -1971,6 +2021,53 @@ function AttachmentTiles({
  * for why the same absence is a note here and an alert there.
  */
 function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
+  if (attachment.notInExport !== undefined)
+    return (
+      <NotInExportTile
+        filename={attachment.filename}
+        product={attachment.notInExport}
+      />
+    );
+  return <StoredAttachmentTile attachment={attachment} />;
+}
+
+/**
+ * A file a conversation brought from elsewhere named and its export didn't carry
+ * (shared/imported-files.ts): the same card as a document, with its name and its kind's icon, saying
+ * where it stayed. ChatGPT and Claude keep such a file's card in the conversation; there is nothing
+ * to open or download, so the card has no button, and its dashed edge says the file isn't here.
+ * Not the destructive tile above: nothing went wrong and nothing was lost here.
+ */
+function NotInExportTile({
+  filename,
+  product,
+}: {
+  filename: string | undefined;
+  product: string;
+}) {
+  const name = filename ?? "Untitled file";
+  return (
+    <div
+      className="flex h-32 w-44 flex-col justify-between rounded-xl border border-border border-dashed bg-muted/40 p-3"
+      role="note"
+    >
+      <FileTypeIcon
+        className="size-6 text-muted-foreground"
+        mimeType={claimedTypeOfName(name)}
+      />
+      <div className="min-w-0">
+        <p className="truncate font-medium text-sm" title={filename}>
+          {name}
+        </p>
+        <p className="line-clamp-2 text-muted-foreground text-xs">
+          Not in the {product} export
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function StoredAttachmentTile({ attachment }: { attachment: SentAttachment }) {
   const [failedToLoad, setFailedToLoad] = useState(false);
   const { filename, modality, url } = attachment;
   /*
@@ -2348,9 +2445,16 @@ const ToolCallBody = memo(function ToolCallBody({
 
   return (
     <ToolRenderBoundary
+      // A card that can't be drawn is the call's plain line, named and opening to its answer.
+      fallback={
+        <PlainToolLines
+          steps={[{ id: toolCallId, name, args, result }]}
+          place={{ toolCallId, latest }}
+        />
+      }
       final={toolCallFinal(args, result)}
-      name={name}
-      resetKey={args}
+      name={toolCallName(name)}
+      resetKey={toolCallInput(args, result)}
     >
       <ToolPlaceContext.Provider value={place}>
         {/*
@@ -2530,43 +2634,103 @@ const ToolRow = memo(function ToolRow({
   const [only] = steps;
   const isDrawn = useDrawnTool();
   useReportsDesktopActivity(steps, active);
+  /*
+   * A ROW THAT THROWS IS ITS CALLS' PLAIN LINES, not the conversation's error screen. Only a lone
+   * call's own card had a boundary, and a lone call on an app became a step row (`drawnAsSteps`), so
+   * a throw anywhere in a row of steps took the whole conversation down with it.
+   */
+  const plain = steps.map((step) => ({
+    id: step.toolCall.id,
+    name: step.toolCall.function.name,
+    args: step.toolCall.function.arguments,
+    result: step.result,
+  }));
   return (
     <TurnInFlightContext.Provider value={inFlight}>
-      <Arriving>
-        {only &&
-        !workAlone &&
-        !drawnAsSteps(steps, isDrawn, {
-          folds: Boolean(folds),
-          openAmongRows: Boolean(expanded && folds),
-        }) ? (
-          <ArgumentsArrivingContext.Provider value={active}>
-            <LineWaiting.Provider value={thinking}>
-              <ToolCallBody
-                args={only.toolCall.function.arguments}
-                latest={latest}
-                name={only.toolCall.function.name}
-                result={only.result}
-                spokeAfter={spokeAfter}
-                toolCallId={only.toolCall.id}
-              />
-            </LineWaiting.Provider>
-          </ArgumentsArrivingContext.Provider>
-        ) : !expanded && steps.every(isSubtaskCall) ? (
-          // Subtasks are rows of their own, each opened to its steps (`SubtaskRows`).
-          <SubtaskRows active={active} group={{ kind: "tools", id, steps }} />
-        ) : (
-          <ToolActivity
-            active={active}
-            expanded={expanded}
-            group={{ kind: "tools", id, steps }}
-            recovered={recovered}
-            {...(thinking ? { thinking } : {})}
-          />
-        )}
-      </Arriving>
+      <ToolRenderBoundary
+        fallback={<PlainToolLines steps={plain} />}
+        final={plain.every((step) => toolCallFinal(step.args, step.result))}
+        name={only ? toolCallName(only.toolCall.function.name) : ""}
+        resetKey={plain
+          .map(
+            (step) =>
+              `${step.id}\u0001${toolCallInput(step.args, step.result)}`,
+          )
+          .join("\u0002")}
+      >
+        <Arriving>
+          {only &&
+          !workAlone &&
+          !drawnAsSteps(steps, isDrawn, {
+            folds: Boolean(folds),
+            openAmongRows: Boolean(expanded && folds),
+          }) ? (
+            <ArgumentsArrivingContext.Provider value={active}>
+              <LineWaiting.Provider value={thinking}>
+                <ToolCallBody
+                  args={only.toolCall.function.arguments}
+                  latest={latest}
+                  name={only.toolCall.function.name}
+                  result={only.result}
+                  spokeAfter={spokeAfter}
+                  toolCallId={only.toolCall.id}
+                />
+              </LineWaiting.Provider>
+            </ArgumentsArrivingContext.Provider>
+          ) : !expanded && steps.every(isSubtaskCall) ? (
+            // Subtasks are rows of their own, each opened to its steps (`SubtaskRows`).
+            <SubtaskRows active={active} group={{ kind: "tools", id, steps }} />
+          ) : (
+            <ToolActivity
+              active={active}
+              expanded={expanded}
+              group={{ kind: "tools", id, steps }}
+              recovered={recovered}
+              {...(thinking ? { thinking } : {})}
+            />
+          )}
+        </Arriving>
+      </ToolRenderBoundary>
     </TurnInFlightContext.Provider>
   );
 }, sameToolRow);
+
+/**
+ * Calls drawn as their plain lines, each in a boundary of its own: what a card or a row of steps
+ * that threw is drawn as. A line that fails too is the failure line, named as the app names it.
+ */
+function PlainToolLines({
+  steps,
+  place,
+}: {
+  steps: readonly {
+    id: string;
+    name: string;
+    args: string;
+    result: string | undefined;
+  }[];
+  place?: CardPlace;
+}) {
+  return (
+    <div className="flex flex-col">
+      {steps.map((step) => (
+        <ToolRenderBoundary
+          final={toolCallFinal(step.args, step.result)}
+          key={step.id}
+          name={toolCallName(step.name)}
+          resetKey={toolCallInput(step.args, step.result)}
+        >
+          <ServerToolLine
+            args={step.args}
+            name={step.name}
+            {...(place ? { place } : {})}
+            {...(step.result === undefined ? {} : { result: step.result })}
+          />
+        </ToolRenderBoundary>
+      ))}
+    </div>
+  );
+}
 
 /**
  * A tool the runtime executed, drawn for the person watching.
@@ -3195,6 +3359,9 @@ export function ChatTranscript({
   );
   // The latest reply's Copy stays shown; earlier ones show on hover (`TranscriptMessage`).
   const newestReply = [...replies.keys()].at(-1);
+  // A reply whose turn ends on a line of steps has its actions under that line, not its words.
+  const actionsAfter = actionsAfterSteps(items, replies, folds);
+  const actionsMoved = new Set(actionsAfter.values());
   /*
    * What "Make this an artifact" asks for each answer the Bot drew, by its row. The newest one's
    * stays shown, as the newest reply's Copy does; earlier ones show on hover.
@@ -3707,7 +3874,7 @@ export function ChatTranscript({
       <TranscriptMessage
         threadId={threadId}
         messageId={item.id}
-        copy={replies.get(item.id)}
+        copy={actionsMoved.has(item.id) ? undefined : replies.get(item.id)}
         newestReply={item.id === newestReply}
         settled={!busy || index < turnStart}
         commandLabels={commandLabels}
@@ -3722,6 +3889,8 @@ export function ChatTranscript({
       />
     ) : item.kind === "attachments" ? (
       <TranscriptAttachments attachments={item.attachments} />
+    ) : item.kind === "files" ? (
+      <TranscriptBotFiles attachments={item.attachments} />
     ) : (
       // Every member of the union is handled above. `assertNever` types `item` as
       // `never` here, so a future addition to `VisibleChatItem` fails to typecheck at
@@ -3738,13 +3907,23 @@ export function ChatTranscript({
   const rowGuard = readOnly ? READ_ONLY_ROW : LIVE_ROW;
   const renderRow = (item: TranscriptItem, index: number) => {
     const work = taskWork.folds.at.get(item.id);
+    // The reply this line ends, when its turn ends on it: its actions go under the line.
+    const replyEnded = work ? actionsAfter.get(item.id) : undefined;
+    const replyCopy =
+      replyEnded === undefined ? undefined : replies.get(replyEnded);
+    const opened = openingProps(item.id);
     if (work)
       return (
         <MessageScrollerItem
           key={work.id}
           messageId={work.id}
-          {...openingProps(item.id)}
+          {...opened}
           {...rowGuard}
+          // The actions show on hover over the turn's last row, as they do under its words.
+          className={cn(
+            opened.className,
+            replyCopy !== undefined && "group/message",
+          )}
         >
           <WorkedFor
             conversation={!taskThread}
@@ -3794,6 +3973,15 @@ export function ChatTranscript({
               );
             })}
           </WorkedFor>
+          {replyEnded !== undefined && replyCopy !== undefined ? (
+            <ReplyActions
+              copy={replyCopy}
+              messageId={replyEnded}
+              newestReply={replyEnded === newestReply}
+              settled={!busy || index < turnStart}
+              threadId={threadId}
+            />
+          ) : null}
         </MessageScrollerItem>
       );
     if (taskWork.folds.inside.has(item.id)) return null;

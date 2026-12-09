@@ -307,7 +307,8 @@ test("a space with no skills yet says so plainly", async () => {
   expect(view.queryByRole("switch")).toBeNull();
 });
 
-test("Skills Intelligence did not deliver show a plain unavailable line, and the choice still works", async () => {
+test("a new account whose learned skills Intelligence did not hand over reads as empty, not as a failure, and the choice still works", async () => {
+  // A fresh account: no skills written, and no Learning space yet to read learned ones from.
   answer = {
     mode: "choose",
     sharingAllowed: true,
@@ -316,8 +317,10 @@ test("Skills Intelligence did not deliver show a plain unavailable line, and the
   };
   const view = draw();
   await view.findByText(
-    "Couldn't read your skills just now. Your choice below still applies to them.",
+    "No skills yet. Write one with New skill, or teach a Bot a task.",
   );
+  expect(view.queryByText(/Couldn't read/)).toBeNull();
+  expect(view.queryByRole("alert")).toBeNull();
   fireEvent.click(choice(view, "Only my Bots"));
   await waitFor(() =>
     expect(sent).toContainEqual({
