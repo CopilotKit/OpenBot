@@ -17,7 +17,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { BotRoster } from "@/components/bots/bot-roster";
+import { BotRoster, ROSTER_SECTIONS } from "@/components/bots/bot-roster";
 import { createAgentMutationOptions } from "@/lib/agents/mutations";
 import { type AgentProfile, botPagesQueryOptions } from "@/lib/agents/queries";
 import type { BotAttention } from "@/lib/bot-lifecycle/queries";
@@ -281,9 +281,12 @@ test("a roster that never loaded says so, not that you have no Bots", async () =
 
 test("a failed refetch keeps the roster it already had, not the error", async () => {
   // A roster read long enough ago that the page reads each section again as it opens.
-  const sections = (["pinned", "mine", "shared", "included"] as const).map(
-    (group) => botPagesQueryOptions({ group }).queryKey,
-  );
+  const sections = [
+    ROSTER_SECTIONS.pinned,
+    ROSTER_SECTIONS.yours,
+    ROSTER_SECTIONS.shared,
+    ROSTER_SECTIONS.included,
+  ].map((section) => botPagesQueryOptions(section).queryKey);
   for (const key of sections)
     queryClient.setQueryData(
       key,
@@ -519,8 +522,10 @@ test("a long section draws its first page and reads the next only when asked", a
     10,
   );
   const view = draw();
-  expect(await view.findByText("Shared 009")).toBeTruthy();
-  expect(view.queryByText("Shared 010")).toBeNull();
+  // Newest first: the Bot shared last heads the section.
+  expect(await view.findByText("Shared 029")).toBeTruthy();
+  expect(view.getByText("Shared 020")).toBeTruthy();
+  expect(view.queryByText("Shared 019")).toBeNull();
   // Each section on its own, and never the whole list.
   expect(
     listQueries().every(
@@ -533,11 +538,12 @@ test("a long section draws its first page and reads the next only when asked", a
     view.getByRole("button", { name: "Show more Bots shared with you" }),
   );
   expect(await view.findByText("Shared 019")).toBeTruthy();
-  expect(view.queryByText("Shared 020")).toBeNull();
+  expect(view.getByText("Shared 010")).toBeTruthy();
+  expect(view.queryByText("Shared 009")).toBeNull();
   fireEvent.click(
     view.getByRole("button", { name: "Show more Bots shared with you" }),
   );
-  expect(await view.findByText("Shared 029")).toBeTruthy();
+  expect(await view.findByText("Shared 000")).toBeTruthy();
   // The last page is in: nothing more to offer.
   await waitFor(() =>
     expect(
@@ -551,8 +557,9 @@ test("a long section draws its first page and reads the next only when asked", a
 });
 
 test("a search asks the server and finds a Bot past the first page", async () => {
+  // The needle shared first, so read newest first it is past the section's first page.
   serving(
-    [...sharedBots(30), bot({ id: "needle", name: "Needle", mine: false })],
+    [bot({ id: "needle", name: "Needle", mine: false }), ...sharedBots(30)],
     [bot({ id: "tucked", name: "Needle tucked away", hidden: true })],
     [],
     undefined,
@@ -560,7 +567,7 @@ test("a search asks the server and finds a Bot past the first page", async () =>
   );
   const view = draw();
   const person = userEvent.setup({ document });
-  await view.findByText("Shared 000");
+  await view.findByText("Shared 029");
   expect(view.queryByText("Needle")).toBeNull();
   const box = () => view.getByRole("textbox", { name: "Search Bots" });
   await person.type(box(), "needle");
@@ -568,7 +575,7 @@ test("a search asks the server and finds a Bot past the first page", async () =>
   // The hidden Bot it found, under Hidden, where a person who hid it looks.
   expect(view.getByText("Needle tucked away")).toBeTruthy();
   expect(headings(view)).toEqual(["Hidden"]);
-  expect(view.queryByText("Shared 000")).toBeNull();
+  expect(view.queryByText("Shared 029")).toBeNull();
   expect(listQueries().some((query) => query.get("search") === "needle")).toBe(
     true,
   );
@@ -579,7 +586,7 @@ test("a search asks the server and finds a Bot past the first page", async () =>
 
   await person.tripleClick(box());
   await person.keyboard("{Backspace}");
-  expect(await view.findByText("Shared 000")).toBeTruthy();
+  expect(await view.findByText("Shared 029")).toBeTruthy();
 });
 
 test("hidden Bots past a page say there are more, and show more when asked", async () => {
@@ -628,4 +635,101 @@ test("creating a Bot with the roster open puts it in the section's pages, and no
     .execute({ name: "Made just now" } as never);
   expect(created.id).toBe("made");
   expect(view.getByText("Mine")).toBeTruthy();
+});
+
+/** The Bots' names under one section's heading, top to bottom. */
+function namesIn(view: ReturnType<typeof draw>, title: string): string[] {
+  const heading = [...view.container.querySelectorAll("h2")].find(
+    (each) => each.textContent === title,
+  );
+  const section = heading?.closest("section");
+  return [...(section?.querySelectorAll('[data-slot="item-title"]') ?? [])].map(
+    (each) => each.textContent ?? "",
+  );
+}
+
+/*
+ * NEWEST FIRST. Reported in dogfooding: a Bot somebody just made landed at the foot of Yours, read
+ * oldest first, and past the first page once Yours was long. Yours and Shared with you are read
+ * newest first; Pinned and Included keep their order.
+ */
+test("Yours and Shared with you list the Bot made last first; Pinned and Included keep their order", async () => {
+  // In the server's own order, oldest first.
+  serving(
+    [
+      bot({ id: "pin-a", name: "Pinned A", pinned: true }),
+      bot({ id: "pin-b", name: "Pinned B", pinned: true }),
+      bot({ id: "old", name: "Old one" }),
+      bot({ id: "shared-old", name: "Shared old", mine: false }),
+      bot({ id: "new", name: "New one" }),
+      bot({ id: "shared-new", name: "Shared new", mine: false }),
+    ],
+    [],
+  );
+  const view = draw();
+  expect(await view.findByText("New one")).toBeTruthy();
+  expect(namesIn(view, "Yours")).toEqual(["New one", "Old one"]);
+  expect(namesIn(view, "Shared with you")).toEqual([
+    "Shared new",
+    "Shared old",
+  ]);
+  expect(namesIn(view, "Pinned")).toEqual(["Pinned A", "Pinned B"]);
+  const asked = listQueries();
+  const orderOf = (group: string) =>
+    asked.find((query) => query.get("group") === group)?.get("orderBy");
+  expect(orderOf("mine")).toBe("newest");
+  expect(orderOf("shared")).toBe("newest");
+  // Asked for, in the server's own order.
+  expect(orderOf("pinned")).toBeNull();
+  expect(orderOf("included")).toBeNull();
+});
+
+test("a Bot just made is at the top of Yours at once, past a long first page, and stays there", async () => {
+  // Yours longer than a page: oldest first, a new Bot would be on no page drawn.
+  const older = Array.from({ length: 12 }, (_, index) =>
+    bot({
+      id: `older-${index}`,
+      name: `Older ${String(index).padStart(2, "0")}`,
+    }),
+  );
+  const visible = [...older];
+  serving(visible, [], [], undefined, 10);
+  const made = bot({ id: "made", name: "Made just now" });
+  const reads = global.fetch;
+  // The list read again after the write is held until released, so "at once" means before it.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let createdYet = false;
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), "http://x").pathname;
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (path === "/api/v2/organizations/default/bots" && method === "POST") {
+      // The server has it from now on, made last.
+      visible.push(made);
+      createdYet = true;
+      return Response.json({ bot: made }, { status: 201 });
+    }
+    if (path === "/api/v2/organizations/default/bots" && createdYet) await held;
+    return reads(input, init);
+  }) as unknown as typeof fetch;
+  const view = draw();
+  expect(await view.findByText("Older 11")).toBeTruthy();
+  expect(namesIn(view, "Yours")[0]).toBe("Older 11");
+
+  await queryClient
+    .getMutationCache()
+    .build(queryClient, createAgentMutationOptions(queryClient))
+    .execute({ name: "Made just now" } as never);
+  // At once, while the list read again is still held.
+  await waitFor(() => expect(namesIn(view, "Yours")[0]).toBe("Made just now"));
+  expect(queryClient.isFetching()).toBeGreaterThan(0);
+  // And still there once it has been read again, once only.
+  release();
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  const yours = namesIn(view, "Yours");
+  expect(yours[0]).toBe("Made just now");
+  expect(yours.filter((name) => name === "Made just now")).toHaveLength(1);
+  expect(yours).toHaveLength(10);
 });

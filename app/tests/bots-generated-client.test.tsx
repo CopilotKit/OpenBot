@@ -115,10 +115,14 @@ test("the Bots roster lists the Bots the API returns, read at the API's address"
 
   // Each section's first page, and the hidden Bots' first page: never the whole list read to the end.
   const bots = requests.filter((line) => line.includes("bots?"));
-  for (const group of ["pinned", "mine", "shared", "included"])
-    expect(bots).toContain(
-      `GET /api/v2/organizations/default/bots?group=${group}`,
-    );
+  // Yours and Shared with you newest first, so a Bot just made heads Yours.
+  for (const query of [
+    "group=pinned",
+    "group=mine&orderBy=newest",
+    "group=shared&orderBy=newest",
+    "group=included",
+  ])
+    expect(bots).toContain(`GET /api/v2/organizations/default/bots?${query}`);
   expect(bots).toContain("GET /api/v2/organizations/default/bots?hidden=true");
   // What each Bot has waiting on the person is the API's too.
   expect(requests).toContain(
