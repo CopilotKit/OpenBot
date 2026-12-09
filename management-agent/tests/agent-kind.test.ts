@@ -1038,20 +1038,37 @@ run("management agent on a real cluster", () => {
       15,
     );
     expect(service.agentCharts).toContain(agentCharts.previousVersion);
-    const jobs = json<{
-      items: {
-        metadata: { name: string };
-        spec: { template: { spec: { containers: { command: string[] }[] } } };
-        status: { succeeded?: number };
-      }[];
-    }>(
-      "-n",
-      SYSTEM,
-      "get",
-      "jobs",
-      "-l",
-      "app.kubernetes.io/component=agent-upgrade",
-    ).items;
+    const upgradeJobs = () =>
+      json<{
+        items: {
+          metadata: { name: string };
+          spec: {
+            template: { spec: { containers: { command: string[] }[] } };
+          };
+          status: { succeeded?: number; failed?: number };
+        }[];
+      }>(
+        "-n",
+        SYSTEM,
+        "get",
+        "jobs",
+        "-l",
+        "app.kubernetes.io/component=agent-upgrade",
+      ).items;
+    // Helm's wait ends once the new agent is ready, which can be a moment before the Job's own
+    // status says it succeeded (the agent waits for that status too before it accepts).
+    const jobs = await until(
+      "the upgrade Job finished",
+      () => {
+        const items = upgradeJobs();
+        return (
+          items.every(
+            (job) => (job.status.succeeded ?? 0) + (job.status.failed ?? 0) > 0,
+          ) && items
+        );
+      },
+      2,
+    );
     expect(jobs).toHaveLength(1);
     expect(jobs[0]?.status.succeeded).toBe(1);
     // From the archive Flux pulled by digest and verified with the install's key.
