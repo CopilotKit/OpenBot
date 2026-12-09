@@ -2413,12 +2413,15 @@ export function Composer({
    * something refusable — and interrupting a screen reader mid-sentence to describe a button's
    * state is not what an alert is for.
    */
-  /** Where a screen reader hears what happened to a long paste. Always there, so it is heard. */
-  const pasteStatus = (
+  /**
+   * Where a screen reader hears what happened to a long paste: in a box that takes files, the only
+   * kind a paste becomes an attachment in. There before anything is said in it, so it is heard.
+   */
+  const pasteStatus = canAttach ? (
     <p className="sr-only" role="status">
       {pasteNotice}
     </p>
-  );
+  ) : null;
 
   const tooManyStagedNotice = tooManyStaged ? (
     <p className="pb-2 text-sm text-muted-foreground" role="status">
