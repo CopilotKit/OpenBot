@@ -141,13 +141,14 @@ const RUNNING_NEWEST = `I read all ${MEETINGS} of this week's meeting recordings
 const FOLLOW_MOST_ELEMENTS = 2_500;
 const FOLLOW_MOST_GROWTH = 300;
 /**
- * HOW MUCH THE RENDERER MAY GROW WHILE IT FOLLOWS THE TURN: 400 MiB between a quarter of the way
- * through what is still to come and near its end, and never past 3 GiB, short of the roughly 4 GiB a
- * Chromium tab may take. Each event the page applies copies the thread it holds (AG-UI's apply), so
- * the renderer settles at a size the engine and runner choose: about 1.4 GiB in Chromium on a Mac
- * and 2.6 GiB on CI's Linux runners. What must not happen is growth with the turn.
+ * WHAT THE PAGE MAY HOLD ONCE IT HAS FOLLOWED THE TURN: under 200 MiB of JavaScript once its garbage
+ * is collected (Chromium, through the DevTools protocol), and a renderer never past 3 GiB, short of
+ * the roughly 4 GiB a Chromium tab may take. The renderer's own size is the engine's choice, not the
+ * turn's: each event the page applies copies the thread it holds (AG-UI's apply), and a renderer
+ * full of that garbage measured 1.2 to 2.6 GiB on CI's runners and 1.4 GiB on a Mac, run to run, with
+ * 84 MiB of it live.
  */
-const FOLLOW_MOST_MEMORY_GROWTH = 400 * 1024 ** 2;
+const FOLLOW_MOST_HEAP = 200 * 1024 ** 2;
 const FOLLOW_MOST_MEMORY = 3 * 1024 ** 3;
 const LONG_NEWEST = `I read all ${MEETINGS} of last week's meeting recordings to the end and sent each organizer a DM with its decisions.`;
 const SHORT_NEWEST =
@@ -1334,8 +1335,8 @@ describe.skipIf(!asked)(
  * Opened half way through, as a reload into a running turn does (the gateway replays what is stored,
  * then streams the rest as it comes), and followed to its answer:
  *
- * - the page never crashes, and its renderer grows by under {@link FOLLOW_MOST_MEMORY_GROWTH}
- *   from a quarter of the way to near the end, and stays under {@link FOLLOW_MOST_MEMORY};
+ * - the page never crashes, its renderer stays under {@link FOLLOW_MOST_MEMORY}, and near the end
+ *   it holds under {@link FOLLOW_MOST_HEAP} of JavaScript once its garbage is collected (Chromium);
  * - it holds under {@link FOLLOW_MOST_ELEMENTS} elements at every moment, and its end holds under
  *   {@link FOLLOW_MOST_GROWTH} more than its middle: what is drawn does not grow with the turn;
  * - the turn's line, opened while it runs, lists the steps taken so far;
@@ -1352,6 +1353,7 @@ describe.skipIf(!asked)("a very long turn, followed while it runs", () => {
       });
       const memory = watchMemory(engine);
       let most = 0;
+      let heldBytes: number | null = null;
       const sizes: { at: string; elements: number; peakMiB: number }[] = [];
       const measure = async (at: string) => {
         if (crashed) return;
@@ -1381,6 +1383,14 @@ describe.skipIf(!asked)("a very long turn, followed while it runs", () => {
             async () => {
               await measure("near the end");
               await shoot(page, `following-${engine}`);
+              // What the page holds of the turn, its garbage collected (Chromium's DevTools protocol).
+              if (engine === "chromium") {
+                const devtools = await page.context().newCDPSession(page);
+                await devtools.send("HeapProfiler.collectGarbage");
+                heldBytes = (await devtools.send("Runtime.getHeapUsage"))
+                  .usedSize;
+                await devtools.detach();
+              }
               // The turn's line, opened while it runs: the steps it has taken, every one.
               await page
                 .getByRole("region", { name: "Messages" })
@@ -1403,7 +1413,7 @@ describe.skipIf(!asked)("a very long turn, followed while it runs", () => {
         await shoot(page, `followed-${engine}`);
         const peak = memory.stop();
         console.log(
-          `${engine}, followed: ${sizes.map((each) => `${each.at} ${each.elements} (peak so far ${each.peakMiB} MiB)`).join(", ")} elements; renderer peak ${(peak / 1024 ** 2).toFixed(0)} MiB`,
+          `${engine}, followed: ${sizes.map((each) => `${each.at} ${each.elements} (peak so far ${each.peakMiB} MiB)`).join(", ")} elements; renderer peak ${(peak / 1024 ** 2).toFixed(0)} MiB${heldBytes === null ? "" : `; JavaScript held near the end ${(heldBytes / 1024 ** 2).toFixed(0)} MiB`}`,
         );
         expect(crashed).toBe("");
         expect(most).toBeLessThan(FOLLOW_MOST_ELEMENTS);
@@ -1411,11 +1421,10 @@ describe.skipIf(!asked)("a very long turn, followed while it runs", () => {
         const nearEnd =
           sizes.find((each) => each.at === "near the end")?.elements ?? 0;
         expect(nearEnd - half).toBeLessThan(FOLLOW_MOST_GROWTH);
-        const peakAt = (at: string) =>
-          (sizes.find((each) => each.at === at)?.peakMiB ?? 0) * 1024 ** 2;
-        expect(peakAt("near the end") - peakAt("a quarter")).toBeLessThan(
-          FOLLOW_MOST_MEMORY_GROWTH,
-        );
+        if (engine === "chromium")
+          expect(heldBytes ?? Number.POSITIVE_INFINITY).toBeLessThan(
+            FOLLOW_MOST_HEAP,
+          );
         expect(peak).toBeLessThan(FOLLOW_MOST_MEMORY);
       } finally {
         memory.stop();
