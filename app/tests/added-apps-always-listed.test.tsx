@@ -18,6 +18,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { UpdateAppRequest } from "@/lib/api/generated/model";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { identityKeys } from "@/lib/identity/queries";
@@ -29,6 +30,7 @@ import {
   answerAppsApi,
   type TodayDirectoryApp,
   type TodayServer,
+  updateAppBody,
 } from "./apps-api";
 import { connectionPage, connectionsCall } from "./connections-api";
 import { settleReactWork } from "./settle-react-work";
@@ -106,21 +108,32 @@ let servers: TodayServer[] = [];
 let connected: string[] = [];
 /** Every app the page asked the server to remove (deleteApp), in order. */
 const deletes: string[] = [];
+/** Every change the page asked the server to make to an app (updateApp), in order. */
+const patches: { id: string; body: UpdateAppRequest }[] = [];
 const originalFetch = global.fetch;
 beforeEach(() => {
-  servers = HIS_SERVERS;
+  servers = HIS_SERVERS.map((server) => ({ ...server }));
   connected = HIS_CONNECTIONS;
   deletes.length = 0;
+  patches.length = 0;
   global.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = new URL(String(input), "http://openbot.invalid");
       if (url.pathname === APPS_SETTING_PATH) return appsSettingResponse(true);
       const removing = /\/apps\/([^/]+)$/.exec(url.pathname);
-      if ((init?.method ?? "GET").toUpperCase() === "DELETE" && removing) {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (method === "DELETE" && removing) {
         const id = decodeURIComponent(removing[1] ?? "");
         deletes.push(id);
         servers = servers.filter((server) => server.id !== id);
         return new Response(null, { status: 204 });
+      }
+      if (method === "PATCH" && removing) {
+        const id = decodeURIComponent(removing[1] ?? "");
+        const body = JSON.parse(String(init?.body)) as UpdateAppRequest;
+        patches.push({ id, body });
+        const standing = servers.find((server) => server.id === id);
+        if (standing) return Response.json(updateAppBody(standing, body));
       }
       const call = connectionsCall(url.pathname, init);
       if (call?.operation === "list")
@@ -280,10 +293,10 @@ test("one that couldn't be reached stays under Your apps, to try again", async (
  * THE TRIGGER, found by the reporter on staging: just after adding a server, its page said "On for
  * everyone", and turning that off to keep the server to himself deleted it for everyone (deleteApp),
  * so it was on no tab at all. Cloud's audit trail shows it twice, five and nine seconds after each add.
- * Off is removal that can't be switched back for a server added by its address, so it is asked first,
- * and until it is confirmed the server stays, on, under Your apps.
+ * A server added by its address has no switch now: who it's for is a choice of its own, which never
+ * deletes it, and Delete is a button that asks first.
  */
-test("turning off a server he just added asks first, and Cancel keeps it under Your apps", async () => {
+test("keeping a server he just added to himself only changes who it's for, and never deletes it", async () => {
   servers = [
     byAddress(
       "sample-revops-data",
@@ -294,28 +307,35 @@ test("turning off a server he just added asks first, and Cancel keeps it under Y
   ];
   connected = [];
   const { view, user, history } = draw("/connections/sample-revops-data", true);
-  const name = "Sample RevOps data on for everyone in the organization";
-  await user.click(await view.findByRole("switch", { name }));
-  const asked = await view.findByRole("dialog");
-  expect(
-    within(asked).getByRole("heading", {
-      name: "Remove Sample RevOps data for everyone?",
+  const row = await view.findByTestId("added-server-audience");
+  expect(view.queryByRole("switch")).toBeNull();
+  await user.click(
+    within(row).getByRole("combobox", {
+      name: "Who Sample RevOps data is for",
     }),
-  ).toBeTruthy();
-  expect(deletes).toEqual([]);
-  await user.click(within(asked).getByRole("button", { name: "Cancel" }));
-  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
-  expect(view.getByRole("switch", { name }).getAttribute("aria-checked")).toBe(
-    "true",
   );
+  await user.click(await view.findByRole("option", { name: "Just me" }));
+  // Taking it from everybody else is asked first.
+  const asked = await view.findByRole("dialog");
+  expect(patches).toEqual([]);
+  await user.click(
+    within(asked).getByRole("button", { name: "Make it just mine" }),
+  );
+  await waitFor(() =>
+    expect(patches).toEqual([
+      { id: "sample-revops-data", body: { visibility: "private" } },
+    ]),
+  );
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
   expect(deletes).toEqual([]);
+  expect(history.location.pathname).toBe("/connections/sample-revops-data");
 
   await history.push("/connections");
   const tile = await view.findByTestId("account-sample-revops-data");
   expect(tile.textContent).toContain("On");
 });
 
-test("confirming the removal is what removes it", async () => {
+test("Delete removes it only once he confirms, and the confirm says everyone loses it", async () => {
   servers = [
     byAddress(
       "sample-revops-data",
@@ -325,13 +345,29 @@ test("confirming the removal is what removes it", async () => {
     ),
   ];
   connected = [];
-  const { view, user } = draw("/connections/sample-revops-data", true);
+  const { view, user, history } = draw("/connections/sample-revops-data", true);
+  const row = await view.findByTestId("added-server-delete");
+  await user.click(within(row).getByRole("button", { name: "Delete" }));
+  const asked = await view.findByRole("dialog");
+  expect(
+    within(asked).getByRole("heading", {
+      name: "Delete Sample RevOps data for everyone?",
+    }),
+  ).toBeTruthy();
+  // Who loses it is what the confirm is for.
+  expect(asked.textContent).toContain("everyone in the organization");
+  expect(deletes).toEqual([]);
+  await user.click(within(asked).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  expect(deletes).toEqual([]);
+
+  await user.click(within(row).getByRole("button", { name: "Delete" }));
   await user.click(
-    await view.findByRole("switch", {
-      name: "Sample RevOps data on for everyone in the organization",
+    within(await view.findByRole("dialog")).getByRole("button", {
+      name: "Delete",
     }),
   );
-  const asked = await view.findByRole("dialog");
-  await user.click(within(asked).getByRole("button", { name: "Remove it" }));
   await waitFor(() => expect(deletes).toEqual(["sample-revops-data"]));
+  await waitFor(() => expect(history.location.pathname).toBe("/connections"));
+  expect(patches).toEqual([]);
 });

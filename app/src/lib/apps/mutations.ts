@@ -12,7 +12,11 @@ import {
   setAppOAuthClient,
   updateApp,
 } from "@/lib/api/generated/apps/apps";
-import type { AddAppFromDirectory, App } from "@/lib/api/generated/model";
+import type {
+  AddAppFromDirectory,
+  App,
+  AppVisibility,
+} from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import type { Failure } from "@/lib/load-failure";
@@ -93,6 +97,11 @@ export type AddServerByUrlInput = {
   token?: string;
   /** The header the key is sent in, for a server that reads it from its own (x-api-key). Only with token. */
   tokenHeader?: string;
+  /**
+   * Who it is for: just the person adding it (private) or everyone in the organization (public),
+   * which only an admin may choose. Left out in the personal edition, which has one person.
+   */
+  visibility?: AppVisibility;
 };
 
 /**
@@ -133,6 +142,7 @@ export function addServerByUrlMutationOptions(queryClient: QueryClient) {
             ...(input.token && input.tokenHeader
               ? { tokenHeader: input.tokenHeader }
               : {}),
+            ...(input.visibility ? { visibility: input.visibility } : {}),
           },
           { "Idempotency-Key": idempotencyKey() },
           { fallback: "Couldn't add that server. Try again." },
@@ -400,7 +410,10 @@ export function refreshPluginServerMutationOptions(queryClient: QueryClient) {
   });
 }
 
-/** Remove an app for everybody (deleteApp). Safe to press again if it stopped partway. */
+/**
+ * Remove an app (deleteApp): for everybody, or, for a server added just for one person, for that
+ * person alone. Safe to press again if it stopped partway.
+ */
 export function removePluginServerMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (serverId: string) => {
@@ -488,6 +501,34 @@ export function setOwnerGrantsMutationOptions(queryClient: QueryClient) {
           ownerGrantsChosen: variables.ownerGrants,
         }))(apps, variables),
     }),
+  });
+}
+
+/**
+ * Who a server added by its address is for (updateApp, visibility): just the person changing it
+ * (private), which ends everybody else's connection to it and takes it from every Bot they don't
+ * own, or everyone in the organization (public), which only an admin may choose. Never removes it.
+ *
+ * Drawn from the server's answer, not from the press: private is asked about first, and what it
+ * ends is the server's to work out, so the row moves once the server has made the change.
+ */
+export function setAppVisibilityMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (variables: {
+      serverId: string;
+      visibility: AppVisibility;
+    }): Promise<App> =>
+      updateApp(
+        organizationId(),
+        variables.serverId,
+        { visibility: variables.visibility },
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: "Couldn't change who it's for. Try again." },
+      ),
+    onSettled: (app) => {
+      if (app) putApp(queryClient, app);
+      refreshPluginsInBackground(queryClient);
+    },
   });
 }
 

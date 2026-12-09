@@ -157,11 +157,16 @@ async function open(
   apps: "open" | "locked" = "locked",
   /** More of the fixture's query, such as `&asked=linear`. */
   more = "",
+  /** The window's width: a desktop app's unless a test asks for another (1440, a phone's 390). */
+  width = 1000,
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({
-    viewport: { width: 1000, height: 760 },
+    viewport: {
+      width,
+      height: width === 1000 ? 760 : width < 600 ? 844 : 900,
+    },
     colorScheme: theme,
     reducedMotion: "reduce",
   });
@@ -313,9 +318,10 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
 
       /*
        * The OpenBot Cloud report of 2026-12-09: servers added by their address were on neither tab
-       * until you signed in, and turning one's switch off just after adding it deleted it.
+       * until you signed in, and turning one's switch off just after adding it deleted it. The
+       * switch is gone: a server added by its address has who it's for, and Delete, which asks.
        */
-      test(`servers added by their address are under Your apps, and turning one off asks first, in ${engine}, ${theme}`, async () => {
+      test(`servers added by their address are under Your apps, with no switch on their page, in ${engine}, ${theme}`, async () => {
         const page = await open(
           engine,
           theme,
@@ -337,34 +343,169 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           expect(await fits(page)).toEqual({ sideways: false, inside: true });
 
           await revops.click();
-          const row = page.getByTestId("organization-app-switch");
-          await row.waitFor({ timeout: 15_000 });
-          await row.getByRole("switch").click();
-          const asked = page.getByRole("dialog");
-          await asked
-            .getByRole("heading", {
-              name: "Remove Sample RevOps data for everyone?",
-            })
-            .waitFor({ timeout: 15_000 });
-          await style(page);
-          await shoot(page, "added-remove-asked", name);
-          expect(
-            (await events(page)).filter((event) => event.startsWith("DELETE")),
-          ).toEqual([]);
-          await asked.getByRole("button", { name: "Cancel" }).click();
-          await asked.waitFor({ state: "detached", timeout: 15_000 });
-          expect(
-            await row.getByRole("switch").getAttribute("aria-checked"),
-          ).toBe("true");
-          await page.goBack();
           await page
-            .getByTestId("account-sample-revops-data")
+            .getByTestId("added-server-audience")
             .waitFor({ timeout: 15_000 });
-          await shoot(page, "added-kept-after-cancel", name);
+          expect(await page.getByRole("switch").count()).toBe(0);
+          expect(
+            await page.getByTestId("organization-app-switch").count(),
+          ).toBe(0);
         } finally {
           await page.close();
         }
       }, 90_000);
+
+      /*
+       * David's decision of 2026-12-09: Add custom MCP asks who the server is for (Just me unless an
+       * admin chooses everyone), its page says who it's for and lets the right people change it,
+       * which never deletes it, and Delete asks first, saying who loses it. At a desktop window's
+       * width and a phone's.
+       */
+      for (const width of [1440, 390])
+        test(`Add custom MCP asks who it's for, and the server's page has who it's for and Delete, at ${width}, in ${engine}, ${theme}`, async () => {
+          const at = `${name}-${width}`;
+          const page = await open(
+            engine,
+            theme,
+            "admin",
+            "/connections/new",
+            "locked",
+            "&added=address",
+            width,
+          );
+          try {
+            const justMe = page.getByRole("radio", { name: /^Just me/ });
+            // Unstyled until `style`, a radio has no size of its own to be seen by.
+            await justMe.waitFor({ state: "attached", timeout: 15_000 });
+            await style(page);
+            await shoot(page, "add-custom-mcp", at);
+            expect(await justMe.getAttribute("aria-checked")).toBe("true");
+            expect(
+              await page
+                .getByRole("radio", { name: /^Everyone in Northwind/ })
+                .getAttribute("aria-checked"),
+            ).toBe("false");
+            expect(
+              await page.evaluate(
+                () => document.documentElement.scrollWidth > innerWidth,
+              ),
+            ).toBe(false);
+
+            // Added just for the admin, as nothing else was chosen, and its page says so.
+            await page.getByLabel("Name", { exact: true }).fill("Figma");
+            await page
+              .getByLabel("Server address", { exact: true })
+              .fill("https://mcp.figma.com/mcp");
+            await page
+              .getByRole("button", { name: "Add custom MCP", exact: true })
+              .click();
+            const audience = page.getByTestId("added-server-audience");
+            await audience.waitFor({ timeout: 15_000 });
+            expect(
+              await page.evaluate(
+                () => (window as unknown as { __bodies: unknown[] }).__bodies,
+              ),
+            ).toEqual([
+              {
+                from: "address",
+                title: "Figma",
+                url: "https://mcp.figma.com/mcp",
+                visibility: "private",
+              },
+            ]);
+            expect(
+              await audience
+                .getByRole("combobox", { name: "Who Figma is for" })
+                .innerText(),
+            ).toContain("Just me");
+            await style(page);
+            await shoot(page, "added-server-just-me", at);
+
+            // A server for everyone: making it just yours asks first.
+            await page.goto(
+              `${ORIGIN}/connections/sample-revops-data?theme=${theme}&role=admin&apps=locked&added=address`,
+            );
+            const choice = page
+              .getByTestId("added-server-audience")
+              .getByRole("combobox", { name: "Who Sample RevOps data is for" });
+            await choice.waitFor({ timeout: 15_000 });
+            expect(await choice.innerText()).toContain("Everyone in Northwind");
+            await style(page);
+            await shoot(page, "server-page-everyone", at);
+            expect(
+              await page.evaluate(
+                () => document.documentElement.scrollWidth > innerWidth,
+              ),
+            ).toBe(false);
+            await choice.click();
+            await page.getByRole("option", { name: "Just me" }).click();
+            const asked = page.getByRole("dialog");
+            await asked
+              .getByRole("heading", {
+                name: "Make Sample RevOps data just yours?",
+              })
+              .waitFor({ timeout: 15_000 });
+            await style(page);
+            await shoot(page, "just-me-asked", at);
+            await asked.getByRole("button", { name: "Cancel" }).click();
+            await asked.waitFor({ state: "detached", timeout: 15_000 });
+
+            // Delete asks, and says everyone loses it.
+            await page
+              .getByTestId("added-server-delete")
+              .getByRole("button", { name: "Delete" })
+              .click();
+            const deleting = page.getByRole("dialog");
+            await deleting
+              .getByRole("heading", {
+                name: "Delete Sample RevOps data for everyone?",
+              })
+              .waitFor({ timeout: 15_000 });
+            expect(
+              await deleting.getByTestId("added-server-delete-who").innerText(),
+            ).toContain("everyone in Northwind");
+            await style(page);
+            await shoot(page, "delete-asked", at);
+            await deleting.getByRole("button", { name: "Cancel" }).click();
+            await deleting.waitFor({ state: "detached", timeout: 15_000 });
+            // Nothing was changed or deleted by looking.
+            expect(
+              (await events(page)).filter(
+                (event) =>
+                  event.startsWith("DELETE") || event.startsWith("PATCH"),
+              ),
+            ).toEqual([]);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+      for (const width of [1440, 390])
+        test(`a member's Add custom MCP says it's just for them, with no choice, at ${width}, in ${engine}, ${theme}`, async () => {
+          const page = await open(
+            engine,
+            theme,
+            "member",
+            "/connections/new",
+            "open",
+            "",
+            width,
+          );
+          try {
+            const line = page.getByTestId("add-server-just-you");
+            await line.waitFor({ timeout: 15_000 });
+            expect(await page.getByRole("radio").count()).toBe(0);
+            await style(page);
+            await shoot(page, "member-add-custom-mcp", `${name}-${width}`);
+            expect(
+              await page.evaluate(
+                () => document.documentElement.scrollWidth > innerWidth,
+              ),
+            ).toBe(false);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
 
       test(`apps open, a member finds an app nobody added and adds and connects it in one press, in ${engine}, ${theme}`, async () => {
         const page = await open(
