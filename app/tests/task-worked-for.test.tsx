@@ -278,25 +278,71 @@ test("a task started by Work on it, with no message of the person's, folds its w
       role: "assistant",
       text: "I'm picking up tonight's doors time.",
     },
+    // A call drawn as a plain line is a run of lines, as `groupToolSteps` makes it.
     {
-      kind: "tool",
-      id: "call-fetch",
-      toolCall: {
-        id: "call-fetch",
-        type: "function",
-        function: {
-          name: "mcp__web__fetch",
-          arguments: '{"url":"https://venue.example/tonight"}',
+      kind: "tools",
+      id: "group:call-fetch",
+      steps: [
+        {
+          kind: "tool",
+          id: "call-fetch",
+          toolCall: {
+            id: "call-fetch",
+            type: "function",
+            function: {
+              name: "mcp__web__fetch",
+              arguments: '{"url":"https://venue.example/tonight"}',
+            },
+          },
+          result: "Doors 7:00 p.m.",
         },
-      },
-      result: "Doors 7:00 p.m.",
+      ],
     },
     { kind: "text", id: "answer", role: "assistant", text: ANSWER },
   ] as TranscriptItem[];
   const folds = foldTurnWork(items, false);
   const [work] = [...folds.at.values()];
   expect(work?.askId).toBe(turnId);
-  expect([...folds.inside]).toEqual(["picking-up", "call-fetch"]);
+  expect([...folds.inside]).toEqual(["picking-up", "group:call-fetch"]);
+});
+
+test("a card the Bot drew for the person stays out of a task's fold, whichever Bot called its tool", () => {
+  // A call the app draws as its own card stands alone; one drawn as a plain line is a run of lines.
+  const items = [
+    { kind: "text", id: "brief", role: "user", text: "How do I import?" },
+    {
+      kind: "tools",
+      id: "group:look",
+      steps: [
+        {
+          kind: "tool",
+          id: "look",
+          toolCall: {
+            id: "look",
+            type: "function",
+            function: { name: "search_tools", arguments: "{}" },
+          },
+          result: "",
+        },
+      ],
+    },
+    {
+      kind: "tool",
+      id: "guide",
+      toolCall: {
+        id: "guide",
+        type: "function",
+        function: {
+          name: "mcp__openbot-settings__how_do_i",
+          arguments: '{"task":"import from ChatGPT"}',
+        },
+      },
+      result: '{"answers":[]}',
+    },
+    { kind: "text", id: "answer", role: "assistant", text: ANSWER },
+  ] as TranscriptItem[];
+  const folds = foldTurnWork(items, false);
+  expect([...folds.inside]).toEqual(["group:look"]);
 });
 
 test("a run of steps holding one still waiting on the person stays out of the fold, so its approval card is there to answer", () => {
