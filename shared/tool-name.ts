@@ -352,7 +352,9 @@ function settingsAsk(
       return app ? `add ${app} as an app` : "add an MCP server as an app";
     }
     case "manage_bot":
-      return manageBotAsk(asked, botNamed(target));
+      return manageBotAsk(asked, botNamed(target), templateNamed(target));
+    case "report_a_bug":
+      return "send a bug report to OpenBot by CopilotKit";
     case "share_bot":
       return shareBotAsk(asked, botNamed(target));
     case "update_organization_settings":
@@ -591,12 +593,31 @@ function botNamed(target: unknown): string {
 }
 
 /**
- * What `manage_bot` asks to do, as the Bot page's Manage section says it: "delete Scout", "pin
- * Scout to your list". A preview with no Bot's name says "a Bot".
+ * The template a new Bot is made from, by the name its preview gives (`change.after.template`), or
+ * "" for none.
  */
-function manageBotAsk(action: unknown, name: string): string {
+function templateNamed(target: unknown): string {
+  const change =
+    target && typeof target === "object"
+      ? (target as { change?: { after?: { template?: { name?: unknown } } } })
+          .change
+      : undefined;
+  const name = change?.after?.template?.name;
+  return typeof name === "string" ? name.trim() : "";
+}
+
+/**
+ * What `manage_bot` asks to do, as the Bot page's Manage section says it: "delete Scout", "pin
+ * Scout to your list". A preview with no Bot's name says "a Bot". A new Bot from a template, as the
+ * Templates tab says it: "make a new Bot from the Plan my day template".
+ */
+function manageBotAsk(action: unknown, name: string, template = ""): string {
   const bot = name || "a Bot";
   switch (action) {
+    case "from_template":
+      return template
+        ? `make a new Bot from the ${template} template`
+        : "make a new Bot from a template";
     case "pause":
       return `pause ${bot} for you`;
     case "resume":

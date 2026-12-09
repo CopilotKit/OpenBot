@@ -4,11 +4,13 @@ import {
   IconArrowsExchange,
   IconCopy,
   IconEyeOff,
+  IconLayoutGrid,
   IconPin,
   IconPlayerPause,
   IconPlayerPlay,
   IconRefresh,
   IconRobot,
+  IconSparkles,
   IconTrash,
 } from "@/components/icons";
 import {
@@ -28,12 +30,15 @@ import {
   ChangeRows,
 } from "./admin-card-parts";
 import { BotCardFrame, type StateWords, useAskedBot } from "./bot-card-frame";
+import { FromTemplateBody, TemplateList } from "./bot-template-parts";
 import {
   affectedOf,
   changeLinesOf,
   type ManageBotAction,
   type ManageBotResult,
   manageBotResultOf,
+  placedSkillsOf,
+  templateOf,
 } from "./bot-tool-results";
 import {
   isProactivityAction,
@@ -96,7 +101,16 @@ const ACTIONS: Record<
     takes: true,
   },
   ...PROACTIVITY_LOOK,
+  templates: { icon: IconLayoutGrid, running: "Reading", done: "Templates" },
+  from_template: { icon: IconSparkles, running: "Making", done: "Made" },
 };
+
+/** The card's title before its Bot is known, by action: what the Templates tab is about. */
+function fallbackTitleOf(action: ManageBotAction | undefined): string {
+  if (action === "templates") return "Templates";
+  if (action === "from_template") return "New Bot";
+  return "Your Bot";
+}
 
 const actionOf = (value: unknown): ManageBotAction | undefined =>
   typeof value === "string" && Object.hasOwn(ACTIONS, value)
@@ -322,6 +336,21 @@ function Done({ result }: { result: ManageBotResult }) {
       return result.proactivity ? (
         <ProactivityDone action={action} shown={result.proactivity} />
       ) : null;
+    case "templates":
+      return result.templates && result.templates.length > 0 ? (
+        <TemplateList templates={result.templates} />
+      ) : null;
+    case "from_template":
+      return result.template && result.bot ? (
+        <FromTemplateBody
+          bot={result.bot}
+          name={result.bot.name}
+          // Only where somebody else has a list is the server's "who it reaches" said.
+          personal={!result.affected}
+          skills={result.skills ?? []}
+          template={result.template}
+        />
+      ) : null;
   }
 }
 
@@ -360,6 +389,14 @@ function doneCaption(result: ManageBotResult): string {
     case "rate_raised":
     case "turn_proactivity_back_on":
       return proactivityCaption(result.action, result.proactivity);
+    case "templates": {
+      const count = result.templates?.length ?? 0;
+      return `${count} ${count === 1 ? "template" : "templates"} a new Bot can start from.`;
+    }
+    case "from_template":
+      return result.template
+        ? `Made from the ${result.template.name} template.`
+        : "Made from a template.";
   }
 }
 
@@ -404,7 +441,7 @@ export function ManageBotCard({
             ? "caution"
             : "positive"
       }
-      fallbackTitle="Your Bot"
+      fallbackTitle={fallbackTitleOf(action)}
       icon={look?.icon ?? IconRobot}
       {...(link ? { link } : {})}
       {...(reason ? { reason } : {})}
@@ -442,6 +479,28 @@ export function ManageBotApproval({
         changes={lines}
         summary={change.summary}
       />
+    );
+  // A new Bot from a template: the template, and the Bot it makes, as New Bot shows it filled in.
+  const after =
+    change.after && typeof change.after === "object"
+      ? (change.after as Record<string, unknown>)
+      : {};
+  const template = templateOf(after.template);
+  const newBot =
+    after.bot && typeof after.bot === "object"
+      ? (after.bot as { name?: unknown })
+      : undefined;
+  if (action === "from_template" && template)
+    return (
+      <div className="flex flex-col gap-3">
+        <p className="text-sm">{change.summary}</p>
+        <FromTemplateBody
+          name={typeof newBot?.name === "string" ? newBot.name : template.name}
+          personal={!affected}
+          skills={placedSkillsOf(after.skills)}
+          template={template}
+        />
+      </div>
     );
   if (action === "reset")
     return (

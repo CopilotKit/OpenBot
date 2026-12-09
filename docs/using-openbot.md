@@ -102,6 +102,13 @@ The report goes to OpenBot by CopilotKit and nowhere else. OpenBot adds its vers
 itself. None of your messages are sent. Whoever runs your OpenBot can turn bug reporting off
 ([Configuration, "Bug reports"](configuration.md#bug-reports)); Report a bug is then not offered.
 
+You can also ask a Bot to report it for you, in the conversation where it went wrong ("report this as
+a bug"). The Bot writes what went wrong and what you expected, and a card shows you exactly what will
+be sent, and what OpenBot adds, before anything goes. It asks you every time, because the report
+leaves your organization. It goes the same way as the screen's report: to OpenBot by CopilotKit
+only, within the same ten reports an hour. A Bot can't send one from a routine or a goal, and where
+bug reporting is turned off it says so and sends nothing.
+
 ## Bring your history from another assistant
 
 Settings → Import brings your conversations, projects and memory over from ChatGPT, Claude or Grok.
