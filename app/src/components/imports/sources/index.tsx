@@ -60,7 +60,8 @@ export const IMPORT_SOURCES: readonly ImportSourceEntry[] = [
   {
     id: "grok",
     name: "Grok",
-    description: "Bring your conversations from Grok.",
+    description:
+      "Bring your conversations, files and projects from Grok. Projects become Bots.",
     mark: "xai",
     Steps: GrokSourceSteps,
     file: { accept: ".zip,application/zip" },

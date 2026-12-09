@@ -5,9 +5,10 @@ import { IconExternalLink } from "@/components/icons";
  * How to get a Grok (grok.com) export, for the import screen to show above its upload.
  *
  * xAI's own data page, accounts.x.ai/data, is where every guide sends people (Grok's Settings >
- * Data Controls opens it too). Its Download makes a zip of JSON and the files the person uploaded,
- * and Grok emails when it is ready. The zip is uploaded as it came: the server finds the chats in it
- * wherever they sit.
+ * Data Controls opens it too). Its Download makes a zip of JSON and the files the person uploaded.
+ * xAI's FAQ (x.ai/legal/faq, checked 2026-12-08) says only to download from Settings > Data
+ * Controls, with nothing about an email or how long it takes, so the steps promise neither. The zip
+ * is uploaded as it came: the server finds the chats in it wherever they sit.
  */
 export const GROK_DATA_PAGE = "https://accounts.x.ai/data";
 
@@ -26,8 +27,7 @@ export function GrokSourceSteps() {
           </span>
         </SourceStep>
         <SourceStep number={2}>
-          Under Download account data, press Download. Grok emails you when the
-          file is ready.
+          Under Download account data, press Download.
         </SourceStep>
         <SourceStep number={3}>
           Upload the zip here as it came. You don't need to unzip it.
