@@ -440,9 +440,16 @@ test("a published Bot of yours can be updated, unpublished and its link copied",
   expect(await view.findByRole("button", { name: "Update" })).toBeTruthy();
 });
 
+/** Moves the page to `url`, as loading it there would. */
+function openAt(url: string) {
+  (
+    window as unknown as { happyDOM: { setURL(url: string): void } }
+  ).happyDOM.setURL(url);
+}
+
 test("in OpenBot Desktop connected to OpenBot Cloud, Copy link copies the link on my.open.bot, not on this computer", async () => {
   // Desktop serves its window from this computer and relays to the OpenBot it is connected to.
-  window.happyDOM.setURL("http://127.0.0.1:62378/bots/expenses");
+  openAt("http://127.0.0.1:62378/bots/expenses");
   installDesktopShell({
     connection: {
       mode: "connected",
@@ -463,7 +470,7 @@ test("in OpenBot Desktop connected to OpenBot Cloud, Copy link copies the link o
     );
   } finally {
     removeDesktopShell();
-    window.happyDOM.setURL("about:blank");
+    openAt("about:blank");
   }
 });
 

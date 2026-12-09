@@ -190,9 +190,16 @@ test("the webhook address copied is the one the server gives programs, not the a
   }
 });
 
+/** Moves the page to `url`, as loading it there would. */
+function openAt(url: string) {
+  (
+    window as unknown as { happyDOM: { setURL(url: string): void } }
+  ).happyDOM.setURL(url);
+}
+
 test("in OpenBot Desktop connected to an OpenBot, a server with no programs' address gives GitHub that OpenBot's own, never this computer's", async () => {
   // Desktop serves its window from this computer and relays to the OpenBot it is connected to.
-  window.happyDOM.setURL("http://127.0.0.1:62378/settings/connected-accounts");
+  openAt("http://127.0.0.1:62378/settings/connected-accounts");
   installDesktopShell({
     connection: {
       mode: "connected",
@@ -234,9 +241,7 @@ test("in OpenBot Desktop connected to an OpenBot, a server with no programs' add
     );
   } finally {
     removeDesktopShell();
-    window.happyDOM.setURL(
-      "https://openbot.example/settings/connected-accounts",
-    );
+    openAt("https://openbot.example/settings/connected-accounts");
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: clipboard,
