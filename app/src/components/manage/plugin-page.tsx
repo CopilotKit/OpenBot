@@ -126,7 +126,12 @@ import {
   botSharedAppsQueryOptions,
   describeApproval,
 } from "@/lib/plugins/shared-use";
-import { toolInWords, toolMatches, toolName } from "@/lib/plugins/tool-words";
+import {
+  byToolMatch,
+  toolInWords,
+  toolMatches,
+  toolName,
+} from "@/lib/plugins/tool-words";
 import {
   listsToolsOnceConnected,
   toolsListError,
@@ -961,9 +966,13 @@ export function PluginPage({
    * chosen is kept whatever the search shows, and the sentence over Grant counts all of it.
    */
   const shownTools = (tools: typeof reads) =>
-    listedTools(
-      tools.filter((tool) => toolMatches(key, tool, toolSearch.trim())),
+    byToolMatch(
       key,
+      listedTools(
+        tools.filter((tool) => toolMatches(key, tool, toolSearch.trim())),
+        key,
+      ),
+      toolSearch,
     );
   const shownReads = shownTools(reads);
   const shownWrites = shownTools(writes);

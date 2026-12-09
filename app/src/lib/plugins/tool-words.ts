@@ -51,6 +51,46 @@ export function toolMatches(
   return phrase.split(" ").every((word) => haystack.includes(word));
 }
 
+/**
+ * How well a search finds a tool, best first, for the order of what it found: 0 when every word typed
+ * is in the tool's name as the row shows it, 1 when they are in what it does or its stored name, 2
+ * when only the vendor's description holds the phrase. FOUND IN THE END-TO-END TEST: "issues" listed
+ * "Check if user can be assigned" and "List assignees" first, by the alphabet, and "List issues
+ * assigned to the authenticated user" seventh. A person looks for a tool by its name, as a search in
+ * any app ranks a title above a body.
+ */
+export function toolMatchRank(
+  serverId: string,
+  tool: { name: string; description: string },
+  typed: string,
+): number {
+  const words = typed.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const { label, summary } = toolInWords(serverId, tool);
+  const has = (text: string) =>
+    words.every((word) => text.toLowerCase().includes(word));
+  if (has(label)) return 0;
+  if (has(`${summary ?? ""} ${tool.name} ${storedNameInWords(tool.name)}`))
+    return 1;
+  return 2;
+}
+
+/** What a search found among an app's tools, those it finds by name first, in their order otherwise. */
+export function byToolMatch<T extends { name: string; description: string }>(
+  serverId: string,
+  found: readonly T[],
+  typed: string,
+): T[] {
+  if (!typed.trim()) return [...found];
+  return found
+    .map((tool, at) => ({
+      tool,
+      at,
+      rank: toolMatchRank(serverId, tool, typed),
+    }))
+    .sort((a, b) => a.rank - b.rank || a.at - b.at)
+    .map(({ tool }) => tool);
+}
+
 /** A stored name as plain words: `GMAIL_SEND_EMAIL` and `sendEmail` as "GMAIL SEND EMAIL", "send Email". */
 function storedNameInWords(name: string): string {
   return name

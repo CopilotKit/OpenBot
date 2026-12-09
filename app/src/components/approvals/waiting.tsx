@@ -21,6 +21,10 @@ import {
   ROW_MENU_WIDTH,
   RowMenu,
 } from "@/components/needs-you/board-row";
+import {
+  SettingsChangeRows,
+  settingsChangeOf,
+} from "@/components/settings-tools/settings-change-card";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -160,6 +164,26 @@ function ApprovalDetails({
 }) {
   if (shareOf(action))
     return <ShareDetails action={action} className={className} />;
+  /*
+   * A change to OpenBot's own settings says what it changes in words, as its card in the
+   * conversation does. FOUND IN THE END-TO-END TEST: a Bot adding a memory source was listed here by
+   * its arguments, "Bot ID agent_…", "Action add_source", "Source composio-github/GITHUB_LIST_…".
+   */
+  const change = settingsChangeOf(
+    action.target && typeof action.target === "object"
+      ? (action.target as { change?: unknown }).change
+      : undefined,
+  );
+  if (change)
+    return (
+      <section
+        aria-label="What it would change"
+        className={cn("flex flex-col gap-2", className)}
+      >
+        <p className="text-sm">{change.summary}</p>
+        <SettingsChangeRows change={change} state="waiting" />
+      </section>
+    );
   const details = approvalDetails(action.args);
   if (details.length === 0) return null;
   return (

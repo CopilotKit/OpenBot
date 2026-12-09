@@ -38,7 +38,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { organizationMemberPagesQueryOptions } from "@/lib/organizations/queries";
-import { toolMatches, toolName } from "@/lib/plugins/tool-words";
+import { byToolMatch, toolMatches, toolName } from "@/lib/plugins/tool-words";
 import { cn } from "@/lib/utils";
 import { whatIfVocabularyBotPagesQueryOptions } from "@/lib/what-if/queries";
 
@@ -548,12 +548,21 @@ function ToolPicker({
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
   const [typed, setTyped] = useState("");
-  const shown = tools
-    .filter((tool) =>
-      toolMatches(app, { name: tool.name, description: "" }, typed),
-    )
-    .map((tool) => ({ ...tool, label: toolName(app, tool.name) }))
-    .sort((a, b) => a.label.localeCompare(b.label));
+  // By name, and while searching, those found by name first (`byToolMatch`).
+  const shown = byToolMatch(
+    app,
+    tools
+      .filter((tool) =>
+        toolMatches(app, { name: tool.name, description: "" }, typed),
+      )
+      .map((tool) => ({
+        ...tool,
+        description: "",
+        label: toolName(app, tool.name),
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label)),
+    typed,
+  );
   // It opens on the tool chosen now, in view.
   const [active, setActive] = useState(() =>
     Math.max(

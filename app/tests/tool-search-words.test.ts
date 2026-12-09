@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { toolInWords, toolMatches } from "@/lib/plugins/tool-words";
+import {
+  byToolMatch,
+  toolInWords,
+  toolMatches,
+} from "@/lib/plugins/tool-words";
 import catalogues from "./fixtures/composio-action-names.json";
 
 /**
@@ -54,5 +58,55 @@ describe("an app's action in words, against Composio's own catalogues", () => {
     expect(toolMatches("acme-crm", digest, "weekly pipeline")).toBe(true);
     expect(toolMatches("acme-crm", digest, "pipeline weekly")).toBe(false);
     expect(toolMatches("acme-crm", digest, "digest")).toBe(true);
+  });
+
+  /*
+   * FOUND IN THE END-TO-END TEST: "issues" over GitHub's tools put "Check if user can be assigned"
+   * and "List assignees" first, by the alphabet, and the issues lists seventh.
+   */
+  test("what a search finds by a tool's name comes before what it finds anywhere else", () => {
+    // GitHub's own actions and the first words of their own descriptions, as Composio lists them.
+    const tools = [
+      {
+        name: "GITHUB_CHECK_IF_A_USER_CAN_BE_ASSIGNED",
+        description: "Checks if a user can be assigned issues in a repository.",
+      },
+      {
+        name: "GITHUB_LIST_ASSIGNEES",
+        description:
+          "Lists users who can be assigned to issues in a repository.",
+      },
+      {
+        name: "GITHUB_LIST_ISSUES_ASSIGNED_TO_THE_AUTHENTICATED_USER",
+        description: "Lists GitHub issues for the authenticated user.",
+      },
+      {
+        name: "GITHUB_LIST_REPOSITORY_ISSUES",
+        description: "Lists issues from a GitHub repository.",
+      },
+    ];
+    const found = byToolMatch(
+      "composio-github",
+      tools
+        .filter((tool) => toolMatches("composio-github", tool, "issues"))
+        .sort((a, b) =>
+          toolInWords("composio-github", a).label.localeCompare(
+            toolInWords("composio-github", b).label,
+          ),
+        ),
+      "issues",
+    );
+    const labels = found.map(
+      (tool) => toolInWords("composio-github", tool).label,
+    );
+    const firstElsewhere = labels.findIndex(
+      (label) => !label.toLowerCase().includes("issues"),
+    );
+    expect(firstElsewhere).toBeGreaterThan(0);
+    expect(
+      labels
+        .slice(firstElsewhere)
+        .some((label) => label.toLowerCase().includes("issues")),
+    ).toBe(false);
   });
 });

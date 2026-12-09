@@ -14,6 +14,6 @@ export interface MemorySourceTool {
   label?: string;
   /** One plain sentence for a person saying what the source brings into memory, such as Open issues assigned to you, across your repositories. An older server sent the app's own description of the action. */
   description: string;
-  /** The JSON Schema of what the action is called with. */
+  /** The JSON Schema of the settings a person fills in for this source, which the action is called with. Settings the person has no reason to set (paging, output detail) are left out, and the app's own default applies. */
   inputSchema: MemorySourceToolInputSchema;
 }

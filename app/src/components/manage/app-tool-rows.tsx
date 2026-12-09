@@ -20,7 +20,11 @@ import { appToolsQueryOptions, TOOLS_PAGE } from "@/lib/apps/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { SEARCH_MAX } from "@/lib/people/queries";
-import { toolInWords, toolMatches } from "@/lib/plugins/tool-words";
+import {
+  byToolMatch,
+  toolInWords,
+  toolMatches,
+} from "@/lib/plugins/tool-words";
 
 /** What a row of the Tools list shows of one tool. */
 type ToolRow = {
@@ -185,7 +189,11 @@ function PersonalTools({
 }) {
   const [shown, setShown] = useState(TOOLS_PAGE);
   const matching = query
-    ? listed.filter((tool) => toolMatches(appId, tool, query))
+    ? byToolMatch(
+        appId,
+        listed.filter((tool) => toolMatches(appId, tool, query)),
+        query,
+      )
     : listed;
   if (matching.length === 0) return <NoMatches query={query} />;
   return (

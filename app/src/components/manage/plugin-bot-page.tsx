@@ -63,7 +63,11 @@ import {
   type SharedUseApproval,
   sharedUseKeys,
 } from "@/lib/plugins/shared-use";
-import { toolInWords, toolMatches } from "@/lib/plugins/tool-words";
+import {
+  byToolMatch,
+  toolInWords,
+  toolMatches,
+} from "@/lib/plugins/tool-words";
 import { toolsListError } from "@/lib/plugins/tools-error";
 
 /**
@@ -297,15 +301,19 @@ export function PluginBotPage({
    * carry it.
    */
   const needle = search.trim().toLowerCase();
-  // In the order of the words each row shows ("Get IMAP settings" under G), not the stored names.
-  const matching = (
-    needle
+  // In the order of the words each row shows ("Get IMAP settings" under G), not the stored names,
+  // and while searching, those found by name first (`byToolMatch`).
+  const matching = byToolMatch(
+    key,
+    (needle
       ? server.tools.filter((tool) => toolMatches(key, tool, needle))
       : server.tools
-  )
-    .map((tool) => ({ tool, label: toolInWords(key, tool).label }))
-    .sort((a, b) => a.label.localeCompare(b.label))
-    .map(({ tool }) => tool);
+    )
+      .map((tool) => ({ tool, label: toolInWords(key, tool).label }))
+      .sort((a, b) => a.label.localeCompare(b.label))
+      .map(({ tool }) => tool),
+    needle,
+  );
   const reads = matching.filter((tool) => tool.effect === "read");
   const writes = matching.filter((tool) => tool.effect === "write");
 

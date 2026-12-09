@@ -975,7 +975,7 @@ components:
         inputSchema:
           type: object
           additionalProperties: true
-          description: The JSON Schema of what the action is called with.
+          description: The JSON Schema of the settings a person fills in for this source, which the action is called with. Settings the person has no reason to set (paging, output detail) are left out, and the app's own default applies.
     MemorySourceToolPage:
       type: object
       required: [tools, nextCursor]

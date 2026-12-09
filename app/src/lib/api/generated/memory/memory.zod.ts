@@ -1023,7 +1023,9 @@ export const ListMemorySourceToolsResponse = zod.object({
         ),
       inputSchema: zod
         .record(zod.string(), zod.unknown())
-        .describe("The JSON Schema of what the action is called with."),
+        .describe(
+          "The JSON Schema of the settings a person fills in for this source, which the action is called with. Settings the person has no reason to set (paging, output detail) are left out, and the app's own default applies.",
+        ),
     }),
   ),
   nextCursor: zod
