@@ -540,7 +540,6 @@ jobs:
             app/tests/bot-screen-record-layout.test.tsx
             app/tests/boundaries-screens-layout.test.tsx
             app/tests/checkbox-contrast.test.tsx
-            app/tests/chief-of-staff-layout.test.tsx
             app/tests/compact-avatar-layout.test.tsx
             app/tests/composer-bot-switcher-layout.test.tsx
             app/tests/composer-dictation-notice-layout.test.tsx
@@ -829,6 +828,7 @@ jobs:
             app/tests/canvas-colour-read.test.tsx
             app/tests/card-after-steps-layout.test.tsx
             app/tests/carry-on-carried-turn-browser.test.tsx
+            app/tests/chief-of-staff-layout.test.tsx
             app/tests/chunk-recovery.test.tsx
             app/tests/command-card-layout.test.tsx
             app/tests/component-bots-layout.test.tsx

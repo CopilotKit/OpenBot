@@ -16,6 +16,7 @@ import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { ChiefOfStaffSection } from "@/components/chief-of-staff/settings-row";
 import { PageShell } from "@/components/layout/page-shell";
+import { CheckInRoutePage } from "@/components/suggestions/check-in-page";
 import { SuggestionRow } from "@/components/suggestions/suggestion-row";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
@@ -32,8 +33,13 @@ import { Route as InstructionsRoute } from "@/routes/_authed/settings/chief-of-s
  * - `column`: a conversation column `?width=` wide. A Needs you group with its rows (one an item a
  *   Chief of Staff raised from two Bots, one a Bot's own), the line a live look opens with, and the
  *   card `suggest_next_step` draws in each state, so the card is seen beside the row it matches.
- * - `setup`, `page`, `instructions`, `notifications`: the Settings screens.
+ * - `setup`, `page`, `instructions`, `notifications`: the Settings screens, setup and the page with
+ *   their Schedule section.
  * - `setup-off`: setup while an admin has Proactivity off.
+ * - `notifications-set-up`: the Notifications row once it is set up, saying how often it looks.
+ * - `check-in-follows`: a covered Bot's proactive check, which looks on the Chief of Staff's
+ *   schedule: no how often of its own, and a Change link to it.
+ * - `check-in-own`: the same check while its Bot reaches the person directly: its own how often.
  *
  * Every answer is the server's own shape, from a stand-in for the API.
  */
@@ -71,9 +77,41 @@ const SET_UP = {
     startedAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
     finishedAt: new Date(Date.now() - 2 * 3_600_000 + 60_000).toISOString(),
   },
-  // Tomorrow at 7:00, in the browser's time zone.
-  nextSweepAt: new Date(new Date().setHours(24 + 7, 0, 0, 0)).toISOString(),
+  // Its next look: the top of the next hour, in the browser's time zone.
+  nextSweepAt: new Date(new Date().setMinutes(60, 0, 0)).toISOString(),
+  intervalMinutes: 60,
   covered: 3,
+};
+
+/**
+ * Sales's proactive check: on `check-in-follows` Sales reports to the Chief of Staff and looks on its
+ * schedule; on `check-in-own` it reaches the person directly and keeps its own.
+ */
+const CHECK_IN = {
+  id: "chk_sales",
+  botId: "sales",
+  conversationId: "conv_sales",
+  focus: "Renewals and anything a customer is waiting on",
+  subject: "Renewals",
+  sourceLink: null,
+  enabled: true,
+  intervalMinutes: 240,
+  followsChiefOfStaff: view === "check-in-follows",
+  nextRunAt: new Date(Date.now() + 45 * 60_000).toISOString(),
+  lastRunAt: null,
+  lastStatus: "idle",
+  lastError: null,
+  createdAt: "2026-12-01T10:00:00Z",
+  updatedAt: "2026-12-01T10:00:00Z",
+  lastRun: {
+    outcome: "quiet",
+    trigger: "schedule",
+    skipReason: null,
+    why: null,
+    itemsRaised: 0,
+    startedAt: new Date(Date.now() - 15 * 60_000).toISOString(),
+    finishedAt: new Date(Date.now() - 14 * 60_000).toISOString(),
+  },
 };
 
 const ORIGIN = [
@@ -163,7 +201,7 @@ const CLOSED = [
 ];
 
 const INSTRUCTIONS = {
-  text: "Each morning, ask every Bot you cover what it found.\n\nRaise only what needs the person today. Start every detail with Decision, Action, or For information.\n\nHold back anything a Bot can finish without them.",
+  text: "Each time you look, ask every Bot you cover what it found.\n\nRaise only what needs the person today. Start every detail with Decision, Action, or For information.\n\nHold back anything a Bot can finish without them.",
   version: 3,
   source: "edited",
   isDefault: false,
@@ -173,13 +211,13 @@ const INSTRUCTIONS = {
 const VERSIONS = [
   INSTRUCTIONS,
   {
-    text: "Each morning, ask every Bot you cover what it found. Raise only what needs the person.",
+    text: "Each time you look, ask every Bot you cover what it found. Raise only what needs the person.",
     version: 2,
     source: "reset",
     createdAt: new Date(Date.now() - 2 * 86_400_000).toISOString(),
   },
   {
-    text: "Each morning, ask every Bot you cover what it found. Raise only what needs the person.",
+    text: "Each time you look, ask every Bot you cover what it found. Raise only what needs the person.",
     version: 1,
     source: "default",
     createdAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
@@ -222,7 +260,11 @@ window.fetch = (async (input: RequestInfo | URL) => {
   if (path.endsWith("/bots"))
     return Response.json({ bots: BOTS, nextCursor: null });
   if (path.endsWith("/check-ins"))
-    return Response.json({ checkIns: [], allowed: true, nextCursor: null });
+    return Response.json({
+      checkIns: view.startsWith("check-in-") ? [CHECK_IN] : [],
+      allowed: true,
+      nextCursor: null,
+    });
   return Response.json({});
 }) as typeof fetch;
 
@@ -358,15 +400,22 @@ const routes = [
     path: "/settings/notifications",
     component: Notifications,
   }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/routines/check-ins/$checkInId",
+    component: () => <CheckInRoutePage checkInId={CHECK_IN.id} />,
+  }),
 ];
 const start =
   view === "column"
     ? "/channel/ch_1"
     : view === "instructions"
       ? "/settings/chief-of-staff/instructions"
-      : view === "notifications"
+      : view.startsWith("notifications")
         ? "/settings/notifications"
-        : "/settings/chief-of-staff";
+        : view.startsWith("check-in-")
+          ? `/routines/check-ins/${CHECK_IN.id}`
+          : "/settings/chief-of-staff";
 const router = createRouter({
   routeTree: rootRoute.addChildren(routes),
   history: createMemoryHistory({ initialEntries: [start] }),
