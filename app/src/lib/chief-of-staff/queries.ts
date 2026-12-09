@@ -56,7 +56,7 @@ export const chiefOfStaffKeys = {
 
 /**
  * Read again when a Bot's work moves on (`activity`: a run started or ended, which is when its last
- * run and its next sweep change) and when something new waits on the person (`needsYou`: what a
+ * run and its next look change) and when something new waits on the person (`needsYou`: what a
  * covered Bot raised, and what the Chief of Staff closed of it).
  */
 const LIVE = hinted(["activity", "needsYou"]);
