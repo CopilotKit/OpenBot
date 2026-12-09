@@ -27,7 +27,7 @@ export type ListBotsParams = {
    */
   group?: ListBotsGroup;
   /**
-   * created, oldest first and by id among Bots made at the same moment; name, by name without regard to case and then by id, so the copies of one Bot each person has come together.
+   * created, oldest first and by id among Bots made at the same moment; name, by name without regard to case and then by id, so the copies of one Bot each person has come together; newest, the Bot made last first and by id, last first, among Bots made at the same moment, so a Bot somebody just made heads its list.
    */
   orderBy?: ListBotsOrderBy;
   /**

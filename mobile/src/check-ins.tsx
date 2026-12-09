@@ -5,37 +5,77 @@ import { Linking, Pressable, View } from "react-native";
 import { type CheckInItem, ORGANIZATION_ID, type Task } from "./api";
 import {
   dismissCheckInItem,
+  giveCheckInItemFeedback,
   workOnCheckInItem,
 } from "./api/generated/check-ins/check-ins";
-import { sendConversationMessage } from "./api/generated/conversations/conversations";
-import { BotOrb, cn, Text } from "./components";
+import {
+  getConversation,
+  sendConversationMessage,
+} from "./api/generated/conversations/conversations";
+import { BotOrb, Card, cn, Icon, Notice, Text } from "./components";
+import { Badge } from "./gallery/frame";
+import {
+  IconArrowUpRight,
+  IconCheck,
+  IconEyeOff,
+  IconRadar,
+  IconThumbDown,
+  IconThumbUp,
+} from "./icons";
+import {
+  feedbackLine,
+  itemOutcome,
+  kindOf,
+  offersFeedback,
+  originWords,
+  workOnMessage,
+} from "./proactivity";
+import { KINDS, queries } from "./queries";
+import { readAgain } from "./query-client";
 import { taskLine } from "./tasks";
+import { useAction } from "./use-action";
+import { useLoad } from "./use-load";
 import { webLink } from "./web-link";
 
 /*
- * What a Bot's check-in found, on the phone: the Needs you list a ping opens, and the same rows on
- * the Bot's own screen. As on the web, Start hands an item to its Bot and Hide takes it off the
- * list, and the Bot is told not to raise it again.
+ * What a Bot's Proactivity found, on the phone: the rows on Notifications and on a Bot's own page, the card a
+ * conversation draws where a Bot raised it (a Chief of Staff's first look across the person's Bots ends in these), and
+ * the screen a notification about one item opens. As on the web, Work on it hands an item to its Bot, Hide takes it off
+ * the list, and Useful and Not useful teach the Bot what is worth raising.
  */
 
 /**
- * Start an item and open the conversation the Bot works on it in. The server decides where: with
- * task threads off, the person's own conversation with the Bot, where the item is sent as their
- * message like any other request; with them on, a task's conversation of its own.
+ * Work on an item and open the conversation the work goes on in. The server decides where: with task threads off, the
+ * person's own conversation with the Bot that takes it on (the Bot it came from, or a Chief of Staff for what came from
+ * several), where the server starts the Bot on it and nothing is sent in the person's name (David, 2026-12-08: the
+ * conversation shows the item as the app's own line, then the Bot picking it up); with them on, a task's conversation
+ * of its own. A server from before answers with the item as a message to send there as theirs, and it still is.
+ * Already in that conversation (`here`), the screen stays.
  */
-export async function startItem(item: CheckInItem) {
-  const work = await workOnCheckInItem(ORGANIZATION_ID, item.id);
+export async function startItem(item: CheckInItem, here?: string) {
+  const work = await workOnCheckInItem(ORGANIZATION_ID, item.id, {
+    startInConversation: true,
+  });
   const channelId = work.conversation?.id ?? work.task?.conversationId;
   if (!channelId) return;
-  if (work.conversation)
+  let botId = item.botId;
+  if (work.conversation) {
+    // The conversation is that Bot's alone: its own Bot answers, whichever Bot raised the item.
+    const { conversation } = await getConversation(ORGANIZATION_ID, channelId);
+    if (conversation.botIds.length === 1 && conversation.botIds[0])
+      botId = conversation.botIds[0];
+  }
+  const asTheirs = workOnMessage(work);
+  if (asTheirs !== null)
     await sendConversationMessage(ORGANIZATION_ID, channelId, {
       id: Crypto.randomUUID(),
-      text: work.conversation.message,
-      botId: item.botId,
+      text: asTheirs,
+      botId,
     });
+  if (channelId === here) return;
   router.push({
     pathname: "/conversation",
-    params: { channelId, agentId: item.botId },
+    params: { channelId, agentId: botId },
   });
 }
 
@@ -44,84 +84,333 @@ export async function hideItem(item: CheckInItem) {
   await dismissCheckInItem(ORGANIZATION_ID, item.id);
 }
 
+/** Read again everything that shows items: the lists, the badge, and each item's own card. */
+const readItemsAgain = () => readAgain(KINDS.needsYou);
+
 /**
- * One item, as a row like a chat's: the Bot that found it (its orb, when the list holds more than
- * one Bot's), what it is and why, and where it read that, then Start, Hide and, when the Bot gave a
- * link, Open. Start is the one filled button; the rest are quiet. `busy` is the action in flight on
- * this screen, so no second tap lands.
+ * What can be done to one item, with one press in flight at a time and its failure said under it. Not useful opens a
+ * sheet for why (app/item-feedback.tsx), as ChatGPT's and Gemini's thumbs down do.
+ */
+function useItemActions(item: CheckInItem, here?: string) {
+  const action = useAction();
+  return {
+    busy: action.busy,
+    error: action.error,
+    work: () =>
+      void action.run("start", async () => {
+        await startItem(item, here);
+        readItemsAgain();
+      }),
+    hide: () =>
+      void action.run("hide", async () => {
+        await hideItem(item);
+        readItemsAgain();
+      }),
+    useful: () =>
+      void action.run("useful", async () => {
+        await giveCheckInItemFeedback(ORGANIZATION_ID, item.id, {
+          verdict: "useful",
+        });
+        readItemsAgain();
+      }),
+    notUseful: () =>
+      router.push({ pathname: "/item-feedback", params: { itemId: item.id } }),
+  };
+}
+
+/** The Bots an item came from: their orbs, overlapping a little as a group's faces do, then their names. */
+export function OriginBots({
+  item,
+  seedOf,
+}: {
+  item: Pick<CheckInItem, "originBots">;
+  seedOf?: (botId: string) => string | undefined;
+}) {
+  const bots = item.originBots;
+  if (!bots?.length) return null;
+  return (
+    <View className="flex-row items-center gap-1.5">
+      <View className="flex-row">
+        {bots.slice(0, 4).map((bot, index) => (
+          <View
+            key={bot.id}
+            className={cn(
+              "rounded-full border-2 border-surface",
+              index > 0 && "-ml-1.5",
+            )}
+          >
+            <BotOrb
+              seed={seedOf?.(bot.id) || bot.id}
+              name={bot.name}
+              size={16}
+            />
+          </View>
+        ))}
+      </View>
+      <Text variant="caption" tone="muted" numberOfLines={1} className="flex-1">
+        {originWords(bots)}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * What an item says: its kind (a Decision waits on the person's choice, so it is the one with a color), its title,
+ * the detail after the kind, then where it came from: the Bots it came from, the app it was read in, and a link to it.
+ */
+function ItemBody({
+  item,
+  caption,
+  seedOf,
+}: {
+  item: CheckInItem;
+  /** Which Bot raised it, on a list of every Bot's. */
+  caption?: string;
+  seedOf?: (botId: string) => string | undefined;
+}) {
+  const { kind, rest } = kindOf(item.detail);
+  const link = webLink(item.sourceLink);
+  const source = [caption, item.sourceApp ? `From ${item.sourceApp}` : null]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <View className="gap-1.5">
+      {kind ? (
+        <Badge tone={kind === "Decision" ? "caution" : "neutral"}>{kind}</Badge>
+      ) : null}
+      {source ? (
+        <Text variant="caption" tone="muted" numberOfLines={1}>
+          {source}
+        </Text>
+      ) : null}
+      <Text variant="label">{item.title}</Text>
+      {rest.trim() ? (
+        <Text tone="muted" className="text-sm leading-5">
+          {rest.trim()}
+        </Text>
+      ) : null}
+      <OriginBots item={item} seedOf={seedOf} />
+      {link ? (
+        <Pressable
+          accessibilityRole="link"
+          accessibilityHint="Opens in your browser"
+          onPress={() => void Linking.openURL(link.href)}
+          className="flex-row items-center gap-1 self-start active:opacity-60"
+        >
+          <Text variant="caption" className="font-medium">
+            {`Open ${link.hostname.replace(/^www\./, "")}`}
+          </Text>
+          <Icon icon={IconArrowUpRight} size={12} color="accent-foreground" />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * What the person can do with an item, stacked for the narrow screen: Work on it, the one filled button, and Hide; then
+ * Useful and Not useful where the server takes them. Once it isn't open, what became of it in their place, and what
+ * the person said of it.
+ */
+function ItemActions({ item, here }: { item: CheckInItem; here?: string }) {
+  const act = useItemActions(item, here);
+  const outcome = itemOutcome(item);
+  const said = feedbackLine(item.feedback);
+  const feedback = offersFeedback(item);
+  const useful = item.feedback?.verdict === "useful";
+  return (
+    <View className="gap-2">
+      {outcome ? (
+        <View accessibilityRole="text" className="flex-row items-center gap-2">
+          <Icon
+            icon={outcome.done ? IconCheck : IconEyeOff}
+            size={16}
+            color={outcome.done ? "accent-success" : "accent-muted"}
+          />
+          <Text tone="muted" className="flex-1 text-sm leading-5">
+            {outcome.text}
+          </Text>
+        </View>
+      ) : (
+        <View className="flex-row gap-2">
+          <Button
+            size="sm"
+            className="flex-1"
+            isDisabled={Boolean(act.busy)}
+            onPress={act.work}
+          >
+            {act.busy === "start" ? "Starting…" : "Work on it"}
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="flex-1"
+            isDisabled={Boolean(act.busy)}
+            onPress={act.hide}
+          >
+            {act.busy === "hide" ? "Hiding…" : "Hide"}
+          </Button>
+        </View>
+      )}
+      {feedback && (item.status === "open" || item.status === "started") ? (
+        <View className="flex-row gap-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="flex-1"
+            accessibilityState={{ selected: useful }}
+            isDisabled={Boolean(act.busy) || useful}
+            onPress={act.useful}
+          >
+            <Icon
+              icon={IconThumbUp}
+              size={16}
+              color={useful ? "accent-success" : "accent-muted"}
+            />
+            <Button.Label>
+              {act.busy === "useful" ? "Saving…" : "Useful"}
+            </Button.Label>
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="flex-1"
+            isDisabled={Boolean(act.busy)}
+            onPress={act.notUseful}
+          >
+            <Icon icon={IconThumbDown} size={16} color="accent-muted" />
+            <Button.Label>Not useful</Button.Label>
+          </Button>
+        </View>
+      ) : null}
+      {said ? (
+        <Text variant="caption" tone="muted">
+          {said}
+        </Text>
+      ) : null}
+      <Notice message={act.error} />
+    </View>
+  );
+}
+
+/**
+ * One item, as a row like a chat's: the Bot that raised it (its orb, where the list holds more than one Bot's), what
+ * it is and why, where it came from, and what the person can do with it.
  */
 export function ItemRow({
   item,
   botName,
   seed,
-  busy,
-  onStart,
-  onHide,
+  seedOf,
   className,
 }: {
   item: CheckInItem;
   botName: string;
   /** The Bot's orb seed: drawn where the list mixes Bots, left out on the Bot's own page. */
   seed?: string;
-  busy: string;
-  onStart: () => void;
-  onHide: () => void;
+  seedOf?: (botId: string) => string | undefined;
   className?: string;
 }) {
-  const link = webLink(item.sourceLink);
-  // Which Bot found it (on a list of every Bot's), and where it read that.
-  const caption = [
-    seed ? botName : null,
-    item.sourceApp ? `From ${item.sourceApp}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
   return (
     <View className={cn("flex-row gap-3 px-4 py-3", className)}>
       {seed ? <BotOrb seed={seed} name={botName} size={40} /> : null}
-      <View className="flex-1 gap-1">
-        {caption ? (
-          <Text variant="caption" tone="muted" numberOfLines={1}>
-            {caption}
-          </Text>
-        ) : null}
-        <Text variant="label">{item.title}</Text>
-        {item.detail ? (
-          <Text tone="muted" className="text-sm leading-5">
-            {item.detail}
-          </Text>
-        ) : null}
-        <View className="mt-2 flex-row flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant="secondary"
-            isDisabled={Boolean(busy)}
-            onPress={onStart}
-          >
-            {busy === `start:${item.id}` ? "Starting…" : "Start"}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            isDisabled={Boolean(busy)}
-            onPress={onHide}
-          >
-            {busy === `hide:${item.id}` ? "Hiding…" : "Hide"}
-          </Button>
-          {link ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              onPress={() => {
-                void Linking.openURL(link.href);
-              }}
-            >
-              {`Open ${link.hostname.replace(/^www\./, "")}`}
-            </Button>
-          ) : null}
-        </View>
+      <View className="flex-1 gap-3">
+        <ItemBody
+          item={item}
+          caption={seed ? botName : undefined}
+          seedOf={seedOf}
+        />
+        <ItemActions item={item} />
       </View>
     </View>
+  );
+}
+
+/**
+ * One item as a card of its own: in a conversation, where a Bot raised it (`suggest_next_step`), and on the screen a
+ * notification about it opens. What it shows is the item as it stands now, so a conversation opened again shows what
+ * became of each one. The radar is Proactivity's mark, as on the web app's card.
+ */
+export function ItemCard({
+  item,
+  botName,
+  here,
+  highlighted,
+  seedOf,
+}: {
+  item: CheckInItem;
+  /** The Bot that raised it, said over the item where the card stands alone. */
+  botName?: string;
+  /** The conversation the card is in, so Work on it there sends in place. */
+  here?: string;
+  highlighted?: boolean;
+  seedOf?: (botId: string) => string | undefined;
+}) {
+  return (
+    <Card highlighted={highlighted} className="gap-3">
+      <View className="flex-row items-center gap-2">
+        <View className="size-7 items-center justify-center rounded-md border border-border bg-background">
+          <Icon icon={IconRadar} size={16} color="accent-muted" />
+        </View>
+        <Text
+          variant="caption"
+          tone="muted"
+          numberOfLines={1}
+          className="flex-1"
+        >
+          {botName ? `${botName} · Proactivity` : "Proactivity"}
+        </Text>
+      </View>
+      <ItemBody item={item} seedOf={seedOf} />
+      <View className="h-px bg-border" />
+      <ItemActions item={item} here={here} />
+    </Card>
+  );
+}
+
+/**
+ * The card a Bot's `suggest_next_step` draws where it raised the item, read by the item's id so it shows what became
+ * of it, on this phone or after a reload. While the item is read, its frame stands with nothing to press yet.
+ */
+export function NextStepCard({
+  itemId,
+  here,
+}: {
+  itemId: string;
+  here?: string;
+}) {
+  const item = useLoad(queries.checkInItem(itemId));
+  const bots = useLoad(queries.bots());
+  const seedOf = (botId: string) =>
+    bots.data?.find((bot) => bot.id === botId)?.avatarSeed || undefined;
+  if (item.data)
+    return (
+      <ItemCard
+        item={item.data}
+        botName={bots.data?.find((bot) => bot.id === item.data?.botId)?.name}
+        here={here}
+        seedOf={seedOf}
+      />
+    );
+  return (
+    <Card className="gap-3">
+      <View className="flex-row items-center gap-2">
+        <View className="size-7 items-center justify-center rounded-md border border-border bg-background">
+          <Icon icon={IconRadar} size={16} color="accent-muted" />
+        </View>
+        <Text variant="caption" tone="muted" className="flex-1">
+          Proactivity
+        </Text>
+      </View>
+      {item.error ? (
+        <Notice message={item.error} />
+      ) : (
+        <View className="gap-2">
+          <View className="h-4 w-3/4 rounded bg-fill" />
+          <View className="h-3 w-full rounded bg-fill" />
+        </View>
+      )}
+    </Card>
   );
 }
 

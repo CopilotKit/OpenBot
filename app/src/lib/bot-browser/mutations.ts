@@ -10,6 +10,7 @@ import {
   narrateInBotBrowser,
   navigateBotBrowser,
   recordInBotBrowser,
+  signOutOfBotBrowserSite,
 } from "@/lib/api/generated/browsers/browsers";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import {
@@ -18,7 +19,7 @@ import {
   sendNarrationWith,
 } from "@/lib/browser/mutations";
 import { inBackground } from "@/lib/in-background";
-import { botBrowserKeys } from "./queries";
+import { type BotBrowserSite, botBrowserKeys } from "./queries";
 
 /*
  * WRITES TO A BOT'S BROWSER, by the person holding its wheel. The server refuses each of them (409, with its own
@@ -156,8 +157,50 @@ export function clearBotBrowserMutationOptions(
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't clear the browser. Try again." },
       ),
-    onSuccess: (state) => answered(queryClient, botId, state),
+    onSuccess: async (state) => {
+      // A cleared browser is signed in nowhere, and the server empties its list with it.
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: botBrowserKeys.signIns(botId),
+        }),
+      );
+      await answered(queryClient, botId, state);
+    },
     onError: () => inBackground(invalidateBotBrowser(queryClient, botId)),
+  });
+}
+
+/** The mutation key Sign out runs under, so each row can tell its own press from another's. */
+export const signOutOfBotBrowserSiteMutationKey = [
+  "bot-browser",
+  "sign-out",
+] as const;
+
+/**
+ * Signs this Bot's browser out of one site the person signed it in to: the site's cookies and
+ * storage go from the browser, and it leaves the list. The person needn't hold control. The answer is
+ * the list after it.
+ */
+export function signOutOfBotBrowserSiteMutationOptions(
+  queryClient: QueryClient,
+  botId: string,
+) {
+  return mutationOptions({
+    mutationKey: [...signOutOfBotBrowserSiteMutationKey, botId],
+    mutationFn: async (site: string): Promise<BotBrowserSite[]> =>
+      (
+        await signOutOfBotBrowserSite(
+          organizationId(),
+          botId,
+          { site },
+          { "Idempotency-Key": idempotencyKey() },
+          { fallback: "Couldn't sign out of that site. Try again." },
+        )
+      ).signIns,
+    onSettled: () =>
+      queryClient.invalidateQueries({
+        queryKey: botBrowserKeys.signIns(botId),
+      }),
   });
 }
 

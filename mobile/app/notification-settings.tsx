@@ -18,6 +18,7 @@ import {
   updatePreferences,
 } from "../src/api/generated/people/people";
 import { authClient } from "../src/auth";
+import { ChiefOfStaffSection } from "../src/chief-of-staff";
 import {
   Notice,
   Row,
@@ -56,7 +57,7 @@ const KINDS: { kind: Kind; title: string; description: string }[] = [
   {
     kind: "attention",
     title: "Something needs you",
-    description: "What your Bots' check-ins found, at most once an hour.",
+    description: "What your Bots' proactivity found, at most once an hour.",
   },
 ];
 
@@ -162,7 +163,7 @@ export default function NotificationSettingsScreen() {
         <>
           <Rows iconless>
             <Row
-              title="Check-ins from all your Bots"
+              title="Proactivity from all your Bots"
               description={
                 !data.checkInsAllowed
                   ? "Turned off by your admin."
@@ -170,7 +171,7 @@ export default function NotificationSettingsScreen() {
               }
               trailing={
                 <Toggle
-                  label="Check-ins from all your Bots"
+                  label="Proactivity from all your Bots"
                   value={
                     data.checkInsAllowed && value("check-ins", data.checkIns)
                   }
@@ -180,6 +181,7 @@ export default function NotificationSettingsScreen() {
               }
             />
           </Rows>
+          <ChiefOfStaffSection />
           {data.transports.length === 0 ? (
             <Text tone="muted" className="px-1 text-sm">
               Updates stay in OpenBot until your admin sets up push, Slack,

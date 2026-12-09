@@ -55,6 +55,7 @@ import {
   setRoutineEnabledMutationOptions,
 } from "@/lib/routines/mutations";
 import {
+  conversationOpens,
   type RoutineRecord,
   type RoutineRunRecord,
   routinesQueryOptions,
@@ -161,7 +162,7 @@ function RoutineRuns({ routine }: { routine: RoutineRecord }) {
                       </ItemDescription>
                     ) : null}
                   </ItemContent>
-                  {routine.conversation.gone ? null : (
+                  {conversationOpens(routine) ? (
                     <ItemActions>
                       <Link
                         className="text-sm underline"
@@ -171,7 +172,7 @@ function RoutineRuns({ routine }: { routine: RoutineRecord }) {
                         Open conversation
                       </Link>
                     </ItemActions>
-                  )}
+                  ) : null}
                 </Item>
               </Fragment>
             );
@@ -417,6 +418,17 @@ export function RoutinePage({
                 </ItemDescription>
               </ItemContent>
             </Item>
+          ) : !conversationOpens(routine) ? (
+            // A routine an import brought: no conversation is made until it has something to say.
+            <Item size="sm">
+              <ItemContent>
+                <ItemTitle>No conversation yet</ItemTitle>
+                <ItemDescription>
+                  Its first run posts in your conversation with this Bot, and
+                  starts one if you have none.
+                </ItemDescription>
+              </ItemContent>
+            </Item>
           ) : (
             <Item
               render={
@@ -482,7 +494,7 @@ export function RoutinePage({
             where to watch it. */}
         {runNow.isSuccess ? (
           <p className="mt-3 text-sm" role="status">
-            {routine.conversation.gone ? (
+            {!conversationOpens(routine) ? (
               "Started. It shows under Runs."
             ) : (
               <>

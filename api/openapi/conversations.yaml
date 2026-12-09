@@ -248,6 +248,201 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/mid-turn-messages:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+    post:
+      tags: [Conversations]
+      operationId: sendMidTurnMessage
+      summary: Tell a working Bot something without stopping it
+      description: >-
+        Hand the Bot a message while it is working on a turn in the
+        conversation, as Claude Code and Codex take a message typed mid-turn.
+        The turn is not stopped. At the Bot's next step, once the calls it is
+        making have answered and before its model is asked again, the message
+        goes into the conversation as the caller's, after that step, and the
+        Bot reads it and carries on with it in front of it. The message's id in
+        the conversation is mid-turn- followed by the id given here, and its
+        state turns to read. A turn that ends before another step leaves the
+        message unread, and withdrawMidTurnMessage then answers returned: send
+        it as a message of its own. A Bot whose steps OpenBot cannot see (one
+        that calls none of OpenBot's tools) never reads one, so its messages
+        always come back that way. Only a person in the conversation may send
+        one, into their own thread there, and only while a run of theirs is
+        going there (409 otherwise, and in a group conversation). The same id
+        sent twice is the same message. A client sends one only where
+        getDeployment says midTurnMessages.
+      security:
+        - webSession: []
+        - appOAuth: [conversations:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMidTurnMessageRequest'
+            examples:
+              correction:
+                $ref: '#/components/examples/SendMidTurnMessageRequestExample'
+      responses:
+        '202':
+          description: The message waits for the Bot's next step.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MidTurnMessageResponse'
+              examples:
+                waiting:
+                  $ref: '#/components/examples/MidTurnMessageWaitingExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationNotWorking'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/mid-turn-messages/{midTurnMessageId}/withdraw:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/MidTurnMessageId'
+    post:
+      tags: [Conversations]
+      operationId: withdrawMidTurnMessage
+      summary: Take back a message a working Bot hasn't read yet
+      description: >-
+        Take back a message sent with sendMidTurnMessage, and say what became
+        of it. returned: no step of the Bot's read it, and it never will; it
+        is the caller's again, to send as a message of its own or to drop.
+        read: the Bot already read it at one of its steps, and it is in the
+        conversation; there is nothing to take back. A client asks this when
+        the turn ends, for every message still waiting, and when the person
+        removes one or sends it now. Asking twice is harmless. Only the person
+        who sent it may ask.
+      security:
+        - webSession: []
+        - appOAuth: [conversations:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: What became of the message.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MidTurnMessageResponse'
+              examples:
+                returned:
+                  $ref: '#/components/examples/MidTurnMessageReturnedExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/MidTurnMessageNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/carry-on:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+    post:
+      tags: [Conversations]
+      operationId: carryOnConversation
+      summary: Carry a Bot on once the apps it stopped for are ready
+      description: >-
+        Carry the conversation on after a Bot stopped for apps that are now
+        ready for it, such as one the caller has just connected from the
+        Bot's card. Nothing is sent in the caller's name and nothing is added
+        to the conversation: the server starts the Bot's next turn itself and
+        tells the Bot, in that turn's own message, which is never stored,
+        that the apps are ready, so the Bot picks up the step it stopped on
+        and the conversation shows only what it then says. In a conversation
+        that is carrying a turn already, this one begins once that turn is
+        over. The Bot's
+        cards are named by the tool calls they were drawn for, and each is
+        carried on once: asked again for the same calls, started is false
+        and nothing more happens. A server older than this operation answers
+        not found, and the caller sends its message as before. Only a person
+        in the conversation may ask, for a Bot in it. In a group
+        conversation, only the Bot named is carried on, as the caller, and no
+        other Bot there answers.
+      security:
+        - webSession: []
+        - appOAuth: [conversations:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarryOnConversationRequest'
+            examples:
+              slack:
+                $ref: '#/components/examples/CarryOnConversationRequestExample'
+      responses:
+        '202':
+          description: Whether the Bot's turn was started.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarriedOnConversation'
+              examples:
+                started:
+                  $ref: '#/components/examples/CarriedOnConversationExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -490,12 +685,16 @@ paths:
       tags:
         - Conversations
       operationId: updateConversation
-      summary: Rename or pin a conversation
+      summary: Rename or pin a conversation, or change its Bot
       description: Change what the conversation is called, whether the caller has it
-        pinned, or both. Only the person who started a conversation may rename
-        it; title null, or blank, gives the name back to OpenBot to write. A pin
-        is the caller's own and moves nothing for anybody else. The answer holds
-        what was changed.
+        pinned, which Bot carries it on, or any of them. Only the person who
+        started a conversation may rename it or change its Bot; title null, or
+        blank, gives the name back to OpenBot to write. A pin is the caller's
+        own and moves nothing for anybody else. The answer holds what was
+        changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller
+        can't use, and 409 with CONFLICT for a group conversation, a task's own
+        conversation, or one a Bot is still answering in. A client offers it
+        only where getDeployment says conversationBotChange.
       security:
         - webSession: []
         - appOAuth:
@@ -2668,6 +2867,17 @@ components:
         maxLength: 256
         pattern: \S
       example: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+    MidTurnMessageId:
+      name: midTurnMessageId
+      in: path
+      required: true
+      description: The message's id, as sendMidTurnMessage was given it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: ^[A-Za-z0-9_-]+$
+      example: 3c9e1f2a-8b7d-4e6f-a1b2-c3d4e5f6a7b8
     TaskId:
       name: taskId
       in: path
@@ -2741,6 +2951,48 @@ components:
       properties:
         run:
           $ref: '#/components/schemas/ConversationRun'
+    SendMidTurnMessageRequest:
+      type: object
+      required: [id, text]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            The caller's own id for the message, so sending it again is the
+            same message. The conversation names the message mid-turn-
+            followed by this id once the Bot reads it.
+        text:
+          type: string
+          description: The message, in the caller's words.
+          minLength: 1
+          maxLength: 16000
+          pattern: \S
+    MidTurnMessage:
+      type: object
+      description: A message handed to a working Bot, and what became of it.
+      required: [id, state]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The id the message was sent with.
+        state:
+          type: string
+          x-extensible-enum: [waiting, read, returned]
+          description: >-
+            waiting: the Bot has not reached its next step yet. read: the Bot
+            read it at one of its steps, and the conversation holds it. returned:
+            nothing read it and nothing will; it is the caller's again.
+    MidTurnMessageResponse:
+      type: object
+      required: [message]
+      properties:
+        message:
+          $ref: '#/components/schemas/MidTurnMessage'
     ConversationJoinToken:
       type: object
       description: >-
@@ -2854,6 +3106,8 @@ components:
             when the conversation is read by its id.
           items:
             $ref: '#/components/schemas/ConversationWork'
+        importedFrom:
+          $ref: './imports.yaml#/components/schemas/ConversationImportedFrom'
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot
@@ -3010,6 +3264,8 @@ components:
         busy:
           type: boolean
           description: Present and true while a Bot is working in it.
+        importedFrom:
+          $ref: './imports.yaml#/components/schemas/ConversationImportedFrom'
     ConversationPage:
       type: object
       required:
@@ -3072,6 +3328,16 @@ components:
         pinned:
           type: boolean
           description: Whether the caller has it pinned.
+        botId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: The Bot that carries the conversation on from here, for a
+            conversation with one Bot. The whole conversation so far becomes
+            that Bot's own history, so every Bot, a Bot connected over AG-UI
+            included, is sent everything said before as the messages of its
+            next run. Naming the Bot it already has changes nothing.
     UpdatedConversation:
       type: object
       description: What was changed, as it now stands.
@@ -3085,6 +3351,20 @@ components:
         pinned:
           type: boolean
           description: Whether the caller has it pinned, when that was changed.
+        botIds:
+          type: array
+          description: The Bots in the conversation now, when its Bot was changed.
+          items:
+            type: string
+        name:
+          type: string
+          description: The name OpenBot gives it from its Bots now, when its Bot was
+            changed.
+        threadId:
+          type: string
+          description: The caller's own thread in the conversation now, when its Bot
+            was changed. The new Bot's history is on it, so its messages,
+            approvals and reactions name this one from here on.
     ConversationActivity:
       type: object
       additionalProperties: false
@@ -3546,6 +3826,91 @@ components:
             conversation, read at its attachment address by anyone in it.
           items:
             $ref: '#/components/schemas/Attachment'
+        origin:
+          $ref: '#/components/schemas/TurnOrigin'
+    TurnOrigin:
+      type: object
+      description: >-
+        What started a turn nobody typed, on the line the app draws above it
+        (role system): Work on it on an item a Bot raised, a routine that
+        ran, a task a Bot handed off, another Bot's ask, a follow-up, a goal,
+        what a Bot passed on to its task, or a task carrying on once the
+        person acted. It is the app's own line, never something the person or a Bot
+        said. Absent on every other message, and from a server older than
+        this field.
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          x-extensible-enum:
+            - item
+            - routine
+            - task
+            - handoff
+            - follow-up
+            - goal
+            - passed-on
+            - carried-on
+          description: >-
+            item, the person pressed Work on it on an item; routine, one of
+            their routines ran; task, their Bot handed a piece of work out of
+            their conversation into a task; handoff, another Bot asked this one
+            for something on their behalf; follow-up, a follow-up the Bot
+            scheduled for itself came due; goal, one of their goals ran;
+            passed-on, their Bot passed something more on to a task it started;
+            carried-on, a task that stopped for the person carries on now they
+            have acted. A client draws nothing for a kind it does not know.
+        itemId:
+          type: string
+          description: For an item, the item's id.
+        title:
+          type: string
+          description: For an item, the item's title. For a task, the task's title.
+        taskId:
+          type: string
+          description: >-
+            For a task, or what a Bot passed on to one, the task's id, so the
+            line can name the Bot that sent it and lead back to the
+            conversation that asked for it. Absent from a server older than
+            this field.
+        message:
+          type: string
+          description: For passed-on, what the Bot passed on to the task.
+        why:
+          type: string
+          x-extensible-enum:
+            - app-ready
+            - handed-back
+            - declined
+            - typed-secret
+          description: >-
+            For carried-on, what the person did: app-ready, the app the task
+            stopped for is ready for its Bot; handed-back, they took over the
+            Bot's browser and handed it back; declined, they chose not to take
+            it over; typed-secret, they typed what it asked for into the page.
+            A client draws nothing for a value it does not know.
+        app:
+          type: string
+          description: For carried-on when the app is ready, the app's name.
+        instruction:
+          type: string
+          description: For a routine or a goal, what the person wrote for it.
+        from:
+          type: string
+          description: For a handoff, the name of the Bot that asked.
+        task:
+          type: string
+          description: For a handoff, what the Bot that asked wanted.
+        reason:
+          type: string
+          description: For a follow-up, the reason the Bot gave when it scheduled it.
+        goalId:
+          type: string
+          description: For a goal, the goal's id.
+        trigger:
+          type: string
+          description: For a goal, what set it off, as source/type (manual/requested,
+            gmail/message_received).
     DrawnComponent:
       type: object
       description: One gallery component a Bot drew in a message.
@@ -3707,6 +4072,51 @@ components:
           description: The one Bot to answer. Needed in a conversation that is not a
             group; in a group, leave it out for every Bot or the ones the
             message names.
+    CarryOnConversationRequest:
+      type: object
+      required: [botId, apps, toolCallIds]
+      additionalProperties: false
+      properties:
+        botId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The Bot that stopped for the apps, and carries on.
+        apps:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: >-
+            The names of the apps that are ready now, as the Bot's cards
+            showed them, in the order the cards were drawn. The Bot is told
+            these, and the app's line names them.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 120
+            pattern: \S
+        toolCallIds:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: >-
+            The tool calls the Bot's cards for these apps were drawn for.
+            Each is carried on once.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+    CarriedOnConversation:
+      type: object
+      required: [started]
+      properties:
+        started:
+          type: boolean
+          description: >-
+            True when the Bot's turn was started, or will begin once the turn
+            the conversation is carrying is over. False when these tool calls
+            were carried on already, from here or from another device, or the
+            server could not start the turn; the caller sends nothing more.
     SentConversationMessage:
       type: object
       required:
@@ -4364,6 +4774,54 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    ConversationNotWorking:
+      description: >-
+        No run of the caller's is going in the conversation, or it is a group
+        conversation, which has no single thread of theirs. Send the message as
+        a message of its own. Or the Idempotency-Key was already used for a
+        different request.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            notWorking:
+              value:
+                type: https://open.bot/errors/conversation-not-working
+                title: The Bot isn't working on anything.
+                status: 409
+                detail: The Bot isn't working on anything here. Send it as a message.
+                code: CONVERSATION_NOT_WORKING
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    MidTurnMessageNotFound:
+      description: >-
+        The conversation does not exist, or the caller is not in it, or the
+        caller sent no message by that id there.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/mid-turn-message-not-found
+                title: Message not found.
+                status: 404
+                detail: Couldn't find that message in this conversation.
+                code: MID_TURN_MESSAGE_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     LiveChannelsUnavailable:
       description: The service that carries live runs did not answer. Try again.
       headers:
@@ -4792,6 +5250,23 @@ components:
           id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
           outcome: null
           endedAt: null
+    SendMidTurnMessageRequestExample:
+      summary: A correction typed while the Bot works
+      value:
+        id: 3c9e1f2a-8b7d-4e6f-a1b2-c3d4e5f6a7b8
+        text: Use the Q3 numbers, not Q2.
+    MidTurnMessageWaitingExample:
+      summary: Waiting for the Bot's next step
+      value:
+        message:
+          id: 3c9e1f2a-8b7d-4e6f-a1b2-c3d4e5f6a7b8
+          state: waiting
+    MidTurnMessageReturnedExample:
+      summary: The turn ended before the Bot read it
+      value:
+        message:
+          id: 3c9e1f2a-8b7d-4e6f-a1b2-c3d4e5f6a7b8
+          state: returned
     ConversationPageExample:
       summary: "One page of conversations, and the last."
       value: {"conversations": [{"id": "5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10", "name": "General Assistant", "botIds": ["general-assistant"], "threadId": "6f3d6b1f-6f10-8a53-9d51-5f0d6c0e2f1a", "active": true, "lastMessageAt": "2026-11-14T12:00:00.000Z", "summary": "Quarterly forecast", "opening": "Can you draft the quarterly forecast?", "lastMessage": "Here is the first draft.", "lastMessageBotId": "general-assistant", "createdAt": "2026-11-13T09:00:00.000Z", "pinned": false, "lastReadAt": "2026-11-14T12:00:05.000Z", "canRename": true, "task": false, "work": []}], "nextCursor": null}
@@ -4816,6 +5291,12 @@ components:
     SentConversationMessageExample:
       summary: "A message waiting for its answer."
       value: {"id": "m1", "queued": true}
+    CarryOnConversationRequestExample:
+      summary: "Slack was connected from the Bot's card."
+      value: {"botId": "general-assistant", "apps": ["Slack"], "toolCallIds": ["call_7Qm2"]}
+    CarriedOnConversationExample:
+      summary: "The Bot carries on."
+      value: {"started": true}
     AttachmentExample:
       summary: "A spreadsheet held for the next message."
       value: {"id": "0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21", "name": "budget.csv", "mimeType": "text/csv", "sizeBytes": 2048}

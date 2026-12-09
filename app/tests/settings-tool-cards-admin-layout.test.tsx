@@ -86,7 +86,7 @@ const CAPABILITIES = [
   ["useBots", "Use Bots"],
   ["cloudBrowser", "Cloud browser use"],
   ["customRules", "Custom rules"],
-  ["proactive", "Check-ins"],
+  ["proactive", "Proactivity"],
 ] as const;
 
 const team = (id: string, name: string, rest: Partial<Team> = {}): Team => ({

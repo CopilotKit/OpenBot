@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { ChiefOfStaffSection } from "@/components/chief-of-staff/settings-row";
 import { PageShell } from "@/components/layout/page-shell";
 import { BrowserNotifications } from "@/components/settings/browser-notifications";
 import { CheckInsSection } from "@/components/settings/check-ins";
@@ -26,6 +27,7 @@ function NotificationsPage() {
       title="Notifications"
     >
       <CheckInsSection />
+      <ChiefOfStaffSection />
       <UpdateRoutingSection />
       <AppRequestRoutingSection />
       <BrowserNotifications />

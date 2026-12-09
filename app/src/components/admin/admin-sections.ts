@@ -1,3 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
+import type { LinkOptions } from "@tanstack/react-router";
+import type * as React from "react";
 import {
   IconBrain,
   IconBuildingBank,
@@ -6,18 +9,21 @@ import {
   IconCloudCog,
   IconCode,
   IconFileText,
+  IconHistory,
   IconLayoutGrid,
   IconLockAccess,
+  IconRadar,
   IconShieldCheck,
   IconUsers,
   IconUsersGroup,
   IconZoomQuestion,
 } from "@/components/icons";
-import { useQuery } from "@tanstack/react-query";
-import type { LinkOptions } from "@tanstack/react-router";
-import type * as React from "react";
 import { AI_PROVIDERS_TITLE } from "@/lib/ai-connection/paths";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  HISTORY_SYNC_SENTENCE,
+  HISTORY_SYNC_TITLE,
+} from "@/lib/import-sync/format";
 import { managePaths } from "@/lib/manage-paths";
 import { MANAGEMENT_SENTENCE } from "@/lib/management/format";
 import {
@@ -55,10 +61,15 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     title: primitive("routines").label,
     items: [
       {
-        title: primitive("routines").label,
+        /*
+         * Named for what it sets. Routines and goals are each person's own, so the one page under
+         * Routines is Proactivity, and an entry titled "Routines" here opened a page with no routine
+         * on it. The address is the one it always had.
+         */
+        title: "Proactivity",
         description:
-          "Turn check-ins on or off, limit them, and see how often people start what Bots raise.",
-        icon: primitive("routines").icon,
+          "Turn proactivity on or off, limit it, and see how often people start what Bots raise.",
+        icon: IconRadar,
         linkOptions: { to: "/admin/proactive" },
       },
     ],
@@ -198,6 +209,12 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
           "Choose whether artifacts can have public links or be shared outside the organization, and how long versions are kept.",
         icon: IconFileText,
         linkOptions: { to: "/admin/artifacts" },
+      },
+      {
+        title: HISTORY_SYNC_TITLE,
+        description: HISTORY_SYNC_SENTENCE,
+        icon: IconHistory,
+        linkOptions: { to: "/admin/history-sync" },
       },
       {
         title: "Identity providers",

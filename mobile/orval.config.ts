@@ -25,6 +25,7 @@ export default defineConfig({
           "Bot grants",
           "Bots",
           "Check-ins",
+          "Chief of Staff",
           "Components",
           "Computers",
           "Connections",

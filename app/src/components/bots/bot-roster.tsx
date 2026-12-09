@@ -26,6 +26,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   type AgentProfile,
   type BotPage,
+  type BotPagesFilter,
   botPagesQueryOptions,
 } from "@/lib/agents/queries";
 import { BOT_SEARCH_MAX, useBotSearch } from "@/lib/agents/search";
@@ -38,6 +39,25 @@ import {
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
+
+/*
+ * A SECTION AT A TIME, A PAGE AT A TIME. Each section is its own read of the server (`group`), so
+ * the page draws once the first page of each is in, however many Bots the organization shares, and
+ * each section says when it has more. It read every Bot the person reaches first, a hundred at a
+ * time, and drew nothing until the last had come.
+ *
+ * NEWEST FIRST in the sections of Bots people made, Yours and Shared with you, as Gemini's Gems,
+ * Claude's Projects and ChatGPT's GPTs put the newest first: a Bot somebody just made heads its
+ * section (found in dogfooding). Oldest first, it landed at the foot of Yours, past the first page
+ * once Yours was long. Pinned keeps the person's own set as it was, and Included keeps the order
+ * OpenBot gives its Bots in.
+ */
+export const ROSTER_SECTIONS = {
+  pinned: { group: "pinned" },
+  yours: { group: "mine", orderBy: "newest" },
+  shared: { group: "shared", orderBy: "newest" },
+  included: { group: "included" },
+} as const satisfies Record<string, BotPagesFilter>;
 
 /**
  * Every Bot the person can reach, in the one place they are listed: what needs the person first,
@@ -53,17 +73,11 @@ import { cn } from "@/lib/utils";
 export function BotRoster() {
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
-  /*
-   * A SECTION AT A TIME, A PAGE AT A TIME. Each section is its own read of the server (`group`), so
-   * the page draws once the first page of each is in, however many Bots the organization shares, and
-   * each section says when it has more. It read every Bot the person reaches first, a hundred at a
-   * time, and drew nothing until the last had come.
-   */
   const sections = {
-    pinned: useInfiniteQuery(botPagesQueryOptions({ group: "pinned" })),
-    yours: useInfiniteQuery(botPagesQueryOptions({ group: "mine" })),
-    shared: useInfiniteQuery(botPagesQueryOptions({ group: "shared" })),
-    included: useInfiniteQuery(botPagesQueryOptions({ group: "included" })),
+    pinned: useInfiniteQuery(botPagesQueryOptions(ROSTER_SECTIONS.pinned)),
+    yours: useInfiniteQuery(botPagesQueryOptions(ROSTER_SECTIONS.yours)),
+    shared: useInfiniteQuery(botPagesQueryOptions(ROSTER_SECTIONS.shared)),
+    included: useInfiniteQuery(botPagesQueryOptions(ROSTER_SECTIONS.included)),
   };
   const hidden = useInfiniteQuery(botPagesQueryOptions({ hidden: true }));
   // The server's search, so a Bot past the first page of any section is found.

@@ -8,6 +8,7 @@ import {
   DOCUMENT_GUIDANCE,
   GROUNDING_GUIDANCE,
   HOW_TO_WORK_GUIDANCE,
+  IMPORTED_CONVERSATION_GUIDANCE,
   ORCHESTRATION_GUIDANCE,
   PROVENANCE_GUIDANCE,
   personGuidance,
@@ -1300,6 +1301,19 @@ describe("how a Bot asks, and how an unattended run ends", () => {
             .match(/\b[A-Z]{2,}\b/g) ?? []
         ).filter((word) => word !== "ID" && word !== "AI"),
       ).toEqual([]);
+  });
+});
+
+describe("an imported conversation's earlier replies", () => {
+  test("are the Bot's own, in at most two sentences that name no assistant", () => {
+    expect(IMPORTED_CONVERSATION_GUIDANCE).toContain(
+      "Treat them as your own earlier replies",
+    );
+    expect(IMPORTED_CONVERSATION_GUIDANCE.split(/(?<=\.)\s+/)).toHaveLength(2);
+    // An import can come from any assistant, so the instruction names none.
+    expect(IMPORTED_CONVERSATION_GUIDANCE).not.toMatch(
+      /chatgpt|openai|claude|anthropic|grok|gemini|copilot|cursor|codex/i,
+    );
   });
 });
 

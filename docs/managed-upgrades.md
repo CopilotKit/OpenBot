@@ -171,6 +171,20 @@ The agent never moves to a release older than the one it runs: going back is the
 command, to the release it ran before. A refusal shows on the agent's status line in the heartbeat
 and in its log.
 
+**The agent upgrades itself first.** Each release names its own `openbot-agent` chart, and before
+the product moves, inside the window, the agent moves its own release to it, so the release's agent
+and metrics collector run the upgrade. Flux pulls that chart by its exact digest and checks its
+signature with the same key as the product's. Then a short Job runs the command you would run by
+hand, `helm upgrade openbot-agent <that chart> --reset-then-reuse-values --rollback-on-failure`, so
+your values are kept exactly as you set them. A new agent that doesn't come up is put back as it was,
+and the agent stops with its status at recovery-required and Helm's reason, until you clear it as
+for a failed product upgrade. Nothing of OpenBot is touched by it. The Job runs as
+`openbot-agent-upgrader`, namespace admin in `openbot-system` and the product namespace, with
+nothing cluster-wide. Set `selfUpgrade.enabled=false` to keep the agent on the chart you installed.
+An agent installed before this release names no chart, so it is never sent one: upgrade it once by
+hand (`helm upgrade openbot-agent oci://ghcr.io/copilotkit/charts/openbot-agent -n openbot-system
+--version <release> --reset-then-reuse-values`), and it looks after itself from then on.
+
 1. **Your product values in a Secret.** Flux installs your release from these values, not from the
    ones Helm keeps, so put the values you install OpenBot with in a Secret in `openbot-system`
    (default name `openbot-values`, key `values.yaml`).

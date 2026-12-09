@@ -243,6 +243,150 @@ export interface RecorderActivity {
 }
 
 /**
+ * One thing a Bot asked to do in the person's own browser, on a site the person approved. The Recorder does it only in tabs it opened for this session, only on `site`, and only once the person has allowed Bots to use this browser.
+ */
+export interface RecorderBrowserTask {
+  id: string;
+  /** open: open `url` in a new tab. read: read the page in `tabId`. click: click the element `ref` in `tabId`. type: type `text` into the element `ref` in `tabId`. A Recorder refuses an action it doesn't know and says to update it. */
+  action: string;
+  /**
+   * The conversation the task is for. Stop ends every task of one session; the tabs a session opened are grouped together.
+   * @minLength 1
+   * @maxLength 200
+   */
+  sessionId: string;
+  /**
+   * The Bot's name, shown on every page it uses.
+   * @maxLength 200
+   */
+  botName: string;
+  /**
+   * open: the address to open, http or https.
+   * @maxLength 8192
+   */
+  url?: string;
+  /**
+   * read, click and type: a tab this Recorder opened for this session.
+   * @minimum 0
+   * @maximum 2147483647
+   */
+  tabId?: number;
+  /**
+   * click and type: an element from the last page answer for this tab.
+   * @maxLength 64
+   */
+  ref?: string;
+  /**
+   * click and type: the element's name the person approved. The Recorder refuses if the element is now called something else.
+   * @maxLength 1000
+   */
+  expectName?: string;
+  /**
+   * type: the text to type.
+   * @maxLength 20000
+   */
+  text?: string;
+  /** type: press Enter after typing. */
+  submit?: boolean;
+  /**
+   * The site approved for this task, as its registrable domain (example.com). The Recorder refuses if the tab is on another.
+   * @maxLength 253
+   */
+  site: string;
+  /**
+   * How long the task is leased to this Recorder, in milliseconds.
+   * @minimum 0
+   * @maximum 600000
+   */
+  leaseMs: number;
+  /**
+   * When the task is given up unanswered, in milliseconds since 1970.
+   * @minimum 1
+   * @maximum 9007199254740991
+   */
+  expiresAt: number;
+}
+
+/**
+ * done: it was done; `page` is the page after. failed: it could not be done; `error` says why. declined: the person said no on the Recorder's own page, or has this browser switched off. stopped: the person pressed Stop for this conversation.
+ */
+export type RecorderBrowserTaskResultOutcome =
+  (typeof RecorderBrowserTaskResultOutcome)[keyof typeof RecorderBrowserTaskResultOutcome];
+
+export const RecorderBrowserTaskResultOutcome = {
+  done: "done",
+  failed: "failed",
+  declined: "declined",
+  stopped: "stopped",
+} as const;
+
+export interface RecorderBrowserElement {
+  /**
+   * @minLength 1
+   * @maxLength 64
+   */
+  ref: string;
+  /**
+   * The element's role, such as button, link or textbox.
+   * @maxLength 64
+   */
+  role: string;
+  /**
+   * The element's accessible name.
+   * @maxLength 1000
+   */
+  name: string;
+  /**
+   * An input's type, such as email or search.
+   * @maxLength 64
+   */
+  type?: string;
+}
+
+/**
+ * What a page in the person's browser shows, as text and the things on it a Bot can use.
+ */
+export interface RecorderBrowserPage {
+  /**
+   * @minimum 0
+   * @maximum 2147483647
+   */
+  tabId: number;
+  /** @maxLength 8192 */
+  url: string;
+  /** @maxLength 1000 */
+  title: string;
+  /**
+   * The page's registrable domain, or empty for none.
+   * @maxLength 253
+   */
+  site: string;
+  /**
+   * The page's visible text, at most 20,000 characters.
+   * @maxLength 20000
+   */
+  text: string;
+  /** Whether the page had more text than `text` holds. */
+  truncated: boolean;
+  /**
+   * Up to 200 things on the page a Bot can click or type into. Each `ref` stays good until the next read of this tab.
+   * @maxItems 200
+   */
+  elements: RecorderBrowserElement[];
+}
+
+export interface RecorderBrowserTaskResult {
+  /** done: it was done; `page` is the page after. failed: it could not be done; `error` says why. declined: the person said no on the Recorder's own page, or has this browser switched off. stopped: the person pressed Stop for this conversation. */
+  outcome: RecorderBrowserTaskResultOutcome;
+  /**
+   * failed: what broke, in plain words.
+   * @maxLength 1000
+   */
+  error?: string;
+  page?: RecorderBrowserPage;
+}
+
+/**
  * A permission switch.
  */
 export type CapabilityId = (typeof CapabilityId)[keyof typeof CapabilityId];
@@ -348,6 +492,17 @@ export type RecorderProblem = Problem & {
 };
 
 /**
+ * Which history a sync reads.
+ */
+export type ImportSyncSource =
+  (typeof ImportSyncSource)[keyof typeof ImportSyncSource];
+
+export const ImportSyncSource = {
+  "claude-enterprise": "claude-enterprise",
+  "chatgpt-enterprise": "chatgpt-enterprise",
+} as const;
+
+/**
  * A parameter is malformed.
  */
 export type InvalidRequestResponse = Problem;
@@ -443,6 +598,11 @@ export type ForbiddenResponse = Problem;
 export type RecorderAuthorityUnavailableResponse = Problem;
 
 /**
+ * There is no such task leased to this connection: it was never this browser's, it was already answered, or it was given up. Or the organization does not exist.
+ */
+export type RecorderBrowserTaskNotFoundResponse = Problem;
+
+/**
  * Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.
  */
 export type IdempotencyKeyParameter = string;
@@ -487,6 +647,19 @@ export type ListRecordingsParams = {
    * @pattern ^[A-Za-z0-9_-]+$
    */
   cursor?: CursorParameter;
+};
+
+export type TakeRecorderBrowserTaskParams = {
+  /**
+   * How many seconds to hold the request for a task, at most 25. A longer wait is held 25 seconds. Absent or 0: answer at once.
+   * @minimum 0
+   * @maximum 25
+   */
+  wait?: number;
+  /**
+   * Whether the person has turned on "Let your Bots use this browser" in this Recorder. Kept on the connection as last seen, so a Bot can be told the browser is connected but not allowed yet. Absent: not known.
+   */
+  consented?: boolean;
 };
 
 export const getCreateRecorderConnectCodeUrl = (
@@ -806,4 +979,95 @@ export const reportRecorderActivity = async (
     },
     body: JSON.stringify(recorderActivity),
   });
+};
+
+export const getTakeRecorderBrowserTaskUrl = (
+  organizationId: string,
+  params?: TakeRecorderBrowserTaskParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/recorder/browser-tasks/next?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/recorder/browser-tasks/next`;
+};
+
+/**
+ * Deprecated, with nothing to use instead: no Bot uses the person's own browser through the Recorder any more, so there is never a task to take. A Bot uses its own browser inside OpenBot. Hand this browser's Recorder the next thing a Bot asked to do in the person's own browser (open a page, read it, click, type), and lease it to this connection for `leaseMs`. A Bot asks only after the person approved the site. With `wait`, the request is held until there is a task or the wait is over, and the answer carries `OpenBot-Long-Poll`; without it, it is answered at once. Asking at all marks this browser as connected for the next 60 seconds. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the task is the connection's organization's.
+ * @deprecated
+ * @summary Take the next thing a Bot asked this browser to do
+ */
+export const takeRecorderBrowserTask = async (
+  organizationId: string,
+  params?: TakeRecorderBrowserTaskParams,
+  options?: Parameters<typeof openbotRequest>[1],
+): Promise<RecorderBrowserTask | void> => {
+  return openbotRequest<RecorderBrowserTask | void>(
+    getTakeRecorderBrowserTaskUrl(organizationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getFinishRecorderBrowserTaskUrl = (
+  organizationId: string,
+  taskId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/recorder/browser-tasks/${encodeURIComponent(String(taskId))}/result`;
+};
+
+/**
+ * Deprecated, with nothing to use instead: no Bot uses the person's own browser through the Recorder any more, so no task is ever handed out and there is nothing to answer. A Bot uses its own browser inside OpenBot. Answer a task this Recorder took: what it did (`done`, with the page), that it could not (`failed`, with what broke in plain words), that the person said no on the Recorder's own page or has the browser switched off (`declined`), or that the person pressed Stop for this conversation (`stopped`). Only a task leased to this connection and not answered yet; anything else is not found. A repeat with the same Idempotency-Key is answered as the first. Signed with the Recorder's connection token and nothing else.
+ * @deprecated
+ * @summary Answer a task a Bot asked this browser to do
+ */
+export const finishRecorderBrowserTask = async (
+  organizationId: string,
+  taskId: string,
+  recorderBrowserTaskResult: RecorderBrowserTaskResult,
+  options?: Parameters<typeof openbotRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return openbotRequest<void>(
+    getFinishRecorderBrowserTaskUrl(organizationId, taskId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(recorderBrowserTaskResult),
+    },
+  );
 };

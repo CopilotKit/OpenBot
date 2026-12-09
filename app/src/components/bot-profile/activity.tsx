@@ -512,7 +512,7 @@ function EntryRow({
         agentId={agentId}
         blocked={blocked}
         botName={botName}
-        label="Check-in"
+        label="Proactive"
         setting={entry.checkIn}
         showBot={false}
       />
@@ -596,7 +596,8 @@ export function BotActivitySections({
       ) : null}
       {groups.length === 0 && !taskList.error ? (
         <PageEmpty icon={IconHistory} title="No activity yet">
-          Tasks, routines and check-ins show up here once this Bot starts them.
+          Tasks, routines and proactive checks show up here once this Bot starts
+          them.
         </PageEmpty>
       ) : null}
       {groups.map((group) => (
