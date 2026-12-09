@@ -869,6 +869,7 @@ jobs:
             app/tests/moved-apps-reconnect.test.tsx
             app/tests/moved-elsewhere.test.tsx
             app/tests/name-the-admins-layout.test.tsx
+            app/tests/new-bot-name-required-layout.test.tsx
             app/tests/new-conversation-picked-model.test.tsx
             app/tests/offer-model-choice-card-layout.test.tsx
             app/tests/offline-conversation-layout.test.tsx
