@@ -543,6 +543,7 @@ jobs:
             app/tests/checkbox-contrast.test.tsx
             app/tests/chief-of-staff-layout.test.tsx
             app/tests/compact-avatar-layout.test.tsx
+            app/tests/composer-bot-switcher-layout.test.tsx
             app/tests/composer-dictation-notice-layout.test.tsx
             app/tests/composer-keeps-draft-browser.test.tsx
             app/tests/connect-your-ai.test.tsx
