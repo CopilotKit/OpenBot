@@ -104,7 +104,7 @@ so you explain it once.
 
 ### Moving a conversation to another Bot
 
-A conversation that started with one Bot can go on with another. Right-click the conversation in the
+A conversation with one Bot can go on with another. Right-click the conversation in the
 list, or open the Bot's panel beside it and find **This conversation**, then choose **Move to…** and
 pick the Bot. It moves at once.
 
@@ -116,24 +116,24 @@ than one conversation matches the words you used, the Bot asks which one you mea
 
 The Bot you move it to gets everything said so far, and answers from then on with its own
 instructions, apps and memory. This is how ChatGPT's **Move to project** and Claude's **Move chat**
-work: the chat keeps its history and takes on the new place's instructions and files.
+work: the chat keeps its history and takes on the project's instructions and files.
 
-- **Who can move it.** The person who started the conversation. A conversation other people are in
+- **Who can move it.** The person whose conversation it is: the first person in it. A conversation other people are in
   is a group conversation, which keeps its Bots (below).
 - **Which Bots.** Any Bot you can use, your own or one shared with you or your team. A Bot you can't
   use isn't listed, and the server refuses it. A Bot connected over AG-UI is moved to exactly as a
   built-in one is.
 - **Routines go with it.** A routine that posts into the conversation moves with it and runs as the
-  new Bot from then on, as a scheduled task in ChatGPT belongs to its chat. The card says how many
+  Bot it moved to from then on, as a scheduled task in ChatGPT belongs to its chat. The card says how many
   go.
 - **Proactive checks and goals stay.** They are the first Bot's own work, done with its apps. They
-  stay with that Bot and report into your conversation with it from then on (OpenBot starts one if
+  stay with that Bot and report into your conversation with it from then on (OpenBot makes one if
   you have none).
-- **Memory stays with each Bot.** The first Bot keeps what it knows, and the new Bot answers with its
+- **Memory stays with each Bot.** The first Bot keeps what it knows, and the Bot it moved to answers with its
   own memory. It has everything said in the conversation as its history.
-- **What stays put.** A group conversation keeps the Bots it was started with, even one that has
-  only one Bot left, and a task's conversation stays with the Bot doing the task. Start a new
-  conversation to talk to another Bot there.
+- **What stays put.** A group conversation keeps the Bots it began with, even one that has
+  only one Bot left, and a task's conversation stays with the Bot doing the task. To talk to
+  another Bot about it, begin a fresh one with that Bot.
 - **A Bot still working.** A Bot still replying, or a routine still running there, must finish
   first: the server refuses the move until then. The menu and the card wait for it. Stop it to move
   the conversation now.
