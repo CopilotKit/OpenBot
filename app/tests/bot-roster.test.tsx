@@ -649,8 +649,9 @@ function namesIn(view: ReturnType<typeof draw>, title: string): string[] {
     (each) => each.textContent === title,
   );
   const section = heading?.closest("section");
-  return [...(section?.querySelectorAll('[data-slot="item-title"]') ?? [])].map(
-    (each) => each.textContent ?? "",
+  // Each Bot is a card, a link to its page, in the section's order; its name is the card's title.
+  return [...(section?.querySelectorAll('a[href^="/bots/"]') ?? [])].map(
+    (card) => card.querySelector("[title]")?.getAttribute("title") ?? "",
   );
 }
 

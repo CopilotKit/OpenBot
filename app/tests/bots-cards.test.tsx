@@ -203,19 +203,30 @@ describe.skipIf(!asked)("Bots and a Bot's page", () => {
         "Feedback Digest",
       );
       try {
-        const expense = await box(page, /Expense Review/);
-        const feedback = await box(page, /Feedback Digest/);
-        const interview = await box(page, /Interview Notes/);
-        const assistant = await box(page, /Personal Assistant/);
-        // Side by side, as wide as each other, and the next two under them.
-        expect(Math.round(feedback.y)).toBe(Math.round(expense.y));
-        expect(feedback.x).toBeGreaterThanOrEqual(expense.x + expense.width);
-        expect(Math.round(feedback.width)).toBe(Math.round(expense.width));
-        expect(interview.y).toBeGreaterThanOrEqual(expense.y + expense.height);
-        // Alone in Included with OpenBot, across the whole row.
-        expect(Math.round(assistant.width)).toBe(
-          Math.round(feedback.x + feedback.width - expense.x),
+        // Shared with you, in whatever order the roster reads it (the Bot made last first).
+        const shared = await Promise.all(
+          [
+            /Expense Review/,
+            /Feedback Digest/,
+            /Interview Notes/,
+            /Meeting Follow-ups/,
+          ].map((name) => box(page, name)),
         );
+        const assistant = await box(page, /Personal Assistant/);
+        const columns = [...new Set(shared.map((card) => Math.round(card.x)))];
+        const rows = [...new Set(shared.map((card) => Math.round(card.y)))];
+        const widths = [
+          ...new Set(shared.map((card) => Math.round(card.width))),
+        ];
+        // Two a row and two rows, side by side without overlapping, all as wide as each other.
+        expect(columns.length).toBe(2);
+        expect(rows.length).toBe(2);
+        expect(widths.length).toBe(1);
+        const [left, right] = columns.sort((a, b) => a - b) as [number, number];
+        const width = widths[0] as number;
+        expect(right).toBeGreaterThanOrEqual(left + width);
+        // Alone in Included with OpenBot, across the whole row.
+        expect(Math.round(assistant.width)).toBe(right + width - left);
         // Each card opens its Bot's page, and says what waits on the person.
         const card = page.getByRole("link", { name: /Feedback Digest/ });
         expect(await card.getAttribute("href")).toBe("/bots/feedback");
@@ -235,10 +246,20 @@ describe.skipIf(!asked)("Bots and a Bot's page", () => {
         "Feedback Digest",
       );
       try {
-        const expense = await box(page, /Expense Review/);
-        const feedback = await box(page, /Feedback Digest/);
-        expect(feedback.y).toBeGreaterThanOrEqual(expense.y + expense.height);
-        expect(Math.round(feedback.x)).toBe(Math.round(expense.x));
+        const shared = await Promise.all(
+          [
+            /Expense Review/,
+            /Feedback Digest/,
+            /Interview Notes/,
+            /Meeting Follow-ups/,
+          ].map((name) => box(page, name)),
+        );
+        // One column, one card under another.
+        expect(new Set(shared.map((card) => Math.round(card.x))).size).toBe(1);
+        const tops = shared.map((card) => card.y).sort((a, b) => a - b);
+        const height = Math.min(...shared.map((card) => card.height));
+        for (const [index, top] of tops.slice(1).entries())
+          expect(top).toBeGreaterThanOrEqual((tops[index] as number) + height);
       } finally {
         await page.close();
       }
