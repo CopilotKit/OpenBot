@@ -16,10 +16,31 @@ const RUN_TONES: Record<string, RunTone> = {
   failed: "danger",
   skipped: "muted",
   waiting: "warning",
+  // OpenBot stopped it before its Bot finished: it needs the person, and it is not a failure.
+  stopped: "warning",
 };
 
-/** A run's status in words. Null for one a newer server sends that this app doesn't know. */
-export function runLabel(status: string): string | null {
+/**
+ * A run OpenBot stopped before its Bot finished, in a few words, by why: the step limit, or a Bot
+ * that kept repeating itself or kept turning up nothing new. A reason a newer server sends that this
+ * app doesn't know is a plain stop. The web app's words (app/src/lib/run-stop.ts).
+ */
+export function stoppedLabel(reason: string | null | undefined): string {
+  if (reason === "step_limit") return "Stopped at the step limit";
+  if (reason === "repeating" || reason === "no_progress")
+    return "Stopped: kept repeating";
+  return "Stopped";
+}
+
+/**
+ * A run's status in words: one OpenBot stopped says why, never Succeeded. Null for one a newer
+ * server sends that this app doesn't know.
+ */
+export function runLabel(
+  status: string,
+  stopReason?: string | null,
+): string | null {
+  if (status === "stopped") return stoppedLabel(stopReason);
   return RUN_LABELS[status] ?? null;
 }
 
@@ -29,8 +50,11 @@ export function runTone(status: string | null | undefined): RunTone {
 }
 
 /** The Bot screen's line about a routine's last run. Null when there is none, or its status is unknown. */
-export function lastRunLine(status: string | null | undefined): string | null {
-  const label = status ? runLabel(status) : null;
+export function lastRunLine(
+  status: string | null | undefined,
+  stopReason?: string | null,
+): string | null {
+  const label = status ? runLabel(status, stopReason) : null;
   return label ? `Last run: ${label}` : null;
 }
 
@@ -40,17 +64,18 @@ export const when = (iso: string | null | undefined) =>
 /**
  * What a routine's row says under its name: when it runs next (or that it is paused), and its last
  * run only when that wasn't the usual success. A failed last run is the row's alert, in the color
- * of what failed, so it doesn't read as one more gray line.
+ * of what failed, so it doesn't read as one more gray line. One OpenBot stopped says so and why, in
+ * the line, never as a failure.
  */
 export function routineLines(routine: {
   enabled: boolean;
   nextRunAt?: string | null;
-  lastRun?: { status: string | null } | null;
+  lastRun?: { status: string | null; stopReason?: string | null } | null;
 }): { description: string; alert?: string } {
   const status = routine.lastRun?.status;
   const unusual =
     status && status !== "succeeded" && status !== "failed"
-      ? lastRunLine(status)
+      ? lastRunLine(status, routine.lastRun?.stopReason)
       : null;
   return {
     description: [

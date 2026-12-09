@@ -9,7 +9,11 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import { lastCheckInLine } from "@/components/suggestions/proactive-panel";
+import {
+  lastCheckInLine,
+  lastCheckInState,
+  lastCheckInTone,
+} from "@/components/suggestions/proactive-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -43,6 +47,7 @@ import {
 } from "@/lib/chief-of-staff/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
+import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import {
   CoverageRows,
@@ -121,12 +126,26 @@ export function ChiefOfStaffOverview({
 }
 
 /** A read-only fact: what it is on the left, its value under it. */
-function Fact({ title, value }: { title: string; value: string }) {
+function Fact({
+  title,
+  value,
+  className,
+  state,
+}: {
+  title: string;
+  value: string;
+  /** The value's tone, where it says something went wrong or needs the person. */
+  className?: string | undefined;
+  /** Where the fact stands, for finding it. */
+  state?: string | undefined;
+}) {
   return (
     <Item size="sm">
       <ItemContent>
         <ItemTitle>{title}</ItemTitle>
-        <ItemDescription>{value}</ItemDescription>
+        <ItemDescription className={className} data-state={state}>
+          {value}
+        </ItemDescription>
       </ItemContent>
     </Item>
   );
@@ -176,6 +195,12 @@ function ScheduleSection({
           </>
         )}
         <Fact
+          // A look OpenBot stopped says so, with why, read in full: never a failure's red.
+          className={cn(
+            "line-clamp-none",
+            lastCheckInTone(chiefOfStaff.lastRun),
+          )}
+          state={lastCheckInState(chiefOfStaff.lastRun)}
           title="Last look"
           value={
             lastCheckInLine(chiefOfStaff.lastRun) ??

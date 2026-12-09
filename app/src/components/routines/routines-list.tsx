@@ -40,6 +40,7 @@ import {
   type RoutineRecord,
   routinesQueryOptions,
 } from "@/lib/routines/queries";
+import { STOPPED_STATUS } from "@/lib/run-stop";
 import { NewRoutineButton } from "./new-routine-button";
 import { lastRunLabel, scheduleWords } from "./routine-page";
 
@@ -97,7 +98,9 @@ function RoutineItem({
           <ItemDescription className="line-clamp-1">{does}</ItemDescription>
         ) : null}
         {/* Only a last run worth stopping for: a quiet success is in the details. */}
-        {outcome === "failed" || outcome === "skipped" ? (
+        {outcome === "failed" ||
+        outcome === "skipped" ||
+        outcome === STOPPED_STATUS ? (
           <ItemDescription className={lastRun.className}>
             {lastRun.text}
           </ItemDescription>
