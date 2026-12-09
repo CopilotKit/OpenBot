@@ -8344,6 +8344,64 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bot-grants/read:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Bot grants
+      operationId: readBotGrants
+      summary: Read what several Bots may use
+      description: 'Return the first page of what each Bot named in the body was given, in one request, for a screen that shows many Bots at once: each Bot''s page is the one listBotGrants answers with no cursor, with the same kind and limit. A Bot whose list goes on past it carries a nextCursor that listBotGrants takes for that Bot. Unlike listBotGrants it gives a Bot nothing: it reads what each holds now. A Bot the caller can''t use, or that doesn''t exist, is left out rather than refused, and the Bots are in no particular order. The ids ride in the body because a hundred of them would make an address longer than proxies carry. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the grants again.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - bot-grants:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotGrantsRead'
+            examples:
+              skills:
+                value:
+                  botIds:
+                    - agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                    - writer
+                  kind: skill
+      responses:
+        '200':
+          description: The first page of what each Bot named may use.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotGrantsReadResult'
+              examples:
+                skills:
+                  $ref: '#/components/examples/BotGrantsReadExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/bots/{botId}/grants/batch-update:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -40864,6 +40922,63 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    BotGrantsRead:
+      type: object
+      additionalProperties: false
+      required:
+        - botIds
+      properties:
+        botIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: The Bots to read, by id, at most 100. Repeats count once.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: \S
+        kind:
+          $ref: '#/components/schemas/BotGrantKind'
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+          description: The most grants of each Bot, as listBotGrants's limit.
+    BotGrantsOfBot:
+      type: object
+      description: The first page of what one Bot may use.
+      required:
+        - botId
+        - grants
+        - nextCursor
+      properties:
+        botId:
+          type: string
+          minLength: 1
+        grants:
+          type: array
+          description: In order of their id, as listBotGrants lists them.
+          items:
+            $ref: '#/components/schemas/BotGrant'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as listBotGrants's cursor for this Bot, with the same kind, for the rest of its list. Null ends it.
+    BotGrantsReadResult:
+      type: object
+      required:
+        - bots
+      properties:
+        bots:
+          type: array
+          description: One entry for each Bot named that the caller can use.
+          items:
+            $ref: '#/components/schemas/BotGrantsOfBot'
     BotGrantChanges:
       type: object
       additionalProperties: false
@@ -68457,6 +68572,24 @@ components:
               title: Weekly report
               summary: Sums up the week's work.
         nextCursor: null
+    BotGrantsReadExample:
+      summary: The skills of two Bots, one of which has none.
+      value:
+        bots:
+          - botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            grants:
+              - id: skill:weekly-report
+                kind: skill
+                ref: weekly-report
+                action: null
+                skill:
+                  slug: weekly-report
+                  title: Weekly report
+                  summary: Sums up the week's work.
+            nextCursor: null
+          - botId: writer
+            grants: []
+            nextCursor: null
     BotGrantChangesSavedExample:
       summary: Two reads turned on and a change turned off.
       value:
