@@ -26,6 +26,7 @@ import { GalleryTools } from "./gallery-tools";
 import { GenerateImageTool } from "./generate-image-tool";
 import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
 import { HandoffTool } from "./handoff-tool";
+import { ACTIVITY_RENDERERS } from "./mcp-apps";
 import { MemoryTools } from "./memory-tool";
 import { NextStepTool } from "./next-step-tool";
 import { OrchestrationTools } from "./orchestration-tools";
@@ -74,6 +75,8 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
       credentials="include"
       headers={headers}
       properties={properties}
+      // An app's MCP Apps widget, in OpenBot's card ahead of CopilotKit's own renderer (mcp-apps.tsx).
+      renderActivityMessages={ACTIVITY_RENDERERS}
       {...generativeUiProviderOptions(capabilities?.generativeUi)}
       /*
        * Passed only when this deployment actually has the capability, and this is the load-bearing

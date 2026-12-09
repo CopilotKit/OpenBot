@@ -43,6 +43,7 @@ import {
   shouldClaimPaste,
 } from "@/lib/channels/attachments";
 import { cancelUpload, wasCancelled } from "@/lib/channels/upload-progress";
+import { onComposerPrefill } from "@/lib/composer-prefill";
 import { attachmentLimitsNow } from "@/lib/deployment/attachment-limits-now";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import { newId } from "@/lib/new-id";
@@ -361,6 +362,11 @@ export type ComposerProps = {
    * nothing, as before.
    */
   draftKey?: string;
+  /**
+   * The conversation's thread, when words may be put in this box for the person to send: an app's
+   * widget asking for a message (`composer-prefill.ts`). Absent takes none.
+   */
+  prefillThreadId?: string;
   /** What the empty box says. "Ask anything" unless a screen asks something else of it. */
   placeholder?: string;
   /**
@@ -500,6 +506,7 @@ export function Composer({
   // Nothing parked is the right answer for every caller without a queue, which is most of them.
   queuedAttachmentCount = 0,
   draftKey,
+  prefillThreadId,
 }: ComposerProps) {
   /*
    * THE BOT THE BOX IS LOCKED TO, KEPT THE SAME OBJECT WHILE IT SAYS THE SAME THING.
@@ -2170,6 +2177,31 @@ export function Composer({
     touchTyping,
     payDictationCaret,
   ]);
+
+  /*
+   * WORDS AN APP'S WIDGET ASKED TO SEND, PUT HERE FOR THE PERSON (`composer-prefill.ts`). Never
+   * sent: they read it, change it if they like, and press Send. After what is already in the box, on
+   * a line of its own, so nothing they were writing is lost; the caret goes to the end of it.
+   */
+  const [prefilled, setPrefilled] = useState(0);
+  useEffect(() => {
+    if (!prefillThreadId) return;
+    return onComposerPrefill(prefillThreadId, (words) => {
+      setValue((current) =>
+        segmentsToPlainText(current).trim()
+          ? [...current, { type: "text", text: `\n${words}` }]
+          : [{ type: "text", text: words }],
+      );
+      setPrefilled((count) => count + 1);
+    });
+  }, [prefillThreadId]);
+  useEffect(() => {
+    if (prefilled === 0) return;
+    const editor = promptAreaRef.current;
+    if (!editor) return;
+    editor.focus();
+    editor.setCursorToEnd();
+  }, [prefilled]);
 
   /**
    * Live dictation's words land while the box has the caret: each one leaves it after the last word.

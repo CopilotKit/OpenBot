@@ -2312,7 +2312,9 @@ function PictureFileTile({
 function activityName(activityType: string): string {
   return activityType === "open-generative-ui"
     ? "This Bot's generated interface"
-    : activityType;
+    : activityType === "mcp-apps"
+      ? "This app's view"
+      : activityType;
 }
 
 /**

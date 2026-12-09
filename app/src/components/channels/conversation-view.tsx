@@ -999,6 +999,8 @@ export function ConversationView({
           modelPicker={modelPicker}
           {...(composerPrompt ?? {})}
           {...(draftKey ? { draftKey } : {})}
+          // A widget an app drew in this conversation may put a message here for the person to send.
+          {...(threadId ? { prefillThreadId: threadId } : {})}
           agents={agents}
           autoFocus={autoFocus}
           {...(channelId ? { channelId } : {})}

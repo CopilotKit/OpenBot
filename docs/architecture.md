@@ -403,6 +403,14 @@ A catalogue entry says whose credential a Bot reaches it with, which is a differ
 
 Every MCP call checks the grant first, then evaluates the same action policy engine with MCP context, then audits the result.
 
+### MCP Apps widgets
+
+A tool that declares an MCP Apps widget (`_meta.ui.resourceUri`, a `ui://` resource of type `text/html;profile=mcp-app`) still answers the model with text only. Right after that tool's `TOOL_CALL_RESULT`, in the same run, the server streams an `mcp-apps` `ACTIVITY_SNAPSHOT` carrying the whole tool result, the resource address, the app (`serverHash`/`serverId`) and the Bot (`botId`). It is CopilotKit's MCP Apps activity with OpenBot's fields added, emitted on the server for every engine and kept in the thread like any event, so it is drawn again after a reload.
+
+The web app draws it in its own card (`McpAppCard`, registered ahead of CopilotKit's built-in renderer) on CopilotKit's `bindMcpApp` and sandbox proxy, unchanged. The widget's requests go back through the Bot that drew it: `sendMcpAppRequest` (`POST /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/mcp-app-requests`) reads only a `ui://` page one of the app's tools declared, and runs only that app's own tools, through the grant, the action policy and the audit path above, as the signed-in person. A refusal is a 200 with a sentence. The app wraps the page in a `<meta>` Content-Security-Policy built from the resource's `_meta.ui.csp` (the spec's default when it declares none), gives it OpenBot's theme as `hostContext`, asks the person before opening a link, and puts a `ui/message` in the composer instead of sending it.
+
+An activity with no `botId` comes from an agent running MCP Apps tools itself (a stock AG-UI agent behind CopilotKit's `MCPAppsMiddleware`). The app draws it the same way and sends its requests back to that agent the standard CopilotKit way (`forwardedProps.__proxiedMCPRequest`).
+
 Whether a person can use an app through a Bot is answered once, on the server, from those same facts (the app's row, the Bot's grants, the person's own connection, a Shared app's team account) as one of eight states: `ready`, `not_connected`, `reconnect`, `shared_not_connected`, `shared_not_approved`, `disabled`, `not_granted` or `owner_grantable`. `shared_not_connected`, `disabled` and `not_granted` are an administrator's to fix, so a person can file a request (`app_access_requests`) for exactly what the state is missing; under `shared_not_approved` the shared-use gate files the administrator's request itself, and `owner_grantable` is the Bot owner's to do. Approving a filed request performs it (switching the app on, or granting it to the Bot) through the same code paths the admin screens use. See [Composio](plugins/composio.md#what-an-app-is-for-one-person-on-one-bot).
 
 ### Writing a skill in a conversation

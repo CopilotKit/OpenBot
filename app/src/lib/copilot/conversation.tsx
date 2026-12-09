@@ -20,11 +20,17 @@ type Conversation = {
 
 const ConversationContext = createContext<Conversation | null>(null);
 
+/** The conversation's own id, for what its components record against it (an app's audit entry). */
+const ConversationIdContext = createContext<string | undefined>(undefined);
+
 export function ConversationProvider({
   ask,
   resume = null,
+  id,
   children,
 }: {
+  /** The conversation's id, as the API names a conversation. */
+  id?: string;
   /**
    * Null while the conversation can't take a turn from what it draws: its components are then drawn
    * as they are outside a conversation, with nothing in them that adds a turn or carries one on.
@@ -44,13 +50,20 @@ export function ConversationProvider({
   // Keep context identity stable across unrelated composer renders.
   const value = useMemo(() => (ask ? { ask, carryOn } : null), [ask, carryOn]);
   return (
-    <ConversationContext.Provider value={value}>
-      {children}
-    </ConversationContext.Provider>
+    <ConversationIdContext.Provider value={id}>
+      <ConversationContext.Provider value={value}>
+        {children}
+      </ConversationContext.Provider>
+    </ConversationIdContext.Provider>
   );
 }
 
 /** The conversation this component is drawn in, if it is drawn in one. */
 export function useConversation(): Conversation | null {
   return useContext(ConversationContext);
+}
+
+/** The id of the conversation this component is drawn in, when it is drawn in one. */
+export function useConversationId(): string | undefined {
+  return useContext(ConversationIdContext);
 }

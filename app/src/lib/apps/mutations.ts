@@ -8,11 +8,17 @@ import {
   deleteApp,
   refreshApp,
   replaceApp,
+  sendMcpAppRequest as sendMcpAppRequestApi,
   setAppAccountMode,
   setAppOAuthClient,
   updateApp,
 } from "@/lib/api/generated/apps/apps";
-import type { AddAppFromDirectory, App } from "@/lib/api/generated/model";
+import type {
+  AddAppFromDirectory,
+  App,
+  McpAppRequest,
+  McpAppRequestResult,
+} from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import type { Failure } from "@/lib/load-failure";
@@ -603,3 +609,59 @@ export function setAccountModeMutationOptions(queryClient: QueryClient) {
     },
   });
 }
+
+/** What an app's widget asked for: its own page, or one of its own app's actions. */
+export type McpAppAsk = {
+  botId: string;
+  appId: string;
+  method: McpAppRequest["method"];
+  params: Record<string, unknown>;
+  conversationId?: string;
+};
+
+/** The app's answer to its widget, or why OpenBot didn't send the request. */
+export type McpAppAnswer =
+  | { outcome: "done"; result: Record<string, unknown> }
+  | { outcome: "refused"; refusal: string };
+
+/**
+ * Send one request from an MCP Apps widget back through the Bot that drew it (sendMcpAppRequest):
+ * read the widget's page, or run one of its own app's actions under the Bot's grant, rules and
+ * audit trail. A one-shot call during a conversation, so a plain function and not a mutation: it
+ * has nothing to cache or invalidate.
+ *
+ * Fails closed and never throws: a refusal is the server's sentence, an outcome this app doesn't
+ * know yet is read as refused, and a request that never got an answer says so.
+ */
+export async function sendMcpAppRequest(ask: McpAppAsk): Promise<McpAppAnswer> {
+  let answer: McpAppRequestResult;
+  try {
+    answer = await sendMcpAppRequestApi(
+      organizationId(),
+      ask.botId,
+      ask.appId,
+      {
+        method: ask.method,
+        params: ask.params,
+        ...(ask.conversationId ? { conversationId: ask.conversationId } : {}),
+      },
+      { "Idempotency-Key": idempotencyKey() },
+      { fallback: MCP_APP_UNREACHED },
+    );
+  } catch (error) {
+    return {
+      outcome: "refused",
+      refusal: error instanceof ClientError ? error.message : MCP_APP_UNREACHED,
+    };
+  }
+  if (answer.outcome === "done")
+    return { outcome: "done", result: answer.result ?? {} };
+  return { outcome: "refused", refusal: answer.refusal ?? MCP_APP_REFUSED };
+}
+
+/** Why a widget's request has no answer, when the server never gave one. */
+export const MCP_APP_UNREACHED =
+  "Couldn't reach the app. Try again in a moment.";
+
+/** Why, when the server refused and gave no sentence of its own. */
+export const MCP_APP_REFUSED = "OpenBot didn't send that to the app.";

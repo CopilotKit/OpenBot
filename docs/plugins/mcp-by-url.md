@@ -39,6 +39,41 @@ In the team edition, where the deployment is embedded with host tokens turned on
 fill in **Token endpoint** on the form so the server is reached as the person asking with a token
 the host app issues. See [Embedded sign-in](../configuration.md#embedded-sign-in).
 
+## Widgets (MCP Apps)
+
+A server's tool can come with a widget of its own: an interactive view, written to the
+[MCP Apps spec](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx),
+that the tool names in `_meta.ui.resourceUri` as a `ui://` page of type `text/html;profile=mcp-app`.
+When a Bot uses such a tool, the person sees the widget in the conversation, right after the step,
+in a card named by the app and the action. The Bot still reads only the tool's text answer, as
+before; the widget is drawn from the whole answer (`structuredContent` and the rest), which is never
+added to what the model reads. The widget is drawn again when the conversation is opened later.
+
+A widget runs in a sandboxed frame with no access to OpenBot's page, your session or your other
+apps. What it may ask for:
+
+- **Its own server's actions.** A widget can call the tools of the server it came from, and no
+  other's, including tools only a widget may call (`visibility: ["app"]`). Each call goes through
+  the Bot that drew the widget, as a call of that Bot: its grant, the action rules and the audit
+  trail apply, for the person looking at it. A call a rule would hold for the person's approval is
+  refused for now, with a sentence saying so.
+- **The network, only where it declared.** Its page is held to the policy its resource declares in
+  `_meta.ui.csp` (`connectDomains`, `resourceDomains`, `frameDomains`, `baseUriDomains`). One that
+  declares nothing gets the spec's default: no network, no frames, its own inline scripts and
+  styles.
+- **A link.** OpenBot asks the person first, naming the site, then opens it in a new tab (OpenBot
+  Desktop opens it in the person's browser).
+- **A message.** OpenBot puts the words in the message box for the person to read, change and send.
+  It never sends one for the widget.
+
+OpenBot passes the widget its theme, light or dark, and its colors, type and corners in the spec's
+standard variables, so a widget that reads them looks like the rest of the app. Widgets are drawn
+inline only.
+
+This holds for every Bot, whichever engine runs it. An agent connected over AG-UI that runs MCP
+Apps tools of its own (through CopilotKit's MCP Apps middleware) gets its widgets drawn the same
+way; their requests go back to that agent.
+
 ## Signing in
 
 The consent request uses PKCE (S256) and the `resource` parameter (RFC 8707). The callback checks the

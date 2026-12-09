@@ -3949,6 +3949,7 @@ export function ChannelChat({
     >
       <ConversationProvider
         ask={copyShown ? null : askFromComponent}
+        id={channel.id}
         resume={resumeFromCards}
       >
         <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
