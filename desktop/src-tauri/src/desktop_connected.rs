@@ -580,14 +580,16 @@ pub fn leaves_for_browser<R: tauri::Runtime>(
         || destination.origin().ascii_serialization() == shown
         || crate::on_setup_page(app, destination)
         || crate::outside_links::loads_in_a_frame(destination)
-        || crate::outside_links::an_artifacts_page(
-            destination,
-            chosen(app)
-                .connected_to()
-                .and_then(address::artifacts_origin)
-                .as_deref(),
-        );
+        || crate::outside_links::an_artifacts_page(destination, artifacts_origin(app).as_deref());
     Some(!stays)
+}
+
+/// Where the OpenBot the app is connected to serves its artifacts' pages, as it last said
+/// (`address::artifacts_origin`). None on this computer's OpenBot.
+pub fn artifacts_origin<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
+    chosen(app)
+        .connected_to()
+        .and_then(address::artifacts_origin)
 }
 
 /// Refuse something that is about this computer's own OpenBot, while connected to another.
