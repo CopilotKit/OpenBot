@@ -23,6 +23,8 @@ import type {
   BotGrantPage,
   BotGrantReplay,
   BotGrantTranslation,
+  BotGrantsRead,
+  BotGrantsReadResult,
   GiveableAppPage,
 } from "../model";
 
@@ -68,6 +70,29 @@ export const getListBotGrantsResponseMock = (): BotGrantPage => ({
     },
   ],
   nextCursor: null,
+});
+
+export const getReadBotGrantsResponseMock = (): BotGrantsReadResult => ({
+  bots: [
+    {
+      botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+      grants: [
+        {
+          id: "skill:weekly-report",
+          kind: "skill",
+          ref: "weekly-report",
+          action: null,
+          skill: {
+            slug: "weekly-report",
+            title: "Weekly report",
+            summary: "Sums up the week's work.",
+          },
+        },
+      ],
+      nextCursor: null,
+    },
+    { botId: "writer", grants: [], nextCursor: null },
+  ],
 });
 
 export const getBatchUpdateBotGrantsResponseMock =
@@ -295,6 +320,36 @@ export const getListBotGrantsMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getListBotGrantsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReadBotGrantsMockHandler = (
+  overrideResponse?:
+    | BotGrantsReadResult
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, BotGrantsRead>
+        >[0],
+      ) => Promise<BotGrantsReadResult> | BotGrantsReadResult),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string }, BotGrantsRead>(
+    "*/api/v2/organizations/:organizationId/bot-grants/read",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, BotGrantsRead>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReadBotGrantsResponseMock(),
         { status: 200 },
       );
     },
@@ -817,6 +872,7 @@ export const getListGiveableAppsMockHandler = (
 };
 export const getBotGrantsMock = () => [
   getListBotGrantsMockHandler(),
+  getReadBotGrantsMockHandler(),
   getBatchUpdateBotGrantsMockHandler(),
   getTranslateBotGrantsMockHandler(),
   getReplayBotGrantsMockHandler(),

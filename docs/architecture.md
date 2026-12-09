@@ -407,6 +407,8 @@ Whether a person can use an app through a Bot is answered once, on the server, f
 
 ### Writing a skill in a conversation
 
+Any Bot can make a Bot or write a skill for the person asking, whatever skills it holds and wherever it is talked to: OpenBot settings' `create_bot` and `write_skill`, which every Bot holds and loads when the screen guide (`how_do_i`) or its tool search names them, the same for a Bot a person connects over AG-UI. They act as the person through the operations the New Bot sheet and the Skills page use, ask on a card first, and never run in a routine or anything else nobody started by asking. The browser tools below are an interview on top of them, for a Bot holding the creator skills.
+
 A skill can be written from the composer as well as from `/skills`. The deployment ships a skill called `skill-creator` whose instruction is how to interview somebody about the skill they want; a Bot holding it is also offered four tools the app registers — `list_skills`, `read_skill`, `list_skill_tools`, and `save_skill`, which suspends the run on a card showing the command, the title and the whole instruction. Nothing is written until the person presses the button.
 
 The grant is the gate. Those four tools are offered only while the Bot holds `skill-creator`, because four extra tools on every run costs the narrowing above what it exists to buy, and a Bot for looking up transactions has no business drafting skills.
