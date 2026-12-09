@@ -57,9 +57,8 @@ capabilities, in tokens: `custom["openbot.contextWindow"] = { "tokens": 1000000 
 clears close to the window: at about 167,000 tokens on a 200,000-token window, and at about
 367,000 on anything larger.
 
-Every snippet below hands your model the system messages its caller sends, as instructions. Keep
-your endpoint for OpenBot alone: set an authorization header on the Bot's **Setup** and have your
-server check it.
+Keep your endpoint for OpenBot alone. Set an authorization header on the Bot's **Setup** and have
+your server check it.
 
 Names in the snippets that come from each framework's example (`agentic_chat`, `AgenticChatFlow`,
 `INSTRUCTIONS`, the model) are yours to replace with your own.
@@ -302,6 +301,39 @@ app.include_router(router)
 ```
 
 Your flow then reads the role and the guidance in `self.state.messages`. Choose **CrewAI** in New Bot.
+
+## Claude Managed Agents
+
+Anthropic hosts the managed agent. You run the TypeScript `@ag-ui/claude-managed-agents` adapter
+and give OpenBot its AG-UI address.
+
+1. Create an agent and an environment in Anthropic, then copy the agent ID and environment ID.
+   [Claude Managed Agents quickstart](https://platform.claude.com/docs/en/managed-agents/quickstart)
+2. Install `@ag-ui/claude-managed-agents` and `@anthropic-ai/sdk` in your TypeScript server. Set
+   `ANTHROPIC_API_KEY` in the server's environment and construct the adapter with
+   `new ManagedAgentsAgent({ managedAgentId, environmentId })`. Expose a `POST` route such as
+   `/ag-ui` that streams the adapter's events. Use the adapter's HTTP example for request parsing
+   and streaming. [TypeScript adapter and HTTP example](https://github.com/ag-ui-protocol/ag-ui/tree/main/integrations/claude-managed-agents/typescript)
+3. Serve the endpoint over HTTPS where OpenBot's server can reach it. Require the same bearer token
+   on the run route and the capabilities route. Choose **Claude Managed Agents** under **Bring your
+   own agent** in **New Bot**. Enter the full run URL, such as `https://your-agent.example.com/ag-ui`,
+   in **Agent address** and `Bearer <token>` in **Key**. The bearer token is for your server. Keep
+   the Anthropic API key in the adapter's environment.
+
+The adapter registers OpenBot's available tools as Managed Agents custom tools. To pass the Bot's
+role and tool guidance as instructions too, use a model that supports `system.message` events and
+serve this JSON from `GET /ag-ui/capabilities` after authenticating OpenBot.
+[Supported models](https://platform.claude.com/docs/en/managed-agents/events-and-streaming#supported-models)
+
+```json
+{"custom":{"openbot.runGuidance":{"version":1}}}
+```
+
+When the endpoint declares v1, OpenBot sends the role and tool guidance in AG-UI `context`. Pass
+that input through to the adapter, which forwards the context as `system.message` events to
+Anthropic. Without the declaration, the Bot can chat and call tools without receiving its OpenBot
+role or tool guidance. The adapter's default session store is in memory. Provide a persistent
+`sessionStore` if conversations need to resume across adapter restarts.
 
 ## Claude Agent SDK
 

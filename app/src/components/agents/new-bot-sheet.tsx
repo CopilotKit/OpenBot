@@ -1419,7 +1419,7 @@ export const AGENT_FRAMEWORKS_DOCS =
  * The frameworks whose AG-UI receivers take the Bot's role and tool guidance at full strength only
  * from a caller they trust, by harness id, with the docs section that sets each one up. LangChain is
  * the Python LangGraph receiver, Mastra the Mastra one. "An agent you already run" may be either, so
- * it links both. Every other framework passes the role through as it ships, and gets no hint.
+ * it links both. Claude Managed Agents has its own setup link at the address field.
  *
  * Nothing here says what an endpoint declared: the address step can't know that. It says what such a
  * receiver needs, and where to read how to give it.
@@ -1473,8 +1473,8 @@ function TrustedGuidanceHint({ harness }: { harness: string | null }) {
  * The address of an agent somebody else runs, and the key it sits behind if it has one.
  *
  * The framework picked on the step before is named at the top so the person can see what they are
- * connecting. Nothing below differs by framework but Mastra's: every other one is an AG-UI address,
- * and a Mastra one is the address of the Mastra server itself, so its example and its hint say so.
+ * connecting. The address is an AG-UI endpoint except for Mastra, which takes the Mastra server's
+ * address. The Claude Managed Agents address points to the adapter someone runs for their agent.
  *
  * The address takes focus on arrival rather than the heading, as the name does on the first step: it
  * is the one thing this step asks for, and its label says what it is.
@@ -1545,13 +1545,31 @@ export function EndpointStep({
               Give the address of your Mastra server. It needs to run one agent,
               and OpenBot's server has to be able to reach it.
             </FieldDescription>
+          ) : harness === "claude-managed-agents" ? (
+            <FieldDescription className="nth-last-2:mt-0">
+              Give the AG-UI address of the adapter you run for your Claude
+              Managed Agent. OpenBot's server has to be able to reach it.
+            </FieldDescription>
           ) : (
             <FieldDescription className="nth-last-2:mt-0">
               Any agent that speaks AG-UI works. OpenBot connects to it, so it
               has to be reachable from OpenBot's server.
             </FieldDescription>
           )}
-          <TrustedGuidanceHint harness={harness} />
+          {harness === "claude-managed-agents" ? (
+            <FieldDescription className="text-pretty">
+              <a
+                href={`${AGENT_FRAMEWORKS_DOCS}#claude-managed-agents`}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                Set up the Claude Managed Agents adapter
+              </a>
+              .
+            </FieldDescription>
+          ) : (
+            <TrustedGuidanceHint harness={harness} />
+          )}
         </Field>
         <Field>
           <FieldLabel htmlFor="new-bot-key">

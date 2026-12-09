@@ -9,7 +9,7 @@ import {
   withCurrentFrameworkNames,
 } from "./harnesses";
 
-test("carries every row the desktop picker offers, in its order", () => {
+test("carries the shared catalogue in order", () => {
   expect(HARNESSES.map((h) => h.id)).toEqual([
     "crewai",
     "llamaindex",
@@ -21,6 +21,7 @@ test("carries every row the desktop picker offers, in its order", () => {
     "pydantic-ai",
     "microsoft-agent-framework",
     "claude-agent-sdk",
+    "claude-managed-agents",
     "openai-agents-sdk",
     "strands",
     "strands-harness",
@@ -53,6 +54,7 @@ test("runs a ChatGPT plan on the OpenAI Agents SDK, a row the web dialog never o
 test("leads the web list with the partners people look for, keeping the rest in order", () => {
   expect(WEB_HARNESSES.map((h) => h.id)).toEqual([
     "claude-agent-sdk",
+    "claude-managed-agents",
     "google-adk",
     "antigravity",
     "langgraph",
@@ -76,6 +78,20 @@ test("the brands with no usable mark carry none", () => {
     .map((h) => h.id)
     .sort();
   expect(unmarked).toEqual(["byo-url"]);
+});
+
+test("connects Claude Managed Agents at an external AG-UI address", () => {
+  expect(
+    WEB_HARNESSES.find((h) => h.id === "claude-managed-agents"),
+  ).toMatchObject({
+    name: "Claude Managed Agents",
+    mark: "claude-agent-sdk",
+    image: null,
+    port: null,
+    healthPath: null,
+    runPath: "",
+    credential: "their-endpoint",
+  });
 });
 
 /*

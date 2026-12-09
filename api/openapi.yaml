@@ -34284,6 +34284,7 @@ components:
             - pydantic-ai
             - microsoft-agent-framework
             - claude-agent-sdk
+            - claude-managed-agents
             - openai-agents-sdk
             - strands
             - strands-harness
@@ -53091,6 +53092,7 @@ components:
         - pydantic-ai
         - microsoft-agent-framework
         - claude-agent-sdk
+        - claude-managed-agents
         - openai-agents-sdk
         - strands
         - strands-harness

@@ -578,6 +578,39 @@ test("checks the connection then creates with its saved name and key", async () 
   });
 });
 
+test.each([
+  [
+    /^Claude Managed Agents/,
+    "claude-managed-agents",
+    "Powered by Claude Managed Agents",
+  ],
+  [/^Claude Agent SDK/, "claude-agent-sdk", "Powered by Claude Agent SDK"],
+  [/^An agent you already run/, undefined, ""],
+])(
+  "connects %p and saves its framework and subtitle",
+  async (option, harness, title) => {
+    const { view, user } = await customFlow();
+    await user.click(view.getByRole("button", { name: option }));
+    const endpoint = "https://agent.example.com/ag-ui";
+    const key = "Bearer test-key";
+    await user.type(await view.findByLabelText("Agent address"), endpoint);
+    await user.type(view.getByLabelText(/Key/), key);
+    await user.click(view.getByRole("button", { name: "Create Bot" }));
+    await view.findByText("Expense Review is ready");
+
+    expect(tests.map((request) => request.body)).toEqual([
+      { endpoint, headers: { Authorization: key } },
+    ]);
+    expect(creates).toHaveLength(1);
+    expect(creates[0]).toMatchObject({
+      endpoint,
+      auth: { header: "Authorization", value: key },
+      title,
+    });
+    expect(creates[0]?.harness).toBe(harness);
+  },
+);
+
 test("preserves every entry across back navigation and hosting switches", async () => {
   const { view, user } = await connected();
   await user.type(view.getByLabelText(/Key/), "Bearer secret");
@@ -937,6 +970,21 @@ test.each([
 test("a framework that passes the role through as it ships is told nothing about trust", async () => {
   const view = await addressStep(/^CrewAI/);
   expect(view.queryByText(TRUST_HINT)).toBeNull();
+});
+
+test("Claude Managed Agents links to the adapter setup from the address step", async () => {
+  const view = await addressStep(/^Claude Managed Agents/);
+  const link = view.getByRole("link", {
+    name: "Set up the Claude Managed Agents adapter",
+  });
+  expect(link.getAttribute("href")).toBe(
+    `${FRAMEWORKS_DOCS}#claude-managed-agents`,
+  );
+  expect(view.queryByText(TRUST_HINT)).toBeNull();
+  const guide = await Bun.file(
+    `${import.meta.dir}/../../docs/agent-frameworks.md`,
+  ).text();
+  expect(guide).toMatch(/^## Claude Managed Agents$/m);
 });
 
 test("the hint stays under an address the server couldn't reach", async () => {
