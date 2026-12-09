@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Request } from "playwright-core";
 import { compile } from "tailwindcss";
 import { IMPORT_SOURCES } from "@/components/imports/sources";
+import { MEMORY_PROMPT } from "@/components/imports/sources/memory-prompt";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { ListBotsResponse } from "@/lib/api/generated/bots/bots.zod";
 import {
@@ -31,7 +32,6 @@ import type {
   ImportSummary,
 } from "@/lib/api/generated/model";
 import { packFiles } from "@/lib/imports/pack";
-import { MEMORY_PROMPT } from "@/components/imports/sources/memory-prompt";
 import { PROJECT_PROMPT } from "@/lib/imports/project-prompt";
 import { personBody } from "./accounts-api";
 import { answerAppsApi } from "./apps-api";
@@ -395,8 +395,13 @@ class FakeServer {
   unanswered: string[] = [];
   /** Every import created, as its body was sent. */
   created: unknown[] = [];
-  /** Every part that arrived, by import, in the order it did, with its bytes. */
-  parts: { importId: string; part: number; bytes: Buffer }[] = [];
+  /** Every part that arrived, by import, in the order it did, with its bytes where they're seen. */
+  parts: { importId: string; part: number; bytes: Buffer | null }[] = [];
+  /**
+   * Whether this browser shows a request's body to the test. Playwright gives none for WebKit
+   * (its own post-data tests expect that), so there the parts are counted, not weighed.
+   */
+  bodiesSeen = true;
   /** How many times each import was started. */
   starts = new Map<string, number>();
   /** The reminder changes the app sent. */
@@ -504,12 +509,14 @@ class FakeServer {
           "Part 2 didn't arrive whole. Add the file again.",
         );
       if (this.held) await this.held;
-      const bytes = request.postDataBuffer() ?? Buffer.alloc(0);
+      const bytes = this.bodiesSeen
+        ? (request.postDataBuffer() ?? Buffer.alloc(0))
+        : null;
       const [start, end] = [
         (number - 1) * one.partBytes,
         Math.min(number * one.partBytes, one.sizeBytes),
       ];
-      expect(bytes.length).toBe(end - start);
+      if (bytes) expect(bytes.length).toBe(end - start);
       this.parts.push({ importId: one.id, part: number, bytes });
       if (!one.receivedParts.includes(number)) one.receivedParts.push(number);
       one.receivedParts.sort((a, b) => a - b);
@@ -814,6 +821,7 @@ async function open(
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
+  server.bodiesSeen = engine !== "webkit";
   const page = await browser.newPage({
     viewport: window,
     colorScheme: theme,
@@ -931,14 +939,17 @@ const heading = (page: Page, name: string) =>
   page.getByRole("heading", { level: 1, name }).waitFor();
 const path = (page: Page) => new URL(page.url()).pathname;
 
-/** The parts of `importId` that arrived, put back together in order. */
-function reassembled(server: FakeServer, importId: string): Buffer {
+/** The parts of `importId` that arrived, put back together in order, are `whole`, byte for byte. */
+function arrivedWhole(server: FakeServer, importId: string, whole: Buffer) {
+  // Where the browser hides request bodies, which parts arrived is checked on its own.
+  if (!server.bodiesSeen) return;
   const byPart = new Map<number, Buffer>();
   for (const one of server.parts)
-    if (one.importId === importId) byPart.set(one.part, one.bytes);
-  return Buffer.concat(
+    if (one.importId === importId && one.bytes) byPart.set(one.part, one.bytes);
+  const together = Buffer.concat(
     [...byPart.entries()].sort(([a], [b]) => a - b).map(([, bytes]) => bytes),
   );
+  expect(together.equals(whole)).toBe(true);
 }
 
 describe.skipIf(!asked)("importing a ChatGPT export", () => {
@@ -991,7 +1002,7 @@ describe.skipIf(!asked)("importing a ChatGPT export", () => {
         expect(server.parts.map((part) => part.part).sort()).toEqual([
           1, 2, 3, 4, 5,
         ]);
-        expect(reassembled(server, one.id).equals(EXPORT.buffer)).toBe(true);
+        arrivedWhole(server, one.id, EXPORT.buffer);
         expect(server.starts.get(one.id)).toBe(1);
 
         // While the server brings it in, the page says how far it has got.
@@ -1078,7 +1089,7 @@ describe.skipIf(!asked)("importing a ChatGPT export", () => {
         const sent = server.parts.map((part) => part.part);
         expect(sent.length).toBe(5);
         expect(new Set(sent).size).toBe(5);
-        expect(reassembled(server, one.id).equals(EXPORT.buffer)).toBe(true);
+        arrivedWhole(server, one.id, EXPORT.buffer);
         expect(server.starts.get(one.id)).toBe(1);
       } finally {
         await page.close();
@@ -1133,7 +1144,7 @@ describe.skipIf(!asked)("importing a ChatGPT export", () => {
           expect(server.imports.length).toBe(1);
           const [one] = server.imports;
           if (!one) throw new Error("no import");
-          expect(reassembled(server, one.id).equals(bytes)).toBe(true);
+          arrivedWhole(server, one.id, bytes);
           for (const part of PARTS)
             expect(bytes.includes(part.buffer)).toBe(true);
           expect(server.starts.get(one.id)).toBe(1);
