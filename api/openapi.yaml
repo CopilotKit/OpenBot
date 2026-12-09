@@ -16,7 +16,7 @@ info:
 
     An organization can require its members to sign in through their company's identity provider. A member who hasn't is held out of it: every operation under its address answers 403 with the code SSO_REQUIRED (category permission, not retryable), whose detail tells them to sign in with their work email. getCompanySignIn alone still answers, and says which providers they can use.
 
-    Every signed-in operation can answer 429 with the code RATE_LIMITED (category rate_limit, retryable) when the caller, a person, an API key or an organization, asks faster than this OpenBot answers for it. Wait the whole seconds its Retry-After header gives, then try again.
+    Every signed-in operation can answer 429 with the code RATE_LIMITED (category rate_limit, retryable) when the caller, a person, an API key or an organization, asks faster than this OpenBot answers for it. Wait the whole seconds its Retry-After header gives, then try again. The limit is counted in fixed windows: a client asking steadily below it is never refused, however long it runs. An answer under /api/v2 that the limit counted says what is left of the caller's window in `X-RateLimit-Limit` (the requests the window lets through), `X-RateLimit-Remaining` (how many are left) and `X-RateLimit-Reset` (when it starts again, in seconds since the Unix epoch), and so does the 429 it refuses with. An OpenBot of several servers counts on each, so the numbers are the server's that answered.
 
     OpenBot's own apps name themselves on every request in the header `OpenBot-Client`: `<kind>/<version>`, where kind is web, desktop, mobile or recorder, such as `OpenBot-Client: desktop/1.1.0`. A header may name more than one, separated by spaces: OpenBot Desktop adds its own to the one its window's page sent. getDeployment says which API versions this OpenBot serves and the oldest release of each app it serves (minimumClients). Every other operation under /api/v2 refuses an app older than that with 400 and the code CLIENT_UPDATE_REQUIRED, whose problem names the app (client) and its minimum (minimumVersion) and whose detail tells the person to update OpenBot. When that minimum was raised because of a security problem in older releases, the problem also says security: true, and getDeployment lists it under securityMinimumClients. A program of your own need not send the header; without it nothing is refused for a version.
 
@@ -33995,6 +33995,24 @@ components:
         minLength: 1
         maxLength: 128
       example: req_5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+    RateLimitLimit:
+      description: How many requests the caller's window lets through on the server that answered. Sent on an answer under /api/v2 that the limit every signed-in operation has counted, and on the 429 it refuses with.
+      schema:
+        type: integer
+        minimum: 1
+      example: 40
+    RateLimitRemaining:
+      description: How many requests are left in the caller's window on the server that answered. 0 on the 429 it refuses with.
+      schema:
+        type: integer
+        minimum: 0
+      example: 39
+    RateLimitReset:
+      description: When the caller's window starts again, in seconds since the Unix epoch.
+      schema:
+        type: integer
+        minimum: 0
+      example: 1765324800
     PrivateRevalidate:
       description: 'The page is the caller''s alone. private, no-cache when the request sent If-None-Match or named a view: the caller''s own browser may keep the page only to ask with its ETag whether it changed. private, no-store otherwise, as every release before the ETag answered. The ETag, and the 304 to a request naming it, are the same either way, so a client sends If-None-Match itself from the ETag it holds rather than relying on the browser''s cache.'
       schema:
@@ -58143,6 +58161,12 @@ components:
           schema:
             type: integer
             minimum: 0
+        X-RateLimit-Limit:
+          $ref: '#/components/headers/RateLimitLimit'
+        X-RateLimit-Remaining:
+          $ref: '#/components/headers/RateLimitRemaining'
+        X-RateLimit-Reset:
+          $ref: '#/components/headers/RateLimitReset'
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
       content:
