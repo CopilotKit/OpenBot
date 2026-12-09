@@ -38,6 +38,8 @@ async function writeExecutable(path: string, contents: string) {
 type Run = {
   otherWorker?: boolean;
   shell?: "bash" | "sh";
+  script?: "start.sh" | "stop.sh";
+  lineEnding?: "\n" | "\r\n";
   omitFromEnv?: readonly string[];
   settings?: Record<string, string>;
   processEnvironment?: Record<string, string>;
@@ -56,6 +58,8 @@ type Run = {
 async function runStart({
   otherWorker = false,
   shell = "bash",
+  script = "start.sh",
+  lineEnding = "\n",
   omitFromEnv = [],
   settings = {},
   processEnvironment = {},
@@ -74,6 +78,7 @@ async function runStart({
   const logPath = join(directory, "pkill.log");
   const dockerLogPath = join(directory, "docker.log");
   const curlLogPath = join(directory, "curl.log");
+  const lsofLogPath = join(directory, "lsof.log");
   const serverEnvironmentPath = join(directory, "server-environment.log");
   await mkdir(fakeBin, { recursive: true });
   await mkdir(scripts, { recursive: true });
@@ -102,16 +107,16 @@ async function runStart({
   environment.push(
     ...Object.entries(settings).map(([key, value]) => `${key}=${value}`),
   );
-  await writeFile(join(directory, ".env"), `${environment.join("\n")}\n`);
+  await writeFile(
+    join(directory, ".env"),
+    environment.join(lineEnding) + lineEnding,
+  );
   if (staleRefusal !== undefined) {
     await mkdir(join(directory, ".openbot"), { recursive: true });
     await writeFile(join(directory, ".openbot", "refusal"), staleRefusal);
   }
-  await writeFile(
-    join(scripts, "start.sh"),
-    await readFile("scripts/start.sh"),
-  );
-  await chmod(join(scripts, "start.sh"), 0o755);
+  await writeFile(join(scripts, script), await readFile(`scripts/${script}`));
+  await chmod(join(scripts, script), 0o755);
   // Copied beside it because `start.sh` sources it by its own directory, so a temp root without it
   // would fail on a missing file rather than on whatever the test is about.
   await writeFile(
@@ -182,7 +187,7 @@ exit 1
   );
   await writeExecutable(
     join(fakeBin, "lsof"),
-    `#!/usr/bin/env bash\nif [[ "$*" == *"-d cwd"* ]]; then\n  printf 'p888\\nn/another/openbot\\n'\nelse\n  echo "p123"; echo "cbun"; echo "n*:3001"\nfi\n`,
+    `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "$LSOF_LOG"\nif [ "$TEST_SCRIPT" = stop.sh ]; then exit 0; fi\nif [[ "$*" == *"-d cwd"* ]]; then\n  printf 'p888\\nn/another/openbot\\n'\nelse\n  echo "p123"; echo "cbun"; echo "n*:3001"\nfi\n`,
   );
   await writeExecutable(
     join(fakeBin, "curl"),
@@ -278,7 +283,7 @@ exit 0
 
   try {
     const child = Bun.spawn({
-      cmd: [shell, "scripts/start.sh"],
+      cmd: [shell, `scripts/${script}`],
       cwd: directory,
       env: {
         PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
@@ -286,6 +291,8 @@ exit 0
         PKILL_LOG: logPath,
         DOCKER_LOG: dockerLogPath,
         CURL_LOG: curlLogPath,
+        LSOF_LOG: lsofLogPath,
+        TEST_SCRIPT: script,
         TEST_COMPOSIO_SETUP: composioSetup ?? "preserved",
         SERVER_ENVIRONMENT: serverEnvironmentPath,
         ...processEnvironment,
@@ -339,6 +346,9 @@ exit 0
       pkillLog,
       dockerLog,
       curlLog,
+      lsofLog: await Bun.file(lsofLogPath)
+        .text()
+        .catch(() => ""),
       loopbackRelays,
       serverEnvironment,
       gatewaySettings,
@@ -349,6 +359,27 @@ exit 0
     await rm(directory, { recursive: true, force: true });
   }
 }
+
+describe("local commands reading a Windows-edited .env", () => {
+  const settings = { APP_PORT: '"3010"', SERVER_PORT: "3301" };
+
+  test("starts with the configured ports", async () => {
+    const result = await runStart({ settings, lineEnding: "\r\n" });
+    if (result.exitCode !== 0) throw new Error(result.stdout + result.stderr);
+    expect(result.loopbackRelays).toBe("3010=server:3001,3301=server:3001");
+  });
+
+  test("looks for the configured ports on stop", async () => {
+    const result = await runStart({
+      script: "stop.sh",
+      settings,
+      lineEnding: "\r\n",
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.lsofLog).toContain("-iTCP:3010 -sTCP:LISTEN");
+    expect(result.lsofLog).toContain("-iTCP:3301 -sTCP:LISTEN");
+  });
+});
 
 describe("start.sh and a server an earlier start ran on the host", () => {
   /**
