@@ -244,7 +244,12 @@ import {
   useReportsDesktopActivity,
   type Waiting,
 } from "./tool-activity";
-import { ToolRenderBoundary, toolCallFinal } from "./tool-boundary";
+import {
+  ToolRenderBoundary,
+  toolCallFinal,
+  toolCallInput,
+  toolCallName,
+} from "./tool-boundary";
 import { DrawnWhenOpened, ToolLine } from "./tool-line";
 import {
   shouldDrawEarlier,
@@ -2418,9 +2423,16 @@ const ToolCallBody = memo(function ToolCallBody({
 
   return (
     <ToolRenderBoundary
+      // A card that can't be drawn is the call's plain line, named and opening to its answer.
+      fallback={
+        <PlainToolLines
+          steps={[{ id: toolCallId, name, args, result }]}
+          place={{ toolCallId, latest }}
+        />
+      }
       final={toolCallFinal(args, result)}
-      name={name}
-      resetKey={args}
+      name={toolCallName(name)}
+      resetKey={toolCallInput(args, result)}
     >
       <ToolPlaceContext.Provider value={place}>
         {/*
@@ -2600,43 +2612,103 @@ const ToolRow = memo(function ToolRow({
   const [only] = steps;
   const isDrawn = useDrawnTool();
   useReportsDesktopActivity(steps, active);
+  /*
+   * A ROW THAT THROWS IS ITS CALLS' PLAIN LINES, not the conversation's error screen. Only a lone
+   * call's own card had a boundary, and a lone call on an app became a step row (`drawnAsSteps`), so
+   * a throw anywhere in a row of steps took the whole conversation down with it.
+   */
+  const plain = steps.map((step) => ({
+    id: step.toolCall.id,
+    name: step.toolCall.function.name,
+    args: step.toolCall.function.arguments,
+    result: step.result,
+  }));
   return (
     <TurnInFlightContext.Provider value={inFlight}>
-      <Arriving>
-        {only &&
-        !workAlone &&
-        !drawnAsSteps(steps, isDrawn, {
-          folds: Boolean(folds),
-          openAmongRows: Boolean(expanded && folds),
-        }) ? (
-          <ArgumentsArrivingContext.Provider value={active}>
-            <LineWaiting.Provider value={thinking}>
-              <ToolCallBody
-                args={only.toolCall.function.arguments}
-                latest={latest}
-                name={only.toolCall.function.name}
-                result={only.result}
-                spokeAfter={spokeAfter}
-                toolCallId={only.toolCall.id}
-              />
-            </LineWaiting.Provider>
-          </ArgumentsArrivingContext.Provider>
-        ) : !expanded && steps.every(isSubtaskCall) ? (
-          // Subtasks are rows of their own, each opened to its steps (`SubtaskRows`).
-          <SubtaskRows active={active} group={{ kind: "tools", id, steps }} />
-        ) : (
-          <ToolActivity
-            active={active}
-            expanded={expanded}
-            group={{ kind: "tools", id, steps }}
-            recovered={recovered}
-            {...(thinking ? { thinking } : {})}
-          />
-        )}
-      </Arriving>
+      <ToolRenderBoundary
+        fallback={<PlainToolLines steps={plain} />}
+        final={plain.every((step) => toolCallFinal(step.args, step.result))}
+        name={only ? toolCallName(only.toolCall.function.name) : ""}
+        resetKey={plain
+          .map(
+            (step) =>
+              `${step.id}\u0001${toolCallInput(step.args, step.result)}`,
+          )
+          .join("\u0002")}
+      >
+        <Arriving>
+          {only &&
+          !workAlone &&
+          !drawnAsSteps(steps, isDrawn, {
+            folds: Boolean(folds),
+            openAmongRows: Boolean(expanded && folds),
+          }) ? (
+            <ArgumentsArrivingContext.Provider value={active}>
+              <LineWaiting.Provider value={thinking}>
+                <ToolCallBody
+                  args={only.toolCall.function.arguments}
+                  latest={latest}
+                  name={only.toolCall.function.name}
+                  result={only.result}
+                  spokeAfter={spokeAfter}
+                  toolCallId={only.toolCall.id}
+                />
+              </LineWaiting.Provider>
+            </ArgumentsArrivingContext.Provider>
+          ) : !expanded && steps.every(isSubtaskCall) ? (
+            // Subtasks are rows of their own, each opened to its steps (`SubtaskRows`).
+            <SubtaskRows active={active} group={{ kind: "tools", id, steps }} />
+          ) : (
+            <ToolActivity
+              active={active}
+              expanded={expanded}
+              group={{ kind: "tools", id, steps }}
+              recovered={recovered}
+              {...(thinking ? { thinking } : {})}
+            />
+          )}
+        </Arriving>
+      </ToolRenderBoundary>
     </TurnInFlightContext.Provider>
   );
 }, sameToolRow);
+
+/**
+ * Calls drawn as their plain lines, each in a boundary of its own: what a card or a row of steps
+ * that threw is drawn as. A line that fails too is the failure line, named as the app names it.
+ */
+function PlainToolLines({
+  steps,
+  place,
+}: {
+  steps: readonly {
+    id: string;
+    name: string;
+    args: string;
+    result: string | undefined;
+  }[];
+  place?: CardPlace;
+}) {
+  return (
+    <div className="flex flex-col">
+      {steps.map((step) => (
+        <ToolRenderBoundary
+          final={toolCallFinal(step.args, step.result)}
+          key={step.id}
+          name={toolCallName(step.name)}
+          resetKey={toolCallInput(step.args, step.result)}
+        >
+          <ServerToolLine
+            args={step.args}
+            name={step.name}
+            {...(place ? { place } : {})}
+            {...(step.result === undefined ? {} : { result: step.result })}
+          />
+        </ToolRenderBoundary>
+      ))}
+    </div>
+  );
+}
 
 /**
  * A tool the runtime executed, drawn for the person watching.

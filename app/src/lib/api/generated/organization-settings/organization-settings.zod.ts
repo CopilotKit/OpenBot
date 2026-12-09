@@ -85,6 +85,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId.",
       ),
+    midTurnMessages: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then.",
+      ),
     mobileConnections: zod
       .boolean()
       .optional()

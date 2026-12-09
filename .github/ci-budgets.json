@@ -1,6 +1,6 @@
 {
   "limits": {
-    "pull request jobs": 82,
+    "pull request jobs": 84,
     "time limit": 30,
     "slowest job": 8,
     "run": 11,
@@ -8,7 +8,7 @@
       "ci.yml/component-dockerfiles": 15,
       "desktop-build.yml/app": 3,
       "desktop-upgrade.yml/upgrade": 1,
-      "model-lock.yml/check": 14
+      "model-lock.yml/check": 15
     }
   },
   "CI": {
@@ -35,6 +35,7 @@
       "python harness (agent-llamaindex)": 5,
       "python harness (agent-agno)": 5,
       "python harness (agent-strands)": 5,
+      "python harness (agent-strands-harness)": 5,
       "python harness (agent-pydantic-ai)": 5,
       "python harness (agent-adk)": 5,
       "python harness (agent-antigravity)": 5,

@@ -918,6 +918,7 @@ jobs:
             app/tests/self-contained-account-menu.test.tsx
             app/tests/send-paints-at-once-browser.test.tsx
             app/tests/service-terms.test.tsx
+            app/tests/settings-admin-switch-browser.test.tsx
             app/tests/settings-switches-at-once-browser.test.tsx
             app/tests/settings-tool-cards-admin-layout.test.tsx
             app/tests/settings-tool-cards-bots-layout.test.tsx
@@ -951,6 +952,7 @@ jobs:
             app/tests/teams-presses-at-once-browser.test.tsx
             app/tests/token-usage-screens-layout.test.tsx
             app/tests/too-many-follow-ups.test.tsx
+            app/tests/tool-card-fails-browser.test.tsx
             app/tests/transcript-table-end.test.tsx
             app/tests/trusted-types-build.test.ts
             app/tests/trusted-types.test.ts
@@ -1317,6 +1319,7 @@ jobs:
           - agent-llamaindex
           - agent-agno
           - agent-strands
+          - agent-strands-harness
           - agent-pydantic-ai
           - agent-adk
           - agent-antigravity

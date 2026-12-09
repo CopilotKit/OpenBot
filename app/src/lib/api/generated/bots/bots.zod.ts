@@ -428,6 +428,7 @@ export const CreateBotBody = zod
         "claude-agent-sdk",
         "openai-agents-sdk",
         "strands",
+        "strands-harness",
         "ag2",
         "langroid",
         "mastra",

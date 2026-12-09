@@ -27158,6 +27158,110 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/mid-turn-messages:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      tags:
+        - Conversations
+      operationId: sendMidTurnMessage
+      summary: Tell a working Bot something without stopping it
+      description: 'Hand the Bot a message while it is working on a turn in the conversation, as Claude Code and Codex take a message typed mid-turn. The turn is not stopped. At the Bot''s next step, once the calls it is making have answered and before its model is asked again, the message goes into the conversation as the caller''s, after that step, and the Bot reads it and carries on with it in front of it. The message''s id in the conversation is mid-turn- followed by the id given here, and its state turns to read. A turn that ends before another step leaves the message unread, and withdrawMidTurnMessage then answers returned: send it as a message of its own. A Bot whose steps OpenBot cannot see (one that calls none of OpenBot''s tools) never reads one, so its messages always come back that way. Only a person in the conversation may send one, into their own thread there, and only while a run of theirs is going there (409 otherwise, and in a group conversation). The same id sent twice is the same message. A client sends one only where getDeployment says midTurnMessages.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMidTurnMessageRequest'
+            examples:
+              correction:
+                $ref: '#/components/examples/SendMidTurnMessageRequestExample'
+      responses:
+        '202':
+          description: The message waits for the Bot's next step.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MidTurnMessageResponse'
+              examples:
+                waiting:
+                  $ref: '#/components/examples/MidTurnMessageWaitingExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationNotWorking'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/mid-turn-messages/{midTurnMessageId}/withdraw:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/MidTurnMessageId'
+    post:
+      tags:
+        - Conversations
+      operationId: withdrawMidTurnMessage
+      summary: Take back a message a working Bot hasn't read yet
+      description: 'Take back a message sent with sendMidTurnMessage, and say what became of it. returned: no step of the Bot''s read it, and it never will; it is the caller''s again, to send as a message of its own or to drop. read: the Bot already read it at one of its steps, and it is in the conversation; there is nothing to take back. A client asks this when the turn ends, for every message still waiting, and when the person removes one or sends it now. Asking twice is harmless. Only the person who sent it may ask.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: What became of the message.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MidTurnMessageResponse'
+              examples:
+                returned:
+                  $ref: '#/components/examples/MidTurnMessageReturnedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/MidTurnMessageNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/conversations/{conversationId}/approvals:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -33287,6 +33391,17 @@ components:
         maxLength: 256
         pattern: \S
       example: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+    MidTurnMessageId:
+      name: midTurnMessageId
+      in: path
+      required: true
+      description: The message's id, as sendMidTurnMessage was given it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: ^[A-Za-z0-9_-]+$
+      example: 3c9e1f2a-8b7d-4e6f-a1b2-c3d4e5f6a7b8
     WebPushSubscriptionId:
       name: subscriptionId
       in: path
@@ -34006,6 +34121,7 @@ components:
             - claude-agent-sdk
             - openai-agents-sdk
             - strands
+            - strands-harness
             - ag2
             - langroid
             - mastra
@@ -35095,6 +35211,9 @@ components:
         conversationBotChange:
           type: boolean
           description: Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId.
+        midTurnMessages:
+          type: boolean
+          description: Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then.
         mobileConnections:
           type: boolean
           description: Whether an app's sign-in page can send the person back to OpenBot Mobile (returnTo mobile on connectApp), so the phone can connect their apps. Absent from a server older than it.
@@ -52768,6 +52887,7 @@ components:
         - claude-agent-sdk
         - openai-agents-sdk
         - strands
+        - strands-harness
         - ag2
         - langroid
         - mastra
@@ -53543,6 +53663,50 @@ components:
       properties:
         run:
           $ref: '#/components/schemas/ConversationRun'
+    SendMidTurnMessageRequest:
+      type: object
+      required:
+        - id
+        - text
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: ^[A-Za-z0-9_-]+$
+          description: The caller's own id for the message, so sending it again is the same message. The conversation names the message mid-turn- followed by this id once the Bot reads it.
+        text:
+          type: string
+          description: The message, in the caller's words.
+          minLength: 1
+          maxLength: 16000
+          pattern: \S
+    MidTurnMessage:
+      type: object
+      description: A message handed to a working Bot, and what became of it.
+      required:
+        - id
+        - state
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The id the message was sent with.
+        state:
+          type: string
+          x-extensible-enum:
+            - waiting
+            - read
+            - returned
+          description: 'waiting: the Bot has not reached its next step yet. read: the Bot read it at one of its steps, and the conversation holds it. returned: nothing read it and nothing will; it is the caller''s again.'
+    MidTurnMessageResponse:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          $ref: '#/components/schemas/MidTurnMessage'
     WebPushKey:
       type: object
       required:
@@ -64532,6 +64696,48 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    ConversationNotWorking:
+      description: No run of the caller's is going in the conversation, or it is a group conversation, which has no single thread of theirs. Send the message as a message of its own. Or the Idempotency-Key was already used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notWorking:
+              value:
+                type: https://open.bot/errors/conversation-not-working
+                title: The Bot isn't working on anything.
+                status: 409
+                detail: The Bot isn't working on anything here. Send it as a message.
+                code: CONVERSATION_NOT_WORKING
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    MidTurnMessageNotFound:
+      description: The conversation does not exist, or the caller is not in it, or the caller sent no message by that id there.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/mid-turn-message-not-found
+                title: Message not found.
+                status: 404
+                detail: Couldn't find that message in this conversation.
+                code: MID_TURN_MESSAGE_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     InvalidWebPushSubscription:
       description: The request doesn't match the API, or the endpoint is not a browser push service's address.
       headers:
@@ -71451,6 +71657,23 @@ components:
           id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
           outcome: null
           endedAt: null
+    SendMidTurnMessageRequestExample:
+      summary: A correction typed while the Bot works
+      value:
+        id: 3c9e1f2a-8b7d-4e6f-a1b2-c3d4e5f6a7b8
+        text: Use the Q3 numbers, not Q2.
+    MidTurnMessageWaitingExample:
+      summary: Waiting for the Bot's next step
+      value:
+        message:
+          id: 3c9e1f2a-8b7d-4e6f-a1b2-c3d4e5f6a7b8
+          state: waiting
+    MidTurnMessageReturnedExample:
+      summary: The turn ended before the Bot read it
+      value:
+        message:
+          id: 3c9e1f2a-8b7d-4e6f-a1b2-c3d4e5f6a7b8
+          state: returned
     ConversationApprovalPageExample:
       summary: One conversation's only approval, answered, on the last page.
       value:
