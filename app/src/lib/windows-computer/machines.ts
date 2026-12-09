@@ -48,13 +48,10 @@ export function windowsMachinesQueryOptions() {
       });
       return { machines, creation: creation as WindowsMachines["creation"] };
     },
-    // A computer still being made, woken or removed changes without anyone acting: follow it until it settles.
+    // A computer still being made or removed changes without anyone acting: follow it until it settles.
     refetchInterval: (query) =>
       query.state.data?.machines.some(
-        (m) =>
-          m.state === "creating" ||
-          m.state === "waking" ||
-          (m.state === "removing" && !m.error),
+        (m) => m.state === "creating" || (m.state === "removing" && !m.error),
       )
         ? 15_000
         : false,

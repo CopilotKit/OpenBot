@@ -9,10 +9,6 @@ import {
 } from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-parts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  asleepOrStarting,
-  WindowsComputerAsleep,
-} from "@/components/windows-computer/windows-computer-asleep";
 import { WindowsComputerView } from "@/components/windows-computer/windows-computer-page";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import {
@@ -124,8 +120,6 @@ function WindowsComputerPanel() {
         <PageEmpty icon={IconDeviceDesktopOff} title="No Windows computers">
           Windows computers aren't on for this OpenBot.
         </PageEmpty>
-      ) : asleepOrStarting(computer.data) ? (
-        <WindowsComputerAsleep computer={computer.data} />
       ) : !computer.data.enrolled ? (
         <PageEmpty icon={IconDeviceDesktopOff} title="No Windows computer yet">
           This Bot works on your Windows computer, and you haven't connected

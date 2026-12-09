@@ -25,6 +25,7 @@ import { HostTokenPage } from "@/components/manage/host-token-page";
 import { PluginPage } from "@/components/manage/plugin-page";
 import { agentKeys } from "@/lib/agents/queries";
 import { ReplaceAppBody } from "@/lib/api/generated/apps/apps.zod";
+import type { UpdateAppRequest } from "@/lib/api/generated/model";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
@@ -35,6 +36,7 @@ import {
   appBody,
   type TodayCatalogueItem,
   type TodayServer,
+  updateAppBody,
 } from "./apps-api";
 import {
   APP_ACCESS_REQUESTS_PATH,
@@ -100,6 +102,8 @@ let servers: TodayServer[] = [];
 /** Each replaceApp, as its app id and body. */
 const replaced: { id: string; body: Record<string, unknown> }[] = [];
 const created: unknown[] = [];
+/** Each updateApp, as its app id and body. */
+const patched: { id: string; body: UpdateAppRequest }[] = [];
 
 function refusal(detail: string) {
   return new Response(
@@ -123,6 +127,7 @@ beforeEach(() => {
   servers = [wiki];
   replaced.length = 0;
   created.length = 0;
+  patched.length = 0;
   global.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = new URL(String(input), "http://openbot.invalid").pathname;
@@ -168,6 +173,15 @@ beforeEach(() => {
         };
         servers = [...servers.filter((server) => server.id !== id), app];
         return Response.json(appBody(app));
+      }
+      // updateApp, as the server answers it: who a server added by its address is for.
+      if (method === "PATCH" && path.startsWith(`${APPS_PATH}/`)) {
+        const id = decodeURIComponent(path.slice(APPS_PATH.length + 1));
+        const body = JSON.parse(String(init?.body)) as UpdateAppRequest;
+        patched.push({ id, body });
+        const standing = servers.find((server) => server.id === id);
+        if (!standing) return Response.json({}, { status: 404 });
+        return Response.json(updateAppBody(standing, body));
       }
       const call = connectionsCall(input, init);
       if (call?.operation === "list") return connectionPage([]);
@@ -406,6 +420,12 @@ describe("Add custom MCP: a server reached as the person asking", () => {
     );
     expect(ReplaceAppBody.safeParse(replaced[0]?.body).success).toBe(true);
     expect(created).toEqual([]);
+    // replaceApp takes no visibility: Just me, left chosen, is made next.
+    await waitFor(() =>
+      expect(patched).toEqual([
+        { id: "orders-2", body: { visibility: "private" } },
+      ]),
+    );
     await waitFor(() =>
       expect(history.location.pathname).toBe("/admin/plugins"),
     );

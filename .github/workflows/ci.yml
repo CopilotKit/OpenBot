@@ -540,7 +540,6 @@ jobs:
             app/tests/bot-screen-record-layout.test.tsx
             app/tests/boundaries-screens-layout.test.tsx
             app/tests/checkbox-contrast.test.tsx
-            app/tests/chief-of-staff-layout.test.tsx
             app/tests/compact-avatar-layout.test.tsx
             app/tests/composer-bot-switcher-layout.test.tsx
             app/tests/composer-dictation-notice-layout.test.tsx
@@ -796,6 +795,7 @@ jobs:
             app/tests/artifact-kinds-browser.test.tsx
             app/tests/artifact-page-stays-in-frame-browser.test.ts
             app/tests/artifact-page-storage-browser.test.ts
+            app/tests/artifact-panel-resize-browser.test.tsx
             app/tests/artifact-sharing-screens-layout.test.tsx
             app/tests/artifact-sign-in-refusal-browser.test.tsx
             app/tests/artifact-tool-cards-browser.test.tsx
@@ -828,6 +828,7 @@ jobs:
             app/tests/canvas-colour-read.test.tsx
             app/tests/card-after-steps-layout.test.tsx
             app/tests/carry-on-carried-turn-browser.test.tsx
+            app/tests/chief-of-staff-layout.test.tsx
             app/tests/chunk-recovery.test.tsx
             app/tests/command-card-layout.test.tsx
             app/tests/component-bots-layout.test.tsx
@@ -856,6 +857,7 @@ jobs:
             app/tests/desktop-versions.test.tsx
             app/tests/desktop-window-sign-in.test.tsx
             app/tests/detail-pane-resize-browser.test.tsx
+            app/tests/diff-in-chat-browser.test.ts
             app/tests/failed-send-alone-browser.test.tsx
             app/tests/failed-send-browser.test.tsx
             app/tests/finished-run-no-stopped-notice-browser.test.tsx
@@ -888,6 +890,7 @@ jobs:
             app/tests/offer-model-choice-card-layout.test.tsx
             app/tests/offline-conversation-layout.test.tsx
             app/tests/older-safari-build.test.ts
+            app/tests/one-card-per-artifact-browser.test.tsx
             app/tests/one-press-connect-layout.test.tsx
             app/tests/organization-held-actions.test.tsx
             app/tests/organization-held-recovery.test.tsx

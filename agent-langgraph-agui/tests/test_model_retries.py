@@ -59,11 +59,8 @@ def environment(monkeypatch):
     ]:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)
-    from langchain_openai.chat_models import _client_utils
-
-    _client_utils._cached_async_httpx_client.cache_clear()
+    # No pooled async client to clear: since langchain-openai 1.8.2 every model builds its own.
     yield
-    _client_utils._cached_async_httpx_client.cache_clear()
 
 
 # What each provider says, verbatim in shape: status, body and headers.

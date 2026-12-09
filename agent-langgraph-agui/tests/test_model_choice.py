@@ -55,11 +55,10 @@ def environment(monkeypatch):
     monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)
     from langchain_openai.chat_models import _client_utils
 
-    # One pooled HTTP client per base URL, per process: never one from another test's loop.
-    _client_utils._cached_async_httpx_client.cache_clear()
+    # One pooled sync HTTP client per base URL, per process: never one from another test. (Each
+    # model builds its own async client since langchain-openai 1.8.2.)
     _client_utils._cached_sync_httpx_client.cache_clear()
     yield
-    _client_utils._cached_async_httpx_client.cache_clear()
     _client_utils._cached_sync_httpx_client.cache_clear()
 
 

@@ -19,7 +19,10 @@ paths:
         directory, and servers added by their address. Each organization has
         its own apps, and an app added in one is not in another. Each app
         comes with the actions it offers and the Bots that may use each one.
-        Any member of the organization may read them. Ordered by title, ignoring case, then by id. A missing cursor
+        Any member of the organization may read them. A server added just
+        for the person who added it (visibility private) is listed to that
+        person alone, and to nobody else, admins included.
+        Ordered by title, ignoring case, then by id. A missing cursor
         starts at the first page and nextCursor null ends the list.
       security:
         - webSession: []
@@ -65,17 +68,26 @@ paths:
         Add an app in one of two ways. With from=directory, add an entry of
         listAppDirectory: a catalogue entry, with the instance host or vault
         credential it needs, or an app from the wider directory. With
-        from=address, add a server by its HTTPS address. The app is added for
-        everyone in the organization. While the organization's apps are open
-        (getAppsSetting), any member may add one, in the same press that
-        connects it; where they're locked down only an administrator may, and
-        anybody else is answered 403 PERMISSION_DENIED. Either way only an
+        from=address, add a server by its HTTPS address. An app from the
+        directory is added for everyone in the organization. A server added
+        by its address is added for whoever its visibility names: just the
+        person adding it and their Bots (private), or everyone in the
+        organization (public). Only an administrator may add one for
+        everyone; anybody else asking for public is answered 403
+        PERMISSION_DENIED. Left out, visibility is public for an
+        administrator and private for anybody else. While the organization's
+        apps are open (getAppsSetting), any member may add one, in the same
+        press that connects it; where they're locked down only an
+        administrator may, and anybody else is answered 403
+        PERMISSION_DENIED. Either way only an
         administrator gives a server a key that everyone's Bots use (token),
         or adds an app that needs what only an administrator can enter. OpenBot
         asks a server added by its address how it is reached first. It refuses
         an address the MCP allowlist doesn't approve, a server that needs a key
-        nobody gave, and an address already added, naming that app in the
-        problem's appId. A server that signs each person in answers with signIn true, and
+        nobody gave, and an address already added for everyone or by the
+        caller, naming that app in the problem's appId. Another person's
+        private server at the same address is never named, and doesn't stop
+        the add. A server that signs each person in answers with signIn true, and
         each person then connects their own account. Answers 201 with the app.
         Adding a directory entry that is already added updates that app with
         what the request names, and answers it the same way. An entry
@@ -293,8 +305,16 @@ paths:
     patch:
       tags: [Apps]
       operationId: updateApp
-      summary: Change who may give an app to a Bot, or give it to every Bot
+      summary: Change who may give an app to a Bot, give it to every Bot, or change who it's for
       description: >-
+        visibility changes who a server added by its address is for. private
+        makes it just the caller's: every other person's connection to it is
+        ended, and it is taken from every Bot the caller doesn't own. The
+        person who added it may, and an administrator may for a server added
+        for everyone; while the organization's apps are locked down, only an
+        administrator. public adds it for everyone in the organization, and
+        only an administrator may. Changing who it's for never removes it.
+        Refused for any other app. Recorded on the audit trail.
         Change who may give the app to a Bot: any Bot's owner, for their own
         Bot (any), only an administrator (admin), or null for the default
         (AppOwnerGrants). Recorded on the audit trail. When owners stop
@@ -303,7 +323,7 @@ paths:
         to keep or take back. everyBot gives the app to every Bot in the
         organization, Bots made later included, or takes back what giving it
         to every Bot gave, with one row on the audit trail for the change.
-        Only an administrator may.
+        Only an administrator may change ownerGrants or everyBot.
       security:
         - webSession: []
         - appOAuth: [apps:write]
@@ -326,6 +346,10 @@ paths:
               everyBot:
                 value:
                   everyBot: true
+              justMe:
+                summary: Make a server added by its address just yours.
+                value:
+                  visibility: private
       responses:
         '200':
           description: The changed app.
@@ -371,6 +395,9 @@ paths:
         the job. Routines can't be removed. An administrator of the
         organization may. While the organization's apps are open, so may the
         member who added the app, as addedBy records them. Nobody else may.
+        A private server is removed only for the one person it is for, and
+        only they may remove it, whether or not apps are locked down: it is
+        not found for anybody else.
       security:
         - webSession: []
         - appOAuth: [apps:write]
@@ -1006,6 +1033,7 @@ components:
         - ownerGrantsChosen
         - everyBot
         - addedBy
+        - visibility
         - toolsRefreshedAt
         - lastError
         - skippedTools
@@ -1119,6 +1147,8 @@ components:
         addedBy:
           type: [string, 'null']
           description: The email address of whoever added the app, where OpenBot knows it.
+        visibility:
+          $ref: '#/components/schemas/AppVisibilityAnswer'
         toolsRefreshedAt:
           type: [string, 'null']
           format: date-time
@@ -1266,6 +1296,25 @@ components:
             token. A header HTTP itself uses (Host, Content-Length, Cookie,
             Connection, Transfer-Encoding and the like) is refused. Absent, the
             key is sent as Authorization: Bearer.
+        visibility:
+          $ref: '#/components/schemas/AppVisibility'
+    AppVisibility:
+      type: string
+      enum: [private, public]
+      description: >-
+        Who a server added by its address is for: just the person who added
+        it and their Bots (private), or everyone in the organization
+        (public). Only an administrator may make a server public. Left out
+        when adding, public for an administrator and private for anybody
+        else.
+    AppVisibilityAnswer:
+      type: string
+      x-extensible-enum: [private, public]
+      description: >-
+        Who the app is for, as the server answers it: just the person who
+        added it and their Bots (private), or everyone in the organization
+        (public). Every app from the catalogue or the directory is public.
+        The list can grow: a client reads a value it doesn't know as public.
     CreateAppRequest:
       description: An entry of the app directory, or a server by its address.
       oneOf:
@@ -1398,6 +1447,8 @@ components:
             What a Bot was given any other way stays. Routines and OpenBot
             settings are every Bot's already: true changes nothing, and false
             is refused.
+        visibility:
+          $ref: '#/components/schemas/AppVisibility'
     AppAccountMode:
       type: string
       enum: [personal, shared]
@@ -2074,6 +2125,7 @@ components:
         ownerGrantsChosen: admin
         everyBot: true
         addedBy: dana.whitfield@acme.com
+        visibility: public
         toolsRefreshedAt: '2026-11-14T09:00:00.000Z'
         lastError: null
         skippedTools: []
@@ -2112,6 +2164,7 @@ components:
         ownerGrantsChosen: null
         everyBot: false
         addedBy: sam.okafor@acme.com
+        visibility: private
         toolsRefreshedAt: '2026-11-14T09:05:00.000Z'
         lastError: null
         skippedTools: []
@@ -2150,6 +2203,7 @@ components:
             ownerGrantsChosen: null
             everyBot: false
             addedBy: sam.okafor@acme.com
+            visibility: private
             toolsRefreshedAt: '2026-11-14T09:05:00.000Z'
             lastError: null
             skippedTools: []
@@ -2178,6 +2232,7 @@ components:
             ownerGrantsChosen: admin
             everyBot: false
             addedBy: dana.whitfield@acme.com
+            visibility: public
             toolsRefreshedAt: '2026-11-14T09:00:00.000Z'
             lastError: null
             skippedTools: []

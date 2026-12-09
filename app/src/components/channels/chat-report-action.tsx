@@ -42,7 +42,8 @@ function ReportAction({ path, report }: { path: string; report: ChatReport }) {
   const link = (
     <Link
       to="/report-a-bug"
-      search={{ from: path }}
+      // A reply's report goes back to the reply; a stopped run's, to the end, where its notice is.
+      search={stopped ? { from: path } : { from: path, at: report.messageId }}
       state={{
         reportError: {
           summary: stopped

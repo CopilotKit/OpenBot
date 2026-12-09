@@ -16,7 +16,7 @@ info:
 
     An organization can require its members to sign in through their company's identity provider. A member who hasn't is held out of it: every operation under its address answers 403 with the code SSO_REQUIRED (category permission, not retryable), whose detail tells them to sign in with their work email. getCompanySignIn alone still answers, and says which providers they can use.
 
-    Every signed-in operation can answer 429 with the code RATE_LIMITED (category rate_limit, retryable) when the caller, a person, an API key or an organization, asks faster than this OpenBot answers for it. Wait the whole seconds its Retry-After header gives, then try again.
+    Every signed-in operation can answer 429 with the code RATE_LIMITED (category rate_limit, retryable) when the caller, a person, an API key or an organization, asks faster than this OpenBot answers for it. Wait the whole seconds its Retry-After header gives, then try again. The limit is counted in fixed windows: a client asking steadily below it is never refused, however long it runs. An answer under /api/v2 that the limit counted says what is left of the caller's window in `X-RateLimit-Limit` (the requests the window lets through), `X-RateLimit-Remaining` (how many are left) and `X-RateLimit-Reset` (when it starts again, in seconds since the Unix epoch), and so does the 429 it refuses with. An OpenBot of several servers counts on each, so the numbers are the server's that answered.
 
     OpenBot's own apps name themselves on every request in the header `OpenBot-Client`: `<kind>/<version>`, where kind is web, desktop, mobile or recorder, such as `OpenBot-Client: desktop/1.1.0`. A header may name more than one, separated by spaces: OpenBot Desktop adds its own to the one its window's page sent. getDeployment says which API versions this OpenBot serves and the oldest release of each app it serves (minimumClients). Every other operation under /api/v2 refuses an app older than that with 400 and the code CLIENT_UPDATE_REQUIRED, whose problem names the app (client) and its minimum (minimumVersion) and whose detail tells the person to update OpenBot. When that minimum was raised because of a security problem in older releases, the problem also says security: true, and getDeployment lists it under securityMinimumClients. A program of your own need not send the header; without it nothing is refused for a version.
 
@@ -6558,7 +6558,7 @@ paths:
         - Apps
       operationId: listApps
       summary: List the apps added here
-      description: 'Return one page of the apps the organization has added for its Bots: the ones from OpenBot''s catalogue, the ones added from the app directory, and servers added by their address. Each organization has its own apps, and an app added in one is not in another. Each app comes with the actions it offers and the Bots that may use each one. Any member of the organization may read them. Ordered by title, ignoring case, then by id. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the apps the organization has added for its Bots: the ones from OpenBot''s catalogue, the ones added from the app directory, and servers added by their address. Each organization has its own apps, and an app added in one is not in another. Each app comes with the actions it offers and the Bots that may use each one. Any member of the organization may read them. A server added just for the person who added it (visibility private) is listed to that person alone, and to nobody else, admins included. Ordered by title, ignoring case, then by id. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -6601,7 +6601,7 @@ paths:
         - Apps
       operationId: createApp
       summary: Add an app
-      description: 'Add an app in one of two ways. With from=directory, add an entry of listAppDirectory: a catalogue entry, with the instance host or vault credential it needs, or an app from the wider directory. With from=address, add a server by its HTTPS address. The app is added for everyone in the organization. While the organization''s apps are open (getAppsSetting), any member may add one, in the same press that connects it; where they''re locked down only an administrator may, and anybody else is answered 403 PERMISSION_DENIED. Either way only an administrator gives a server a key that everyone''s Bots use (token), or adds an app that needs what only an administrator can enter. OpenBot asks a server added by its address how it is reached first. It refuses an address the MCP allowlist doesn''t approve, a server that needs a key nobody gave, and an address already added, naming that app in the problem''s appId. A server that signs each person in answers with signIn true, and each person then connects their own account. Answers 201 with the app. Adding a directory entry that is already added updates that app with what the request names, and answers it the same way. An entry listAppDirectory offers as a sign-in in place of its key (keyVersion) is added as that sign-in; with connectsWith key it is added with its key instead, as its own app, and each person then connects it with their key. A repeated request with the same Idempotency-Key and body returns the first result.'
+      description: 'Add an app in one of two ways. With from=directory, add an entry of listAppDirectory: a catalogue entry, with the instance host or vault credential it needs, or an app from the wider directory. With from=address, add a server by its HTTPS address. An app from the directory is added for everyone in the organization. A server added by its address is added for whoever its visibility names: just the person adding it and their Bots (private), or everyone in the organization (public). Only an administrator may add one for everyone; anybody else asking for public is answered 403 PERMISSION_DENIED. Left out, visibility is public for an administrator and private for anybody else. While the organization''s apps are open (getAppsSetting), any member may add one, in the same press that connects it; where they''re locked down only an administrator may, and anybody else is answered 403 PERMISSION_DENIED. Either way only an administrator gives a server a key that everyone''s Bots use (token), or adds an app that needs what only an administrator can enter. OpenBot asks a server added by its address how it is reached first. It refuses an address the MCP allowlist doesn''t approve, a server that needs a key nobody gave, and an address already added for everyone or by the caller, naming that app in the problem''s appId. Another person''s private server at the same address is never named, and doesn''t stop the add. A server that signs each person in answers with signIn true, and each person then connects their own account. Answers 201 with the app. Adding a directory entry that is already added updates that app with what the request names, and answers it the same way. An entry listAppDirectory offers as a sign-in in place of its key (keyVersion) is added as that sign-in; with connectsWith key it is added with its key instead, as its own app, and each person then connects it with their key. A repeated request with the same Idempotency-Key and body returns the first result.'
       security:
         - webSession: []
         - appOAuth:
@@ -6798,8 +6798,8 @@ paths:
       tags:
         - Apps
       operationId: updateApp
-      summary: Change who may give an app to a Bot, or give it to every Bot
-      description: 'Change who may give the app to a Bot: any Bot''s owner, for their own Bot (any), only an administrator (admin), or null for the default (AppOwnerGrants). Recorded on the audit trail. When owners stop deciding, the approvals to use the app''s shared account that their gifts made are withdrawn. What they gave stays, for an administrator to keep or take back. everyBot gives the app to every Bot in the organization, Bots made later included, or takes back what giving it to every Bot gave, with one row on the audit trail for the change. Only an administrator may.'
+      summary: Change who may give an app to a Bot, give it to every Bot, or change who it's for
+      description: 'visibility changes who a server added by its address is for. private makes it just the caller''s: every other person''s connection to it is ended, and it is taken from every Bot the caller doesn''t own. The person who added it may, and an administrator may for a server added for everyone; while the organization''s apps are locked down, only an administrator. public adds it for everyone in the organization, and only an administrator may. Changing who it''s for never removes it. Refused for any other app. Recorded on the audit trail. Change who may give the app to a Bot: any Bot''s owner, for their own Bot (any), only an administrator (admin), or null for the default (AppOwnerGrants). Recorded on the audit trail. When owners stop deciding, the approvals to use the app''s shared account that their gifts made are withdrawn. What they gave stays, for an administrator to keep or take back. everyBot gives the app to every Bot in the organization, Bots made later included, or takes back what giving it to every Bot gave, with one row on the audit trail for the change. Only an administrator may change ownerGrants or everyBot.'
       security:
         - webSession: []
         - appOAuth:
@@ -6823,6 +6823,10 @@ paths:
               everyBot:
                 value:
                   everyBot: true
+              justMe:
+                summary: Make a server added by its address just yours.
+                value:
+                  visibility: private
       responses:
         '200':
           description: The changed app.
@@ -6859,7 +6863,7 @@ paths:
         - Apps
       operationId: deleteApp
       summary: Remove an app
-      description: Remove an app for everybody in the organization. Every member's connection to it is ended, at the app's own service too, every Bot stops being able to use its actions, and a server's key is retired. Recorded on the audit trail. Removing can stop partway when the service behind the app doesn't answer. The app then stays, and removing it again is safe and finishes the job. Routines can't be removed. An administrator of the organization may. While the organization's apps are open, so may the member who added the app, as addedBy records them. Nobody else may.
+      description: 'Remove an app for everybody in the organization. Every member''s connection to it is ended, at the app''s own service too, every Bot stops being able to use its actions, and a server''s key is retired. Recorded on the audit trail. Removing can stop partway when the service behind the app doesn''t answer. The app then stays, and removing it again is safe and finishes the job. Routines can''t be removed. An administrator of the organization may. While the organization''s apps are open, so may the member who added the app, as addedBy records them. Nobody else may. A private server is removed only for the one person it is for, and only they may remove it, whether or not apps are locked down: it is not found for anybody else.'
       security:
         - webSession: []
         - appOAuth:
@@ -21869,84 +21873,6 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
-  /api/v2/organizations/{organizationId}/windows-computer/wake:
-    parameters:
-      - $ref: '#/components/parameters/OrganizationId'
-    post:
-      tags:
-        - Windows computer
-      operationId: wakeWindowsComputer
-      summary: Wake the Windows computer
-      description: |-
-        Start the Windows computer OpenBot manages for the caller when it is asleep (machine.state sleeping), then wait up to 45 seconds for its link to OpenBot to open. One already waking or still being created is not started again, only waited for. The status alone doesn't say it is awake: read available and machine.
-
-        202: it is still starting when the wait ends, whether it was asleep, waking or being created. unavailableReason is starting. Read it again with getWindowsComputer to see when it is ready.
-
-        200: there was nothing more to wait for. When its link opened, already or within the wait, available and unavailableReason are what the computer itself answers. Otherwise it is the computer as it is, not available: ready but not connected, failed, being removed, or asleep again because the start was refused or failed in the wait. In that last case machine.state is sleeping and machine.error says so, and the caller can wake it again.
-
-        503: it is asleep and this OpenBot isn't set up to start Windows computers. Nothing was started. A computer in any other state is answered as above, without that setup.
-
-        409: the Idempotency-Key was used for a different request, or the first request with it is still waiting (IDEMPOTENCY_IN_PROGRESS): try it again with the same key after Retry-After. The same key after the first answer gets that answer back, so a later wake needs a new key.
-      security:
-        - webSession: []
-        - appOAuth:
-            - computers:write
-        - apiKey: []
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
-      responses:
-        '200':
-          description: Nothing more to wait for. The Windows computer, awake when its link opened, or as it is when there was nothing to start or the start was refused or failed. Read available and machine to tell which.
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/RequestId'
-            Cache-Control:
-              $ref: '#/components/headers/PrivateNoStore'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WindowsComputer'
-              examples:
-                awake:
-                  $ref: '#/components/examples/WindowsComputerWakeAwakeExample'
-                nothingToStart:
-                  $ref: '#/components/examples/WindowsComputerWakeFailedExample'
-                startFailed:
-                  $ref: '#/components/examples/WindowsComputerWakeStartFailedExample'
-        '202':
-          description: 'The Windows computer is still starting after the wait: it is waking or still being created. It is not ready yet.'
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/RequestId'
-            Cache-Control:
-              $ref: '#/components/headers/PrivateNoStore'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WindowsComputer'
-              examples:
-                waking:
-                  $ref: '#/components/examples/WindowsComputerStartingExample'
-                creating:
-                  $ref: '#/components/examples/WindowsComputerWakeCreatingExample'
-        '400':
-          $ref: '#/components/responses/InvalidRequest'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/WindowsComputerWakeNotFound'
-        '409':
-          $ref: '#/components/responses/IdempotencyConflict'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '500':
-          $ref: '#/components/responses/ServerError'
-        '503':
-          $ref: '#/components/responses/WindowsComputerWakeUnavailable'
-        default:
-          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/windows-computer/control/take:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -31442,7 +31368,7 @@ paths:
         - Chief of Staff
       operationId: setUpChiefOfStaff
       summary: Set up a Chief of Staff
-      description: 'Make the person''s Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` applied. Refused while Proactivity is off for them.'
+      description: 'Make the person''s Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every hour unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied. Refused while Proactivity is off for them.'
       security:
         - webSession: []
         - appOAuth:
@@ -31582,6 +31508,64 @@ paths:
               examples:
                 answer:
                   $ref: '#/components/examples/ChiefOfStaffCoverageExample'
+        '400':
+          $ref: '#/components/responses/InvalidChiefOfStaff'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/schedule:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    patch:
+      tags:
+        - Chief of Staff
+      operationId: updateChiefOfStaffSchedule
+      summary: Change how often the Chief of Staff runs
+      description: 'Set the Chief of Staff''s schedule: how often it runs and has the Bots that report to it look. Those Bots look on this schedule, not their own, so this one change sets it for every one of them. A shorter schedule brings the next run forward; a longer one never pushes a run already due further out than the new schedule would.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateChiefOfStaffScheduleRequest'
+            examples:
+              request:
+                value:
+                  intervalMinutes: 240
+      responses:
+        '200':
+          description: The Chief of Staff, on its new schedule.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffState'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffStateExample'
         '400':
           $ref: '#/components/responses/InvalidChiefOfStaff'
         '401':
@@ -34011,6 +33995,24 @@ components:
         minLength: 1
         maxLength: 128
       example: req_5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+    RateLimitLimit:
+      description: How many requests the caller's window lets through on the server that answered. Sent on an answer under /api/v2 that the limit every signed-in operation has counted, and on the 429 it refuses with.
+      schema:
+        type: integer
+        minimum: 1
+      example: 40
+    RateLimitRemaining:
+      description: How many requests are left in the caller's window on the server that answered. 0 on the 429 it refuses with.
+      schema:
+        type: integer
+        minimum: 0
+      example: 39
+    RateLimitReset:
+      description: When the caller's window starts again, in seconds since the Unix epoch.
+      schema:
+        type: integer
+        minimum: 0
+      example: 1765324800
     PrivateRevalidate:
       description: 'The page is the caller''s alone. private, no-cache when the request sent If-None-Match or named a view: the caller''s own browser may keep the page only to ask with its ETag whether it changed. private, no-store otherwise, as every release before the ETag answered. The ETag, and the 304 to a request naming it, are the same either way, so a client sends If-None-Match itself from the ETag it holds rather than relying on the browser''s cache.'
       schema:
@@ -38982,11 +38984,13 @@ components:
         - cloudflare
         - trustedrouter
         - privatemode
+        - openrouter
+        - litellm
         - openai-compatible
-      description: 'The AI provider OpenBot''s Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openai-compatible: any server that speaks OpenAI''s API, at an address given. The list can grow: a client shows a provider it doesn''t know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.'
+      description: 'The AI provider OpenBot''s Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. openai-compatible: any server that speaks OpenAI''s API, at an address given. The list can grow: a client shows a provider it doesn''t know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.'
     AiConnectionLogin:
       type: string
-      description: 'How OpenBot signs in to the provider. plan: the person''s Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person''s xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.'
+      description: 'How OpenBot signs in to the provider. plan: the person''s Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, openai-compatible). oauth: the person''s xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.'
       enum:
         - plan
         - api-key
@@ -39208,7 +39212,7 @@ components:
             - type: 'null'
     AiConnectionProvider:
       type: string
-      description: 'The AI provider OpenBot''s Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openai-compatible: any server that speaks OpenAI''s API, at an address given.'
+      description: 'The AI provider OpenBot''s Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter, at its own address. litellm: a LiteLLM proxy, at the address given. openai-compatible: any server that speaks OpenAI''s API, at an address given.'
       enum:
         - openai
         - anthropic
@@ -39217,11 +39221,13 @@ components:
         - cloudflare
         - trustedrouter
         - privatemode
+        - openrouter
+        - litellm
         - openai-compatible
     AiConnectionInput:
       type: object
       additionalProperties: false
-      description: 'The connection to switch to. openai and anthropic take plan or api-key; xai takes endpoint or oauth; cloudflare takes oauth; google, trustedrouter, privatemode and openai-compatible take endpoint. Any other pair is refused: google with oauth is refused with the words of the problem sign-in-retired.'
+      description: 'The connection to switch to. openai and anthropic take plan or api-key; xai takes endpoint or oauth; cloudflare takes oauth; google, trustedrouter, privatemode, openrouter, litellm and openai-compatible take endpoint. Any other pair is refused: google with oauth is refused with the words of the problem sign-in-retired.'
       required:
         - provider
         - login
@@ -39516,6 +39522,12 @@ components:
         - any
         - admin
       description: 'Who may give the app to a Bot: any Bot''s owner, for their own Bot, or only an administrator. Unless an administrator chose, any Bot''s owner; where the organization''s apps are locked down, an administrator for any app that doesn''t run on each person''s own account.'
+    AppVisibilityAnswer:
+      type: string
+      x-extensible-enum:
+        - private
+        - public
+      description: 'Who the app is for, as the server answers it: just the person who added it and their Bots (private), or everyone in the organization (public). Every app from the catalogue or the directory is public. The list can grow: a client reads a value it doesn''t know as public.'
     AppTool:
       type: object
       description: One action an app offers.
@@ -39596,6 +39608,7 @@ components:
         - ownerGrantsChosen
         - everyBot
         - addedBy
+        - visibility
         - toolsRefreshedAt
         - lastError
         - skippedTools
@@ -39691,6 +39704,8 @@ components:
             - string
             - 'null'
           description: The email address of whoever added the app, where OpenBot knows it.
+        visibility:
+          $ref: '#/components/schemas/AppVisibilityAnswer'
         toolsRefreshedAt:
           type:
             - string
@@ -39769,6 +39784,12 @@ components:
           maxLength: 200
           pattern: \S
           description: The vault credential (createCredential) the app is reached with, for a catalogue entry reached with a key.
+    AppVisibility:
+      type: string
+      enum:
+        - private
+        - public
+      description: 'Who a server added by its address is for: just the person who added it and their Bots (private), or everyone in the organization (public). Only an administrator may make a server public. Left out when adding, public for an administrator and private for anybody else.'
     AddAppByAddress:
       type: object
       additionalProperties: false
@@ -39805,6 +39826,8 @@ components:
           maxLength: 100
           pattern: ^[!#$%&'*+.^_`|~0-9A-Za-z-]+$
           description: 'The header the key is sent in, for a server that reads its key from a header of its own, such as x-api-key, rather than Authorization. The key is sent in it as given, with no Bearer in front. Only with token. A header HTTP itself uses (Host, Content-Length, Cookie, Connection, Transfer-Encoding and the like) is refused. Absent, the key is sent as Authorization: Bearer.'
+        visibility:
+          $ref: '#/components/schemas/AppVisibility'
     CreateAppRequest:
       description: An entry of the app directory, or a server by its address.
       oneOf:
@@ -39906,6 +39929,8 @@ components:
         everyBot:
           type: boolean
           description: 'True gives the app to every Bot in the organization, and to every Bot made later. False takes back what giving it to every Bot gave. What a Bot was given any other way stays. Routines and OpenBot settings are every Bot''s already: true changes nothing, and false is refused.'
+        visibility:
+          $ref: '#/components/schemas/AppVisibility'
     AppToolPage:
       type: object
       required:
@@ -43274,7 +43299,10 @@ components:
           type: integer
           minimum: 60
           maximum: 1440
-          description: How often it runs, in minutes.
+          description: How often it runs, in minutes. While `followsChiefOfStaff` is true, it runs on the Chief of Staff's schedule instead, and this is kept for when it no longer does.
+        followsChiefOfStaff:
+          type: boolean
+          description: 'True while its Bot reports to the person''s Chief of Staff: it runs when the Chief of Staff runs, on the Chief of Staff''s schedule, not every `intervalMinutes`, and `nextRunAt` is the Chief of Staff''s next run. False, or absent from a server that predates it, when it keeps its own schedule.'
         nextRunAt:
           type: string
           format: date-time
@@ -50579,7 +50607,7 @@ components:
           description: True when a Windows computer was connected with an enrollment code and not disconnected since.
         unavailableReason:
           type: string
-          description: 'Why it isn''t available, when it isn''t: not_enrolled, not_connected, locked, secure_desktop, driver_down, stopped, unavailable, unreachable, sleeping (it is asleep) or starting (it is waking up or still being created).'
+          description: 'Why it isn''t available, when it isn''t: not_enrolled, not_connected, locked, secure_desktop, driver_down, stopped, unavailable or unreachable.'
         control:
           description: Who is using it. Null when the Windows computer did not answer.
           oneOf:
@@ -50607,16 +50635,14 @@ components:
                   x-extensible-enum:
                     - creating
                     - ready
-                    - sleeping
-                    - waking
                     - failed
                     - removing
-                  description: 'Where it is: being created, ready, asleep (sleeping), starting again (waking), failed or being removed.'
+                  description: 'Where it is: being created, ready, failed or being removed.'
                 error:
                   type:
                     - string
                     - 'null'
-                  description: 'Why creating, waking or removing it failed, when it did. A sleeping machine whose wake failed says so, and the person can wake it again. A removing machine with an error is no longer being removed: remove it again. It is null for a ready machine whose sleep failed: the person isn''t told about a failed sleep.'
+                  description: 'Why creating or removing it failed, when it did. A removing machine with an error is no longer being removed: remove it again.'
             - type: 'null'
     WindowsComputerRecordingStart:
       type: object
@@ -50731,11 +50757,9 @@ components:
           x-extensible-enum:
             - creating
             - ready
-            - sleeping
-            - waking
             - failed
             - removing
-          description: 'Where it is: being created, ready, asleep (sleeping), starting again (waking), failed or being removed.'
+          description: 'Where it is: being created, ready, failed or being removed.'
         stateSince:
           type: string
           format: date-time
@@ -50744,7 +50768,7 @@ components:
           type:
             - string
             - 'null'
-          description: 'Why creating, waking or removing it failed, when it did. A sleeping machine whose wake failed says so, and the person can wake it again. A removing machine with an error is no longer being removed: remove it again. For a ready machine it is why its last sleep failed; the person isn''t shown it.'
+          description: 'Why creating or removing it failed, when it did. A removing machine with an error is no longer being removed: remove it again.'
         createdAt:
           type: string
           format: date-time
@@ -56491,7 +56515,12 @@ components:
             - string
             - 'null'
           format: date-time
-          description: 'When it next asks every covered Bot to look: each morning in the person''s time zone. Null while Proactivity is off.'
+          description: When it next runs on its schedule and has the Bots it covers look. Null while Proactivity is off.
+        intervalMinutes:
+          type: integer
+          minimum: 60
+          maximum: 1440
+          description: 'Its schedule: how often it runs, in minutes, as a check-in''s `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every hour unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.'
         covered:
           type: integer
           minimum: 0
@@ -56545,6 +56574,11 @@ components:
       type: object
       additionalProperties: false
       properties:
+        intervalMinutes:
+          type: integer
+          minimum: 60
+          maximum: 1440
+          description: How often it runs, in minutes. Left out, every hour. For a person who has one already, left out keeps its schedule.
         coverage:
           type: array
           maxItems: 500
@@ -56630,6 +56664,17 @@ components:
           description: Every Bot the person uses, as saved. Owned Bots first, then by name.
           items:
             $ref: '#/components/schemas/ChiefOfStaffCoveredBot'
+    UpdateChiefOfStaffScheduleRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - intervalMinutes
+      properties:
+        intervalMinutes:
+          type: integer
+          minimum: 60
+          maximum: 1440
+          description: 'How often it runs, in minutes: 60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day.'
     ChiefOfStaffInstructionsSource:
       type: string
       x-extensible-enum:
@@ -57564,13 +57609,8 @@ components:
                 requestId: req_example
                 traceId: trace_example
     IdempotencyConflict:
-      description: 'The Idempotency-Key was already used for a different request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again with the same key after Retry-After).'
+      description: The Idempotency-Key was already used for a different request.
       headers:
-        Retry-After:
-          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
-          schema:
-            type: integer
-            minimum: 0
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
       content:
@@ -57587,17 +57627,6 @@ components:
                 code: IDEMPOTENCY_KEY_CONFLICT
                 category: conflict
                 retryable: false
-                requestId: req_example
-                traceId: trace_example
-            inProgress:
-              value:
-                type: https://open.bot/errors/idempotency-in-progress
-                title: The first request with that Idempotency-Key is still in progress.
-                status: 409
-                detail: The first request with that Idempotency-Key is still in progress. Retry with the same key.
-                code: IDEMPOTENCY_IN_PROGRESS
-                category: conflict
-                retryable: true
                 requestId: req_example
                 traceId: trace_example
     InvalidPerson:
@@ -58136,6 +58165,12 @@ components:
           schema:
             type: integer
             minimum: 0
+        X-RateLimit-Limit:
+          $ref: '#/components/headers/RateLimitLimit'
+        X-RateLimit-Remaining:
+          $ref: '#/components/headers/RateLimitRemaining'
+        X-RateLimit-Reset:
+          $ref: '#/components/headers/RateLimitReset'
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
       content:
@@ -63257,69 +63292,9 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
-    WindowsComputerWakeNotFound:
-      description: OpenBot doesn't manage a Windows computer for the caller (code WINDOWS_COMPUTER_NOT_FOUND), or Windows computers are not on for this OpenBot (code NOT_FOUND).
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/RequestId'
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
-          examples:
-            missing:
-              summary: OpenBot manages no Windows computer for the caller.
-              value:
-                type: https://open.bot/errors/windows-computer-not-found
-                title: Windows computer not found.
-                status: 404
-                detail: OpenBot doesn't manage a Windows computer for you.
-                code: WINDOWS_COMPUTER_NOT_FOUND
-                category: not_found
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
-            'off':
-              summary: Windows computers are off.
-              value:
-                type: https://open.bot/errors/not-found
-                title: Not found.
-                status: 404
-                detail: Windows computers aren't on for this OpenBot.
-                code: NOT_FOUND
-                category: not_found
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
-    WindowsComputerWakeUnavailable:
-      description: 'The Windows computer is asleep, and this OpenBot isn''t set up to start Windows computers. Nothing was started, and asking again won''t start it until an admin sets this OpenBot up. It is the problem creating one answers, with the same code, type and title: the same setup makes and starts them.'
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/RequestId'
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
-          examples:
-            unavailable:
-              value:
-                type: https://open.bot/errors/windows-computer-creation-unavailable
-                title: Windows computer creation is unavailable.
-                status: 503
-                detail: OpenBot can't start Windows computers now.
-                code: WINDOWS_COMPUTER_CREATION_UNAVAILABLE
-                category: dependency
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
     WindowsComputerConflict:
-      description: 'The Windows computer can''t do this now: a recording is already running, or none is, or the Windows computer refused, or OpenBot manages the caller''s Windows computer. Or the Idempotency-Key was already used for a different request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again with the same key after Retry-After).'
+      description: 'The Windows computer can''t do this now: a recording is already running, or none is, or the Windows computer refused, or OpenBot manages the caller''s Windows computer. Or the Idempotency-Key was already used for a different request.'
       headers:
-        Retry-After:
-          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
-          schema:
-            type: integer
-            minimum: 0
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
       content:
@@ -63369,17 +63344,6 @@ components:
                 code: IDEMPOTENCY_KEY_CONFLICT
                 category: conflict
                 retryable: false
-                requestId: req_example
-                traceId: trace_example
-            inProgress:
-              value:
-                type: https://open.bot/errors/idempotency-in-progress
-                title: The first request with that Idempotency-Key is still in progress.
-                status: 409
-                detail: The first request with that Idempotency-Key is still in progress. Retry with the same key.
-                code: IDEMPOTENCY_IN_PROGRESS
-                category: conflict
-                retryable: true
                 requestId: req_example
                 traceId: trace_example
     WindowsComputerUnavailable:
@@ -63503,13 +63467,8 @@ components:
                 requestId: req_example
                 traceId: trace_example
     WindowsComputerCreateConflict:
-      description: 'The person has a Windows computer already, one they connected by hand, or their account is being deleted, or OpenBot is at its Windows computer limit. Or the Idempotency-Key was already used for a different request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again with the same key after Retry-After).'
+      description: The person has a Windows computer already, one they connected by hand, or their account is being deleted, or OpenBot is at its Windows computer limit. Or the Idempotency-Key was already used for a different request.
       headers:
-        Retry-After:
-          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
-          schema:
-            type: integer
-            minimum: 0
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
       content:
@@ -63570,17 +63529,6 @@ components:
                 code: IDEMPOTENCY_KEY_CONFLICT
                 category: conflict
                 retryable: false
-                requestId: req_example
-                traceId: trace_example
-            inProgress:
-              value:
-                type: https://open.bot/errors/idempotency-in-progress
-                title: The first request with that Idempotency-Key is still in progress.
-                status: 409
-                detail: The first request with that Idempotency-Key is still in progress. Retry with the same key.
-                code: IDEMPOTENCY_IN_PROGRESS
-                category: conflict
-                retryable: true
                 requestId: req_example
                 traceId: trace_example
     WindowsComputerCreationUnavailable:
@@ -63647,13 +63595,8 @@ components:
                 requestId: req_example
                 traceId: trace_example
     WindowsComputerForgetConflict:
-      description: 'OpenBot can delete the Windows computer''s VM, so it is not forgotten: remove it instead. Nothing was done. Or the Idempotency-Key was already used for a different request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again with the same key after Retry-After).'
+      description: 'OpenBot can delete the Windows computer''s VM, so it is not forgotten: remove it instead. Nothing was done. Or the Idempotency-Key was already used for a different request.'
       headers:
-        Retry-After:
-          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
-          schema:
-            type: integer
-            minimum: 0
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
       content:
@@ -63681,17 +63624,6 @@ components:
                 code: IDEMPOTENCY_KEY_CONFLICT
                 category: conflict
                 retryable: false
-                requestId: req_example
-                traceId: trace_example
-            inProgress:
-              value:
-                type: https://open.bot/errors/idempotency-in-progress
-                title: The first request with that Idempotency-Key is still in progress.
-                status: 409
-                detail: The first request with that Idempotency-Key is still in progress. Retry with the same key.
-                code: IDEMPOTENCY_IN_PROGRESS
-                category: conflict
-                retryable: true
                 requestId: req_example
                 traceId: trace_example
     SignInBotNotFound:
@@ -68151,6 +68083,7 @@ components:
             ownerGrantsChosen: null
             everyBot: false
             addedBy: sam.okafor@acme.com
+            visibility: private
             toolsRefreshedAt: '2026-11-14T09:05:00.000Z'
             lastError: null
             skippedTools: []
@@ -68179,6 +68112,7 @@ components:
             ownerGrantsChosen: admin
             everyBot: false
             addedBy: dana.whitfield@acme.com
+            visibility: public
             toolsRefreshedAt: '2026-11-14T09:00:00.000Z'
             lastError: null
             skippedTools: []
@@ -68217,6 +68151,7 @@ components:
         ownerGrantsChosen: null
         everyBot: false
         addedBy: sam.okafor@acme.com
+        visibility: private
         toolsRefreshedAt: '2026-11-14T09:05:00.000Z'
         lastError: null
         skippedTools: []
@@ -68278,6 +68213,7 @@ components:
         ownerGrantsChosen: admin
         everyBot: true
         addedBy: dana.whitfield@acme.com
+        visibility: public
         toolsRefreshedAt: '2026-11-14T09:00:00.000Z'
         lastError: null
         skippedTools: []
@@ -71151,103 +71087,6 @@ components:
             rejected: 0
           gaps: 0
           buffered: 0
-    WindowsComputerWakeAwakeExample:
-      value:
-        available: true
-        connected: true
-        enrolled: true
-        control:
-          holder: bot
-          since: '2026-11-20T09:12:00.000Z'
-          snapshotRequired: false
-        machine:
-          provider: azure
-          state: ready
-          error: null
-        recording:
-          state: idle
-          events:
-            received: 0
-            sent: 0
-            pending: 0
-            rejected: 0
-          gaps: 0
-    WindowsComputerWakeFailedExample:
-      value:
-        available: false
-        connected: false
-        enrolled: true
-        unavailableReason: not_connected
-        control: null
-        machine:
-          provider: azure
-          state: failed
-          error: OpenBot couldn't create your Windows computer. An admin can see why.
-        recording:
-          state: idle
-          events:
-            received: 0
-            sent: 0
-            pending: 0
-            rejected: 0
-          gaps: 0
-    WindowsComputerWakeStartFailedExample:
-      value:
-        available: false
-        connected: false
-        enrolled: true
-        unavailableReason: sleeping
-        control: null
-        machine:
-          provider: azure
-          state: sleeping
-          error: OpenBot couldn't start your Windows computer. Wake it again.
-        recording:
-          state: idle
-          events:
-            received: 0
-            sent: 0
-            pending: 0
-            rejected: 0
-          gaps: 0
-    WindowsComputerStartingExample:
-      value:
-        available: false
-        connected: false
-        enrolled: true
-        unavailableReason: starting
-        control: null
-        machine:
-          provider: azure
-          state: waking
-          error: null
-        recording:
-          state: idle
-          events:
-            received: 0
-            sent: 0
-            pending: 0
-            rejected: 0
-          gaps: 0
-    WindowsComputerWakeCreatingExample:
-      value:
-        available: false
-        connected: false
-        enrolled: false
-        unavailableReason: starting
-        control: null
-        machine:
-          provider: azure
-          state: creating
-          error: null
-        recording:
-          state: idle
-          events:
-            received: 0
-            sent: 0
-            pending: 0
-            rejected: 0
-          gaps: 0
     WindowsComputerControlTakenExample:
       value:
         holder: human
@@ -73060,7 +72899,8 @@ components:
             itemsRaised: 1
             startedAt: '2026-12-08T08:00:02Z'
             finishedAt: '2026-12-08T08:01:40Z'
-          nextSweepAt: '2026-12-09T08:00:00Z'
+          nextSweepAt: '2026-12-08T09:00:00Z'
+          intervalMinutes: 60
           covered: 3
         'off': null
     ChiefOfStaffNotSetUpExample:

@@ -53,6 +53,8 @@ export type TodayServer = {
   lastError?: string | null;
   skippedTools?: string[];
   addedBy?: string | null;
+  /** Who a server added by its address is for. Every other app, and one left out, is everyone's. */
+  visibility?: "private" | "public";
   dynamicClient?: boolean;
   signIn?: boolean;
   /** The vendor's scheme literal a directory app was enabled with (`OAUTH2`, `API_KEY`, `NO_AUTH`). */
@@ -213,6 +215,7 @@ export function appBody(server: TodayServer): App {
     ownerGrantsChosen: server.ownerGrantsChosen ?? null,
     everyBot: server.everyBot ?? false,
     addedBy: server.addedBy ?? null,
+    visibility: server.visibility ?? "public",
     toolsRefreshedAt: server.toolsRefreshedAt ?? null,
     lastError: server.lastError ?? null,
     skippedTools: server.skippedTools ?? [],
@@ -231,7 +234,7 @@ export function appBody(server: TodayServer): App {
 /**
  * What the server does with an updateApp (`PATCH apps/{appId}`): it keeps each field the request
  * names on the app, and answers the changed app. `ownerGrants: null` goes back to the default for
- * the app's account, which is `admin` here.
+ * the app's account, which is `admin` here. Who may change `visibility` is not checked here.
  */
 export function updateAppBody(
   server: TodayServer,
@@ -242,6 +245,7 @@ export function updateAppBody(
     server.ownerGrantsChosen = patch.ownerGrants;
   }
   if (patch.everyBot !== undefined) server.everyBot = patch.everyBot;
+  if (patch.visibility !== undefined) server.visibility = patch.visibility;
   return appBody(server);
 }
 

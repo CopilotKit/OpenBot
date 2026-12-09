@@ -342,6 +342,7 @@
     },
     "agent-crewai": {
       "clients": {
+        "ag-ui-crewai": "1.0.0",
         "crewai": "1.15.41",
         "litellm": "1.105.7",
         "openai": "2.54.0"
@@ -442,7 +443,7 @@
         "langchain-anthropic": "1.7.10",
         "langchain-core": "1.8.2",
         "langchain-google-genai": "4.4.3",
-        "langchain-openai": "1.8.1",
+        "langchain-openai": "1.8.3",
         "langgraph": "1.2.22",
         "openai": "3.55.0"
       },

@@ -15,7 +15,7 @@ from pathlib import Path
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from model_providers import bot_settings
-from run_model_key import RunModelKey
+from run_model_key import RunModelKey, run_prompt_cache_key
 
 from ag_ui_langgraph import add_langgraph_fastapi_endpoint
 from fastapi import FastAPI, Request
@@ -246,9 +246,29 @@ def _model(plan_models=None):
         # renewed; the store holds the refresh token, and this provider renews from it. A Bot given
         # only the access token works until lunchtime and then reports an auth error nobody can
         # explain.
+        #
+        # ONE SESSION PER CONVERSATION, OR NOTHING IS CACHED. The plan's backend reads a call back
+        # from its prompt cache only when the call shares a `session-id` header with the one that
+        # wrote it ("ChatGPT derives cache affinity from the Responses session-id header",
+        # openai/codex `codex-rs/core/src/client.rs`). The integration sends one since
+        # langchain-openai 1.8.3 (langchain-ai/langchain#41949), a random one per instance unless
+        # told otherwise, and this engine makes an instance per step, so every step would be a
+        # session of its own. So each call carries its thread's key as its session, the key every
+        # OpenAI call of the run already carries (`run_model_key.prompt_cache_key`): the same on
+        # every step and run of a conversation, another for another conversation, and never the
+        # thread's id itself. And as its `prompt_cache_key` too, since Codex sends the two equal.
+        # Measured on Cloud on 9 Dec 2026 through OpenBot's model gateway, which sent no session
+        # and the instructions at the top level, as this engine did before 1.8.3: a plan's calls
+        # read 9.4% of their input from the cache, and 89% of them read nothing.
+        session = run_prompt_cache_key()
         return _ChatOpenAICodex(
             model=model,
             token_provider=ChatGptTokenStore(path=store_path),
+            **(
+                {"session_id": session, "model_kwargs": {"prompt_cache_key": session}}
+                if session
+                else {}
+            ),
             # The Codex backend is the Responses API, so `reasoning.effort`; `_ChatOpenAICodex`
             # inherits `ChatOpenAI.reasoning` and sends it as it is.
             **({"reasoning": {"effort": run.effort}} if run.effort else {}),

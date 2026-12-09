@@ -25,11 +25,13 @@ export interface CheckIn {
   /** False while it is paused. */
   enabled: boolean;
   /**
-   * How often it runs, in minutes.
+   * How often it runs, in minutes. While `followsChiefOfStaff` is true, it runs on the Chief of Staff's schedule instead, and this is kept for when it no longer does.
    * @minimum 60
    * @maximum 1440
    */
   intervalMinutes: number;
+  /** True while its Bot reports to the person's Chief of Staff: it runs when the Chief of Staff runs, on the Chief of Staff's schedule, not every `intervalMinutes`, and `nextRunAt` is the Chief of Staff's next run. False, or absent from a server that predates it, when it keeps its own schedule. */
+  followsChiefOfStaff?: boolean;
   /** When it runs next, if it is on. */
   nextRunAt: string;
   /**

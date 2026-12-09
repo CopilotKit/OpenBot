@@ -7,7 +7,8 @@ import {
 import type * as React from "react";
 import { createContext, useContext } from "react";
 import { IconChevronLeft, IconPlus } from "@/components/icons";
-import { useBackTo } from "@/lib/history-trail";
+import { useConversationBackLabel } from "@/lib/channels/conversation-name";
+import { isOutsideApp, useBackTo, useOpenedFrom } from "@/lib/history-trail";
 import { nativeShell } from "@/lib/native-shell/shell";
 import { rootTabOf } from "@/lib/native-shell/tab-stacks";
 import {
@@ -65,7 +66,7 @@ export function PageShell({
   media,
   title,
   width = "prose",
-  backButton,
+  backButton: ownBackButton,
 }: {
   /** Sits on the title's baseline. For the page's one primary verb, if it has one. */
   action?: React.ReactNode;
@@ -83,6 +84,7 @@ export function PageShell({
 }) {
   // `wide` is the prose column made wider: its class comes after the column's own, and wins.
   const className = width === "wide" ? cn(WIDE_COLUMN, given) : given;
+  const backButton = useBackToOpener(ownBackButton);
   const fallbackBack = useContext(DefaultPageBack);
   /*
    * In the phone app's native shell every page under a tab's root has Back, even one that names
@@ -227,6 +229,32 @@ export function PageShell({
       </PageColumn>
     </>
   );
+}
+
+type BackButton = {
+  linkProps: LinkProps;
+  label: string;
+  disabled?: boolean;
+};
+
+/**
+ * A page opened from inside a conversation goes back to it: its Back bar names the conversation
+ * and returns there, in place of the page's own parent (Apps, Skills, Setup) or of no Back at all
+ * (a Bot's page, Memory). See `useOpenedFrom` in lib/history-trail.ts, which says why. A page whose
+ * own Back already goes to that conversation keeps it, with whatever place in it it names.
+ * Settings and Admin keep theirs: their Back to app already goes back to the conversation.
+ */
+function useBackToOpener(own: BackButton | undefined): BackButton | undefined {
+  const router = useRouter({ warn: false });
+  const opener = useOpenedFrom();
+  const label = useConversationBackLabel(opener);
+  const here = router?.state.location.pathname ?? "";
+  if (!opener || !label || own?.disabled || isOutsideApp(here)) return own;
+  const ownPath = own
+    ? router?.buildLocation(own.linkProps as never).pathname
+    : undefined;
+  if (ownPath === opener) return own;
+  return { label, linkProps: { to: opener } as unknown as LinkProps };
 }
 
 /**

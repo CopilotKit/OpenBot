@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, type LinkOptions, type LinkProps } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import {
   hasConnection,
@@ -27,6 +27,7 @@ import {
   updateAgentMutationOptions,
 } from "@/lib/agents/mutations";
 import { type AgentProfile, agentQueryOptions } from "@/lib/agents/queries";
+import { useWayOut } from "@/lib/history-trail";
 import {
   type Failure,
   failureOf,
@@ -104,7 +105,8 @@ export function BotKeyPage({ agentId }: { agentId: string }) {
 }
 
 function KeyForm({ agent }: { agent: AgentProfile }) {
-  const navigate = useNavigate();
+  // Back to Setup, or to the conversation whose notice opened this ("Add a key").
+  const out = useWayOut(setupLink(agent.id) as LinkOptions);
   const update = useMutation(updateAgentMutationOptions(queryClient));
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<Failure | null>(null);
@@ -126,7 +128,7 @@ function KeyForm({ agent }: { agent: AgentProfile }) {
         agentId: agent.id,
         input: profileUpdateInput(agent, { authValue: value }),
       });
-      await navigate(setupLink(agent.id));
+      await out.leave();
     } catch (failure) {
       refuse(failureOf(failure, "Couldn't save the key. Try again."));
     }
@@ -143,7 +145,16 @@ function KeyForm({ agent }: { agent: AgentProfile }) {
         footer={
           <>
             <Button
-              render={(props) => <Link {...props} {...setupLink(agent.id)} />}
+              render={(props) => (
+                <Link
+                  {...props}
+                  {...(out.link as LinkProps)}
+                  onClick={(event) => {
+                    out.onClick?.(event);
+                    props.onClick?.(event);
+                  }}
+                />
+              )}
               variant="outline"
             >
               Cancel
@@ -189,7 +200,7 @@ function KeyForm({ agent }: { agent: AgentProfile }) {
  * the button beside it. A refusal is said under it.
  */
 function RemoveKey({ agent }: { agent: AgentProfile }) {
-  const navigate = useNavigate();
+  const out = useWayOut(setupLink(agent.id) as LinkOptions);
   const remove = useMutation(removeAgentKeyMutationOptions(queryClient));
   return (
     <PageSection title="Remove">
@@ -208,7 +219,7 @@ function RemoveKey({ agent }: { agent: AgentProfile }) {
               onClick={() =>
                 remove
                   .mutateAsync(agent.id)
-                  .then(() => navigate(setupLink(agent.id)))
+                  .then(() => out.leave())
                   // Said under the row from remove.error.
                   .catch(() => {})
               }

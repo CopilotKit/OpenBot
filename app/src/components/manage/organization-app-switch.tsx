@@ -1,7 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { RemoveAddedServerDialog } from "@/components/manage/remove-added-server-dialog";
 import {
   Item,
   ItemActions,
@@ -14,6 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { removePluginServerMutationOptions } from "@/lib/apps/mutations";
 import { type Failure, failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
+import { TurnAppOffDialog } from "./turn-app-off-dialog";
 
 /**
  * The words of the switch that turns an app off for the whole organization, in the team edition.
@@ -24,6 +24,10 @@ import { queryClient } from "@/query-client";
  * everyone. Adding the app is never a step of its own: Connect adds it and goes on to the admin's own
  * account in one press. "Enable for this organization" was a step before Connect, and nobody reads
  * "turn it on, then connect it" as one thing.
+ *
+ * ONLY FOR AN APP FROM THE CATALOGUE OR THE DIRECTORY, which can be switched on again, though
+ * without the connections and Bots' tools that off ended: so off asks first (`TurnAppOffDialog`). A
+ * server added by its address has who it is for and Delete instead (`AddedServerRows`).
  */
 export const ORGANIZATION_SWITCH = {
   title: "On for everyone",
@@ -42,19 +46,14 @@ export const ORGANIZATION_SWITCH = {
 export function OrganizationAppSwitch({
   appId,
   title,
-  addedByAddress = false,
 }: {
   appId: string;
   title: string;
-  /**
-   * A server added by its address, which can't be switched back on once it is off: turning it off
-   * asks first (`RemoveAddedServerDialog`), and the switch stays on until the removal is confirmed.
-   */
-  addedByAddress?: boolean;
 }) {
   const navigate = useNavigate();
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
   const [error, setError] = useState<Failure | null>(null);
+  // Off asks first: it ends everyone's connection and every Bot's tools, and on doesn't bring them back.
   const [asking, setAsking] = useState(false);
   const remove = useMutation({
     ...removePluginServerMutationOptions(queryClient),
@@ -63,6 +62,7 @@ export function OrganizationAppSwitch({
       setError(thrown);
     },
     onSuccess: async () => {
+      setAsking(false);
       await navigate({ to: "/connections" });
     },
   });
@@ -80,11 +80,18 @@ export function OrganizationAppSwitch({
           onCheckedChange={(next) => {
             if (next) return;
             setError(null);
-            if (addedByAddress) setAsking(true);
-            else remove.mutate(appId);
+            setAsking(true);
           }}
         />
       </ItemActions>
+      <TurnAppOffDialog
+        onCancel={() => setAsking(false)}
+        onTurnOff={() => remove.mutate(appId)}
+        open={asking}
+        pending={remove.isPending}
+        personal={false}
+        title={title}
+      />
       {error ? (
         <ItemFooter>
           <p className="text-destructive text-sm" role="alert">
@@ -92,14 +99,6 @@ export function OrganizationAppSwitch({
           </p>
         </ItemFooter>
       ) : null}
-      <RemoveAddedServerDialog
-        onCancel={() => setAsking(false)}
-        onRemove={() => remove.mutate(appId)}
-        open={asking && !remove.isSuccess}
-        pending={remove.isPending}
-        personal={false}
-        title={title}
-      />
     </Item>
   );
 }

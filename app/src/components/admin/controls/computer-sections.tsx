@@ -72,7 +72,6 @@ import {
   type WindowsComputerMachine,
   windowsMachinesQueryOptions,
 } from "@/lib/windows-computer/machines";
-import { windowsMachineSaid } from "@/lib/windows-computer/words";
 import { queryClient } from "@/query-client";
 import { ControlsSection } from "./controls-section";
 import {
@@ -444,6 +443,25 @@ export function WindowsComputersSection() {
 
 const WINDOWS_COMPUTERS_TITLE = "Windows computers";
 
+function machineState(machine: WindowsComputerMachine): string | null {
+  switch (machine.state) {
+    case "creating":
+      return "Creating. This takes a few minutes.";
+    case "ready":
+      return "Ready";
+    case "failed":
+      return machine.error
+        ? `Couldn't create it. ${machine.error}`
+        : "Couldn't create it.";
+    case "removing":
+      return machine.error
+        ? `Couldn't remove it. ${machine.error}`
+        : "Removing…";
+    default:
+      return null;
+  }
+}
+
 function WindowsComputerRow({
   machine,
   available,
@@ -470,15 +488,14 @@ function WindowsComputerRow({
   const [removing, setRemoving] = useState(false);
   const busy = retry.isPending || remove.isPending || forget.isPending;
   const refusal = retry.error ?? remove.error ?? forget.error;
-  const state = windowsMachineSaid(machine);
+  const state = machineState(machine);
   return (
     <>
       <Item size="sm">
         <ItemContent>
           <ItemTitle>{name}</ItemTitle>
-          {/* A reason can be long, and an Azure id has no space to break at. */}
           {state ? (
-            <ItemDescription className="line-clamp-none [overflow-wrap:anywhere]">
+            <ItemDescription className="line-clamp-none">
               {state}
             </ItemDescription>
           ) : null}

@@ -15,16 +15,41 @@ import type * as React from "react";
  *
  * Kept in the tab's session storage, so a reload in Settings still knows the conversation before
  * it. A trail whose step for here has another key is another history's, and starts over.
+ *
+ * A step also says which conversation it was opened from, when it was opened by a press inside one
+ * (`opener`): a card the Bot drew, a reply's menu, a notice in the chat, the Bot's panel beside it.
+ * FOUND ON A DOGFOOD OF 1.2.14: Report a problem with this response opened a screen with no way
+ * back, and the same was true of every page a conversation opened (a Bot's page, Memory, an app's
+ * key form, a skill): either no Back at all, or a Back to the page's parent (Apps, Skills, Setup),
+ * never to the conversation. A page opened from a conversation now goes back to it (`PageShell`'s
+ * Back bar, `useOpenedFrom`), as a dialog opened over a chat closes back onto it in every assistant.
  */
 
-type Step = { key: string; pathname: string };
+type Step = {
+  key: string;
+  pathname: string;
+  /** The conversation this step was opened from, by a press inside it. */
+  opener?: string;
+};
 
 const STORAGE = "openbot.history-trail";
+/** The press inside a conversation that may open a page, kept across a whole page load. */
+const OPENING_STORAGE = "openbot.history-opening";
+/**
+ * How long a press inside a conversation may take to open its page: some wait on the server first
+ * (an app's Connect that turns out to need a key). Any press or key outside the conversation puts it
+ * down before then, so the sidebar never opens a page "from" the conversation.
+ */
+const OPENING_MS = 10_000;
 
 let trail = new Map<number, Step>();
 
+type Opening = { key: string; pathname: string; at: number };
+let opening: Opening | null = null;
+
 type TrailLocation = {
   pathname: string;
+  search?: string;
   state: { __TSR_index?: number; __TSR_key?: string; key?: string };
 };
 
@@ -38,12 +63,31 @@ function stepOf(location: TrailLocation): [number, Step] {
   ];
 }
 
+/** A conversation's own address: one Bot's, or a group's. Not New conversation. */
+export function isConversationPath(pathname: string): boolean {
+  return /^\/(?:channel|group)\/(?!new$)[^/]+$/.test(pathname);
+}
+
 function save() {
   try {
     sessionStorage.setItem(STORAGE, JSON.stringify([...trail]));
   } catch {
     // No session storage (a sandboxed frame): the trail lasts as long as the page.
   }
+}
+
+function setOpening(next: Opening | null) {
+  opening = next;
+  try {
+    if (next) sessionStorage.setItem(OPENING_STORAGE, JSON.stringify(next));
+    else sessionStorage.removeItem(OPENING_STORAGE);
+  } catch {
+    // As `save`.
+  }
+}
+
+function freshOpening(): Opening | null {
+  return opening && Date.now() - opening.at <= OPENING_MS ? opening : null;
 }
 
 function load(location: TrailLocation) {
@@ -55,17 +99,40 @@ function load(location: TrailLocation) {
     ][];
     const loaded = new Map(saved);
     trail = loaded.get(index)?.key === step.key ? loaded : new Map();
+    opening = JSON.parse(sessionStorage.getItem(OPENING_STORAGE) ?? "null");
   } catch {
     trail = new Map();
+    opening = null;
   }
+  /*
+   * A whole page load from a press inside a conversation (Reconnect, Connect your AI: each loads
+   * the page afresh to read the AI connection again). The new page is its history's first step to
+   * the router, which knows nothing of the conversation a step behind it in the browser's, so the
+   * press says where it was: that step is the conversation, and this one was opened from it.
+   */
+  const from = freshOpening();
+  if (from && trail.size === 0) {
+    trail.set(index - 1, { key: from.key, pathname: from.pathname });
+    trail.set(index, { ...step, opener: from.pathname });
+  }
+  setOpening(null);
 }
 
-function record(location: TrailLocation, pushed: boolean) {
+function record(location: TrailLocation, action: string) {
   const [index, step] = stepOf(location);
-  if (pushed) {
+  const was = trail.get(index);
+  if (action === "PUSH") {
     for (const ahead of [...trail.keys()]) {
       if (ahead > index) trail.delete(ahead);
     }
+    const from = freshOpening();
+    const before = trail.get(index - 1);
+    if (from && before?.key === from.key && before.pathname === from.pathname)
+      step.opener = from.pathname;
+    setOpening(null);
+  } else if (was && (action === "REPLACE" || was.key === step.key)) {
+    // The same step: rewritten in place (its search, a hash), or gone back or forward to.
+    step.opener = was.opener;
   }
   trail.set(index, step);
   save();
@@ -79,20 +146,64 @@ function record(location: TrailLocation, pushed: boolean) {
 export function followHistory(router: AnyRouter): () => void {
   if (!router.history) return () => {};
   load(router.history.location);
-  record(router.history.location, false);
-  return router.history.subscribe(
+  record(router.history.location, "LOAD");
+  /*
+   * A press or a key anywhere puts down a press inside a conversation, before the conversation's
+   * own handler (`useOpensFromHere`, React's, on the app's root) picks it up again for a press
+   * that is inside it. The document's capture runs first.
+   */
+  const putDown = () => {
+    opening = null;
+  };
+  document.addEventListener("click", putDown, true);
+  document.addEventListener("keydown", putDown, true);
+  const stop = router.history.subscribe(
     ({
       location,
       action,
     }: {
       location: TrailLocation;
       action: { type: string };
-    }) => record(location, action.type === "PUSH"),
+    }) => record(location, action.type),
   );
+  return () => {
+    stop();
+    document.removeEventListener("click", putDown, true);
+    document.removeEventListener("keydown", putDown, true);
+  };
+}
+
+/**
+ * For a conversation's pane: a press inside it marks the page it opens, if it opens one, as opened
+ * from this conversation (`Step.opener`). Kept across a whole page load, as the press may make one.
+ * Pass as `onClickCapture`; Enter on a link is a click too.
+ */
+export function useOpensFromHere(): (event: React.MouseEvent) => void {
+  const router = useRouter({ warn: false });
+  return (event) => {
+    if (!router || !followsHere(event)) return;
+    const [, step] = stepOf(router.history.location);
+    if (!isConversationPath(step.pathname)) return;
+    setOpening({ key: step.key, pathname: step.pathname, at: Date.now() });
+  };
+}
+
+/**
+ * The conversation this page was opened from, while it is the step before this one: its Back goes
+ * back to it. Null for a page reached any other way (the sidebar, a link, typed in).
+ */
+export function useOpenedFrom(): string | null {
+  const router = useRouter({ warn: false });
+  if (!router) return null;
+  const [here, step] = stepOf(router.history.location);
+  const opener =
+    trail.get(here)?.key === step.key ? trail.get(here)?.opener : undefined;
+  if (!opener || trail.get(here - 1)?.pathname !== opener) return null;
+  return opener;
 }
 
 /** Settings and Admin: the screens "Back to app" leaves. Everything else is the app. */
-function isOutsideApp(pathname: string): boolean {
+export function isOutsideApp(pathname: string): boolean {
   return /^\/(?:settings|admin)(?:\/|$)/.test(pathname);
 }
 
@@ -104,7 +215,8 @@ function isOutsideApp(pathname: string): boolean {
  */
 export function goBackToApp(router: AnyRouter): boolean {
   const here = stepOf(router.history.location)[0];
-  for (let index = here - 1; index >= 0; index--) {
+  // Down to a step before the router's first, where a whole page load left one (`load`).
+  for (let index = here - 1; trail.has(index); index--) {
     const step = trail.get(index);
     if (!step) return false;
     if (!isOutsideApp(step.pathname)) {
@@ -118,12 +230,68 @@ export function goBackToApp(router: AnyRouter): boolean {
 /**
  * Back through the history when the page before this one is `pathname`, so it comes back as it
  * was left. False, and nothing done, when the person came from somewhere else.
+ *
+ * With a `hash`, the step gone back to is then given it, in place: a place inside that page, such
+ * as the reply a report was about (`#message-…`, which the conversation lands on). Going back alone
+ * opened the conversation at its end, wherever the reply was.
  */
-export function goBackIfFrom(router: AnyRouter, pathname: string): boolean {
+export function goBackIfFrom(
+  router: AnyRouter,
+  pathname: string,
+  hash?: string,
+): boolean {
   const here = stepOf(router.history.location)[0];
-  if (here === 0 || trail.get(here - 1)?.pathname !== pathname) return false;
+  if (trail.get(here - 1)?.pathname !== pathname) return false;
+  if (hash) {
+    const stop = router.history.subscribe(
+      ({ location }: { location: TrailLocation }) => {
+        stop();
+        if (location.pathname !== pathname) return;
+        void router.navigate({
+          href: `${location.pathname}${location.search}#${hash}`,
+          replace: true,
+        });
+      },
+    );
+  }
   router.history.back();
   return true;
+}
+
+/**
+ * Leaves this page for the one `link` names, as its Back link would, with nothing pressed: after a
+ * report is sent, say. Back through the history when that page is the one before this; otherwise
+ * to it in this page's place, so the browser's Back doesn't return to a page that is finished.
+ */
+export function leaveFor(router: AnyRouter, link: LinkOptions): void {
+  const { pathname } = router.buildLocation(link as never);
+  const hash = typeof link.hash === "string" ? link.hash : undefined;
+  if (!goBackIfFrom(router, pathname, hash))
+    void router.navigate({ ...link, replace: true } as never);
+}
+
+/**
+ * Where a page's Cancel goes, and where it goes once its work is done (a key saved): back to the
+ * conversation it was opened from (`useOpenedFrom`), as its Back bar does, or else `link`, its
+ * usual place. `onClick` goes for the link; `leave` goes with nothing pressed.
+ */
+export function useWayOut(link: LinkOptions): {
+  link: LinkOptions;
+  onClick: ((event: React.MouseEvent) => void) | undefined;
+  leave: () => Promise<void>;
+} {
+  const router = useRouter();
+  const opener = useOpenedFrom();
+  const out = opener ? ({ to: opener } as LinkOptions) : link;
+  const onClick = useBackTo(out);
+  return {
+    link: out,
+    onClick,
+    leave: async () => {
+      if (opener) leaveFor(router, out);
+      else await router.navigate(link as never);
+    },
+  };
 }
 
 /** A plain press that would follow the link in this window, not open it in another. */
@@ -162,6 +330,7 @@ export function useBackTo(
   return (event) => {
     if (!followsHere(event)) return;
     const { pathname } = router.buildLocation(link as never);
-    if (goBackIfFrom(router, pathname)) event.preventDefault();
+    const hash = typeof link.hash === "string" ? link.hash : undefined;
+    if (goBackIfFrom(router, pathname, hash)) event.preventDefault();
   };
 }

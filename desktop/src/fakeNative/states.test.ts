@@ -8,19 +8,57 @@ beforeEach(() => nativeControl().reset());
 
 const firstRun = { hash: "", search: "" };
 
-test("providers lists the seven providers in order", () => {
+/**
+ * The rows `provider::catalogue` lists, as the Rust source writes them: what Desktop answers
+ * `providers` with. Cloudflare's is offered only where the OpenBot says it serves that sign-in,
+ * which the fake's first run does not.
+ */
+function rustCatalogue() {
+  const source = readFileSync(
+    join(import.meta.dir, "../../src-tauri/src/provider.rs"),
+    "utf8",
+  );
+  const body = source.slice(
+    source.indexOf("pub fn catalogue()"),
+    source.indexOf("#[cfg(test)]"),
+  );
+  return [...body.matchAll(/Provider \{([\s\S]*?)\n {8}\},/g)].map(
+    ([, row]) => ({
+      id: row.match(/id: "([^"]+)"/)?.[1],
+      name: row.match(/name: "([^"]+)"/)?.[1],
+      summary: row.match(/summary: "([^"]+)"/)?.[1],
+      mark: row.match(/mark: Some\("([^"]+)"/)?.[1] ?? null,
+    }),
+  );
+}
+
+test("providers lists the Rust catalogue's rows, in its order", () => {
   const providers = stateAnswer(firstRun)("providers", undefined) as {
-    id: string;
+    id?: string;
+    name?: string;
+    summary?: string;
+    mark: string | null;
   }[];
-  expect(providers.map((provider) => provider.id)).toEqual([
+  const catalogue = rustCatalogue().filter((row) => row.id !== "cloudflare");
+  expect(catalogue.map((row) => row.id)).toEqual([
     "openai",
     "anthropic",
     "google",
     "xai",
+    "openrouter",
+    "openai-compatible",
+    "litellm",
     "trustedrouter",
     "privatemode",
-    "openai-compatible",
   ]);
+  expect(
+    providers.map(({ id, name, summary, mark }) => ({
+      id,
+      name,
+      summary,
+      mark,
+    })),
+  ).toEqual(catalogue);
 });
 
 test("already_configured is installed at #start and has no local eval on a first run", () => {
