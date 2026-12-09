@@ -108,7 +108,7 @@ function pageOf(
  * page. Every request is recorded. `pageOfMany` is the most grants of one Bot readBotGrants answers
  * at once, so a Bot with more carries a cursor to its own list.
  */
-function serveGrants(pageOfMany = 100): Asked[] {
+function serveGrants(pageOfMany = 100, olderServer = false): Asked[] {
   const asked: Asked[] = [];
   globalThis.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -121,6 +121,15 @@ function serveGrants(pageOfMany = 100): Asked[] {
         "http://127.0.0.1",
       );
       if (url.pathname === BOT_GRANTS_READ_PATH && init?.method === "POST") {
+        // An OpenBot from before readBotGrants answers its address as one it doesn't serve.
+        if (olderServer)
+          return NativeResponse.json(
+            { status: 404, code: "NOT_FOUND", detail: "Not found." },
+            {
+              status: 404,
+              headers: { "content-type": "application/problem+json" },
+            },
+          );
         const body = JSON.parse(String(init.body)) as {
           botIds: string[];
           kind?: string;
@@ -230,6 +239,23 @@ test("a Bot whose skills run past the first page is read on from its own list, f
     kind: "skill",
     cursor: Buffer.from("2").toString("base64url"),
   });
+});
+
+test("an OpenBot from before readBotGrants is asked the old way, each Bot's own list, and the menu is the same", async () => {
+  const asked = serveGrants(100, true);
+  const { view } = renderHomeMenu();
+
+  await waitFor(() =>
+    expect(view.result.current.commands.map((command) => command.id)).toEqual([
+      "standup",
+      "triage",
+      "weekly-report",
+    ]),
+  );
+  expect(view.result.current.botsFor("standup")).toEqual(BOTS);
+  const own = asked.filter((request) => request.read === "one");
+  expect(own).toHaveLength(BOTS.length);
+  expect(own.every((request) => request.kind === "skill")).toBe(true);
 });
 
 test("more than a hundred Bots are asked for a hundred at a time", async () => {

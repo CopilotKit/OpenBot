@@ -16,9 +16,11 @@ import type {
   AppTool,
   AppWithdrawnGrant,
   BotGrant,
+  BotGrantsReadResult,
   Connection,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { ClientError } from "@/lib/client";
 
 /**
  * Re-exported, not re-declared.
@@ -455,24 +457,46 @@ export function agentSkillsQueryOptions(agentId: string) {
     queryKey: pluginKeys.skillsForAgent(agentId),
     enabled: agentId.length > 0,
     ...NOT_POLLED,
-    queryFn: async ({ signal }): Promise<BotSkill[]> => {
-      const options = { signal, fallback: "Couldn't load this Bot's skills." };
-      const grants = await everyPage(async (cursor) => {
-        const page = await listBotGrants(
-          organizationId(),
-          agentId,
-          { kind: "skill", limit: 100, ...(cursor ? { cursor } : {}) },
-          options,
-        );
-        return { items: page.grants, nextCursor: page.nextCursor };
-      });
-      return grantedPluginsOf(grants).skills;
-    },
+    queryFn: async ({ signal }): Promise<BotSkill[]> =>
+      grantedPluginsOf(
+        await skillGrantsOf(agentId, undefined, {
+          signal,
+          fallback: "Couldn't load this Bot's skills.",
+        }),
+      ).skills,
+  });
+}
+
+/** One Bot's skill grants from its own list, from `after` (the first page when undefined). */
+function skillGrantsOf(
+  agentId: string,
+  after: string | undefined,
+  options: { signal: AbortSignal; fallback: string },
+): Promise<BotGrant[]> {
+  return everyPage(async (cursor) => {
+    const from = cursor ?? after;
+    const page = await listBotGrants(
+      organizationId(),
+      agentId,
+      { kind: "skill", limit: 100, ...(from ? { cursor: from } : {}) },
+      options,
+    );
+    return { items: page.grants, nextCursor: page.nextCursor };
   });
 }
 
 /** The most Bots one `readBotGrants` names (api/openapi.yaml). */
 const BOTS_PER_GRANTS_READ = 100;
+
+/** An OpenBot from before readBotGrants: the address is another operation's, or none. */
+function beforeBotGrantsRead(error: unknown): boolean {
+  return (
+    error instanceof ClientError &&
+    (error.status === 405 ||
+      (error.status === 404 &&
+        (error.code === undefined || error.code === "NOT_FOUND")))
+  );
+}
 
 /**
  * The skills of every one of these Bots, by Bot: what the home page's `/` menu offers before a Bot
@@ -485,6 +509,11 @@ const BOTS_PER_GRANTS_READ = 100;
  * page of them, which almost none has, reads the rest from its own list. Not polled
  * ({@link NOT_POLLED}); a change to a Bot's grants marks it stale (`pluginKeys.all`, and the live
  * hint for that Bot in lib/live/apply-hints.ts).
+ *
+ * An OpenBot from before `readBotGrants` is asked the old way, each Bot's own list, and those
+ * requests wait their turn in the client (`REQUESTS_AT_ONCE`, lib/client.ts), so even then they
+ * never all go at once. A Bot that can't be read there (gone, or not the person's) is left out, as
+ * `readBotGrants` leaves it out.
  */
 export function botsSkillsQueryOptions(agentIds: readonly string[]) {
   const wanted = [...new Set(agentIds.filter((id) => id.length > 0))].sort();
@@ -501,28 +530,22 @@ export function botsSkillsQueryOptions(agentIds: readonly string[]) {
         start < wanted.length;
         start += BOTS_PER_GRANTS_READ
       ) {
-        const answer = await readBotGrants(
-          organizationId(),
-          {
-            botIds: wanted.slice(start, start + BOTS_PER_GRANTS_READ),
-            kind: "skill",
-            limit: 100,
-          },
-          { "Idempotency-Key": idempotencyKey() },
-          options,
-        );
+        const botIds = wanted.slice(start, start + BOTS_PER_GRANTS_READ);
+        let answer: BotGrantsReadResult;
+        try {
+          answer = await readBotGrants(
+            organizationId(),
+            { botIds, kind: "skill", limit: 100 },
+            { "Idempotency-Key": idempotencyKey() },
+            options,
+          );
+        } catch (error) {
+          if (!beforeBotGrantsRead(error)) throw error;
+          return eachBotsSkills(wanted, options);
+        }
         for (const bot of answer.bots) {
-          const after = bot.nextCursor;
-          const rest = after
-            ? await everyPage(async (cursor) => {
-                const page = await listBotGrants(
-                  organizationId(),
-                  bot.botId,
-                  { kind: "skill", limit: 100, cursor: cursor ?? after },
-                  options,
-                );
-                return { items: page.grants, nextCursor: page.nextCursor };
-              })
+          const rest = bot.nextCursor
+            ? await skillGrantsOf(bot.botId, bot.nextCursor, options)
             : [];
           skills[bot.botId] = grantedPluginsOf([...bot.grants, ...rest]).skills;
         }
@@ -530,6 +553,26 @@ export function botsSkillsQueryOptions(agentIds: readonly string[]) {
       return skills;
     },
   });
+}
+
+/** Every Bot's skills from its own list, as an OpenBot from before `readBotGrants` answers them. */
+async function eachBotsSkills(
+  agentIds: readonly string[],
+  options: { signal: AbortSignal; fallback: string },
+): Promise<Record<string, BotSkill[]>> {
+  const read = await Promise.all(
+    agentIds.map(async (agentId) => {
+      try {
+        const grants = await skillGrantsOf(agentId, undefined, options);
+        return [[agentId, grantedPluginsOf(grants).skills] as const];
+      } catch (error) {
+        // A Bot this person can't use, or that is gone: left out, as readBotGrants leaves it out.
+        if (error instanceof ClientError && error.status === 404) return [];
+        throw error;
+      }
+    }),
+  );
+  return Object.fromEntries(read.flat());
 }
 
 /** One of the signed-in person's accounts at an app, as listConnectedAccounts answers it. */
