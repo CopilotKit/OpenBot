@@ -25,9 +25,11 @@ import { ReportBugPage } from "@/components/bug-reports/report-bug-page";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { RouteError } from "@/components/layout/route-error";
 import { NewCredentialPage } from "@/components/manage/new-credential-page";
+import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { BugReport } from "@/lib/api/generated/model";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { followHistory, useOpensFromHere } from "@/lib/history-trail";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
@@ -152,6 +154,34 @@ function ReportConversation() {
   );
 }
 
+/**
+ * A long conversation, as a person scrolls back through one: twelve questions and answers, so the
+ * reply reported is far above the end the conversation opens at. Framed as the app's conversation
+ * route frames one (`useOpensFromHere` around it).
+ */
+function LongConversation() {
+  const opensFromHere = useOpensFromHere();
+  const messages = Array.from({ length: 12 }, (_, index) => [
+    {
+      id: `ask-${index + 1}`,
+      role: "user" as const,
+      content: `Which supplier is the cheapest for order ${index + 101}?`,
+    },
+    {
+      id: `answer-${index + 1}`,
+      role: "assistant" as const,
+      content: `For order ${index + 101}, Northwind is the cheapest at $${(index + 4) * 110}, two days faster than Contoso. Fabrikam couldn't quote in time, so it isn't compared.`,
+    },
+  ]).flat();
+  return (
+    <div className="contents" onClickCapture={opensFromHere}>
+      <CopilotKitProvider runtimeUrl="/api/copilotkit">
+        <ChatTranscript threadId="thread-long-review" messages={messages} />
+      </CopilotKitProvider>
+    </div>
+  );
+}
+
 const root = createRootRoute({ component: Outlet });
 const screen = (path: string, draw: () => React.ReactNode) =>
   createRoute({
@@ -170,25 +200,33 @@ const router = createRouter({
       errorComponent: RouteError,
     }),
     screen("/channel/report-review", () => <ReportConversation />),
-    screen("/report-a-bug", () => (
-      <ReportBugPage
-        from={
-          new URLSearchParams(location.search).get("from") ??
-          "/channel/c_8f2a1d"
-        }
-      />
-    )),
+    screen("/channel/report-long", () => <LongConversation />),
+    // As the app's route reads it: where Report a bug was chosen, and the reply it was under.
+    screen("/report-a-bug", () => {
+      const search = new URLSearchParams(location.search);
+      return (
+        <ReportBugPage
+          at={search.get("at") ?? undefined}
+          from={search.get("from") ?? undefined}
+        />
+      );
+    }),
     screen("/admin/credentials/new", () => <NewCredentialPage />),
   ]),
   history: createBrowserHistory(),
 });
+
+// The app's own record of where the person has been, as `router.tsx` starts it.
+followHistory(router);
 
 const mount = document.getElementById("root");
 if (mount) {
   createRoot(mount).render(
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <RouterProvider router={router as never} />
+        <Toaster>
+          <RouterProvider router={router as never} />
+        </Toaster>
       </TooltipProvider>
     </QueryClientProvider>,
   );

@@ -113,7 +113,9 @@ with. The list is there where your OpenBot gives Bots computers.
 
 ## Move around
 
-- **Back.** The back link at the top of a page goes back to where you came from. In OpenBot Desktop,
+- **Back.** The back link at the top of a page goes back to where you came from. A page you opened
+  from inside a conversation (a card's link, an answer's menu, a notice) has a back link named for
+  that conversation, and it takes you back there. In OpenBot Desktop,
   ⌘[ and ⌘] on a Mac, or Alt+← and Alt+→ on Windows, go back and forward, and so do your mouse's back
   and forward buttons.
 - **Keyboard shortcuts.** Settings → General lists every shortcut under **Keyboard shortcuts**, with
@@ -138,7 +140,8 @@ with. The list is there where your OpenBot gives Bots computers.
 Press your picture at the bottom of the sidebar, open **Help**, and choose **Report a bug**. Under
 a Bot's answer, **Report a problem with this response** in its menu does the same, with that answer
 named. Say what went wrong and what you expected, add a screenshot if you have one, and press **Send
-report**.
+report**. You go back to where you were, at that answer if you reported one, and a note says the
+report went. Press **Cancel**, or the back link above the title, to go back without sending.
 
 The report goes to OpenBot by CopilotKit and nowhere else. OpenBot adds its version and recent errors
 itself. None of your messages are sent. Whoever runs your OpenBot can turn bug reporting off

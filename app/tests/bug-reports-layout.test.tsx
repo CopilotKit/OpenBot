@@ -332,6 +332,89 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
       for (const theme of THEMES) {
         const name = `${engine}-${width}-${theme}`;
 
+        /*
+         * FOUND ON A DOGFOOD OF 1.2.14: a reply's Report a problem opened a screen with only Send
+         * report, and the person had to leave it by the sidebar, losing their place. Each assistant
+         * opens its report over the chat, closed by its X or Cancel, and leaves the person at the
+         * reply. Here Back, Cancel and Send each go back to the conversation, at the reply.
+         */
+        test(`a reply's report has a way back, and every way back lands on the reply, in ${name}`, async () => {
+          const page = await open(engine, width, theme, "/channel/report-long");
+          const REPLY = "answer-3";
+          const reply = page.locator(`[data-message-id="${REPLY}"]`);
+          /** The reply on screen, under the conversation's top, as the person left it. */
+          const replyInView = () =>
+            reply.evaluate((row) => {
+              const box = row.getBoundingClientRect();
+              return box.bottom > 0 && box.top < window.innerHeight;
+            });
+          const openReport = async () => {
+            await reply.scrollIntoViewIfNeeded();
+            await reply
+              .getByRole("button", { name: "Response options" })
+              .click();
+            await page
+              .getByRole("menuitem", {
+                name: "Report a problem with this response",
+              })
+              .click();
+            await page
+              .getByRole("heading", { name: "Report a bug" })
+              .waitFor({ timeout: 15_000 });
+          };
+          const backAtTheReply = async () => {
+            await page.waitForURL(
+              (url) =>
+                url.pathname === "/channel/report-long" &&
+                url.hash === `#message-${REPLY}`,
+            );
+            await reply.waitFor();
+            // The conversation lands on it a frame after it has opened at its end.
+            for (let tries = 0; tries < 50 && !(await replyInView()); tries++)
+              await page.waitForTimeout(100);
+            expect(await replyInView()).toBe(true);
+          };
+          try {
+            await reply.waitFor({ timeout: 15_000 });
+            // Styled, so the conversation scrolls in its own pane, as the app draws it.
+            await style(page);
+            // It opens at its end, with the reply well above it.
+            for (let tries = 0; tries < 50 && (await replyInView()); tries++)
+              await page.waitForTimeout(100);
+            expect(await replyInView()).toBe(false);
+
+            await openReport();
+            await shoot(page, "from-reply", name);
+            expect(
+              await page.getByRole("button", { name: "Cancel" }).count(),
+            ).toBe(1);
+            await page.getByRole("button", { name: "Cancel" }).click();
+            await backAtTheReply();
+            await shoot(page, "cancel-back-at-reply", name);
+
+            await openReport();
+            await page
+              .getByRole("button", { name: "Conversation", exact: true })
+              .click();
+            await backAtTheReply();
+
+            await openReport();
+            await page.getByRole("button", { name: "Send report" }).click();
+            await backAtTheReply();
+            await page.getByText(SENT, { exact: true }).waitFor();
+            await page
+              .getByText(
+                "The OpenBot team will look into it. Its reference is FOR-123.",
+                { exact: true },
+              )
+              .waitFor();
+            await shoot(page, "sent-back-at-reply", name);
+            expect((await frame(page)).sideways).toBe(false);
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+
         test(`the form sits where adding a credential's does, takes a file, refuses one, and says the report is saved, in ${name}`, async () => {
           const before = await open(
             engine,
