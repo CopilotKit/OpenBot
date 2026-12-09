@@ -1098,8 +1098,8 @@ run("management agent on a real cluster", () => {
         ),
       5,
     );
-    // Kept for the management service's own ingest check (openbot-backend's
-    // scripts/management/token-ingest-check.ts), which decodes them as the service does.
+    // Kept for the management service's own ingest check, which decodes them as the service does
+    // and keeps or drops the token row as it would.
     const out = env.OPENBOT_AGENT_E2E_OTLP_OUT;
     if (out) {
       mkdirSync(out, { recursive: true });
