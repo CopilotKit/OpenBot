@@ -1,4 +1,4 @@
-import { humanise } from "@openbot/shared/tool-name";
+import { appToolName, humanise } from "@openbot/shared/tool-name";
 import {
   WHAT_IF_INTENT_WORDS,
   type WhatIfIntent,
@@ -91,7 +91,13 @@ function ActionChips({
     ...(action.surface === "app"
       ? ([
           ["App", action.app],
-          ["Tool", action.tool ? humanise(action.tool) : null],
+          // In words without the app it is on, which the chip before it names: "Send email".
+          [
+            "Tool",
+            action.tool
+              ? appToolName(action.app ?? "", action.tool).label
+              : null,
+          ],
         ] as [string, string | null][])
       : ([
           ["Does", intent],

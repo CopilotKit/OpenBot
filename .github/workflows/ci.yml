@@ -879,6 +879,7 @@ jobs:
             app/tests/member-rows-long-names.test.tsx
             app/tests/memory-imported-origin-browser.test.tsx
             app/tests/memory-show-more-browser.test.tsx
+            app/tests/memory-sources-picker-browser.test.tsx
             app/tests/model-picker-touch.test.tsx
             app/tests/move-conversation-layout.test.tsx
             app/tests/move-to-cloud-settings.test.tsx
@@ -915,6 +916,7 @@ jobs:
             app/tests/queued-send-busy-browser.test.tsx
             app/tests/queued-send-locked-browser.test.tsx
             app/tests/reached-as-the-person-browser.test.tsx
+            app/tests/readable-actions-layout.test.tsx
             app/tests/reconnecting-line-layout.test.tsx
             app/tests/recovered-step-issues-browser.test.tsx
             app/tests/refusals-said-browser.test.tsx
