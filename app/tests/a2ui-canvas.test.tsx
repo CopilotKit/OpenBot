@@ -1095,7 +1095,16 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
               // Hovered: the line lights up, as VS Code's does.
               const at = await middleOf(line);
               await page.mouse.move(at.x, at.y);
-              await page.waitForTimeout(500);
+              // Lit once the hover's delay has passed: its mark is drawn in a colour.
+              await page.waitForFunction(() => {
+                const line = document.querySelector("[data-separator]");
+                return (
+                  line !== null &&
+                  getComputedStyle(line, "::after").backgroundColor !==
+                    "rgba(0, 0, 0, 0)"
+                );
+              });
+              await settle(page);
               await page.screenshot({
                 path: join(
                   shots ?? "",
