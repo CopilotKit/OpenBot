@@ -20,7 +20,7 @@ import { appToolsQueryOptions, TOOLS_PAGE } from "@/lib/apps/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { SEARCH_MAX } from "@/lib/people/queries";
-import { toolInWords } from "@/lib/plugins/tool-words";
+import { toolInWords, toolMatches } from "@/lib/plugins/tool-words";
 
 /** What a row of the Tools list shows of one tool. */
 type ToolRow = {
@@ -34,12 +34,14 @@ type ToolRow = {
 /**
  * An app's tools on its page, a page at a time, with a search above them.
  *
+ * Every row is the tool in the words Activity uses and what it does in one sentence (`toolInWords`).
+ *
  * In the team edition the tools are read from the server a page at a time (listAppTools), so an app
  * of hundreds of actions draws fifty, and its search asks the server, so an action past the first
  * page is found. Each row opens the tool's own page and says how many Bots may use it.
  *
- * In the personal edition the rows are the tools in the words Activity uses, ordered by those words
- * (`listed`), which only the page can work out: they are drawn fifty at a time and searched here.
+ * In the personal edition the rows are ordered by their words (`listed`), which only the page can
+ * work out: they are drawn fifty at a time and searched here.
  */
 export function AppToolRows({
   appId,
@@ -135,29 +137,31 @@ function TeamTools({
     <>
       <Rows
         rows={rows}
-        row={(tool) => (
-          <Item
-            // A real link with no children: children passed to `render` replace the row's own.
-            render={<Link {...paths.pluginTool(appId, tool.name)} />}
-            size="sm"
-          >
-            <ItemContent>
-              <ItemTitle className="line-clamp-none font-mono text-xs [overflow-wrap:anywhere]">
-                {tool.name}
-              </ItemTitle>
-              <ItemDescription>{tool.description}</ItemDescription>
-            </ItemContent>
-            <ItemActions>
-              {countPending ? null : (
-                <span className="text-muted-foreground text-xs">
-                  {reachWords(tool.grantedTo.length, botCount)}
-                </span>
-              )}
-              <Effect effect={tool.effect} />
-              <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
-            </ItemActions>
-          </Item>
-        )}
+        row={(tool) => {
+          // In words and what it does, as every list of tools says them; the stored name is on its page.
+          const { label, summary } = toolInWords(appId, tool);
+          return (
+            <Item
+              // A real link with no children: children passed to `render` replace the row's own.
+              render={<Link {...paths.pluginTool(appId, tool.name)} />}
+              size="sm"
+            >
+              <ItemContent>
+                <ItemTitle>{label}</ItemTitle>
+                {summary ? <ItemDescription>{summary}</ItemDescription> : null}
+              </ItemContent>
+              <ItemActions>
+                {countPending ? null : (
+                  <span className="text-muted-foreground text-xs">
+                    {reachWords(tool.grantedTo.length, botCount)}
+                  </span>
+                )}
+                <Effect effect={tool.effect} />
+                <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              </ItemActions>
+            </Item>
+          );
+        }}
       />
       <More
         error={tools.isFetchNextPageError ? tools.error : null}
@@ -180,14 +184,8 @@ function PersonalTools({
   query: string;
 }) {
   const [shown, setShown] = useState(TOOLS_PAGE);
-  const typed = query.toLowerCase();
-  const matching = typed
-    ? listed.filter((tool) => {
-        const { label, summary } = toolInWords(appId, tool);
-        return [tool.name, tool.description, label, summary ?? ""].some(
-          (text) => text.toLowerCase().includes(typed),
-        );
-      })
+  const matching = query
+    ? listed.filter((tool) => toolMatches(appId, tool, query))
     : listed;
   if (matching.length === 0) return <NoMatches query={query} />;
   return (

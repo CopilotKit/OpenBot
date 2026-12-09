@@ -208,9 +208,48 @@ function words(name: string): string {
     .toLowerCase();
 }
 
+/** The brokers whose apps a deployment keys `<broker>-<app>`. A copy of shared/tool-name.ts. */
+const BROKER_PREFIXES = ["composio-", "arcade-"] as const;
+
+/** A name's words, lower case: `GMAIL_SEND_EMAIL` and `sendEmail` alike. */
+function wordsIn(name: string): string[] {
+  return words(name).split(" ").filter(Boolean);
+}
+
+/**
+ * An app by its key, as a person says it: "composio-google-drive" as "Google Drive", "notes" as
+ * "Notes". A copy of `connectorName` in shared/tool-name.ts.
+ */
+export function appName(server: string): string {
+  if (server === SETTINGS_APP) return "OpenBot settings";
+  const prefix = BROKER_PREFIXES.find(
+    (each) => server.startsWith(each) && server.length > each.length,
+  );
+  return wordsIn(prefix ? server.slice(prefix.length) : server)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+/**
+ * An app's action in words, without the app's name it starts with: `GMAIL_SEND_EMAIL` on
+ * composio-gmail as "send email", `notion-fetch` on notion as "fetch". The phone read "gmail send
+ * email on composio-gmail" (dogfooding, 9 Dec 2026). The web's `appToolName` does this and more.
+ */
+function appActionWords(server: string, tool: string): string {
+  const prefix = BROKER_PREFIXES.find(
+    (each) => server.startsWith(each) && server.length > each.length,
+  );
+  const app = wordsIn(prefix ? server.slice(prefix.length) : server);
+  const said = wordsIn(tool);
+  const leads =
+    said.length > app.length && app.every((word, at) => said[at] === word);
+  return (leads ? said.slice(app.length) : said).join(" ");
+}
+
 /**
  * What the Bot asks to do: "change your organization's settings" for a settings change, as the web
- * card says it; otherwise the action in words on where it acts, "send email on gmail".
+ * card says it; an app's action in words on the app by its name, "send email on Gmail"; otherwise
+ * the action in words on where it acts.
  */
 export function approvalAsk(action: ApprovalActionWords): string {
   if (action.toolRef.startsWith(`${SETTINGS_APP}/`)) {
@@ -230,9 +269,52 @@ export function approvalAsk(action: ApprovalActionWords): string {
   }
   const slash = action.toolRef.indexOf("/");
   const tool = slash > 0 ? action.toolRef.slice(slash + 1) : action.toolRef;
-  const said = words(tool.replace(/^computer_|^host_/, "")) || action.toolRef;
   const from = action.account ? ` from ${action.account}` : "";
+  // An app's own tool, asked about on the app itself (`<app>/<tool>` on `<app>`).
+  const app = slash > 0 ? action.toolRef.slice(0, slash) : "";
+  if (app && app === action.scope) {
+    const said = appActionWords(app, tool) || words(tool);
+    if (said) return `${said}${from} on ${appName(app)}`;
+  }
+  const said = words(tool.replace(/^computer_|^host_/, "")) || action.toolRef;
   return action.scope ? `${said}${from} on ${action.scope}` : `${said}${from}`;
+}
+
+/**
+ * A saved rule's title, in the words its approval card used for the action it covers: "Send email
+ * on Gmail", "Any action on Gmail". The list titled each rule by its stored ref
+ * (`composio-gmail/GMAIL_SEND_EMAIL`). `place` says the title already names where the rule applies.
+ * A pattern a person typed that matches several actions some other way is kept as they wrote it. A
+ * copy of `ruleTitle` in shared/tool-name.ts, for the app's own tools.
+ */
+export function ruleTitle(rule: { toolRef: string; scope: string }): {
+  title: string;
+  place: boolean;
+} {
+  const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+  if (rule.toolRef === "*") return { title: "Any action", place: false };
+  if (rule.toolRef === "host/*")
+    return { title: "Any action in your folders", place: false };
+  const ref = rule.toolRef.replace(/^mcp\//, "");
+  const slash = ref.indexOf("/");
+  if (slash > 0 && !ref.startsWith("host/")) {
+    const app = ref.slice(0, slash);
+    const tool = ref.slice(slash + 1);
+    if (app.includes("*") || (tool !== "*" && tool.includes("*")))
+      return { title: rule.toolRef, place: false };
+    const named = rule.scope === "*" || rule.scope === app;
+    if (tool === "*")
+      return { title: `Any action on ${appName(app)}`, place: named };
+    if (app === SETTINGS_APP) {
+      const ask = settingsAsk(tool, undefined, undefined);
+      if (ask) return { title: upper(ask), place: named };
+    }
+    return {
+      title: upper(approvalAsk({ botId: "*", toolRef: ref, scope: app })),
+      place: named,
+    };
+  }
+  return { title: rule.toolRef, place: false };
 }
 
 /** The card's title: "General Assistant wants to change your organization's settings". */

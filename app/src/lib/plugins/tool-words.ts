@@ -6,8 +6,10 @@ import { TOOL_VERBS as VERBS } from "@openbot/shared/tool-name-words";
  * What it can do: what it does, in words ("Add label to email", not `GMAIL_ADD_LABEL_TO_EMAIL`), and
  * what its description says it does.
  *
- * FOR THE PERSONAL EDITION'S APP PAGE. Team Admin keeps the stored name, which is what an admin
- * writes a rule against and finds on the tool's own page.
+ * EVERY LIST OF AN APP'S TOOLS, Admin's too. FOUND IN DOGFOODING (9 Dec 2026): pickers listed
+ * hundreds of stored names ("GITHUB_ACTIONS_DOWNLOAD_STEP_LOGS_FOR_WORKFLOW_RUN_JOB") with the
+ * vendor's paragraph under each, and David: "This needs human readable AND explanation." The stored
+ * name is still on the tool's own page, and a search finds a tool by it (`toolMatches`).
  */
 export function toolInWords(
   serverId: string,
@@ -17,6 +19,44 @@ export function toolInWords(
     label: toolName(serverId, tool.name),
     summary: toolSummary(tool.description),
   };
+}
+
+/**
+ * Whether a search typed over a list of an app's tools finds this one: every word typed is in the
+ * words the row shows (its name and what it does), or in its stored name read as words
+ * (`GMAIL_SETTINGS_GET_IMAP` as "gmail settings get imap"), in any order. The row reads "Get IMAP
+ * settings", so "imap settings" has to find it, and so does the stored name, pasted whole, for an
+ * admin who has it from somewhere else. The vendor's whole description only when it holds what was
+ * typed as one phrase ("weekly pipeline"): word by word through a paragraph that names other tools
+ * and their arguments would answer a typed name with a screenful of rows that do not carry it. The
+ * server searches an app's tools by the same rule (`serverToolsPage`).
+ */
+export function toolMatches(
+  serverId: string,
+  tool: { name: string; description: string },
+  typed: string,
+): boolean {
+  const phrase = typed.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!phrase) return true;
+  if (tool.description.toLowerCase().includes(phrase)) return true;
+  const { label, summary } = toolInWords(serverId, tool);
+  const haystack = [
+    label,
+    summary ?? "",
+    tool.name,
+    storedNameInWords(tool.name),
+  ]
+    .join(" ")
+    .toLowerCase();
+  return phrase.split(" ").every((word) => haystack.includes(word));
+}
+
+/** A stored name as plain words: `GMAIL_SEND_EMAIL` and `sendEmail` as "GMAIL SEND EMAIL", "send Email". */
+function storedNameInWords(name: string): string {
+  return name
+    .replace(/([a-z\d])([A-Z])/g, "$1 $2")
+    .replace(/[_\-.]+/g, " ")
+    .trim();
 }
 
 /**

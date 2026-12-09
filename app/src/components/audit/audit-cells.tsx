@@ -760,7 +760,8 @@ const NOT_CARRIED_OUT_WORDS: Readonly<Record<string, string>> = {
 /** The checks just before an allowed action ran, in a person's words. The server's are the Bot's. */
 const RECHECK_WORDS: readonly (readonly [RegExp, string])[] = [
   [
-    /has not been given the tool/i,
+    // The tool by its stored name ("the tool notes/create_note"), or in words since Dec 2026 ("“Create note” on Notes").
+    /has not been given (?:the tool |“)/i,
     "The Bot no longer had this action when it came to run.",
   ],
   [

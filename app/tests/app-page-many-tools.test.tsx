@@ -231,12 +231,12 @@ function draw() {
 type View = ReturnType<typeof draw>;
 
 /** How many tool rows the Tools list draws now. */
-const toolRows = (view: View) => view.queryAllByText(/^crm_action_\d{3}$/);
+const toolRows = (view: View) => view.queryAllByText(/^CRM action \d{3}$/);
 
 describe("an app with more tools than a page holds", () => {
   test("its page draws fifty at a time, says how many there are, and shows more on asking", async () => {
     const view = draw();
-    await view.findByText("crm_action_000");
+    await view.findByText("CRM action 000");
     expect(toolRows(view)).toHaveLength(50);
     expect(view.getByText("Showing 50 of 130")).toBeTruthy();
     // Read a page at a time from the server, never drawn whole from the app.
@@ -260,11 +260,11 @@ describe("an app with more tools than a page holds", () => {
   test("its search asks the server, so a tool past the first page is found", async () => {
     const view = draw();
     const user = userEvent.setup({ document });
-    await view.findByText("crm_action_000");
+    await view.findByText("CRM action 000");
     const search = view.getByRole("textbox", { name: "Search tools" });
     await user.type(search, "weekly pipeline");
     await waitFor(() => expect(toolRows(view)).toHaveLength(1));
-    expect(view.getByText("crm_action_077")).toBeTruthy();
+    expect(view.getByText("CRM action 077")).toBeTruthy();
     expect(sent.some((request) => request.path.includes("search=weekly"))).toBe(
       true,
     );
