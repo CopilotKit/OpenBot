@@ -33,13 +33,36 @@ export const historySyncKeys = {
     ["import-syncs", "detail", source] as const,
 };
 
-/** Asked again this often while a sync runs, so the counts arrive without a press. */
+/** Asked again this often while a sync runs or is about to, so the counts arrive without a press. */
 const WHILE_RUNNING_MS = 3_000;
 /** And this often otherwise, so the next hourly sync shows up on an open screen. */
 const WHILE_IDLE_MS = 60_000;
+/**
+ * How long a sync that is due but not yet running is followed closely. The server starts it the
+ * moment it is due, so past this something is holding it up, and the screen goes back to the idle
+ * pace rather than asking every few seconds for as long as it stays open.
+ */
+const DUE_FOLLOWED_MS = 5 * 60_000;
+
+/**
+ * Whether a sync is running, or due and about to start: just connected, or asked to sync now. Its
+ * result then arrives on the open screen as a running one's does. Following only `running` missed
+ * the first sync after Connect: the answer to Connect comes before the run starts, so the screen
+ * read "Not yet" until it was reloaded.
+ */
+export function historySyncBusy(
+  sync: HistorySync | null | undefined,
+  now = Date.now(),
+) {
+  if (!sync) return false;
+  if (sync.running) return true;
+  if (sync.state !== "active" || !sync.nextSyncAt) return false;
+  const due = Date.parse(sync.nextSyncAt);
+  return due <= now && now - due < DUE_FOLLOWED_MS;
+}
 
 export function historySyncRefetchMs(sync: HistorySync | null | undefined) {
-  return sync?.running ? WHILE_RUNNING_MS : WHILE_IDLE_MS;
+  return historySyncBusy(sync) ? WHILE_RUNNING_MS : WHILE_IDLE_MS;
 }
 
 /** Every connected sync. A source that isn't connected isn't listed. */
@@ -61,7 +84,7 @@ export function historySyncListQueryOptions() {
       return syncs;
     },
     refetchInterval: (query) =>
-      query.state.data?.some((sync) => sync.running)
+      query.state.data?.some((sync) => historySyncBusy(sync))
         ? WHILE_RUNNING_MS
         : WHILE_IDLE_MS,
   });

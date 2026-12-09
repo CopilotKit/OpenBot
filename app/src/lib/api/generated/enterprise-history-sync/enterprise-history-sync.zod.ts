@@ -128,7 +128,7 @@ export const ListImportSyncsResponse = zod.object({
                     listImportSyncsResponseSyncsItemLastSyncOneCountsPeopleSkippedMin,
                   )
                   .describe(
-                    "Members whose history changed but who have no OpenBot account in this organization with the same verified email. Nothing of theirs is brought; once they join, each conversation they carry on with there comes in whole at the next sync after it changes.",
+                    "Members the sync has found who still have no OpenBot account in this organization with the same verified email, as of this sync: not only those with something new in it, so the number holds between syncs until they join. Nothing of theirs is brought; once they join, each conversation they carry on with there comes in whole at the next sync after it changes.",
                   ),
                 conversationsAdded: zod
                   .int()
@@ -273,7 +273,7 @@ export const GetImportSyncResponse = zod.object({
               .int()
               .min(getImportSyncResponseLastSyncOneCountsPeopleSkippedMin)
               .describe(
-                "Members whose history changed but who have no OpenBot account in this organization with the same verified email. Nothing of theirs is brought; once they join, each conversation they carry on with there comes in whole at the next sync after it changes.",
+                "Members the sync has found who still have no OpenBot account in this organization with the same verified email, as of this sync: not only those with something new in it, so the number holds between syncs until they join. Nothing of theirs is brought; once they join, each conversation they carry on with there comes in whole at the next sync after it changes.",
               ),
             conversationsAdded: zod
               .int()
@@ -445,7 +445,7 @@ export const ConnectImportSyncResponse = zod.object({
               .int()
               .min(connectImportSyncResponseLastSyncOneCountsPeopleSkippedMin)
               .describe(
-                "Members whose history changed but who have no OpenBot account in this organization with the same verified email. Nothing of theirs is brought; once they join, each conversation they carry on with there comes in whole at the next sync after it changes.",
+                "Members the sync has found who still have no OpenBot account in this organization with the same verified email, as of this sync: not only those with something new in it, so the number holds between syncs until they join. Nothing of theirs is brought; once they join, each conversation they carry on with there comes in whole at the next sync after it changes.",
               ),
             conversationsAdded: zod
               .int()
@@ -625,7 +625,7 @@ export const PauseImportSyncResponse = zod.object({
               .int()
               .min(pauseImportSyncResponseLastSyncOneCountsPeopleSkippedMin)
               .describe(
-                "Members whose history changed but who have no OpenBot account in this organization with the same verified email. Nothing of theirs is brought; once they join, each conversation they carry on with there comes in whole at the next sync after it changes.",
+                "Members the sync has found who still have no OpenBot account in this organization with the same verified email, as of this sync: not only those with something new in it, so the number holds between syncs until they join. Nothing of theirs is brought; once they join, each conversation they carry on with there comes in whole at the next sync after it changes.",
               ),
             conversationsAdded: zod
               .int()
@@ -772,7 +772,7 @@ export const ResumeImportSyncResponse = zod.object({
               .int()
               .min(resumeImportSyncResponseLastSyncOneCountsPeopleSkippedMin)
               .describe(
-                "Members whose history changed but who have no OpenBot account in this organization with the same verified email. Nothing of theirs is brought; once they join, each conversation they carry on with there comes in whole at the next sync after it changes.",
+                "Members the sync has found who still have no OpenBot account in this organization with the same verified email, as of this sync: not only those with something new in it, so the number holds between syncs until they join. Nothing of theirs is brought; once they join, each conversation they carry on with there comes in whole at the next sync after it changes.",
               ),
             conversationsAdded: zod
               .int()
@@ -919,7 +919,7 @@ export const RunImportSyncResponse = zod.object({
               .int()
               .min(runImportSyncResponseLastSyncOneCountsPeopleSkippedMin)
               .describe(
-                "Members whose history changed but who have no OpenBot account in this organization with the same verified email. Nothing of theirs is brought; once they join, each conversation they carry on with there comes in whole at the next sync after it changes.",
+                "Members the sync has found who still have no OpenBot account in this organization with the same verified email, as of this sync: not only those with something new in it, so the number holds between syncs until they join. Nothing of theirs is brought; once they join, each conversation they carry on with there comes in whole at the next sync after it changes.",
               ),
             conversationsAdded: zod
               .int()
