@@ -87,6 +87,8 @@ const BOTS = [MINE, SHARED];
 let bots: unknown[] = BOTS;
 /** How long the server takes over the Bots list once a Bot is made; nothing until then. */
 let listDelayMs = 0;
+/** The Bots lists the server is still taking its time over, to wait on rather than on the clock. */
+const heldLists: Promise<unknown>[] = [];
 
 /** The API's answer to one request, as the routes of a real server would give it. */
 async function answer(
@@ -122,8 +124,11 @@ async function answer(
     bots = [...bots, made];
     return json({ bot: made }, 201);
   }
-  if (method === "GET" && path === `${ORGANIZATION}/bots` && listDelayMs)
-    await new Promise((resolve) => setTimeout(resolve, listDelayMs));
+  if (method === "GET" && path === `${ORGANIZATION}/bots` && listDelayMs) {
+    const held = new Promise((resolve) => setTimeout(resolve, listDelayMs));
+    heldLists.push(held);
+    await held;
+  }
   if (path === `${ORGANIZATION}/people/me`)
     return json({
       person: personBody({
@@ -450,9 +455,16 @@ describe.skipIf(!asked)("Bots on the strip", () => {
           { timeout: 1_500 },
         );
         await shot(page, "newest-after", engine, WIDE);
+        // Only then did the server answer the lists it was holding.
+        expect(heldLists.length).toBeGreaterThan(0);
         // And still there once the server has answered, once only.
         listDelayMs = 0;
-        await page.waitForTimeout(4_500);
+        await Promise.all(heldLists);
+        // The answers drawn: a frame for the browser to take them in, then the page still.
+        await page.evaluate(
+          () => new Promise((resolve) => requestAnimationFrame(resolve)),
+        );
+        await still(page);
         expect(await yours.allTextContents()).toEqual([
           "Expense Review",
           "Research Bot",
@@ -460,6 +472,7 @@ describe.skipIf(!asked)("Bots on the strip", () => {
         ]);
       } finally {
         listDelayMs = 0;
+        heldLists.length = 0;
         bots = BOTS;
         await page.close();
       }
