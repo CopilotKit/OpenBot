@@ -393,7 +393,7 @@ everyone in Admin.
 | | One Bot | Every Bot | Everyone (Admin) |
 | --- | --- | --- | --- |
 | Conversations | `/channel/:id`, `/bot?agent=<id>` | `/`, `/channel/new` | |
-| Routines | `/bots/:id/routines` | `/routines` | `/admin/proactive` |
+| Routines | `/bots/:id/routines` | `/routines` | `/admin/proactive` (Proactivity) |
 | Memory | `/bots/:id/memory` | `/memory` | |
 | Skills | `/bots/:id/skills` | `/skills` | `/admin/skills`, `/admin/learning` |
 | Apps | `/bots/:id/apps` | `/connections` | `/admin/plugins`, `/admin/components`, `/admin/playground` |

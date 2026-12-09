@@ -12,6 +12,7 @@ import {
   IconHistory,
   IconLayoutGrid,
   IconLockAccess,
+  IconRadar,
   IconShieldCheck,
   IconUsers,
   IconUsersGroup,
@@ -60,10 +61,15 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     title: primitive("routines").label,
     items: [
       {
-        title: primitive("routines").label,
+        /*
+         * Named for what it sets. Routines and goals are each person's own, so the one page under
+         * Routines is Proactivity, and an entry titled "Routines" here opened a page with no routine
+         * on it. The address is the one it always had.
+         */
+        title: "Proactivity",
         description:
           "Turn proactivity on or off, limit it, and see how often people start what Bots raise.",
-        icon: primitive("routines").icon,
+        icon: IconRadar,
         linkOptions: { to: "/admin/proactive" },
       },
     ],

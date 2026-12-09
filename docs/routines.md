@@ -67,7 +67,8 @@ A routine that runs a goal is not a row of its own: it is one of that goal's sta
 row carries it. Rows that are working (on, active, not paused) come first. The switch for proactivity
 from all your Bots is not on Routines: it is **Proactivity**, the first section of Settings →
 Notifications (`CheckInsSection`), in every edition. In the team edition an admin turns proactivity
-on or off for everybody, and limits it, in Admin → Routines.
+on or off for everybody, and limits it, in Admin → Proactivity (under Routines in Admin's sidebar,
+at `/admin/proactive`).
 
 Old addresses redirect here: `/responsibilities` to Routines, and
 `/bots/<id>/responsibilities` to the Bot's Routines page.
