@@ -2,6 +2,10 @@ import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useId, useState } from "react";
 import {
+  OnChiefOfStaffSchedule,
+  useReportsToChiefOfStaff,
+} from "@/components/chief-of-staff/schedule";
+import {
   IconBulb,
   IconChevronDown,
   IconChevronRight,
@@ -308,6 +312,8 @@ export function TurnOnResearchDialog({
       channel.active && !channel.task && channel.agentIds.includes(agentId),
   );
   const add = useMutation(createProactiveSettingMutationOptions(queryClient));
+  // A Bot that reports to the Chief of Staff looks on its schedule: no how often of its own.
+  const onChiefOfStaffSchedule = useReportsToChiefOfStaff()(agentId);
   return (
     <Dialog onOpenChange={(next) => !next && onClose()} open>
       <DialogContent>
@@ -330,7 +336,7 @@ export function TurnOnResearchDialog({
                   botId: agentId,
                   conversationId: channelId,
                   focus,
-                  intervalMinutes,
+                  ...(onChiefOfStaffSchedule ? {} : { intervalMinutes }),
                 },
                 { onSuccess: onClose },
               );
@@ -388,30 +394,37 @@ export function TurnOnResearchDialog({
                   </SelectContent>
                 </Select>
               </Field>
-              <Field>
-                <FieldLabel htmlFor={`${id}-interval`}>How often</FieldLabel>
-                <Select
-                  items={intervalItems}
-                  onValueChange={(value) => {
-                    if (value !== null) setIntervalMinutes(value);
-                  }}
-                  value={intervalMinutes}
-                >
-                  <SelectTrigger className="w-full" id={`${id}-interval`}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {intervals.map((interval) => (
-                      <SelectItem
-                        key={interval.minutes}
-                        value={interval.minutes}
-                      >
-                        {interval.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
+              {onChiefOfStaffSchedule ? (
+                <Field>
+                  <FieldLabel>How often</FieldLabel>
+                  <OnChiefOfStaffSchedule />
+                </Field>
+              ) : (
+                <Field>
+                  <FieldLabel htmlFor={`${id}-interval`}>How often</FieldLabel>
+                  <Select
+                    items={intervalItems}
+                    onValueChange={(value) => {
+                      if (value !== null) setIntervalMinutes(value);
+                    }}
+                    value={intervalMinutes}
+                  >
+                    <SelectTrigger className="w-full" id={`${id}-interval`}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {intervals.map((interval) => (
+                        <SelectItem
+                          key={interval.minutes}
+                          value={interval.minutes}
+                        >
+                          {interval.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
               <Field>
                 <FieldLabel htmlFor={`${id}-focus`}>
                   What to look for (optional)

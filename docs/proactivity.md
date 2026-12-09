@@ -20,7 +20,8 @@ turns it off for you, the switch says so and can't be changed.
 
 Ask the Bot, in the conversation, to tell you when something happens ("tell me when a deal over
 $10,000 closes"), and it offers a proactive check. Or open Routines, press **New routine**, and under
-**It should** choose **Only tell you**, with how often it looks.
+**It should** choose **Only tell you**, with how often it looks. A Bot that reports to your Chief of
+Staff has no how often of its own to choose: it says **On your Chief of Staff's schedule**.
 
 ## One Bot's proactivity
 

@@ -16,6 +16,7 @@ import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { ChiefOfStaffSection } from "@/components/chief-of-staff/settings-row";
 import { PageShell } from "@/components/layout/page-shell";
+import { NewRoutinePage } from "@/components/routines/new-routine-page";
 import { CheckInRoutePage } from "@/components/suggestions/check-in-page";
 import { SuggestionRow } from "@/components/suggestions/suggestion-row";
 import { Card } from "@/components/ui/card";
@@ -40,6 +41,9 @@ import { Route as InstructionsRoute } from "@/routes/_authed/settings/chief-of-s
  * - `check-in-follows`: a covered Bot's proactive check, which looks on the Chief of Staff's
  *   schedule: no how often of its own, and a Change link to it.
  * - `check-in-own`: the same check while its Bot reaches the person directly: its own how often.
+ * - `new-routine-follows`, `new-routine-own`: New routine's Only tell you, for Sales, which reports
+ *   to the Chief of Staff (no how often, Change), and for Recruiting, which reaches the person
+ *   directly (its own how often).
  *
  * Every answer is the server's own shape, from a stand-in for the API.
  */
@@ -259,6 +263,8 @@ window.fetch = (async (input: RequestInfo | URL) => {
   }
   if (path.endsWith("/bots"))
     return Response.json({ bots: BOTS, nextCursor: null });
+  if (path.endsWith("/conversations"))
+    return Response.json({ conversations: [], nextCursor: null });
   if (path.endsWith("/check-ins"))
     return Response.json({
       checkIns: view.startsWith("check-in-") ? [CHECK_IN] : [],
@@ -405,17 +411,40 @@ const routes = [
     path: "/routines/check-ins/$checkInId",
     component: () => <CheckInRoutePage checkInId={CHECK_IN.id} />,
   }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/routines/new",
+    // Only tell you, for Sales (reports to the Chief of Staff) or Recruiting (reaches you directly).
+    component: () => (
+      <NewRoutinePage
+        agentId={view === "new-routine-follows" ? "sales" : "recruiting"}
+        draft={{
+          instruction: "Tell me when a renewal is waiting on me",
+          title: "Renewals",
+          does: "tell",
+          starts: "unsaid",
+          cron: null,
+          timezone: "UTC",
+          doneWhen: "",
+          conversationId: null,
+          intervalMinutes: null,
+        }}
+      />
+    ),
+  }),
 ];
 const start =
   view === "column"
     ? "/channel/ch_1"
-    : view === "instructions"
-      ? "/settings/chief-of-staff/instructions"
-      : view.startsWith("notifications")
-        ? "/settings/notifications"
-        : view.startsWith("check-in-")
-          ? `/routines/check-ins/${CHECK_IN.id}`
-          : "/settings/chief-of-staff";
+    : view.startsWith("new-routine-")
+      ? "/routines/new"
+      : view === "instructions"
+        ? "/settings/chief-of-staff/instructions"
+        : view.startsWith("notifications")
+          ? "/settings/notifications"
+          : view.startsWith("check-in-")
+            ? `/routines/check-ins/${CHECK_IN.id}`
+            : "/settings/chief-of-staff";
 const router = createRouter({
   routeTree: rootRoute.addChildren(routes),
   history: createMemoryHistory({ initialEntries: [start] }),

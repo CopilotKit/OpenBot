@@ -4,6 +4,10 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
+import {
+  OnChiefOfStaffSchedule,
+  useReportsToChiefOfStaff,
+} from "@/components/chief-of-staff/schedule";
 import { IconRadar } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
@@ -107,6 +111,8 @@ export function CheckInOfferCard({
   );
   const [minutes, setMinutes] = useState(1440);
   const [declined, setDeclined] = useState(() => declinedBefore(toolCallId));
+  // A Bot that reports to the Chief of Staff looks on its schedule: no how often of its own to pick.
+  const onChiefOfStaffSchedule = useReportsToChiefOfStaff()(agentId ?? "");
 
   // Nothing to offer where check-ins are off for this person, or before the answer is in.
   if (allowed !== true || !agentId || !settings.data) return null;
@@ -169,26 +175,29 @@ export function CheckInOfferCard({
           Open this in a conversation with {who} to turn it on.
         </p>
       )}
+      {onChiefOfStaffSchedule ? <OnChiefOfStaffSchedule /> : null}
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <Select
-          disabled={create.isPending}
-          items={INTERVAL_ITEMS}
-          onValueChange={(value) => {
-            if (value !== null) setMinutes(value);
-          }}
-          value={minutes}
-        >
-          <SelectTrigger aria-label="How often" className="w-36" size="sm">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {INTERVALS.map((interval) => (
-              <SelectItem key={interval.minutes} value={interval.minutes}>
-                {interval.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        {onChiefOfStaffSchedule ? null : (
+          <Select
+            disabled={create.isPending}
+            items={INTERVAL_ITEMS}
+            onValueChange={(value) => {
+              if (value !== null) setMinutes(value);
+            }}
+            value={minutes}
+          >
+            <SelectTrigger aria-label="How often" className="w-36" size="sm">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {INTERVALS.map((interval) => (
+                <SelectItem key={interval.minutes} value={interval.minutes}>
+                  {interval.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
         <Button
           disabled={create.isPending}
           onClick={() => {
@@ -212,7 +221,7 @@ export function CheckInOfferCard({
               ...(link && /^https?:\/\//.test(link)
                 ? { sourceLink: link }
                 : {}),
-              intervalMinutes: minutes,
+              ...(onChiefOfStaffSchedule ? {} : { intervalMinutes: minutes }),
             })
           }
           size="sm"

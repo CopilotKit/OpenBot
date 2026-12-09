@@ -1,3 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -5,7 +8,56 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { CHECK_IN_INTERVALS, intervalLabel } from "@/lib/routines/merged";
+import {
+  chiefOfStaffCoverageQueryOptions,
+  chiefOfStaffQueryOptions,
+  reportsToChiefOfStaff,
+} from "@/lib/chief-of-staff/queries";
+import {
+  CHECK_IN_INTERVALS,
+  intervalLabel,
+  ON_CHIEF_OF_STAFF_SCHEDULE,
+} from "@/lib/routines/merged";
+
+/**
+ * Whether a Bot reports to the person's Chief of Staff (`reportsToChiefOfStaff`), for a screen that
+ * makes a check-in for it: one that does looks on the Chief of Staff's schedule, so the screen offers
+ * no how often of its own and sends none. Before both reads are in, or when either failed, no Bot
+ * does, and the screen keeps its how often.
+ */
+export function useReportsToChiefOfStaff(): (botId: string) => boolean {
+  const state = useQuery(chiefOfStaffQueryOptions());
+  const coverage = useQuery({
+    ...chiefOfStaffCoverageQueryOptions(),
+    enabled: Boolean(state.data?.chiefOfStaff),
+  });
+  return (botId) => reportsToChiefOfStaff(state.data, coverage.data, botId);
+}
+
+/**
+ * What a check-in's how often says while its Bot reports to the Chief of Staff: whose schedule it
+ * looks on, and Change, which opens the Chief of Staff's page, the one place that schedule is set.
+ */
+export function OnChiefOfStaffSchedule() {
+  return (
+    <div
+      // Change beside the words, where the how often's Select would sit, not at the far edge.
+      className="flex flex-wrap items-center gap-3"
+      data-on-chief-of-staff-schedule
+    >
+      <p className="text-muted-foreground text-sm">
+        {ON_CHIEF_OF_STAFF_SCHEDULE}
+      </p>
+      <Button
+        render={(props) => <Link to="/settings/chief-of-staff" {...props} />}
+        size="sm"
+        variant="outline"
+      >
+        Change
+      </Button>
+    </div>
+  );
+}
 
 /** The four schedules, as a check-in's how often offers them, with their words for the closed Select. */
 const ITEMS = CHECK_IN_INTERVALS.map((interval) => ({

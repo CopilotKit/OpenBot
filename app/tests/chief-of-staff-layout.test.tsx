@@ -13,7 +13,8 @@ import { test } from "./renderer-crash";
  * and wider (640px), and the screens (setup and the page with their Schedule section, setup while an
  * admin has Proactivity off, its instructions, the Notifications row before and after setup, and a
  * covered Bot's proactive check, which looks on the Chief of Staff's schedule, beside the same check
- * while its Bot reaches the person directly) on a phone (390px) and a desktop window (1440px).
+ * while its Bot reaches the person directly, and New routine's Only tell you for each of those
+ * Bots) on a phone (390px) and a desktop window (1440px).
  * Nothing runs past its column, its card or the window, and each screen's control for how often is
  * there by its role and name: the Select, or the Change link in its place.
  *
@@ -137,6 +138,23 @@ const SCREENS: Record<string, Screen> = {
           return title ? Math.round(title.getBoundingClientRect().left) : null;
         }, text);
       expect(await left("How often")).toBe(await left("Run now"));
+    },
+  },
+  "new-routine-follows": {
+    ready: "Create routine",
+    check: async (page) => {
+      await page.getByRole("button", { name: "Change" }).waitFor();
+      expect(
+        await page.getByRole("button", { name: "Change" }).getAttribute("href"),
+      ).toBe("/settings/chief-of-staff");
+      await absent(page, "combobox", "How often");
+    },
+  },
+  "new-routine-own": {
+    ready: "Create routine",
+    check: async (page) => {
+      await visible(page, "combobox", "How often");
+      await absent(page, "button", "Change");
     },
   },
   "check-in-own": {
