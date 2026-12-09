@@ -126,10 +126,11 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   attachmentAddress,
   attachmentUrl,
+  claimedTypeOfName,
   LARGEST_PICTURE_DRAWN_INLINE,
 } from "@/lib/channels/attachments";
-import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
 import { readLiveCheckIn } from "@/lib/channels/live-check-in";
+import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
 import { readFiring } from "@/lib/channels/routine-firing";
 import { readOutcome } from "@/lib/computers/activity";
 import {
@@ -1898,7 +1899,8 @@ export function sameAttachmentRow(
       attachment.attachmentId === other.attachmentId &&
       attachment.url === other.url &&
       attachment.filename === other.filename &&
-      attachment.modality === other.modality
+      attachment.modality === other.modality &&
+      attachment.notInExport === other.notInExport
     );
   });
 }
@@ -1971,6 +1973,53 @@ function AttachmentTiles({
  * for why the same absence is a note here and an alert there.
  */
 function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
+  if (attachment.notInExport !== undefined)
+    return (
+      <NotInExportTile
+        filename={attachment.filename}
+        product={attachment.notInExport}
+      />
+    );
+  return <StoredAttachmentTile attachment={attachment} />;
+}
+
+/**
+ * A file a conversation brought from elsewhere named and its export didn't carry
+ * (shared/imported-files.ts): the same card as a document, with its name and its kind's icon, saying
+ * where it stayed. ChatGPT and Claude keep such a file's card in the conversation; there is nothing
+ * to open or download, so the card has no button, and its dashed edge says the file isn't here.
+ * Not the destructive tile above: nothing went wrong and nothing was lost here.
+ */
+function NotInExportTile({
+  filename,
+  product,
+}: {
+  filename: string | undefined;
+  product: string;
+}) {
+  const name = filename ?? "Untitled file";
+  return (
+    <div
+      className="flex h-32 w-44 flex-col justify-between rounded-xl border border-border border-dashed bg-muted/40 p-3"
+      role="note"
+    >
+      <FileTypeIcon
+        className="size-6 text-muted-foreground"
+        mimeType={claimedTypeOfName(name)}
+      />
+      <div className="min-w-0">
+        <p className="truncate font-medium text-sm" title={filename}>
+          {name}
+        </p>
+        <p className="line-clamp-2 text-muted-foreground text-xs">
+          Not in the {product} export
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function StoredAttachmentTile({ attachment }: { attachment: SentAttachment }) {
   const [failedToLoad, setFailedToLoad] = useState(false);
   const { filename, modality, url } = attachment;
   /*

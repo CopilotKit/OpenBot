@@ -1,6 +1,11 @@
 import type { ActivityMessage, Message, ToolCall } from "@ag-ui/core";
 import { answeredBy } from "@openbot/shared/handoff-markers";
 import {
+  type NotInExport,
+  readNotInExportLine,
+  readNotInExportLines,
+} from "@openbot/shared/imported-files";
+import {
   DELEGATE_TOOL,
   LINK_TOOL,
   REACT_TOOL,
@@ -73,6 +78,12 @@ export type SentAttachment = {
   sizeBytes?: number;
   /** The type the server found in the bytes, when the message carries it. */
   mimeType?: string;
+  /**
+   * The product whose export named this file without carrying it ("Claude"), on a conversation
+   * brought from elsewhere. Such a file has no address: `url` and `attachmentId` are empty, and the
+   * tile says the file wasn't in the export (shared/imported-files.ts).
+   */
+  notInExport?: string;
 };
 
 /**
@@ -307,6 +318,39 @@ export function attachmentModality(
 }
 
 /**
+ * A Bot's words in a conversation brought from elsewhere, with each line standing for a file its
+ * export didn't carry said as a sentence. A Bot's reply draws as prose, so the file is said there
+ * in words, where the person's own turn draws it as a tile.
+ */
+function notInExportInWords(text: string): string {
+  if (!text.includes(" export]")) return text;
+  return text
+    .split("\n")
+    .map((line) => {
+      const file = readNotInExportLine(line);
+      return file
+        ? `*${file.name.replace(/[\\`*_{}[\]()<>#+\-.!|~]/g, "\\$&")} wasn't included in the ${file.product} export.*`
+        : line;
+    })
+    .join("\n");
+}
+
+/** The tiles for files an export named and didn't carry, after the turn's other files. */
+function notInExportTiles(
+  messageId: string,
+  files: readonly NotInExport[],
+): SentAttachment[] {
+  return files.map((file, index) => ({
+    id: `${messageId}:not-in-export:${index}`,
+    attachmentId: "",
+    url: "",
+    filename: file.name,
+    modality: "document",
+    notInExport: file.product,
+  }));
+}
+
+/**
  * A tool call with the three fields the transcript reads off it, checked rather than trusted.
  *
  * The same caution as `isReadablePart`, on the branch beside it: `toolCall.function.name` is read
@@ -470,7 +514,7 @@ export function toVisibleChatItems(
           kind: "text",
           id: message.id,
           role: "assistant",
-          text: message.content,
+          text: notInExportInWords(message.content),
         });
       }
       // A `toolCalls` that is not a list is not iterable, and `for...of` reports that by throwing.
@@ -558,15 +602,32 @@ export function toVisibleChatItems(
       return [];
     }
 
+    /*
+     * A FILE AN EXPORT NAMED AND DIDN'T CARRY IS A TILE, NOT A LINE OF THE CAPTION. A conversation
+     * brought from ChatGPT, Claude or Grok holds one plain line for each such file, which the Bot
+     * reads as it is (shared/imported-files.ts). Drawn as the caption, the person read a bracketed
+     * note among their own words; it is a file of the turn, so it joins the row of files.
+     */
     if (typeof message.content === "string") {
-      const text = message.content;
-      return text ? [{ kind: "text", id: message.id, role: "user", text }] : [];
+      const { text, files } = readNotInExportLines(message.content);
+      const items: VisibleChatItem[] = [];
+      if (files.length > 0)
+        items.push({
+          kind: "attachments",
+          id: `${message.id}:attachments`,
+          attachments: notInExportTiles(message.id, files),
+        });
+      if (text)
+        items.push({ kind: "text", id: message.id, role: "user", text });
+      return items;
     }
 
-    const text = message.content
-      .map((part) => (isReadablePart(part) ? readText(part) : null))
-      .filter((part) => part !== null)
-      .join("\n");
+    const { text, files: notInExport } = readNotInExportLines(
+      message.content
+        .map((part) => (isReadablePart(part) ? readText(part) : null))
+        .filter((part) => part !== null)
+        .join("\n"),
+    );
 
     /*
      * ATTACHMENTS FIRST, THEN THE CAPTION, which is the order they are read in and the order every
@@ -660,6 +721,8 @@ export function toVisibleChatItems(
         modality: attachmentModality(part.type, source.mimeType),
       });
     });
+
+    attachments.push(...notInExportTiles(message.id, notInExport));
 
     if (attachments.length > 0) {
       items.push({
