@@ -216,6 +216,7 @@ import { transcriptColumn } from "./conversation-columns";
 import { makeArtifactAsks } from "./drawn-answers";
 import { FileTypeIcon } from "./file-icon";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
+import { useLandingMessage } from "./landing-message";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { mendedSends } from "./mended-sends";
 import { usePacedReveal } from "./paced-reveal";
@@ -3832,6 +3833,33 @@ export function ChatTranscript({
     });
     return () => window.cancelAnimationFrame(frame);
   }, [pagesFrom, goToTurnStill]);
+
+  /*
+   * A row the address names (`#message-<id>`, see `landing-message.ts`): the conversation lands on
+   * it, once its history is drawn, as a jump from the rail does, instead of at its end. The way back
+   * from a screen opened from a reply carries the reply, so the person is put back where they were.
+   * Once for each address: the person scrolls on from there, and a reply arriving doesn't pull
+   * them back to it.
+   */
+  const landing = useLandingMessage();
+  const landedRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (restoring || landing === null || landedRef.current === landing) return;
+    const index = items.findIndex((item) => item.id === landing);
+    if (index === -1) return;
+    landedRef.current = landing;
+    if (index < pagesFrom) {
+      jumpRef.current = landing;
+      drawTo(index);
+      return;
+    }
+    /*
+     * A frame after the scroller has put the opened conversation at its end, as the rail's jump
+     * waits. Not cancelled when this runs again: it has landed already, and would not try again.
+     * Unmounted by then, there is no scroller and the jump does nothing.
+     */
+    window.requestAnimationFrame(() => goToTurnStill(landing));
+  }, [restoring, landing, items, pagesFrom, drawTo, goToTurnStill]);
 
   /*
    * NOTHING BUT THE PLACEHOLDER UNTIL HISTORY IS COMPLETE, AND THE SCROLLER MOUNTED FRESH AFTER IT.

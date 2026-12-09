@@ -165,6 +165,17 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
           queryKey: ["plugins", "for-agent"],
           predicate: ofBot(botId, 2),
         },
+        // The skills of several Bots read together: each read that names this Bot.
+        {
+          queryKey: pluginKeys.forAgents,
+          predicate: (query) => {
+            const ids = (query.queryKey[2] as { ids?: unknown } | undefined)
+              ?.ids;
+            return (
+              botId === undefined || !Array.isArray(ids) || ids.includes(botId)
+            );
+          },
+        },
         { queryKey: ["plugins", "app-access"] },
         { queryKey: sharedUseKeys.requests() },
         { queryKey: pluginKeys.connections() },

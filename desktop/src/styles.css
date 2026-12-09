@@ -769,6 +769,23 @@ button.text-link.change-provider {
   margin: 0;
 }
 
+/* The rows after Show more, in the list's own column and spacing. */
+fieldset.picker.providers > .more-providers {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+}
+
+fieldset.picker.providers > .more-providers[hidden] {
+  display: none;
+}
+
+/* Show more, and then Show less: a text link under the last row, at the rows' left edge. */
+fieldset.picker.providers > button.text-link.show-more-providers {
+  align-self: flex-start;
+  margin: 4px 0 0;
+}
+
 /*
  * A tile carries its own ink and undoes a button's size and centring, so it reads as a row of text
  * whatever element draws it. Drawn as the app's outline `Item`: 16px in, 12px between mark and text.
