@@ -48,6 +48,7 @@ export const Channel = memo(function Channel({
   emphasis,
   view = "detailed",
   avatar = true,
+  detail,
   "data-slot": slot,
 }: {
   channelId: string;
@@ -74,6 +75,8 @@ export const Channel = memo(function Channel({
   view?: ConversationView;
   /** False under its Bot in the Bots panel: see `ChannelItemContent`. */
   avatar?: boolean;
+  /** Compact only: a search result's second line, its Bot and where the search was found. */
+  detail?: string;
   /** Names the row's link for tests, as under its Bot in the Bots panel. Draws nothing. */
   "data-slot"?: string;
 }) {
@@ -120,7 +123,9 @@ export const Channel = memo(function Channel({
               // `group/row`: with a mouse, the row's age shows while the pointer or the keyboard is on it.
               "group/row flex flex-row px-2.5 gap-2 items-center w-full not-data-[status=active]:hover:bg-foreground/5 rounded-lg [content-visibility:auto]",
               view === "compact"
-                ? "py-1.5 [contain-intrinsic-size:auto_2rem]"
+                ? detail
+                  ? "py-1.5 [contain-intrinsic-size:auto_3.75rem]"
+                  : "py-1.5 [contain-intrinsic-size:auto_2rem]"
                 : "py-2 [contain-intrinsic-size:auto_3.25rem]",
             )}
             activeProps={{
@@ -143,6 +148,7 @@ export const Channel = memo(function Channel({
               revealing={revealed.typing}
               view={view}
               avatar={avatar}
+              detail={detail}
             />
           </Link>
         </ContextMenuTrigger>
