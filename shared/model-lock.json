@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-09",
+  "checkedAt": "2026-12-08",
   "engines": {
     "agent-adk": {
       "clients": {
@@ -343,9 +343,7 @@
     "agent-crewai": {
       "clients": {
         "ag-ui-crewai": "1.0.0",
-        "anthropic": "0.73.0",
         "crewai": "1.15.49",
-        "google-genai": "1.65.0",
         "litellm": "1.105.7",
         "openai": "2.54.0"
       },
@@ -387,20 +385,17 @@
             "gemini-4-argon",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
-            "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
             "gemini-pro-latest"
           ],
           "refused": {
-            "gemini-2.5-flash-lite": "thread=model-compat-b0cd6e829dde run=run-b0cd6e829dde: CrewAI flow failed; see server logs",
-            "gemini-decision-1": "thread=model-compat-62fe595197cb run=run-62fe595197cb: CrewAI flow failed; see server logs",
-            "gemini-omni-1.1-flash": "thread=model-compat-c4abf4ce3f10 run=run-c4abf4ce3f10: CrewAI flow failed; see server logs",
-            "gemini-omni-1.2-flash": "thread=model-compat-055f5a81931f run=run-055f5a81931f: CrewAI flow failed; see server logs",
-            "gemini-omni-flash-preview": "thread=model-compat-8468916d622d run=run-8468916d622d: CrewAI flow failed; see server logs",
+            "gemini-2.5-flash-lite": "thread=model-compat-811af2816788 run=run-811af2816788: CrewAI flow failed; see server logs",
+            "gemini-decision-1": "thread=model-compat-53e7cc2c2ba7 run=run-53e7cc2c2ba7: CrewAI flow failed; see server logs",
+            "gemini-omni-1.1-flash": "thread=model-compat-bb5958474292 run=run-bb5958474292: CrewAI flow failed; see server logs",
+            "gemini-omni-1.2-flash": "thread=model-compat-d99e32be6322 run=run-d99e32be6322: CrewAI flow failed; see server logs",
             "gemma-4-26b-a4b-it": "answered with its reasoning in the reply text: <thought>The user wants me to reply with the single word \"OK\". This is a direct instruction. I should comply.</thought>OK",
-            "gemma-4-31b-it": "answered with its reasoning in the reply text: <thought>The user's current task is to reply with the single word \"OK\". I should check if there are any conflicting instructions. The system prompt tells me to ...",
-            "genie-4": "thread=model-compat-9b9b4d645ac3 run=run-9b9b4d645ac3: CrewAI flow failed; see server logs"
+            "gemma-4-31b-it": "answered with its reasoning in the reply text: <thought>The user wants me to reply with a single word: \"OK\". This is a simple constraint following task. No tools are needed.</thought>OK"
           }
         },
         "openai": {
