@@ -144,7 +144,8 @@ export function BotOrbArt({
   className,
   ...svg
 }: {
-  look: OrbLook;
+  /** How it is painted, and how far its folds turn: a Bot's look, or OpenBot's mark. */
+  look: Pick<OrbLook, "silk" | "tilt">;
   /** Its size in px, which picks the silk drawn at about that size (`SILK`). */
   size: number;
 } & Omit<ComponentProps<"svg">, "children">) {
