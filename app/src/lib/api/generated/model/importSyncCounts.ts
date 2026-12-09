@@ -12,7 +12,7 @@ export interface ImportSyncCounts {
    */
   people: number;
   /**
-   * Members whose history changed but who have no OpenBot account in this organization with the same verified email. Nothing of theirs is brought; once they join, each conversation they carry on with there comes in whole at the next sync after it changes.
+   * Members the sync has found who still have no OpenBot account in this organization with the same verified email, as of this sync: not only those with something new in it, so the number holds between syncs until they join. Nothing of theirs is brought; once they join, each conversation they carry on with there comes in whole at the next sync after it changes.
    * @minimum 0
    */
   peopleSkipped: number;

@@ -7,7 +7,7 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -18,6 +18,7 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { queryClock } from "./query-clock";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -31,6 +32,7 @@ const { HistorySyncSourcePage } = await import(
   "@/routes/_authed/admin/history-sync_.$source"
 );
 const { ADMIN_SECTIONS } = await import("@/components/admin/admin-sections");
+const { historySyncBusy } = await import("@/lib/import-sync/queries");
 
 const NativeResponse = globalThis.Response;
 
@@ -164,8 +166,10 @@ function serving() {
     if (method === "PUT" && !verb) {
       if (connectRefusal)
         return json(connectRefusal.status, connectRefusal.body);
+      // As the server answers Connect: due now, and not yet running.
       syncs[source] = {
         ...connected(source),
+        nextSyncAt: new Date().toISOString(),
         lastSync: null,
         lastSucceededAt: null,
         workspaceId: body.workspaceId ?? null,
@@ -269,6 +273,57 @@ test("connecting Claude Enterprise sends the key once, with an Idempotency-Key, 
   expect(document.body.innerHTML).not.toContain(CLAUDE_KEY);
   for (const input of Array.from(document.querySelectorAll("input")))
     expect(input.value).not.toContain(CLAUDE_KEY);
+});
+
+test("after Connect, the first sync's result arrives on the open page without a reload", async () => {
+  // TanStack's timers on a clock this test moves, so a poll's pace is what is tested.
+  const clock = queryClock();
+  focusManager.setFocused(true);
+  try {
+    const view = await draw(() => (
+      <HistorySyncSourcePage source="claude-enterprise" />
+    ));
+    const connect = await view.findByRole("button", { name: "Connect" });
+    await userEvent
+      .setup({ document })
+      .type(view.getByLabelText("Compliance access key"), CLAUDE_KEY);
+    fireEvent.click(connect);
+    expect(await view.findByText("Not yet")).toBeTruthy();
+    // The server ran the first sync a moment after answering Connect.
+    syncs["claude-enterprise"] = connected("claude-enterprise", {
+      nextSyncAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+    });
+    // Followed while due, as a running sync is: this sat at "Not yet" until the page was reloaded.
+    await clock.pass(3_000);
+    expect(
+      view.getByText(
+        /^12 new conversations and 2 updated ones, for 4 people\.$/,
+      ),
+    ).toBeTruthy();
+  } finally {
+    clock.stop();
+    focusManager.setFocused(undefined);
+  }
+});
+
+test("a sync is followed closely while it runs or is just due, and at the idle pace otherwise", () => {
+  const now = Date.parse("2026-12-08T12:00:00Z");
+  const at = (minutes: number) =>
+    new Date(now + minutes * 60_000).toISOString();
+  const sync = (extra: Record<string, unknown>) =>
+    connected("claude-enterprise", extra) as unknown as Parameters<
+      typeof historySyncBusy
+    >[0];
+  expect(historySyncBusy(sync({ running: true }), now)).toBe(true);
+  // Just connected, or asked to sync now: due, about to start.
+  expect(historySyncBusy(sync({ nextSyncAt: at(0) }), now)).toBe(true);
+  expect(historySyncBusy(sync({ nextSyncAt: at(-1) }), now)).toBe(true);
+  // Due long ago and still not started: back to the idle pace, not every few seconds forever.
+  expect(historySyncBusy(sync({ nextSyncAt: at(-10) }), now)).toBe(false);
+  expect(historySyncBusy(sync({ nextSyncAt: at(40) }), now)).toBe(false);
+  expect(
+    historySyncBusy(sync({ state: "paused", nextSyncAt: null }), now),
+  ).toBe(false);
 });
 
 test("ChatGPT Enterprise asks for the workspace ID too, and sends it with the key", async () => {
