@@ -303,6 +303,40 @@ const problem = (status: number, code: string, detail: string): Answer => ({
   },
 });
 
+const DESKTOP_SYNC = "aim_0000000000000005";
+const DESKTOP_SYNC_WITH_APPS = "aim_0000000000000006";
+const SECRETS_KEPT =
+  "Keys and tokens in your app settings stayed on your computer. Connect those apps again here.";
+const GITHUB_TO_RECONNECT = { appId: "github", appName: "GitHub" };
+
+/**
+ * A Claude Code sync OpenBot Desktop sent: an upload the person never picked, named by Desktop,
+ * whose agent settings held a key that stayed on the computer. It brought no apps.
+ */
+function desktopSync(): AssistantImport {
+  return {
+    id: DESKTOP_SYNC,
+    status: "imported",
+    source: "claude-code",
+    sourceName: "Claude Code",
+    fileName: "claude-code-sync.zip",
+    sizeBytes: 1024,
+    partBytes: 33554432,
+    partCount: 1,
+    maxFileBytes: MAX_FILE_BYTES,
+    receivedParts: [1],
+    createdAt: NOW,
+    finishedAt: NOW,
+    reconnect: [],
+    summary: {
+      ...SUMMARY,
+      conversations: { added: 2, updated: 1, unchanged: 0, skipped: 0 },
+      instructions: "unchanged",
+      notes: [{ code: "secret-dropped", message: SECRETS_KEPT, count: 1 }],
+    },
+  };
+}
+
 /** A ChatGPT import that brought two projects, which its export names only by their conversations. */
 function importedWithProjects(): AssistantImport {
   return {
@@ -1277,6 +1311,90 @@ describe.skipIf(!asked)("importing a ChatGPT export", () => {
         expect(
           server.unanswered.filter((one) => one.includes("import")),
         ).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+  /*
+   * Regression: a Claude Code sync from OpenBot Desktop said "You added claude-code-sync.zip (1 KB)
+   * on Dec 8." The person added nothing, and that is the name Desktop gives its upload. It says that
+   * OpenBot Desktop kept Claude Code in step, and when.
+   */
+  for (const engine of engines)
+    test(`a sync from OpenBot Desktop says Desktop kept the tool in step, not a file the person added, in ${engine}`, async () => {
+      const server = new FakeServer();
+      server.imports = [desktopSync()];
+      const page = await open(
+        `/settings/imports/${DESKTOP_SYNC}`,
+        server,
+        engine,
+      );
+      try {
+        await heading(page, "From Claude Code");
+        await page
+          .getByText(
+            /^OpenBot Desktop kept Claude Code in step on Dec 8 at \d{1,2}:\d{2}\s?[AP]M\.$/,
+          )
+          .waitFor();
+        const html = await page.content();
+        expect(html).not.toContain("claude-code-sync.zip");
+        expect(html).not.toContain("You added");
+        await shoot(page, "desktop-sync", engine);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+  /*
+   * Regression: "Keys and tokens in your app settings stayed on your computer. Connect those apps
+   * again here." showed on every Desktop sync, under Notes, even one that brought no apps, where
+   * "here" had nothing to press. It is said only with the apps to connect again, next to their
+   * Reconnect, and not at all when the import has none.
+   */
+  for (const engine of engines)
+    test(`keys left on the computer are said only with the apps to connect again, in ${engine}`, async () => {
+      const server = new FakeServer();
+      server.imports = [
+        desktopSync(),
+        {
+          ...desktopSync(),
+          id: DESKTOP_SYNC_WITH_APPS,
+          summary: {
+            ...desktopSync().summary,
+            apps: { added: 0, updated: 0, unchanged: 0, skipped: 1 },
+            reconnect: [GITHUB_TO_RECONNECT],
+          } as ImportSummary,
+          reconnect: [GITHUB_TO_RECONNECT],
+        },
+      ];
+      const page = await open(
+        `/settings/imports/${DESKTOP_SYNC}`,
+        server,
+        engine,
+      );
+      try {
+        await heading(page, "From Claude Code");
+        await page.getByText("OpenBot Desktop kept Claude Code").waitFor();
+        expect(await page.getByText(SECRETS_KEPT).count()).toBe(0);
+        expect(
+          await page.locator("[data-note-code=secret-dropped]").count(),
+        ).toBe(0);
+
+        await page.goto(`${ORIGIN}/settings/imports/${DESKTOP_SYNC_WITH_APPS}`);
+        await heading(page, "From Claude Code");
+        const apps = page.locator("section", {
+          has: page.getByRole("heading", { name: "Apps to connect again" }),
+        });
+        await apps.getByText(SECRETS_KEPT).waitFor();
+        expect(
+          await apps.getByText("Reconnect", { exact: true }).count(),
+        ).toBe(1);
+        expect(
+          await page.locator("[data-note-code=secret-dropped]").count(),
+        ).toBe(0);
+        expect(await page.getByText(SECRETS_KEPT).count()).toBe(1);
+        await shoot(page, "desktop-sync-apps", engine);
       } finally {
         await page.close();
       }
