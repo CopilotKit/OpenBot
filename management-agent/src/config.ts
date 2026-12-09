@@ -126,6 +126,31 @@ export const AgentConfig = z
   });
 export type AgentConfig = z.infer<typeof AgentConfig>;
 
+/**
+ * How the agent moves its own release to the release's agent chart (self-upgrade.ts): the chart's
+ * `self-upgrade.json`, beside config.json rather than in it, so an older agent image given a newer
+ * chart still reads its strict config. Absent (a chart from before it, `selfUpgrade.enabled=false`,
+ * or no upgrades set up): the agent stays on its chart until a person upgrades it.
+ */
+export const SelfUpgradeConfig = z.strictObject({
+  /** The agent's own Helm release, in the agent's namespace. */
+  releaseName: z
+    .string()
+    .regex(/^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$/)
+    .max(53),
+  /** The chart version this agent's release runs, as Chart.yaml says it. */
+  chartVersion: z
+    .string()
+    .regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/),
+  /** Where Flux pulls the agent chart from (no tag): the product's registry, by default. */
+  url: z.string().regex(/^oci:\/\/\S+$/),
+  /** The OCIRepository the agent has Flux pull and verify the agent chart with. */
+  ociRepository: name,
+  /** How long the upgrade Job's `helm upgrade` may take, rollback included. */
+  timeoutSeconds: z.number().int().min(60).max(7200),
+});
+export type SelfUpgradeConfig = z.infer<typeof SelfUpgradeConfig>;
+
 /** Whether the agent runs upgrades (see `managedUpgrades`). */
 export const upgradesOn = (config: Pick<AgentConfig, "managedUpgrades">) =>
   config.managedUpgrades !== false;
@@ -144,6 +169,9 @@ export interface Agent {
    * asks the cloud where the configured backup target answers (backup-target.ts); a chart from
    * before the backup target guard has none, and every cloud-kind backup is then refused. */
   jobs: { backup: string; backupTarget?: string; supportBundle: string };
+  /** The agent's own upgrade, when its chart sets it up: what it needs and the Job that runs it,
+   * with `__OPERATION__` and `__CHART__` (the verified chart archive's address) to fill in. */
+  selfUpgrade?: { config: SelfUpgradeConfig; job: string };
 }
 
 /** The agent once it has its install id and certificate: what the heartbeat loop runs with. */
@@ -178,8 +206,20 @@ export function loadAgent(
   if (process.env.AGENT_NAMESPACE)
     raw.agentNamespace = process.env.AGENT_NAMESPACE;
   const config = AgentConfig.parse(raw);
+  const selfUpgradeFile = optional(join(configDirectory, "self-upgrade.json"));
+  const selfUpgradeJob = optional(
+    join(configDirectory, "agent-upgrade-job.yaml"),
+  );
   return {
     config,
+    ...(selfUpgradeFile && selfUpgradeJob && upgradesOn(config)
+      ? {
+          selfUpgrade: {
+            config: SelfUpgradeConfig.parse(JSON.parse(selfUpgradeFile)),
+            job: selfUpgradeJob,
+          },
+        }
+      : {}),
     // With enrollment the certificate is in the agent's own Secret, read through the API.
     credentials: config.enrollment
       ? null

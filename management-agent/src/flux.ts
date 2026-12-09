@@ -52,7 +52,8 @@ export interface OCIRepository {
   metadata: { name: string; generation?: number };
   spec: { suspend?: boolean; ref?: { digest?: string } };
   status?: {
-    artifact?: { revision?: string; digest?: string };
+    /** `url`: where source-controller serves the archive it pulled and verified, in the cluster. */
+    artifact?: { revision?: string; digest?: string; url?: string };
     conditions?: Condition[];
     /** The last `reconcile.fluxcd.io/requestedAt` value source-controller acted on. */
     lastHandledReconcileAt?: string;
@@ -322,14 +323,21 @@ export class Flux {
    * turns verification off (`verify: null`).
    *
    * The check object is suspended once it has answered, so it pulls nothing between upgrades.
+   *
+   * With `chart`, another chart from the same registry (the agent's own: self-upgrade.ts) is pulled
+   * and checked the same way, with the product's keys and sign-in, on an OCIRepository of its own
+   * (`chart.name`), and the source is returned once Flux has it: its artifact is the chart archive
+   * Flux verified, which the agent's upgrade Job installs. Pulled even with verification off.
    */
   async checkSignature(
     digest: string,
     timeoutSeconds = SIGNATURE_CHECK_SECONDS,
-  ) {
-    const settings = sourceSettings(this.config);
-    if (!settings.verify) return;
-    const name = this.signatureCheckName;
+    chart?: { name: string; url: string },
+  ): Promise<OCIRepository | undefined> {
+    const product = sourceSettings(this.config);
+    const settings = chart ? { ...product, url: chart.url } : product;
+    if (!settings.verify && !chart) return;
+    const name = chart?.name ?? this.signatureCheckName;
     const spec = { ...settings, ref: { digest }, suspend: false };
     const live = await this.kube.get<OCIRepository>(
       this.namespace,
@@ -384,10 +392,11 @@ export class Flux {
             );
           if (
             condition.status === "True" &&
-            signatureCondition(source)?.status === "True" &&
+            (!settings.verify ||
+              signatureCondition(source)?.status === "True") &&
             source.status?.artifact?.revision?.includes(digest)
           )
-            return;
+            return source;
         }
         await Bun.sleep(2_000);
       }
