@@ -80,6 +80,14 @@ import {
   toDraft,
 } from "./draft";
 import { MESSAGE_BOX_FRAME } from "./frame";
+import {
+  attachesPaste,
+  isPastedText,
+  keepPastedText,
+  pastedTextFile,
+  pastesOn,
+  readPastedText,
+} from "./pasted-text";
 import { screenPickedFiles } from "./picked-files";
 import { usePlaceholderFiles } from "./placeholder-files";
 import { type RejectedFile, RejectedFiles } from "./rejected-files";
@@ -450,6 +458,17 @@ const UNREADABLE_DROP_REASON =
 const LAPSED_REASON =
   "was removed after a day without being sent. Attach it again.";
 
+/** A long paste became an attachment (`pasted-text.ts`), told to a screen reader. */
+const PASTE_ATTACHED_NOTICE =
+  "Your paste was attached as Pasted text. Press it to edit it in the message box.";
+
+/** A paste went back in the box from its tile, told to a screen reader. */
+const PASTE_IN_BOX_NOTICE = "Your paste is back in the message box.";
+
+/** A paste's tile was pressed and its words could not be read back. */
+const PASTE_UNREADABLE_REASON =
+  "couldn't be put back in the message box. Try again.";
+
 export function Composer({
   placeholder: emptyPlaceholder = "Ask anything",
   label = "Message",
@@ -623,6 +642,11 @@ export function Composer({
    * pre-check adds to the same list, so the two sources of "no" read as one list of reasons.
    */
   const [rejected, setRejected] = useState<RejectedFile[]>([]);
+  /**
+   * What a screen reader is told when a paste becomes an attachment, or goes back in the box: the
+   * words it pasted are not where it would look for them otherwise.
+   */
+  const [pasteNotice, setPasteNotice] = useState("");
 
   const dismissRejections = useCallback(() => setRejected([]), []);
 
@@ -654,6 +678,9 @@ export function Composer({
   const waitingTurns = useRef(0);
   // Whether the Bot can read a large text file to its end: then nothing on the tile warns it is cut.
   const readsWhole = attachmentLimits?.readsWhole === true;
+  // For the paste listener, which is installed once and reads it when a paste lands.
+  const readsWholeRef = useRef(readsWhole);
+  readsWholeRef.current = readsWhole;
   /*
    * A ref, so the callbacks below that report a refusal keep their identity (the SDK config is
    * rebuilt from them) while still reaching the latest way to ask again.
@@ -824,6 +851,9 @@ export function Composer({
     handleDragLeave,
     removeAttachment,
   } = useAttachments({ config: attachmentsConfig });
+  /** The strip as it is now, for the paste listener to number a paste after those on it. */
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
 
   /*
    * Which `File` each uploading tile is, so a file sent in parts shows how far it has got and stops
@@ -1372,13 +1402,34 @@ export function Composer({
       if (!clipboard) {
         return;
       }
+      /*
+       * A LONG PASTE IS ATTACHED, NOT TYPED: see `pasted-text.ts`. Asked first, because text wins
+       * whenever the clipboard carries any (`shouldClaimPaste`), and a long text is still text.
+       */
+      const plainText = clipboard.getData("text/plain");
+      if (
+        attachesPaste({
+          text: plainText,
+          canAttach: true,
+          alreadyStaged: stagedCount.current + queuedAttachmentCount,
+          limits: screeningLimits.current,
+          readsWhole: readsWholeRef.current,
+        })
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        const index = pastesOn(attachmentsRef.current) + 1;
+        void stageFiles([pastedTextFile(plainText, index)]);
+        setPasteNotice(PASTE_ATTACHED_NOTICE);
+        return;
+      }
       const files = Array.from(clipboard.items)
         .filter((item) => item.kind === "file")
         .map((item) => item.getAsFile())
         .filter((file): file is File => file !== null);
       const claimed = shouldClaimPaste({
         kinds: files.map((file) => classifyAttachment(file.type)),
-        plainText: clipboard.getData("text/plain"),
+        plainText,
       });
       if (!claimed) {
         return;
@@ -1389,7 +1440,58 @@ export function Composer({
     };
     document.addEventListener("paste", handlePaste, true);
     return () => document.removeEventListener("paste", handlePaste, true);
-  }, [canAttach, stageFiles]);
+  }, [canAttach, stageFiles, queuedAttachmentCount]);
+
+  /** A paste was just put back in the box, and the caret is owed after it (the effect below). */
+  const pasteCaretOwed = useRef(false);
+
+  /**
+   * PUT A PASTE BACK IN THE BOX, TO EDIT IT: ChatGPT's "Show in text field". The tile goes and its
+   * words are added after whatever the box holds, on a line of their own, with the caret after them.
+   */
+  const editPastedText = useCallback(
+    async (id: string) => {
+      const attachment = attachments.find((one) => one.id === id);
+      if (!attachment) return;
+      const words = await readPastedText(attachment).catch(() => undefined);
+      if (words === undefined) {
+        setRejected((current) => [
+          ...current,
+          {
+            id: newId(),
+            name: attachment.filename ?? "Pasted text",
+            reason: PASTE_UNREADABLE_REASON,
+          },
+        ]);
+        return;
+      }
+      discardAttachment(id);
+      setValue((current) =>
+        mergeAdjacentTextSegments(
+          isSegmentsEmpty(current)
+            ? [text(words)]
+            : [...current, text("\n"), text(words)],
+        ),
+      );
+      setPasteNotice(PASTE_IN_BOX_NOTICE);
+      pasteCaretOwed.current = true;
+    },
+    [attachments, discardAttachment],
+  );
+
+  /*
+   * The caret goes after a paste put back in the box, once the box shows it. An effect on `value`,
+   * which runs after PromptArea's own redraw of the box from it (a child's effects run first).
+   */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `value` is the trigger: the box now shows the paste.
+  useEffect(() => {
+    if (!pasteCaretOwed.current) return;
+    pasteCaretOwed.current = false;
+    const editor = promptAreaRef.current;
+    if (!editor) return;
+    editor.focus();
+    editor.setCursorToEnd();
+  }, [value]);
 
   const handleDrop = useCallback(
     (event: DragEvent<HTMLDivElement>) => {
@@ -1635,6 +1737,8 @@ export function Composer({
           mimeType: stagedMimeType(attachment),
           loading: attachment.status === "uploading",
           uploadingFile: uploadingFiles.get(attachment.id),
+          // A long paste: pressing its tile puts it back in the box to edit (`editPastedText`).
+          pasted: isPastedText(attachment),
           /*
            * Warned, never refused. The server accepts the whole file and the
            * model reads its first MAX_EXTRACTED_CHARACTERS; mayBeTruncatedForModel
@@ -2309,6 +2413,13 @@ export function Composer({
    * something refusable — and interrupting a screen reader mid-sentence to describe a button's
    * state is not what an alert is for.
    */
+  /** Where a screen reader hears what happened to a long paste. Always there, so it is heard. */
+  const pasteStatus = (
+    <p className="sr-only" role="status">
+      {pasteNotice}
+    </p>
+  );
+
   const tooManyStagedNotice = tooManyStaged ? (
     <p className="pb-2 text-sm text-muted-foreground" role="status">
       {tooManyStagedReason(draft.attachments.length)}
@@ -2365,9 +2476,11 @@ export function Composer({
         >
           <DictationSurface dictation={dictation} canSend={canSendRecording}>
             {filePicker}
+            {pasteStatus}
             <AttachmentStrip
               files={files}
               images={images}
+              onEdit={editPastedText}
               onRemove={discardAttachment}
             />
             {/*
@@ -2470,6 +2583,7 @@ export function Composer({
           className="p-3"
         >
           {filePicker}
+          {pasteStatus}
 
           {/* One row for a one-line box: the words grow to the left of the controls. Otherwise
               this wrapper draws nothing, and the controls sit in their own row under the words. */}
@@ -2478,6 +2592,7 @@ export function Composer({
               <AttachmentStrip
                 files={files}
                 images={images}
+                onEdit={editPastedText}
                 onRemove={discardAttachment}
               />
               <div data-slot="composer-input">
@@ -2630,8 +2745,11 @@ function withMediaTypeOnly(file: File): File {
   if (mediaType === file.type) {
     return file;
   }
-  return new File([file], file.name, {
-    lastModified: file.lastModified,
-    type: mediaType,
-  });
+  return keepPastedText(
+    file,
+    new File([file], file.name, {
+      lastModified: file.lastModified,
+      type: mediaType,
+    }),
+  );
 }

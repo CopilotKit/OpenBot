@@ -66,15 +66,20 @@ export type StagedFile = {
   mayTruncate?: boolean;
   /** The file being uploaded, whose progress the tile shows while it is sent in parts. */
   uploadingFile?: File;
+  /** A long paste (`pasted-text.ts`): pressing the tile puts its words back in the message box. */
+  pasted?: boolean;
 };
 
 export function AttachmentStrip({
   files,
   images,
+  onEdit,
   onRemove,
 }: {
   files: readonly StagedFile[];
   images: readonly StagedImage[];
+  /** Put a pasted tile's words back in the message box, to edit them. */
+  onEdit?: (id: string) => void;
   onRemove: (id: string) => void;
 }) {
   const occupied = images.length > 0 || files.length > 0;
@@ -159,6 +164,21 @@ export function AttachmentStrip({
                 </p>
               )}
             </div>
+            {/*
+             * A PASTE'S TILE IS A BUTTON THAT PUTS IT BACK IN THE BOX, as ChatGPT's "Show in text
+             * field" does. Over the whole tile, under Remove (which comes after it), so the tile is
+             * the press and Remove still removes. Only once it is uploaded: before then there is
+             * nothing settled to take back.
+             */}
+            {file.pasted && onEdit && !file.loading ? (
+              <button
+                aria-label={`Edit ${file.name} in the message box`}
+                className="absolute inset-0 cursor-pointer rounded-md outline-none transition-colors hover:bg-foreground/5 focus-visible:ring-3 focus-visible:ring-ring/50"
+                onClick={() => onEdit(file.id)}
+                title="Edit in the message box"
+                type="button"
+              />
+            ) : null}
             <RemoveButton name={file.name} onRemove={() => onRemove(file.id)} />
           </Staged>
         ))}

@@ -55,6 +55,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     most: 1,
     why: "gives the browser's storage its write before the page reloads",
   },
+  "composer-long-paste-browser.test.tsx": {
+    most: 1,
+    why: "gives the browser's storage its write of Home's held paste before the page reloads",
+  },
   "composer-touch-return.test.tsx": {
     most: 1,
     why: "proves Return did not send, after a send it started would have arrived",
