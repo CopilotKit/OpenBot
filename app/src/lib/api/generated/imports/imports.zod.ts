@@ -2156,6 +2156,13 @@ export const StartAssistantImportResponse = zod.object({
             .describe(
               "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
             ),
+          importedFrom: zod
+            .string()
+            .min(1)
+            .optional()
+            .describe(
+              'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
+            ),
         })
         .describe(
           "A connection to an app that doesn't move, because its sign-in stays on the person's computer: the person connects it again on OpenBot Cloud. Never carries a token, a password or a key.",
@@ -2456,7 +2463,7 @@ export const AddImportedProjectInstructionsResponse = zod.object({
       instructions: zod
         .string()
         .describe(
-          "added: custom instructions from there were added to the person's standing instructions. unchanged: they were there already. none: the file held none.",
+          "added: custom instructions from there were added to the person's standing instructions. unchanged: they were there already. none: the file held none. skipped: they came, but could go nowhere (this OpenBot keeps no memory, and they don't fit in standing instructions); a note says so.",
         ),
       apps: zod
         .object({
@@ -2513,6 +2520,13 @@ export const AddImportedProjectInstructionsResponse = zod.object({
                 .optional()
                 .describe(
                   "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
+                ),
+              importedFrom: zod
+                .string()
+                .min(1)
+                .optional()
+                .describe(
+                  'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
                 ),
             })
             .describe(

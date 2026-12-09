@@ -65726,10 +65726,29 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
-    ImportSyncNotFound:
-      description: This source isn't connected.
     ImportProjectAnswerNotRecognized:
       description: The pasted answer isn't in the project prompt's shape.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notRecognized:
+              value:
+                type: https://open.bot/errors/import-project-answer-not-recognized
+                title: OpenBot can't read that answer.
+                status: 422
+                detail: That answer doesn't have the project's instructions in it. Paste the prompt into a chat in the project, then paste its whole answer here.
+                code: IMPORT_PROJECT_ANSWER_NOT_RECOGNIZED
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ImportSyncNotFound:
+      description: This source isn't connected.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -65809,14 +65828,6 @@ components:
                 detail: This sync is paused. Resume it to sync now.
                 code: IMPORT_SYNC_PAUSED
                 category: conflict
-            notRecognized:
-              value:
-                type: https://open.bot/errors/import-project-answer-not-recognized
-                title: OpenBot can't read that answer.
-                status: 422
-                detail: That answer doesn't have the project's instructions in it. Paste the prompt into a chat in the project, then paste its whole answer here.
-                code: IMPORT_PROJECT_ANSWER_NOT_RECOGNIZED
-                category: validation
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
