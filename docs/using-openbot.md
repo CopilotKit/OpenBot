@@ -117,6 +117,17 @@ Disconnecting stops the sync and deletes the key; the conversations already brou
 their people. Connecting a source, or giving it a new key, is done on the screen, because the key
 never goes through a conversation.
 
+After an import, OpenBot reminds you every 30 days to import a fresh export. To stop it, turn off
+**Remind me to import again** under **Reminder** on Settings → Import, or ask your Bot to stop
+reminding you.
+
+In the team edition you can also bring over what another assistant knows about you. Open **Memory**
+and press **Bring memory from another assistant**: copy the prompt, paste it into a new chat in
+ChatGPT, Claude, Gemini or Grok, paste its whole answer back, and press **Add to memory**. Or ask
+your Bot to bring your memory over: it gives you the prompt to copy, takes the answer you paste,
+and shows you every memory it would add before you approve it. Adding the same answer again adds
+nothing twice.
+
 ## See how many tokens your Bots used
 
 Settings → Usage shows the tokens your Bots used for you: the totals, a bar for each day, week or
