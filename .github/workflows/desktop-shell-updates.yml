@@ -66,6 +66,12 @@ jobs:
           # The dispatched tag's commit, the one the environment rule checked.
           ref: ${{ github.sha }}
           persist-credentials: false
+      # Every tool this job runs that the runner image lacks, named before anything runs
+      # (scripts/check-runner-tools.sh; scripts/runner-tools.test.ts keeps the list whole).
+      - name: Check the runner image's tools
+        if: runner.os == 'Windows'
+        shell: bash
+        run: bash scripts/check-runner-tools.sh bash git rustup rustc cargo 7z cygpath curl sha256sum cut mktemp uname
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.3

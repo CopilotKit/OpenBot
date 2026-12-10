@@ -73,6 +73,14 @@ jobs:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
           persist-credentials: false
+      # GitHub replaces its runner images every week or so, and a tool can go with one: the build
+      # learned that win25-vs2026/20261207.335 had no unzip half an hour in. This names every tool
+      # this job runs that the image lacks, before anything is built (scripts/runner-tools.test.ts
+      # keeps the list whole).
+      - name: Check the runner image's tools
+        if: runner.os == 'Windows'
+        shell: bash
+        run: bash scripts/check-runner-tools.sh bash git rustup rustc cargo npm tar 7z cygpath curl sha256sum cut grep mktemp uname jq
       # No cache, Rust or Bun, for a release: its installers are attached to the release, and they
       # must come from the tree and the lockfiles, not from anything an earlier run left behind. A
       # run on a release branch can restore caches written on main. The same rule as the signing
