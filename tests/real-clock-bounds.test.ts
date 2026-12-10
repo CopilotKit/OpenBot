@@ -766,7 +766,16 @@ const report = (offences: Offence[]) =>
     (o) => `${o.file}:${o.line}  (${o.role}, ${o.matcher})  ${o.expression}`,
   );
 
-const scanAll = () => scanTree(REPO);
+/*
+ * THE WHOLE TREE IS READ ONCE, for both tests below, with the time that takes: a few thousand files,
+ * about 2 s on a laptop and 7 s on a CI runner. Read in each test, inside a test's 5 s, both tests
+ * timed out on CI though nothing was wrong.
+ */
+let tree: Offence[] = [];
+beforeAll(() => {
+  tree = scanTree(REPO);
+}, 60_000);
+const scanAll = () => tree;
 
 test("no test bounds a real clock in a way load or a second clock can break", () => {
   expect(report(unmatched(scanAll(), ALLOW))).toEqual([]);
