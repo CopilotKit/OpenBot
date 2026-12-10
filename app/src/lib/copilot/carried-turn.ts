@@ -1,5 +1,6 @@
 import { EventType, type Message } from "@ag-ui/core";
 import type { AbstractAgent } from "@copilotkit/react-core/v2";
+import { type ChannelWork, conversationWorkNow } from "@/lib/channels/queries";
 import { client } from "@/lib/client";
 import {
   currentOrganizationId,
@@ -165,6 +166,78 @@ export async function carriedRun(
   const going = await ask(conversationId);
   if (going.liveness !== "live" || !going.runId) return null;
   return going.runId === heard ? null : going.runId;
+}
+
+/**
+ * The conversation's work with the person's turn the page knows the server holds (`awaitHeldTurn`)
+ * in it, when the work the page was told of does not list one.
+ */
+export function withHeldTurn<Work extends { kind: string }>(
+  work: Work[] | undefined,
+  held: Work | null,
+): Work[] | undefined {
+  if (held === null || serverCarriesTurn(work)) return work;
+  return [...(work ?? []), held];
+}
+
+/** How soon a page waiting on a turn the server holds first asks again, and the longest it waits. */
+export const HELD_FIRST_LOOK_MS = 400;
+export const HELD_LOOK_CAP_MS = 5_000;
+/** Reads of the conversation in a row that may go unanswered before the page stops waiting. */
+export const HELD_UNANSWERED_READS = 12;
+
+/**
+ * Wait, for as long as the server holds the person's turn, for the run that carries it on to start.
+ * True when a run is going in the conversation, to follow; false when none is and the server no
+ * longer holds the turn, when it never did, or when `stopped` says the turn is no longer this
+ * page's to wait for.
+ *
+ * A RUN CUT OFF WITH ITS SERVER IS NOT A TURN OVER. The server holds a person's turn on its queue
+ * from the turn's first model call, and when the server running it dies, another takes the turn up
+ * once it sees the first is gone: within half a minute, or up to a few minutes when only the lease
+ * says so. Meanwhile no run is going, and the server that died says nothing more, so the page that
+ * asked once whether a run was going heard none and said the turn was interrupted, with Carry on,
+ * over a turn the server went on to answer. The conversation's own read says the server holds the
+ * turn (`turn` work), so while it does the page waits, asking again soon and less often the longer
+ * none comes, as the leaders' clients re-attach to a run by its id and stream what they missed.
+ */
+export async function awaitHeldTurn({
+  conversationId,
+  stopped,
+  onHeld,
+  ask = askRunGoing,
+  work = conversationWorkNow,
+  wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+}: {
+  conversationId: string;
+  stopped: () => boolean;
+  /** Told the turn the server holds, once, when the page starts waiting on it. */
+  onHeld?: (turn: ChannelWork) => void;
+  ask?: typeof askRunGoing;
+  work?: (conversationId: string) => Promise<readonly ChannelWork[] | null>;
+  wait?: (ms: number) => Promise<void>;
+}): Promise<boolean> {
+  let held = false;
+  let unanswered = 0;
+  for (let waitMs = HELD_FIRST_LOOK_MS; ; ) {
+    if (stopped()) return false;
+    if ((await ask(conversationId)).liveness === "live") return true;
+    const now = await work(conversationId);
+    if (now === null) {
+      // A server that can't say: asked again while the turn was held, for a while.
+      if (!held || ++unanswered >= HELD_UNANSWERED_READS) return false;
+    } else {
+      unanswered = 0;
+      const turn = now.find(isTurnWork);
+      if (!turn) return false;
+      if (!held) {
+        held = true;
+        onHeld?.(turn);
+      }
+    }
+    await wait(waitMs);
+    waitMs = Math.min(waitMs * 2, HELD_LOOK_CAP_MS);
+  }
 }
 
 /**
