@@ -12,6 +12,7 @@
       "!app/src/routeTree.gen.ts",
       "!mobile/src/uniwind-types.d.ts",
       "!mobile/src/shared-copy/tool-name.js",
+      "!mobile/src/shared-copy/ai-provider-marks.ts",
       "!desktop/src-tauri/gen",
       "!**/target",
       "!app/tests/fixtures/arcade-catalogue.json",

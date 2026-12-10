@@ -94,8 +94,8 @@ import {
   FileBracesIcon,
   FileRemoveIcon,
   FileScriptIcon,
-  FileValidationIcon,
   Files01Icon,
+  FileValidationIcon,
   FilterIcon,
   FilterRemoveIcon,
   FingerPrintIcon,
@@ -105,8 +105,11 @@ import {
   Folder01Icon,
   FolderLibraryIcon,
   FolderSearchIcon,
+  GitBranchIcon,
+  GitCommitIcon,
   GitCompareIcon,
   GithubIcon,
+  GitPullRequestIcon,
   Globe02Icon,
   GlobeOffIcon,
   GoogleDriveIcon,
@@ -167,6 +170,7 @@ import {
   Notion01Icon,
   PackageIcon,
   PaintBoardIcon,
+  PauseCircleIcon,
   PauseIcon,
   Pdf01Icon,
   PencilEdit02Icon,
@@ -215,6 +219,7 @@ import {
   SquareLock02Icon,
   SquareUnlock02Icon,
   StarIcon,
+  StopCircleIcon,
   StopIcon,
   SunMoonIcon,
   TableIcon,
@@ -573,7 +578,13 @@ export const IconFolderFilled = defineIcon("folder-filled", Folder01Icon, {
 export const IconFolders = defineIcon("folders", FolderLibraryIcon);
 export const IconFolderSearch = defineIcon("folder-search", FolderSearchIcon);
 export const IconGauge = defineIcon("gauge", DashboardSpeed01Icon);
+export const IconGitBranch = defineIcon("git-branch", GitBranchIcon);
+export const IconGitCommit = defineIcon("git-commit", GitCommitIcon);
 export const IconGitCompare = defineIcon("git-compare", GitCompareIcon);
+export const IconGitPullRequest = defineIcon(
+  "git-pull-request",
+  GitPullRequestIcon,
+);
 export const IconHandStop = defineIcon("hand-stop", HandIcon);
 export const IconHeartbeat = defineIcon("heartbeat", Pulse01Icon);
 export const IconHelpCircle = defineIcon("help-circle", HelpCircleIcon);
@@ -656,6 +667,20 @@ export const IconPinFilled = defineIcon("pin-filled", PinIcon, {
 });
 export const IconPinnedOff = defineIcon("pinned-off", PinOffIcon);
 export const IconPlayerPause = defineIcon("player-pause", PauseIcon);
+/*
+ * A stopped thing's status, in the tile a task's card, row and link draw their state in. The plain
+ * stop square read there as an empty checkbox (found in the product, 2026-12-09), so a status says
+ * stop in a circle: the person's own stop, and OpenBot's, which is paused until a reply carries it
+ * on. The square stays on the Stop buttons, beside their word.
+ */
+export const IconPlayerStopCircle = defineIcon(
+  "player-stop-circle",
+  StopCircleIcon,
+);
+export const IconPlayerPauseCircle = defineIcon(
+  "player-pause-circle",
+  PauseCircleIcon,
+);
 export const IconPlayerPlay = defineIcon("player-play", PlayIcon);
 export const IconPlayerRecord = defineIcon("player-record", RecordIcon);
 export const IconPlayerRecordFilled = defineIcon(

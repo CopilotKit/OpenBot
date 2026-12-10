@@ -30,6 +30,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { statusFill } from "@/components/ui/status-tint";
 import {
   restoreComputerMutationOptions,
   restoreSettled,
@@ -166,8 +167,7 @@ export function RestoreComputerDialog({
 }
 
 /** The destructive notice the Computer page uses for a refusal. */
-const DESTRUCTIVE_NOTICE =
-  "rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm";
+const DESTRUCTIVE_NOTICE = `rounded-md border border-destructive/40 px-3 py-2 text-sm ${statusFill.destructive}`;
 
 /** The latest restore, said once above the copies, and the copies with Restore where allowed. */
 function SnapshotsBody({

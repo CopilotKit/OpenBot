@@ -223,9 +223,10 @@ test("an artifact's calls are never folded into the steps line, every one of the
   );
   await view.findByRole("region", { name: "Versions of Q4 launch plan" });
   expect(view.queryByText(/^Used \d+ tools$/)).toBeNull();
+  // The read and the edit are of the same plan, so they are its one card (`oneCardPerArtifact`).
   expect(
     view.container.querySelectorAll("[data-slot=artifact-card]"),
-  ).toHaveLength(2);
+  ).toHaveLength(1);
   expect(
     view.getByRole("region", { name: "Who can open Q4 launch plan" }),
   ).toBeTruthy();

@@ -235,13 +235,17 @@ test.each(["user", "admin"] as const)(
       .getAllByRole("menuitem")
       .map((item) => item.textContent?.trim());
     // The account's pages, then Help (which opens Get troubleshooting logs and the version), then
-    // Sign out.
+    // Sign out. Admin is not one of them for an admin either: Settings' switch opens it.
+    const accountPages = expected(role, "account").filter(
+      (item) => item.to !== "/admin",
+    );
     expect(items).toEqual([
-      ...expected(role, "account").map((item) => item.label),
+      ...accountPages.map((item) => item.label),
       "Help",
       "Sign out",
     ]);
-    expect(links(menu)).toEqual(expected(role, "account"));
+    expect(items).toEqual(["Settings", "Help", "Sign out"]);
+    expect(links(menu)).toEqual(accountPages);
   },
 );
 
@@ -423,13 +427,16 @@ test("the personal edition has Admin, and the feature list beside it", () => {
   expect(navigationFor("admin").map((item) => item.id)).toContain("admin");
 });
 
-test("in the personal edition the menu opens Admin, and OpenBot for Business beside it", async () => {
+test("in the personal edition the menu opens Settings, which holds Admin, and OpenBot for Business beside it", async () => {
   const { view, user } = renderSidebar("admin", "personal");
   await user.click(await view.findByRole("button", { name: /Maya Chen/ }));
   const menu = await view.findByRole("menu");
   expect(
-    within(menu).getByRole("menuitem", { name: "Admin" }).getAttribute("href"),
-  ).toBe("/admin");
+    within(menu)
+      .getByRole("menuitem", { name: /^Settings/ })
+      .getAttribute("href"),
+  ).toBe("/settings");
+  expect(within(menu).queryByRole("menuitem", { name: "Admin" })).toBeNull();
   const entry = within(menu).getByRole("menuitem", {
     name: "OpenBot for Business",
   });

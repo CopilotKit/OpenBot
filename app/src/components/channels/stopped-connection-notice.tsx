@@ -1,25 +1,54 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { type ComponentType, useState } from "react";
+import {
+  IconAdjustmentsHorizontal,
+  IconAlertTriangle,
+  IconCircleCheck,
+  IconCreditCard,
+  IconExternalLink,
+  IconKey,
+  IconLogin2,
+  IconPlugConnectedX,
+  IconPlugOff,
+  IconWorldOff,
+  IconX,
+  IconZoomQuestion,
+} from "@/components/icons";
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { useConnectProviderAddress } from "@/lib/ai-connection/can-connect";
+import {
+  type CheckVariables,
+  checkAiConnectionMutationOptions,
+} from "@/lib/ai-connection/mutations";
 import {
   PROVIDERS_ADDRESS,
   providerAddress,
   providerChangeAddress,
 } from "@/lib/ai-connection/paths";
 import {
+  billingPage,
   GOOGLE_SIGN_IN_ENDED,
   PROVIDER_RETIRED,
-  providerRetired,
-  signInRetired,
 } from "@/lib/ai-connection/providers";
+import type { AiConnectionProblem } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { failureSaid } from "@/lib/load-failure";
 import { connectionOf } from "@/lib/models/connections";
 import {
+  type CatalogueConnection,
   conversationModelQueryOptions,
   modelCatalogueQueryOptions,
 } from "@/lib/models/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
+import { useStoppedRow, useTakeStoppedRow } from "./stopped-row";
 
 /** Open the composer's model picker by pressing its trigger: one conversation is open at a time. */
 export function openComposerModelPicker(): void {
@@ -42,98 +71,360 @@ export function chooseDefaultPath(): string {
 }
 
 /**
- * Under a refused turn: the AI connection the conversation's next run would use stopped working,
- * and why, with Reconnect for whoever can fix it and Choose another model for everybody.
+ * The problems a provider's own answer marked on a connection, which the next call that works
+ * clears: these are the ones Check again asks the provider about (checkAiConnection).
+ */
+const CHECKED_AGAIN: ReadonlySet<string> = new Set([
+  "out-of-credit",
+  "key-refused",
+  "model-not-found",
+]);
+
+/** The way on a card offers: a page in OpenBot, or the provider's own page in a new tab. */
+type Fix = { label: string; href: string; external?: boolean };
+
+/** What the card draws for one problem: its icon, its short title, and the one press that fixes it. */
+type Drawn = {
+  icon: ComponentType;
+  title: string;
+  /** Null where nothing here can fix it (a member on the organization's AI), or nothing does. */
+  fix: Fix | null;
+  /** Whether the composer's model picker is a way on: never with no AI connected at all. */
+  otherModel: boolean;
+};
+
+/**
+ * Each problem's card, by its code. The words of the sentence are never matched: the server's
+ * `detail` says what happened in the provider's terms and is drawn as it comes. A code this app
+ * doesn't know yet (the list grows, api/README.md "Enums that grow") draws as a stopped connection,
+ * with Reconnect to its page.
+ */
+function drawn(
+  problem: AiConnectionProblem,
+  connection: string | null,
+  listed: CatalogueConnection | undefined,
+  owner: string | undefined,
+  canFix: boolean,
+  connectAddress: string | null,
+): Drawn {
+  const page = connection ? reconnectPath(connection, owner) : null;
+  const fixAt = (label: string, href: string | null): Fix | null =>
+    canFix && href ? { label, href } : null;
+  switch (problem.code) {
+    case "out-of-credit": {
+      // A key or an address is billed by the provider's own account; a plan's limit is not.
+      const billed =
+        listed?.login === "api-key" || listed?.login === "endpoint"
+          ? billingPage(listed.provider)
+          : null;
+      return {
+        icon: IconCreditCard,
+        title: "Out of credit",
+        fix:
+          canFix && billed
+            ? { label: "Add credit", href: billed, external: true }
+            : fixAt("Add credit", page),
+        otherModel: true,
+      };
+    }
+    case "key-refused":
+      return {
+        icon: IconKey,
+        title: "Key not accepted",
+        fix: fixAt("Fix your key", page),
+        otherModel: true,
+      };
+    case "no-key":
+      return {
+        icon: IconKey,
+        title: "Key missing",
+        fix: fixAt("Fix your key", page),
+        otherModel: true,
+      };
+    case "model-not-found":
+      return {
+        icon: IconZoomQuestion,
+        title: "Model not found",
+        fix: fixAt("Choose a model that exists", page),
+        otherModel: true,
+      };
+    case "not-connected":
+      return {
+        icon: IconPlugOff,
+        title: "No AI connected",
+        // Anybody who can connect one: their own on OpenBot Cloud, an admin's for everyone.
+        fix: connectAddress
+          ? { label: "Connect your AI", href: connectAddress }
+          : null,
+        otherModel: false,
+      };
+    case "sign-in-ended":
+      return {
+        icon: IconLogin2,
+        title: "Sign-in ended",
+        fix: fixAt("Sign in again", page),
+        otherModel: true,
+      };
+    case "no-default":
+      return {
+        icon: IconAdjustmentsHorizontal,
+        title: "No default AI",
+        fix: fixAt("Choose a default", chooseDefaultPath()),
+        otherModel: true,
+      };
+    case "sign-in-retired":
+      // A Google sign-in OpenBot no longer offers: the way on opens Google Gemini's API key directly.
+      return {
+        icon: IconKey,
+        title: GOOGLE_SIGN_IN_ENDED.title,
+        fix: fixAt(
+          GOOGLE_SIGN_IN_ENDED.action,
+          connection ? providerChangeAddress(connection, owner) : null,
+        ),
+        otherModel: true,
+      };
+    case "provider-retired":
+      // Nothing reconnects it. Its page is where it is removed and another AI connected.
+      return {
+        icon: IconPlugConnectedX,
+        title: PROVIDER_RETIRED.title,
+        fix: fixAt(PROVIDER_RETIRED.remove, page),
+        otherModel: true,
+      };
+    case "unreachable":
+      return {
+        icon: IconWorldOff,
+        title: "Can't reach your AI",
+        fix: fixAt("Reconnect", page),
+        otherModel: true,
+      };
+    default:
+      return {
+        icon: IconAlertTriangle,
+        title: "Your AI can't run",
+        fix: fixAt("Reconnect", page ?? chooseDefaultPath()),
+        otherModel: true,
+      };
+  }
+}
+
+/**
+ * The card a conversation draws when its AI connection can't serve a run: under the refused turn, in
+ * the place of the refusal's own row (stopped-row.tsx), with an icon, a short title, the server's
+ * sentence and one press that names the fix and goes there. Generative UI of the app's own: shadcn's
+ * Alert in `warning` (something waits on the person), its icon on the status tile, its buttons the
+ * app's, stacked for the chat's narrow column.
  *
- * Mounted only once a turn ended without an answer. It reads the conversation's model choice again
- * then (refused runs change nothing else to read), and draws only when the server says the
- * connection is connected but can't run (`stopped`). The refusal's own words are never matched: the
- * server's sentence varies by connection, and an OpenBot older than several connections sends no
- * `stopped`, which draws nothing here.
+ * DRIVEN BY THE SERVER'S STATE, NEVER BY THE REFUSAL'S WORDS. Mounted once a turn ended without an
+ * answer, it reads the conversation's model choice again (refused runs change nothing else to read)
+ * and draws only when the server says the connection the next run would use can't run (`stopped`).
+ * So the same card is drawn after a reload, for a refused turn kept by the server, as live. The
+ * sentence varies by provider and is drawn as it comes. An OpenBot older than several connections
+ * sends no `stopped`, which draws nothing here.
  *
- * A connection whose provider OpenBot no longer offers (`provider-retired`) has nothing to
- * reconnect: its way on is Remove it, to the same page, where it is disconnected and another AI
- * connected.
+ * WHO GETS THE FIX. The person themselves for their own connection, an admin for the organization's.
+ * A member reading the organization's gets no fix (its sentence already says to ask an admin), but
+ * may still Check again: any member may check an organization's connection.
  *
- * Reconnect is a whole page load into Settings → AI providers, as the other ways to fix an AI from a conversation
- * are (add-model-key-link.tsx). It is left out for a member whose runs use the organization's
- * connection: only an admin can fix that one. Named query client, as everything drawn inside a
- * conversation.
+ * CHECK AGAIN, for the marks a provider's own answer made (out of credit, key refused, model not
+ * found): one real model call with the connection's key (checkAiConnection, or
+ * checkPersonalAiConnection for a person's own). Checking says so on its button; still broken draws
+ * the new sentence, which may differ, under the new problem's title; working again says so and reads
+ * the conversation's model choice and refused turns again. Leading assistants never retry these by
+ * themselves and say what to fix: Claude Code's "Credit balance too low · Add funds" and "Invalid API
+ * key · Fix external API key" (code.claude.com/docs/en/errors).
+ *
+ * `onlyWhenSaid`: for a Bot that doesn't run on a model picked here (an agent connected over
+ * AG-UI): draw only when the run ended in the server's very sentence, which the gateway refuses such
+ * a Bot's model calls with. Plain AG-UI: the run's own error, nothing of the Bot's own.
+ *
+ * Named query client, as everything drawn inside a conversation.
  */
 export function StoppedConnectionNotice({
   channelId,
   onChooseModel,
   said = [],
+  onlyWhenSaid = false,
 }: {
   channelId: string;
-  /** Open the composer's model picker. */
-  onChooseModel: () => void;
+  /** Open the composer's model picker. Absent where the Bot takes no model pick. */
+  onChooseModel?: () => void;
   /**
-   * What the conversation already says above the notice (the refusals and the stopped turn): a
-   * sentence said there isn't said again here, only the ways on. The server refuses a run on a
-   * stopped connection in the same words as its problem.
+   * What the conversation already says above the card (the refusals and the stopped turn). The card
+   * says the sentence itself, in the place of the row that said it where there is one.
    */
   said?: readonly string[];
+  /** Draw only when `said` holds the server's sentence (a connected Bot's run ended in it). */
+  onlyWhenSaid?: boolean;
 }) {
   const choice = useQuery(
     { ...conversationModelQueryOptions(channelId), refetchOnMount: "always" },
     queryClient,
   ).data;
   const stopped = choice?.stopped ?? null;
+  const check = useMutation(
+    checkAiConnectionMutationOptions(queryClient),
+    queryClient,
+  );
+  // The answer of the last check, for the connection the card is about.
+  const answer =
+    check.data &&
+    check.variables &&
+    (stopped === null || check.variables.connectionId === stopped.connection)
+      ? check.data
+      : undefined;
+  const working = answer?.ready === true;
+  const connection = stopped?.connection ?? check.variables?.connectionId;
   const catalogue = useQuery(
     { ...modelCatalogueQueryOptions(), enabled: stopped !== null },
     queryClient,
   ).data;
+  const listed = connection ? connectionOf(catalogue, connection) : undefined;
   // With no default there is no connection to name: whose they are is any listed one's.
-  const owner = stopped
-    ? stopped.connection
-      ? connectionOf(catalogue, stopped.connection)?.owner
-      : catalogue?.connections?.[0]?.owner
-    : undefined;
+  const owner = connection ? listed?.owner : catalogue?.connections?.[0]?.owner;
   const me = useQuery(
     { ...currentUserQueryOptions(), enabled: owner === "organization" },
     queryClient,
   ).data;
-  if (!stopped) return null;
-  // A Google sign-in OpenBot no longer offers: the way on opens Google Gemini's API key directly.
-  const retired = signInRetired(stopped);
-  // A provider OpenBot no longer offers: nothing reconnects it. Its page is where it is removed.
-  const gone = providerRetired(stopped);
+  // The problem as it now stands: the last check's, where it answered one, else the server's.
+  const problem =
+    answer && !answer.ready && answer.problem
+      ? answer.problem
+      : (stopped?.problem ?? null);
+  const connectAddress = useConnectProviderAddress(
+    problem?.code === "not-connected",
+  );
+  const shown =
+    (stopped !== null || working) &&
+    (!onlyWhenSaid ||
+      working ||
+      (stopped !== null && said.includes(stopped.problem.detail)));
+  /*
+   * The card takes the place of the row above it when the server's sentence is the row's own: the
+   * refusal is this card. Once taken it keeps the place while it is drawn, through a check that
+   * answers a new sentence or says it works again, since the row's words are no longer true then.
+   */
+  const slot = useStoppedRow();
+  const matches =
+    slot !== null && stopped !== null && slot.said === stopped.problem.detail;
+  const [took, setTook] = useState(false);
+  if (matches && !took) setTook(true);
+  const takes = shown && (matches || took);
+  useTakeStoppedRow(takes);
+  if (!shown) return null;
+
+  if (working || problem === null)
+    return (
+      <Alert
+        className="w-full"
+        data-slot="stopped-connection"
+        data-state="working"
+        variant="success"
+      >
+        <IconCircleCheck />
+        <AlertTitle>Working again.</AlertTitle>
+        <AlertDescription>
+          Send your message again to carry on.
+        </AlertDescription>
+      </Alert>
+    );
+
   const canFix =
     owner === "personal" ||
     (owner === "organization" && isOrganizationAdmin(me?.role));
+  const card = drawn(
+    problem,
+    stopped?.connection ?? null,
+    listed,
+    owner,
+    canFix,
+    connectAddress,
+  );
+  const Icon = card.icon;
+  // The connection Check again asks about, where the problem is one a check can clear.
+  const checkable: Omit<CheckVariables, "channelId"> | null =
+    CHECKED_AGAIN.has(problem.code) &&
+    connection &&
+    (owner === "personal" || owner === "organization")
+      ? { connectionId: connection, scope: owner }
+      : null;
+  const state = check.isPending
+    ? "checking"
+    : check.isError
+      ? "check-failed"
+      : answer
+        ? "still-broken"
+        : "idle";
+  // Said by the card in the row's place, or where nothing above says it.
+  const sentence =
+    takes || !said.includes(problem.detail) || answer !== undefined;
   return (
-    <div className="flex flex-col items-start gap-2">
-      {said.includes(stopped.problem.detail) ? null : (
-        <p className="text-destructive text-sm" role="alert">
-          {stopped.problem.detail}
-        </p>
-      )}
-      <div className="flex flex-wrap gap-2">
-        {canFix ? (
-          <a
-            className={cn(buttonVariants({ size: "sm", variant: "outline" }))}
-            href={
-              stopped.connection
-                ? retired
-                  ? providerChangeAddress(stopped.connection, owner)
-                  : reconnectPath(stopped.connection, owner)
-                : chooseDefaultPath()
-            }
+    <Alert
+      aria-busy={check.isPending || undefined}
+      className="w-full"
+      data-code={problem.code}
+      data-slot="stopped-connection"
+      data-state={state}
+      variant="warning"
+    >
+      <Icon />
+      <AlertTitle>{card.title}</AlertTitle>
+      {sentence ? <AlertDescription>{problem.detail}</AlertDescription> : null}
+      {takes && slot?.onDismiss ? (
+        <AlertAction className="-mr-1 self-start">
+          <Button
+            aria-label="Dismiss"
+            onClick={slot.onDismiss}
+            size="icon-sm"
+            title="Dismiss"
+            variant="ghost"
           >
-            {stopped.connection
-              ? retired
-                ? GOOGLE_SIGN_IN_ENDED.action
-                : gone
-                  ? PROVIDER_RETIRED.remove
-                  : "Reconnect"
-              : "Choose a default"}
-          </a>
-        ) : null}
-        <Button onClick={onChooseModel} size="sm" variant="outline">
-          Choose another model
-        </Button>
-      </div>
-    </div>
+            <IconX />
+          </Button>
+        </AlertAction>
+      ) : null}
+      {state === "still-broken" ? (
+        <p className="col-start-2 text-muted-foreground text-xs" role="status">
+          Checked again just now. Still not working.
+        </p>
+      ) : state === "check-failed" ? (
+        <p className="col-start-2 text-sm" role="alert">
+          {failureSaid(check.error)}
+        </p>
+      ) : null}
+      {card.fix || checkable || (card.otherModel && onChooseModel) ? (
+        <div className="col-start-2 mt-2 flex flex-wrap gap-2">
+          {card.fix ? (
+            <a
+              className={cn(buttonVariants({ size: "sm" }))}
+              href={card.fix.href}
+              {...(card.fix.external
+                ? { rel: "noreferrer", target: "_blank" }
+                : {})}
+            >
+              {card.fix.label}
+              {card.fix.external ? (
+                <IconExternalLink data-icon="inline-end" />
+              ) : null}
+            </a>
+          ) : null}
+          {checkable ? (
+            <Button
+              disabled={check.isPending}
+              onClick={() => check.mutate({ ...checkable, channelId })}
+              size="sm"
+              variant="outline"
+            >
+              {check.isPending ? "Checking…" : "Check again"}
+            </Button>
+          ) : null}
+          {card.otherModel && onChooseModel ? (
+            <Button onClick={onChooseModel} size="sm" variant="outline">
+              Choose another model
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </Alert>
   );
 }

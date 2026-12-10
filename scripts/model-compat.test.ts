@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { ENDPOINT_PRESETS } from "../shared/ai-providers";
 import {
   buildMatrix,
   classifyMastra,
@@ -373,13 +374,10 @@ test("the table escapes what would break a Markdown row", () => {
 });
 
 test("every provider the Desktop offers by address is checked", () => {
-  const picker = readFileSync(
-    join(ROOT, "desktop/src/ProviderPicker.tsx"),
-    "utf8",
-  );
-  const presets = [...picker.matchAll(/baseUrl: "(https:[^"]+)"/g)].map(
-    (match) => match[1]!.replace(/\/+$/, ""),
-  );
+  // A preset whose address is the person's own (a LiteLLM proxy) has no listing of its own to lock.
+  const presets = Object.values(ENDPOINT_PRESETS)
+    .filter((preset) => !preset.ownAddress)
+    .map((preset) => preset.baseUrl.replace(/\/+$/, ""));
   expect(presets.length).toBeGreaterThan(0);
   const checked = [
     ...PROVIDERS.map((provider) => provider.baseUrl),

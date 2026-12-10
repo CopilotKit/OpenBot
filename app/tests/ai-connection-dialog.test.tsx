@@ -404,6 +404,54 @@ async function measured(page: Page) {
 const FINE = { sideways: false, cut: [], dialogInside: true };
 
 /**
+ * David's list of 2026-12-09: these six first, then Show more for the rest (shared/ai-providers.ts).
+ * Cloudflare signs in through OpenBot Desktop only, so a plain browser doesn't list it.
+ */
+const FIRST_SIX = [
+  "OpenAI",
+  "Anthropic",
+  "Google Gemini",
+  "Grok",
+  "OpenRouter",
+  "Any OpenAI-compatible endpoint",
+];
+const BEHIND_SHOW_MORE = [
+  "LiteLLM",
+  "TrustedRouter",
+  "Privatemode AI",
+  "Amazon Bedrock",
+];
+
+/**
+ * The rows that draw their owner's mark (shared/ai-provider-brands.ts). Google Gemini, Grok and
+ * Amazon Bedrock are named alone: their owners give no mark a product may use here.
+ */
+const MARKED = [
+  "OpenAI",
+  "Anthropic",
+  "OpenRouter",
+  "LiteLLM",
+  "TrustedRouter",
+  "Privatemode AI",
+];
+
+/** Each provider mark the list draws, by its name, and whether the browser drew it. */
+function marksDrawn(page: Page) {
+  return page.evaluate(() =>
+    [
+      ...document.querySelectorAll<HTMLImageElement>(
+        "[role=dialog] fieldset img[data-mark]",
+      ),
+    ].map((img) => ({
+      mark: img.dataset.mark ?? "",
+      drawn: img.complete && img.naturalWidth > 0,
+      // The tile every mark sits in: the same square, light or dark.
+      size: `${Math.round(img.getBoundingClientRect().width)}x${Math.round(img.getBoundingClientRect().height)}`,
+    })),
+  );
+}
+
+/**
  * The dialog's last step, connected to `provider`: the row naming it with its Connected check,
  * whatever the step's title says.
  */
@@ -449,22 +497,14 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
             .getByRole("button", { name: "Change", exact: true })
             .click();
 
-          // Every provider the setup window offers, in its order.
+          // The six every picker shows first, in the setup window's order.
           const providers = dialog.getByRole("group", { name: "AI provider" });
           await dialog.getByRole("button", { name: /^Anthropic/ }).waitFor();
+          await shoot(page, "providers", engine, theme, window);
           expect(
             await providers.locator("[data-slot=item-title]").allTextContents(),
-          ).toEqual([
-            "OpenAI",
-            "Anthropic",
-            "Google Gemini",
-            "xAI",
-            "TrustedRouter",
-            "Privatemode AI",
-            "Any OpenAI-compatible endpoint",
-          ]);
+          ).toEqual(FIRST_SIX);
           expect(await measured(page)).toEqual(FINE);
-          await shoot(page, "providers", engine, theme, window);
 
           await dialog.getByRole("button", { name: /^Anthropic/ }).click();
           const key = dialog.getByLabel("Anthropic API key");
@@ -592,6 +632,198 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
           await page.close();
         }
       }, 60_000);
+
+  /*
+   * The picker David decided on (2026-12-09): OpenAI, Anthropic, Google Gemini, xAI, OpenRouter and
+   * any OpenAI-compatible endpoint first, then Show more for LiteLLM, TrustedRouter and Privatemode
+   * AI, every one with its mark drawn, light and dark, wide and at a phone's width. OpenRouter fills
+   * its own address and model and asks for the key alone; LiteLLM starts at its proxy's default
+   * address and asks for the address and the model, with the key optional. Each connection is a body
+   * the spec takes, and the server switches to it.
+   */
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const window of [WIDE, PHONE])
+        test(`six first, Show more for the rest, and OpenRouter's, LiteLLM's and Amazon Bedrock's presets, in ${engine}, ${theme}, ${window.width}`, async () => {
+          const server = new FakeServer();
+          const page = await open(
+            "/settings/providers",
+            server,
+            engine,
+            theme,
+            window,
+          );
+          try {
+            await page.getByRole("button", { name: /^OpenAI/ }).click();
+            const dialog = page.getByRole("dialog");
+            await dialog.waitFor();
+            await style(page);
+            await dialog
+              .getByRole("button", { name: "Change", exact: true })
+              .click();
+            const providers = dialog.getByRole("group", {
+              name: "AI provider",
+            });
+            await dialog.getByRole("button", { name: /^Anthropic/ }).waitFor();
+            await shoot(page, "picker", engine, theme, window);
+            const titles = () =>
+              providers.locator("[data-slot=item-title]").allTextContents();
+            expect(await titles()).toEqual(FIRST_SIX);
+            const more = dialog.getByRole("button", { name: "Show more" });
+            expect(await more.getAttribute("aria-expanded")).toBe("false");
+            expect(await measured(page)).toEqual(FINE);
+
+            await more.click();
+            await dialog.getByRole("button", { name: /^LiteLLM/ }).waitFor();
+            await style(page);
+            expect(await titles()).toEqual([...FIRST_SIX, ...BEHIND_SHOW_MORE]);
+            const less = dialog.getByRole("button", { name: "Show less" });
+            expect(await less.getAttribute("aria-expanded")).toBe("true");
+            // Every row with its owner's mark draws it, all one size; the rest are named alone.
+            const marks = await marksDrawn(page);
+            expect(marks.map(({ mark }) => mark)).toEqual(MARKED);
+            expect(marks.every(({ drawn }) => drawn)).toBe(true);
+            expect(new Set(marks.map(({ size }) => size)).size).toBe(1);
+            expect(await measured(page)).toEqual(FINE);
+            await shoot(page, "picker-more", engine, theme, window);
+
+            // OpenRouter: its key alone, and the page its keys are made on.
+            await dialog.getByRole("button", { name: /^OpenRouter/ }).click();
+            const key = dialog.getByLabel("OpenRouter API key");
+            await key.waitFor();
+            expect(await dialog.getByLabel("Address").count()).toBe(0);
+            expect(await dialog.getByLabel("Model name").count()).toBe(0);
+            expect(
+              await dialog
+                .getByRole("link", { name: "Get an OpenRouter API key" })
+                .getAttribute("href"),
+            ).toBe("https://openrouter.ai/keys");
+            const connect = dialog.getByRole("button", { name: "Connect" });
+            expect(await connect.isDisabled()).toBe(true);
+            await key.fill(GOOD_KEY);
+            expect(await measured(page)).toEqual(FINE);
+            await shoot(page, "openrouter", engine, theme, window);
+            await connect.click();
+            await connectedTo(dialog, "OpenRouter").waitFor();
+            expect(server.replaces.at(-1)?.body).toEqual({
+              provider: "openrouter",
+              login: "endpoint",
+              baseUrl: "https://openrouter.ai/api/v1",
+              model: "anthropic/claude-sonnet-5.5",
+              apiKey: GOOD_KEY,
+            });
+            expect(server.connection.provider).toBe("openrouter");
+
+            // LiteLLM: the proxy's address, starting at LiteLLM's default, and the model it serves.
+            await dialog.getByRole("button", { name: "Done" }).click();
+            await page
+              .getByRole("button", { name: /^OpenRouter/ })
+              .first()
+              .click();
+            await dialog.waitFor();
+            await style(page);
+            await dialog
+              .getByRole("button", { name: "Change", exact: true })
+              .click();
+            await dialog.getByRole("button", { name: "Show more" }).click();
+            await dialog.getByRole("button", { name: /^LiteLLM/ }).click();
+            const address = dialog.getByLabel("Address");
+            await address.waitFor();
+            await style(page);
+            expect(await address.inputValue()).toBe("http://localhost:4000/v1");
+            expect(await dialog.getByLabel("Model name").inputValue()).toBe("");
+            expect(
+              await dialog
+                .getByRole("link", { name: "Make a LiteLLM virtual key" })
+                .getAttribute("href"),
+            ).toBe("https://docs.litellm.ai/docs/proxy/virtual_keys");
+            const connectLiteLlm = dialog.getByRole("button", {
+              name: "Connect",
+            });
+            expect(await connectLiteLlm.isDisabled()).toBe(true);
+            await address.fill("https://litellm.northwind.example/v1");
+            await dialog.getByLabel("Model name").fill("claude-sonnet");
+            // A proxy with no master key takes none: the key is optional.
+            expect(
+              await dialog
+                .getByLabel("LiteLLM API key, if it needs one")
+                .count(),
+            ).toBe(1);
+            expect(await connectLiteLlm.isDisabled()).toBe(false);
+            expect(await measured(page)).toEqual(FINE);
+            await shoot(page, "litellm", engine, theme, window);
+            await connectLiteLlm.click();
+            await connectedTo(dialog, "LiteLLM").waitFor();
+            expect(server.replaces.at(-1)?.body).toEqual({
+              provider: "litellm",
+              login: "endpoint",
+              baseUrl: "https://litellm.northwind.example/v1",
+              model: "claude-sonnet",
+            });
+
+            /*
+             * Amazon Bedrock, last behind Show more: its AWS Region and a Bedrock API key, and the
+             * console page its keys are made on. It connects to bedrock-runtime's address in the
+             * region chosen, with the model its preset names.
+             */
+            await dialog.getByRole("button", { name: "Done" }).click();
+            await page
+              .getByRole("button", { name: /^LiteLLM/ })
+              .first()
+              .click();
+            await dialog.waitFor();
+            await style(page);
+            await dialog
+              .getByRole("button", { name: "Change", exact: true })
+              .click();
+            await dialog.getByRole("button", { name: "Show more" }).click();
+            await dialog
+              .getByRole("button", { name: /^Amazon Bedrock/ })
+              .click();
+            const bedrockKey = dialog.getByLabel("Amazon Bedrock API key");
+            await bedrockKey.waitFor();
+            await style(page);
+            expect(await dialog.getByLabel("Address").count()).toBe(0);
+            expect(await dialog.getByLabel("Model name").count()).toBe(0);
+            const region = dialog.getByRole("combobox", { name: "Region" });
+            expect(await region.textContent()).toContain(
+              "US East (N. Virginia)",
+            );
+            expect(
+              await dialog
+                .getByRole("link", { name: "Get an Amazon Bedrock API key" })
+                .getAttribute("href"),
+            ).toBe(
+              "https://console.aws.amazon.com/bedrock/home#/api-keys/long-term/create",
+            );
+            const connectBedrock = dialog.getByRole("button", {
+              name: "Connect",
+            });
+            expect(await connectBedrock.isDisabled()).toBe(true);
+            await region.click();
+            await page
+              .getByRole("option", { name: "Europe (Frankfurt)" })
+              .click();
+            expect(await region.textContent()).toContain("Europe (Frankfurt)");
+            await bedrockKey.fill(GOOD_KEY);
+            expect(await connectBedrock.isDisabled()).toBe(false);
+            expect(await measured(page)).toEqual(FINE);
+            await shoot(page, "bedrock", engine, theme, window);
+            await connectBedrock.click();
+            await connectedTo(dialog, "Amazon Bedrock").waitFor();
+            expect(server.replaces.at(-1)?.body).toEqual({
+              provider: "bedrock",
+              login: "endpoint",
+              baseUrl:
+                "https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1",
+              model: "global.anthropic.claude-sonnet-5-5",
+              apiKey: GOOD_KEY,
+            });
+            expect(server.connection.provider).toBe("bedrock");
+          } finally {
+            await page.close();
+          }
+        }, 150_000);
 
   // Two Settings pages from before, to look at beside the new dialog.
   test.skipIf(!shots)(

@@ -50,6 +50,7 @@ import {
   AppAccessCardPreview,
   TeamBotConsentCard,
 } from "../src/components/app-access-card";
+import { KeyFields, ProviderList } from "../src/connect-ai";
 import {
   type Answer,
   DrawnCard,
@@ -71,6 +72,7 @@ import {
   IconTool,
   IconTrash,
 } from "../src/icons";
+import { PHONE_PROVIDERS, startingForm } from "../src/setup";
 
 const BOTS = [
   { id: "research", name: "Research", seed: "research" },
@@ -170,6 +172,26 @@ const GALLERY_ITEMS: CheckInItem[] = [
     feedback: null,
   },
 ];
+
+/** A provider's page on Connect your AI: its fields as the person meets them, typed into here. */
+function ProviderKeySample({ id }: { id: string }) {
+  const provider = PHONE_PROVIDERS.find((one) => one.id === id) ?? null;
+  const [form, setForm] = useState(() => startingForm(provider));
+  if (!provider) return null;
+  return (
+    <View className="gap-4">
+      <Text variant="heading" className="text-center text-xl">
+        {provider.name}
+      </Text>
+      <KeyFields
+        provider={provider}
+        form={form}
+        busy={false}
+        onChange={setForm}
+      />
+    </View>
+  );
+}
 
 /** One part of the gallery, shown unless `only` names another. */
 function Part({
@@ -341,6 +363,23 @@ export default function Gallery() {
             value={choice}
             onChange={setChoice}
           />
+        </Part>
+
+        <Part only={params.only} title="AI providers">
+          <ProviderList onChoose={() => {}} />
+        </Part>
+
+        <Part only={params.only} title="Every AI provider">
+          {/* Starts open: the provider Bots use is behind Show more. */}
+          <ProviderList using="bedrock" onChoose={() => {}} />
+        </Part>
+
+        <Part only={params.only} title="Amazon Bedrock's key">
+          <ProviderKeySample id="bedrock" />
+        </Part>
+
+        <Part only={params.only} title="LiteLLM's key">
+          <ProviderKeySample id="litellm" />
         </Part>
 
         <Part only={params.only} title="Cards">
@@ -679,6 +718,7 @@ const GALLERY_APP: AppAccess = {
   connect: "consent",
   state: "not_connected",
   unavailable: null,
+  cannotConnect: null,
   accountHolder: "you",
   asksFirst: false,
   granted: false,

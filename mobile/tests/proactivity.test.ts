@@ -18,18 +18,24 @@ import {
   closedLine,
   coverageChanges,
   coverageDraft,
+  coversLine,
   feedbackLine,
+  followsChiefOfStaff,
   itemOutcome,
   kindOf,
   lastRunLine,
-  nextSweepLine,
+  nextLookLine,
   notUsefulRequest,
+  ON_CHIEF_OF_STAFF_SCHEDULE,
   offersFeedback,
   offLine,
   originWords,
+  SCHEDULES,
   SUGGEST_NEXT_STEP_TOOL,
   showsProactivityOn,
   suggestedItemOf,
+  WHAT_IT_DOES,
+  WHAT_IT_IS,
   workOnMessage,
 } from "../src/proactivity";
 import { readLiveCheckIn } from "../src/shared-copy/tool-name";
@@ -193,6 +199,83 @@ describe("the Chief of Staff's setup", () => {
         now,
       ),
     ).toMatch(/^Held back · /);
+  });
+});
+
+/*
+ * The Chief of Staff looks every hour unless the person picks another schedule, and the Bots that report
+ * to it look on that schedule, not their own (David, 2026-12-09). The phone talks to OpenBots of many
+ * versions: one from before schedules sends no `intervalMinutes` and no `followsChiefOfStaff`.
+ */
+describe("the Chief of Staff's schedule", () => {
+  const web = (...parts: string[]) =>
+    readFileSync(join(import.meta.dir, "..", "..", "app", ...parts), "utf8");
+
+  test("offers the web app's four schedules, and says them in the web app's words", () => {
+    expect(SCHEDULES.map((schedule) => schedule.label)).toEqual([
+      "Every hour",
+      "Every 4 hours",
+      "Twice a day",
+      "Once a day",
+    ]);
+    const merged = web("src", "lib", "routines", "merged.ts");
+    for (const schedule of SCHEDULES)
+      expect(merged).toContain(
+        `{ minutes: ${schedule.minutes}, label: "${schedule.label}" }`,
+      );
+    const setup = web("src", "components", "chief-of-staff", "setup.tsx");
+    expect(setup).toContain(WHAT_IT_IS);
+    expect(setup).toContain(WHAT_IT_DOES);
+    expect(web("src", "lib", "routines", "merged.ts")).toContain(
+      ON_CHIEF_OF_STAFF_SCHEDULE,
+    );
+  });
+
+  test("the Notifications row says how often it looks, and nothing of it to a server from before", () => {
+    expect(coversLine(2, 60)).toBe("Covers 2 Bots. Looks every hour.");
+    expect(coversLine(1, 240)).toBe("Covers 1 Bot. Looks every 4 hours.");
+    expect(coversLine(3, 720)).toBe("Covers 3 Bots. Looks twice a day.");
+    expect(coversLine(3, 1440)).toBe("Covers 3 Bots. Looks once a day.");
+    expect(coversLine(2)).toBe("Covers 2 Bots.");
+  });
+
+  test("its next look is said at any time of day, and a time already past is due", () => {
+    const now = new Date(2026, 11, 9, 14, 0);
+    expect(
+      nextLookLine(new Date(2026, 11, 9, 15, 0).toISOString(), now),
+    ).toMatch(/^Today, /);
+    expect(
+      nextLookLine(new Date(2026, 11, 10, 9, 0).toISOString(), now),
+    ).toMatch(/^Tomorrow, /);
+    expect(nextLookLine(new Date(2026, 11, 9, 13, 0).toISOString(), now)).toBe(
+      "Due now",
+    );
+  });
+
+  test("a Bot looks on its schedule only while one of its checks says it follows it", () => {
+    const checks = [
+      { botId: "bot_sales", followsChiefOfStaff: true },
+      { botId: "bot_support", followsChiefOfStaff: false },
+      // A server from before: nothing said, its own schedule.
+      { botId: "bot_old" },
+    ];
+    expect(followsChiefOfStaff(checks, "bot_sales")).toBe(true);
+    expect(followsChiefOfStaff(checks, "bot_support")).toBe(false);
+    expect(followsChiefOfStaff(checks, "bot_old")).toBe(false);
+    expect(followsChiefOfStaff([], "bot_sales")).toBe(false);
+  });
+
+  test("the picker shows only where the server has a schedule, and set-up never names one to a server from before", () => {
+    const screen = source("app", "chief-of-staff.tsx");
+    expect(screen).toContain("schedule === undefined ? null");
+    // Set-up is sent as every server takes it; the schedule follows on its own once the answer has one.
+    expect(screen).toContain("made?.intervalMinutes !== undefined");
+    expect(screen).toContain("updateChiefOfStaffSchedule(");
+    expect(screen).not.toMatch(/setUpChiefOfStaff\([^)]*intervalMinutes/);
+    // A covered Bot's Proactivity says whose schedule it looks on, with the way to change it.
+    const proactivity = source("app", "bot-proactivity.tsx");
+    expect(proactivity).toContain("ON_CHIEF_OF_STAFF_SCHEDULE");
+    expect(proactivity).toContain('router.push("/chief-of-staff")');
   });
 });
 
@@ -414,7 +497,7 @@ describe("while proactivity is off for the person", () => {
       "Your admin turned off proactivity for you.",
     );
     expect(offLine("person").title).toBe("You turned off proactivity.");
-    expect(nextSweepLine(null)).toBe("None while proactivity is off.");
+    expect(nextLookLine(null)).toBe("None while proactivity is off.");
   });
 
   test("no covered Bot says Proactivity on, whoever turned it off", () => {

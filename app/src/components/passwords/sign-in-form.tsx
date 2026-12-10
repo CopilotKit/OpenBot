@@ -1,8 +1,12 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
+  IconCheck,
+  IconDeviceMobileMessage,
+  IconExternalLink,
   IconKey,
+  IconLoader2,
   IconLock,
   IconPointer,
   IconShieldCheck,
@@ -16,9 +20,11 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { ClientError } from "@/lib/client";
 import {
   computerPanelOnScreen,
   showComputerView,
@@ -30,6 +36,7 @@ import {
 import { failureSaid } from "@/lib/load-failure";
 import {
   cancelSignInMutationOptions,
+  checkSignInMutationOptions,
   confirmSavedLoginMutationOptions,
   finishSignInMutationOptions,
   submitSignInCodeMutationOptions,
@@ -38,9 +45,58 @@ import {
 } from "@/lib/passwords/mutations";
 import {
   FINAL_SIGN_IN,
+  type SignInRequest,
   signInRequestQueryOptions,
+  signInSite,
 } from "@/lib/passwords/queries";
 import { queryClient } from "@/query-client";
+
+/**
+ * How often an approval waiting on the person's phone is looked at again. The sites' own "check your
+ * phone" pages move on by themselves once the sign-in is approved; this does the same.
+ */
+const APPROVAL_CHECK_MS = 5_000;
+
+/** The statuses the login form answers. Any other open status, one added later included, has a step of its own. */
+const LOGIN_STEP = ["pending", "filling"];
+
+/** The code step's heading and sentence, by where the site sent the code. */
+function codeStepWords(
+  site: string,
+  channel: string | null | undefined,
+): { title: string; description: string } {
+  switch (channel) {
+    case "email":
+      return {
+        title: `Enter the code ${site} emailed you`,
+        description:
+          "Check your email for the code, then enter it here to finish signing in.",
+      };
+    case "sms":
+      return {
+        title: `Enter the code ${site} texted you`,
+        description:
+          "Check your text messages for the code, then enter it here to finish signing in.",
+      };
+    case "app":
+      return {
+        title: "Enter the code from your authenticator app",
+        description: `Open your authenticator app and enter the code it shows for ${site}.`,
+      };
+    default:
+      return {
+        title: "Enter the verification code",
+        description:
+          "The site sent a verification code. Enter it to finish signing in.",
+      };
+  }
+}
+
+/** The step the site asked for while the request is `approval_required`, read tolerantly. */
+function approvalKind(request: SignInRequest): "link" | "approve" | "other" {
+  const kind = request.challenge?.kind;
+  return kind === "link" || kind === "approve" ? kind : "other";
+}
 
 /**
  * The private sign-in form.
@@ -56,7 +112,14 @@ import { queryClient } from "@/query-client";
  *
  * A verification code is never asked for here up front. If the site, once it has the password, sends
  * one, the server reports `code_required` and this form asks for that code alone, then sends it on
- * its own, cleared from state the same way.
+ * its own, cleared from state the same way. The code step says where the code went when the server
+ * read it from the page (`challenge.channel`): an email, a text, or an authenticator app.
+ *
+ * Some sites ask for something other than a code once they have the password (`approval_required`):
+ * open a sign-in link they emailed, which has to open in the Bot's browser, so the person pastes it
+ * here and the server opens it there; or approve the sign-in on their phone, which this form waits
+ * for, looking again every few seconds. A step this app doesn't know yet asks the person to do it
+ * and say so, or to take over.
  */
 export function SignInForm({
   requestId,
@@ -85,6 +148,11 @@ export function SignInForm({
   const takeOver = useMutation(takeOverSignInMutationOptions(queryClient));
   const finish = useMutation(finishSignInMutationOptions(queryClient));
   const cancel = useMutation(cancelSignInMutationOptions(queryClient));
+  // "I've approved it", "I've done it" and the pasted link: the person's own press.
+  const check = useMutation(checkSignInMutationOptions(queryClient));
+  // The quiet look every few seconds while an approval waits. Its own, so a still-waiting answer or a
+  // failed look never shows as the person's error, nor switches their buttons off.
+  const lookAgain = useMutation(checkSignInMutationOptions(queryClient));
   const onePassword = useQuery(onePasswordAvailableQueryOptions());
   const fillFromOnePassword = useMutation(
     fillFromOnePasswordMutationOptions(queryClient),
@@ -92,8 +160,30 @@ export function SignInForm({
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
+  const [link, setLink] = useState("");
   const [save, setSave] = useState(false);
   const id = useId();
+
+  /*
+   * WAITING ON THE PERSON'S PHONE MOVES ON BY ITSELF. While the site waits for the sign-in to be
+   * approved on another device, the Bot's page is looked at again every few seconds, as the sites'
+   * own "check your phone" pages do. Only one look at a time, none while the person's own press is
+   * on its way, and none once the request has left this step or the form is gone.
+   */
+  const approving =
+    request.data?.status === "approval_required" &&
+    approvalKind(request.data) === "approve";
+  const looks = useRef({ lookAgain, check });
+  looks.current = { lookAgain, check };
+  useEffect(() => {
+    if (!approving) return;
+    const timer = setInterval(() => {
+      const { lookAgain, check } = looks.current;
+      if (lookAgain.isPending || check.isPending) return;
+      lookAgain.mutate({ id: requestId });
+    }, APPROVAL_CHECK_MS);
+    return () => clearInterval(timer);
+  }, [approving, requestId]);
   /*
    * In a dialog the sections stack in its body's own 16px rhythm. The 48px a page puts above each
    * section, to keep unrelated decisions apart, left the dialog mostly empty space above each heading.
@@ -115,6 +205,7 @@ export function SignInForm({
     takeOver,
     finish,
     cancel,
+    check,
     fillFromOnePassword,
   ];
   const busy = answers.some((answer) => answer.isPending);
@@ -140,12 +231,185 @@ export function SignInForm({
       </PageSection>
     );
 
-  if (data.status === "code_required")
+  const site = signInSite(data.origin);
+  /** Said under a step's fields: the answer pressed last, or else why the request stands where it does. */
+  const stepAlert =
+    failure || data.outcome ? (
+      <p className="text-destructive text-sm" role="alert">
+        {failure ? failureSaid(failure) : data.outcome}
+      </p>
+    ) : null;
+  const cancelButton = (
+    <Button
+      size="sm"
+      type="button"
+      variant="ghost"
+      disabled={busy}
+      onClick={() => {
+        pressing(cancel);
+        cancel.mutate(requestId);
+      }}
+    >
+      Cancel
+    </Button>
+  );
+  const takeOverButton = (
+    <Button
+      size="sm"
+      type="button"
+      variant="outline"
+      disabled={busy}
+      onClick={() => {
+        pressing(takeOver);
+        takeOver.mutate(requestId);
+      }}
+    >
+      <IconPointer />
+      Take over to finish
+    </Button>
+  );
+
+  if (data.status === "approval_required") {
+    const kind = approvalKind(data);
+    if (kind === "link")
+      return (
+        <PageSection
+          className={section}
+          title={`Open the link ${site} emailed you`}
+          description={`${site} sent you an email with a sign-in link. It has to open in the Bot's browser. Copy the link from the email and paste it here.`}
+        >
+          <form
+            className="mt-4 flex flex-col gap-3"
+            autoComplete="off"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const value = link.trim();
+              if (!value) return;
+              pressing(check);
+              check.mutate(
+                { id: requestId, link: value },
+                // Cleared whatever happened: a sign-in link is good once, like a code.
+                { onSettled: () => setLink("") },
+              );
+            }}
+          >
+            <label
+              className="flex flex-col gap-1 text-sm"
+              htmlFor={`${id}-link`}
+            >
+              Sign-in link
+              <Input
+                id={`${id}-link`}
+                autoComplete="off"
+                inputMode="url"
+                name="link"
+                type="url"
+                required
+                autoFocus
+                spellCheck={false}
+                placeholder={`https://${site}/…`}
+                value={link}
+                onChange={(event) => setLink(event.target.value)}
+              />
+            </label>
+            {stepAlert}
+            <div className="flex flex-wrap justify-end gap-2">
+              {cancelButton}
+              {takeOverButton}
+              <Button size="sm" type="submit" disabled={busy || !link.trim()}>
+                <IconExternalLink />
+                {check.isPending ? "Opening…" : "Open in the Bot's browser"}
+              </Button>
+            </div>
+          </form>
+        </PageSection>
+      );
+    if (kind === "approve") {
+      const byEmail = data.challenge?.channel === "email";
+      return (
+        <PageSection
+          className={section}
+          title={
+            byEmail
+              ? "Approve the sign-in from your email"
+              : "Approve the sign-in on your phone"
+          }
+          description={
+            byEmail
+              ? `${site} emailed you a request to approve this sign-in. Approve it, and the Bot carries on by itself.`
+              : `${site} sent a request to approve this sign-in. Approve it on your phone, and the Bot carries on by itself.`
+          }
+        >
+          <Item className="mt-4" size="sm" variant="muted">
+            <ItemMedia variant="icon">
+              <IconDeviceMobileMessage />
+            </ItemMedia>
+            <ItemContent>
+              <ItemTitle>Waiting for your approval</ItemTitle>
+              <ItemDescription>
+                Checks every few seconds until you approve.
+              </ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              <IconLoader2
+                aria-hidden
+                className="size-4 text-muted-foreground motion-safe:animate-spin"
+              />
+            </ItemActions>
+          </Item>
+          {stepAlert ? <div className="mt-3">{stepAlert}</div> : null}
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            {cancelButton}
+            {takeOverButton}
+            <Button
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                pressing(check);
+                check.mutate({ id: requestId });
+              }}
+            >
+              <IconCheck />
+              {check.isPending ? "Checking…" : "I've approved it"}
+            </Button>
+          </div>
+        </PageSection>
+      );
+    }
+    // A step this app doesn't know yet: the person does it, then says so, or takes over.
     return (
       <PageSection
         className={section}
-        title="Enter the verification code"
-        description="The site sent a verification code. Enter it to finish signing in."
+        title={`Finish the step ${site} asked for`}
+        description={`${site} asked for one more step to finish signing in. Do it, then choose I've done it. Or take over the Bot's browser and finish it there.`}
+      >
+        {stepAlert ? <div className="mt-3">{stepAlert}</div> : null}
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          {cancelButton}
+          {takeOverButton}
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={() => {
+              pressing(check);
+              check.mutate({ id: requestId });
+            }}
+          >
+            <IconCheck />
+            {check.isPending ? "Checking…" : "I've done it"}
+          </Button>
+        </div>
+      </PageSection>
+    );
+  }
+
+  if (data.status === "code_required") {
+    const words = codeStepWords(site, data.challenge?.channel);
+    return (
+      <PageSection
+        className={section}
+        title={words.title}
+        description={words.description}
       >
         <form
           className="mt-4 flex flex-col gap-3"
@@ -175,37 +439,10 @@ export function SignInForm({
               onChange={(event) => setCode(event.target.value)}
             />
           </label>
-          {failure || data.outcome ? (
-            <p className="text-destructive text-sm" role="alert">
-              {failure ? failureSaid(failure) : data.outcome}
-            </p>
-          ) : null}
+          {stepAlert}
           <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              size="sm"
-              type="button"
-              variant="ghost"
-              disabled={busy}
-              onClick={() => {
-                pressing(cancel);
-                cancel.mutate(requestId);
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => {
-                pressing(takeOver);
-                takeOver.mutate(requestId);
-              }}
-            >
-              <IconPointer />
-              Take over to finish
-            </Button>
+            {cancelButton}
+            {takeOverButton}
             <Button size="sm" type="submit" disabled={busy || !code.trim()}>
               <IconShieldCheck />
               {submitCode.isPending ? "Checking…" : "Finish signing in"}
@@ -214,6 +451,7 @@ export function SignInForm({
         </form>
       </PageSection>
     );
+  }
 
   if (data.status === "taken_over") {
     /*
@@ -228,7 +466,8 @@ export function SignInForm({
      * and a refusal of an answer here only when it says something else: the sign-in form's own
      * refusal is that same sentence, and was shown twice.
      */
-    const refused = failure ? failureSaid(failure) : null;
+    const refused =
+      failure && failure.message !== data.outcome ? failureSaid(failure) : null;
     return (
       <PageSection
         className={section}
@@ -283,7 +522,7 @@ export function SignInForm({
             {finish.isPending ? "Finishing…" : "I've signed in"}
           </Button>
         </div>
-        {refused && refused !== data.outcome ? (
+        {refused ? (
           <p className="mt-2 text-destructive text-sm" role="alert">
             {refused}
           </p>
@@ -292,17 +531,43 @@ export function SignInForm({
     );
   }
 
+  /*
+   * A STATUS THIS APP DOESN'T KNOW YET is still open (only FINAL_SIGN_IN ends a sign-in), and the
+   * login form is the wrong answer to it: the site may already have the password. The person can take
+   * the Bot's browser over and finish there, or cancel, until a newer app has a step for it.
+   */
+  if (!LOGIN_STEP.includes(data.status))
+    return (
+      <PageSection
+        className={section}
+        title={`Finish signing in to ${site}`}
+        description={`${site} is waiting on one more step. Take over the Bot's browser to finish signing in there.`}
+      >
+        {stepAlert ? <div className="mt-3">{stepAlert}</div> : null}
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          {cancelButton}
+          {takeOverButton}
+        </div>
+      </PageSection>
+    );
+
+  /*
+   * SAID ONCE, IN ONE PLACE, beside the buttons the person just pressed. A press the server refused
+   * IS the request's newest outcome (it keeps that refusal as the outcome), so the outcome is not said
+   * beside it: the two used to be drawn over the form and under it, kept apart only by comparing the
+   * drawn refusal with the outcome's words, and the person read the same refusal twice (W.build, 9
+   * December). A refusal that never reached the server (1Password, locked, in OpenBot Desktop) leaves
+   * the outcome of the last attempt standing, so that one is said beside it.
+   */
+  const fromServer = failure instanceof ClientError;
+  const outcome =
+    data.outcome &&
+    (!failure ||
+      (!fromServer && failure.message.trim() !== data.outcome.trim()))
+      ? data.outcome
+      : null;
   return (
     <>
-      {/*
-       * Said once: a refusal just answered, shown under the form, is usually the same words the
-       * server then keeps as the outcome. A different one is shown beside it.
-       */}
-      {data.outcome && (!failure || failureSaid(failure) !== data.outcome) ? (
-        <p className="text-destructive text-sm" role="alert">
-          {data.outcome}
-        </p>
-      ) : null}
       {data.savedLogins.length > 0 ? (
         <PageSection
           className={section}
@@ -430,6 +695,11 @@ export function SignInForm({
               />
               Save to Vault
             </label>
+          ) : null}
+          {outcome ? (
+            <p className="text-destructive text-sm" role="alert">
+              {outcome}
+            </p>
           ) : null}
           {failure ? (
             <p className="text-destructive text-sm" role="alert">

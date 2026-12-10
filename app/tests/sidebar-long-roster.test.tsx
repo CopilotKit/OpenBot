@@ -311,7 +311,7 @@ async function open(
 /** The Conversations panel's scroller. */
 function scroller(page: Page) {
   return page.locator('[data-sidebar="content"]').filter({
-    has: page.getByRole("textbox", { name: "Search conversations" }),
+    has: page.getByRole("searchbox", { name: "Search conversations" }),
   });
 }
 
@@ -831,7 +831,7 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
 
           const search = await open(browser, { total: 10_000, theme });
           await search.page
-            .getByRole("textbox", { name: "Search conversations" })
+            .getByRole("searchbox", { name: "Search conversations" })
             .fill("board meeting");
           // The server's answer drawn: a match, not the roster's first row or "Searching…".
           await search.page

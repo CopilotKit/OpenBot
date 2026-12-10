@@ -317,7 +317,11 @@ test("a task the person stopped reads Stopped on its row, in its card's words, a
   const row = (title: string) =>
     view.getByText(title).closest("[data-slot=item]") as HTMLElement;
   expect(row("Task stopped").dataset.taskState).toBe("stopped");
-  expect(row("Task stopped").querySelector(".icon-player-stop")).not.toBeNull();
+  // A stop in a circle: the plain stop square read as an empty checkbox.
+  expect(
+    row("Task stopped").querySelector(".icon-player-stop-circle"),
+  ).not.toBeNull();
+  expect(row("Task stopped").querySelector(".icon-player-stop")).toBeNull();
   expect(row("Task stopped").querySelector(".icon-alert-triangle")).toBeNull();
   expect(row("Task stopped").querySelector(".bg-destructive")).toBeNull();
   expect(row("Task failed").dataset.taskState).toBe("failed");

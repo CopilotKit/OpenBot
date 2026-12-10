@@ -15,9 +15,12 @@ export type SettingsArea = "personal" | "admin";
  * Each side is a page of its own, with an address, drawn as the Bots and Apps pages draw their tabs
  * (`BotsNavigation`, `AppsNavigation`): a tab that is a link, so it opens in a new window too.
  *
- * Only for whoever the account menu offers Admin to, an admin. Anybody else, and anybody whose
- * role is still loading, gets no switch at all: not a lone Personal, not an Admin that leads
- * nowhere. Their Settings sidebar is as it was.
+ * It is how an admin reaches Admin from the account menu: the menu lists Settings alone, which
+ * opens on Personal, and this switch goes to Admin in one press (`StripAccount`).
+ *
+ * Only for whoever may open Admin, an admin. Anybody else, and anybody whose role is still loading,
+ * gets no switch at all: not a lone Personal, not an Admin that leads nowhere. Their Settings
+ * sidebar is as it was.
  *
  * In the list, not the header: the header keeps the app sidebar's height (see admin-sidebar.tsx).
  * So it opens the page's menu, under its title, 12px in as the menu's groups are.

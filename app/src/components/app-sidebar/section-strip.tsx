@@ -224,10 +224,16 @@ function ConnectInsteadItem() {
 
 /**
  * The account at the strip's foot, and the menu it opens. Whose account it is (name and email),
- * then a short list: the organization being worked in, which opens the switcher; the account's
- * pages (Admin for an admin, Settings); Help, which holds Get the desktop app, Get troubleshooting
- * logs and the version; and Sign out. With OpenBot on this computer, there is no sign-in to end:
- * the row says where OpenBot runs, and Connect to an OpenBot takes Sign out's place.
+ * then a short list: the organization being worked in, which opens the switcher; Settings; Help,
+ * which holds Get the desktop app, Get troubleshooting logs and the version; and Sign out. With
+ * OpenBot on this computer, there is no sign-in to end: the row says where OpenBot runs, and
+ * Connect to an OpenBot takes Sign out's place.
+ *
+ * Settings is the one entry for an admin too, and Admin is not listed beside it: Settings opens on
+ * Personal, and the switch at the top of its sidebar goes to Admin in one press
+ * (`SettingsAreaSwitch`), as Notion and Linear put a workspace's admin pages inside their one
+ * Settings (Atai, #openbot-dogfooding, 2026-12-09). Admin stays in the shared list, so the switch,
+ * the command menu and its own addresses still find it.
  *
  * OpenBot for Business is offered only outside a shared organization: somebody working in one
  * already has what it describes.
@@ -280,6 +286,7 @@ function StripAccount() {
         ) : null}
         {navigation
           .filter((item) => item.section === "account")
+          .filter((item) => item.id !== "admin")
           .filter((item) => item.kind !== "dialog" || !inSharedOrganization)
           .map((item) => (
             <DropdownMenuItem

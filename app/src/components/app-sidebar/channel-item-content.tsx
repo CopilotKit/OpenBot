@@ -9,7 +9,7 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
  *
  * `view` picks the row's shape. Detailed (the default here) is two lines: the Bot's name and its
  * marks, then the title. Compact is one line, as Claude's sidebar lists chats: a small avatar and
- * the title, then the pin and the unread dot at the right. It draws no Bot name, and says it to a
+ * the title, then the age and the unread dot at the right. It draws no Bot name, and says it to a
  * screen reader.
  *
  * A conversation with something new in it, unread, has its title in bold, and its Bot's orb is
@@ -55,6 +55,7 @@ export function ChannelItemContent({
   revealing = false,
   view = "detailed",
   avatar = true,
+  detail,
 }: {
   participantIds: string[];
   name: string;
@@ -74,6 +75,8 @@ export function ChannelItemContent({
   view?: ConversationView;
   /** False where the row sits under its Bot already (the Bots panel), so the orb is not said twice. */
   avatar?: boolean;
+  /** Compact only: a second, muted line under the title, for a search result (the Bots search). */
+  detail?: string;
 }) {
   // Whether the row's orb says it is unread: one Bot's orb, drawn (a compact row under its Bot has none).
   const oneOrb = useOneOrb(participantIds);
@@ -126,7 +129,10 @@ export function ChannelItemContent({
 
   if (view === "compact") {
     return (
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+      // A search result's avatar sits beside its title, at the top of its lines.
+      <div
+        className={`flex min-w-0 flex-1 gap-2 ${detail ? "items-start" : "items-center"}`}
+      >
         {avatar ? (
           <div className="shrink-0">
             <ChannelAvatar
@@ -140,21 +146,54 @@ export function ChannelItemContent({
         ) : null}
         {/*
          * Not drawn, but read out: the orb is hidden from a screen reader, so without this every row
-         * is a title and a time with no Bot. Under its Bot (no avatar) the Bot is said already.
+         * is a title and a time with no Bot. Under its Bot (no avatar) the Bot is said already, and
+         * a search result's second line says it too.
          */}
-        {avatar ? (
+        {avatar && !detail ? (
           <span className="sr-only" data-slot="bot-name">{`${name}, `}</span>
         ) : null}
-        <span
-          className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-medium"}`}
-          title={title}
-        >
-          {displayedTitle}
-          {caret}
-        </span>
-        {imported}
-        {time}
-        {unreadDot}
+        {detail ? (
+          /*
+           * A search result's lines under its title, the full width of the row: its Bot and where
+           * the search was found in it, on up to two lines so the words found are in sight in a
+           * narrow panel. The age and the marks stay on the title's line. Only a search result has
+           * them; every other compact row stays one line.
+           */
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="flex min-w-0 items-center gap-2">
+              <span
+                className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-medium"}`}
+                title={title}
+              >
+                {displayedTitle}
+                {caret}
+              </span>
+              {imported}
+              {time}
+              {unreadDot}
+            </span>
+            <span
+              className="line-clamp-2 min-w-0 break-words text-xs text-muted-foreground"
+              data-slot="conversation-detail"
+              title={detail}
+            >
+              {detail}
+            </span>
+          </span>
+        ) : (
+          <>
+            <span
+              className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-medium"}`}
+              title={title}
+            >
+              {displayedTitle}
+              {caret}
+            </span>
+            {imported}
+            {time}
+            {unreadDot}
+          </>
+        )}
       </div>
     );
   }

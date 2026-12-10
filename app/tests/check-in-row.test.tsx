@@ -61,6 +61,7 @@ type LastRun = {
   outcome: "running" | "quiet" | "raised" | "failed" | "skipped";
   trigger: "schedule" | "run_now";
   skipReason: string | null;
+  stopReason?: string | null;
   why: string | null;
   itemsRaised: number;
   startedAt: string;
@@ -236,6 +237,78 @@ test("a skipped check-in says why on the row and on its page", async () => {
   ).toBeTruthy();
 });
 
+/*
+ * FOUND IN THE PRODUCT: OpenBot stopped a check (the step limit, or a Bot that kept repeating
+ * itself), and its note went to a thread the app never shows. The server answers it as `failed`
+ * (the outcome is a closed list) with a `stopReason`: the row and the page say it stopped and why,
+ * in the tone of what needs the person, never as a failure.
+ */
+const STOPPED_WHY =
+  "OpenBot stopped this check at the step limit. It looks again at its next check.";
+
+test("a check OpenBot stopped says it stopped and why on the row and on its page, never as a failure", async () => {
+  settings = [
+    setting({
+      lastStatus: "stopped",
+      lastError: STOPPED_WHY,
+      lastRun: {
+        outcome: "failed",
+        trigger: "schedule",
+        skipReason: null,
+        stopReason: "step_limit",
+        why: STOPPED_WHY,
+        itemsRaised: 1,
+        startedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+        finishedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+      },
+    }),
+  ];
+  const view = draw();
+  const row = await view.findByRole("link", { name: /Expenses/ });
+  const line = row.querySelector("[data-last-check]") as HTMLElement;
+  expect(line.dataset.lastCheck).toBe("stopped");
+  expect(line.textContent).toContain(STOPPED_WHY);
+  expect(line.textContent).toMatch(/^Stopped /);
+  expect(line.className).toContain("text-warning");
+  expect(line.className).not.toContain("text-destructive");
+  cleanup();
+
+  const details = page();
+  await details.findByText(new RegExp(STOPPED_WHY));
+  const said = details.container.querySelector(
+    "[data-last-check]",
+  ) as HTMLElement;
+  expect(said.dataset.lastCheck).toBe("stopped");
+  expect(said.textContent).toMatch(/^Stopped /);
+  expect(said.className).toContain("text-warning");
+  expect(said.className).not.toContain("text-destructive");
+});
+
+test("a check that couldn't finish still says so as a failure", async () => {
+  settings = [
+    setting({
+      lastStatus: "error",
+      lastRun: {
+        outcome: "failed",
+        trigger: "schedule",
+        skipReason: null,
+        stopReason: null,
+        why: "Gmail didn't answer.",
+        itemsRaised: 0,
+        startedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+        finishedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+      },
+    }),
+  ];
+  const details = page();
+  await details.findByText(/Gmail didn't answer\./);
+  const said = details.container.querySelector(
+    "[data-last-check]",
+  ) as HTMLElement;
+  expect(said.dataset.lastCheck).toBe("failed");
+  expect(said.className).toContain("text-destructive");
+});
+
 test("Run now skipped at once says why on the page, never nothing", async () => {
   runAnswer = { queued: false, skipped: "no_sources", why: NOTHING_TO_READ };
   afterRun = {
@@ -368,17 +441,62 @@ test("a check-in on OpenBot's own Bot says nothing of another agent, and Run now
 });
 
 /** A proactive check as the Routines page and a Bot's page draw it, in the shared routine row. */
-const routineRow = () =>
+const routineRow = (overrides: Record<string, unknown> = {}) =>
   inRouter(
     <RoutineRow
       row={{
         kind: "check-in",
         id: "p1",
         agentId: "expenses",
-        checkIn: setting() as unknown as ProactiveSetting,
+        checkIn: setting(overrides) as unknown as ProactiveSetting,
       }}
     />,
   );
+
+/*
+ * The Chief of Staff's schedule is the one that counts for the Bots that report to it (David,
+ * 2026-12-09): a check-in that follows it shows no how often of its own, which would do nothing, but
+ * says whose schedule it looks on and links to where that is changed. Its row says the same.
+ */
+test("a check-in whose Bot reports to the Chief of Staff looks on its schedule: no Select of its own, and a way to change it", async () => {
+  settings = [setting({ followsChiefOfStaff: true })];
+  const details = page();
+  const change = await details.findByRole("button", { name: "Change" });
+  expect(change.getAttribute("href")).toBe("/settings/chief-of-staff");
+  expect(details.queryByRole("combobox", { name: "How often" })).toBeNull();
+  // The words the app's how-to guide names for this row.
+  expect(
+    change
+      .closest("[data-follows-chief-of-staff]")
+      ?.textContent?.includes("On your Chief of Staff's schedule"),
+  ).toBe(true);
+  cleanup();
+
+  const list = draw();
+  const row = await list.findByRole("link", { name: /Expenses/ });
+  expect(row.querySelector("[data-slot=item-description]")?.textContent).toBe(
+    "On your Chief of Staff's schedule · Tells you · Next check in 45 minutes",
+  );
+  cleanup();
+
+  const routine = routineRow({ followsChiefOfStaff: true });
+  expect(
+    await routine.findByText(/^Checks on your Chief of Staff's schedule · /),
+  ).toBeTruthy();
+});
+
+test("a check-in from a server that predates Chief of Staff schedules keeps its own how often", async () => {
+  // `setting()` sends no followsChiefOfStaff, as such a server answers.
+  const details = page();
+  expect(
+    await details.findByRole("combobox", { name: "How often" }),
+  ).toBeTruthy();
+  expect(details.queryByRole("button", { name: "Change" })).toBeNull();
+  cleanup();
+
+  const routine = routineRow();
+  expect(await routine.findByText(/^Checks every hour · /)).toBeTruthy();
+});
 
 /*
  * The admin switched proactivity off for everybody. The Routines page still said "Checks every hour ·

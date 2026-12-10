@@ -72,10 +72,15 @@ const SET_UP = {
   checkInId: "chk_cos",
   createdAt: "2026-12-07T09:00:00Z",
   lastRun: null,
-  // Null while proactivity is off for the person.
+  // Its next look; null while proactivity is off for the person.
   nextSweepAt: "2026-12-08T15:00:00Z" as string | null,
+  // Every hour unless the person chose otherwise. A server from before schedules sends none.
+  intervalMinutes: 60 as number | undefined,
   covered: 2,
 };
+
+/** The Chief of Staff as a server from before schedules answers it: no `intervalMinutes`. */
+const { intervalMinutes: _never, ...BEFORE_SCHEDULES } = SET_UP;
 
 const INSTRUCTIONS_V2 = {
   text: "Raise only what needs a decision today.",
@@ -89,7 +94,10 @@ const DEFAULT_TEXT =
   "Start every detail with Decision, Action, or For information.";
 
 type Server = {
-  state: { chiefOfStaff: typeof SET_UP | null; off: string | null };
+  state: {
+    chiefOfStaff: typeof SET_UP | typeof BEFORE_SCHEDULES | null;
+    off: string | null;
+  };
   setUp?: () => Response;
   closed?: unknown[];
 };
@@ -125,6 +133,18 @@ function serving(server: Server) {
       return (
         server.setUp?.() ?? Response.json({ chiefOfStaff: SET_UP, off: null })
       );
+    if (path === `${BASE}/schedule` && sent.method === "PATCH") {
+      // As the server does: the Chief of Staff on its new schedule, its next look brought forward.
+      const { intervalMinutes } = sent.body as { intervalMinutes: number };
+      server.state = {
+        ...server.state,
+        chiefOfStaff: server.state.chiefOfStaff && {
+          ...server.state.chiefOfStaff,
+          intervalMinutes,
+        },
+      };
+      return Response.json(server.state);
+    }
     if (path === `${BASE}/coverage` && sent.method === "GET")
       return Response.json({ coverage, nextCursor: null });
     if (path === `${BASE}/coverage` && sent.method === "PATCH") {
@@ -254,9 +274,35 @@ test("Set up with nothing changed sends no coverage: every Bot as offered", asyn
   // A switch turned off and back on again is no change.
   fireEvent.click(switchFor(view, "Sales"));
   fireEvent.click(switchFor(view, "Sales"));
+  // Every hour, as offered: what the server does when no schedule is sent.
+  expect(
+    view.getByRole("combobox", { name: "How often it looks" }).textContent,
+  ).toBe("Every hour");
   fireEvent.click(view.getByRole("button", { name: "Set up" }));
   await waitFor(() => expect(writes).toHaveLength(1));
   expect(writes[0]?.body).toEqual({});
+  expect(await view.findByText("Conversation conv_cos")).toBeTruthy();
+});
+
+test("setup sends the schedule the person picked, and the Bots it covers with it", async () => {
+  const writes = serving({ state: { chiefOfStaff: null, off: null } });
+  const { view } = drawn("/settings/chief-of-staff");
+  await view.findByText("Sales");
+  const user = userEvent.setup({ document });
+  await user.click(view.getByRole("combobox", { name: "How often it looks" }));
+  await user.click(await view.findByRole("option", { name: "Every 4 hours" }));
+  expect(
+    view.getByRole("combobox", { name: "How often it looks" }).textContent,
+  ).toBe("Every 4 hours");
+  // Nothing is sent until Set up.
+  expect(writes).toHaveLength(0);
+  await user.click(view.getByRole("button", { name: "Set up" }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]).toMatchObject({
+    method: "POST",
+    path: `${BASE}/set-up`,
+    body: { intervalMinutes: 240 },
+  });
   expect(await view.findByText("Conversation conv_cos")).toBeTruthy();
 });
 
@@ -352,7 +398,7 @@ test("once set up, its page links its conversation, says when it looks next, and
   const { view } = drawn("/settings/chief-of-staff");
   const open = await view.findByRole("button", { name: /Open conversation/ });
   expect(open.getAttribute("href")).toBe("/channel/conv_cos");
-  expect(view.getByText("Next morning sweep")).toBeTruthy();
+  expect(view.getByText("Next look")).toBeTruthy();
   expect(
     view.getByText("Not yet. Its first look runs in its conversation."),
   ).toBeTruthy();
@@ -401,6 +447,98 @@ test("once set up, while an admin has proactivity off, the page says so once and
   await view.findByText("Sales");
   expect(view.queryByText("Proactivity on")).toBeNull();
   expect(view.container.textContent).not.toMatch(/[a-z,.] Proactivity/);
+});
+
+test("on its page, a new schedule is saved as soon as it is picked, and the page shows it", async () => {
+  const writes = serving({ state: { chiefOfStaff: SET_UP, off: null } });
+  const { view } = drawn("/settings/chief-of-staff");
+  const often = await view.findByRole("combobox", {
+    name: "How often it looks",
+  });
+  expect(often.textContent).toBe("Every hour");
+  const user = userEvent.setup({ document });
+  await user.click(often);
+  await user.click(await view.findByRole("option", { name: "Twice a day" }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]).toMatchObject({
+    method: "PATCH",
+    path: `${BASE}/schedule`,
+    body: { intervalMinutes: 720 },
+  });
+  expect(writes[0]?.key).toBeTruthy();
+  await waitFor(() =>
+    expect(
+      view.getByRole("combobox", { name: "How often it looks" }).textContent,
+    ).toBe("Twice a day"),
+  );
+  // Once the save is done the pick is what the server saved, read again too.
+  await waitFor(() =>
+    expect(
+      view
+        .getByRole("combobox", { name: "How often it looks" })
+        .hasAttribute("data-disabled"),
+    ).toBe(false),
+  );
+  expect(
+    view.getByRole("combobox", { name: "How often it looks" }).textContent,
+  ).toBe("Twice a day");
+});
+
+test("a server from before schedules: no schedule to pick, and its looks are said as before", async () => {
+  serving({ state: { chiefOfStaff: BEFORE_SCHEDULES, off: null } });
+  const { view } = drawn("/settings/chief-of-staff");
+  expect(await view.findByText("Last look")).toBeTruthy();
+  expect(view.getByText("Next look")).toBeTruthy();
+  expect(
+    view.queryByRole("combobox", { name: "How often it looks" }),
+  ).toBeNull();
+  cleanup();
+  queryClient.clear();
+  serving({ state: { chiefOfStaff: BEFORE_SCHEDULES, off: null } });
+  const row = drawn("/settings/notifications");
+  expect(await row.view.findByText("Covers 2 Bots.")).toBeTruthy();
+});
+
+/*
+ * FOUND IN THE PRODUCT: OpenBot stopped a look (the step limit, or a Bot that kept repeating
+ * itself) and its note went to a thread the app never shows. The server answers it as `failed` with
+ * a `stopReason`: Last look says it stopped and why, never as a failure, and never "Checked".
+ */
+test("a look OpenBot stopped says it stopped and why under Last look, never as a failure", async () => {
+  const why =
+    "OpenBot stopped this look because the Bot kept repeating itself. It looks again at its next check.";
+  const stopped = {
+    ...SET_UP,
+    lastRun: {
+      outcome: "failed",
+      trigger: "schedule",
+      skipReason: null,
+      stopReason: "repeating",
+      why,
+      itemsRaised: 0,
+      startedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+      finishedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+    },
+  } as unknown as typeof SET_UP;
+  serving({ state: { chiefOfStaff: stopped, off: null } });
+  const { view } = drawn("/settings/chief-of-staff");
+  const line = await view.findByText(new RegExp(why));
+  expect(line.dataset.state).toBe("stopped");
+  expect(line.textContent).toMatch(/^Stopped /);
+  expect(line.className).toContain("text-warning");
+  expect(line.className).not.toContain("text-destructive");
+  // Read in full: why it stopped is the point.
+  expect(line.className).toContain("line-clamp-none");
+});
+
+test("the Notifications row says how often it looks", async () => {
+  serving({
+    state: { chiefOfStaff: { ...SET_UP, intervalMinutes: 240 }, off: null },
+  });
+  const { view } = drawn("/settings/notifications");
+  expect(
+    await view.findByText("Covers 2 Bots. Looks every 4 hours."),
+  ).toBeTruthy();
 });
 
 test("Notifications has a row that sets it up, or opens it", async () => {

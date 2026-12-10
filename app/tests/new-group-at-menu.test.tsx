@@ -17,6 +17,7 @@ import {
   deploymentKeys,
 } from "@/lib/deployment/queries";
 import { Route as ChannelNewRoute } from "@/routes/_authed/_app/channel/new";
+import { BOT_GRANTS_READ_PATH } from "./bot-grants-api";
 import { CONVERSATIONS_PATH, conversationPath } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
 
@@ -96,7 +97,8 @@ beforeAll(() => {
     );
     const method =
       init?.method ?? (input instanceof Request ? input.method : "GET");
-    if (method !== "GET")
+    // Every Bot's skills are read with a POST naming the Bots (readBotGrants): a read, not a send.
+    if (method !== "GET" && url.pathname !== BOT_GRANTS_READ_PATH)
       sent.push({
         method,
         path: url.pathname,

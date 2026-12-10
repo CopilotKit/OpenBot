@@ -22,7 +22,7 @@ export type Change = {
 
 export type MineCall = {
   id: string;
-  scene: "connections" | "membership" | "devices";
+  scene: "connections" | "membership" | "devices" | "browser";
   ask: string;
   tool: "manage_my_connections" | "manage_my_membership" | "update_my_settings";
   args: Record<string, unknown>;
@@ -100,6 +100,49 @@ const REMOVE_PHONE = {
       after: "Disconnected",
     },
   ],
+};
+
+const SCOUT = { id: "bot-scout", name: "Scout" };
+const SCOUT_COMPUTER = { label: "Computer", path: "/bots/bot-scout/computer" };
+
+/** Signing Scout out of GitHub, as the backend's sign_out_of_site previews it. */
+const SIGN_OUT_GITHUB = change(
+  "Sign Scout's browser out of github.com. To use it again, sign Scout in again. It isn't signed out of Google or another account the site signed you in with.",
+  [
+    {
+      label: "Scout's browser: github.com",
+      before: "Signed in",
+      after: "Signed out",
+    },
+  ],
+  { bot: SCOUT },
+);
+
+/** The sites Scout's browser is signed in to, as the Bot's Computer page lists them. */
+export const SIGN_INS_OUTPUT = {
+  action: "list_sign_ins",
+  summary: "Scout is signed in to 3 sites in its browser.",
+  signIns: {
+    bot: SCOUT,
+    sites: [
+      {
+        site: "https://github.com",
+        host: "github.com",
+        signedInAt: "2026-12-08T09:00:00.000Z",
+      },
+      {
+        site: "https://carrier-portal.northwind-freight.example",
+        host: "carrier-portal.northwind-freight.example",
+        signedInAt: "2026-12-02T09:00:00.000Z",
+      },
+      {
+        site: "https://admin.quarterly-reconciliation.northwind-freight.example",
+        host: "admin.quarterly-reconciliation.northwind-freight.example",
+        signedInAt: "2025-11-14T09:00:00.000Z",
+      },
+    ],
+  },
+  screen: SCOUT_COMPUTER,
 };
 
 export const LIST_OUTPUT = {
@@ -239,6 +282,54 @@ export const MINE_CALLS: MineCall[] = [
     ask: "Reset Scout's browser every night.",
     tool: "manage_my_connections",
     args: { action: "reset_bot_browser", id: "Scout" },
+    state: "refused",
+    result:
+      "Refused. This cuts off something of yours, so it only happens when you ask for it in a conversation. Nobody asked for it here, so it wasn't done.",
+  },
+  ran({
+    id: "call-sign-ins",
+    scene: "browser",
+    ask: "Which sites are you signed in to?",
+    tool: "manage_my_connections",
+    args: { action: "list_sign_ins" },
+    output: SIGN_INS_OUTPUT,
+  }),
+  {
+    id: "call-sign-out-waiting",
+    scene: "browser",
+    ask: "Sign out of GitHub.",
+    tool: "manage_my_connections",
+    args: { action: "sign_out_of_site", id: "github.com" },
+    change: SIGN_OUT_GITHUB,
+    state: "waiting",
+  },
+  ran({
+    id: "call-sign-out-done",
+    scene: "browser",
+    ask: "Allowed.",
+    tool: "manage_my_connections",
+    args: { action: "sign_out_of_site", id: "github.com" },
+    change: SIGN_OUT_GITHUB,
+    output: {
+      action: "sign_out_of_site",
+      done: {
+        kind: "site",
+        label: "github.com",
+        detail: "Scout has to be signed in again to use it.",
+      },
+      screen: SCOUT_COMPUTER,
+    },
+  }),
+  {
+    id: "call-sign-out-refused",
+    scene: "browser",
+    ask: "Sign Scout out of the carrier portal every Friday.",
+    tool: "manage_my_connections",
+    args: {
+      action: "sign_out_of_site",
+      bot: "Scout",
+      id: "carrier-portal.northwind-freight.example",
+    },
     state: "refused",
     result:
       "Refused. This cuts off something of yours, so it only happens when you ask for it in a conversation. Nobody asked for it here, so it wasn't done.",

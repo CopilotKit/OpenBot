@@ -1,20 +1,29 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useId, useState } from "react";
+import { IconUsersGroup } from "@/components/icons";
 import {
   PageEmpty,
+  PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import { IconUsersGroup } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemTitle,
+} from "@/components/ui/item";
+import {
   type CoverageChange,
+  EVERY_HOUR,
   setUpChiefOfStaffMutationOptions,
 } from "@/lib/chief-of-staff/mutations";
 import {
-  chiefOfStaffCoverageQueryOptions,
   type CoveredBot,
+  chiefOfStaffCoverageQueryOptions,
 } from "@/lib/chief-of-staff/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
@@ -25,21 +34,24 @@ import {
   routeOf,
 } from "./coverage-rows";
 import { ProactivityOffNotice } from "./off-notice";
+import { HowOftenSelect, SCHEDULE_REACHES } from "./schedule";
 
 /** What a Chief of Staff is, said once on the page before there is one and on its page after. */
 export const WHAT_IT_IS =
-  "One Bot that hears from all your Bots and brings you what needs you, each morning.";
+  "One Bot that hears from all your Bots and brings you what needs you, every hour or on the schedule you choose.";
 
 export const WHAT_IT_DOES =
-  "Each morning it asks the Bots it covers what they found, drops what doesn't need you, and raises the rest in one place. A Bot that reaches you directly still tells you itself. It never acts for you: anything it suggests asks you first.";
+  "On its schedule it has the Bots it covers look, drops what doesn't need you, and raises the rest in one place. The Bots that report to it look on its schedule, not their own. A Bot that reaches you directly keeps its own schedule and still tells you itself. It never acts for you: anything it suggests asks you first.";
 
 /**
- * Setting up the Chief of Staff: every Bot the person uses, each switched on and reporting to it, for
- * them to change before they press Set up.
+ * Setting up the Chief of Staff: how often it looks, every hour unless the person picks another, and
+ * every Bot the person uses, each switched on and reporting to it, for them to change before they
+ * press Set up.
  *
  * The changes stay on the screen until Set up, which sends only what differs from the default, so a
- * Bot the person never touched is covered as every new one is. On success it opens the Chief of
- * Staff's conversation, where its first look runs live, and the person watches it work.
+ * Bot the person never touched is covered as every new one is, and every hour is never sent. On
+ * success it opens the Chief of Staff's conversation, where its first look runs live, and the person
+ * watches it work.
  *
  * While Proactivity is off (`off`), it says who turned it off and nothing can be changed.
  */
@@ -47,9 +59,11 @@ export function ChiefOfStaffSetup({ off }: { off: string | null }) {
   const coverage = useQuery(chiefOfStaffCoverageQueryOptions());
   const setUp = useMutation(setUpChiefOfStaffMutationOptions(queryClient));
   const navigate = useNavigate();
+  const id = useId();
   const [changes, setChanges] = useState<ReadonlyMap<string, CoverageChange>>(
     new Map(),
   );
+  const [intervalMinutes, setIntervalMinutes] = useState(EVERY_HOUR);
   const locked = off !== null || setUp.isPending;
 
   const pick = (bot: CoveredBot): { enabled: boolean; route: Route } => {
@@ -74,16 +88,19 @@ export function ChiefOfStaffSetup({ off }: { off: string | null }) {
     });
 
   const submit = () =>
-    setUp.mutate([...changes.values()], {
-      onSuccess: (state) => {
-        const conversation = state.chiefOfStaff?.conversationId;
-        if (conversation)
-          void navigate({
-            to: "/channel/$channelId",
-            params: { channelId: conversation },
-          });
+    setUp.mutate(
+      { coverage: [...changes.values()], intervalMinutes },
+      {
+        onSuccess: (state) => {
+          const conversation = state.chiefOfStaff?.conversationId;
+          if (conversation)
+            void navigate({
+              to: "/channel/$channelId",
+              params: { channelId: conversation },
+            });
+        },
       },
-    });
+    );
 
   const bots = coverage.data ?? [];
   const on = bots.filter((bot) => pick(bot).enabled).length;
@@ -109,6 +126,26 @@ export function ChiefOfStaffSetup({ off }: { off: string | null }) {
           {failureSaid(setUp.error)}
         </p>
       ) : null}
+      <PageSection title="Schedule">
+        <PageRows>
+          <Item size="sm">
+            <ItemContent>
+              <ItemTitle>
+                <label htmlFor={`${id}-interval`}>How often it looks</label>
+              </ItemTitle>
+              <ItemDescription>{SCHEDULE_REACHES}</ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              <HowOftenSelect
+                disabled={locked}
+                id={`${id}-interval`}
+                onChange={setIntervalMinutes}
+                value={intervalMinutes}
+              />
+            </ItemActions>
+          </Item>
+        </PageRows>
+      </PageSection>
       <PageSection
         count={coverage.data ? on : undefined}
         description={NEW_BOTS_JOIN}

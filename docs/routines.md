@@ -242,6 +242,37 @@ floor: a conversation is an easy place to accumulate standing work without notic
 person's own list stops being something they can hold in their head. Switching one off frees a slot;
 deleting one is not required.
 
+## A run that stops by itself
+
+A routine's run, a task's, a check-in's, and a Bot asked by another Bot all run with nobody watching,
+so each stops by itself after 100 steps (a step is one answer from the Bot's model). A daily summary
+takes a handful. The ceiling is there so a run that cannot finish ends in minutes, not hours on your
+model plan. The leading agents bound an unattended run the same way: Claude Code's `--max-turns`, the
+OpenAI Agents SDK's `max_turns`, and GitHub Copilot's session limit, whose last step is an answer with
+no more tool calls.
+
+When a run reaches the ceiling, the Bot writes its answer from what it has, with no more steps, and
+OpenBot adds a note under it in the routine's conversation saying it stopped and why. The routine's
+**Runs** list shows the run as stopped, not as succeeded, with the reason under it, and so do a
+goal's runs, a task, and a Bot asked how its routine went. Nothing is lost: to finish the rest, reply
+in that conversation and the Bot carries on from where it stopped, or press **Run now** on the
+routine to start a fresh run. A conversation you are in has no ceiling.
+
+The 100 steps are the same for every run, and are not a setting. A routine whose work needs more
+than one run every time is better split into smaller routines, each of which fits in one.
+
+A proactive check runs in a conversation of its own that you don't see, so a check that stops says
+so on its line in **Routines** and on its own page, and on the Chief of Staff's page for its run.
+What it raised before it stopped is in **Needs you**; **Run now** looks again.
+
+A stopped run is reported the way the leading agents report one: as its own outcome, never as a
+success. Claude Code's result is `error_max_turns`, and the OpenAI Agents SDK raises
+`MaxTurnsExceeded`.
+
+Any run, watched or not, also stops when the Bot goes round in circles: OpenBot tells it once that it
+is repeating itself, and stops the turn if it goes on. See
+[Using OpenBot, "When a Bot goes round in circles"](using-openbot.md#when-a-bot-goes-round-in-circles).
+
 ## The fatigue rule
 
 A routine that fails posts exactly one message about it — the first failure after a success, not
@@ -317,6 +348,11 @@ connector its creator never connected, or post into a channel they are not in. I
 into the channel as an ordinary message from that Bot: it lights the recipients' unread dot the same
 way any other Bot message does, and it appears in the conversation transcript rather than anywhere
 separate, because as far as the channel is concerned, that is exactly what it is.
+
+When its creator moves that conversation to another Bot, the routine goes with it and runs as the
+new Bot from then on, as a scheduled task in ChatGPT belongs to its chat. A goal or a proactive check
+stays with its Bot, and reports into the person's conversation with that Bot instead. See
+[Moving a conversation to another Bot](how-openbot-works.md#moving-a-conversation-to-another-bot).
 
 ## Scope
 

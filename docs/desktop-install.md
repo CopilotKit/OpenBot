@@ -109,8 +109,11 @@ sequenceDiagram
    (`desktop/src/SetupProgress.tsx`, `src-tauri/src/pull_metrics.rs`). Intelligence setup starts
    as soon as the engine answers, not after the whole install, because Intelligence runs on the
    same engine.
-4. **AI.** The person chooses a provider and gives a key or signs in with that provider. If Start
-   is later refused because of the model, the person comes back here and changes it.
+4. **AI.** The person chooses a provider and gives a key or signs in with that provider. OpenAI,
+   Anthropic, Google Gemini, Grok, OpenRouter and Any OpenAI-compatible endpoint are listed first;
+   LiteLLM, TrustedRouter, Privatemode AI, Cloudflare and Amazon Bedrock are under **Show more**
+   (`shared/ai-providers.ts`). Amazon Bedrock asks for the AWS Region and a Bedrock API key. If Start is later refused because of the model, the person comes
+   back here and changes it.
 5. **Start.** Continue starts everything in order: connect OpenBot to the local Intelligence, start
    Intelligence, then start OpenBot. This screen, Finishing setup, holds the usage-data choice.
    Once the stack answers, it says OpenBot is ready and stays until the person selects **Open

@@ -56,7 +56,7 @@ export const scheme = {
     "muted-foreground": "#9fa5ac",
     accent: "#30363d",
     "accent-foreground": "#edf3fa",
-    destructive: "#fdafb6",
+    destructive: "#ff8f8d",
     success: "#45d3b0",
     warning: "#ff9e40",
     "in-progress": "#a5c5ff",

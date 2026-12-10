@@ -207,11 +207,16 @@ describe("the test network guard refuses a host that is not loopback, through", 
 
 describe("the test network guard lets the suite reach what the suite owns", () => {
   test("a loopback HTTP server, through fetch, Bun.fetch and node:http", async () => {
-    const server = Bun.serve({ port: 0, fetch: () => new Response("local") });
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => new Response("local"),
+    });
     try {
       const { outcome, refused } = await plant(async () => {
         const answers = [
           await (await fetch(`http://127.0.0.1:${server.port}/`)).text(),
+          // test-server-binding: the name localhost is what the guard is asked to let through.
           await (await Bun.fetch(`http://localhost:${server.port}/`)).text(),
           await new Promise<string>((resolve, reject) => {
             http

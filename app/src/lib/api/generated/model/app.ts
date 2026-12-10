@@ -6,6 +6,7 @@ import type { AppConnectsWith } from "./appConnectsWith";
 import type { AppOwnerGrants } from "./appOwnerGrants";
 import type { AppSource } from "./appSource";
 import type { AppTool } from "./appTool";
+import type { AppVisibilityAnswer } from "./appVisibilityAnswer";
 import type { AppWithdrawnGrant } from "./appWithdrawnGrant";
 
 /**
@@ -80,6 +81,7 @@ export interface App {
    * @nullable
    */
   addedBy: string | null;
+  visibility: AppVisibilityAnswer;
   /**
    * When OpenBot last recorded what the app offers.
    * @nullable
