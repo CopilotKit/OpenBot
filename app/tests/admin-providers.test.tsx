@@ -332,7 +332,8 @@ test("AI providers names what actually serves the models, with a vendor's mark o
     ["openai", "OpenAI", "OpenAI"],
     ["anthropic", "Anthropic", "Anthropic"],
     ["google", "Google", "Google"],
-    ["xai", "xAI", "xAI"],
+    // No mark: the only one kept was a copy of the retired xAI mark (shared/ai-provider-brands.ts).
+    ["xai", "xAI", null],
     ["gateway", "OpenAI-compatible endpoint", null],
     ["chatgpt", "ChatGPT plan", "ChatGPT plan"],
     ["claude", "Claude plan", "Claude plan"],
@@ -395,7 +396,7 @@ test("the allowlist is picked from the provider's models, and takes one it doesn
 
   // Search narrows the list.
   const user = userEvent.setup({ document });
-  const search = view.getByRole("textbox", { name: "Search models" });
+  const search = view.getByRole("searchbox", { name: "Search models" });
   await user.type(search, "sol");
   await waitFor(() => expect(dialog.textContent).not.toContain("GPT-4o"));
   fireEvent.click(view.getByRole("checkbox", { name: "Allow GPT-6 Sol" }));

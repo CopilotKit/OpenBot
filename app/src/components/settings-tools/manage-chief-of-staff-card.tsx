@@ -20,6 +20,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { statusFill } from "@/components/ui/status-tint";
 import type { LastCheckIn } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { intervalLabel } from "@/lib/routines/merged";
@@ -583,8 +584,10 @@ function InstructionsDiff({
         <p
           className={cn(
             "whitespace-pre-wrap break-words px-3 py-0.5",
-            line.kind === "gone" &&
-              "bg-destructive/10 text-muted-foreground line-through decoration-1",
+            line.kind === "gone" && [
+              statusFill.destructive,
+              "text-muted-foreground line-through decoration-1",
+            ],
             line.kind === "new" && "bg-success/10 font-medium",
             line.kind === "skip" && "text-muted-foreground text-xs italic",
           )}

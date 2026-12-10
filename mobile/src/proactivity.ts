@@ -19,6 +19,7 @@ import type {
   ChiefOfStaffOffBy,
   LastCheckIn,
 } from "./api/generated/model";
+import { withoutOpenBotNotes } from "./shared-copy/tool-name";
 import { momentWhen, shortWhen } from "./when";
 
 /**
@@ -36,7 +37,8 @@ export const SUGGEST_NEXT_STEP_TOOL = "suggest_next_step";
 
 /** The server's answer to a call, decoded however many times it was encoded as JSON text. */
 function decoded(result: unknown): unknown {
-  let value = result;
+  // Without OpenBot's notes to the model (shared/openbot-notes.ts), which would leave the answer no JSON at all.
+  let value = typeof result === "string" ? withoutOpenBotNotes(result) : result;
   for (let depth = 0; depth < 3 && typeof value === "string"; depth++) {
     try {
       value = JSON.parse(value);
@@ -309,6 +311,16 @@ export function followsChiefOfStaff(
 }
 export const NEW_BOTS_JOIN = "New Bots you start using join switched on.";
 
+/**
+ * Whether OpenBot stopped a check's last run before its Bot finished: its outcome is failed, and
+ * `stopReason` set is what says it was a stop and not a failure.
+ */
+export function checkStopped(
+  run: Pick<LastCheckIn, "outcome" | "stopReason"> | null | undefined,
+): boolean {
+  return run?.outcome === "failed" && Boolean(run.stopReason);
+}
+
 /** How a check-in last went, as the web app says it, or null before the first. */
 export function lastRunLine(
   run: LastCheckIn | null | undefined,
@@ -316,6 +328,12 @@ export function lastRunLine(
 ): string | null {
   if (!run) return null;
   const when = momentWhen(run.startedAt, now);
+  /*
+   * OpenBot stopped it before the Bot finished looking. Its outcome is failed, since the outcome is a
+   * closed list, but it is a stop, said as one, with the server's sentence on why.
+   */
+  if (checkStopped(run))
+    return run.why ? `Stopped ${when}. ${run.why}` : `Stopped ${when}.`;
   switch (run.outcome) {
     case "running":
       return `Started ${when}.`;

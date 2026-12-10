@@ -664,8 +664,8 @@ export function classifyAttachment(mimeType: string): AttachmentKind {
 /**
  * Whether a paste is an attachment or an ordinary text paste.
  *
- * Text wins whenever the clipboard carries any. A file is ours only when there is no text to
- * prefer.
+ * Text wins whenever the clipboard carries words. A file is ours when there are none to prefer:
+ * no text at all, or text that only names the files or gives a copied image's address (below).
  *
  * This is the one rule here that is NOT T3 Code's. Theirs claims an image even when text came with
  * it, on the reasoning that an image is unambiguously what was meant. It is not: copying a cell
@@ -697,17 +697,61 @@ export function classifyAttachment(mimeType: string): AttachmentKind {
  * or PromptArea's the difference between an image that IS the selection and an image that merely
  * accompanies it, which no clipboard flag reports.
  *
- * The other trade-off, stated because it is also real: copying an image from a web page can put the
- * image's URL in `text/plain`, and that pastes the URL rather than attaching the image. Drag or the
- * `+` button still attach it, and a URL landing in the box is visible and undoable — where a
- * swallowed paste is neither.
+ * TWO KINDS OF TEXT ARE NOT TEXT, AND THE FILES WIN OVER THEM. Both are the clipboard describing
+ * the files it carries, not words somebody copied:
+ *
+ *   - THE FILES' OWN NAMES. A file copied in Finder or Explorer is offered to a page as the file AND
+ *     as its name in `text/plain`, one line per file, by the browsers and webviews that pass the
+ *     name through (Firefox before it filtered them, Electron apps, some Chromium builds: Mozilla
+ *     bug 1699743, the Obsidian report "pastes file names from Finder instead of adding files").
+ *     Text winning there typed `q3-report.pdf` into the box and attached nothing.
+ *   - THE ADDRESS OF A COPIED IMAGE. Safari's Copy Image puts the picture on the clipboard with its
+ *     URL as `text/plain`. Text winning there handed the paste to PromptArea's own rule, which
+ *     attaches only the first image it finds.
+ *
+ * A spreadsheet cell is neither: its text is the cell, so it still wins over the picture of it.
  */
 export function shouldClaimPaste(input: {
   kinds: readonly AttachmentKind[];
   plainText: string;
+  /** The names of the files on the clipboard, in the order of `kinds`. */
+  names?: readonly string[];
 }): boolean {
-  if (input.plainText.length > 0) return false;
-  return input.kinds.length > 0;
+  if (input.kinds.length === 0) return false;
+  const text = input.plainText.trim();
+  if (text.length === 0) return true;
+  if (input.names && textIsOnlyFileNames(text, input.names)) return true;
+  return (
+    /^https?:\/\/\S+$/.test(text) &&
+    input.kinds.every(
+      (kind) => kind === "image" || kind === "unsupported-image",
+    )
+  );
+}
+
+/**
+ * Whether every line of a clipboard's text names one of the files that came with it: the name
+ * itself, a path ending in it (`/Users/sam/q3.pdf`, `C:\Users\sam\q3.pdf`), or a `file://` URL.
+ */
+function textIsOnlyFileNames(text: string, names: readonly string[]): boolean {
+  const wanted = new Set(names.filter((name) => name.length > 0));
+  if (wanted.size === 0) return false;
+  const lines = text
+    .split(/\r\n|\r|\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  return lines.every((line) => {
+    let path = line;
+    if (/^file:\/\//i.test(path)) {
+      try {
+        path = decodeURIComponent(new URL(path).pathname);
+      } catch {
+        return false;
+      }
+    }
+    const base = path.split(/[\\/]/).pop() ?? "";
+    return wanted.has(base);
+  });
 }
 
 /**

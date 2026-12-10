@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/research.ts, shared/connect-prompt.ts and shared/live-check-in.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts and shared/openbot-notes.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -5434,6 +5434,8 @@ var NAMES = {
   dnd: "DND",
   dns: "DNS",
   gdpr: "GDPR",
+  github: "GitHub",
+  gitlab: "GitLab",
   gpg: "GPG",
   graphql: "GraphQL",
   html: "HTML",
@@ -5629,8 +5631,24 @@ function readToolName(given, running = false) {
     if (words)
       return { label: running ? words.running : words.done };
   }
+  if (rawServer === SETTINGS_APP) {
+    const tool = rest.join("__");
+    const words = Object.hasOwn(SETTINGS_ELSEWHERE_TOOLS, tool) ? SETTINGS_ELSEWHERE_TOOLS[tool] : undefined;
+    if (words)
+      return { label: running ? words.running : words.done };
+  }
   return appToolName(rawServer ?? "", rest.join("__"));
 }
+var SETTINGS_ELSEWHERE_TOOLS = {
+  get_code_from_github: {
+    running: "Getting code from GitHub",
+    done: "Got code from GitHub"
+  },
+  save_code_to_github: {
+    running: "Saving code to GitHub",
+    done: "Saved code to GitHub"
+  }
+};
 var ROUTINES_APP = "routines";
 var ROUTINES_SCREEN_TOOLS = {
   run_routine: { running: "Starting a routine", done: "Started a routine" },
@@ -5684,6 +5702,7 @@ function connectorName(server) {
     return own;
   return wordsOf(brokeredApp(server) ?? server).map((word) => word[0]?.toUpperCase() + word.slice(1)).join(" ");
 }
+var SETTINGS_APP = "openbot-settings";
 var INTERNAL_ARGS = new Set([
   "ref",
   "snapshotId",
@@ -6194,11 +6213,45 @@ function readLiveCheckIn(text) {
     return null;
   return text.slice(PREFIX.length);
 }
+var ALREADY_FETCHED_OPENING = "Already fetched earlier in this run";
+var STEER_MARK = "[OpenBot: you are repeating yourself]";
+var ALREADY_FETCHED = /^\s*Already fetched earlier in this run\b[^\n]*\n*/;
+var STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
+function withoutNotes(text) {
+  return text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "");
+}
+function encodedString(text) {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('"'))
+    return;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return typeof parsed === "string" ? parsed : undefined;
+  } catch {
+    return;
+  }
+}
+function withoutOpenBotNotes(text) {
+  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK))
+    return text;
+  const whole = encodedString(text);
+  if (whole !== undefined) {
+    const inner = withoutNotes(whole);
+    return inner === whole ? text : JSON.stringify(inner);
+  }
+  const outer = withoutNotes(text);
+  const after = encodedString(outer);
+  if (after === undefined)
+    return outer;
+  const inner = withoutNotes(after);
+  return inner === after ? outer : JSON.stringify(inner);
+}
 export {
   SHOW_APP_ACCESS_TOOL,
   readAnotherAccountPrompt,
   readConnectPrompt,
   readLiveCheckIn,
   readToolName,
-  researchRoleOfToolName
+  researchRoleOfToolName,
+  withoutOpenBotNotes
 };

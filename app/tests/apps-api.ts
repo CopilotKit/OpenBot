@@ -106,6 +106,8 @@ export type TodayDirectoryApp = {
   scopedActionCount?: number | null;
   connection: {
     kind: "consent" | "self-registering" | "fields" | "no-auth" | "unsupported";
+    /** For an unsupported app: why, in the words the server answers as `cannotConnect`. */
+    said?: string;
   };
   enabled?: boolean;
   /** The same app connected with a key, for one listed as a sign-in in place of its key. */
@@ -265,6 +267,8 @@ export function appDirectoryEntries(
   fixture: AppsFixture,
   source?: "catalogue" | "directory",
   search = "",
+  /** Also the apps this OpenBot can't connect, last, each with why, as `unavailable=true` asks. */
+  unavailable = false,
 ): AppDirectoryEntry[] {
   const servers = fixture.servers ?? [];
   const term = search.trim().toLowerCase();
@@ -293,7 +297,7 @@ export function appDirectoryEntries(
     source === "catalogue"
       ? []
       : (fixture.directory ?? [])
-          .filter((app) => app.connection.kind !== "unsupported")
+          .filter((app) => unavailable || app.connection.kind !== "unsupported")
           .filter((app) => holds(app.slug, app.name, app.description))
           .map((app): AppDirectoryEntry => {
             const added = servers.find((server) => slugOf(server) === app.slug);
@@ -302,6 +306,13 @@ export function appDirectoryEntries(
               source: "directory",
               title: app.name,
               summary: app.description ?? "",
+              ...(app.connection.kind === "unsupported"
+                ? {
+                    cannotConnect:
+                      app.connection.said ??
+                      `${app.name} can't be connected on this OpenBot yet.`,
+                  }
+                : {}),
               appId:
                 added?.id ??
                 (app.enabled
@@ -327,10 +338,15 @@ export function appDirectoryEntries(
            * take a key, each by title without regard to case, then by id.
            */
           .sort((left, right) => {
+            // And the apps this OpenBot can't connect after every app it can.
             const key = (entry: AppDirectoryEntry) =>
-              entry.source === "directory" && entry.connectsWith === "key"
-                ? 1
-                : 0;
+              entry.source !== "directory"
+                ? 0
+                : entry.cannotConnect
+                  ? 2
+                  : entry.connectsWith === "key"
+                    ? 1
+                    : 0;
             const one = left.title.toLowerCase();
             const other = right.title.toLowerCase();
             return (
@@ -454,6 +470,7 @@ export function answerAppsApi(
       fixture,
       source ?? undefined,
       url.searchParams.get("search") ?? "",
+      url.searchParams.get("unavailable") === "true",
     );
     const page = pageOf(entries, url, fixture.pageSize);
     return NativeResponse.json({

@@ -295,7 +295,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
             const [scout, inbox, ledger] = bots?.links ?? [];
             for (const words of [
               "Scout",
-              "Public",
+              "Everyone in the organization",
               "Research lead",
               "Claude Sonnet 4.5 · High",
             ])

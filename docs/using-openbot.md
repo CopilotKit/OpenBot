@@ -66,6 +66,58 @@ To carry on, reply in the conversation: say what to try differently, or ask the 
 reply starts a new turn. A routine or a task that nobody is watching also stops after 100 steps; see
 [Routines, "A run that stops by itself"](routines.md#a-run-that-stops-by-itself).
 
+## When the model declines to answer
+
+A model's safety checks sometimes decline a message, even an ordinary one: Claude's flag some
+cybersecurity and biology work, and OpenAI's and Gemini's have filters of their own. OpenBot handles
+this the same way for every Bot, built in or connected.
+
+- OpenBot drops the part of the answer the model wrote before it declined, so it never stays in the
+  conversation and makes the next turn decline too.
+- It tries your message once more by itself. Where the model's provider recommends another model
+  for that kind of request (Anthropic does for Claude), it tries that model, and a note above the
+  answer says so: "Claude Opus 5.5 couldn't answer this, so Claude Opus 4.8 answered instead."
+- On a Bot whose model OpenBot runs, the conversation then stays on that model, as Claude Code
+  stays on it for the session, and the model picker shows it. To go back, pick a model in the
+  picker, the one that declined included. A Bot you connected runs its own model, so OpenBot tries
+  your message again on that model instead.
+- If the second try declines too, the turn ends with a notice saying why, in the provider's own
+  words where it gave any. Edit or remove your last message and try again, or start a new
+  conversation.
+
+A Bot that ends its turn with nothing at all to say is asked once to carry on. If it says nothing
+again, the turn ends with a notice that says so.
+
+## When your AI can't answer
+
+Your Bots run on an AI connection: your own, or your organization's (Settings, under **AI
+providers**). When the provider says something only you can fix, OpenBot stops starting work on
+that connection until it works again, so you aren't left with one failed answer after another:
+
+- the account is out of credit, or over a spending limit or a daily quota;
+- the key was turned down (wrong, revoked or expired);
+- the model the connection uses, or the address it calls, doesn't exist;
+- no AI is connected at all.
+
+A message you send then is refused before any Bot starts on it, and a card under it says which of
+these it is and what to do: **Add credit** (it opens your provider's billing page), **Fix your key**,
+**Choose a model that exists** or **Connect your AI**. On your organization's AI only an admin can
+fix it, and the card says so.
+
+Once you've fixed it with your provider, press **Check again** on the card. OpenBot makes one small
+call with the connection's own key and model. When it answers, the card says the connection works
+again, and you send your message again. OpenBot also checks by itself about every ten minutes, so a
+connection fixed while you're away starts working again without you. Adding a new model key in the
+Vault clears it at once.
+
+Routines on that connection wait: each run that comes due is refused before it starts, said once in
+its conversation, and never counted toward switching the routine off. They start again by themselves
+once the connection works. A passing rate limit is different: OpenBot waits it out and carries on,
+and nothing is refused.
+
+A Bot you connected at its own address that brings its own model isn't stopped by your connection.
+If it calls its model through OpenBot, those calls are refused in the same words.
+
 ## Open the canvas again
 
 When a Bot draws in the canvas, the conversation's header gets a canvas button beside the
@@ -180,6 +232,35 @@ be sent, and what OpenBot adds, before anything goes. It asks you every time, be
 leaves your organization. It goes the same way as the screen's report: to OpenBot by CopilotKit
 only, within the same ten reports an hour. A Bot can't send one from a routine or a goal, and where
 bug reporting is turned off it says so and sends nothing.
+
+## Save code changes to GitHub
+
+Any Bot can work on code in a GitHub repository and save what it changed, through your GitHub
+connection. Connect GitHub under **Apps** first; a private repository works if your GitHub account
+can open it. Ask in a conversation, for example "Rebase pull request 214 onto main and point it at
+main". The Bot can:
+
+- **Get a repository or a pull request onto its computer**: a branch, or a pull request with its
+  own commits, as a real git checkout, with the other branches you name beside it (`origin/main`),
+  so it can rebase onto them.
+- **Edit, commit and rebase there**, with git, as it would on any checkout.
+- **Save its commits to a branch on GitHub**, a new branch or one that is already there.
+- **Replace a branch after a rebase.** When the branch on GitHub has commits the Bot's history
+  doesn't, saving overwrites them. The Bot has to ask for this, and the card says how many commits
+  leave the branch and lists them before you answer.
+- **Open a pull request** for the branch, or **change an existing pull request's target branch**,
+  in the same save.
+
+Every save asks you first, on a card that shows the repository, the branch, each commit, the pull
+request change and every file with its lines added and removed. If the branch moved on GitHub after
+you said yes, nothing is saved, and the card says so. Getting code onto the
+Bot's computer is a read and doesn't ask.
+
+The Bot's computer never holds a GitHub sign-in. OpenBot reads the commits from the computer and
+writes them to GitHub as you, the same way GitHub's own tools do. So a Bot never asks you to sign
+it in to GitHub, or to push from a terminal yourself.
+
+It can't yet save to GitLab or Bitbucket.
 
 ## Bring your history from another assistant
 

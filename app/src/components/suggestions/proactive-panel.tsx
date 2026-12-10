@@ -58,6 +58,7 @@ import {
   watchedSubject,
 } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
+import { checkStopped, STOPPED_STATUS } from "@/lib/run-stop";
 import {
   CHECK_IN_INTERVALS,
   intervalLabel,
@@ -494,6 +495,12 @@ const sinceThen = (iso: string) =>
 export function lastCheckInLine(run: LastCheckIn | null | undefined) {
   if (!run) return null;
   const when = sinceThen(run.startedAt);
+  /*
+   * OpenBot stopped it before the Bot finished looking. Its outcome is failed, since the outcome is a
+   * closed list, but it is a stop, said as one, with the server's sentence on why.
+   */
+  if (checkStopped(run))
+    return run.why ? `Stopped ${when}. ${run.why}` : `Stopped ${when}.`;
   switch (run.outcome) {
     case "running":
       return `Started ${when}.`;
@@ -506,6 +513,29 @@ export function lastCheckInLine(run: LastCheckIn | null | undefined) {
     case "skipped":
       return run.why ? `Skipped ${when}. ${run.why}` : `Skipped ${when}.`;
   }
+}
+
+/**
+ * Where the last check stands, for finding its line: the outcome, or "stopped" for one OpenBot
+ * stopped, which the server sends as failed with a `stopReason`.
+ */
+export function lastCheckInState(
+  run: LastCheckIn | null | undefined,
+): string | undefined {
+  if (!run) return undefined;
+  return checkStopped(run) ? STOPPED_STATUS : run.outcome;
+}
+
+/**
+ * The last check's line in its tone: a failure in destructive, a stop in the tone of what needs the
+ * person (never a failure's red), and anything else as the row's own quiet line.
+ */
+export function lastCheckInTone(
+  run: LastCheckIn | null | undefined,
+): string | undefined {
+  const state = lastCheckInState(run);
+  if (state === STOPPED_STATUS) return "text-warning";
+  return state === "failed" ? "text-destructive" : undefined;
 }
 
 /**
@@ -570,7 +600,8 @@ export function SettingRow({
         </ItemDescription>
         {last && (outcome === "skipped" || outcome === "failed") ? (
           <ItemDescription
-            className={outcome === "failed" ? "text-destructive" : undefined}
+            className={lastCheckInTone(setting.lastRun)}
+            data-last-check={lastCheckInState(setting.lastRun)}
           >
             {last}
           </ItemDescription>

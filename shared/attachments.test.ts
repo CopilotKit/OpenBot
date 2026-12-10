@@ -416,6 +416,86 @@ describe("shouldClaimPaste", () => {
   test("an empty clipboard is not claimed", () => {
     expect(shouldClaimPaste({ kinds: [], plainText: "" })).toBe(false);
   });
+
+  /*
+   * The clipboards a browser really hands over when somebody copies files, and the text that comes
+   * with them. Text that only describes the files is not words somebody copied, and typing it in
+   * place of attaching the files was the bug.
+   */
+  test("files copied in Finder arrive with their names as text, and the files are claimed", () => {
+    // One name per line, as Firefox, Electron and some Chromium builds pass Finder's names through.
+    expect(
+      shouldClaimPaste({
+        kinds: ["document", "image", "text"],
+        names: ["q3-report.pdf", "chart.png", "notes.csv"],
+        plainText: "q3-report.pdf\nchart.png\nnotes.csv",
+      }),
+    ).toBe(true);
+    expect(
+      shouldClaimPaste({
+        kinds: ["document"],
+        names: ["q3-report.pdf"],
+        plainText: "q3-report.pdf\r",
+      }),
+    ).toBe(true);
+  });
+
+  test("files copied in Explorer arrive with their paths or file URLs as text, and are claimed", () => {
+    expect(
+      shouldClaimPaste({
+        kinds: ["document", "image"],
+        names: ["Q3 report.docx", "chart.png"],
+        plainText:
+          "C:\\Users\\sam\\Documents\\Q3 report.docx\r\nC:\\Users\\sam\\Pictures\\chart.png",
+      }),
+    ).toBe(true);
+    expect(
+      shouldClaimPaste({
+        kinds: ["document"],
+        names: ["Q3 report.pdf"],
+        plainText: "file:///Users/sam/Desktop/Q3%20report.pdf",
+      }),
+    ).toBe(true);
+  });
+
+  test("an image copied from a web page arrives with its address as text, and is claimed", () => {
+    // Safari's Copy Image: the picture, and its URL in text/plain.
+    expect(
+      shouldClaimPaste({
+        kinds: ["image"],
+        names: ["image.png"],
+        plainText: "https://example.com/charts/q3.png",
+      }),
+    ).toBe(true);
+  });
+
+  test("words that are not only the files' names still win", () => {
+    expect(
+      shouldClaimPaste({
+        kinds: ["document"],
+        names: ["q3-report.pdf"],
+        plainText: "Here is q3-report.pdf",
+      }),
+    ).toBe(false);
+    // A spreadsheet cell's text, with a picture of the cell named like any image.
+    expect(
+      shouldClaimPaste({
+        kinds: ["image"],
+        names: ["image.png"],
+        plainText: "north\t1.2",
+      }),
+    ).toBe(false);
+  });
+
+  test("an address alongside a file that is not an image is a link somebody copied, and wins", () => {
+    expect(
+      shouldClaimPaste({
+        kinds: ["document"],
+        names: ["q3-report.pdf"],
+        plainText: "https://example.com/q3",
+      }),
+    ).toBe(false);
+  });
 });
 
 test("the per-message cap is eight", () => {

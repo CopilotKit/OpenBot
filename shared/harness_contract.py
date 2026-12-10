@@ -818,9 +818,10 @@ def _serving(app) -> Iterator[str]:
     """`app` on 127.0.0.1, also at OpenBot's model gateway addresses. Yields its base url."""
     import uvicorn
 
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+    # Bound here and handed to the server, so the port is never free for another process.
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
 
     async def served(scope, receive, send):
         # Also at OpenBot's model gateway addresses (`gateway_environment`), as the gateway serves
@@ -833,8 +834,8 @@ def _serving(app) -> Iterator[str]:
                 break
         await app(scope, receive, send)
 
-    server = uvicorn.Server(uvicorn.Config(served, host="127.0.0.1", port=port, log_level="error"))
-    thread = threading.Thread(target=server.run, daemon=True)
+    server = uvicorn.Server(uvicorn.Config(served, log_level="error"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
     thread.start()
     deadline = time.monotonic() + 10
     while not server.started and time.monotonic() < deadline:
@@ -844,6 +845,7 @@ def _serving(app) -> Iterator[str]:
     finally:
         server.should_exit = True
         thread.join(timeout=10)
+        listener.close()
 
 
 def run_events(response_text: str) -> list[dict[str, Any]]:

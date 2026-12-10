@@ -15,7 +15,9 @@
  * Commands are signed as well as delivered over mutual TLS. The service signs each one with
  * Ed25519 over the canonical JSON (RFC 8785) of the command without its `signature`; the agent
  * runs a command only when that signature verifies against the public key in its chart values,
- * the command has not expired, and its kind is one it knows (`readCommands`).
+ * it names the agent's own install (`installId`, under the signature), the command has not
+ * expired, and its kind is one it knows (`readCommands`). The agent keeps the id of every command
+ * it handled until that command expires, so none runs twice.
  *
  * What the install should run is signed the same way. Every reply carries, among its commands, one
  * signed desired state (`SignedDesiredState`, kind `desired-state`): the version to move to with its
@@ -185,6 +187,22 @@ export type DesiredState = z.infer<typeof DesiredState>;
  */
 export const AGENT_CHART_HEADER = "openbot-agent-chart";
 
+/**
+ * The header on a heartbeat from an agent that reads commands bound to its install: the service then
+ * names the install in every command it sends it, and says so in the signed desired state
+ * (`boundCommands`), after which the agent refuses any command that does not name its install. An
+ * agent from before it sends no header and gets commands as before. A header for the same reason as
+ * `HELD_MANIFEST_HEADER`.
+ */
+export const BOUND_COMMANDS_HEADER = "openbot-bound-commands";
+/** The one value `BOUND_COMMANDS_HEADER` carries. */
+export const BOUND_COMMANDS_VERSION = "1";
+
+/** Whether a heartbeat's `BOUND_COMMANDS_HEADER` says the agent reads bound commands. */
+export function readsBoundCommands(header: string | null | undefined) {
+  return header?.trim() === BOUND_COMMANDS_VERSION;
+}
+
 /** The agent chart version a heartbeat names, or null when it names none or not a chart version. */
 export function agentChartVersion(header: string | null | undefined) {
   const parsed = chartVersion.safeParse(header?.trim());
@@ -224,10 +242,21 @@ const JsonValue: z.ZodType<unknown> = z.lazy(() =>
   ]),
 );
 
+/** The longest a command may be good for, from `issuedAt` to `expiresAt`. An agent refuses a longer
+ * one, so the command ids it keeps against replay (until each one's expiry) stay bounded. */
+export const COMMAND_MAX_TTL_SECONDS = 7 * 86_400;
+
 export const Command = z.strictObject({
   id: z.string().regex(/^[A-Za-z0-9._-]{1,128}$/),
   kind: z.enum(COMMAND_KINDS),
   args: z.record(z.string(), JsonValue),
+  /**
+   * The install the command is for, under the signature. An agent refuses a command that names
+   * another install. Optional because an agent from before it reads commands strictly and would
+   * refuse one carrying it: the service names the install only for an agent that says it reads it
+   * (`BOUND_COMMANDS_HEADER`).
+   */
+  installId: z.uuid().optional(),
   issuedAt: isoTime,
   expiresAt: isoTime,
   /** Base64 Ed25519 signature over `canonicalCommand(command)`. */
@@ -262,6 +291,13 @@ export const SignedDesiredState = z.strictObject({
   desired: DesiredState.nullable(),
   window: MaintenanceWindow,
   paused: z.boolean(),
+  /**
+   * The service names this install in every command it sends this agent. Once an agent accepts a
+   * signed desired state saying so, it keeps that for good and refuses any command that does not
+   * name its install (`readCommands`). Sent only to an agent that says it reads bound commands
+   * (`BOUND_COMMANDS_HEADER`): one from before it reads this object strictly and would refuse it.
+   */
+  boundCommands: z.literal(true).optional(),
   /** Base64 Ed25519 signature over `canonicalDesiredState(this)`: every field but the signature and
    * the release manifest's text, which `desired.releaseManifestSha256` binds. */
   signature: z.base64(),
@@ -627,16 +663,35 @@ export async function readDesiredState(
 
 export type IgnoredCommand = { id: string | null; reason: string };
 
+/** Why `readCommands` ignored a signed command that names another install. */
+export const OTHER_INSTALL_REASON = "for another install";
+/** Why `readCommands` ignored a signed command that names no install, once they must. */
+export const NO_INSTALL_REASON = "names no install";
+
 /**
- * The commands in a reply the agent may run: those that parse, are signed by `publicKey`, were not
- * issued in the future and have not expired. Every other one is returned with why it was ignored,
- * so one bad command never hides the rest. The signed desired state is left to `readDesiredState`.
+ * The commands in a reply the agent may run: those that parse, are signed by `publicKey`, are for
+ * `installId`, were not issued in the future, have not expired and are good for no longer than
+ * COMMAND_MAX_TTL_SECONDS. A command that names another install is always refused; one that names
+ * none is refused once `requireInstall` is set (the agent has accepted a signed desired state with
+ * `boundCommands`). Every other one is returned with why it was ignored, so one bad command never
+ * hides the rest. The signed desired state is left to `readDesiredState`. Replay of an accepted
+ * command within its lifetime is the caller's to refuse, by its id, until its `expiresAt`.
+ *
+ * The audience and expiry checks are JWT's `aud` and `exp` (RFC 7519 sections 4.1.3, 4.1.4).
  */
 export async function readCommands(
   commands: unknown[],
-  publicKey: string,
-  now: Date = new Date(),
+  options: {
+    publicKey: string;
+    /** The agent's own install. */
+    installId: string;
+    /** Refuse a command that names no install. */
+    requireInstall: boolean;
+    now?: Date;
+  },
 ): Promise<{ accepted: Command[]; ignored: IgnoredCommand[] }> {
+  const { publicKey, installId, requireInstall } = options;
+  const now = options.now ?? new Date();
   const accepted: Command[] = [];
   const ignored: IgnoredCommand[] = [];
   for (const value of commands) {
@@ -667,6 +722,21 @@ export async function readCommands(
     const command = parsed.data;
     if (!(await verifyCommandSignature(command, publicKey))) {
       ignored.push({ id, reason: "signature does not verify" });
+      continue;
+    }
+    if (command.installId !== undefined && command.installId !== installId) {
+      ignored.push({ id, reason: OTHER_INSTALL_REASON });
+      continue;
+    }
+    if (command.installId === undefined && requireInstall) {
+      ignored.push({ id, reason: NO_INSTALL_REASON });
+      continue;
+    }
+    if (
+      Date.parse(command.expiresAt) - Date.parse(command.issuedAt) >
+      COMMAND_MAX_TTL_SECONDS * 1000
+    ) {
+      ignored.push({ id, reason: "good for longer than a command may be" });
       continue;
     }
     if (Date.parse(command.expiresAt) <= now.getTime()) {

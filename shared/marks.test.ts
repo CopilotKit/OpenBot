@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { PROVIDER_BRANDS, type ProviderBrand } from "./ai-provider-brands";
 
 /*
  * Mastra rebranded in November 2025 (mastra.ai/blog/rebrand). The orb the icon sets still carry is
@@ -71,6 +72,26 @@ const OFFICIAL: Record<
   string,
   { title: string; fill: string; paths: string[] }
 > = {
+  /*
+   * OpenAI's Blossom, black (OAI_OpenAI-Blossom_Black.svg in https://cdn.openai.com/brand/openai-logos.zip,
+   * from https://openai.com/brand/), and Anthropic's symbol in Slate ("Anthropic symbol - Slate.svg"
+   * in the press kit at https://www.anthropic.com/press-kit). Paths and colours verbatim; only the
+   * view box is squared around the symbol. Until 2026-12-10 both were @lobehub/icons copies redrawn
+   * in currentColor.
+   */
+  openai: {
+    title: "OpenAI",
+    fill: "black",
+    paths: ["68f124fd05f3b1a4783d1a941d7f0ece8da163532cb23d24799fcc4ee53d7f60"],
+  },
+  anthropic: {
+    title: "Anthropic",
+    fill: "#141413",
+    paths: [
+      "9a15b0f2a679ce61ba255f345493469bc738e3a80072168d6704466995fb8a85",
+      "e28055e974b533dc238486d1587b3ce9a4941bd79d84ddb4ccedf4815a096abe",
+    ],
+  },
   openrouter: {
     title: "OpenRouter",
     fill: "#03080A",
@@ -106,5 +127,44 @@ for (const [id, official] of Object.entries(OFFICIAL)) {
     // Square, so it sits in a square tile at the size every other mark does.
     const box = /viewBox="([^"]+)"/.exec(svg)?.[1]?.split(" ").map(Number);
     expect(box?.[2]).toBe(box?.[3]);
+  });
+}
+
+/*
+ * Every AI provider's mark, as shared/ai-provider-brands.ts names it, is pinned here by its
+ * artwork's hash: the ones above, TrustedRouter's from its media kit, and Cloudflare's (still the
+ * lobehub copy, named so in that file). A provider with no mark says why, and draws no other file.
+ */
+const PINNED_ELSEWHERE: Record<string, string[]> = {
+  trustedrouter: [
+    "7e3b7b0f520d353fdd535897ef89343a53124ddac039795d5c6cd28b68bf5e06",
+    "954a3be35b40dd471ea398501e45b61f4f29a05fe492f938ddfde4199dfa144d",
+  ],
+  privatemode: [PRIVATEMODE_AI_PATH_SHA256],
+  cloudflare: [
+    "b2f3b9fdc932f10046396ac40b1b3080cd47e1439e7557233cf371170970e133",
+    "ee5ab433976bb99f34b829309ba76582cc12ecb306f4b1ed281df9e4438adb93",
+  ],
+};
+
+for (const brand of Object.values(PROVIDER_BRANDS) as ProviderBrand[]) {
+  test(`${brand.name}'s mark is its owner's, pinned by hash, or it has none and says why`, async () => {
+    if (brand.mark === null) {
+      expect(brand.noMark?.length ?? 0).toBeGreaterThan(0);
+      return;
+    }
+    const pinned =
+      OFFICIAL[brand.mark]?.paths ?? PINNED_ELSEWHERE[brand.mark] ?? null;
+    expect(pinned).not.toBeNull();
+    const svg = await Bun.file(
+      `${import.meta.dir}/marks/${brand.mark}.svg`,
+    ).text();
+    const hashes = [...svg.matchAll(/\sd="([^"]+)"/g)].map((m) =>
+      createHash("sha256")
+        .update(m[1] ?? "")
+        .digest("hex"),
+    );
+    expect(hashes).toEqual(pinned ?? []);
+    expect(svg).toContain(`<title>${brand.name}</title>`);
   });
 }

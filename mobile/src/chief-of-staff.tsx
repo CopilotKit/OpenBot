@@ -4,6 +4,7 @@ import { Button } from "heroui-native/button";
 import { View } from "react-native";
 import type { ChiefOfStaffCoveredBot } from "./api/generated/model";
 import { BotOrb, Row, Rows, Section, Text, Toggle } from "./components";
+import { statusFill } from "./components/status-tint";
 import { Badge } from "./gallery/frame";
 import { IconHierarchy2, IconRoute } from "./icons";
 import { MenuRow } from "./menu-row";
@@ -103,7 +104,7 @@ export function ProactivityOffNotice({ off }: { off: string | null }) {
   return (
     <View
       accessibilityRole="alert"
-      className="gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2.5"
+      className={`gap-2 rounded-lg border border-warning/30 px-3 py-2.5 ${statusFill.warning}`}
     >
       <Text variant="label" className="text-sm">
         {said.title}

@@ -48,7 +48,7 @@ import { loadDestinations, loadPublished } from "./bot-context";
 import { SEARCH_PAGE, searchText } from "./conversation-search";
 import { type LoadPages, PAGE_SIZE } from "./load-pages";
 import type { NewestLoad } from "./newest-pages";
-import { WAITS_ON_YOU, waitingTasks } from "./tasks";
+import { ASKED_WAITING, STOPPED, waitingTasks } from "./tasks";
 
 /** The kinds of data the socket names, and the first part of every key that holds one. */
 export const KINDS = {
@@ -222,14 +222,35 @@ export const queries = {
    */
   waitingTasks: () => ({
     queryKey: [...KINDS.needsYou, "tasks", "waiting"],
-    queryFn: async () =>
-      waitingTasks(
-        await everyPage(
+    queryFn: async () => {
+      /*
+       * `stopped` ON ITS OWN. A server from before it refuses a `status` it doesn't know with a 400,
+       * for the whole list: asked together, Needs you showed nothing on any older OpenBot. Its
+       * refusal of the second request alone means it has no stopped task to show.
+       */
+      const [waiting, stopped] = await Promise.all([
+        everyPage(
           (page) =>
-            listTasks(ORGANIZATION_ID, { ...page, status: [...WAITS_ON_YOU] }),
+            listTasks(ORGANIZATION_ID, {
+              ...page,
+              status: [...ASKED_WAITING],
+            }),
           (page) => page.tasks,
         ),
-      ),
+        everyPage(
+          (page) => listTasks(ORGANIZATION_ID, { ...page, status: [STOPPED] }),
+          (page) => page.tasks,
+        ).catch((error: unknown) => {
+          if (error instanceof ApiError && error.status === 400) return [];
+          throw error;
+        }),
+      ]);
+      const seen = new Set(waiting.map((task) => task.id));
+      return waitingTasks([
+        ...waiting,
+        ...stopped.filter((task) => !seen.has(task.id)),
+      ]);
+    },
   }),
   /**
    * The person's tasks, every page, for a Bot's activity, which shows them all (working, waiting, done). The server

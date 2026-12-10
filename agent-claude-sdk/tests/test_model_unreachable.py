@@ -29,6 +29,8 @@ NEXT_STEP = "Check that it's running and the address is right."
 
 def closed_port():
     """A loopback port with nothing listening on it."""
+    # test-server-binding: no server here, a port the test dials expecting a refusal. Held bound
+    # instead, macOS let Claude Code's request time out rather than refuse it.
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]

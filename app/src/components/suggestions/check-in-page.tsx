@@ -59,6 +59,8 @@ import {
   intervalItems,
   intervals,
   lastCheckInLine,
+  lastCheckInState,
+  lastCheckInTone,
   type ProactivityOff,
   useProactivityOff,
 } from "./proactive-panel";
@@ -166,7 +168,6 @@ export function CheckInPage({
    */
   const locked = off === "admin";
   const last = lastCheckInLine(setting.lastRun);
-  const outcome = setting.lastRun?.outcome;
   /*
    * Run now was queued and nothing has started since: say it is on its way until the check-in it
    * queued shows up as the last one, so the press is never followed by nothing.
@@ -202,8 +203,9 @@ export function CheckInPage({
                 <ItemDescription
                   className={cn(
                     "line-clamp-none",
-                    outcome === "failed" && "text-destructive",
+                    lastCheckInTone(setting.lastRun),
                   )}
+                  data-last-check={lastCheckInState(setting.lastRun)}
                 >
                   {last}
                 </ItemDescription>

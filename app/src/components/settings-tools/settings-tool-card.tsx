@@ -1,6 +1,8 @@
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import {
+  ROUTINES_TOOL_PREFIX,
   routinesToolOf,
+  SETTINGS_TOOL_PREFIX,
   type SettingsApprovalBody,
   type SettingsToolCard,
   settingsArgs,
@@ -29,6 +31,10 @@ import {
 } from "./settings-tool-cards-chief-of-staff";
 import { coreSettingsToolCards } from "./settings-tool-cards-core";
 import { docsSettingsToolCards } from "./settings-tool-cards-docs";
+import {
+  githubSettingsApprovalBodies,
+  githubSettingsToolCards,
+} from "./settings-tool-cards-github";
 import {
   governanceSettingsApprovalBodies,
   governanceSettingsToolCards,
@@ -74,6 +80,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...historySyncSettingsToolCards,
   ...bugSettingsToolCards,
   ...authoringSettingsToolCards,
+  ...githubSettingsToolCards,
 };
 
 /** Every tool's own approval body, by tool name. */
@@ -88,6 +95,7 @@ const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...historySyncSettingsApprovalBodies,
   ...bugSettingsApprovalBodies,
   ...authoringSettingsApprovalBodies,
+  ...githubSettingsApprovalBodies,
 };
 
 /** The settings app's half of a tool's ref (`openbot-settings/<tool>`). */
@@ -103,6 +111,20 @@ function own<Value>(
   return tool && Object.hasOwn(registry, tool)
     ? (registry[tool] ?? null)
     : null;
+}
+
+/**
+ * Every call that draws a card here, by the name the model calls it: each settings tool's
+ * (`mcp__openbot-settings__<tool>`) and each Routines tool's (`mcp__routines__<tool>`). For the tests
+ * that hold every card to a rule, so a card added later can't skip it.
+ */
+export function cardedToolNames(): string[] {
+  return [
+    ...Object.keys(CARDS).map((tool) => `${SETTINGS_TOOL_PREFIX}${tool}`),
+    ...Object.keys(routinesToolCards).map(
+      (tool) => `${ROUTINES_TOOL_PREFIX}${tool}`,
+    ),
+  ];
 }
 
 /**

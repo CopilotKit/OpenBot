@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { Badge } from "@/components/gallery/frame";
+import { SHARING_TAG, useBotSharing } from "@/lib/agents/sharing";
 import type { SettingsToolCardProps } from "./registry";
 import { SettingsReadCard } from "./settings-read-card";
 
@@ -18,7 +19,9 @@ import { SettingsReadCard } from "./settings-read-card";
  *
  * Asked with `search`, as the Bots page's search box: the Bots that match, then the conversations
  * that match by their own words, each with its Bots and where the search was found in it, opening
- * the conversation. Drawn from the output alone, so a reload draws it the same.
+ * the conversation. Drawn from the output alone, so a reload draws it the same, except who can use
+ * each Bot, which is read where every other screen reads it (`useBotSharing`): the output's
+ * visibility alone called a Bot published to everyone "Private".
  */
 
 type Bot = {
@@ -76,6 +79,21 @@ function searchCaption(
     found.length === 1 && (bots === 1 || conversations === 1) && !more;
   const sentence = `${found.join(" and ")} ${one ? "matches" : "match"} “${search}”.`;
   return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+}
+
+/** Who can use it, as the conversation's header says it (`useBotSharing`). */
+function SharingBadge(agent: { id: string; visibility: "public" | "private" }) {
+  const sharing = useBotSharing(agent);
+  if (!sharing) return null;
+  const Icon = sharing === "private" ? IconLock : IconUsers;
+  return (
+    <span className="contents" data-sharing={sharing}>
+      <Badge>
+        <Icon aria-hidden className="mr-1 size-3" />
+        {SHARING_TAG[sharing]}
+      </Badge>
+    </span>
+  );
 }
 
 export function GetMyBotsCard({
@@ -253,17 +271,12 @@ function BotList({ bots }: { bots: (Bot & { id: string; name: string })[] }) {
             <span className="flex min-w-0 flex-1 flex-col gap-1">
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="truncate font-medium text-sm">{bot.name}</span>
-                {bot.visibility === "public" ? (
-                  <Badge>
-                    <IconUsers aria-hidden className="mr-1 size-3" />
-                    Public
-                  </Badge>
-                ) : (
-                  <Badge>
-                    <IconLock aria-hidden className="mr-1 size-3" />
-                    Private
-                  </Badge>
-                )}
+                <SharingBadge
+                  id={bot.id}
+                  visibility={
+                    bot.visibility === "public" ? "public" : "private"
+                  }
+                />
                 {!bot.canChange ? (
                   <Badge tone="caution">View only</Badge>
                 ) : null}

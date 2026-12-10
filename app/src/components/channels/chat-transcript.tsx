@@ -50,6 +50,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
@@ -143,6 +144,16 @@ import {
 } from "@/lib/computers/sent-file";
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import { foreignCodingCall } from "@/lib/copilot/coding-calls";
+import { onReadBack, readBackCount } from "@/lib/copilot/live-window";
+import {
+  type ModelFallback,
+  modelFallbackLine,
+} from "@/lib/copilot/model-fallback";
+import {
+  type Retrying,
+  retryingAnnouncement,
+  useRetryingLine,
+} from "@/lib/copilot/reconnecting";
 import { ToolPlaceContext } from "@/lib/copilot/tool-place";
 import { useComponentTest } from "@/lib/copilot/tool-steps";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -224,6 +235,7 @@ import { latestPlanPerTurn } from "./plan-turns";
 import { recoveredSteps } from "./recovered-steps";
 import { ResearchResults } from "./research-results";
 import { AttachedDiffButton } from "./sent-file-card";
+import { StoppedRowContext, type StoppedRowSlot } from "./stopped-row";
 import { TeamBotConsentCard } from "./team-bot-consent";
 import {
   MakeArtifactToolbar,
@@ -363,12 +375,20 @@ type ChatTranscriptProps = {
    */
   working?: React.ReactNode;
   /**
-   * The Bot is waiting to try its model again after the connection dropped (`useReconnecting`).
-   * While `busy`, the turn's live line says "Reconnecting…" in place of "Thinking", under whatever
-   * the Bot said last.
+   * The Bot is waiting to ask its model again (`useReconnecting`): a rate limit, an overloaded
+   * provider, a dropped connection. While `busy`, the turn's live line counts the wait down in place
+   * of "Thinking", "Retrying in 8s · attempt 2/10" (`retryingLine`), under whatever the Bot said
+   * last. `null` or absent: it isn't waiting.
    */
-  reconnecting?: boolean;
+  reconnecting?: Retrying | null;
+  /**
+   * Turns the model declined that the Bot answered on another model instead (`useModelFallbacks`),
+   * by the ids of what it said after the switch: a notice says so above the first of them.
+   */
+  modelFallbacks?: ReadonlyMap<string, ModelFallback>;
 };
+
+const NO_FALLBACKS: ReadonlyMap<string, ModelFallback> = new Map();
 
 /** One shared empty array, so a screen without a queue does not hand down a new one per render. */
 /** A long conversation's older messages, read a page at a time as the person scrolls back. */
@@ -559,20 +579,38 @@ export function RestoringTranscript() {
  * It borrows the shimmer a running tool line uses, so "working on it" reads the same whether the
  * work is a tool call or a model that has not spoken yet.
  *
- * While the Bot waits to try its model again after the connection dropped, the same line says
- * "Reconnecting…" (`reconnecting` on the transcript). Same line and same shimmer: the Bot is still
- * on it, and the person needs nothing more than that. Only if the tries run out does the turn's
- * notice say so.
+ * While the Bot waits to ask its model again, the same line counts the wait down, "Retrying in 8s ·
+ * attempt 2/10" (`reconnecting` on the transcript, `retryingLine`). Same line and same shimmer: the
+ * Bot is still on it, and the person sees how long until it tries. Only if the tries run out does
+ * the turn's notice say so.
  */
-function Thinking({ reconnecting = false }: { reconnecting?: boolean }) {
+function Thinking({
+  saying = "Thinking",
+  announced,
+}: {
+  saying?: string;
+  /**
+   * What a screen reader is told instead of `saying`, where `saying` ticks: a retry's countdown is
+   * told once per attempt (`retryingAnnouncement`), not every second.
+   */
+  announced?: string;
+}) {
   return (
     <p
-      className="tool-line-running text-muted-foreground text-sm"
+      // Even figures, so the countdown's seconds don't shift the words after them as they change.
+      className="tool-line-running text-muted-foreground text-sm tabular-nums"
       // `status` rather than `alert`: this is progress, not something that interrupts what somebody
       // is doing. The text says it, so a screen reader is told the same thing the shimmer implies.
       role="status"
     >
-      {reconnecting ? "Reconnecting…" : "Thinking"}
+      {announced === undefined ? (
+        saying
+      ) : (
+        <>
+          <span aria-hidden="true">{saying}</span>
+          <span className="sr-only">{announced}</span>
+        </>
+      )}
     </p>
   );
 }
@@ -665,6 +703,15 @@ function Stopped({
    */
   const held = isHeld(reason);
   /*
+   * A card under the row that says the row's own sentence, with its way on, takes the row's place
+   * while it is drawn (stopped-row.tsx): the stopped AI connection's card is the refusal itself.
+   */
+  const [taken, setTaken] = useState(false);
+  const slot = useMemo<StoppedRowSlot>(
+    () => ({ said: reason.message, take: setTaken, onDismiss }),
+    [reason.message, onDismiss],
+  );
+  /*
    * Escape puts it down too, as it does a dialog: from its own buttons, or with nothing in
    * particular focused. Not from a field being typed in, nor from a menu or a dialog open over the
    * conversation, where Escape closes that.
@@ -756,8 +803,10 @@ function Stopped({
   );
   return notice ? (
     <div className="flex w-full flex-col items-start gap-2">
-      {row}
-      {notice}
+      {taken ? null : row}
+      <StoppedRowContext.Provider value={slot}>
+        {notice}
+      </StoppedRowContext.Provider>
     </div>
   ) : (
     row
@@ -796,6 +845,39 @@ function RunGuardNotice({ text }: { text: string }) {
       <ItemContent className="min-w-0">
         <ItemDescription className="line-clamp-none text-foreground text-sm">
           {text}
+        </ItemDescription>
+      </ItemContent>
+    </Item>
+  );
+}
+
+/**
+ * OpenBot's note above an answer the Bot gave on another model, because the model it runs on
+ * declined the turn (`lib/copilot/model-fallback.ts`): "Claude Opus 5.5 couldn't answer this, so
+ * Claude Opus 4.8 answered instead." Claude Code shows the same notice in its transcript when it
+ * switches a declined request to Anthropic's recommended fallback model
+ * (https://code.claude.com/docs/en/model-config#automatic-model-fallback).
+ *
+ * The app's notice, as `RunGuardNotice` draws it: one outlined row, its icon in the media tile, the
+ * sentence in the foreground. Muted ink, not a warning: nothing failed, and the answer is below it.
+ */
+function ModelFallbackNotice({ fallback }: { fallback: ModelFallback }) {
+  return (
+    <Item
+      aria-label="Note from OpenBot"
+      className="w-full bg-card"
+      data-slot="model-fallback"
+      data-testid="model-fallback-notice"
+      role="note"
+      size="sm"
+      variant="outline"
+    >
+      <ItemMedia variant="icon">
+        <IconArrowsExchange className="text-muted-foreground" />
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemDescription className="line-clamp-none text-foreground text-sm">
+          {modelFallbackLine(fallback)}
         </ItemDescription>
       </ItemContent>
     </Item>
@@ -1778,7 +1860,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                  * closing token arrives, so the answer visibly rewrites itself as it lands. This
                  * closes them for the duration.
                  */
-                <div data-reply-prose="" ref={resultRef}>
+                <div ref={resultRef}>
                   {report ? (
                     /*
                      * A task the Bot handed out, saying how it went: its words, framed with the
@@ -2934,13 +3016,9 @@ export function ServerToolLine({
     role && shown && !refused && !failed && !interrupted
       ? readResearchSources(shown)
       : null;
-  // While the Bot thinks after this step, the line says "Thinking", its icon kept, and no detail.
-  const saying =
-    waiting === "reconnecting"
-      ? "Reconnecting…"
-      : waiting === "thinking"
-        ? "Thinking"
-        : undefined;
+  // While the Bot thinks after this step, the line says "Thinking" (or counts down a retry), its
+  // icon kept, and no detail.
+  const saying = waiting;
   if (role && sources)
     return (
       <ToolLine
@@ -3332,8 +3410,11 @@ export function ChatTranscript({
   stoppedDismissed = false,
   onDismissStopped,
   working,
-  reconnecting = false,
+  reconnecting = null,
+  modelFallbacks = NO_FALLBACKS,
 }: ChatTranscriptProps) {
+  // Drawn again when a step's result cut short here has been read back whole (`live-window.ts`).
+  useSyncExternalStore(onReadBack, readBackCount);
   const isDrawn = useDrawnTool();
   // Which calls draw a component, so one asked for too early is left out. See `shared/tool-steps.ts`.
   const isComponent = useComponentTest();
@@ -3546,7 +3627,9 @@ export function ChatTranscript({
    * Bot has already said something this turn, with its words the last thing on screen. Nothing else
    * says it is still working then, so the live line comes back under them until the Bot carries on.
    */
-  const reconnectingNow = busy && reconnecting;
+  // The countdown's words, drawn again each second of the wait; `null` while not waiting.
+  const retryingWords = useRetryingLine(busy ? reconnecting : null);
+  const reconnectingNow = retryingWords !== null;
   /*
    * THINKING BETWEEN STEPS IS THE LINE'S OWN. With every step of the last line answered and the Bot
    * working out what to do next, "Thinking" was drawn as a line of its own under "Used Gmail": a
@@ -3573,11 +3656,8 @@ export function ChatTranscript({
       )) &&
     !taskWork.folds.inside.has(lastItem.id) &&
     !taskWork.folds.at.has(lastItem.id)
-      ? reconnectingNow
-        ? "reconnecting"
-        : "thinking"
+      ? (retryingWords ?? "Thinking")
       : undefined;
-
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const newestUserMessageId =
     items.findLast(
@@ -3936,7 +4016,52 @@ export function ChatTranscript({
     ? undefined
     : items.findLast((item) => refusedUnder.has(item.id))?.id;
 
-  const rowContent = (item: TranscriptItem, index: number, expanded = false) =>
+  /*
+   * Where each model switch is said: above the first row that came after it, a turn's words or its
+   * first call. One notice per switch, though its ids name both a message and the calls in it.
+   */
+  const fallbackAbove = new Map<string, ModelFallback>();
+  if (modelFallbacks.size > 0) {
+    const placed = new Set<ModelFallback>();
+    const said = (id: string | undefined) =>
+      id === undefined ? undefined : modelFallbacks.get(id);
+    for (const item of items) {
+      const step =
+        item.kind === "tools"
+          ? item.steps[0]
+          : item.kind === "tool"
+            ? item
+            : undefined;
+      const fallback =
+        item.kind === "text" && item.role === "assistant"
+          ? said(item.id)
+          : step
+            ? (said(step.toolCall.id) ?? said(step.messageId))
+            : undefined;
+      if (!fallback || placed.has(fallback)) continue;
+      placed.add(fallback);
+      fallbackAbove.set(item.id, fallback);
+    }
+  }
+
+  const rowContent = (
+    item: TranscriptItem,
+    index: number,
+    expanded = false,
+  ) => {
+    const fallback = fallbackAbove.get(item.id);
+    const body = rowBody(item, index, expanded);
+    return fallback ? (
+      <div className="flex w-full flex-col gap-3">
+        <ModelFallbackNotice fallback={fallback} />
+        {body}
+      </div>
+    ) : (
+      body
+    );
+  };
+
+  const rowBody = (item: TranscriptItem, index: number, expanded = false) =>
     item.kind === "tools" || item.kind === "tool" ? (
       <SpeakerIndent
         speaker={
@@ -4033,6 +4158,10 @@ export function ChatTranscript({
             last={work.askId === taskWork.lastAskId}
             threadId={taskThread ? threadId : undefined}
             work={work}
+            // The running turn's line counts a retry down where it would say what the Bot thinks.
+            {...(retryingWords !== null && work.running && !stopped
+              ? { waiting: retryingWords }
+              : {})}
           >
             {work.rows.map((row, at) => {
               // Steps the Bot's words had split into rows of their own sit as one list: its words
@@ -4285,7 +4414,14 @@ export function ChatTranscript({
                           lastItem !== undefined &&
                           taskWork.folds.inside.has(lastItem.id)
                         ) ? (
-                        <Thinking reconnecting={reconnectingNow} />
+                        <Thinking
+                          saying={retryingWords ?? "Thinking"}
+                          {...(retryingWords !== null && reconnecting
+                            ? {
+                                announced: retryingAnnouncement(reconnecting),
+                              }
+                            : {})}
+                        />
                       ) : null}
                       {working}
                       {queued.map((message) => (
