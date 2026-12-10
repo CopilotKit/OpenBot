@@ -4,6 +4,7 @@
  */
 
 import { type PublicAudience, publicSharingSummary } from "./public-words";
+import { botSharing } from "./sharing";
 
 export function countLabel(
   count: number,
@@ -25,14 +26,13 @@ export function sharingSummary(
   visibility: "public" | "private",
   audience: PublicAudience = {},
 ): string {
-  if (!published) {
-    return visibility === "public"
-      ? publicSharingSummary(audience)
-      : "Not shared";
-  }
-  return published.audience === "team"
+  const sharing = botSharing(visibility, published);
+  if (sharing === "private") return "Not shared";
+  if (sharing === "people") return "Specific people and teams";
+  // Public and not published: who that reaches, which is only them where they are its one member.
+  return published
     ? "Everyone in the organization"
-    : "Specific people and teams";
+    : publicSharingSummary(audience);
 }
 
 /**

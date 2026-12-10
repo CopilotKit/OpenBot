@@ -56,15 +56,15 @@ export const AI_PROVIDERS: AiProvider[] = [
     keySummary: "Use a Google AI Studio key for the Gemini API.",
     // An API key only: a Google sign-in saved before reads `sign-in-retired` (GOOGLE_SIGN_IN_ENDED).
     logins: ["endpoint"],
-    mark: "google-color",
+    mark: null,
   },
   {
     id: "xai",
-    name: "xAI",
-    summary: "Use an xAI API key or sign in to your xAI account.",
-    keySummary: "Use an xAI API key.",
+    name: "Grok",
+    summary: "Use a Grok API key or sign in to your Grok account.",
+    keySummary: "Use a Grok API key.",
     logins: ["endpoint", "oauth"],
-    mark: "xai",
+    mark: null,
   },
   {
     id: "openrouter",
@@ -118,6 +118,14 @@ export const AI_PROVIDERS: AiProvider[] = [
       "Sign in with Cloudflare to use AI Gateway models on your credits.",
     logins: ["oauth"],
     mark: "cloudflare",
+  },
+  {
+    id: "bedrock",
+    name: "Amazon Bedrock",
+    summary: "Use an Amazon Bedrock API key for models in your AWS account.",
+    keySummary: "Use an Amazon Bedrock API key for models in your AWS account.",
+    logins: ["endpoint"],
+    mark: null,
   },
 ];
 
@@ -243,6 +251,32 @@ export const PROVIDER_RETIRED = {
   remove: "Remove it",
   connect: "Connect another AI",
 } as const;
+
+/**
+ * Where a provider's own account is topped up, for a connection the provider says is out of credit
+ * or over its spending limit: each provider's own billing page, as its docs link it (checked
+ * 2026-12-09). Claude Code sends a person out of credit to Anthropic's the same way ("Credit balance
+ * too low · Add funds: https://platform.claude.com/settings/billing", code.claude.com/docs/en/errors).
+ * A provider not listed here (a gateway, an address of the person's own) has no one page to send
+ * them to: the connection's page in Settings is the way on there.
+ */
+const BILLING_PAGES: Partial<Record<AiConnectionProvider, string>> = {
+  openai: "https://platform.openai.com/settings/organization/billing/overview",
+  anthropic: "https://platform.claude.com/settings/billing",
+  // aistudio.google.com/docs/billing: "the AI Studio Billing page", where prepay credits are bought.
+  google: "https://aistudio.google.com/billing",
+  // docs.grok.com/console/billing: "Purchase credits via Billing -> API spend management".
+  xai: "https://console.x.ai/team/default/billing",
+};
+
+/** The provider's own billing page, or null where there is no one page to send a person to. */
+export function billingPage(
+  provider: AiConnectionProviderAnswer | null | undefined,
+): string | null {
+  return provider
+    ? (BILLING_PAGES[provider as AiConnectionProvider] ?? null)
+    : null;
+}
 
 /** Whether a connection's provider is one OpenBot no longer offers (PROVIDER_RETIRED). */
 export function providerRetired(

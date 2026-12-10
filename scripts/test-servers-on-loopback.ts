@@ -16,8 +16,13 @@
  * name can resolve to ::1 first, where another process may hold the same port number. CI runs it in
  * the static job; tests/test-servers-on-loopback.test.ts pins the rule and fails on any finding.
  *
+ * Python tests are read by Python's own parser (scripts/test_servers_on_loopback.py): a socket bound
+ * on another host or a fixed port, a socket bound for its port and closed before the server binds
+ * it, and uvicorn told a port rather than handed a socket it keeps.
+ *
  * A start that must differ (a stock agent in its own container, a test of binding itself) says why
- * within three lines before it: `// test-server-binding: <why>`.
+ * within three lines before it: `// test-server-binding: <why>` (`# test-server-binding: <why>` in
+ * Python).
  *
  * Usage: bun scripts/test-servers-on-loopback.ts  (prints each finding, exits 1 if there are any)
  */
@@ -279,8 +284,51 @@ export function findInSource(file: string, text: string): Finding[] {
  */
 const NOT_READ = ["openbot/", "extension/"];
 
-/** The repository's tracked test sources. */
-export function testSources(root: string): string[] {
+/**
+ * The Python a test runs: test files, anything under a tests folder, and the shared test contracts
+ * the harnesses' tests import (shared/*_contract.py).
+ */
+export function isPythonTestSource(file: string): boolean {
+  if (!file.endsWith(".py")) return false;
+  if (/(^|\/)(node_modules|\.venv|venv)\//.test(file)) return false;
+  const name = path.basename(file);
+  return (
+    /^test_.+\.py$|_test\.py$|^conftest\.py$|_contract\.py$/.test(name) ||
+    /(^|\/)tests?\//.test(file)
+  );
+}
+
+const PYTHON_CHECK = path.join(import.meta.dir, "test_servers_on_loopback.py");
+
+/** Python's own parser, run on the files (or on `text`, read as `files[0]`). */
+function runPythonCheck(
+  cwd: string,
+  files: string[],
+  text?: string,
+): Finding[] {
+  if (files.length === 0) return [];
+  const run = Bun.spawnSync(
+    [
+      "python3",
+      "-I",
+      PYTHON_CHECK,
+      ...(text === undefined ? files : ["--stdin", files[0] as string]),
+    ],
+    { cwd, stdin: text === undefined ? "ignore" : Buffer.from(text) },
+  );
+  if (run.exitCode !== 0)
+    throw new Error(
+      `the Python check failed (python3 -I ${PYTHON_CHECK}): ${run.stderr.toString()}`,
+    );
+  return JSON.parse(run.stdout.toString()) as Finding[];
+}
+
+/** Each server start in one Python file's text that is not on 127.0.0.1 with a port it kept. */
+export function findInPythonSource(file: string, text: string): Finding[] {
+  return runPythonCheck(process.cwd(), [file], text);
+}
+
+function tracked(root: string): string[] {
   const listed = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: root });
   if (listed.exitCode !== 0)
     throw new Error(`git ls-files failed: ${listed.stderr.toString()}`);
@@ -288,17 +336,25 @@ export function testSources(root: string): string[] {
     .toString()
     .split("\0")
     .filter(
-      (file) =>
-        file &&
-        !NOT_READ.some((prefix) => file.startsWith(prefix)) &&
-        isTestSource(file),
+      (file) => file && !NOT_READ.some((prefix) => file.startsWith(prefix)),
     );
 }
 
+/** The repository's tracked test sources. */
+export function testSources(root: string): string[] {
+  return tracked(root).filter(isTestSource);
+}
+
 export function findInRepository(root: string): Finding[] {
-  return testSources(root).flatMap((file) =>
-    findInSource(file, readFileSync(path.join(root, file), "utf8")),
-  );
+  const files = tracked(root);
+  return [
+    ...files
+      .filter(isTestSource)
+      .flatMap((file) =>
+        findInSource(file, readFileSync(path.join(root, file), "utf8")),
+      ),
+    ...runPythonCheck(root, files.filter(isPythonTestSource)),
+  ];
 }
 
 if (import.meta.main) {

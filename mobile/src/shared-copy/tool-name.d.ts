@@ -3,7 +3,9 @@
  * `researchRoleOfToolName` in shared/research.ts, and of `readConnectPrompt`, `readAnotherAccountPrompt` and
  * `SHOW_APP_ACCESS_TOOL` in shared/connect-prompt.ts, of `readLiveCheckIn` in shared/live-check-in.ts, and of
  * the Chief of Staff's default timing in shared/chief-of-staff-schedule.ts, and of `appName` and `eventName` in
- * shared/app-name.ts and shared/event-name.ts (scripts/generate-mobile-shared.ts).
+ * shared/app-name.ts and shared/event-name.ts, and of the look sentences, clocks and zones in
+ * shared/proactivity-look-words.ts, shared/scheduled-time.ts and shared/person-time-zone.ts, and of
+ * `withoutOpenBotNotes` in shared/openbot-notes.ts (scripts/generate-mobile-shared.ts).
  */
 
 /** A tool call's name in words. */
@@ -200,3 +202,8 @@ export function sayDay(iso: string, clock?: ScheduleClock): string;
 
 /** A schedule's own words with its zone named when the device keeps another clock: "Weekdays at 09:00 · Eastern Time". */
 export function sayScheduleIn(schedule: string, clock?: ScheduleClock): string;
+/**
+ * A tool's result without the notes OpenBot wrote onto it for the model: "Already fetched earlier in this run…" above
+ * a read answered again, and the run guard's "[OpenBot: you are repeating yourself]…" after a step's last result.
+ */
+export function withoutOpenBotNotes(text: string): string;

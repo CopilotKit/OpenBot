@@ -7,6 +7,7 @@ import {
 import { lowerFirst } from "@openbot/shared/tool-name-words";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { statusFill } from "@/components/ui/status-tint";
 import {
   answersFor,
   asksForApproval,
@@ -125,7 +126,7 @@ export function BotApprovalNotice({
 
   return (
     <div
-      className="mb-3 flex flex-col gap-2 rounded-md border bg-warning/10 p-3 text-sm"
+      className={`mb-3 flex flex-col gap-2 rounded-md border p-3 text-sm ${statusFill.warning}`}
       data-bot-approval
       role="status"
     >

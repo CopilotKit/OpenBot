@@ -16,13 +16,13 @@ import {
 } from "@/components/layout/page-shell";
 import { StaggerItem } from "@/components/layout/stagger";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemContent,
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { failureSaid } from "@/lib/load-failure";
 import { SEARCH_MAX } from "@/lib/people/queries";
@@ -83,7 +83,7 @@ function Teams({ paths }: { paths: TeamPaths }) {
         the first page. Shown once there is a team to search, or something typed.
       */}
       {search || query || teams.length > 0 ? (
-        <Input
+        <SearchInput
           aria-label="Search teams"
           maxLength={SEARCH_MAX}
           onChange={(event) => setSearch(event.target.value)}

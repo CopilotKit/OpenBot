@@ -32,7 +32,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -41,6 +40,7 @@ import {
   ItemFooter,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -230,15 +230,12 @@ export function MemoryList({
         memory, so a memory not read yet is found.
       */}
       {typed || search || memories.length > 0 ? (
-        <Input
+        <SearchInput
           aria-label="Search memories"
           className="mt-2"
           maxLength={MEMORY_SEARCH_MAX}
           onChange={(event) => setTyped(event.target.value)}
           placeholder="Search memories"
-          // A search box to a screen reader, without the browser's own clear button, which is
-          // drawn in the browser's colors, not ours, and is not on the app's other searches.
-          role="searchbox"
           value={typed}
         />
       ) : null}

@@ -20,6 +20,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -93,17 +94,44 @@ import { screenPickedFiles } from "./picked-files";
 import { usePlaceholderFiles } from "./placeholder-files";
 import { type RejectedFile, RejectedFiles } from "./rejected-files";
 import {
+  followUpDraftKey,
+  forgetSavedDraft,
   loadHeldFiles,
   readSavedDraft,
   type SavedStagedFile,
   savedDraftKey,
   saveHeldFiles,
   stillHeld,
+  takeHandedDrafts,
   toSavedStagedFile,
+  wasHandedOn,
   writeSavedDraft,
 } from "./saved-draft";
 import { type AgentOption, buildTriggers } from "./triggers";
 import { useDictation } from "./use-dictation";
+
+/**
+ * When a box that had the caret went, for the box that takes its place to take the caret too. A
+ * screen whose box opens later than this (a slow conversation) leaves the caret where it is.
+ */
+let caretHandedAt: number | undefined;
+const CARET_HANDED_FOR_MS = 10_000;
+
+function handCaretOn() {
+  caretHandedAt = Date.now();
+}
+
+/** For a test: no box had the caret, as in a page just opened. */
+export function forgetHandedCaret() {
+  caretHandedAt = undefined;
+}
+
+/** Whether a box that had the caret went just now; asked once, by the next box to open. */
+function takeHandedCaret(): boolean {
+  const at = caretHandedAt;
+  caretHandedAt = undefined;
+  return at !== undefined && Date.now() - at < CARET_HANDED_FOR_MS;
+}
 
 /** One shared empty list for a box with no commands. */
 const NO_COMMANDS: readonly CommandOption[] = [];
@@ -287,6 +315,12 @@ export type ComposerProps = {
    * created at the first pick. Ignored when there is a `channelId`.
    */
   holdsFilesUntilSent?: boolean;
+  /**
+   * The box's Send makes its conversation, as `holdsFilesUntilSent` says, for a screen whose
+   * messages carry no files (a new conversation with two Bots). What is typed while that Send is
+   * out is kept for the conversation's box (`followUpDraftKey`). Implied by `holdsFilesUntilSent`.
+   */
+  startsConversation?: boolean;
   /**
    * The page this box belongs to, where a file let go anywhere is taken as if let go on the box:
    * a conversation, or Home. A file is attached, or named with the reason it can't be.
@@ -498,6 +532,7 @@ export function Composer({
   autoFocus = false,
   channelId,
   holdsFilesUntilSent = false,
+  startsConversation: startsConversationAsked = false,
   dropArea,
   attachmentLimits,
   initialFiles,
@@ -508,6 +543,8 @@ export function Composer({
   queuedAttachmentCount = 0,
   draftKey,
 }: ComposerProps) {
+  const startsConversation =
+    !channelId && (holdsFilesUntilSent || startsConversationAsked);
   /*
    * THE BOT THE BOX IS LOCKED TO, KEPT THE SAME OBJECT WHILE IT SAYS THE SAME THING.
    *
@@ -528,11 +565,14 @@ export function Composer({
   const [savedKey] = useState(() =>
     draftKey ? savedDraftKey(draftKey) : undefined,
   );
-  const [saved] = useState(() =>
-    savedKey && !initialValue && !initialFiles?.length
+  const [saved] = useState(() => {
+    // What was typed while this conversation was being made comes in first (`handDraftOn`).
+    if (draftKey && !initialValue && !initialFiles?.length)
+      takeHandedDrafts(draftKey);
+    return savedKey && !initialValue && !initialFiles?.length
       ? readSavedDraft(savedKey)
-      : undefined,
-  );
+      : undefined;
+  });
   const [value, setValue] = useState<Segment[]>(() =>
     initialValue
       ? [{ type: "text", text: initialValue }]
@@ -1262,7 +1302,14 @@ export function Composer({
         })),
       ]);
     }
-    const heldWanted = pendingHeld.current && !channelId && holdsFilesUntilSent;
+    /*
+     * Files held in this browser come back on a box that holds files, and on a conversation's box,
+     * which uploads them as it would a pick: they were attached while the conversation was being
+     * made, and handed on to it with the words (`handDraftOn`). Uploaded, they are the
+     * conversation's staged files from then on, and the bytes kept for them are let go.
+     */
+    const heldWanted =
+      pendingHeld.current && (channelId !== undefined || holdsFilesUntilSent);
     void (async () => {
       try {
         if (restorable.length > 0) {
@@ -1277,6 +1324,7 @@ export function Composer({
         }
         if (heldWanted) {
           const files = await loadHeldFiles(savedKey);
+          if (channelId !== undefined) saveHeldFiles(savedKey, []);
           if (files.length > 0) await stageFiles(files);
         }
       } finally {
@@ -1302,6 +1350,9 @@ export function Composer({
    */
   // Undefined until the first save, which so forgets any files a draft no longer lists.
   const savedHeld = useRef<readonly File[] | undefined>(undefined);
+  /** Where what was typed during a Send that makes a conversation was kept, until that Send is over. */
+  const wroteFollowUp = useRef<string | undefined>(undefined);
+  const followUpHeld = useRef(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `draftRestored` is the trigger to save once the saved files are back.
   useEffect(() => {
     if (!savedKey) {
@@ -1313,8 +1364,40 @@ export function Composer({
      * So the draft stays as it was sent until the start keeps the message with its conversation and
      * forgets this one (`useStartChannel`), or a failed send puts the words back.
      */
-    if (holdsFilesUntilSent && !channelId && isSubmitting) {
+    if (startsConversation && isSubmitting) {
+      /*
+       * What is typed or attached while that Send makes the conversation is the conversation's next
+       * message, kept under a name of its own and handed on to the conversation's box once it is
+       * made (`handDraftOn`). Kept in the box alone, it went with the screen.
+       */
+      const followUpName = draftKey ? followUpDraftKey(draftKey) : undefined;
+      const followUp = followUpName ? savedDraftKey(followUpName) : undefined;
+      if (!followUpName || !followUp) return;
+      const held = staged
+        .filter((attachment) => attachment.status === "ready")
+        .map(heldFileOf)
+        .filter((file): file is File => file !== undefined);
+      writeSavedDraft(followUp, {
+        segments: value,
+        staged: [],
+        heldFiles: held.length,
+        savedAt: Date.now(),
+      });
+      if (held.length > 0 || followUpHeld.current > 0)
+        saveHeldFiles(followUp, held);
+      followUpHeld.current = held.length;
+      wroteFollowUp.current = followUpName;
       return;
+    }
+    /*
+     * The Send is over. A failed one put the words back in the box, which keeps them from here on;
+     * a Send that made its conversation handed them on to it, and they are its box's now.
+     */
+    if (wroteFollowUp.current) {
+      if (!wasHandedOn(wroteFollowUp.current))
+        forgetSavedDraft(wroteFollowUp.current);
+      followUpHeld.current = 0;
+      wroteFollowUp.current = undefined;
     }
     const current = staged.flatMap((attachment) => {
       const rowId = stagedRowId(attachment);
@@ -1363,6 +1446,7 @@ export function Composer({
     uploadGroup,
     draftRestored,
     holdsFilesUntilSent,
+    startsConversation,
     channelId,
     isSubmitting,
   ]);
@@ -2221,6 +2305,37 @@ export function Composer({
     touchTyping,
     payDictationCaret,
   ]);
+
+  /*
+   * THE CARET GOES ON TO THE BOX THAT TAKES THIS ONE'S PLACE. A message sent from home opens the
+   * "Picking a Bot" placeholder and then the conversation, each with a box of its own, and the
+   * caret was left behind with the box it was in: somebody who kept typing typed into nothing until
+   * they clicked the new box. ChatGPT keeps the caret in its box from the first message on, and
+   * moves typing done outside it into it. So a box that goes while it has the caret hands it on, and
+   * the next box to open takes it, busy or not, unless the person has put it somewhere else since.
+   */
+  useLayoutEffect(
+    () => () => {
+      const active = document.activeElement;
+      if (active && containerRef.current?.contains(active)) handCaretOn();
+    },
+    [],
+  );
+  /*
+   * Asked once the commit is done, not as the box is drawn: the box it replaces is drawn away in
+   * that same commit, after this one was drawn, and only then says it had the caret.
+   */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as the box opens.
+  useEffect(() => {
+    if (!takeHandedCaret() || disabled) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const editor = promptAreaRef.current;
+    if (!editor) return;
+    claimedAutoFocus.current = true;
+    editor.focus();
+    editor.setCursorToEnd();
+  }, []);
 
   /**
    * Live dictation's words land while the box has the caret: each one leaves it after the last word.

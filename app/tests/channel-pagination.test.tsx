@@ -364,7 +364,7 @@ test("New conversation is a header action, and the panel holds conversations onl
   expect(action.getAttribute("href")).toBe("/channel/new");
   expect(action.getAttribute("aria-keyshortcuts")).toBe("Shift+N");
   // Artifacts is a section of its own on the strip (app-navigation.test.tsx), not a row in here.
-  view.getByRole("textbox", { name: "Search conversations" });
+  view.getByRole("searchbox", { name: "Search conversations" });
   const artifacts = view.getAllByRole("link", { name: "Artifacts" });
   expect(artifacts.map((link) => link.getAttribute("data-slot"))).toEqual([
     "strip-item",
@@ -443,7 +443,7 @@ function results(names: string[], nextCursor: string | null = null) {
 }
 
 function searchBox(view: ReturnType<typeof renderSidebar>) {
-  return view.getByRole("textbox", { name: "Search conversations" });
+  return view.getByRole("searchbox", { name: "Search conversations" });
 }
 
 test("two characters search the whole history on the server and page its results, never the roster", async () => {

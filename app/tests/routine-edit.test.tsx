@@ -266,6 +266,30 @@ test("a schedule the picker can't say is kept unless another is picked", async (
   expect(changes).toEqual([{ title: "Twice-daily leads" }]);
 });
 
+test("clearing the time zone's search, with its × or Escape, keeps the routine's time zone", async () => {
+  const changes = serving();
+  const view = draw();
+  const { user, page } = await openEdit(view);
+  const zone = page.getByLabelText("Time zone") as HTMLInputElement;
+  await user.click(zone);
+  // The open list hides the page behind it from the accessibility tree, the box's × with it.
+  await user.click(
+    page.getByRole("button", { name: "Clear search", hidden: true }),
+  );
+  expect(zone.value).toBe("");
+  expect(document.activeElement).toBe(zone);
+  await user.type(zone, "Tok");
+  await user.keyboard("{Escape}");
+  expect(zone.value).toBe("");
+  await replaceText(user, page.getByLabelText("Name"), "Leads");
+  // Left, the box shows the zone still chosen.
+  await waitFor(() => expect(zone.value).toBe("Europe/Madrid"));
+  await user.click(page.getByRole("button", { name: "Save" }));
+  await backOnRoutine(view);
+  // Only the name was sent: emptying the search chose no other zone.
+  expect(changes).toEqual([{ title: "Leads" }]);
+});
+
 test("a refusal is said on the page, which stays open", async () => {
   const changes = serving(ROUTINE, {
     status: 400,

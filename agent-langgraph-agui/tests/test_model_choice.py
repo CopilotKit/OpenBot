@@ -775,14 +775,14 @@ async def test_a_run_the_server_retries_itself_asks_the_model_once(monkeypatch, 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("send_once", [None, False, "true"])
-async def test_any_other_run_asks_a_passing_rate_limit_again_three_times(monkeypatch, send_once):
+async def test_any_other_run_asks_a_passing_rate_limit_again_ten_times(monkeypatch, send_once):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-synthetic")
     monkeypatch.setenv("BOT_PROVIDER", "openai")
     with rate_limited(monkeypatch) as calls:
         events = await run(run_body(model={"model": "gpt-5.5"}, send_once=send_once))
 
-    # The first call and this engine's three tries for a passing 429; the client makes none.
-    assert len(calls) == 4
+    # The first call and the shared policy's ten tries for a passing 429; the client makes none.
+    assert len(calls) == 11
     assert [e["type"] for e in events if e["type"].startswith("RUN_")] == ["RUN_STARTED", "RUN_ERROR"]
 
 

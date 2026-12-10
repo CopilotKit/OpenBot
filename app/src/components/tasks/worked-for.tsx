@@ -129,6 +129,7 @@ export function WorkedFor({
   work,
   last,
   conversation = false,
+  waiting,
   children,
 }: {
   threadId: string | undefined;
@@ -140,6 +141,11 @@ export function WorkedFor({
    * what its steps are doing, not how long it has been working.
    */
   conversation?: boolean;
+  /**
+   * A conversation's running turn whose Bot is waiting to ask its model again: the line says the
+   * retry countdown ("Retrying in 8s · attempt 2/10", `retryingLine`) in place of its thought.
+   */
+  waiting?: string;
   /** The folded rows, drawn as they would be on their own. */
   children: ReactNode;
 }) {
@@ -154,6 +160,7 @@ export function WorkedFor({
       text={label(work, work.running, undefined, undefined)}
       work={work}
       running={work.running}
+      {...(waiting !== undefined ? { waiting } : {})}
     >
       {children}
     </WorkLine>
@@ -246,12 +253,15 @@ function WorkLine({
   work,
   running,
   conversation = false,
+  waiting,
   children,
 }: {
   text: string;
   work: TurnWork;
   running: boolean;
   conversation?: boolean;
+  /** The retry countdown, said on the line while the Bot waits to ask its model again. */
+  waiting?: string;
   children: ReactNode;
 }) {
   /*
@@ -282,9 +292,15 @@ function WorkLine({
    * apps it has used; before it has said anything, what its steps are doing ("Using Gmail…"), or
    * "Thinking" between them. Once it has answered, the line says what it did.
    */
-  const thought = conversation && running ? latestThought(work) : undefined;
+  /*
+   * WHILE THE BOT WAITS TO ASK ITS MODEL AGAIN, THE LINE COUNTS THE WAIT DOWN. Its thought was the
+   * last thing it said before the call failed, and read as if it were still saying it.
+   */
+  const retrying = conversation && running ? waiting : undefined;
+  const thought =
+    conversation && running && !retrying ? latestThought(work) : undefined;
   const doing =
-    conversation && running && !thought
+    conversation && running && !retrying && !thought
       ? stepsDoing(
           stepsUnderWay(
             work.rows.map((row) => row.item),
@@ -351,11 +367,14 @@ function WorkLine({
          * steps". Every word the line can start with ("Worked", "Working") is an ordinary word.
          */
         label={
+          retrying ??
           thought ??
           doing ??
           (app ? text.charAt(0).toLowerCase() + text.slice(1) : text)
         }
-        {...(app && !thought && !doing ? { lead: appName(app) } : {})}
+        {...(app && !retrying && !thought && !doing
+          ? { lead: appName(app) }
+          : {})}
         {...(thought ? { wraps: true } : {})}
         // Its thoughts and "Thinking" are said to a screen reader as they change.
         announce={conversation && running}

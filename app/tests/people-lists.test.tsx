@@ -365,7 +365,7 @@ describe.skipIf(!asked)("lists of people page and search", () => {
         await until(() => more.count(), 0);
 
         // What is typed is sent to the server, which finds them anywhere in the name or address.
-        const box = page.getByRole("textbox", { name: list.search });
+        const box = page.getByRole("searchbox", { name: list.search });
         await box.fill("sar");
         await until(
           async () => (await rowTitles(rows)).sort(),
@@ -615,7 +615,7 @@ const LOOKS: {
     afterOnly: true,
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
     act: async (page) => {
-      await page.getByRole("textbox", { name: "Search members" }).fill("sar");
+      await page.getByRole("searchbox", { name: "Search members" }).fill("sar");
       await page.getByText(SARITA.name).waitFor();
       await rowsAre(section(page, "Members"), 3);
     },
@@ -627,7 +627,7 @@ const LOOKS: {
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
     act: async (page) => {
       await page
-        .getByRole("textbox", { name: "Search people in this team" })
+        .getByRole("searchbox", { name: "Search people in this team" })
         .fill("zzz");
       await page.getByText("No matches", { exact: true }).waitFor();
     },

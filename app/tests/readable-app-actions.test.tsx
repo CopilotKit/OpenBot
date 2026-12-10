@@ -207,7 +207,7 @@ describe("under Admin", () => {
     noStoredNames(view.container);
 
     await user.type(
-      view.getByRole("textbox", { name: "Search GitHub actions" }),
+      view.getByRole("searchbox", { name: "Search GitHub actions" }),
       "run logs",
     );
     await waitFor(() => expect(view.getAllByRole("switch")).toHaveLength(1));
@@ -241,7 +241,7 @@ describe("under Admin", () => {
     noStoredNames(dialog);
 
     await user.type(
-      within(dialog).getByRole("textbox", { name: "Search tools to grant" }),
+      within(dialog).getByRole("searchbox", { name: "Search tools to grant" }),
       "authenticated",
     );
     await waitFor(() => expect(ticks()).toHaveLength(1));
@@ -293,7 +293,7 @@ describe("the skill editor's tools", () => {
     expect(dialog.textContent ?? "").not.toMatch(/\bGITHUB\b/);
 
     await user.type(
-      within(dialog).getByRole("textbox", { name: "Search GitHub tools" }),
+      within(dialog).getByRole("searchbox", { name: "Search GitHub tools" }),
       "get the authenticated user",
     );
     await waitFor(() =>

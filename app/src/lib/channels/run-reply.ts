@@ -1,6 +1,7 @@
 import type { Message } from "@ag-ui/core";
 import { GALLERY_COMPONENTS } from "@/lib/copilot/gallery-registry";
 import { parseHTMLDocument } from "@/lib/trusted-types";
+import { isRunGuardNotice } from "./run-guard-notice";
 
 /**
  * What a turn told the person, as one line for the roster: the conversation's last line, and the
@@ -45,9 +46,18 @@ export function runReply(
   before: ReadonlySet<string>,
   authored: ReadonlySet<string> = new Set(),
 ): RunReply | null {
+  /*
+   * NOT OPENBOT'S NOTICE. A run the guard stopped ends with OpenBot's own note to the person, stored
+   * as an assistant message (`isRunGuardNotice`). It is not what the Bot said: read as the newest
+   * words, the conversation's line in the list and the "<Bot> replied" notice said "OpenBot stopped
+   * this run ..." in the Bot's name (found in the run guard's end-to-end run, 2026-12-09). The server
+   * leaves it out of every reply it reads the same way.
+   */
   const fresh = messages.filter(
     (message): message is Extract<Message, { role: "assistant" }> =>
-      message.role === "assistant" && !before.has(message.id),
+      message.role === "assistant" &&
+      !before.has(message.id) &&
+      !isRunGuardNotice(message.id),
   );
   const said = fresh.findLast(
     (message) =>

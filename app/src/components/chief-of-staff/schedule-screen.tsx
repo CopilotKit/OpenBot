@@ -7,7 +7,11 @@ import {
   PageShell,
   WHOLE_ROWS,
 } from "@/components/layout/page-shell";
-import { lastCheckInLine } from "@/components/suggestions/proactive-panel";
+import {
+  lastCheckInLine,
+  lastCheckInState,
+  lastCheckInTone,
+} from "@/components/suggestions/proactive-panel";
 import {
   Item,
   ItemActions,
@@ -20,18 +24,33 @@ import { updateChiefOfStaffScheduleMutationOptions } from "@/lib/chief-of-staff/
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { usePersonClock } from "@/lib/schedule-clock";
+import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import { ProactivityOffNotice } from "./off-notice";
 import { BACK_TO_SETTINGS, lookWhen } from "./page-frame";
 import { HowOftenSelect, SCHEDULE_REACHES } from "./schedule";
 
 /** A read-only fact: what it is on the left, its value under it. */
-function Fact({ title, value }: { title: string; value: string }) {
+function Fact({
+  title,
+  value,
+  className,
+  state,
+}: {
+  title: string;
+  value: string;
+  /** The value's tone, where it says something went wrong or needs the person. */
+  className?: string | undefined;
+  /** Where the fact stands, for finding it. */
+  state?: string | undefined;
+}) {
   return (
     <Item size="sm">
       <ItemContent>
         <ItemTitle>{title}</ItemTitle>
-        <ItemDescription>{value}</ItemDescription>
+        <ItemDescription className={className} data-state={state}>
+          {value}
+        </ItemDescription>
       </ItemContent>
     </Item>
   );
@@ -96,6 +115,9 @@ export function ChiefOfStaffScheduleScreen() {
               </>
             )}
             <Fact
+              // A look OpenBot stopped says so, with why, read in full: never a failure's red.
+              className={cn("line-clamp-none", lastCheckInTone(chief.lastRun))}
+              state={lastCheckInState(chief.lastRun)}
               title="Last look"
               value={
                 lastCheckInLine(chief.lastRun) ??

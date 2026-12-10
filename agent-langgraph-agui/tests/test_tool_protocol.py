@@ -477,6 +477,8 @@ def closed_port():
     """A loopback port with nothing listening on it."""
     import socket
 
+    # test-server-binding: no server here, a port the test dials expecting a refusal. Held bound
+    # instead, macOS can let the request time out rather than refuse it.
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]

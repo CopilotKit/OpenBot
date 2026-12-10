@@ -1675,7 +1675,8 @@ function AccountListRow({
       <Separator />
       <Item size="sm">
         <ItemContent>
-          <ItemTitle className="break-all">{label}</ItemTitle>
+          {/* Wraps between words ("Slack account connected Dec 9, 2026"), and inside a long address. */}
+          <ItemTitle className="wrap-anywhere">{label}</ItemTitle>
           <ItemDescription>
             {isDefault
               ? "Default. Bots use this account unless you ask for another."

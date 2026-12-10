@@ -123,15 +123,15 @@ pub fn catalogue() -> Vec<Provider> {
              * for a key in its place.
              */
             logins: vec![Login::Endpoint],
-            mark: Some("google-color".into()),
+            mark: None,
             caution: None,
         },
         Provider {
             id: "xai".into(),
-            name: "xAI".into(),
-            summary: "Use an xAI API key or sign in to your xAI account.".into(),
+            name: "Grok".into(),
+            summary: "Use a Grok API key or sign in to your Grok account.".into(),
             logins: vec![Login::Endpoint, Login::Oauth],
-            mark: Some("xai".into()),
+            mark: None,
             caution: None,
         },
         Provider {
@@ -201,6 +201,14 @@ pub fn catalogue() -> Vec<Provider> {
                         .into(),
             }),
         },
+        Provider {
+            id: "bedrock".into(),
+            name: "Amazon Bedrock".into(),
+            summary: "Use an Amazon Bedrock API key for models in your AWS account.".into(),
+            logins: vec![Login::Endpoint],
+            mark: None,
+            caution: None,
+        },
     ]
 }
 
@@ -253,6 +261,7 @@ mod tests {
                 "litellm",
                 "trustedrouter",
                 "privatemode",
+                "bedrock",
             ]
         );
         for provider in catalogue()
@@ -299,8 +308,23 @@ mod tests {
                 "trustedrouter",
                 "privatemode",
                 "cloudflare",
+                "bedrock",
             ]
         );
+    }
+
+    /// Amazon Bedrock asks for its AWS Region and a Bedrock API key (shared/ai-providers.ts), named
+    /// as AWS names it, and drawn with no mark: AWS asks that its services be named in plain text,
+    /// no logos (https://aws.amazon.com/trademark-guidelines/).
+    #[test]
+    fn bedrock_asks_for_an_endpoint_and_has_no_mark() {
+        let bedrock = catalogue()
+            .into_iter()
+            .find(|p| p.id == "bedrock")
+            .expect("bedrock is not offered");
+        assert_eq!(bedrock.logins, vec![Login::Endpoint]);
+        assert_eq!(bedrock.name, "Amazon Bedrock");
+        assert_eq!(bedrock.mark, None);
     }
 
     /// OpenRouter and LiteLLM have no sign-in: each row asks for an address's key, and LiteLLM's
@@ -367,27 +391,42 @@ mod tests {
     }
 
     /// A row that signs in to a provider shows that provider's mark, on its row and on its "Sign in
-    /// with" button, and the mark is a file that is actually vendored. Google and xAI were drawn
-    /// without one, their name alone, while their marks sat unused in shared/marks.
+    /// with" button, and the mark is a file that is actually vendored. Google and xAI were once drawn
+    /// without one while their marks sat unused in shared/marks. The one exception is a provider
+    /// whose owner gives no mark we may use, which shared/ai-provider-brands.ts names alone with its
+    /// reason (Grok, the xai row, since 2026-12-10: SpaceXSI's brand kit holds no Grok mark).
     #[test]
     fn every_provider_with_a_sign_in_carries_a_vendored_mark() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shared");
+        let brands = std::fs::read_to_string(root.join("ai-provider-brands.ts"))
+            .expect("shared/ai-provider-brands.ts is readable");
+        let named_alone = |id: &str| {
+            let start = brands
+                .find(&format!("\n  {id}: {{"))
+                .or_else(|| brands.find(&format!("\n  \"{id}\": {{")));
+            start.is_some_and(|at| {
+                let block = &brands[at..];
+                let end = block.find("\n  },").unwrap_or(block.len());
+                block[..end].contains("mark: null") && block[..end].contains("noMark:")
+            })
+        };
         for provider in catalogue() {
-            if !provider
-                .logins
-                .iter()
-                .any(|login| matches!(login, Login::Plan | Login::Oauth))
-            {
+            if let Some(mark) = &provider.mark {
+                let path = root.join("marks").join(format!("{mark}.svg"));
+                assert!(
+                    path.exists(),
+                    "{} names mark {mark}, which is not vendored",
+                    provider.id
+                );
                 continue;
             }
-            let mark = provider
-                .mark
-                .unwrap_or_else(|| panic!("{} signs in but carries no mark", provider.id));
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../shared/marks")
-                .join(format!("{mark}.svg"));
+            let signs_in = provider
+                .logins
+                .iter()
+                .any(|login| matches!(login, Login::Plan | Login::Oauth));
             assert!(
-                path.exists(),
-                "{} names mark {mark}, which is not vendored",
+                !signs_in || named_alone(&provider.id),
+                "{} signs in but carries no mark, and its owner's record gives no reason",
                 provider.id
             );
         }

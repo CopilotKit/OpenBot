@@ -26,7 +26,6 @@ import {
   useDirectoryPress,
 } from "@/components/plugins/use-directory-press";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -35,6 +34,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { myAppRequestsQueryOptions } from "@/lib/app-access/queries";
@@ -424,7 +424,7 @@ export function BrokerDirectory({
         ) : null}
 
         {!discover && (
-          <Input
+          <SearchInput
             aria-label="Search apps"
             className="mt-4"
             onChange={(event) => setSearch(event.target.value)}

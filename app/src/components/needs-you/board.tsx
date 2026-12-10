@@ -13,6 +13,7 @@ import { TaskBoardRow } from "@/components/tasks/task-row";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { statusWash } from "@/components/ui/status-tint";
 import { botsByIdQueryOptions } from "@/lib/agents/queries";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { isHeld, loadFailure, unavailableSaid } from "@/lib/load-failure";
@@ -302,7 +303,7 @@ function ReadFailureNotice({
         // OpenBot holding off for now is not a failure, and isn't drawn as one (lib/load-failure.tsx).
         unavailableSaid(failure.error)
           ? "border-border bg-muted/40"
-          : "border-destructive/30 bg-destructive/5",
+          : cn("border-destructive/30", statusWash.destructive),
       )}
       data-needs-you-failure={what}
       role="alert"

@@ -14,6 +14,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { statusWash } from "@/components/ui/status-tint";
 import { OUTCOMES, VerdictPill } from "@/components/what-if/what-if-result";
 import { cn } from "@/lib/utils";
 import { CardLabel, CardRows } from "./admin-card-parts";
@@ -55,9 +56,9 @@ const PAGE_WORDS: Record<string, string> = {
 /** The tint on the row that settles the action, as the screen tints it. */
 const DECIDES_ROW: Record<WhatIfVerdict, string> = {
   allows: "",
-  refuses: "bg-destructive/5",
-  asks: "bg-warning/5",
-  hands_off: "bg-warning/5",
+  refuses: statusWash.destructive,
+  asks: statusWash.warning,
+  hands_off: statusWash.warning,
   trial: "",
 };
 
