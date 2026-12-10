@@ -294,12 +294,14 @@ paths:
   /api/v2/organizations/{organizationId}/ai-connections: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1ai-connections' }
   /api/v2/organizations/{organizationId}/ai-connections/{connectionId}: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1ai-connections~1{connectionId}' }
   /api/v2/organizations/{organizationId}/ai-connections/{connectionId}/make-default: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1ai-connections~1{connectionId}~1make-default' }
+  /api/v2/organizations/{organizationId}/ai-connections/{connectionId}/check: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1ai-connections~1{connectionId}~1check' }
   /api/v2/organizations/{organizationId}/ai-connection-sign-ins: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1ai-connection-sign-ins' }
   /api/v2/organizations/{organizationId}/ai-connection-sign-ins/{signInId}: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1ai-connection-sign-ins~1{signInId}' }
   /api/v2/organizations/{organizationId}/ai-connection-sign-ins/{signInId}/code: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1ai-connection-sign-ins~1{signInId}~1code' }
   /api/v2/organizations/{organizationId}/people/{personId}/ai-connections: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1ai-connections' }
   /api/v2/organizations/{organizationId}/people/{personId}/ai-connections/{connectionId}: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1ai-connections~1{connectionId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/ai-connections/{connectionId}/make-default: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1ai-connections~1{connectionId}~1make-default' }
+  /api/v2/organizations/{organizationId}/people/{personId}/ai-connections/{connectionId}/check: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1ai-connections~1{connectionId}~1check' }
   /api/v2/organizations/{organizationId}/apps: { $ref: './apps.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps' }
   /api/v2/organizations/{organizationId}/apps/{appId}: { $ref: './apps.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps~1{appId}' }
   /api/v2/organizations/{organizationId}/apps/{appId}/tools: { $ref: './apps.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps~1{appId}~1tools' }
@@ -552,6 +554,7 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests~1{signInRequestId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/submit: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests~1{signInRequestId}~1submit' }
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/code: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests~1{signInRequestId}~1code' }
+  /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/check: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests~1{signInRequestId}~1check' }
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/use-saved: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests~1{signInRequestId}~1use-saved' }
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/take-over: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests~1{signInRequestId}~1take-over' }
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/finish: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests~1{signInRequestId}~1finish' }

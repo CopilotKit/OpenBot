@@ -202,13 +202,13 @@ export default function RoutineScreen() {
               <Rows iconless>
                 {runs.data.map((run) => (
                   <View key={run.id} className="gap-0.5 px-3 py-2.5">
-                    {runLabel(run.status) ? (
+                    {runLabel(run.status, run.stopReason) ? (
                       <Text
                         variant="label"
                         tone={runTone(run.status)}
                         className="font-semibold"
                       >
-                        {runLabel(run.status)}
+                        {runLabel(run.status, run.stopReason)}
                       </Text>
                     ) : null}
                     <Text variant="caption" tone="muted">

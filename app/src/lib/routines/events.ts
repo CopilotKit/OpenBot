@@ -42,6 +42,43 @@ export function eventIdentifier(subscription: {
   return `${EVENT_SOURCE_LABEL[subscription.source] ?? subscription.source} ${subscription.eventType}`;
 }
 
+/**
+ * Whether this subscription starts its goal on this OpenBot: its source is one the server matches to
+ * subscriptions (`goalEventSources`), or a trigger of that source's kind on the goal delivers its
+ * events. `manual` needs neither: Run now names the goal.
+ *
+ * FOUND 9 DECEMBER 2026: New routine offered "Connected app" and "Slack", and a goal saved that way
+ * listed "When a Connected app event arrives" as if it would wake, while nothing ever sent one. Its
+ * row now leaves such a subscription out of what starts it, and its page says so.
+ */
+export function subscriptionStarts(
+  subscription: { source: Source },
+  matched: readonly string[],
+  triggerKinds: readonly string[] = [],
+): boolean {
+  return (
+    subscription.source === "manual" ||
+    matched.includes(subscription.source) ||
+    triggerKinds.includes(subscription.source)
+  );
+}
+
+/** "a GitHub", "an Email": the article the label takes. */
+function withArticle(label: string): string {
+  return /^[AEIOU]/i.test(label) ? `an ${label}` : `a ${label}`;
+}
+
+/**
+ * Why this subscription never starts its goal, for the goal's Events: what to do instead, in the
+ * place the person can do it.
+ */
+export function neverStartsWords(subscription: { source: Source }): string {
+  const label = EVENT_SOURCE_LABEL[subscription.source] ?? subscription.source;
+  if (subscription.source === "connector" || subscription.source === "schedule")
+    return `OpenBot isn't sent ${label} events, so this never starts the goal. Add a webhook trigger below if the app can send one, or run the goal from a routine on a schedule.`;
+  return `${label} events start a goal through a trigger, so this never starts it. Add ${withArticle(label)} trigger below.`;
+}
+
 /** The same event in one line: the words, and the exact identifier after them. */
 export function eventDetail(subscription: {
   source: Source;

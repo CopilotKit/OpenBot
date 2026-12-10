@@ -354,12 +354,12 @@ test("searching the sheet keeps it open", async () => {
   const app = renderNarrowApp();
   const sheet = await app.openSheet();
   await app.user.type(
-    within(sheet).getByRole("textbox", { name: "Search conversations" }),
+    within(sheet).getByRole("searchbox", { name: "Search conversations" }),
     "hacker",
   );
   expect(app.view.getByRole("dialog", { name: "Sidebar" })).toBeTruthy();
   expect(
-    within(sheet).getByRole("textbox", { name: "Search conversations" }),
+    within(sheet).getByRole("searchbox", { name: "Search conversations" }),
   ).toHaveProperty("value", "hacker");
   expect(app.router.state.location.pathname).toBe("/channel/models");
 });

@@ -338,6 +338,10 @@ export const NOT_CHECKED: readonly { baseUrl: string; why: string }[] = [
     baseUrl: "https://proxyless-api.privatemode.ai/v1",
     why: "Privatemode AI's model list needs a key",
   },
+  {
+    baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+    why: "Amazon Bedrock lists models per account and AWS Region, and only with the account's own key",
+  },
 ];
 
 function provider(id: string): Provider {

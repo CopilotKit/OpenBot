@@ -499,7 +499,10 @@ export function TaskRow({
       ? task.failure
         ? `Couldn't finish: ${task.failure}.`
         : "Couldn't finish."
-      : task.next?.trim() || null;
+      : task.status === "stopped"
+        ? // OpenBot stopped it: the server's sentence on why and how it carries on.
+          task.failure?.trim() || "Reply in its conversation to carry it on."
+        : task.next?.trim() || null;
   return (
     <Pressable
       accessibilityRole="link"
@@ -526,7 +529,7 @@ export function TaskRow({
           }
           numberOfLines={1}
         >
-          {taskLine(botName, task.status)}
+          {taskLine(botName, task.status, task.stopReason)}
         </Text>
         <Text variant="label" numberOfLines={2}>
           {task.title}

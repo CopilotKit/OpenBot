@@ -1122,6 +1122,40 @@ test("Schedule: a new schedule is saved as soon as it is picked, with when it la
   );
 });
 
+/*
+ * FOUND IN THE PRODUCT: OpenBot stopped a look (the step limit, or a Bot that kept repeating
+ * itself) and its note went to a thread the app never shows. The server answers it as `failed` with
+ * a `stopReason`: Last look says it stopped and why, never as a failure, and never "Checked".
+ */
+test("Schedule: a look OpenBot stopped says it stopped and why under Last look, never as a failure", async () => {
+  const why =
+    "OpenBot stopped this look because the Bot kept repeating itself. It looks again at its next check.";
+  server.state = {
+    chiefOfStaff: {
+      ...CHIEF,
+      lastRun: {
+        outcome: "failed",
+        trigger: "schedule",
+        skipReason: null,
+        stopReason: "repeating",
+        why,
+        itemsRaised: 0,
+        startedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+        finishedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+      },
+    } as unknown as typeof CHIEF,
+    off: null,
+  };
+  const { view } = drawn("/chief-of-staff/settings/schedule");
+  const line = await view.findByText(new RegExp(why));
+  expect(line.dataset.state).toBe("stopped");
+  expect(line.textContent).toMatch(/^Stopped /);
+  expect(line.className).toContain("text-warning");
+  expect(line.className).not.toContain("text-destructive");
+  // Read in full: why it stopped is the point.
+  expect(line.className).toContain("line-clamp-none");
+});
+
 test("Activity: every look with what woke it, what it read and its cost, and what it held back, with Raise anyway", async () => {
   server.looks = [
     look({

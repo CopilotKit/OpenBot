@@ -64,6 +64,8 @@ import {
 import { runSourceLabel } from "@/lib/routines/run-source";
 import {
   lastRunLabel,
+  type RunTone,
+  runStatusWords,
   scheduleWords,
   viewerTimeZone,
 } from "@/lib/routines/words";
@@ -91,25 +93,26 @@ function nextRunWords(routine: RoutineRecord): {
   return { text: relativeTime(routine.nextRunAt) };
 }
 
-const RUN_STATUS: Record<
-  RoutineRunRecord["status"],
-  { text: string; className: string }
-> = {
-  running: { text: "Running now", className: "" },
-  succeeded: {
-    text: "Succeeded",
-    className: "text-success",
-  },
-  failed: { text: "Failed", className: "text-destructive" },
-  skipped: { text: "Skipped", className: "text-warning" },
-  waiting: { text: "Waiting for you", className: "" },
+/** A run's title color, by what its status means (`runStatusWords`). */
+const RUN_TONE: Record<RunTone, string> = {
+  queued: "",
+  running: "",
+  success: "text-success",
+  failure: "text-destructive",
+  attention: "text-warning",
+  waiting: "",
 };
 
-/** How a run's status reads on its row. Nothing for one a newer server sends that this app doesn't know. */
-export function runStatusOf(status: string) {
-  const known: Partial<Record<string, (typeof RUN_STATUS)["running"]>> =
-    RUN_STATUS;
-  return known[status] ?? null;
+/**
+ * How a run's status reads on its row: a stopped one says why, never Succeeded. Nothing for one a
+ * newer server sends that this app doesn't know.
+ */
+export function runStatusOf(
+  status: string,
+  stopReason?: RoutineRunRecord["stopReason"],
+) {
+  const said = runStatusWords(status, stopReason);
+  return said ? { text: said.text, className: RUN_TONE[said.tone] } : null;
 }
 
 /**
@@ -142,11 +145,11 @@ function RoutineRuns({ routine }: { routine: RoutineRecord }) {
       ) : runs.data.length ? (
         <PageRows>
           {runs.data.map((run, index) => {
-            const status = runStatusOf(run.status);
+            const status = runStatusOf(run.status, run.stopReason);
             return (
               <Fragment key={run.id}>
                 {index > 0 ? <Separator /> : null}
-                <Item size="sm">
+                <Item data-run-status={run.status} size="sm">
                   <ItemContent>
                     {status ? (
                       <ItemTitle className={status.className}>

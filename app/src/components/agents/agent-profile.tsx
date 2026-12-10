@@ -6,15 +6,42 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { agentQueryOptions } from "@/lib/agents/queries";
+import {
+  type BotSharing,
+  SHARING_TAG,
+  useBotSharing,
+} from "@/lib/agents/sharing";
 import { shownSubtitle } from "@/lib/agents/subtitle";
 import { loadFailure } from "@/lib/load-failure";
 
-function Tag({ children }: { children: ReactNode }) {
+function Tag({
+  children,
+  sharing,
+}: {
+  children: ReactNode;
+  sharing?: BotSharing;
+}) {
   return (
-    <span className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2 py-0.5 text-xs text-muted-foreground">
+    <span
+      className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2 py-0.5 text-xs text-muted-foreground"
+      data-sharing={sharing}
+    >
       {children}
     </span>
   );
+}
+
+/** Who can use it, as the conversation's header says it (`useBotSharing`). */
+function SharingTag({
+  agent,
+}: {
+  agent: { id: string; visibility: "public" | "private" };
+}) {
+  const sharing = useBotSharing(agent);
+  if (sharing === undefined)
+    return <Skeleton className="h-5 w-16 rounded-full" />;
+  if (sharing === null) return null;
+  return <Tag sharing={sharing}>{SHARING_TAG[sharing]}</Tag>;
 }
 
 function ProfileSkeleton() {
@@ -94,7 +121,7 @@ export function AgentProfile({
         </div>
 
         <div className="flex flex-wrap justify-center gap-1.5">
-          <Tag>{profile.visibility === "private" ? "Private" : "Public"}</Tag>
+          <SharingTag agent={profile} />
           {profile.systemOwned ? <Tag>System owned</Tag> : null}
         </div>
       </header>

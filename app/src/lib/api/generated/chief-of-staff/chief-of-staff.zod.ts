@@ -65,7 +65,7 @@ export const GetChiefOfStaffResponse = zod
                   outcome: zod
                     .enum(["running", "quiet", "raised", "failed", "skipped"])
                     .describe(
-                      "quiet found nothing; raised opened at least one item; skipped never looked.",
+                      "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).",
                     ),
                   trigger: zod
                     .enum(["schedule", "run_now"])
@@ -86,11 +86,24 @@ export const GetChiefOfStaffResponse = zod
                       ),
                     zod.null(),
                   ]),
+                  stopReason: zod
+                    .union([
+                      zod
+                        .string()
+                        .describe(
+                          "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+                        ),
+                      zod.null(),
+                    ])
+                    .optional()
+                    .describe(
+                      "Why OpenBot stopped it before the Bot finished looking, or null when it was not stopped. A stopped check-in could not finish, so its outcome is failed, `why` says in words that OpenBot stopped it, and `itemsRaised` counts what it raised before it stopped; an app that reads this shows it as stopped, not as a failure. Absent from a server that predates it.",
+                    ),
                   why: zod
                     .string()
                     .nullable()
                     .describe(
-                      "One sentence on why it was skipped or could not finish, or null.",
+                      "One sentence on why it was skipped, could not finish or was stopped, or null.",
                     ),
                   itemsRaised: zod
                     .int()
@@ -259,7 +272,7 @@ export const UpdateChiefOfStaffResponse = zod
                   outcome: zod
                     .enum(["running", "quiet", "raised", "failed", "skipped"])
                     .describe(
-                      "quiet found nothing; raised opened at least one item; skipped never looked.",
+                      "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).",
                     ),
                   trigger: zod
                     .enum(["schedule", "run_now"])
@@ -280,11 +293,24 @@ export const UpdateChiefOfStaffResponse = zod
                       ),
                     zod.null(),
                   ]),
+                  stopReason: zod
+                    .union([
+                      zod
+                        .string()
+                        .describe(
+                          "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+                        ),
+                      zod.null(),
+                    ])
+                    .optional()
+                    .describe(
+                      "Why OpenBot stopped it before the Bot finished looking, or null when it was not stopped. A stopped check-in could not finish, so its outcome is failed, `why` says in words that OpenBot stopped it, and `itemsRaised` counts what it raised before it stopped; an app that reads this shows it as stopped, not as a failure. Absent from a server that predates it.",
+                    ),
                   why: zod
                     .string()
                     .nullable()
                     .describe(
-                      "One sentence on why it was skipped or could not finish, or null.",
+                      "One sentence on why it was skipped, could not finish or was stopped, or null.",
                     ),
                   itemsRaised: zod
                     .int()
@@ -491,7 +517,7 @@ export const SetUpChiefOfStaffResponse = zod
                   outcome: zod
                     .enum(["running", "quiet", "raised", "failed", "skipped"])
                     .describe(
-                      "quiet found nothing; raised opened at least one item; skipped never looked.",
+                      "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).",
                     ),
                   trigger: zod
                     .enum(["schedule", "run_now"])
@@ -512,11 +538,24 @@ export const SetUpChiefOfStaffResponse = zod
                       ),
                     zod.null(),
                   ]),
+                  stopReason: zod
+                    .union([
+                      zod
+                        .string()
+                        .describe(
+                          "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+                        ),
+                      zod.null(),
+                    ])
+                    .optional()
+                    .describe(
+                      "Why OpenBot stopped it before the Bot finished looking, or null when it was not stopped. A stopped check-in could not finish, so its outcome is failed, `why` says in words that OpenBot stopped it, and `itemsRaised` counts what it raised before it stopped; an app that reads this shows it as stopped, not as a failure. Absent from a server that predates it.",
+                    ),
                   why: zod
                     .string()
                     .nullable()
                     .describe(
-                      "One sentence on why it was skipped or could not finish, or null.",
+                      "One sentence on why it was skipped, could not finish or was stopped, or null.",
                     ),
                   itemsRaised: zod
                     .int()
@@ -899,7 +938,7 @@ export const UpdateChiefOfStaffScheduleResponse = zod
                   outcome: zod
                     .enum(["running", "quiet", "raised", "failed", "skipped"])
                     .describe(
-                      "quiet found nothing; raised opened at least one item; skipped never looked.",
+                      "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).",
                     ),
                   trigger: zod
                     .enum(["schedule", "run_now"])
@@ -920,11 +959,24 @@ export const UpdateChiefOfStaffScheduleResponse = zod
                       ),
                     zod.null(),
                   ]),
+                  stopReason: zod
+                    .union([
+                      zod
+                        .string()
+                        .describe(
+                          "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+                        ),
+                      zod.null(),
+                    ])
+                    .optional()
+                    .describe(
+                      "Why OpenBot stopped it before the Bot finished looking, or null when it was not stopped. A stopped check-in could not finish, so its outcome is failed, `why` says in words that OpenBot stopped it, and `itemsRaised` counts what it raised before it stopped; an app that reads this shows it as stopped, not as a failure. Absent from a server that predates it.",
+                    ),
                   why: zod
                     .string()
                     .nullable()
                     .describe(
-                      "One sentence on why it was skipped or could not finish, or null.",
+                      "One sentence on why it was skipped, could not finish or was stopped, or null.",
                     ),
                   itemsRaised: zod
                     .int()
@@ -1570,7 +1622,7 @@ export const ChooseChiefOfStaffBotResponse = zod
                   outcome: zod
                     .enum(["running", "quiet", "raised", "failed", "skipped"])
                     .describe(
-                      "quiet found nothing; raised opened at least one item; skipped never looked.",
+                      "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).",
                     ),
                   trigger: zod
                     .enum(["schedule", "run_now"])
@@ -1591,11 +1643,24 @@ export const ChooseChiefOfStaffBotResponse = zod
                       ),
                     zod.null(),
                   ]),
+                  stopReason: zod
+                    .union([
+                      zod
+                        .string()
+                        .describe(
+                          "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+                        ),
+                      zod.null(),
+                    ])
+                    .optional()
+                    .describe(
+                      "Why OpenBot stopped it before the Bot finished looking, or null when it was not stopped. A stopped check-in could not finish, so its outcome is failed, `why` says in words that OpenBot stopped it, and `itemsRaised` counts what it raised before it stopped; an app that reads this shows it as stopped, not as a failure. Absent from a server that predates it.",
+                    ),
                   why: zod
                     .string()
                     .nullable()
                     .describe(
-                      "One sentence on why it was skipped or could not finish, or null.",
+                      "One sentence on why it was skipped, could not finish or was stopped, or null.",
                     ),
                   itemsRaised: zod
                     .int()

@@ -19,12 +19,13 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
+import { useGoalEventSources } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
 import {
   type ResponsibilityRecord,
   responsibilitiesQueryOptions,
 } from "@/lib/responsibilities";
-import { describeEvent } from "@/lib/routines/events";
+import { describeEvent, subscriptionStarts } from "@/lib/routines/events";
 import {
   goalCanEnd,
   goalStarts,
@@ -35,6 +36,7 @@ import {
   type RoutineRecord,
   routinesQueryOptions,
 } from "@/lib/routines/queries";
+import { STOPPED_STATUS } from "@/lib/run-stop";
 import { NewRoutineButton } from "./new-routine-button";
 import { ProactivityPointer } from "./proactivity-pointer";
 import { lastRunLabel, scheduleWords } from "./routine-page";
@@ -93,7 +95,9 @@ function RoutineItem({
           <ItemDescription className="line-clamp-1">{does}</ItemDescription>
         ) : null}
         {/* Only a last run worth stopping for: a quiet success is in the details. */}
-        {outcome === "failed" || outcome === "skipped" ? (
+        {outcome === "failed" ||
+        outcome === "skipped" ||
+        outcome === STOPPED_STATUS ? (
           <ItemDescription className={lastRun.className}>
             {lastRun.text}
           </ItemDescription>
@@ -147,15 +151,23 @@ function GoalItem({
       goalCanEnd(goal, routines, undefined) &&
       !goal.endsWhenMet);
   const triggers = useGoalTriggers(goal.id, { enabled: triggersDecide });
+  const enabled = triggers.data?.filter((trigger) => trigger.enabled);
+  const matched = useGoalEventSources();
   const starts =
     goal.status === "active"
       ? goalStarts(
           goal,
-          triggers.data
-            ?.filter((trigger) => trigger.enabled)
-            .map((trigger) => `${KIND_LABEL[trigger.kind]} trigger`),
+          enabled?.map((trigger) => `${KIND_LABEL[trigger.kind]} trigger`),
           routines,
           describeEvent,
+          // A subscription nothing sends events for is not named as what starts it.
+          (subscription) =>
+            !matched ||
+            subscriptionStarts(
+              subscription,
+              matched,
+              (enabled ?? []).map((trigger) => trigger.kind),
+            ),
         )
       : null;
   const line = [

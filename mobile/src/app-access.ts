@@ -23,6 +23,7 @@ import {
   readAnotherAccountPrompt,
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
+  withoutOpenBotNotes,
 } from "./shared-copy/tool-name";
 
 export type { AnotherAccountPrompt, ConnectPrompt };
@@ -32,10 +33,11 @@ const REFUSED = "Refused.";
 
 /**
  * A step's answer as the tool gave it. A tool returns a string and the run carries it as JSON, so it can arrive
- * encoded: quotes around it, and every quote inside escaped (`asText` in tool-result.ts).
+ * encoded: quotes around it, and every quote inside escaped (`asText` in tool-result.ts). Read without the notes OpenBot
+ * wrote onto it for the model (`withoutOpenBotNotes`, shared/openbot-notes.ts).
  */
 export function toolAnswer(text: string): string {
-  const trimmed = text.trim();
+  const trimmed = withoutOpenBotNotes(text).trim();
   if (!trimmed.startsWith('"')) return trimmed;
   try {
     const parsed: unknown = JSON.parse(trimmed);
@@ -135,6 +137,8 @@ export type AppAccess = {
   granted: boolean;
   ownerGrants: BotApp["ownerGrants"];
   givenByOwner: boolean;
+  /** The web app's `teammatesUse`: whose account people it's shared with use. Undefined from an older OpenBot. */
+  teammatesUse?: string | null;
   needsConnect: boolean;
   connectedAt: string | null;
   requestKind: BotApp["requestKind"];
@@ -160,6 +164,9 @@ export function appAccessOf(app: BotApp): AppAccess {
     granted: app.granted,
     ownerGrants: app.ownerGrants,
     givenByOwner: app.givenByOwner,
+    ...(app.teammatesUse !== undefined
+      ? { teammatesUse: app.teammatesUse }
+      : {}),
     needsConnect: app.needsConnect,
     connectedAt: app.connectedAt,
     requestKind: app.requestKind,
@@ -256,6 +263,24 @@ export function namesAnAdmin(
     access.state === "shared_not_connected" ||
     access.state === "shared_not_approved"
   );
+}
+
+/**
+ * The web app's `ownAccountsWords` (app/src/components/bot-profile/own-accounts-notice.tsx): the apps a Bot uses on
+ * each person's own account, said on the Sharing screen. Null where it holds none, or the server doesn't say.
+ */
+export function ownAccountsWords(
+  apps: readonly Pick<AppAccess, "displayName" | "teammatesUse">[],
+): string | null {
+  const own = apps.filter((app) => app.teammatesUse === "own");
+  if (own.length === 0) return null;
+  const titles = own.map((app) => app.displayName);
+  const listed =
+    titles.length < 2
+      ? titles.join("")
+      : `${titles.slice(0, -1).join(", ")} and ${titles.at(-1)}`;
+  const accounts = own.length === 1 ? "account" : "accounts";
+  return `People who use this Bot use their own ${listed} ${accounts}. It asks each of them first.`;
 }
 
 /** The web app's `appAccessSentence`. */
@@ -819,7 +844,10 @@ export const NOTE_LENGTH = 500;
 export const CONSENT_CHOICES = [
   { decision: "allow_once", label: "Allow once" },
   { decision: "allow_always", label: "Always allow for this Bot" },
-  { decision: "allow_all_team_bots", label: "Always allow for all Team Bots" },
+  {
+    decision: "allow_all_team_bots",
+    label: "Always allow for all shared Bots",
+  },
   { decision: "skip", label: "Skip" },
 ] as const;
 export type ConsentDecision = (typeof CONSENT_CHOICES)[number]["decision"];
@@ -829,7 +857,7 @@ export function consentAnswered(chosen: ConsentDecision): string {
     : chosen === "allow_once"
       ? "Allowed once. Ask the Bot to try again."
       : chosen === "allow_all_team_bots"
-        ? "Always allowed for every Team Bot. Ask it to try again."
+        ? "Always allowed for every shared Bot. Ask it to try again."
         : "Always allowed for this Bot. Ask it to try again.";
 }
 

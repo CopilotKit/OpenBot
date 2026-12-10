@@ -146,10 +146,15 @@ const dark: Palette = {
   accent: "oklch(0.33 0.015 252.3)",
   "accent-foreground": "oklch(0.962 0.011 252.1)",
   /*
-   * The kit's destructive (#f6a8af) at its hue and chroma, a shade lighter: its words on a
-   * `destructive/20` hover over a muted row read at 4.5:1, where the kit's own reach 4.29:1.
+   * A red, not a pink. The kit's pale #f6a8af, laid at a tint over these blue-gray surfaces, came
+   * out a violet gray, and every delete confirmation and destructive card lost its red. This one
+   * is as saturated as a red can be while its words still read at 4.5:1 on the page, a card, and
+   * a badge's 10% and 12% tint over a muted row, and on a button's 20% and 25% fill (shadcn's
+   * dark red, oklch(0.704 0.191 22.2), falls to 3.7:1 there). In dark, a destructive or warning
+   * fill is 20%, as shadcn's is, where light's is 10% (docs/design-system.md, "Status fills");
+   * tokens/tests/status-fill.test.ts holds the fill red and its words readable.
    */
-  destructive: "oklch(0.829 0.092 13.4)",
+  destructive: "oklch(0.77 0.135 22)",
   success: "oklch(0.782 0.1307 173)",
   warning: "oklch(0.783 0.156 60.7)",
   "in-progress": "oklch(0.821 0.089 262.1)",

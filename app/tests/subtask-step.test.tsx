@@ -132,12 +132,14 @@ function wrap(parentThreadId: string, transcript: ReactElement) {
 async function draw(
   subtask: RecordedSubtask,
   { settled, busy }: { settled: boolean; busy: boolean },
-  steps: unknown[] = subtask.subagent,
+  /** The subagent's thread; null when the store holds none, as for one that never started. */
+  steps: unknown[] | null = subtask.subagent,
 ) {
-  served.set(
-    await subagentThreadId(subtask.parentThreadId, subtask.call.id),
-    steps,
-  );
+  if (steps)
+    served.set(
+      await subagentThreadId(subtask.parentThreadId, subtask.call.id),
+      steps,
+    );
   return render(
     wrap(
       subtask.parentThreadId,
@@ -365,6 +367,142 @@ test("a subtask its turn left behind says it never finished, and one the server 
   await openWork(refused);
   expect(await refused.findByText("Blocked")).toBeTruthy();
 });
+
+/*
+ * FOUND ON OPENBOT CLOUD, 2026-12-10. A Bot started eight subtasks in one step and the person pressed
+ * Send now, which stops the turn. The runtime answered every call still open
+ * `{"status":"stopped",...}`, and each row said "Didn't finish" in warning colour: one stopped while
+ * it worked, six that had never started. Each way a subtask can end now has its own word, and
+ * "Didn't finish" is said only of a subagent that ran and failed.
+ */
+test("each way a subtask can end has its own word, and only a real failure says it didn't finish", async () => {
+  const threadId = await subagentThreadId(
+    answered.parentThreadId,
+    answered.call.id,
+  );
+  const stoppedByPerson = JSON.stringify({
+    status: "stopped",
+    reason: "stop_requested",
+    message: "Run stopped by user",
+  });
+  const cases: {
+    name: string;
+    result?: string;
+    busy?: boolean;
+    /** The subagent's thread, as the store holds it; undefined when it has none (404). */
+    thread?: unknown[];
+    word: string | RegExp;
+    tone?: "muted" | "warning" | "destructive";
+  }[] = [
+    {
+      name: "running",
+      busy: true,
+      thread: answered.subagent.slice(0, 2),
+      word: "List open tickets · 2 steps",
+    },
+    { name: "finished", result: answered.result, word: "2 steps" },
+    {
+      name: "answered directly",
+      result: JSON.stringify(
+        JSON.stringify({
+          answer: "PONG",
+          threadId,
+          worked: "Answered directly",
+        }),
+      ),
+      word: "Answered directly",
+    },
+    { name: "handed back", result: handedBack.result, word: "Handed back" },
+    {
+      name: "a real failure",
+      result: JSON.stringify(
+        JSON.stringify({
+          error: "The subagent did not finish: The model could not be reached.",
+          threadId,
+          steps: 1,
+        }),
+      ),
+      word: "Didn't finish",
+      tone: "warning",
+    },
+    {
+      name: "stopped while it worked",
+      result: stoppedByPerson,
+      thread: answered.subagent.slice(0, 2),
+      word: "Stopped",
+      tone: "muted",
+    },
+    {
+      name: "never started: no thread",
+      result: stoppedByPerson,
+      word: "Not started",
+      tone: "muted",
+    },
+    {
+      name: "never started: a thread with nothing in it",
+      result: stoppedByPerson,
+      thread: [],
+      word: "Not started",
+      tone: "muted",
+    },
+    {
+      name: "cut off with its server",
+      result: JSON.stringify({
+        status: "error",
+        reason: "missing_terminal_event",
+        message:
+          "The Bot stopped part way because OpenBot restarted. Ask the Bot to carry on.",
+      }),
+      word: "Interrupted",
+      tone: "muted",
+    },
+    {
+      name: "refused",
+      result: JSON.stringify(
+        "Refused. No subagent was started: this answer has started 100 subagents, the most one answer may. Do the rest of the work yourself.",
+      ),
+      word: "Blocked",
+      tone: "destructive",
+    },
+    {
+      name: "an answer nothing here knows",
+      result: JSON.stringify({ report: "Plant garlic in season." }),
+      word: "Ended",
+      tone: "muted",
+    },
+  ];
+  for (const { name, result, busy, thread, word, tone } of cases) {
+    const subtask = { ...answered, result: result ?? answered.result };
+    const view = await draw(
+      subtask,
+      { settled: result !== undefined, busy: busy ?? false },
+      thread ?? (result === stoppedByPerson ? null : answered.subagent),
+    );
+    const subtasks = await view.findByRole("list", { name: "Subtasks" });
+    const line = () =>
+      within(subtasks.querySelector(":scope > li summary") as HTMLElement);
+    // A stopped one says Stopped until its thread is read: read, it must still say so.
+    if (result === stoppedByPerson && thread)
+      await waitFor(() => expect(threadReads).toBeGreaterThan(0));
+    const label = await line().findByText(word, {}, { timeout: 3_000 });
+    if (tone)
+      expect({ name, tone: label.className }).toEqual({
+        name,
+        tone: expect.stringContaining(
+          tone === "muted" ? "text-muted-foreground" : `text-${tone}`,
+        ),
+      });
+    // "Didn't finish" is a real failure's word, and nobody else's.
+    expect({
+      name,
+      didntFinish: view.queryAllByText("Didn't finish").length,
+    }).toEqual({ name, didntFinish: name === "a real failure" ? 1 : 0 });
+    cleanup();
+    forgetOpenedLines();
+    queryClient.clear();
+    served.clear();
+  }
+}, 60_000);
 
 test("subtasks started together are one list of rows while their turn runs, each with its own chevron", async () => {
   // Two calls in one step, neither answered yet: the second row is drawn under the first.

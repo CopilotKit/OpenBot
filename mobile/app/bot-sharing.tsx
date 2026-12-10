@@ -3,6 +3,7 @@ import { Button } from "heroui-native/button";
 import { useState } from "react";
 import { Share, View } from "react-native";
 import { ORGANIZATION_ID } from "../src/api";
+import { listBotApps } from "../src/api/generated/bot-grants/bot-grants";
 import { updateBot } from "../src/api/generated/bots/bots";
 import { getAppsSetting } from "../src/api/generated/organization-settings/organization-settings";
 import {
@@ -14,6 +15,11 @@ import {
   unassignTeamBot,
   unpublishTeamBot,
 } from "../src/api/generated/team-bots/team-bots";
+import {
+  type AppAccess,
+  appAccessOf,
+  ownAccountsWords,
+} from "../src/app-access";
 import { authClient, serverUrl } from "../src/auth";
 import {
   assignChoices,
@@ -46,9 +52,16 @@ import { useBotContext } from "../src/use-bot-context";
 import { useLoad } from "../src/use-load";
 import { usePull } from "../src/use-pull";
 
-/** Where somebody it is published to starts a private conversation with it. */
-const botLink = (botId: string) =>
-  `${serverUrl}/channel/new?agent=${encodeURIComponent(botId)}`;
+/**
+ * Where somebody it is published to starts a private conversation with it, naming the organization
+ * the Bot is in so it opens there for somebody working in another of theirs. The same link as the web
+ * app's and the server's (shared/bot-link.ts `botLinkPath`); keep them alike.
+ */
+const botLink = (botId: string, organizationId?: string) => {
+  const query = new URLSearchParams({ agent: botId });
+  if (organizationId) query.set("organization", organizationId);
+  return `${serverUrl}/channel/new?${query.toString()}`;
+};
 
 /**
  * Who can use a Bot, as the web app's Sharing page: who it is published to (everyone in the
@@ -63,6 +76,8 @@ export default function BotSharingScreen() {
   const context = useBotContext(signedIn);
   const action = useAction();
   const bot = useLoad(queries.bot(botId), signedIn);
+  // The organization the Bot is in, which its link names.
+  const organizations = useLoad(queries.organizations(), signedIn).data;
   const value = bot.data?.bot;
   const published = useLoad(queries.botPublication(botId), signedIn);
   const [assigning, setAssigning] = useState(false);
@@ -89,7 +104,37 @@ export default function BotSharingScreen() {
     },
     signedIn && Boolean(value?.canManage) && !context.personal,
   );
-  const pull = usePull(bot.refresh, published.refresh, shared.refresh);
+  /*
+   * Which of its apps each person it reaches uses on their own account, asked first (`ownAccountsWords`), for its
+   * owner or an admin, as the web app's Sharing page says it. Every page of its apps.
+   */
+  const ownApps = useLoad(
+    {
+      queryKey: ["bots", botId, "apps"],
+      queryFn: async () => {
+        const apps: AppAccess[] = [];
+        let cursor: string | undefined;
+        const seen = new Set<string>();
+        do {
+          const page = await listBotApps(ORGANIZATION_ID, botId, {
+            limit: 100,
+            ...(cursor ? { cursor } : {}),
+          });
+          apps.push(...page.apps.map(appAccessOf));
+          if (cursor) seen.add(cursor);
+          cursor = page.nextCursor ?? undefined;
+        } while (cursor && !seen.has(cursor));
+        return apps;
+      },
+    },
+    signedIn && (Boolean(value?.mine) || context.admin) && !context.personal,
+  );
+  const pull = usePull(
+    bot.refresh,
+    published.refresh,
+    shared.refresh,
+    ownApps.refresh,
+  );
   if (!session && !isPending) return <Redirect href="/" />;
   if (!value || published.data === undefined)
     return (
@@ -138,6 +183,7 @@ export default function BotSharingScreen() {
     (shared.data?.pending ?? []).map((request) => request.serverId),
   );
   const assigned = teamBot?.assignedGroups ?? [];
+  const ownAccounts = ownAccountsWords(ownApps.data ?? []);
 
   return (
     <ScrollScreen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
@@ -148,6 +194,11 @@ export default function BotSharingScreen() {
       <Notice
         message={action.error || bot.error || published.error || shared.error}
       />
+      {ownAccounts ? (
+        <Text tone="muted" className="px-1 text-sm">
+          {ownAccounts}
+        </Text>
+      ) : null}
       <Section title="Published">
         {teamBot ? (
           <Rows>
@@ -180,7 +231,11 @@ export default function BotSharingScreen() {
                 <Button
                   size="sm"
                   variant="secondary"
-                  onPress={() => void Share.share({ message: botLink(botId) })}
+                  onPress={() =>
+                    void Share.share({
+                      message: botLink(botId, organizations?.currentId),
+                    })
+                  }
                 >
                   Share link
                 </Button>

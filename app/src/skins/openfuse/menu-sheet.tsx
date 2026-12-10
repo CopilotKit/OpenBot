@@ -30,7 +30,9 @@ import {
   openCommandMenu,
   useBeforeCommandNavigate,
 } from "@/components/navigation/command-menu";
+import { InputGroupAddon } from "@/components/ui/input-group";
 import { Item, ItemContent, ItemTitle } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   openSignedOutPage,
@@ -52,6 +54,7 @@ import { useNavigationItems } from "@/lib/navigation";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
+import { fuseSearchBox, fuseSearchIcon } from "./bots-sheet";
 import { useFuse } from "./context";
 import { MainChatLink, NewChatLink } from "./links";
 import {
@@ -130,19 +133,17 @@ export function MenuSheet({ onClose }: { onClose: () => void }) {
             New group
           </FuseLinkButton>
         </div>
-        <label className="relative block">
-          <IconSearch
-            aria-hidden="true"
-            className="-translate-y-1/2 pointer-events-none absolute top-1/2 left-4 size-4 text-muted-foreground"
-          />
-          <input
-            aria-label="Search conversations"
-            className="min-h-[45px] w-full rounded-[19px] border border-border bg-card py-3 pr-4 pl-10 text-[16px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-[var(--openfuse-focus)]"
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search conversations"
-            value={search}
-          />
-        </label>
+        <SearchInput
+          aria-label="Search conversations"
+          className={fuseSearchBox}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search conversations"
+          value={search}
+        >
+          <InputGroupAddon className={fuseSearchIcon}>
+            <IconSearch aria-hidden="true" />
+          </InputGroupAddon>
+        </SearchInput>
         {channels.isPending ? null : channels.error ? (
           <ErrorNotice
             error={loadFailureText(

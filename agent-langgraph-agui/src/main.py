@@ -187,7 +187,11 @@ def _chatgpt_auth_file(store: str) -> Path:
     return path
 
 
-def _retries(provider: str) -> dict:
+# The header a caller that retries its own model calls sends OpenBot's model gateway.
+OWN_RETRIES_HEADER = "x-openbot-retries"
+
+
+def _retries(provider: str, *, headers: bool = True) -> dict:
     """The model client's own retries, switched off: this engine asks again itself.
 
     Each provider's integration retries a failed call on its own (`max_retries`: two for OpenAI and
@@ -197,8 +201,24 @@ def _retries(provider: str) -> dict:
     server retries itself (`openbotSendOnce`) is asked once there.
 
     `langchain-google-genai` reads `max_retries=0` as "Google's default" and 1 as one attempt.
+
+    AND EVERY CALL SAYS SO (`x-openbot-retries: own`), so OpenBot's model gateway, wherever a base
+    URL points at it, passes the provider's answer through rather than asking it again as well: the
+    gateway retries by the same shared policy for a caller that doesn't say this. As the TypeScript
+    engine does (`ownRetriesFetch` in agent-langgraph-ts/src/models.ts). A provider reached directly
+    ignores the header. Not on the ChatGPT plan's client (`headers=False`), whose backend is
+    chatgpt.com and never the gateway, nor on a provider the gateway never serves (Bedrock, Cohere).
     """
-    return {"max_retries": 1 if provider == "google_genai" else 0}
+    kwargs = {"max_retries": 1 if provider == "google_genai" else 0}
+    # Only the integrations that can reach the gateway, each by its own keyword for extra headers.
+    name = {
+        "openai": "default_headers",
+        "anthropic": "default_headers",
+        "google_genai": "additional_headers",
+    }.get(provider)
+    if headers and name:
+        kwargs[name] = {OWN_RETRIES_HEADER: "own"}
+    return kwargs
 
 
 def _model(plan_models=None):
@@ -272,7 +292,7 @@ def _model(plan_models=None):
             # The Codex backend is the Responses API, so `reasoning.effort`; `_ChatOpenAICodex`
             # inherits `ChatOpenAI.reasoning` and sends it as it is.
             **({"reasoning": {"effort": run.effort}} if run.effort else {}),
-            **_retries("openai"),
+            **_retries("openai", headers=False),
         )
 
     _normalize_openai_base_url()

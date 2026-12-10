@@ -47,6 +47,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   Select,
   SelectContent,
@@ -302,7 +303,7 @@ function People({ team, canEdit }: { team: TeamSummary; canEdit: boolean }) {
         the first page. Shown once there is somebody to search, or something typed.
       */}
       {search || query || rows.length > 0 ? (
-        <Input
+        <SearchInput
           aria-label="Search people in this team"
           className="mt-4"
           maxLength={SEARCH_MAX}
