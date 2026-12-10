@@ -795,7 +795,7 @@ export async function releaseManifestDigest(manifest: string) {
  *   POST /enroll/v1/approvals                        EnrollmentApproval        -> 200 EnrollmentPreview   (Clerk session JWT)
  *   POST /enroll/v1/approvals/{userCode}/confirm     (no body)                 -> 204                    (Clerk session JWT)
  *   POST /enroll/v1/certificates                     CertificateRequest        -> 201 CertificateIssued
- *   GET  /enroll/v1/installs/{installId}/status      (Bearer enrollment or status token) -> InstallStatus
+ *   GET  /enroll/v1/installs/{installId}/status      (Bearer status token, or an unused enrollment token) -> InstallStatus
  *
  * And on OpenBot's internal status port, for the agent alone:
  *
@@ -971,6 +971,24 @@ export const CertificateIssued = z.strictObject({
 });
 export type CertificateIssued = z.infer<typeof CertificateIssued>;
 
+/**
+ * The header on a token poll and a status read from an OpenBot server that keeps whatever status
+ * token the service hands it. The service then gives that server's status token a shorter life and
+ * replaces it before it expires: a status read answers with the new token and its expiry
+ * (`InstallStatus.statusToken`, `statusTokenExpiresAt`), and the token it replaced keeps working
+ * until the new one is first used or a short overlap ends, so an answer lost on the way never locks
+ * the server out. A server from before it sends no header, keeps its token as it is, and never gets
+ * the two fields, which it would refuse: it reads InstallStatus strictly.
+ */
+export const STATUS_TOKEN_ROTATION_HEADER = "openbot-status-token-rotation";
+/** The one value `STATUS_TOKEN_ROTATION_HEADER` carries. */
+export const STATUS_TOKEN_ROTATION_VERSION = "1";
+
+/** Whether a request's `STATUS_TOKEN_ROTATION_HEADER` says its server keeps a replaced status token. */
+export function rotatesStatusToken(header: string | null | undefined) {
+  return header?.trim() === STATUS_TOKEN_ROTATION_VERSION;
+}
+
 /** 5. What OpenBot's screen shows once the admin has run the helm command. */
 export const InstallStatus = z.strictObject({
   enrolled: z.boolean(),
@@ -984,6 +1002,14 @@ export const InstallStatus = z.strictObject({
   window: MaintenanceWindow.optional(),
   /** The last heartbeat's `upgrades`, when the agent sends it. */
   upgrades: z.enum(UPGRADES).optional(),
+  /**
+   * The status token that replaces the one this read was made with: the server keeps it in place of
+   * the old one and sends it from then on. Only to a server that sent `STATUS_TOKEN_ROTATION_HEADER`,
+   * and only when the service replaced the token on this read.
+   */
+  statusToken: bearerSecret.optional(),
+  /** When `statusToken` expires. Sent with it, and only with it. */
+  statusTokenExpiresAt: isoTime.optional(),
 });
 export type InstallStatus = z.infer<typeof InstallStatus>;
 
