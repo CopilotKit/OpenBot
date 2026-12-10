@@ -495,7 +495,9 @@ describe("a Bot's Proactivity at a phone's size", () => {
       heldBack: [],
     };
     expect(wakeWords(look.wake)).toBe("Looked.");
-    expect(lookLine(look).description).toBe("Looked. Read 4 items. Cost no look.");
+    expect(lookLine(look).description).toBe(
+      "Looked. Read 4 items. Cost no look.",
+    );
     expect(
       wakeUpLine({
         eventName: " ",

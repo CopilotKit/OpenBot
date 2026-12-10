@@ -123,7 +123,9 @@ test("the looks, newest first: how each ended, what woke it and what it cost, an
   const row = (id: string) =>
     looks.querySelector<HTMLElement>(`[data-look="${id}"]`)?.textContent ?? "";
   // Woken by what Inbox raised, and the item it held back from Inbox, not raised yet.
-  expect(row("look-held")).toContain("Looked because Inbox reported something.");
+  expect(row("look-held")).toContain(
+    "Looked because Inbox reported something.",
+  );
   const held = looks.querySelector('[data-held-item="held-lunch"]');
   expect(held?.textContent).toContain("Lunch with Dana moved to 1pm");
   expect(held?.textContent).not.toContain("Raised anyway");
@@ -132,7 +134,9 @@ test("the looks, newest first: how each ended, what woke it and what it cost, an
     "Cost no look. It was part of its Chief of Staff's round.",
   );
   expect(row("look-round")).toContain("Counted as 1 look.");
-  expect(row("look-round")).toContain("Read 5 items from Gmail and 2 from Google Calendar.");
+  expect(row("look-round")).toContain(
+    "Read 5 items from Gmail and 2 from Google Calendar.",
+  );
   // A skipped look says why, and costs nothing.
   expect(row("look-capped")).toContain("It used its looks for the day.");
   expect(row("look-capped")).toContain("Cost no look.");
