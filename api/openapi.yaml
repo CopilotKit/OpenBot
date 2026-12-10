@@ -35539,6 +35539,22 @@ components:
         botBrowserSignIns:
           type: boolean
           description: Whether this OpenBot lists the sites a person signed a Bot's browser in to, and signs it out of one (listBotBrowserSignIns, signOutOfBotBrowserSite). Absent from a server older than it, where neither is offered.
+        goalEventSources:
+          type: array
+          description: 'The event sources whose events this OpenBot matches to a goal''s subscriptions: what a screen may offer under "When something happens". Events from any other source reach a goal only through a trigger registered on it (createGoalTrigger), or not at all, so a subscription to one never wakes the goal. Absent from a server older than it, where only github is matched.'
+          items:
+            type: string
+            x-extensible-enum:
+              - manual
+              - slack
+              - github
+              - schedule
+              - connector
+              - webhook
+              - linear
+              - sentry
+              - pagerduty
+              - email
         computerStepsByReference:
           type: boolean
           description: 'Whether a computer step (runComputerStep) may be sent by reference: its run, its call and the call''s arguments, without the conversation, which the server reads from what it kept of the run. Absent or false, send the whole conversation, as an OpenBot from before this answers any other body with VALIDATION_ERROR.'
@@ -43907,7 +43923,7 @@ components:
     GoalSubscription:
       type: object
       additionalProperties: false
-      description: A kind of event that wakes the goal.
+      description: A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.
       required:
         - source
         - eventType
