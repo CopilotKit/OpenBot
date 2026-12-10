@@ -623,4 +623,13 @@ export const ALLOWED: Allowed[] = [
  * Today's calls made by hand that are moving onto the API. Each change that moves one deletes its
  * entry here; the test then fails if the call is still made by hand.
  */
-export const TEMPORARY: Temporary[] = [];
+export const TEMPORARY: Temporary[] = [
+  {
+    file: "mobile/src/proactivity-reads.ts",
+    what: "/api/v2/organizations/{}",
+    rule: "temporary",
+    why: "OpenBot Mobile's reads of Proactivity 2's Tasks list, wake events, looks, morning brief and apps, written against the build doc's draft contracts before their specs land, and asked only where deployment offers them",
+    until:
+      "S3, S4, S5 and S6's specs (tasks.yaml, proactivity-events.yaml, proactivity-activity.yaml, chief-of-staff.yaml) land in proactivity-2 and these calls move to the generated client",
+  },
+];
