@@ -166,6 +166,7 @@ import {
   RECONNECTED,
   RECONNECTING,
   Retries,
+  type RunMode,
 } from "./retry.ts";
 import {
   signatureOf,
@@ -241,6 +242,11 @@ export type RunContext = {
    * always, but for a run the server retries itself (`openbotSendOnce`).
    */
   retries: boolean;
+  /**
+   * Whether anybody watches the run: one nobody watches (a routine, a task) waits out a provider's
+   * longer wait (`forwardedProps.openbotUnattended`, `shared/model-retry.ts`).
+   */
+  mode: RunMode;
   /**
    * A try that broke while it was writing a call was asked again: the half-written call is in the
    * caller's thread, and the run ends with a MESSAGES_SNAPSHOT that holds only what the step made.
@@ -716,7 +722,7 @@ async function answer(state: StateType, config: RunnableConfig) {
       )
     : new Map<number, string>();
   // This step's tries, and what it has put on the person's screen across them (`retry.ts`).
-  const tries = new Retries();
+  const tries = new Retries(run.mode);
   const carry: Carry = {
     messageId: randomUUID(),
     textOpen: false,
@@ -1285,6 +1291,7 @@ export async function runAgent(
       emit,
       signal: options.signal,
       retries: !choice.sendOnce,
+      mode: props.openbotUnattended === true ? "unattended" : "attended",
       brokeMidCall: false,
       usage,
       log,
