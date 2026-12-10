@@ -65,6 +65,17 @@
  * reads it (`setSystemTime(START)`, then `setSystemTime(START + 51 * 60_000)`), or use fake timers
  * and `jest.advanceTimersByTime(…)`.
  *
+ * A SCREEN'S WORDS FOR A FIXED DATE, ON THE REAL CLOCK. A screen says a date relative to now ("last
+ * used 2 days ago"). A test whose data writes its dates out (`"2026-12-04T10:00:00.000Z"`, in the
+ * test or a module it imports from beside it) and asserts those words without pinning the clock
+ * passes on the day it is written and fails a week later, when the screen says "last week": on 10
+ * Dec 2026, app/tests/settings-tool-cards-mine.test.tsx (fixed by #3438). It is flagged as DATED:
+ * a query by a screen's words, or its text read off, that says "ago", "yesterday", "tomorrow", "last
+ * week", "in 3 hours" and the like, in a file (with what it imports beside it) that writes a date
+ * out, makes none off the real clock, pins no clock, and does not give those words as data itself.
+ * What a test does instead: pin the clock near the data's dates (`setSystemTime(NOW)`), or make the
+ * data off the clock the screen reads (`new Date(Date.now() - 2 * DAY)`).
+ *
  * THE ALLOW-LIST is checked both ways: a new offence fails, and so does a listed one that has since
  * been fixed, so the list only shrinks.
  */
@@ -86,7 +97,8 @@ export type Role =
   | "two-sided"
   | "race"
   | "watchdog"
-  | "cross-clock";
+  | "cross-clock"
+  | "dated";
 export type Offence = {
   file: string;
   line: number;
@@ -480,6 +492,105 @@ export function crossClocksIn(file: string, source: string): Offence[] {
   return found;
 }
 
+/**
+ * Words that say a time relative to now: "2 days ago", "yesterday", "last week", "in 3 hours". A
+ * screen says these off the real clock, so the words for a fixed date change as the days go by.
+ */
+const RELATIVE =
+  /\b(?:ago|yesterday|tomorrow|(?:last|next) (?:week|month|year)|in (?:\d+|an?) (?:seconds?|minutes?|hours?|days?|weeks?|months?|years?))\b/i;
+/**
+ * A line that asserts what a screen says: a query by its words, or its text read off. Not a
+ * formatter called with the `now` the test hands it (`relativeTime(at, now)`), which is the test's
+ * own clock.
+ */
+const ASSERTS =
+  /\b(?:get|find|query)(?:All)?By(?:Text|Role|Label|LabelText|Title|DisplayValue|PlaceholderText)\s*\(|\b(?:textContent|innerText)\b|\btoHaveTextContent\s*\(/;
+/** Data written relative to the clock the screen reads: `new Date(Date.now() - 5 * 60_000)`. */
+const DATA_FROM_CLOCK = /\bDate\s*\.\s*now\s*\(\s*\)|\bnew\s+Date\s*\(\s*\)/;
+/** A date written out: "2026-12-05T22:00:00.000Z", "2026-12-05", `Date.UTC(2026, …)`, `new Date(2026, …)`. */
+const FIXED_DATE =
+  /["'`]\d{4}-[01]\d-[0-3]\d(?:[T ][\d:.]+(?:Z|[+-]\d\d:?\d\d)?)?["'`]|\bDate\s*\.\s*UTC\s*\(\s*\d{4}\b|\bnew\s+Date\s*\(\s*\d{4}\s*,/;
+/** The modules a file imports from beside it: `./calls`, `../support/clock`. */
+const RELATIVE_IMPORT = /\b(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g;
+
+/**
+ * DATED: a screen's words for a fixed date, asserted on the real clock. The test's data carries dates
+ * written out (in the test or a module it imports from beside it), the screen says them relative to
+ * now ("last used 2 days ago"), and the test asserts those words without pinning the clock. On the
+ * day it was written it passed; a week later the screen said "last week" and nothing matched
+ * (app/tests/settings-tool-cards-mine.test.tsx, 10 Dec 2026, fixed by #3438). What a test does
+ * instead: pin the clock near the data's dates (`setSystemTime(NOW)`), or write the data relative
+ * to the clock the screen reads.
+ *
+ * `imported` is the source of each module the file imports from beside it: the dates are often in
+ * a calls or fixture file, and a helper there may pin the clock for it.
+ */
+export function datedIn(
+  file: string,
+  source: string,
+  imported: string[] = [],
+): Offence[] {
+  const stripped = stripComments(source);
+  const beside = imported.map(stripComments);
+  const all = [stripped, ...beside];
+  if (all.some((text) => FAKE_CLOCK.test(text))) return [];
+  if (!all.some((text) => FIXED_DATE.test(text))) return [];
+  // Its dates are made off the same clock the screen reads, so their words hold any day.
+  if (all.some((text) => DATA_FROM_CLOCK.test(blankLiterals(text)))) return [];
+  const code = blankLiterals(stripped);
+  const contexts = contextsOf(code, stripped);
+  const found: Offence[] = [];
+  const lines = stripped.split("\n");
+  /*
+   * Words the test puts in its data itself are the data, read back: a conversation titled "Last
+   * year" is shown as it is, any day.
+   */
+  const given = (phrase: string) =>
+    lines.some(
+      (line) =>
+        !ASSERTS.test(line) &&
+        line.toLowerCase().includes(phrase.toLowerCase()),
+    );
+  let at = 0;
+  for (const [index, line] of lines.entries()) {
+    const said = RELATIVE.exec(line);
+    if (said && ASSERTS.test(line) && !given(said[0]))
+      found.push({
+        file,
+        line: index + 1,
+        role: "dated",
+        matcher: said[0].toLowerCase(),
+        expression: squash(line),
+        context: contextAt(contexts, at + said.index),
+      });
+    at += line.length + 1;
+  }
+  return found;
+}
+
+/** The sources of the modules `file` imports from beside it, as far as they can be read. */
+function importedBeside(file: string, source: string): string[] {
+  const out: string[] = [];
+  for (const m of stripComments(source).matchAll(RELATIVE_IMPORT)) {
+    const base = join(file, "..", m[1]);
+    for (const candidate of [
+      base,
+      ...[".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs"].map(
+        (ext) => base + ext,
+      ),
+      ...["index.ts", "index.tsx"].map((name) => join(base, name)),
+    ]) {
+      try {
+        out.push(readFileSync(candidate, "utf8"));
+        break;
+      } catch {
+        // Not this one: a directory, or another extension.
+      }
+    }
+  }
+  return out;
+}
+
 const REPO = join(import.meta.dir, "..");
 /** Directories that hold no test source of ours. */
 const SKIP = new Set([
@@ -527,6 +638,7 @@ export function scanTree(root: string, from = root): Offence[] {
       ...offencesIn(rel, source),
       ...racesIn(rel, source),
       ...crossClocksIn(rel, source),
+      ...datedIn(rel, source, importedBeside(file, source)),
     ];
   });
 }
@@ -853,6 +965,65 @@ test("fires after a minute", () => {
 });
 `,
   );
+  // The shape of app/tests/settings-tool-cards-mine.test.tsx before #3438: a browser's last use
+  // written out in a calls file beside the test, and the card's "… ago" asserted on the real clock.
+  fixture(
+    "dated/tests/cards.calls.ts",
+    `export const browsers = [
+  { label: "Chrome on a Mac", connectedAt: "2026-11-12T09:00:00.000Z", lastUsedAt: "2026-12-04T10:00:00.000Z" },
+];
+`,
+  );
+  fixture(
+    "dated/tests/cards.test.tsx",
+    `import { browsers } from "./cards.calls";
+test("what you've connected is listed", async () => {
+  const view = draw(browsers);
+  expect(
+    view.getByText(/^Connected .+ from OpenBot, last used .+ ago$/),
+  ).toBeTruthy();
+});
+`,
+  );
+  // The same card, each way that holds any day: the clock pinned near the data's dates; the data
+  // made off the clock the card reads; and words the data gives itself, read back.
+  fixture(
+    "clean/tests/cards-pinned.test.tsx",
+    `import { setSystemTime } from "bun:test";
+import { browsers } from "./cards.calls";
+test("what you've connected is listed", async () => {
+  setSystemTime(new Date("2026-12-06T12:00:00.000Z"));
+  const view = draw(browsers);
+  expect(view.getByText(/last used .+ ago$/)).toBeTruthy();
+  setSystemTime();
+});
+`,
+  );
+  fixture(
+    "clean/tests/cards.calls.ts",
+    `export const browsers = [
+  { label: "Chrome on a Mac", connectedAt: "2026-11-12T09:00:00.000Z", lastUsedAt: "2026-12-04T10:00:00.000Z" },
+];
+`,
+  );
+  fixture(
+    "clean/tests/cards-from-now.test.tsx",
+    `const browsers = [
+  { connectedAt: "2026-11-12T09:00:00.000Z", lastUsedAt: new Date(Date.now() - 2 * 86_400_000).toISOString() },
+];
+test("what you've connected is listed", async () => {
+  expect(draw(browsers).getByText("last used 2 days ago")).toBeTruthy();
+});
+`,
+  );
+  fixture(
+    "clean/tests/titled.test.tsx",
+    `const conversation = { title: "Last year", createdAt: "2025-10-01T10:00:00.000Z" };
+test("a conversation shows its title", async () => {
+  expect(await draw(conversation).findByText("Last year")).toBeTruthy();
+});
+`,
+  );
 });
 
 afterAll(() => {
@@ -908,6 +1079,13 @@ test("a frozen clock pinned at a real reading is seen, through a name, inline, a
   ]);
 });
 
+test("a screen's words for a fixed date asserted on the real clock are seen, with the dates in a file beside the test", () => {
+  const hits = scanTree(FIXTURES).filter((o) => o.file.startsWith("dated/"));
+  expect(hits.map((o) => [o.file, o.line, o.role, o.matcher])).toEqual([
+    ["dated/tests/cards.test.tsx", 5, "dated", "ago"],
+  ]);
+});
+
 test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll's sleep, a race of events, a page's script and a constant pin are nothing", () => {
   expect(
     report(
@@ -915,14 +1093,21 @@ test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll
         (o) =>
           !o.file.startsWith("deep/") &&
           !o.file.startsWith("racing/") &&
-          !o.file.startsWith("pinned/"),
+          !o.file.startsWith("pinned/") &&
+          !o.file.startsWith("dated/"),
       ),
     ),
   ).toEqual([]);
   expect(testFiles(FIXTURES).map((f) => f.slice(FIXTURES.length + 1))).toEqual([
     "clean/pinned.test.ts",
     "clean/steady.test.ts",
+    "clean/tests/cards-from-now.test.tsx",
+    "clean/tests/cards-pinned.test.tsx",
+    "clean/tests/cards.calls.ts",
+    "clean/tests/titled.test.tsx",
     "clean/waits.test.ts",
+    "dated/tests/cards.calls.ts",
+    "dated/tests/cards.test.tsx",
     "deep/flaky.test.ts",
     "fake/clock.test.ts",
     "pinned/tests/clock-helper.ts",
