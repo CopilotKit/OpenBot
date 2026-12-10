@@ -57,10 +57,10 @@ const byName = (one: AgentProfile, other: AgentProfile) =>
  * `fuseSearchIcon`.
  */
 export const fuseSearchBox =
-  "h-auto min-h-[45px] rounded-[19px] border-border bg-card hover:border-border has-[[data-slot=input-group-control]:focus-visible]:border-[var(--openfuse-focus)] has-[[data-slot=input-group-control]:focus-visible]:ring-0 [&>input]:h-auto [&>input]:py-3 [&>input]:text-[16px]";
+  "h-auto min-h-[45px] rounded-[19px] border-border bg-card hover:border-border has-[[data-slot=input-group-control]:focus-visible]:border-[var(--openfuse-focus)] has-[[data-slot=input-group-control]:focus-visible]:ring-0 [&>input]:h-auto [&>input]:py-3 [&>input]:text-[16px] [&>input]:leading-(--text-sm--line-height)";
 
-/** The search icon's place in `fuseSearchBox`: 16px in, the words 8px after it. */
-export const fuseSearchIcon = "pr-0.5 pl-4";
+/** The search icon's place in `fuseSearchBox`: 16px in from the outer edge, the words 8px after it. */
+export const fuseSearchIcon = "pr-0.75 pl-3.75";
 
 /**
  * Who sits at the centre of the frame. This look has one agent; OpenBot has a roster, so this is the

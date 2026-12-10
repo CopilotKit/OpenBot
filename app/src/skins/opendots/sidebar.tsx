@@ -476,7 +476,7 @@ function RecentChats({
           <SearchInput
             aria-label="Search conversations"
             autoFocus
-            className="h-8 rounded-[9px] bg-background [&>input]:h-full [&>input]:text-[13px]"
+            className="h-8 rounded-[9px] bg-background [&>input]:h-full max-md:[&>input]:text-[13px]"
             onChange={(event) => setSearch(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Escape") closeSearch();

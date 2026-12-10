@@ -367,7 +367,7 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
         aria-expanded="true"
         aria-label="Search pages, Bots and conversations"
         autoComplete="off"
-        className="h-12 shrink-0 rounded-none border-x-0 border-t-0 border-border bg-transparent pr-1.5 hover:border-border has-[[data-slot=input-group-control]:focus-visible]:border-border has-[[data-slot=input-group-control]:focus-visible]:ring-0 [&>input]:h-full"
+        className="h-auto shrink-0 rounded-none border-x-0 border-t-0 border-border bg-transparent pr-1.5 hover:border-border has-[[data-slot=input-group-control]:focus-visible]:border-border has-[[data-slot=input-group-control]:focus-visible]:ring-0 [&>input]:h-12"
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={onKeyDown}
         placeholder="Search pages, Bots and conversations"
