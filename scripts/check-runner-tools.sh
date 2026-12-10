@@ -21,6 +21,8 @@ for tool in "$@"; do
   fi
 done
 if [ "${#missing[@]}" -gt 0 ]; then
+  # The runner image smoke run reports what is missing in its runner-image issue.
+  if [ -n "${RUNNER_TOOLS_MISSING:-}" ]; then echo "${missing[*]}" > "$RUNNER_TOOLS_MISSING"; fi
   echo "::error::The runner image $image has no ${missing[*]}, which this job runs. Install it in the job, or run something the image lists (github.com/actions/runner-images)."
   exit 1
 fi
