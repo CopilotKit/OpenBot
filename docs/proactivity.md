@@ -14,8 +14,8 @@ main menu, above Bots, with a count of what needs you.
 
 Proactivity has one switch for all your Bots: open **Chief of Staff** in the main menu, press
 **Settings**, and use **Proactivity from all your Bots**. Settings → Notifications has a row that says
-whether it is on and opens it. On, your Bots check what they can read and tell you when something needs you, at most once an
-hour. Off, none of them look, and each Bot's proactive checks are kept for when you turn it back on.
+whether it is on and opens it. On, your Bots check what they can read, and your Chief of Staff tells
+you when something needs you, on its schedule. Off, none of them look, and each Bot's proactive checks are kept for when you turn it back on.
 
 In the team edition an admin sets proactivity for everybody, under Admin → Routines. When an admin
 turns it off for you, the switch says so and can't be changed.
@@ -150,8 +150,8 @@ conversation. Your Chief of Staff is yours alone; nobody else's Bot can read or 
 
 On its schedule, a morning brief at 8:00 your time on weekdays, then every 4 hours, unless you
 choose another, it has the Bots it covers look, drops what doesn't need you, and raises the rest in
-one place: its **Tasks** tab, under **Needs you**, also on the Bots page. It also looks when a Bot
-that reports to it raised something, at most once an hour.
+one place: its **Tasks** tab, under **Needs you**, also on the Bots page. Between those, it also
+looks when a Bot that reports to it raised something, with no more than one extra look in an hour.
 One look asks up to 8 Bots; the rest wait for the next.
 
 Its schedule is the one schedule for every Bot that reports to it: those Bots look when it runs,
@@ -166,8 +166,8 @@ for it. That gives it no access you hadn't already given OpenBot.
 
 It watches what is in flight in OpenBot itself: open tasks, approvals waiting on you, hand-offs
 between Bots that stalled, routines and checks that failed, and apps whose connection broke. A task
-that finishes or stalls, and the rest of these, wake it between looks, at most once an hour, and it
-decides what reaches you.
+that finishes or stalls, and the rest of these, wake it between looks (no more than one extra look
+in an hour), and it decides what reaches you.
 
 It never acts for you. Anything it suggests asks you first. It is an ordinary Bot, private to you,
 and you can talk to it in its conversation like any other. By default it is the Bot OpenBot makes for

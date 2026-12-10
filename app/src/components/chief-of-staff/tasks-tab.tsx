@@ -29,7 +29,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import type { TaskListEntry } from "@/lib/api/generated/model";
-import { lookNowMutationOptions } from "@/lib/chief-of-staff/mutations";
 import {
   type ChiefOfStaffAnswer,
   chiefOfStaffCoverageQueryOptions,
@@ -52,6 +51,7 @@ import {
   ChiefOfStaffFrame,
   clockTime,
   type useChiefOfStaff,
+  useLookNow,
 } from "./page-frame";
 
 type Page = ReturnType<typeof useChiefOfStaff>;
@@ -494,7 +494,7 @@ function TasksEmpty({
   chief: Configured | null;
   noBots: boolean;
 }) {
-  const look = useMutation(lookNowMutationOptions(queryClient));
+  const look = useLookNow();
   if (noBots)
     return (
       <PageEmpty
@@ -541,25 +541,15 @@ function TasksEmpty({
       <PageEmpty
         action={
           chief ? (
-            <div className="flex flex-col items-center gap-2">
-              <Button
-                disabled={look.isPending}
-                onClick={() => look.mutate(chief.checkInId)}
-                size="sm"
-                variant="outline"
-              >
-                {look.isPending ? "Starting…" : "Look now"}
-              </Button>
-              {look.error ? (
-                <p className="text-destructive text-xs" role="alert">
-                  {failureSaid(look.error)}
-                </p>
-              ) : look.data && !look.data.queued && look.data.why ? (
-                <p className="text-muted-foreground text-xs" role="status">
-                  {look.data.why}
-                </p>
-              ) : null}
-            </div>
+            // Its answer is a toast, as the header's is (`useLookNow`): nothing here moves.
+            <Button
+              disabled={look.isPending}
+              onClick={() => look.press(chief.checkInId)}
+              size="sm"
+              variant="outline"
+            >
+              {look.isPending ? "Starting…" : "Look now"}
+            </Button>
           ) : null
         }
         icon={IconCircleCheck}

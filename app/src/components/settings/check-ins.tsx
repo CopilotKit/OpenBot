@@ -1,3 +1,7 @@
+import {
+  CHIEF_OF_STAFF_DEFAULT,
+  scheduleWords,
+} from "@openbot/shared/chief-of-staff-schedule";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
@@ -8,6 +12,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
+import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { failureSaid, unavailableSaid } from "@/lib/load-failure";
 import { proactiveAllowedQueryOptions } from "@/lib/proactive";
 import {
@@ -31,6 +36,15 @@ import { queryClient } from "@/query-client";
 export function CheckInsSection() {
   const preferences = useUserPreferences();
   const allowed = useQuery(proactiveAllowedQueryOptions());
+  /*
+   * How often it looks is the person's own Chief of Staff schedule, or the one default until there is
+   * one, never a cadence written here: this row said "at most once an hour" while Schedule said every
+   * 4 hours (found on the test box, Proactivity 2).
+   */
+  const chief = useQuery(chiefOfStaffQueryOptions());
+  const interval =
+    chief.data?.chiefOfStaff?.intervalMinutes ??
+    CHIEF_OF_STAFF_DEFAULT.intervalMinutes;
   const save = useMutation(
     saveUserPreferencesMutationOptions(queryClient, preferences.userId),
   );
@@ -63,7 +77,7 @@ export function CheckInsSection() {
                 {byAdmin
                   ? "Turned off by your admin."
                   : on
-                    ? "On. Your Bots check what they can read and tell you when something needs you, at most once an hour."
+                    ? `On. Your Chief of Staff looks ${scheduleWords(interval)} and tells you when something needs you.`
                     : "Off. None of your Bots look for what needs you."}
               </ItemDescription>
             </ItemContent>

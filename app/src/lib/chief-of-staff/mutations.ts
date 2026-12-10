@@ -270,9 +270,10 @@ export const updateChiefOfStaffInstructionsMutationOptions = (
   });
 
 /**
- * Look now: the Chief of Staff's own check-in run at once, as the header's Look now button asks. The
- * server may skip it (one is already running, or it looked a moment ago); the answer says so in a
- * sentence, which the page shows. Its state is read again behind the screen, so Last looked moves.
+ * Look now: the Chief of Staff's own check-in run at once, as the header's Look now button asks. When
+ * a look is already under way the server starts none and gives that one (`look`), which the page
+ * opens in Chat; one that ran minutes ago is given to open. The answer's sentence is a toast
+ * (`sayLookAnswer`). Its state is read again behind the screen, so Last looked moves.
  */
 export const lookNowMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({

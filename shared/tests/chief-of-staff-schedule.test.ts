@@ -35,6 +35,15 @@ const SURFACES = [
   "app/src/components/chief-of-staff",
   "app/src/lib/chief-of-staff",
   "app/src/components/settings-tools/manage-chief-of-staff-card.tsx",
+  // Settings' Proactivity row and where what proactivity found is sent (found on the test box:
+  // "at most once an hour" there, every 4 hours on Schedule).
+  "app/src/components/settings/check-ins.tsx",
+  "app/src/components/settings/update-routing.tsx",
+  "app/src/components/bot-profile/attention.tsx",
+  "app/src/components/proactivity",
+  "docs/routines.md",
+  "mobile/app/notification-settings.tsx",
+  "api/openapi/notifications.yaml",
   "mobile/src/proactivity.ts",
   "mobile/src/chief-of-staff.tsx",
   "mobile/app/chief-of-staff.tsx",
@@ -78,6 +87,11 @@ describe("the Chief of Staff's default timing", () => {
       "How often it runs, in minutes. Left out, every hour.",
       "On its schedule, every hour unless you choose another, it looks.",
       "On by default, at 9:00 in the person's time zone, Monday to Friday.",
+      // Settings' Proactivity row, and a Bot tool, on the test box: a cadence of their own.
+      "On. Your Bots check what they can read and tell you when something needs you, at most once an hour.",
+      "What your Bots' proactivity found, at most once an hour, every Bot in one message.",
+      '"apps, and brings them what needs them, every hour or on the",\\n"schedule they choose."',
+      "how often it looks, in minutes: 60 (every hour, the default), 240 (every 4 hours).",
     ])
       expect({ wrong, claims: wrongDefaultClaims(wrong).length }).toEqual({
         wrong,

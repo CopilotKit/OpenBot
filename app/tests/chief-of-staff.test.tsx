@@ -25,6 +25,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChiefOfStaffSection } from "@/components/chief-of-staff/settings-row";
+import { Toaster } from "@/components/ui/toast";
 import type { ProactivityLook, TaskListEntry } from "@/lib/api/generated/model";
 import { authKeys } from "@/lib/auth/queries";
 import { queryClient } from "@/query-client";
@@ -336,6 +337,8 @@ type Server = {
   looks: ProactivityLook[];
   brief: typeof BRIEF;
   proactive: "on" | "off";
+  /** What Run now answers. */
+  run: unknown;
 };
 
 let server: Server;
@@ -354,6 +357,7 @@ beforeEach(() => {
     looks: [],
     brief: { ...BRIEF },
     proactive: "on",
+    run: { queued: true },
   };
   writes = [];
   reads = [];
@@ -508,11 +512,7 @@ function serve() {
       return Response.json(server.state);
     }
     if (path.endsWith("/check-ins/chk_cos/run"))
-      return Response.json({
-        queued: false,
-        skipped: "too_soon",
-        why: "It looked a moment ago. Try again in a few minutes.",
-      });
+      return Response.json(server.run);
     if (path === `${BASE}/schedule` && sent.method === "PATCH") {
       const { intervalMinutes } = sent.body as { intervalMinutes: number };
       server.state = {
@@ -569,6 +569,28 @@ function serve() {
 
 const stub = (name: string) => () => <p>{name}</p>;
 
+/** What the server's Run now answers within ten minutes of a look that ran, and while one runs. */
+const RECENT_LOOK = {
+  queued: false,
+  why: "Looked 3 minutes ago. You can look again in 7 minutes.",
+  look: {
+    runId: "run_recent",
+    startedAt: "2026-12-07T09:57:00Z",
+    conversationId: "c-cos",
+    running: false,
+  },
+};
+const RUNNING_LOOK = {
+  queued: false,
+  why: "Already looking, started 1 minute ago.",
+  look: {
+    runId: "run_now",
+    startedAt: "2026-12-07T09:59:00Z",
+    conversationId: "c-cos",
+    running: true,
+  },
+};
+
 /** The Chief of Staff's routes, its old addresses, and stand-ins for where its links go. */
 function drawn(at: string) {
   const root = createRootRoute({ component: Outlet });
@@ -616,6 +638,7 @@ function drawn(at: string) {
   const view = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router as never} />
+      <Toaster />
     </QueryClientProvider>,
   );
   return { view, router };
@@ -678,8 +701,9 @@ test("while an admin has proactivity off it isn't made, and the page says who tu
   expect(writes).toHaveLength(0);
 });
 
-test("header: the status line, Look now (saying why when the server skips it) and Settings; the tabs, Chat first", async () => {
-  const { view } = drawn("/chief-of-staff/tasks");
+test("header: the status line, Look now and Settings; the tabs, Chat first", async () => {
+  server.run = RECENT_LOOK;
+  const { view, router } = drawn("/chief-of-staff/tasks");
   expect(
     await view.findByRole("heading", { name: "Chief of Staff" }),
   ).toBeTruthy();
@@ -709,11 +733,47 @@ test("header: the status line, Look now (saying why when the server skips it) an
       `${ORGANIZATION_PATH}/check-ins/chk_cos/run`,
     ),
   );
+  // One that ran minutes ago: said in a toast, never under the buttons, with Open to read it.
+  const toast = await within(document.body).findByText(RECENT_LOOK.why);
+  const header = look.closest("[data-slot=page-header]") ?? look.parentElement;
+  expect(header?.textContent).not.toContain(RECENT_LOOK.why);
+  const card = toast.closest("[data-slot=toast]") ?? document.body;
+  fireEvent.click(
+    within(card as HTMLElement).getByRole("button", { name: "Open" }),
+  );
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/chief-of-staff"),
+  );
+});
+
+/*
+ * FOUND ON THE TEST BOX (Proactivity 2): Look now right after a deploy, while a scheduled look ran,
+ * was refused in red text under the buttons ("This Bot checked in less than ten minutes ago"), which
+ * pushed the header down. Now the server gives the look already running and the page opens it in
+ * Chat, with what is happening in a toast. Every Look now (the header's, the empty Tasks tab's)
+ * answers the same way.
+ */
+test("Look now while a look is already running joins it: opens it in Chat and says so, moving nothing", async () => {
+  server.run = RUNNING_LOOK;
+  const { view, router } = drawn("/chief-of-staff/tasks");
+  const empty = await waitFor(() => {
+    const found = view.container.querySelector("[data-empty=nothing]");
+    if (!found) throw new Error("not drawn yet");
+    return found as HTMLElement;
+  });
+  const before = empty.innerHTML;
+  fireEvent.click(within(empty).getByRole("button", { name: "Look now" }));
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/chief-of-staff"),
+  );
   expect(
-    await view.findByText(
-      "It looked a moment ago. Try again in a few minutes.",
+    await within(document.body).findByText(
+      "Already looking, started 1 minute ago.",
     ),
   ).toBeTruthy();
+  // Nothing was refused, and nothing was written into the page for it.
+  expect(within(document.body).queryByRole("alert")).toBeNull();
+  expect(before).not.toContain("Already looking");
 });
 
 test("Tasks, empty: nothing needs you, with when it last looked and Look now", async () => {
