@@ -1,0 +1,628 @@
+#!/usr/bin/env bun
+// scripts/real-clock-bounds.ts
+//
+// THE REAL-CLOCK GUARD, kept once, here (.github/shared-ci.json, "modules"):
+// tests/real-clock-bounds.test.ts holds this repository to it, and another repository that carries
+// this one as a submodule imports it from there, at its pin, and holds itself to it the same way.
+// Each repository says what it scans and what it allows in its own .github/real-clock-bounds.json:
+//
+//   { "roots": ["."], "atLeast": { "app/": 1000 }, "present": ["desktop/", "tests/"],
+//     "allow": [{ "file", "context", "expression", "reason" }] }
+//
+//   bun scripts/real-clock-bounds.ts [--root <repository>]   prints what fails, and exits 1 if any
+/**
+ * NO TEST MAY BOUND A REAL CLOCK THE WAY LOAD CAN BREAK, read off the source rather than run.
+ *
+ * It walks every test in this repository: the web app, OpenBot Desktop, OpenBot Mobile, shared code,
+ * the management agent, the engines, scripts and the root tests.
+ *
+ * On 10 Dec 2026 a voice-call test went red in the merge queue reading 3,059 seconds against a 3,060
+ * minimum. The code was right. The test read the real clock, the call read it again a millisecond
+ * later when it started, and the test then pinned Bun's clock at its own reading plus 51 minutes, so
+ * the call was a millisecond short of 51 minutes. The code was not wrong; the test asserted a
+ * number read off a clock it did not control.
+ *
+ * Two facts decide which of those numbers can be bounded:
+ *
+ *   - LOAD ONLY MAKES ELAPSED TIME BIGGER, and only makes the time remaining to a deadline SMALLER.
+ *     So `Date.now() - started` may be bounded from below (a real wait never ends early) but an
+ *     upper bound on it fails whenever the machine is slow.
+ *   - A TIME THE CODE SCHEDULED, read back against `Date.now()`, depends on how long the test took
+ *     to read it, and on WHICH clock scheduled it. So `scheduledAt - Date.now()` may not be bounded
+ *     either way.
+ *
+ * What a test does instead, as Bun's, Vitest's and Testing Library's guidance all say: move a fake
+ * clock (`jest.useFakeTimers()` / `setSystemTime()` from `bun:test`, https://bun.com/docs/test/dates-times),
+ * inject the clock, bracket the action exactly (`before <= scheduledAt - delay <= after`, on the
+ * clock that scheduled it), or assert the delay the code asked for and the path that ended the wait
+ * rather than how long it took. A test that proves "does not hang" lets a hang meet the test's own
+ * timeout instead of measuring it.
+ *
+ * WHAT IS FLAGGED. A bound matcher (`toBeLessThan`, `toBeLessThanOrEqual`, `toBeGreaterThan`,
+ * `toBeGreaterThanOrEqual`, `toBeCloseTo`) on a value derived from a real clock read (`Date.now()`,
+ * `performance.now()`, `new Date().getTime()`, `Bun.nanoseconds()`, `process.hrtime`), inline or
+ * through a variable assigned in the same file:
+ *   - REMAINING (a clock read on the spot is subtracted: `at - Date.now()`): every bound. Against a
+ *     clock the test read into a name before acting (`at - before`) it is the exact bracket, and
+ *     is not flagged.
+ *   - ELAPSED (the clock comes first: `Date.now() - started`): upper bounds and `toBeCloseTo`.
+ *   - Inside `Math.abs(…)`: every bound, as it bounds both sides.
+ * A file that runs on Bun's fake clock (`useFakeTimers(` or `setSystemTime(`) is not scanned for
+ * these: there `Date.now()` is the test's own.
+ *
+ * THE SAME LIMIT BY ANOTHER NAME: A PROMISE RACED AGAINST A TIMER. `Promise.race([work,
+ * Bun.sleep(2_000)])` asks "did the work finish within two seconds of real time", which is the
+ * bound above with the clock hidden inside a timer, and a loaded runner loses it the same way. It
+ * is flagged in two shapes:
+ *   - RACE: `Promise.race(…)` or `Promise.any(…)` with a timer among its arms (`Bun.sleep(`,
+ *     `setTimeout(`, `scheduler.wait(`), inline or through a name bound to one in the same file
+ *     (`const stuck = new Promise((r) => setTimeout(r, 1_000))`). That includes a race only used
+ *     to bound a cleanup: a stop that can hang is a bug the hook's own timeout should show.
+ *   - WATCHDOG: a hand-made `new Promise((resolve, reject) => …)` that a timer settles AND that
+ *     something else settles too (`setTimeout(() => resolve(false), 5_000)` beside
+ *     `socket.onopen = () => resolve(true)`): the same race, written out by hand.
+ * A promise only a timer settles is a plain sleep, and is not flagged unless it is raced.
+ * What a test does instead: await the thing the code does or says (an event, a log line, a state
+ * change, a latch the test releases), and let a hang meet the test's own timeout. "Not yet" is
+ * asserted on a flag the promise sets when it settles, read after the work it would follow.
+ *
+ * TWO CLOCKS IN ONE TEST: A FAKE CLOCK PINNED FROM A REAL READ. `setSystemTime()` freezes
+ * `Date.now()`. A test that reads the real clock (`const started = Date.now()`), lets the code read
+ * it again, then pins the clock at `started + 51 * 60_000` gives the code a start a millisecond or
+ * more after `started`, so the code sees less time than the test meant: the voice call's 3,059. It
+ * is flagged as CROSS-CLOCK: `setSystemTime(…)` whose argument reads the real clock, inline or
+ * through a name bound to one, in a file not on `jest.useFakeTimers()` (where `Date.now()` is
+ * already the test's own). What a test does instead: pin the clock to a constant before the code
+ * reads it (`setSystemTime(START)`, then `setSystemTime(START + 51 * 60_000)`), or use fake timers
+ * and `jest.advanceTimersByTime(…)`.
+ *
+ * THE ALLOW-LIST is checked both ways: a new offence fails, and so does a listed one that has since
+ * been fixed, so the list only shrinks.
+ */
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+export type Role =
+  | "elapsed"
+  | "remaining"
+  | "two-sided"
+  | "race"
+  | "watchdog"
+  | "cross-clock";
+export type Offence = {
+  file: string;
+  line: number;
+  role: Role;
+  matcher: string;
+  expression: string;
+  context: string[];
+};
+
+const CLOCK =
+  /Date\.now\(\)|performance\.now\(\)|new Date\(\)\.(?:getTime|valueOf)\(\)|Bun\.nanoseconds\(\)|process\.hrtime(?:\.bigint)?\(/;
+const UPPER = new Set(["toBeLessThan", "toBeLessThanOrEqual", "toBeCloseTo"]);
+const LOWER = new Set(["toBeGreaterThan", "toBeGreaterThanOrEqual"]);
+const FAKE_CLOCK = /\b(?:useFakeTimers|setSystemTime)\s*\(/;
+const FAKE_TIMERS = /\buseFakeTimers\s*\(/;
+
+/**
+ * Line and block comments blanked, every other byte position left alone, so line numbers are those
+ * of the real file. Strings are copied through, so a `"// not a comment"` survives.
+ */
+function stripComments(text: string): string {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === "`") {
+      let j = i + 1;
+      while (j < text.length) {
+        if (text[j] === "\\") {
+          j += 2;
+          continue;
+        }
+        if (text[j] === c) {
+          j++;
+          break;
+        }
+        if (c !== "`" && text[j] === "\n") break;
+        j++;
+      }
+      out += text.slice(i, j);
+      i = j;
+    } else if (c === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") {
+        out += " ";
+        i++;
+      }
+    } else if (c === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      const stop = end === -1 ? text.length : end + 2;
+      for (; i < stop; i++) out += text[i] === "\n" ? "\n" : " ";
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
+/** String and template contents blanked (holes kept), so a clock named in a message is not code. */
+function blankLiterals(text: string): string {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const quote = text[i];
+    if (quote !== '"' && quote !== "'" && quote !== "`") {
+      out += quote;
+      i++;
+      continue;
+    }
+    out += quote;
+    let j = i + 1;
+    while (j < text.length && text[j] !== quote) {
+      if (quote !== "`" && text[j] === "\n") break;
+      if (text[j] === "\\") {
+        out += "  ";
+        j += 2;
+        continue;
+      }
+      if (quote === "`" && text[j] === "$" && text[j + 1] === "{") {
+        const end = closerOf(text, j + 1);
+        const stop = end < 0 ? text.length : end + 1;
+        out += text.slice(j, stop);
+        j = stop;
+        continue;
+      }
+      out += text[j] === "\n" ? "\n" : " ";
+      j++;
+    }
+    if (text[j] === quote) {
+      out += quote;
+      j++;
+    }
+    i = j;
+  }
+  return out;
+}
+
+const OPEN: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
+function closerOf(code: string, open: number): number {
+  const stack: string[] = [];
+  for (let i = open; i < code.length; i++) {
+    const c = code[i];
+    if (OPEN[c]) stack.push(OPEN[c]);
+    else if (c === ")" || c === "]" || c === "}") {
+      if (stack.pop() !== c) return -1;
+      if (stack.length === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function lineOf(code: string, index: number): number {
+  let n = 1;
+  for (let i = 0; i < index; i++) if (code[i] === "\n") n++;
+  return n;
+}
+
+/** The top-level `a - b` of an expression, if it has one: [left, right]. */
+function topLevelMinus(expr: string): [string, string] | null {
+  let depth = 0;
+  for (let i = 0; i < expr.length; i++) {
+    const c = expr[i];
+    if (OPEN[c]) depth++;
+    else if (c === ")" || c === "]" || c === "}") depth--;
+    else if (
+      c === "-" &&
+      depth === 0 &&
+      expr[i + 1] !== "-" &&
+      expr[i - 1] !== "-" &&
+      expr[i + 1] !== "=" &&
+      expr.slice(0, i).trim() !== ""
+    )
+      return [expr.slice(0, i), expr.slice(i + 1)];
+  }
+  return null;
+}
+
+/** The end of the expression that starts at `from`: the first top-level `;` or `,`, or its closer. */
+function expressionEnd(code: string, from: number): number {
+  let depth = 0;
+  for (let i = from; i < code.length; i++) {
+    const c = code[i];
+    if (OPEN[c]) depth++;
+    else if (c === ")" || c === "]" || c === "}") {
+      if (depth === 0) return i;
+      depth--;
+    } else if (depth === 0 && (c === ";" || c === ",")) return i;
+  }
+  return code.length;
+}
+
+/** Formatting is not identity: whitespace and a trailing comma before a closer go. */
+const squash = (s: string) => s.replace(/\s+/g, "").replace(/,([)\]}])/g, "$1");
+
+const word = (name: string) =>
+  new RegExp(`(?<![\\w$.])${name.replace(/\$/g, "\\$")}(?![\\w$])`);
+
+const ASSIGNMENT =
+  /(?:\b(?:const|let|var)\s+|(?<![\w$.=!<>])(?=[A-Za-z_$][\w$]*\s*=[^=>]))([A-Za-z_$][\w$]*)\s*(?::[^=;]*)?=(?!=|>)/g;
+
+/** Names bound to a bare real-clock read: `const started = Date.now()`. */
+function clockNamesIn(code: string): Set<string> {
+  const names = new Set<string>();
+  for (const m of code.matchAll(ASSIGNMENT)) {
+    const from = (m.index as number) + m[0].length;
+    const expr = code.slice(from, expressionEnd(code, from));
+    if (new RegExp(`^\\s*(?:${CLOCK.source})[^-+*/]*$`).test(expr))
+      names.add(m[1]);
+  }
+  return names;
+}
+
+export function offencesIn(file: string, source: string): Offence[] {
+  const stripped = stripComments(source);
+  if (FAKE_CLOCK.test(stripped)) return [];
+  const code = blankLiterals(stripped);
+  if (!CLOCK.test(code)) return [];
+
+  // Names bound to a bare clock read (`const started = Date.now()`), and names bound to a
+  // difference involving one, with its role.
+  const clockNames = new Set<string>();
+  const derived = new Map<string, Role>();
+  const roleOf = (expr: string): Role | null => {
+    const e = expr.trim();
+    const mentions = (s: string) =>
+      CLOCK.test(s) || [...clockNames].some((n) => word(n).test(s));
+    if (/\bMath\.abs\s*\(/.test(e) && CLOCK.test(e)) return "two-sided";
+    let inner = e;
+    while (inner.startsWith("(") && closerOf(inner, 0) === inner.length - 1)
+      inner = inner.slice(1, -1).trim();
+    const parts = topLevelMinus(inner);
+    if (parts) {
+      const [left, right] = parts;
+      if (mentions(left)) return "elapsed";
+      // `at - Date.now()` read after the fact is remaining time. `at - before`, against a clock
+      // read the test took BEFORE the action, is the exact bracket and is left alone.
+      if (CLOCK.test(right)) return "remaining";
+    }
+    // A name derived from one, used again: `took / 1000`, `wait`, or carried out in an object
+    // under its own name and read back as a property (`return { answerMs }`, `opening.answerMs`).
+    for (const [name, role] of derived)
+      if (
+        new RegExp(`(?<![\\w$])${name.replace(/\$/g, "\\$")}(?![\\w$])`).test(e)
+      )
+        return role;
+    return null;
+  };
+  for (const m of code.matchAll(ASSIGNMENT)) {
+    const from = (m.index as number) + m[0].length;
+    const expr = code.slice(from, expressionEnd(code, from));
+    if (new RegExp(`^\\s*(?:${CLOCK.source})[^-+*/]*$`).test(expr)) {
+      clockNames.add(m[1]);
+      continue;
+    }
+    const role = roleOf(expr);
+    if (role) derived.set(m[1], role);
+  }
+
+  const contexts = contextsOf(code, stripped);
+
+  const found: Offence[] = [];
+  for (const m of code.matchAll(/\bexpect\s*\(/g)) {
+    const open = (m.index as number) + m[0].length - 1;
+    const close = closerOf(code, open);
+    if (close < 0) continue;
+    const chain = /^((?:\s*\.\s*[A-Za-z_$][\w$]*)+)\s*\(/.exec(
+      code.slice(close + 1),
+    );
+    if (!chain) continue;
+    const parts = chain[1]
+      .split(".")
+      .map((p) => p.trim())
+      .filter(Boolean);
+    const matcher = parts[parts.length - 1];
+    if (!UPPER.has(matcher) && !LOWER.has(matcher)) continue;
+    const subject = code.slice(open + 1, close).split(",")[0];
+    const role = roleOf(subject);
+    if (!role) continue;
+    if (role === "elapsed" && LOWER.has(matcher)) continue;
+    const argClose = closerOf(code, close + chain[0].length);
+    found.push({
+      file,
+      line: lineOf(code, m.index as number),
+      role,
+      matcher,
+      expression: squash(
+        stripped.slice(
+          m.index as number,
+          argClose < 0 ? close + 1 : argClose + 1,
+        ),
+      ),
+      context: contextAt(contexts, m.index as number),
+    });
+  }
+  return found;
+}
+
+type Context = { start: number; end: number; name: string };
+/** Each `describe`/`test`/`it` block's span and its name, as written. */
+function contextsOf(code: string, stripped: string): Context[] {
+  const contexts: Context[] = [];
+  for (const m of code.matchAll(
+    /(?<![.\w$])(?:describe|test|it)(?:\s*\.\s*\w+)*\s*\(/g,
+  )) {
+    const open = (m.index as number) + m[0].length - 1;
+    const end = closerOf(code, open);
+    if (end < 0) continue;
+    // The first argument, cut where the blanked code has its first top-level comma, so a comma
+    // inside the quoted name does not cut it short.
+    const firstEnd = expressionEnd(code, open + 1);
+    const name = stripped
+      .slice(open + 1, firstEnd)
+      .trim()
+      .replace(/\s+/g, " ");
+    contexts.push({ start: m.index as number, end, name });
+  }
+  return contexts;
+}
+const contextAt = (contexts: Context[], at: number) =>
+  contexts.filter((c) => c.start <= at && c.end >= at).map((c) => c.name);
+
+/** A real timer: Bun's sleep, a `setTimeout` (global or `node:timers/promises`), or `scheduler.wait`. */
+const TIMER =
+  /\bBun\s*\.\s*sleep\s*\(|\bsetTimeout\s*\(|\bscheduler\s*\.\s*wait\s*\(/;
+
+/** Promises raced against a timer, and hand-made promises a timer settles beside something else. */
+export function racesIn(file: string, source: string): Offence[] {
+  const stripped = stripComments(source);
+  const code = blankLiterals(stripped);
+  if (!TIMER.test(code)) return [];
+  const contexts = contextsOf(code, stripped);
+  const found: Offence[] = [];
+  const offence = (
+    at: number,
+    end: number,
+    role: Role,
+    matcher: string,
+  ): Offence => ({
+    file,
+    line: lineOf(code, at),
+    role,
+    matcher,
+    expression: squash(stripped.slice(at, end + 1)),
+    context: contextAt(contexts, at),
+  });
+
+  // Names bound to a timer, or to something built on one: `const stuck = new Promise((r) =>
+  // setTimeout(r, 1_000))`, `const closeOf = (closed) => Promise.race([closed, Bun.sleep(5_000)])`.
+  const timerNames = new Set<string>();
+  for (const m of code.matchAll(
+    /(?:\b(?:const|let|var)\s+)([A-Za-z_$][\w$]*)\s*(?::[^=;]*)?=(?!=|>)/g,
+  )) {
+    const from = (m.index as number) + m[0].length;
+    if (TIMER.test(code.slice(from, expressionEnd(code, from))))
+      timerNames.add(m[1]);
+  }
+  const timed = (text: string) =>
+    TIMER.test(text) || [...timerNames].some((n) => word(n).test(text));
+
+  for (const m of code.matchAll(/\bPromise\s*\.\s*(race|any)\s*\(/g)) {
+    const open = (m.index as number) + m[0].length - 1;
+    const close = closerOf(code, open);
+    if (close < 0) continue;
+    if (timed(code.slice(open + 1, close)))
+      found.push(offence(m.index as number, close, "race", `Promise.${m[1]}`));
+  }
+
+  for (const m of code.matchAll(/\bnew\s+Promise\s*(?:<[^()]*?>)?\s*\(/g)) {
+    const open = (m.index as number) + m[0].length - 1;
+    const close = closerOf(code, open);
+    if (close < 0) continue;
+    const executor = code.slice(open + 1, close);
+    const head =
+      /^\s*(?:async\s*)?(?:\(\s*([A-Za-z_$][\w$]*)?\s*(?::[^,)]*)?(?:,\s*([A-Za-z_$][\w$]*))?[^)]*\)|([A-Za-z_$][\w$]*))\s*(?::[^=]*)?=>/.exec(
+        executor,
+      );
+    if (!head) continue;
+    const settlers = [head[1] ?? head[3], head[2]].filter(
+      (n): n is string => !!n,
+    );
+    if (settlers.length === 0) continue;
+    const body = executor.slice(head[0].length);
+    const bodyAt = open + 1 + head[0].length;
+    const settles = (text: string) => settlers.some((n) => word(n).test(text));
+    let rest = body;
+    const timers: [number, number][] = [];
+    for (const t of body.matchAll(/\bsetTimeout\s*\(/g)) {
+      const tOpen = (t.index as number) + t[0].length - 1;
+      const tClose = closerOf(body, tOpen);
+      if (tClose < 0) continue;
+      // Only the callback: `setTimeout(resolve, ms, "waited")` or `setTimeout(() => reject(…), ms)`.
+      const callback = body.slice(tOpen + 1, expressionEnd(body, tOpen + 1));
+      if (!settles(callback)) continue;
+      timers.push([t.index as number, tClose]);
+      rest =
+        rest.slice(0, t.index as number) +
+        " ".repeat(tClose + 1 - (t.index as number)) +
+        rest.slice(tClose + 1);
+    }
+    if (timers.length === 0 || !settles(rest)) continue;
+    for (const [from, to] of timers)
+      found.push(offence(bodyAt + from, bodyAt + to, "watchdog", "setTimeout"));
+  }
+  return found.sort((a, b) => a.line - b.line);
+}
+
+/** A frozen clock pinned at a real reading: `setSystemTime(started + 51 * 60_000)`. */
+export function crossClocksIn(file: string, source: string): Offence[] {
+  const stripped = stripComments(source);
+  if (FAKE_TIMERS.test(stripped)) return [];
+  const code = blankLiterals(stripped);
+  if (!/\bsetSystemTime\s*\(/.test(code)) return [];
+  const names = clockNamesIn(code);
+  const real = (text: string) =>
+    CLOCK.test(text) || [...names].some((n) => word(n).test(text));
+  const contexts = contextsOf(code, stripped);
+  const found: Offence[] = [];
+  for (const m of code.matchAll(/\bsetSystemTime\s*\(/g)) {
+    const open = (m.index as number) + m[0].length - 1;
+    const close = closerOf(code, open);
+    if (close < 0 || !real(code.slice(open + 1, close))) continue;
+    found.push({
+      file,
+      line: lineOf(code, m.index as number),
+      role: "cross-clock",
+      matcher: "setSystemTime",
+      expression: squash(stripped.slice(m.index as number, close + 1)),
+      context: contextAt(contexts, m.index as number),
+    });
+  }
+  return found;
+}
+
+/** Directories that hold no test source of ours. */
+const SKIP = new Set([
+  "node_modules",
+  "dist",
+  "build",
+  "target",
+  "gen",
+  "Pods",
+  "fixtures",
+]);
+const TEST_FILE = /\.(?:test|spec)\.(?:[cm]?[jt]sx?)$/;
+const SOURCE = /\.(?:[cm]?[jt]sx?)$/;
+
+/**
+ * Every test file, and every helper beside them in a `tests` or `test` directory: a clock pinned in
+ * a shared helper (app/tests/query-clock.ts) is the same offence in every test that uses it.
+ */
+export function testFiles(root: string, inTests = false): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (SKIP.has(entry.name) || entry.name.startsWith(".")) continue;
+    const full = join(root, entry.name);
+    if (entry.isDirectory())
+      out.push(
+        ...testFiles(
+          full,
+          inTests || entry.name === "tests" || entry.name === "test",
+        ),
+      );
+    else if (
+      TEST_FILE.test(entry.name) ||
+      (inTests && SOURCE.test(entry.name) && !entry.name.endsWith(".d.ts"))
+    )
+      out.push(full);
+  }
+  return out.sort();
+}
+
+export function scanTree(root: string, from = root): Offence[] {
+  return testFiles(root).flatMap((file) => {
+    const rel = file.slice(from.length + 1);
+    const source = readFileSync(file, "utf8");
+    return [
+      ...offencesIn(rel, source),
+      ...racesIn(rel, source),
+      ...crossClocksIn(rel, source),
+    ];
+  });
+}
+
+export type Allowed = Pick<Offence, "file" | "context" | "expression"> & {
+  /** Why it stays: why this site truly cannot change. */
+  reason: string;
+};
+export const key = (o: Pick<Offence, "file" | "context" | "expression">) =>
+  JSON.stringify([o.file, o.context, o.expression]);
+
+export function unmatched<
+  T extends Pick<Offence, "file" | "context" | "expression">,
+>(
+  candidates: T[],
+  baseline: Pick<Offence, "file" | "context" | "expression">[],
+): T[] {
+  const remaining = new Map<string, number>();
+  for (const b of baseline)
+    remaining.set(key(b), (remaining.get(key(b)) ?? 0) + 1);
+  return candidates.filter((c) => {
+    const n = remaining.get(key(c)) ?? 0;
+    if (n === 0) return true;
+    remaining.set(key(c), n - 1);
+    return false;
+  });
+}
+
+export const report = (offences: Offence[]) =>
+  offences.map(
+    (o) => `${o.file}:${o.line}  (${o.role}, ${o.matcher})  ${o.expression}`,
+  );
+
+/** A repository's own settings for the guard (.github/real-clock-bounds.json). */
+export type Config = {
+  /** The folders scanned, from the repository's root ("." for all of it). */
+  roots: string[];
+  /** The fewest test files under each path prefix, so a walk that reaches nothing says so. */
+  atLeast?: Record<string, number>;
+  /** Path prefixes that must hold at least one test file. */
+  present?: string[];
+  /** The standing offenders, each with why: checked both ways, so the list only shrinks. */
+  allow: Allowed[];
+};
+
+export const CONFIG = ".github/real-clock-bounds.json";
+
+export function readConfig(root: string): Config {
+  return JSON.parse(readFileSync(join(root, CONFIG), "utf8")) as Config;
+}
+
+/**
+ * Every finding for a repository: offences not on its allow-list, allowances since fixed, and the
+ * trees its config expects that the walk did not reach.
+ */
+export function check(root: string, config = readConfig(root)) {
+  const roots = config.roots.map((r) => (r === "." ? root : join(root, r)));
+  const scanned = roots
+    .filter((r) => existsSync(r))
+    .flatMap((r) => scanTree(r, root));
+  const files = roots
+    .filter((r) => existsSync(r))
+    .flatMap((r) => testFiles(r))
+    .map((f) => f.slice(root.length + 1));
+  const thin = [
+    ...Object.entries(config.atLeast ?? {})
+      .map(([prefix, least]) => {
+        const found = files.filter((f) => f.startsWith(prefix)).length;
+        return found > least
+          ? ""
+          : `${prefix}: ${found} test files, expected more than ${least}`;
+      })
+      .filter(Boolean),
+    ...(config.present ?? [])
+      .filter((prefix) => !files.some((f) => f.startsWith(prefix)))
+      .map((prefix) => `${prefix}: no test file reached`),
+  ];
+  return {
+    offences: report(unmatched(scanned, config.allow)),
+    stale: unmatched(config.allow, scanned).map((entry) => key(entry)),
+    thin,
+  };
+}
+
+if (import.meta.main) {
+  const at = process.argv.indexOf("--root");
+  const root =
+    at >= 0
+      ? (process.argv[at + 1] ?? process.cwd())
+      : (process.env.CI_ROOT ?? process.cwd());
+  const { offences, stale, thin } = check(root);
+  for (const line of offences)
+    console.log(`A real-clock bound load can break: ${line}`);
+  for (const line of stale)
+    console.log(`Allowed in ${CONFIG} but fixed since: ${line}`);
+  for (const line of thin) console.log(`Too few tests reached: ${line}`);
+  process.exit(offences.length || stale.length || thin.length ? 1 : 0);
+}
