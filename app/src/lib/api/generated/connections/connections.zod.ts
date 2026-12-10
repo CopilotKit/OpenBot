@@ -897,7 +897,7 @@ export const ListConnectedAccountsResponse = zod.object({
           label: zod
             .string()
             .describe(
-              'What the person and their Bots call it, never a number or an id. The identity, such as "jordan (CopilotKit)" or an email address; where the app named nobody, the app and the day it was connected, such as "Slack account connected Dec 9, 2026". Unique among the person\'s accounts at the app.',
+              'What the person and their Bots call it, never a number or an id. The identity, such as "jordan (Acme)" or an email address; where the app named nobody, the app and the day it was connected, such as "Slack account connected Dec 9, 2026". Unique among the person\'s accounts at the app.',
             ),
           isDefault: zod
             .boolean()
