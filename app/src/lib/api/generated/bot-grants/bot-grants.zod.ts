@@ -1015,6 +1015,12 @@ export const ListBotAppsResponse = zod.object({
             .describe(
               "Why the app is turned off, when state is disabled: nobody turned it on, the directory isn't set up here, OpenBot can't read how it connects, or it is missing the OAuth client or the key an administrator adds. Null otherwise.",
             ),
+          cannotConnect: zod
+            .string()
+            .nullish()
+            .describe(
+              "Why nobody can connect the app on this OpenBot, in words to show the person, or null where it can be connected. Set for an app the directory lists that this OpenBot can't connect, such as one that signs in only once OpenBot is registered with it. state is then disabled, and there is no step anybody can take: requestKind and restrictedBy are null. A client shows this sentence and offers no button. Absent from servers before this field: read absent as null.",
+            ),
           accountHolder: zod
             .union([zod.enum(["you", "owner"]), zod.null()])
             .describe(
@@ -1082,7 +1088,7 @@ export const ListBotAppsResponse = zod.object({
               zod
                 .string()
                 .describe(
-                  "Why a step on an app is an administrator's. bot_ownerless: nobody owns the Bot, as with a Bot shared with the whole organization, so only an administrator can give it apps. bot_not_yours: the Bot is somebody else's, so its owner or an administrator gives it apps. app_admins_only: an administrator kept the app to administrators. apps_locked_down: the organization's apps are locked down, so adding and giving apps are an administrator's. owner_apps_off: an administrator's rule, for the organization, a role or a team, stops this person giving apps to their own Bots. needs_admin_setup: the app needs something only an administrator can add, such as a key or an OAuth client. shared_account: the app uses the organization's shared account, which only an administrator connects or opens to more people. A later OpenBot may add reasons; read one you don't know as an administrator's step.",
+                  "Why a step on an app is an administrator's. bot_ownerless: nobody owns the Bot, as with a Bot shared with the whole organization, so only an administrator can give it apps. bot_not_yours: the Bot is somebody else's, so its owner or an administrator gives it apps. app_admins_only: an administrator kept the app to administrators. apps_locked_down: the organization's apps are locked down, so adding and giving apps are an administrator's. owner_apps_off: an administrator's rule, for the organization, a role or a team, stops this person giving apps to their own Bots. needs_admin_setup: the app needs something only an administrator can add, such as a key or an OAuth client. shared_account: the app uses the organization's shared account, which only an administrator connects or opens to more people. app_not_approved: the organization allows only the apps an administrator approved, and this app nobody has added isn't one, so adding it is an administrator's. A later OpenBot may add reasons; read one you don't know as an administrator's step.",
                 ),
               zod.null(),
             ])
@@ -1210,6 +1216,12 @@ export const GetBotAppResponse = zod
       .describe(
         "Why the app is turned off, when state is disabled: nobody turned it on, the directory isn't set up here, OpenBot can't read how it connects, or it is missing the OAuth client or the key an administrator adds. Null otherwise.",
       ),
+    cannotConnect: zod
+      .string()
+      .nullish()
+      .describe(
+        "Why nobody can connect the app on this OpenBot, in words to show the person, or null where it can be connected. Set for an app the directory lists that this OpenBot can't connect, such as one that signs in only once OpenBot is registered with it. state is then disabled, and there is no step anybody can take: requestKind and restrictedBy are null. A client shows this sentence and offers no button. Absent from servers before this field: read absent as null.",
+      ),
     accountHolder: zod
       .union([zod.enum(["you", "owner"]), zod.null()])
       .describe(
@@ -1275,7 +1287,7 @@ export const GetBotAppResponse = zod
         zod
           .string()
           .describe(
-            "Why a step on an app is an administrator's. bot_ownerless: nobody owns the Bot, as with a Bot shared with the whole organization, so only an administrator can give it apps. bot_not_yours: the Bot is somebody else's, so its owner or an administrator gives it apps. app_admins_only: an administrator kept the app to administrators. apps_locked_down: the organization's apps are locked down, so adding and giving apps are an administrator's. owner_apps_off: an administrator's rule, for the organization, a role or a team, stops this person giving apps to their own Bots. needs_admin_setup: the app needs something only an administrator can add, such as a key or an OAuth client. shared_account: the app uses the organization's shared account, which only an administrator connects or opens to more people. A later OpenBot may add reasons; read one you don't know as an administrator's step.",
+            "Why a step on an app is an administrator's. bot_ownerless: nobody owns the Bot, as with a Bot shared with the whole organization, so only an administrator can give it apps. bot_not_yours: the Bot is somebody else's, so its owner or an administrator gives it apps. app_admins_only: an administrator kept the app to administrators. apps_locked_down: the organization's apps are locked down, so adding and giving apps are an administrator's. owner_apps_off: an administrator's rule, for the organization, a role or a team, stops this person giving apps to their own Bots. needs_admin_setup: the app needs something only an administrator can add, such as a key or an OAuth client. shared_account: the app uses the organization's shared account, which only an administrator connects or opens to more people. app_not_approved: the organization allows only the apps an administrator approved, and this app nobody has added isn't one, so adding it is an administrator's. A later OpenBot may add reasons; read one you don't know as an administrator's step.",
           ),
         zod.null(),
       ])
@@ -1403,6 +1415,12 @@ export const ReadBotAppResponse = zod
       .describe(
         "Why the app is turned off, when state is disabled: nobody turned it on, the directory isn't set up here, OpenBot can't read how it connects, or it is missing the OAuth client or the key an administrator adds. Null otherwise.",
       ),
+    cannotConnect: zod
+      .string()
+      .nullish()
+      .describe(
+        "Why nobody can connect the app on this OpenBot, in words to show the person, or null where it can be connected. Set for an app the directory lists that this OpenBot can't connect, such as one that signs in only once OpenBot is registered with it. state is then disabled, and there is no step anybody can take: requestKind and restrictedBy are null. A client shows this sentence and offers no button. Absent from servers before this field: read absent as null.",
+      ),
     accountHolder: zod
       .union([zod.enum(["you", "owner"]), zod.null()])
       .describe(
@@ -1468,7 +1486,7 @@ export const ReadBotAppResponse = zod
         zod
           .string()
           .describe(
-            "Why a step on an app is an administrator's. bot_ownerless: nobody owns the Bot, as with a Bot shared with the whole organization, so only an administrator can give it apps. bot_not_yours: the Bot is somebody else's, so its owner or an administrator gives it apps. app_admins_only: an administrator kept the app to administrators. apps_locked_down: the organization's apps are locked down, so adding and giving apps are an administrator's. owner_apps_off: an administrator's rule, for the organization, a role or a team, stops this person giving apps to their own Bots. needs_admin_setup: the app needs something only an administrator can add, such as a key or an OAuth client. shared_account: the app uses the organization's shared account, which only an administrator connects or opens to more people. A later OpenBot may add reasons; read one you don't know as an administrator's step.",
+            "Why a step on an app is an administrator's. bot_ownerless: nobody owns the Bot, as with a Bot shared with the whole organization, so only an administrator can give it apps. bot_not_yours: the Bot is somebody else's, so its owner or an administrator gives it apps. app_admins_only: an administrator kept the app to administrators. apps_locked_down: the organization's apps are locked down, so adding and giving apps are an administrator's. owner_apps_off: an administrator's rule, for the organization, a role or a team, stops this person giving apps to their own Bots. needs_admin_setup: the app needs something only an administrator can add, such as a key or an OAuth client. shared_account: the app uses the organization's shared account, which only an administrator connects or opens to more people. app_not_approved: the organization allows only the apps an administrator approved, and this app nobody has added isn't one, so adding it is an administrator's. A later OpenBot may add reasons; read one you don't know as an administrator's step.",
           ),
         zod.null(),
       ])

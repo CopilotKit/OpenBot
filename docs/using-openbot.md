@@ -160,6 +160,35 @@ leaves your organization. It goes the same way as the screen's report: to OpenBo
 only, within the same ten reports an hour. A Bot can't send one from a routine or a goal, and where
 bug reporting is turned off it says so and sends nothing.
 
+## Save code changes to GitHub
+
+Any Bot can work on code in a GitHub repository and save what it changed, through your GitHub
+connection. Connect GitHub under **Apps** first; a private repository works if your GitHub account
+can open it. Ask in a conversation, for example "Rebase pull request 214 onto main and point it at
+main". The Bot can:
+
+- **Get a repository or a pull request onto its computer**: a branch, or a pull request with its
+  own commits, as a real git checkout, with the other branches you name beside it (`origin/main`),
+  so it can rebase onto them.
+- **Edit, commit and rebase there**, with git, as it would on any checkout.
+- **Save its commits to a branch on GitHub**, a new branch or one that is already there.
+- **Replace a branch after a rebase.** When the branch on GitHub has commits the Bot's history
+  doesn't, saving overwrites them. The Bot has to ask for this, and the card says how many commits
+  leave the branch and lists them before you answer.
+- **Open a pull request** for the branch, or **change an existing pull request's target branch**,
+  in the same save.
+
+Every save asks you first, on a card that shows the repository, the branch, each commit, the pull
+request change and every file with its lines added and removed. If the branch moved on GitHub after
+you said yes, nothing is saved, and the card says so. Getting code onto the
+Bot's computer is a read and doesn't ask.
+
+The Bot's computer never holds a GitHub sign-in. OpenBot reads the commits from the computer and
+writes them to GitHub as you, the same way GitHub's own tools do. So a Bot never asks you to sign
+it in to GitHub, or to push from a terminal yourself.
+
+It can't yet save to GitLab or Bitbucket.
+
 ## Bring your history from another assistant
 
 Settings → Import brings your conversations, projects and memory over from ChatGPT, Claude or Grok.

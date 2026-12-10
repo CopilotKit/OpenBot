@@ -118,8 +118,35 @@ export function readToolName(given: string, running = false): ToolName {
       : undefined;
     if (words) return { label: running ? words.running : words.done };
   }
+  // OpenBot settings' tools that act on another service, named for what they do there.
+  if (rawServer === SETTINGS_APP) {
+    const tool = rest.join("__");
+    const words = Object.hasOwn(SETTINGS_ELSEWHERE_TOOLS, tool)
+      ? SETTINGS_ELSEWHERE_TOOLS[tool]
+      : undefined;
+    if (words) return { label: running ? words.running : words.done };
+  }
   return appToolName(rawServer ?? "", rest.join("__"));
 }
+
+/**
+ * OpenBot settings' tools that work on another service through the person's own connection to it,
+ * named for the moment and for afterwards: "Saving code to GitHub", "Saved code to GitHub". Read as
+ * any app's tool they said "Save code to github" beside "OpenBot settings", which names neither
+ * GitHub nor the settings they don't change.
+ */
+const SETTINGS_ELSEWHERE_TOOLS: Readonly<
+  Record<string, { running: string; done: string }>
+> = {
+  get_code_from_github: {
+    running: "Getting code from GitHub",
+    done: "Got code from GitHub",
+  },
+  save_code_to_github: {
+    running: "Saving code to GitHub",
+    done: "Saved code to GitHub",
+  },
+};
 
 /** The key of OpenBot's own Routines app (`ALWAYS_ON_APP` on the server). */
 const ROUTINES_APP = "routines";
@@ -355,6 +382,10 @@ function settingsAsk(
       return createBotAsk(args, target);
     case "write_skill":
       return writeSkillAsk(target);
+    case "save_code_to_github":
+      return saveCodeAsk(args, target);
+    case "get_code_from_github":
+      return "get code from GitHub";
     case "manage_bot":
       return manageBotAsk(asked, botNamed(target), templateNamed(target));
     case "report_a_bug":
@@ -717,6 +748,43 @@ function writeSkillAsk(target: unknown): string {
   return change.before.skill
     ? `change your skill /${slug}`
     : `write a new skill, /${slug}`;
+}
+
+/**
+ * What `save_code_to_github` asks to do: "save code to fix/login on GitHub", by the branch its plan
+ * names (`change.after.branch`) or the one asked for. A save that moves the branch off commits on
+ * GitHub says so in the title too, since those commits leave the branch: "…, replacing its history".
+ * The plan says it (`change.after.replaces`); before there is one, asking for it (`replaceHistory`)
+ * does. A saved rule names no branch: "save code to GitHub".
+ */
+function saveCodeAsk(args: unknown, target: unknown): string {
+  const plan =
+    target && typeof target === "object"
+      ? (
+          target as {
+            change?: { after?: { branch?: unknown; replaces?: unknown } };
+          }
+        ).change?.after
+      : undefined;
+  const asked =
+    args && typeof args === "object"
+      ? (args as { branch?: unknown; replaceHistory?: unknown })
+      : {};
+  const branch =
+    typeof plan?.branch === "string" && plan.branch.trim()
+      ? plan.branch.trim()
+      : typeof asked.branch === "string"
+        ? asked.branch.trim()
+        : "";
+  const replaces = plan
+    ? Boolean(plan.replaces)
+    : asked.replaceHistory === true;
+  const where = branch
+    ? `save code to ${branch} on GitHub`
+    : "save code to GitHub";
+  return replaces
+    ? `${where}, replacing ${branch ? "its" : "a branch's"} history`
+    : where;
 }
 
 /** What `share_bot` asks to do, as the Bot's Sharing page says it: "publish Scout". */

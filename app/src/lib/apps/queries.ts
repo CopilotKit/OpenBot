@@ -221,6 +221,12 @@ async function directoryPage(
     {
       source: "directory",
       limit: DIRECTORY_PAGE,
+      /*
+       * And the apps this OpenBot can't connect, last, each saying why (`cannotConnect`), so a person
+       * who looks for one finds it marked not available here, as ChatGPT and Claude mark theirs,
+       * instead of finding nothing or a Connect that can't work.
+       */
+      unavailable: true,
       ...(search ? { search } : {}),
       ...(cursor ? { cursor } : {}),
     },

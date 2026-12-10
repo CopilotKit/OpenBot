@@ -101,6 +101,39 @@ function settingsAsk(
         ? `change your skill /${slug}`
         : `write a new skill, /${slug}`;
     }
+    case "save_code_to_github": {
+      // The branch its plan names (`change.after.branch`) or the one asked for, and whether it
+      // replaces the branch's history (the plan's `replaces`, or `replaceHistory` before a plan).
+      const plan =
+        target && typeof target === "object"
+          ? (
+              target as {
+                change?: { after?: { branch?: unknown; replaces?: unknown } };
+              }
+            ).change?.after
+          : undefined;
+      const asked =
+        args && typeof args === "object"
+          ? (args as { branch?: unknown; replaceHistory?: unknown })
+          : {};
+      const branch =
+        typeof plan?.branch === "string" && plan.branch.trim()
+          ? plan.branch.trim()
+          : typeof asked.branch === "string"
+            ? asked.branch.trim()
+            : "";
+      const replaces = plan
+        ? Boolean(plan.replaces)
+        : asked.replaceHistory === true;
+      const where = branch
+        ? `save code to ${branch} on GitHub`
+        : "save code to GitHub";
+      return replaces
+        ? `${where}, replacing ${branch ? "its" : "a branch's"} history`
+        : where;
+    }
+    case "get_code_from_github":
+      return "get code from GitHub";
     case "update_organization_settings":
       return "change your organization's settings";
     case "manage_people":

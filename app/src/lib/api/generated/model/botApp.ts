@@ -35,6 +35,11 @@ export interface BotApp {
   state: BotAppState;
   /** Why the app is turned off, when state is disabled: nobody turned it on, the directory isn't set up here, OpenBot can't read how it connects, or it is missing the OAuth client or the key an administrator adds. Null otherwise. */
   unavailable: BotAppUnavailable;
+  /**
+   * Why nobody can connect the app on this OpenBot, in words to show the person, or null where it can be connected. Set for an app the directory lists that this OpenBot can't connect, such as one that signs in only once OpenBot is registered with it. state is then disabled, and there is no step anybody can take: requestKind and restrictedBy are null. A client shows this sentence and offers no button. Absent from servers before this field: read absent as null.
+   * @nullable
+   */
+  cannotConnect?: string | null;
   /** Whose own account the actions use for this person: theirs, or on somebody else's shared Bot the owner's, which only the owner can reconnect. Null where no person's own account is used. */
   accountHolder: BotAppAccountHolder;
   /** The first use on the person's own account through somebody else's shared Bot asks them first. state is still ready. */

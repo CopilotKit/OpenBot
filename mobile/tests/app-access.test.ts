@@ -7,6 +7,7 @@ import { expect, test } from "bun:test";
 import type { BotApp } from "../src/api/generated/model";
 import {
   appAccessOf,
+  appAccessSentence,
   appPromptOf,
   asRefused,
   cardPress,
@@ -156,6 +157,31 @@ test("the press is the web app's for each state", () => {
     cardPress(access({ state: "shared_not_approved" }), person),
   ).toBeNull();
   expect(cardPress(access({}), person)).toBeNull();
+});
+
+test("an app nobody can connect here offers no press to anybody, and says why", () => {
+  const said =
+    "DocuSign only allows sign-ins through apps registered with DocuSign. That's DocuSign's rule, not OpenBot's. To use DocuSign here, OpenBot has to be registered with DocuSign first.";
+  const docusign = access({
+    id: "composio-docusign",
+    title: "DocuSign",
+    state: "disabled",
+    unavailable: "absent",
+    cannotConnect: said,
+    requestKind: null,
+    restrictedBy: null,
+  });
+  for (const who of [
+    person,
+    { ...person, admin: true },
+    { ...person, personal: true },
+    { ...person, open: { owner: true } },
+  ])
+    expect(cardPress(docusign, who)).toBeNull();
+  expect(appAccessSentence(docusign, "E-Signature Bot")).toBe(said);
+  expect(appAccessSentence(docusign, "E-Signature Bot", "team", true)).toBe(
+    said,
+  );
 });
 
 test("on somebody else's Bot, connecting their own account sits beside the request", () => {

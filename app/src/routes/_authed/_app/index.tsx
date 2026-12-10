@@ -220,6 +220,8 @@ function RouteComponent() {
   const typed = useRef(false);
   /* The message box's area, which the orb's field behind the page follows. */
   const area = useRef<HTMLDivElement>(null);
+  /* All of Home, where a file let go anywhere goes to the box. */
+  const page = useRef<HTMLDivElement>(null);
   const intro = useHomeIntro();
   /*
    * The placeholder's code, fetched while home is open, so Send draws it at once. It is split into
@@ -356,7 +358,8 @@ function RouteComponent() {
   };
 
   return (
-    <div className="relative flex flex-1 min-h-0 w-full flex-col">
+    // All of Home takes a dropped file, as the box does (`dropArea`).
+    <div className="relative flex flex-1 min-h-0 w-full flex-col" ref={page}>
       {/*
        * The toggle bar floats over the top of the scrolling area rather than above it, so the
        * orb's field runs to the pane's top edge. Drawn above it, the field stopped 80px down
@@ -465,6 +468,7 @@ function RouteComponent() {
                 key={`${restores}:${lockedBot?.id ?? ""}`}
                 // Files wait in the box until the message has a conversation to go to; see `startBehind`.
                 holdsFilesUntilSent
+                dropArea={page}
                 // An unsent first message stays in the box when somebody looks elsewhere: each Bot's
                 // box keeps its own.
                 draftKey={draftKey}
