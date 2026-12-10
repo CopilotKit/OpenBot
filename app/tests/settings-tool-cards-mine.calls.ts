@@ -215,7 +215,11 @@ export const LIST_OUTPUT = {
       via: "web",
       connectedAt: "2026-11-12T09:00:00.000Z",
       recording: false,
-      lastUsedAt: "2026-12-04T10:00:00.000Z",
+      /*
+       * Two days before the test runs, never a fixed day: the card says "last used 2 days ago", and a
+       * fixed day turned into "last week" once the calendar passed it (red on main, 2026-12-10).
+       */
+      lastUsedAt: new Date(Date.now() - 2 * 86_400_000).toISOString(),
     },
   ],
   folders: [
