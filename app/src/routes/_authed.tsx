@@ -62,6 +62,7 @@ import {
   linkedOrganizationOf,
 } from "../lib/organizations/link-organization";
 import { organizationKeys } from "../lib/organizations/queries";
+import { heldConnectReturn } from "../lib/plugins/connect-return";
 import { learnShortenedToolNames } from "../lib/plugins/tool-names";
 import { serviceTermsRequired } from "../lib/service-terms/queries";
 import { SkinAccountSync } from "../skins/account-sync";
@@ -279,7 +280,11 @@ async function guard({ context, location, preload }: GuardArgs) {
    * (lib/onboarding/destination.ts).
    */
   const next = onboardingDestination(location.href);
-  if (needsOnboarding(user) && location.pathname !== "/onboarding") {
+  if (
+    needsOnboarding(user) &&
+    location.pathname !== "/onboarding" &&
+    !onboardingLetsThrough(location, heldConnectReturn())
+  ) {
     if (!preload) forgetSignedIn();
     throw redirect({ to: "/onboarding", search: next ? { next } : {} });
   }
@@ -306,6 +311,7 @@ async function guard({ context, location, preload }: GuardArgs) {
    */
   if (
     !preload &&
+    !needsOnboarding(user) &&
     location.pathname !== "/onboarding" &&
     location.pathname !== "/terms"
   )
@@ -420,4 +426,26 @@ function SkinBotLook({ children }: { children: ReactNode }) {
       {children}
     </BotLookProvider>
   );
+}
+
+/**
+ * The one page the onboarding gate lets through while onboarding is open: where an app's sign-in,
+ * opened in a new tab from Your apps, comes back to.
+ *
+ * A finished sign-in comes back to the app's own page (`/connections/<app>`, nothing in the query),
+ * so that page is let through only in the tab the sign-in was opened in: the tab that holds the
+ * note `useConnectInNewTab` wrote for that app (`held`, lib/plugins/connect-return.ts). A failed
+ * one comes back to the list with `?connected=failed`, and the per-action verifier with
+ * `?authorized=`. Nothing else: the list without a report, another app's page, Settings.
+ */
+export function onboardingLetsThrough(
+  location: { pathname: string; search?: Record<string, unknown> },
+  held: string | null,
+): boolean {
+  if (location.pathname === "/connections") {
+    const search = location.search ?? {};
+    return search.connected !== undefined || search.authorized !== undefined;
+  }
+  const app = /^\/connections\/([^/]+)$/.exec(location.pathname)?.[1];
+  return app !== undefined && held !== null && decodeURIComponent(app) === held;
 }

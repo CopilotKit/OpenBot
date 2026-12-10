@@ -65,6 +65,21 @@ export function forgetConnectReturn(): void {
   }
 }
 
+/**
+ * The app this tab was opened for the sign-in of, without dropping the note: the onboarding gate
+ * asks it to let that app's page through while onboarding is open (`onboardingLetsThrough`).
+ */
+export function heldConnectReturn(): string | null {
+  try {
+    const text = sessionStorage.getItem(KEY);
+    if (text === null) return null;
+    const note = JSON.parse(text) as Partial<Note>;
+    return typeof note.app === "string" ? note.app : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The note this tab was given, dropped as it is read so it can be acted on once. */
 function takeNote(): Note | null {
   try {

@@ -20,6 +20,7 @@ import {
 import { type AppsFixture, answerAppsApi, type TodayServer } from "./apps-api";
 import { answerBotsList } from "./bots-api";
 import {
+  confirmationResponse,
   connectionPage,
   connectionsCall,
   MY_CONNECTIONS_PATH,
@@ -101,6 +102,8 @@ export type OnboardingServer = {
   requests: string[];
   /** The app of each sign-in started, which answers `https://<app>.test/consent`. */
   connects: string[];
+  /** The app of each confirm asked after a sign-in, which records it as connected. */
+  confirms: string[];
 };
 
 export const GENERAL_ASSISTANT = {
@@ -250,6 +253,7 @@ export function serveOnboarding(
     renames: [],
     askFirstChanges: [],
     connects: [],
+    confirms: [],
     accepted: 0,
     failing: new Set(),
     requests: [],
@@ -368,6 +372,9 @@ export function serveOnboarding(
         role: state.user.role,
         active: true,
       });
+      // Nobody's account is being deleted: the gate reads this before anything else.
+      if (path === "/api/v2/people/me/account-deletion" && method === "GET")
+        return NativeResponse.json({ status: "none" });
       if (path === MY_ORGANIZATIONS_PATH && method === "GET") {
         return NativeResponse.json({
           organizations: [organization()],
@@ -388,6 +395,12 @@ export function serveOnboarding(
           return startResponse({
             authorizationUrl: `https://${call.appId}.test/consent`,
           });
+        }
+        if (call?.operation === "confirm" && call.appId) {
+          server.confirms.push(call.appId);
+          if (!state.connected.includes(call.appId))
+            state.connected.push(call.appId);
+          return confirmationResponse(true);
         }
       }
       if (path === MY_CONNECTIONS_PATH && method === "GET") {
