@@ -29,6 +29,7 @@ export * from "./deliveries/deliveries.zod";
 export * from "./destinations/destinations.zod";
 export * from "./devices/devices.zod";
 export * from "./enterprise-history-sync/enterprise-history-sync.zod";
+export * from "./event-wake-ups/event-wake-ups.zod";
 export * from "./follow-ups/follow-ups.zod";
 export * from "./goals/goals.zod";
 export * from "./host-access/host-access.zod";
