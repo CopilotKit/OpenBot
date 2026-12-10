@@ -13,6 +13,14 @@
  * It never rolls back by itself. A promotion that stops after the database may have changed ends
  * in `recovery-required`, which blocks every further upgrade until a person clears it.
  */
+
+import {
+  type IntelligenceManifest,
+  intelligenceIdentityMatches,
+  intelligenceNeedsBackup,
+  parseIntelligenceManifest,
+  planIntelligenceUpgrade,
+} from "../../shared/intelligence-manifest";
 import {
   identityMatches,
   imageParts,
@@ -32,6 +40,7 @@ import {
   type DesiredState,
   type HeldManifest,
   type MaintenanceWindow,
+  type PlatformStatus,
   ROLLBACK_REFUSED_REASON,
   readCommands,
   readDesiredState,
@@ -52,12 +61,14 @@ import {
   ChartRefused,
   Flux,
   type FluxView,
+  type HelmRelease,
   pinnedOf,
   SIGNATURE_CHECK_SECONDS,
 } from "./flux";
 import { operationId, runJob } from "./jobs";
 import {
   DEPLOYMENT,
+  HELM_RELEASE,
   type Kind,
   type Kube,
   KubeApiError,
@@ -66,12 +77,19 @@ import {
 } from "./kube";
 import { internalStatusPins } from "./pins";
 import {
+  certificateRefused,
+  PlatformLink,
+  type PlatformReading,
+  productIsPlatform,
+} from "./platform";
+import {
   type AgentJournal,
   agentUpgradeTarget,
   fillAgentUpgradeJob,
   isAgentJournal,
   jobVerdict,
 } from "./self-upgrade";
+import { runSetUpgrade, type SetJournal } from "./set-upgrade";
 import {
   type AcceptedRelease,
   type AgentState,
@@ -172,6 +190,24 @@ export class ManagementAgent {
   /** The chart Flux last refused for its signature, and when: not checked again at once. */
   private refusedChart: { digest: string; at: number; message: string } | null =
     null;
+  /** Platform mode: Intelligence's internal status port (platform.ts); null otherwise. */
+  readonly platform: PlatformLink | null;
+  /** How CopilotKit's service last took this agent's certificate, for the platform report. */
+  private certificate: "ok" | "refused" | "none" = "none";
+  /** Whether platform mode applied at the last heartbeat (`platformActive`); null before the first. */
+  private platformOn: boolean | null = null;
+  /** Whether the product release rendered in platform mode at the last heartbeat. */
+  private platformRendered: boolean | null = null;
+  /** Whether the platform has answered this agent once: from then on its kept switch applies. */
+  private platformAnswered = false;
+  /** The version of the last signed desired state read: the report's `targetVersion`. */
+  private desiredVersion: string | null = null;
+  /** The state the last reconcile read: what a set it starts moves from. */
+  private lastState: AgentState | null = null;
+  /** Whether the opt-out was logged, so it is said once rather than every minute. */
+  private optedOutSaid = false;
+  /** How often the agent asks the platform whether Intelligence has reached a release. */
+  intelligencePollMs = 5_000;
 
   constructor(
     private readonly agent: ReadyAgent,
@@ -191,6 +227,12 @@ export class ManagementAgent {
     );
     this.flux = new Flux(kube, config);
     this.cluster = new AgentCluster(kube, () => internalIdentity(config));
+    this.platform = config.platform
+      ? new PlatformLink(config.platform, this.store, this.log, this.clock)
+      : null;
+    // Named on every heartbeat, so the service records the install's shape (and signs the
+    // Intelligence chart for an Intelligence agent).
+    client.product = config.set ? "set" : config.product.chart;
   }
 
   private get config() {
@@ -239,6 +281,7 @@ export class ManagementAgent {
     return (
       flux.helmRelease?.spec.suspend === true &&
       !state.suspendedByAgent &&
+      !state.suspendedBySwitch &&
       pinnedOf(flux.ociRepository) !== null
     );
   }
@@ -306,6 +349,33 @@ export class ManagementAgent {
     // The agent's own upgrade carries on across the restart it causes: before the heartbeat, so it
     // reports upgrading rather than a journal that blocks.
     this.resumeAgentUpgrade(view.journal);
+    // Platform mode: the switch, the opt-out and Intelligence's version, from the platform.
+    const platform = (await this.platformActive())
+      ? await this.platform?.read()
+      : null;
+    if (platform?.optedOut) {
+      // Disconnected on the platform: no heartbeat, no command, no upgrade, and never enrolled
+      // again (design 3.2). The platform still hears from the agent, so it shows the state.
+      if (!this.optedOutSaid)
+        this.log(
+          "the platform opted this install out: heartbeats and upgrades stopped",
+          { source: platform.source },
+        );
+      this.optedOutSaid = true;
+      await this.reportPlatform(platform, view.state);
+      return;
+    }
+    this.optedOutSaid = false;
+    if (platform) {
+      await this.applySwitch(platform, view);
+      view = await this.readView();
+      // Said in this heartbeat already: nothing moves while the switch is not on (design 3.1).
+      if (platform.upgrades !== "on" && !this.operation)
+        this.message =
+          platform.upgrades === "off"
+            ? "the platform's update switch is off: no upgrade installs, security fixes included"
+            : "the platform has no update switch value yet: waiting for its first";
+    }
     const heartbeat = await collectHeartbeat({
       config: this.config,
       kube: this.kube,
@@ -313,20 +383,206 @@ export class ManagementAgent {
       helmRelease: view.flux?.helmRelease ?? null,
       upgrade: this.upgradeStatus(view),
       acceptedVersion: view.state.accepted?.version ?? null,
+      ...(platform
+        ? {
+            platform: {
+              reading: platform,
+              accepted: this.client.platformHeartbeat,
+              members: await this.setMembersRunning(view.state),
+            },
+          }
+        : {}),
     });
-    const reply = await this.client.heartbeat(
-      heartbeat,
-      this.held?.sha256 ?? null,
-      // Only an agent that moves its own release asks for the release's agent chart.
-      this.agent.selfUpgrade?.config.chartVersion ?? null,
-    );
+    let reply: Awaited<ReturnType<ManagementClient["heartbeat"]>>;
+    try {
+      reply = await this.client.heartbeat(
+        heartbeat,
+        this.held?.sha256 ?? null,
+        // Only an agent that moves its own release asks for the release's agent chart.
+        this.agent.selfUpgrade?.config.chartVersion ?? null,
+      );
+    } catch (error) {
+      if (certificateRefused(error) && this.certificate !== "refused") {
+        this.certificate = "refused";
+        this.log("the service refused the install's certificate", {
+          error: String(error),
+        });
+      }
+      if (platform) await this.reportPlatform(platform, view.state);
+      throw error;
+    }
+    if (this.certificate !== "ok")
+      this.log("the service accepts the install's certificate", {});
+    this.certificate = "ok";
     // The window and the pause come from the signed desired state too; with none, nothing moves.
     const signed = await this.signedDesired(reply.commands, view.desired);
+    if (signed?.desired) this.desiredVersion = signed.desired.version;
+    // After the desired state is read, so the report names the version it moves to.
+    if (platform) await this.reportPlatform(platform, view.state);
     this.serviceWindow = signed?.window ?? null;
     this.servicePaused = signed?.paused ?? false;
     const handled = await this.handleCommands(reply.commands);
+    // The platform's switch is off (or has no first value yet): nothing moves (design 3.1).
+    if (platform && platform.upgrades !== "on") {
+      this.waitingWindow = false;
+      return;
+    }
     // A command may have changed the state or the HelmRelease (a pause, a resume): read again.
     await this.reconcile(signed, handled ? undefined : view);
+  }
+
+  /**
+   * Whether platform mode applies this heartbeat. `when-product-is-platform`: only once the product
+   * release renders in platform mode, never before; logged when it turns on or off.
+   */
+  private async platformActive() {
+    const settings = this.config.platform;
+    if (!this.platform || !settings) return false;
+    if ((settings.activation ?? "always") === "always") return true;
+    const deployments = await this.kube
+      .list<Parameters<typeof productIsPlatform>[0][number]>(
+        this.config.product.namespace,
+        DEPLOYMENT,
+        `app.kubernetes.io/instance=${this.config.product.releaseName}`,
+      )
+      .catch(() => null);
+    // Unreadable: keep what it was, so a blip neither turns it on nor off.
+    if (deployments === null) return this.platformOn;
+    const rendered = productIsPlatform(
+      deployments,
+      this.config.product.releaseName,
+    );
+    // And the platform answers (now, or once before: its switch is kept). A bundle whose
+    // Intelligence does not serve the platform yet must not be read as a switch that is off, which
+    // would hold the very upgrade that brings a platform that does.
+    const answered =
+      rendered &&
+      (this.platformAnswered ||
+        (await this.store.readPlatform().catch(() => null)) !== null ||
+        (await this.platform?.status()) != null);
+    if (answered) this.platformAnswered = true;
+    const on = rendered && answered;
+    if (on !== this.platformOn || rendered !== this.platformRendered)
+      this.log(
+        on
+          ? "platform mode on: the product release renders in platform mode, and the platform answers"
+          : rendered
+            ? "platform mode waits: the product release renders in platform mode, but the platform does not answer yet"
+            : this.platformOn
+              ? "platform mode off: the product release no longer renders in platform mode"
+              : "platform mode waits: the product release does not render in platform mode yet",
+        {
+          release: this.config.product.releaseName,
+          namespace: this.config.product.namespace,
+        },
+      );
+    this.platformOn = on;
+    this.platformRendered = rendered;
+    return on;
+  }
+
+  /**
+   * A set's products as they run now: each member's server's own word on `/release` (its internal
+   * status Service), else the version the agent last accepted for it; its chart from its
+   * HelmRelease's last release. Empty outside a set.
+   */
+  private async setMembersRunning(state: AgentState) {
+    const products = this.config.set?.products ?? [];
+    return Promise.all(
+      products.map(async (member) => {
+        const identity = await internalIdentity({
+          ...this.config,
+          product: {
+            ...this.config.product,
+            releaseName: member.releaseName,
+            namespace: member.namespace,
+          },
+        });
+        const release = await this.kube
+          .get<HelmRelease>(
+            this.config.agentNamespace,
+            HELM_RELEASE,
+            member.helmRelease,
+          )
+          .catch(() => null);
+        return {
+          version:
+            identity?.version ??
+            state.setAccepted[member.name]?.version ??
+            "unknown",
+          chartVersion:
+            release?.status?.history?.[0]?.chartVersion ?? "unknown",
+        };
+      }),
+    );
+  }
+
+  /** The agent's report to the platform (design 2.4): what it runs and what it last applied. */
+  private async reportPlatform(platform: PlatformReading, state: AgentState) {
+    await this.platform?.report({
+      level: upgradesOn(this.config) ? "managed" : "report",
+      installId: this.config.installId,
+      paused: state.paused || this.servicePaused,
+      optedOut: platform.optedOut,
+      certificate: this.certificate,
+      databaseIdentity: platform.applied?.databaseIdentity ?? null,
+      revision: platform.applied?.revision ?? null,
+      upgrades: platform.applied?.upgrades ?? null,
+      // Only once there is one: a report without it is what every Intelligence takes.
+      ...(this.desiredVersion
+        ? { targetVersion: this.desiredVersion.slice(0, 64) }
+        : {}),
+    });
+  }
+
+  /**
+   * The platform's switch on the product's HelmRelease, as a local pause does it (design 3.2): `off`
+   * suspends it, and `on` lifts a suspension the switch made, unless a pause, a person or a journal
+   * that blocks still holds it. Never while an upgrade runs: the switch stops the next one.
+   */
+  private async applySwitch(platform: PlatformReading, view: TickView) {
+    if (!upgradesOn(this.config) || this.operation || !view.flux?.helmRelease)
+      return;
+    const suspended = view.flux.helmRelease.spec.suspend === true;
+    if (platform.upgrades === "off") {
+      // Held by the switch even when a pause suspended it first, so a resume does not lift it.
+      // A person's suspension is theirs to lift, and stays untouched.
+      if (
+        suspended &&
+        (view.state.suspendedBySwitch || !view.state.suspendedByAgent)
+      )
+        return;
+      if (!suspended) await this.flux.setHelmReleaseSuspended(true);
+      await this.updateState((state) => {
+        state.suspendedBySwitch = true;
+      });
+      this.log("suspended the product: the platform's update switch is off", {
+        helmRelease: view.flux.helmRelease.metadata.name,
+        source: platform.source,
+        alreadySuspended: suspended,
+      });
+      return;
+    }
+    if (platform.upgrades !== "on" || !view.state.suspendedBySwitch) return;
+    const held =
+      view.state.paused ||
+      view.state.suspendedByAgent ||
+      journalBlocks(view.journal) ||
+      pinnedOf(view.flux.ociRepository) === null;
+    if (!held && suspended) await this.flux.setHelmReleaseSuspended(false);
+    await this.updateState((state) => {
+      state.suspendedBySwitch = false;
+    });
+    this.log(
+      held
+        ? "the platform's update switch is on; the product stays suspended for another reason"
+        : "resumed the product: the platform's update switch is on",
+      {
+        helmRelease: view.flux.helmRelease.metadata.name,
+        paused: view.state.paused,
+        journalBlocks: journalBlocks(view.journal),
+      },
+    );
   }
 
   /**
@@ -418,6 +674,10 @@ export class ManagementAgent {
       this.config.product.chart === "bundle"
         ? desired.charts.bundle
         : desired.charts.openbot;
+    if (!chart)
+      throw new Error(
+        `the desired state names no ${this.config.product.chart} chart`,
+      );
     return { manifest, digest: chart.digest };
   }
 
@@ -451,6 +711,10 @@ export class ManagementAgent {
     const desired = signed.desired;
     if (!desired) {
       this.message = null;
+      return;
+    }
+    if (this.config.product.chart === "intelligence") {
+      await this.reconcileIntelligence(desired, state, view.flux);
       return;
     }
     let candidate: { manifest: ReleaseManifest; digest: string };
@@ -1216,6 +1480,510 @@ export class ManagementAgent {
     }
   }
 
+  // --- a standalone Intelligence (design 2.5, v1) ----------------------------------------------
+
+  /**
+   * Moves a standalone Intelligence towards the signed desired state. Its upgrade manifest
+   * (shared/intelligence-manifest.ts) decides the upgrade path, the backup and the recovery; its
+   * internal status port, not an OpenBot server, says which release runs and how far it migrated.
+   */
+  private async reconcileIntelligence(
+    desired: DesiredState,
+    state: AgentState,
+    flux: FluxView | null,
+  ) {
+    const chart = desired.charts.intelligence;
+    let candidate: IntelligenceManifest;
+    try {
+      if (!chart)
+        throw new Error("the desired state names no Intelligence chart");
+      if (
+        (await releaseManifestDigest(desired.releaseManifest)) !==
+        desired.releaseManifestSha256
+      )
+        throw new Error(
+          "the release manifest does not match releaseManifestSha256",
+        );
+      candidate = parseIntelligenceManifest(
+        JSON.parse(desired.releaseManifest),
+      );
+      if (candidate.version !== desired.version)
+        throw new Error(
+          `the Intelligence manifest is ${candidate.version}, not ${desired.version}`,
+        );
+    } catch (error) {
+      this.message = `desired release refused: ${error instanceof Error ? error.message : error}`;
+      return;
+    }
+    const release: AcceptedRelease = {
+      version: desired.version,
+      manifest: desired.releaseManifest,
+      digest: chart.digest,
+    };
+    if (this.chartRefused(release.digest)) return;
+    if (desired.members && this.config.set && state.accepted) {
+      this.lastState = state;
+      await this.reconcileSet(desired, candidate, release, state);
+      return;
+    }
+    if (state.accepted?.digest === release.digest) {
+      const pinned = flux
+        ? pinnedOf(flux.ociRepository)
+        : await this.flux.pinnedDigest();
+      this.message =
+        pinned === release.digest
+          ? null
+          : `Intelligence ${release.version} is accepted but Flux is pinned to ${pinned ?? "nothing"}: recover as the journal says`;
+      return;
+    }
+    if (
+      state.accepted &&
+      olderRelease(desired.version, state.accepted.version)
+    ) {
+      this.message = `downgrade to ${desired.version} refused: ${state.accepted.version} is installed`;
+      return;
+    }
+    if (candidate.upgrade.requiresDowntime) {
+      // Quiescing Intelligence's workloads is not part of v1: a person upgrades this release.
+      this.message = `Intelligence ${desired.version} declares downtime, which the agent does not run for Intelligence: upgrade it with Helm`;
+      return;
+    }
+    const current = state.accepted
+      ? parseIntelligenceManifest(JSON.parse(state.accepted.manifest))
+      : null;
+    if (current) {
+      const plan = planIntelligenceUpgrade(current, candidate);
+      if (!plan.allowed) {
+        const message = `upgrade to ${desired.version} refused: ${plan.reasons.join("; ")}`;
+        if (message !== this.message)
+          this.log("Intelligence promotion check refused", {
+            from: current.version,
+            to: candidate.version,
+            reasons: plan.reasons,
+          });
+        this.message = message;
+        return;
+      }
+    } else {
+      // Nothing accepted yet: take over the running Intelligence only when it already is this
+      // release, migrated (the promotion check the OpenBot server's /release gives for OpenBot).
+      const status = await this.platform?.status();
+      if (!status || !intelligenceIdentityMatches(status, candidate)) {
+        this.message = `the running Intelligence (${status?.version ?? "unknown"}) is not ${desired.version}, and the agent has no record of it to plan an upgrade from; set the desired version to the running one first`;
+        return;
+      }
+    }
+    if (!this.insideWindow()) {
+      this.waitingWindow = true;
+      this.operationTarget = desired.version;
+      this.message = `waiting for the maintenance window to upgrade Intelligence to ${desired.version}`;
+      return;
+    }
+    if (this.retryLater(release)) return;
+    this.start(desired.version, () =>
+      this.remembering(release, () =>
+        this.upgradeIntelligence(current, release, candidate),
+      ),
+    );
+  }
+
+  /**
+   * One Intelligence promotion: the chart's signature, a backup when the database changes (or the
+   * release's recovery is a restore), the pin, then Intelligence's own word that it runs the release
+   * and has migrated. A failure after the backup ends in `recovery-required`; nothing is rolled back
+   * (Intelligence's migrations run as a plain Job, so a Helm rollback would run old code on a new
+   * schema).
+   */
+  private async upgradeIntelligence(
+    current: IntelligenceManifest | null,
+    release: AcceptedRelease,
+    candidate: IntelligenceManifest,
+  ) {
+    await this.checkChart(release);
+    const operation = operationId(this.clock());
+    const backup =
+      current !== null && intelligenceNeedsBackup(current, candidate);
+    const journal = this.newJournal(
+      current?.version ?? "none",
+      candidate.version,
+      backup ? `intelligence-${operation}` : "none",
+    );
+    journal.recovery =
+      candidate.upgrade.recovery === "restore-backup"
+        ? `No automatic rollback. Restore the backup ${journal.backupReference} of Intelligence's database, put the previous Intelligence chart back, then remove journal.json from the agent's state ConfigMap.`
+        : "No automatic rollback. Restart the previous Intelligence release (its policy is restart-previous), then remove journal.json from the agent's state ConfigMap.";
+    if (backup) await this.confirmIntelligenceBackupTarget(journal, operation);
+    try {
+      if (backup) {
+        journal.phase = "backing-up";
+        await this.saveJournal(journal);
+        this.log("backup started", {
+          to: candidate.version,
+          databases: ["intelligence"],
+          operation,
+        });
+        await runJob(
+          this.kube,
+          this.agent.jobs.backup,
+          operation,
+          this.config.backup.timeoutSeconds,
+        );
+        this.log("backup done", {
+          to: candidate.version,
+          reference: journal.backupReference,
+        });
+      }
+      journal.databaseMayHaveChanged = true;
+      journal.phase = "promoting";
+      await this.saveJournal(journal);
+      await this.flux.writePins({});
+      const token = await this.flux.pin(release.digest);
+      this.log("pinned Intelligence", {
+        to: candidate.version,
+        digest: release.digest,
+      });
+      await this.flux.waitForRelease(
+        release.digest,
+        PROMOTION_TIMEOUT_SECONDS,
+        token,
+      );
+      journal.phase = "verifying";
+      await this.saveJournal(journal);
+      await this.waitForIntelligence(candidate, PROMOTION_TIMEOUT_SECONDS);
+      await this.updateState((state) => {
+        state.previous = state.accepted;
+        state.accepted = release;
+        state.rolledBackFrom = null;
+        state.firstInstall = null;
+      });
+      journal.phase = "accepted";
+      await this.saveJournal(journal);
+    } catch (error) {
+      journal.error = error instanceof Error ? error.message : String(error);
+      journal.phase = journal.databaseMayHaveChanged
+        ? "recovery-required"
+        : "failed";
+      await this.saveJournal(journal);
+      if (journal.phase === "recovery-required")
+        this.log("recovery-required", {
+          to: candidate.version,
+          reason: journal.error,
+          backup: journal.backupReference,
+        });
+      throw error;
+    }
+  }
+
+  /**
+   * Before Intelligence's backup: is the database the backup Job would back up the one Intelligence
+   * says it uses (its internal status, `database`)? When it is not, or Intelligence does not say,
+   * nothing is touched and the upgrade stops in `recovery-required` with the reason, as for OpenBot.
+   */
+  private async confirmIntelligenceBackupTarget(
+    journal: PromotionJournal,
+    operation: string,
+  ) {
+    this.liveJournal = { ...journal };
+    const status = await this.platform?.status();
+    try {
+      const confirmation = await confirmBackupTarget({
+        kube: this.kube,
+        kind: this.config.backup.kind,
+        template: this.agent.jobs.backupTarget,
+        operation,
+        timeoutSeconds: Math.min(this.config.backup.timeoutSeconds, 900),
+        identity: status
+          ? { version: status.version, database: status.database ?? null }
+          : null,
+        reportedBy: "platform",
+      });
+      this.log("backup target confirmed", {
+        to: journal.toVersion,
+        product: "intelligence",
+        how: confirmation.message,
+      });
+    } catch (error) {
+      if (!(error instanceof BackupTargetRefused)) throw error;
+      journal.phase = "recovery-required";
+      journal.backupReference = "none";
+      journal.error = error.message;
+      journal.recovery = `Nothing was changed: Intelligence was not backed up or upgraded. ${error.mismatch ? "Point the agent's backup values at the database Intelligence uses (helm upgrade openbot-agent with the right backup.<kind> values)" : "Make the backup target confirmable (the reason says what is missing)"}, then remove journal.json from the agent's state ConfigMap.`;
+      await this.saveJournal(journal);
+      this.log("recovery-required", {
+        to: journal.toVersion,
+        reason: error.message,
+        backup: "none",
+      });
+      throw error;
+    }
+  }
+
+  /**
+   * A SET (design 2.5, v2): Intelligence and the products on it, moved in the order set-upgrade.ts
+   * holds to, inside the window, journaled: one backup, every product held at its old digest with
+   * its HelmRelease suspended, Intelligence pinned and waited for, then each product released.
+   * Nothing rolls back: a failure is `recovery-required` with the products still held.
+   */
+  private async reconcileSet(
+    desired: DesiredState,
+    candidate: IntelligenceManifest,
+    release: AcceptedRelease,
+    state: AgentState,
+  ) {
+    const set = this.config.set;
+    const members = desired.members ?? [];
+    if (!set || !state.accepted) return;
+    const configured = new Map(set.products.map((one) => [one.name, one]));
+    const unknown = members.filter((member) => !configured.has(member.name));
+    if (unknown.length) {
+      this.message = `set refused: ${unknown.map((one) => one.name).join(", ")} is not a product this agent's chart sets up (set.products)`;
+      return;
+    }
+    const moving = members.filter(
+      (member) =>
+        state.setAccepted[member.name]?.digest !== member.chart.digest,
+    );
+    if (state.accepted.digest === release.digest && moving.length === 0) {
+      this.message = null;
+      return;
+    }
+    const current = parseIntelligenceManifest(
+      JSON.parse(state.accepted.manifest),
+    );
+    if (state.accepted.digest !== release.digest) {
+      const plan = planIntelligenceUpgrade(current, candidate);
+      if (!plan.allowed) {
+        this.message = `set ${desired.version} refused: ${plan.reasons.join("; ")}`;
+        this.log("Intelligence promotion check refused", {
+          set: desired.version,
+          reasons: plan.reasons,
+        });
+        return;
+      }
+    }
+    if (!this.insideWindow()) {
+      this.waitingWindow = true;
+      this.operationTarget = desired.version;
+      this.message = `waiting for the maintenance window to move the set to ${desired.version}`;
+      return;
+    }
+    if (this.retryLater(release)) return;
+    this.start(desired.version, () =>
+      this.remembering(release, () =>
+        this.runSet(desired, current, release, candidate),
+      ),
+    );
+  }
+
+  /** The Flux objects of one set member: the product's settings with the member's names. */
+  private memberFlux(name: string, ref: string) {
+    const member = this.config.set?.products.find((one) => one.name === name);
+    if (!member) throw new Error(`no set product named ${name}`);
+    const config = {
+      ...this.config,
+      product: {
+        ...this.config.product,
+        chart: "openbot" as const,
+        releaseName: member.releaseName,
+        namespace: member.namespace,
+        helmRelease: member.helmRelease,
+        ociRepository: member.ociRepository,
+        pinsConfigMap: member.pinsConfigMap,
+        source: { ...this.config.product.source, url: ref, digest: null },
+        // The person's values, then the member's own product values, then its pins last, so they
+        // win (as the product's).
+        release: {
+          ...this.config.product.release,
+          valuesFrom: [
+            // The person's own values first, as the product's own release reads them.
+            ...(member.valuesFrom ?? []),
+            ...(member.valuesConfigMap
+              ? [
+                  {
+                    kind: "ConfigMap" as const,
+                    name: member.valuesConfigMap,
+                    valuesKey: "values.yaml",
+                  },
+                ]
+              : []),
+            {
+              kind: "ConfigMap" as const,
+              name: member.pinsConfigMap,
+              valuesKey: "values.yaml",
+              optional: true,
+            },
+          ],
+        },
+      },
+    };
+    return new Flux(this.kube, config);
+  }
+
+  private async runSet(
+    desired: DesiredState,
+    current: IntelligenceManifest,
+    release: AcceptedRelease,
+    candidate: IntelligenceManifest,
+  ) {
+    await this.checkChart(release);
+    const members = desired.members ?? [];
+    const fluxes = new Map(
+      members.map((member) => [
+        member.name,
+        this.memberFlux(member.name, member.chart.ref),
+      ]),
+    );
+    for (const [name, flux] of fluxes) {
+      const { created } = await flux.ensure();
+      if (created.length)
+        this.log("created a set member's Flux objects", {
+          member: name,
+          created,
+        });
+    }
+    const operation = operationId(this.clock());
+    const platformMoves = this.agentAccepted(release);
+    const journal = this.newJournal(current.version, candidate.version, "none");
+    const save = async (setJournal: SetJournal) => {
+      journal.phase =
+        setJournal.phase === "accepted"
+          ? "accepted"
+          : setJournal.phase === "recovery-required"
+            ? "recovery-required"
+            : setJournal.phase === "backing-up"
+              ? "backing-up"
+              : "promoting";
+      journal.backupReference = setJournal.backupReference;
+      journal.databaseMayHaveChanged =
+        setJournal.moved.length > 0 ||
+        setJournal.phase === "promoting-platform";
+      if (setJournal.error) journal.error = setJournal.error;
+      journal.warnings = [
+        `set ${desired.version}: ${setJournal.phase}; moved ${setJournal.moved.join(", ") || "nothing"}; held ${setJournal.held.join(", ") || "nothing"}`,
+      ];
+      journal.recovery =
+        "No automatic rollback. The products still held stay suspended at their previous chart. Recover each member by its release's declared recovery (restore the backup, or restart the previous release), then remove journal.json from the agent's state ConfigMap.";
+      await this.saveJournal(journal);
+    };
+    const needsBackup =
+      intelligenceNeedsBackup(current, candidate) ||
+      members.some((member) => {
+        const before = this.agentSetAccepted(member.name);
+        if (!before) return true;
+        const was = parseReleaseManifest(JSON.parse(before.manifest));
+        const next = parseReleaseManifest(JSON.parse(member.releaseManifest));
+        return (
+          was.compatibility.database.to !== next.compatibility.database.to ||
+          next.upgrade.recovery === "restore-backup"
+        );
+      });
+    await runSetUpgrade(
+      {
+        version: desired.version,
+        platform: {
+          name: "intelligence",
+          digest: release.digest,
+          needsBackup: needsBackup && platformMoves,
+        },
+        products: members.map((member) => ({
+          name: member.name,
+          digest: member.chart.digest,
+          needsBackup,
+        })),
+      },
+      {
+        backup: async () => {
+          await runJob(
+            this.kube,
+            this.agent.jobs.backup,
+            operation,
+            this.config.backup.timeoutSeconds,
+          );
+          return `set-${operation}`;
+        },
+        hold: async (name) => {
+          const flux = fluxes.get(name);
+          if (await flux?.helmRelease())
+            await flux?.setHelmReleaseSuspended(true);
+        },
+        pinPlatform: async (digest) => {
+          if (!platformMoves) return;
+          await this.flux.writePins({});
+          const token = await this.flux.pin(digest);
+          await this.flux.waitForRelease(
+            digest,
+            PROMOTION_TIMEOUT_SECONDS,
+            token,
+          );
+        },
+        awaitPlatform: async () => {
+          await this.waitForIntelligence(candidate, PROMOTION_TIMEOUT_SECONDS);
+        },
+        release: async (name, digest) => {
+          const flux = fluxes.get(name);
+          const member = members.find((one) => one.name === name);
+          if (!flux || !member) throw new Error(`no set product named ${name}`);
+          // The member's image by digest and its release identity, as for the product's own pin.
+          await flux.writePins(
+            this.pinsFor(
+              parseReleaseManifest(JSON.parse(member.releaseManifest)),
+            ) as unknown as Record<string, unknown>,
+          );
+          const token = await flux.pin(digest);
+          await flux.waitForRelease(digest, PROMOTION_TIMEOUT_SECONDS, token);
+        },
+        save,
+        log: this.log,
+      },
+    );
+    await this.updateState((state) => {
+      if (platformMoves) {
+        state.previous = state.accepted;
+        state.accepted = release;
+      }
+      for (const member of members)
+        state.setAccepted[member.name] = {
+          version: member.version,
+          manifest: member.releaseManifest,
+          digest: member.chart.digest,
+        };
+    });
+  }
+
+  /** Whether Intelligence itself moves in this set (its chart is not the accepted one). */
+  private agentAccepted(release: AcceptedRelease) {
+    return this.lastState?.accepted?.digest !== release.digest;
+  }
+
+  /** A set member as last accepted, from the state read when the set started. */
+  private agentSetAccepted(name: string) {
+    return this.lastState?.setAccepted[name] ?? null;
+  }
+
+  /** Waits until Intelligence's internal status reports `manifest`'s version and last migration. */
+  async waitForIntelligence(
+    manifest: IntelligenceManifest,
+    timeoutSeconds: number,
+  ) {
+    const deadline = this.clock().getTime() + timeoutSeconds * 1000;
+    let last: PlatformStatus | null = null;
+    while (true) {
+      last = (await this.platform?.status()) ?? null;
+      if (last && intelligenceIdentityMatches(last, manifest)) {
+        this.log("Intelligence promotion check passed", {
+          version: last.version,
+          lastAppliedMigration: last.lastAppliedMigration,
+        });
+        return last;
+      }
+      if (this.clock().getTime() >= deadline)
+        throw new Error(
+          `Intelligence did not report ${manifest.version} at migration ${manifest.compatibility.database.to} in time (it reports ${last?.version ?? "nothing"} at ${last?.lastAppliedMigration ?? "no migration"})`,
+        );
+      await Bun.sleep(this.intelligencePollMs);
+    }
+  }
+
   // --- commands ------------------------------------------------------------------------------
 
   /** Runs the reply's commands; says whether there were any. */
@@ -1318,6 +2086,8 @@ export class ManagementAgent {
         const { state, journal } = await this.store.read();
         if (
           state.suspendedByAgent &&
+          // The platform's switch off still holds it (design 3.2).
+          !state.suspendedBySwitch &&
           !journalBlocks(journal) &&
           (await this.flux.pinnedDigest())
         )

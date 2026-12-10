@@ -856,7 +856,7 @@ run("management agent on a real cluster", () => {
       () => {
         const last = latest();
         return (
-          last?.openbot.version === from.version &&
+          last?.openbot?.version === from.version &&
           last.upgrade.state === "idle" &&
           last
         );
@@ -1249,7 +1249,7 @@ run("management agent on a real cluster", () => {
         () => {
           const last = latest();
           return (
-            last?.openbot.version === to.version &&
+            last?.openbot?.version === to.version &&
             last.upgrade.state === "idle"
           );
         },
@@ -1463,7 +1463,7 @@ run("management agent on a real cluster", () => {
         return (
           pinned() === to.digest &&
           journal().phase === "accepted" &&
-          last?.openbot.version === to.version &&
+          last?.openbot?.version === to.version &&
           last.upgrade.state === "idle" &&
           last.flux.helmReleases[0]?.ready === true
         );

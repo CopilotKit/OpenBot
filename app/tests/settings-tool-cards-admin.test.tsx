@@ -198,3 +198,24 @@ test("a team moved says where it sits now and that its people get what the new p
   ).toBeTruthy();
   expect(added?.getByText("Maintainer")).toBeTruthy();
 });
+
+test("turning managed updates off asks with on and off, then says security fixes will not install", async () => {
+  const view = draw("updates");
+  const waiting = within(
+    await view.findByRole("region", { name: "Waiting for your approval" }),
+  );
+  expect(
+    waiting.getByText("Turn managed updates off for this OpenBot"),
+  ).toBeTruthy();
+  expect(waiting.getByText("Managed updates")).toBeTruthy();
+  const [done] = cardsOf(view.container);
+  if (!done) throw new Error("no card for the change that ran");
+  expect(
+    within(done).getByText("Northwind Freight · Managed updates"),
+  ).toBeTruthy();
+  expect(
+    within(done).getByText(
+      "Security fixes will not install while managed updates are off.",
+    ),
+  ).toBeTruthy();
+});

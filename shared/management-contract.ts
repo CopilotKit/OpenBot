@@ -78,21 +78,40 @@ export type CommandKind = (typeof COMMAND_KINDS)[number];
 /** What the agent says when a rollback is asked of a release whose policy needs a restore. */
 export const ROLLBACK_REFUSED_REASON = "policy: restore-backup needs a person";
 
-/** Whether an install's agent can upgrade it: what the heartbeat and the install status report. */
-export const UPGRADES = ["on", "not-set-up"] as const;
+/**
+ * Whether an install's agent can upgrade it: what the heartbeat and the install status report. `off`:
+ * the platform's update switch is off (design "Intelligence platform: managed updates", 3.1). An
+ * agent sends `off` only to a service that accepts the platform heartbeat (`PLATFORM_HEARTBEAT_HEADER`).
+ */
+export const UPGRADES = ["on", "off", "not-set-up"] as const;
 export type Upgrades = (typeof UPGRADES)[number];
+
+/** The software an install's platform runs. */
+export const PRODUCTS = ["openbot", "intelligence"] as const;
+export type Product = (typeof PRODUCTS)[number];
+
+/**
+ * The header on a heartbeat REPLY that says the service accepts the platform heartbeat: `platform`,
+ * `products`, `upgrades: "off"`, and no `openbot`. An agent sends that shape only after it has seen
+ * this header on a reply; before, it sends the shape every service accepts. A header, because a
+ * service from before it refuses a field it does not know (every object here is strict).
+ */
+export const PLATFORM_HEARTBEAT_HEADER = "openbot-platform-heartbeat";
 
 export const Heartbeat = z.strictObject({
   /** The install's id; the service holds it equal to the client certificate's CN. */
   installId: z.uuid(),
   agentVersion: text,
   cloud: z.enum(CLOUDS),
-  openbot: z.strictObject({
-    version: text,
-    chartVersion: text,
-    /** Workload or container name to its running image digest. */
-    imageDigests: z.record(z.string().min(1).max(253), ociDigest),
-  }),
+  /** Optional: a standalone Intelligence install has no OpenBot (platform heartbeat only). */
+  openbot: z
+    .strictObject({
+      version: text,
+      chartVersion: text,
+      /** Workload or container name to its running image digest. */
+      imageDigests: z.record(z.string().min(1).max(253), ociDigest),
+    })
+    .optional(),
   intelligence: z.strictObject({ chartVersion: text }),
   /** The last migration the server applied, as /release reports it. */
   lastAppliedMigration: text.nullable(),
@@ -107,7 +126,8 @@ export const Heartbeat = z.strictObject({
           lastAppliedRevision: z.string().max(512),
         }),
       )
-      .max(16),
+      // Intelligence's releases as well as OpenBot's (design 2.4).
+      .max(32),
   }),
   pods: z
     .array(
@@ -117,7 +137,8 @@ export const Heartbeat = z.strictObject({
         desired: z.number().int().min(0),
       }),
     )
-    .max(64),
+    // Intelligence's workloads as well as OpenBot's (design 2.4).
+    .max(128),
   upgrade: z.strictObject({
     state: z.enum(UPGRADE_STATES),
     targetVersion: text.nullable(),
@@ -129,6 +150,36 @@ export const Heartbeat = z.strictObject({
    * upgrade machinery isn't (for example no backup target yet). Optional: older agents leave it out.
    */
   upgrades: z.enum(UPGRADES).optional(),
+  /**
+   * The platform (Intelligence) the products run on, and its update switch. Sent only to a service
+   * that accepts it (`PLATFORM_HEARTBEAT_HEADER`).
+   */
+  platform: z
+    .strictObject({
+      version: text,
+      chartVersion: text,
+      lastAppliedMigration: text.nullable(),
+      upgrades: z.enum(["on", "off"]),
+      /** When the switch was turned off, and by whom: off also blocks security fixes. */
+      upgradesOffSince: isoTime.nullable(),
+      upgradesOffBy: z.string().min(1).max(512).nullable(),
+      /** Where OpenBot's one-time handoff of its management record stands (design 3.3). */
+      handoff: z
+        .enum(["pending", "completed", "declined", "not-awaited"])
+        .optional(),
+    })
+    .optional(),
+  /** Each product installed on the platform, with its version. Platform heartbeat only. */
+  products: z
+    .array(
+      z.strictObject({
+        product: z.enum(PRODUCTS),
+        version: text,
+        chartVersion: text,
+      }),
+    )
+    .max(8)
+    .optional(),
   sentAt: isoTime,
 });
 export type Heartbeat = z.infer<typeof Heartbeat>;
@@ -162,19 +213,101 @@ export const DesiredState = z.strictObject({
     .string()
     .min(2)
     .max(256 * 1024),
-  charts: z.strictObject({
-    openbot: ChartRef,
-    bundle: ChartRef,
-    /**
-     * The release's `openbot-agent` chart: the agent moves its own release to it before the product
-     * (management-agent/src/self-upgrade.ts). Optional, and sent only to an agent whose heartbeat
-     * names its own chart (`AGENT_CHART_HEADER`): an agent from before it reads `charts` strictly
-     * and would refuse the whole desired state over a field it does not know.
-     */
-    agent: AgentChartRef.optional(),
-  }),
+  charts: z
+    .strictObject({
+      /** OpenBot alone and the bundle. Both, unless the desired state is for an Intelligence product
+       * (`intelligence`), which has no OpenBot chart. */
+      openbot: ChartRef.optional(),
+      bundle: ChartRef.optional(),
+      /**
+       * The release's `openbot-agent` chart: the agent moves its own release to it before the product
+       * (management-agent/src/self-upgrade.ts). Optional, and sent only to an agent whose heartbeat
+       * names its own chart (`AGENT_CHART_HEADER`): an agent from before it reads `charts` strictly
+       * and would refuse the whole desired state over a field it does not know.
+       */
+      agent: AgentChartRef.optional(),
+      /**
+       * The Intelligence chart, for an install whose product is Intelligence alone. Sent only to an
+       * agent whose heartbeat names that product (`AGENT_PRODUCT_HEADER`): an older agent reads
+       * `charts` strictly and would refuse the whole desired state.
+       */
+      intelligence: ChartRef.optional(),
+    })
+    .refine(
+      (charts) =>
+        charts.intelligence !== undefined ||
+        (charts.openbot !== undefined && charts.bundle !== undefined),
+      "charts names the Intelligence chart, or both OpenBot charts",
+    ),
+  /**
+   * A SET (design 2.5, v2): the products installed on this Intelligence, each its own Helm release,
+   * moved together with it. The desired state's own version, manifest and `charts.intelligence` are
+   * Intelligence's; each member is a product, with its own release manifest (bound by its signed
+   * SHA-256, as the desired state's own) and chart. The agent backs up once, holds every member,
+   * moves Intelligence, waits for it, then each member. Sent only to an agent whose heartbeat names
+   * the product `set` (`AGENT_PRODUCT_HEADER`).
+   */
+  members: z
+    .array(
+      z.strictObject({
+        product: z.literal("openbot"),
+        /** The member's name in the agent's config (`set.products[].name`). */
+        name: z
+          .string()
+          .regex(/^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$/)
+          .max(63),
+        version: text,
+        releaseManifestSha256: sha256Hex,
+        releaseManifest: z
+          .string()
+          .min(2)
+          .max(256 * 1024),
+        chart: ChartRef,
+      }),
+    )
+    .min(1)
+    .max(4)
+    .optional(),
 });
 export type DesiredState = z.infer<typeof DesiredState>;
+
+/**
+ * The header on a heartbeat that names the product the agent upgrades when it is not OpenBot:
+ * `intelligence`. The service records the install's shape from it, and puts `charts.intelligence` in the desired state it signs for an `intelligence` agent
+ * only (`forAgentProduct`). Same pattern as `AGENT_CHART_HEADER`.
+ */
+export const AGENT_PRODUCT_HEADER = "openbot-agent-product";
+
+/** The product a heartbeat names in `AGENT_PRODUCT_HEADER`, or null when it names none it knows. */
+export function agentProduct(header: string | null | undefined) {
+  const value = header?.trim();
+  return value === "intelligence" ||
+    value === "bundle" ||
+    value === "openbot" ||
+    value === "set"
+    ? value
+    : null;
+}
+
+/** The desired state as it goes to one agent: without `charts.intelligence` unless it named it. */
+export function forAgentProduct<
+  T extends { charts: DesiredState["charts"] } | null,
+>(
+  desired: T,
+  product: "intelligence" | "bundle" | "openbot" | "set" | null,
+): T {
+  if (!desired) return desired;
+  let next = desired as T & { members?: unknown };
+  // A set goes only to an agent that runs sets.
+  if (product !== "set" && "members" in next && next.members !== undefined) {
+    const { members: _members, ...rest } = next;
+    next = rest as typeof next;
+  }
+  if (product === "intelligence" || product === "set") return next;
+  if (!next.charts.intelligence) return next;
+  const { intelligence: _intelligence, ...charts } = next.charts;
+  return { ...next, charts };
+}
 
 /**
  * The header on a heartbeat that names the version of the `openbot-agent` chart the agent runs
@@ -387,6 +520,17 @@ export function canonicalDesiredState(
   const { signature: _signature, ...unsigned } = value as SignedDesiredState;
   if (!unsigned.desired) return canonicalSigned(unsigned);
   const { releaseManifest: _manifest, ...desired } = unsigned.desired;
+  // A set's members' manifests are bound by their own signed digests, as the desired state's own.
+  if (desired.members)
+    return canonicalSigned({
+      ...unsigned,
+      desired: {
+        ...desired,
+        members: desired.members.map(
+          ({ releaseManifest: _text, ...member }) => member,
+        ),
+      },
+    });
   return canonicalSigned({ ...unsigned, desired });
 }
 
@@ -595,6 +739,15 @@ export async function readDesiredState(
       ok: false,
       reason: "the release manifest does not match its signed digest",
     };
+  for (const member of signed.desired?.members ?? [])
+    if (
+      (await releaseManifestDigest(member.releaseManifest)) !==
+      member.releaseManifestSha256
+    )
+      return {
+        ok: false,
+        reason: `the release manifest of set member ${member.name} does not match its signed digest`,
+      };
   if (signed.installId !== options.installId)
     return {
       ok: false,
@@ -932,3 +1085,77 @@ export const EnrollmentProblem = z.looseObject({
   detail: z.string().max(2048).optional(),
 });
 export type EnrollmentProblem = z.infer<typeof EnrollmentProblem>;
+
+/*
+ * The platform (design "Intelligence platform: managed updates for the whole install", 2.4). In
+ * platform mode Intelligence owns management: its app-api serves an internal status port to the
+ * agent alone, with the same projected service-account proof OpenBot's internal port checks:
+ *
+ *   GET  /platform/status                Bearer <projected token>   -> 200 PlatformStatus
+ *   GET  /management/enrollment-token    Bearer <projected token>   -> as OpenBot's (AgentEnrollmentToken)
+ *   POST /platform/agent-report          Bearer <projected token>   body PlatformAgentReport -> 204
+ */
+export const PLATFORM_STATUS_PATH = "/platform/status";
+export const PLATFORM_AGENT_REPORT_PATH = "/platform/agent-report";
+
+/** The platform's update switch, as Intelligence holds it: null before the agent's first report. */
+export const PLATFORM_SWITCH = ["on", "off"] as const;
+export type PlatformSwitch = (typeof PLATFORM_SWITCH)[number];
+
+export const PlatformStatus = z.strictObject({
+  version: text,
+  chartVersion: text,
+  lastAppliedMigration: text.nullable(),
+  /** A random epoch made with the management record: a new one means the record was recreated. */
+  databaseIdentity: text,
+  instanceId: z.uuid().nullable(),
+  /** What this Intelligence release provides to the products installed on it. */
+  capabilities: z.array(text).max(256),
+  /**
+   * The database Intelligence's app-api is connected to, as OpenBot's `/release` reports its own:
+   * its host (or address), and the Cloud SQL instance connection name when it connects through a
+   * Cloud SQL socket. Never credentials or the URL. The agent confirms its backup target against
+   * it before an Intelligence upgrade that migrates. Optional: absent from an Intelligence that does
+   * not report it, and then a migrating upgrade with a cloud backup kind is refused.
+   */
+  database: z
+    .strictObject({
+      host: z.string().max(512).nullable(),
+      instanceConnectionName: z.string().max(512).nullable(),
+    })
+    .optional(),
+  management: z.strictObject({
+    upgrades: z.enum(PLATFORM_SWITCH).nullable(),
+    optedOut: z.boolean(),
+    /** Raised by 1 on every change of the record. */
+    revision: z.number().int().min(0),
+    installId: z.uuid().nullable(),
+    changedBy: z.string().min(1).max(512).nullable(),
+    changedAt: isoTime.nullable(),
+  }),
+});
+export type PlatformStatus = z.infer<typeof PlatformStatus>;
+
+/**
+ * The agent's report to the platform, every heartbeat. `databaseIdentity`, `revision` and `upgrades`
+ * are what the agent last APPLIED from PlatformStatus (null when it never read one): with them the
+ * platform re-syncs a database restored to an older revision (design 2.4). `certificate`: `none`
+ * before enrolment, `refused` when the service refuses the agent's certificate. A refused
+ * certificate never opts the install out by itself (design 3.3, R2).
+ */
+export const PlatformAgentReport = z.strictObject({
+  level: z.enum(["report", "managed"]),
+  installId: z.uuid().nullable(),
+  paused: z.boolean(),
+  optedOut: z.boolean(),
+  certificate: z.enum(["ok", "refused", "none"]),
+  databaseIdentity: text.nullable(),
+  revision: z.number().int().min(0).nullable(),
+  upgrades: z.enum(PLATFORM_SWITCH).nullable(),
+  /**
+   * The version the agent is moving the install to: the signed desired state's version, once it has
+   * one. Optional: left out before then, and by agents from before it (Intelligence's I1).
+   */
+  targetVersion: z.string().min(1).max(64).nullable().optional(),
+});
+export type PlatformAgentReport = z.infer<typeof PlatformAgentReport>;

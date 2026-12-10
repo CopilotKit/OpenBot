@@ -11,19 +11,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   AGENT_CHART_HEADER,
+  AGENT_PRODUCT_HEADER,
   agentChartVersion,
+  agentProduct,
   type Command,
   CommandResult,
   DESIRED_STATE_KIND,
   DESIRED_STATE_TTL_SECONDS,
   type DesiredState,
   forAgent,
+  forAgentProduct,
   HEARTBEAT_PATH,
   HELD_MANIFEST_HEADER,
   Heartbeat,
   HeartbeatReply,
   heldManifestDigest,
   type MaintenanceWindow,
+  PLATFORM_HEARTBEAT_HEADER,
   replyFor,
   type SignedDesiredState,
   signCommand,
@@ -197,6 +201,10 @@ export class FakeManagementService {
   tamper:
     | ((reply: { [key: string]: unknown; commands: unknown[] }) => void)
     | null = null;
+  /** Whether replies say the service accepts the platform heartbeat (`PLATFORM_HEARTBEAT_HEADER`). */
+  platformHeartbeat = false;
+  /** The product each heartbeat named (`AGENT_PRODUCT_HEADER`). */
+  readonly products: (string | null)[] = [];
   /** The counter of the last desired state signed, which only goes up. */
   counter = 0;
   private pending: Command[] = [];
@@ -326,11 +334,16 @@ export class FakeManagementService {
         request.headers.get(AGENT_CHART_HEADER),
       );
       this.agentCharts.push(agentChart);
+      const product = agentProduct(request.headers.get(AGENT_PRODUCT_HEADER));
+      this.products.push(product);
       // As the service signs it: the release's agent chart only for an agent that named its own.
       const signed =
         this.signedDesired === undefined
           ? await this.signDesired({
-              desired: forAgent(this.desired, agentChart),
+              desired: forAgentProduct(
+                forAgent(this.desired, agentChart),
+                product,
+              ),
             })
           : this.signedDesired;
       // As the service sends it: what it signs, and the unsigned fields older agents read, never
@@ -371,7 +384,12 @@ export class FakeManagementService {
       const text = JSON.stringify(sent);
       this.replyBytes.push(new TextEncoder().encode(text).byteLength);
       return new Response(text, {
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          ...(this.platformHeartbeat
+            ? { [PLATFORM_HEARTBEAT_HEADER]: "1" }
+            : {}),
+        },
       });
     }
     const result = url.pathname.match(/^\/v1\/commands\/([^/]+)\/result$/);

@@ -231,7 +231,7 @@ describe("the agent without upgrades set up", () => {
         () => {},
       );
       await management.tick();
-      expect(fleet.heartbeats.at(-1)?.openbot.chartVersion).toBe("0.3.0");
+      expect(fleet.heartbeats.at(-1)?.openbot?.chartVersion).toBe("0.3.0");
 
       // With no chart label at all it still says it does not know, as before.
       const bare = await cluster(false);
@@ -241,7 +241,7 @@ describe("the agent without upgrades set up", () => {
         new ManagementClient(url, ready.credentials),
         () => {},
       ).tick();
-      expect(fleet.heartbeats.at(-1)?.openbot.chartVersion).toBe("unknown");
+      expect(fleet.heartbeats.at(-1)?.openbot?.chartVersion).toBe("unknown");
     },
     HEARTBEAT_TEST_TIMEOUT_MS,
   );

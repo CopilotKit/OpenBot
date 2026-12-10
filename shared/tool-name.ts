@@ -394,6 +394,8 @@ function settingsAsk(
       return shareBotAsk(asked, botNamed(target));
     case "update_organization_settings":
       return "change your organization's settings";
+    case "set_managed_updates":
+      return "turn managed updates on or off";
     case "manage_people":
       return (
         {

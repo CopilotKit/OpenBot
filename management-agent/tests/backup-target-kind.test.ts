@@ -337,7 +337,7 @@ run("backup target guard on a real cluster and real RDS", () => {
       () => {
         const last = latest();
         return (
-          last?.openbot.version === from.version &&
+          last?.openbot?.version === from.version &&
           last.upgrade.state === "idle" &&
           last
         );
@@ -442,7 +442,7 @@ run("backup target guard on a real cluster and real RDS", () => {
       () => {
         const last = latest();
         return (
-          last?.openbot.version === to.version && last.upgrade.state === "idle"
+          last?.openbot?.version === to.version && last.upgrade.state === "idle"
         );
       },
       60,

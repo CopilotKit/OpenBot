@@ -4,12 +4,14 @@
  */
 import {
   AGENT_CHART_HEADER,
+  AGENT_PRODUCT_HEADER,
   type CommandResult,
   commandResultPath,
   HEARTBEAT_PATH,
   HELD_MANIFEST_HEADER,
   type Heartbeat,
   HeartbeatReplyWire,
+  PLATFORM_HEARTBEAT_HEADER,
 } from "../../shared/management-contract";
 import type { Credentials } from "./config";
 
@@ -51,6 +53,14 @@ async function boundedText(response: Response, limit: number) {
 }
 
 export class ManagementClient {
+  /**
+   * Whether the service accepts the platform heartbeat: it said so on a reply
+   * (`PLATFORM_HEARTBEAT_HEADER`). Kept in memory; a restarted agent learns it from its first reply.
+   */
+  platformHeartbeat = false;
+  /** The product chart this agent upgrades, named on every heartbeat (`AGENT_PRODUCT_HEADER`). */
+  product: string | null = null;
+
   constructor(
     private readonly baseUrl: string,
     private readonly credentials: Credentials,
@@ -93,7 +103,10 @@ export class ManagementClient {
     const response = await this.post(HEARTBEAT_PATH, heartbeat, {
       ...(held ? { [HELD_MANIFEST_HEADER]: held } : {}),
       ...(agentChart ? { [AGENT_CHART_HEADER]: agentChart } : {}),
+      ...(this.product ? { [AGENT_PRODUCT_HEADER]: this.product } : {}),
     });
+    if (response.headers.get(PLATFORM_HEARTBEAT_HEADER)?.trim() === "1")
+      this.platformHeartbeat = true;
     return HeartbeatReplyWire.parse(
       JSON.parse(await boundedText(response, MAX_REPLY_BODY_BYTES)),
     );

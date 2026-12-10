@@ -21,7 +21,24 @@ export type ManagementState =
   | "waiting-for-agent"
   | "connected"
   | "connecting"
-  | "opted-out";
+  | "opted-out"
+  /** Intelligence owns managed updates, and OpenBot has not handed its own record over yet. */
+  | "waiting-for-handoff";
+
+/**
+ * Present where OpenBot runs on CopilotKit Intelligence as its platform, which owns managed updates
+ * for the whole install: its switch, who changed it last and why.
+ */
+export type ManagementPlatform = {
+  upgrades?: string;
+  changedBy?: string;
+  changedAt?: string;
+  reason?: string;
+  securityFixesBlocked: boolean;
+  handoff?: string;
+  /** After Disconnect: the Helm command that removes the agent, when one is left to remove. */
+  helmUninstall?: string;
+};
 
 export type ManagementStatus = {
   state: ManagementState;
@@ -56,6 +73,8 @@ export type ManagementStatus = {
    * invalid-licence and unreachable: lastError says what to do.
    */
   lastErrorCode?: string;
+  /** Where Intelligence owns managed updates (platform mode). */
+  platform?: ManagementPlatform;
 };
 
 /**
@@ -77,6 +96,7 @@ const KNOWN: readonly ManagementState[] = [
   "connected",
   "connecting",
   "opted-out",
+  "waiting-for-handoff",
 ];
 
 export const managementKeys = {
@@ -89,7 +109,8 @@ export function managementWaiting(state: ManagementState | undefined) {
   return (
     state === "waiting-for-approval" ||
     state === "waiting-for-agent" ||
-    state === "connecting"
+    state === "connecting" ||
+    state === "waiting-for-handoff"
   );
 }
 

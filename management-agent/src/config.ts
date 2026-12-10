@@ -18,6 +18,15 @@ const name = z
   .regex(/^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$/)
   .max(63);
 
+/** One source of a HelmRelease's values: a Secret or ConfigMap in the agent's namespace (Flux's valuesFrom). */
+const valuesSource = z.strictObject({
+  kind: z.enum(["Secret", "ConfigMap"]),
+  name,
+  valuesKey: z.string().optional(),
+  targetPath: z.string().optional(),
+  optional: z.boolean().optional(),
+});
+
 /** Self-serve enrollment (enroll.ts): how an agent with no certificate yet gets one. */
 export const EnrollmentConfig = z.strictObject({
   /** OpenBot's internal status port, where the agent collects the enrollment token. */
@@ -58,8 +67,32 @@ export const AgentConfig = z
     /** Seconds between heartbeats, before jitter. Absent: HEARTBEAT_INTERVAL_SECONDS (60). A test
      * cluster sets a few seconds so each step it waits on comes round sooner. */
     heartbeatIntervalSeconds: z.number().int().min(1).max(3600).optional(),
+    /**
+     * Platform mode (design "Intelligence platform: managed updates", 2.2 and 2.4): Intelligence owns
+     * management. The agent reads the update switch, the opt-out and Intelligence's version from its
+     * internal status port, and reports to it every heartbeat. Absent: OpenBot owns management, as
+     * before.
+     */
+    platform: z
+      .strictObject({
+        /** Intelligence's internal status port, without a path. */
+        statusUrl: z.url({ protocol: /^https?$/ }),
+        /** The projected service account token the agent proves itself with. */
+        tokenFile: z.string().startsWith("/"),
+        /**
+         * When platform mode applies. `always` (absent): from the start. `when-product-is-platform`:
+         * only once the product release it manages renders in platform mode (the bundle's
+         * `global.platformManagement.enabled`, which the server Deployment carries as
+         * OPENBOT_MANAGEMENT_AGENT=platform), never before: an agent that moved its own release ahead
+         * of the product would otherwise read a switch that is not there yet as off, and hold the
+         * very upgrade that brings the platform.
+         */
+        activation: z.enum(["always", "when-product-is-platform"]).optional(),
+      })
+      .optional(),
     product: z.strictObject({
-      chart: z.enum(["bundle", "openbot"]),
+      /** `intelligence`: a standalone Intelligence install, the platform alone (platform mode). */
+      chart: z.enum(["bundle", "openbot", "intelligence"]),
       releaseName: name,
       namespace: name,
       helmRelease: name,
@@ -92,15 +125,7 @@ export const AgentConfig = z
       release: z.strictObject({
         serviceAccountName: name,
         timeout: z.string().regex(/^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$/),
-        valuesFrom: z.array(
-          z.strictObject({
-            kind: z.enum(["Secret", "ConfigMap"]),
-            name,
-            valuesKey: z.string().optional(),
-            targetPath: z.string().optional(),
-            optional: z.boolean().optional(),
-          }),
-        ),
+        valuesFrom: z.array(valuesSource),
       }),
     }),
     backup: z.strictObject({
@@ -118,12 +143,56 @@ export const AgentConfig = z
       timeoutSeconds: z.number().int().min(60).max(86_400),
     }),
     stateConfigMap: name,
+    /**
+     * A SET (design 2.5, v2), with product.chart intelligence: the products installed on this
+     * Intelligence, each its own Helm release the agent moves with it, Intelligence first. Each
+     * gets its own OCIRepository and HelmRelease in the agent's namespace, installed as the deployer
+     * in its own namespace (the chart's `product.setNamespaces`).
+     */
+    set: z
+      .strictObject({
+        products: z
+          .array(
+            z.strictObject({
+              name,
+              releaseName: name,
+              namespace: name,
+              helmRelease: name,
+              ociRepository: name,
+              pinsConfigMap: name,
+              /**
+               * The product values this member's release reads before its pins (the chart's
+               * `openbot-agent-<name>-values`): what management needs of it, as the product values
+               * ConfigMap is for the product. Absent: none.
+               */
+              valuesConfigMap: name.optional(),
+              /**
+               * The person's own values for this member's release (its database, its Intelligence,
+               * its secrets), read first, as `product.release.valuesFrom` is for the product: the
+               * chart's `set.products[].valuesFrom`. Without them the member's release has only what
+               * management adds, and Flux's first upgrade of it renders nothing it can run.
+               */
+              valuesFrom: z.array(valuesSource).max(8).optional(),
+            }),
+          )
+          .min(1)
+          .max(4),
+      })
+      .optional(),
     supportBundle: z.strictObject({ pvc: name }),
   })
   .refine((config) => config.installId !== null || config.enrollment, {
     message: "installId is required unless enrollment is set",
     path: ["installId"],
-  });
+  })
+  .refine(
+    (config) => config.product.chart !== "intelligence" || config.platform,
+    {
+      message:
+        "product.chart intelligence needs platform: Intelligence is the platform",
+      path: ["platform"],
+    },
+  );
 export type AgentConfig = z.infer<typeof AgentConfig>;
 
 /**

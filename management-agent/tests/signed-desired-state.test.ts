@@ -536,7 +536,7 @@ describe("downgrades", () => {
         accepted: {
           version: accepted.version,
           manifest: accepted.releaseManifest,
-          digest: accepted.charts.openbot.digest,
+          digest: accepted.charts.openbot?.digest,
         },
         previous: null,
         paused: false,
@@ -607,7 +607,7 @@ describe("downgrades", () => {
       );
       expect(oci).not.toBeNull();
       await cluster.kube.patch("openbot-system", OCI, "openbot", {
-        spec: { ref: { digest: accepted.charts.openbot.digest } },
+        spec: { ref: { digest: accepted.charts.openbot?.digest } },
       });
       cluster.pins.length = 0;
       fleet.desired = accepted;
