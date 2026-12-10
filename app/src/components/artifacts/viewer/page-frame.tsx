@@ -7,6 +7,7 @@ import {
   offerPageCapabilities,
   pageHasCapability,
 } from "@/lib/artifacts/bridge/capabilities/page-capabilities";
+import { useFrameAddress } from "@/lib/artifacts/frame-address";
 import { PAGE_FRAME_ALLOW, PAGE_FRAME_SANDBOX } from "./page-frame-policy";
 
 /**
@@ -17,7 +18,8 @@ import { PAGE_FRAME_ALLOW, PAGE_FRAME_SANDBOX } from "./page-frame-policy";
  * and never `allow-same-origin`, so it runs with an opaque origin and reaches nothing of OpenBot's.
  * Its address (`contentUrl`) is the server's: on the app it carries a signed ticket of a few minutes
  * naming the person, since the app's session never reaches the artifacts host; on the artifacts
- * host the host's own session is enough.
+ * host the host's own session is enough. Because the ticket runs out, the frame loads an address
+ * read within the last couple of minutes (lib/artifacts/frame-address.ts), never the cached one.
  *
  * The bridge (lib/artifacts/bridge) is made before the frame can load: the frame's address is set in
  * the same render, and every version is a new frame (its `key`), so a new bridge. It carries the
@@ -58,12 +60,58 @@ export function PageFrame({
       </p>
     );
   return (
+    <FreshPage
+      artifactId={artifactId}
+      collaborate={collaborate}
+      conversationId={conversationId ?? null}
+      key={`${artifactId}:${version}`}
+      title={title}
+      version={version}
+    />
+  );
+}
+
+/**
+ * The page at an address that is good now (`useFrameAddress`), never the one from the version read
+ * as it was cached: that one's ticket may have run out, and a private page would answer "Not found".
+ */
+function FreshPage({
+  artifactId,
+  version,
+  title,
+  conversationId,
+  collaborate,
+}: {
+  artifactId: string;
+  version: number;
+  title: string;
+  conversationId: string | null;
+  collaborate: boolean;
+}) {
+  const address = useFrameAddress(artifactId, version);
+  if (address === undefined)
+    return (
+      <div
+        aria-busy="true"
+        className="flex min-h-96 flex-1 bg-background"
+        data-slot="artifact-page-frame-loading"
+      />
+    );
+  if (address === null)
+    return (
+      <p
+        className="p-4 text-muted-foreground text-sm"
+        data-slot="artifact-page-frame"
+      >
+        This page can't be shown here. Open it from its link.
+      </p>
+    );
+  return (
     <SandboxedPage
       artifactId={artifactId}
       collaborate={collaborate}
-      contentUrl={contentUrl}
-      conversationId={conversationId ?? null}
-      key={`${artifactId}:${version}`}
+      contentUrl={address}
+      conversationId={conversationId}
       title={title}
       version={version}
     />
