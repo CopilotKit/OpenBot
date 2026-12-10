@@ -80,6 +80,14 @@ Every pull request meets the same gates, in this order:
 5. **The merge queue checks it once more** on top of `main` before it merges, `server serves this
    commit` included.
 
+A pull request that changes only CI (workflows, CI scripts and their tests) may merge without the
+full CI run, but never without CI's own tests:
+
+- Right before merging, rebase it on the current `main` and run every test that reads `.github/`:
+  `bun test $(grep -rl '\.github' tests scripts --include='*.test.ts')`. Merge only if they pass.
+- Merge one at a time. Never merge several in a row that were each tested against an older `main`:
+  two changes that pass alone can fail together.
+
 The CI pieces listed in `.github/shared-ci.json` are kept here once, generic and configured by their
 inputs, so another repository can run the same process from them, pinned to a commit of this one,
 rather than keep a copy that drifts. To share a piece, list it there; `scripts/shared-ci.test.ts`
