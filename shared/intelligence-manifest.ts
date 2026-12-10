@@ -71,8 +71,15 @@ export function intelligenceNeedsBackup(
 }
 
 /**
- * Whether the policy allows the move: the candidate names the current version among its upgrade
- * paths, and its database accepts the current schema. Reasons for every refusal.
+ * Whether the policy allows the move. Reasons for every refusal.
+ *
+ * - `upgrade.fromVersions`: the versions the candidate upgrades from. EMPTY MEANS ANY EARLIER
+ *   VERSION, as Intelligence publishes it (its charts/copilot-intelligence/platform/release.yaml,
+ *   built into the manifest by scripts/platform-release.mjs): every real Intelligence release so far
+ *   names none. A candidate that is not newer than the current release is still refused, so an empty
+ *   list never allows a downgrade or a move to the same version under another chart.
+ * - `compatibility.database.from`: the migrations the candidate migrates from, when its last migration
+ *   differs from the current one. Empty means any earlier one, as for `fromVersions`.
  */
 export function planIntelligenceUpgrade(
   current: IntelligenceManifest,
@@ -80,15 +87,23 @@ export function planIntelligenceUpgrade(
 ) {
   const reasons: string[] = [];
   const bare = (value: string) => value.replace(/^v/, "");
-  if (!candidate.upgrade.fromVersions.map(bare).includes(bare(current.version)))
+  const fromVersions = candidate.upgrade.fromVersions.map(bare);
+  if (fromVersions.length === 0) {
+    // The agent's own release order (Bun.semver, as its downgrade check): this file runs only in the
+    // agent, whose image copies it alone, without the shared version helpers.
+    if (Bun.semver.order(bare(candidate.version), bare(current.version)) <= 0)
+      reasons.push(
+        `${candidate.version} is not newer than ${current.version}, and names no version it upgrades from`,
+      );
+  } else if (!fromVersions.includes(bare(current.version)))
     reasons.push(
       `${candidate.version} does not upgrade from ${current.version}`,
     );
+  const databaseFrom = candidate.compatibility.database.from;
   if (
     current.compatibility.database.to !== candidate.compatibility.database.to &&
-    !candidate.compatibility.database.from.includes(
-      current.compatibility.database.to,
-    )
+    databaseFrom.length > 0 &&
+    !databaseFrom.includes(current.compatibility.database.to)
   )
     reasons.push(
       `${candidate.version} does not migrate from database ${current.compatibility.database.to}`,
