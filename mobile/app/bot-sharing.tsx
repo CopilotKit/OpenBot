@@ -56,12 +56,33 @@ import { usePull } from "../src/use-pull";
  * Where somebody it is published to starts a private conversation with it, naming the organization
  * the Bot is in so it opens there for somebody working in another of theirs. The same link as the web
  * app's and the server's (shared/bot-link.ts `botLinkPath`); keep them alike.
+ *
+ * On the address people open the OpenBot at, as the server names it (`appUrl` on `deployment`):
+ * the phone talks to OpenBot Cloud's address for programs (api.open.bot), which nobody opens in a
+ * browser, and people open my.open.bot. A server older than `appUrl` leaves the phone's own.
  */
-const botLink = (botId: string, organizationId?: string) => {
+const botLink = (
+  botId: string,
+  organizationId: string | undefined,
+  appUrl: string | undefined,
+) => {
   const query = new URLSearchParams({ agent: botId });
   if (organizationId) query.set("organization", organizationId);
-  return `${serverUrl}/channel/new?${query.toString()}`;
+  return `${appOriginOf(appUrl) ?? serverUrl}/channel/new?${query.toString()}`;
 };
+
+/** The origin of the server's `appUrl`, or undefined for none or one that isn't a web address. */
+function appOriginOf(appUrl: string | undefined): string | undefined {
+  if (!appUrl) return undefined;
+  try {
+    const url = new URL(appUrl);
+    return url.protocol === "https:" || url.protocol === "http:"
+      ? url.origin
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Who can use a Bot, as the web app's Sharing page: who it is published to (everyone in the
@@ -78,6 +99,8 @@ export default function BotSharingScreen() {
   const bot = useLoad(queries.bot(botId), signedIn);
   // The organization the Bot is in, which its link names.
   const organizations = useLoad(queries.organizations(), signedIn).data;
+  // Where people open this OpenBot, which its link is written on.
+  const appUrl = useLoad(queries.deployment(), signedIn).data?.appUrl;
   const value = bot.data?.bot;
   const published = useLoad(queries.botPublication(botId), signedIn);
   const [assigning, setAssigning] = useState(false);
@@ -233,7 +256,7 @@ export default function BotSharingScreen() {
                   variant="secondary"
                   onPress={() =>
                     void Share.share({
-                      message: botLink(botId, organizations?.currentId),
+                      message: botLink(botId, organizations?.currentId, appUrl),
                     })
                   }
                 >

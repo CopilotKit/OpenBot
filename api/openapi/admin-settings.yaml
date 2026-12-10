@@ -1690,6 +1690,18 @@ components:
             them. Absent where this OpenBot has no artifacts host, where an
             artifact's link is the app's own address, and from a server older
             than it.
+        appUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: >-
+            Where people open this OpenBot's web app (https://my.open.bot on
+            OpenBot Cloud): an origin, with no path. An app writes every link it
+            hands to somebody else (a Bot's Copy link, an invitation, a link a
+            Bot sends) on this address, never on the address its own window is
+            served from. A loopback address (127.0.0.1, localhost) means only
+            this computer can open its links. Absent where this OpenBot does not
+            know it, and from a server older than it.
         dataChanged:
           type: array
           description: >-

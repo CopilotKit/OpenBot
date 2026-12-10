@@ -101,6 +101,12 @@ export type DeploymentCapabilities = {
    * in the app instead (lib/artifacts/artifact-links.ts), where the person is already signed in.
    */
   artifactsOrigin?: string;
+  /**
+   * Where people open this OpenBot's web app (`https://my.open.bot`), from the server's `appUrl`, or
+   * undefined from a server older than it. Every link the app hands to somebody else is written on
+   * it (lib/public-address.ts), never on the address this window is served from.
+   */
+  appOrigin?: string;
   transcription?: boolean;
   voice?: boolean;
   /** Whether a Bot can run inside OpenBot, with no address of its own. */
@@ -488,17 +494,30 @@ export function useAttachmentLimits(): ComposerAttachmentLimits {
   );
 }
 
-/** The artifacts host's origin, from the address the server names: nothing for one it can't read. */
-function originOf(address: unknown): { artifactsOrigin?: string } {
-  if (typeof address !== "string") return {};
+/** The origin of an address the server names: undefined for one it can't read. */
+function webOriginOf(address: unknown): string | undefined {
+  if (typeof address !== "string") return undefined;
   try {
     const url = new URL(address);
     return url.protocol === "https:" || url.protocol === "http:"
-      ? { artifactsOrigin: url.origin }
-      : {};
+      ? url.origin
+      : undefined;
   } catch {
-    return {};
+    return undefined;
   }
+}
+
+/** The artifacts host's and the web app's origins, where the server names them. */
+function originsOf(body: Pick<Deployment, "artifactsUrl" | "appUrl">): {
+  artifactsOrigin?: string;
+  appOrigin?: string;
+} {
+  const artifactsOrigin = webOriginOf(body.artifactsUrl);
+  const appOrigin = webOriginOf(body.appUrl);
+  return {
+    ...(artifactsOrigin ? { artifactsOrigin } : {}),
+    ...(appOrigin ? { appOrigin } : {}),
+  };
 }
 
 /**
@@ -567,7 +586,7 @@ export function deploymentCapabilitiesQueryOptions() {
               (source): source is string => typeof source === "string",
             )
           : GOAL_EVENT_SOURCES_BEFORE,
-        ...originOf(body.artifactsUrl),
+        ...originsOf(body),
       };
     },
   });
