@@ -103,7 +103,9 @@ export const ListGoalsResponse = zod.object({
                     listGoalsResponseGoalsItemSubscriptionsItemEventTypeRegExp,
                   ),
               })
-              .describe("A kind of event that wakes the goal."),
+              .describe(
+                "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+              ),
           ),
           recurring: zod
             .boolean()
@@ -237,7 +239,9 @@ export const CreateGoalBody = zod.object({
             .max(createGoalBodySubscriptionsItemEventTypeMax)
             .regex(createGoalBodySubscriptionsItemEventTypeRegExp),
         })
-        .describe("A kind of event that wakes the goal."),
+        .describe(
+          "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+        ),
     )
     .max(createGoalBodySubscriptionsMax)
     .default(createGoalBodySubscriptionsDefault),
@@ -295,7 +299,9 @@ export const CreateGoalResponse = zod.object({
               .max(createGoalResponseGoalSubscriptionsItemEventTypeMax)
               .regex(createGoalResponseGoalSubscriptionsItemEventTypeRegExp),
           })
-          .describe("A kind of event that wakes the goal."),
+          .describe(
+            "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+          ),
       ),
       recurring: zod
         .boolean()
@@ -427,7 +433,9 @@ export const UpdateGoalBody = zod.object({
             .max(updateGoalBodySubscriptionsItemEventTypeMax)
             .regex(updateGoalBodySubscriptionsItemEventTypeRegExp),
         })
-        .describe("A kind of event that wakes the goal."),
+        .describe(
+          "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+        ),
     )
     .max(updateGoalBodySubscriptionsMax)
     .optional(),
@@ -485,7 +493,9 @@ export const UpdateGoalResponse = zod.object({
               .max(updateGoalResponseGoalSubscriptionsItemEventTypeMax)
               .regex(updateGoalResponseGoalSubscriptionsItemEventTypeRegExp),
           })
-          .describe("A kind of event that wakes the goal."),
+          .describe(
+            "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+          ),
       ),
       recurring: zod
         .boolean()
@@ -651,7 +661,9 @@ export const PauseGoalResponse = zod.object({
               .max(pauseGoalResponseGoalSubscriptionsItemEventTypeMax)
               .regex(pauseGoalResponseGoalSubscriptionsItemEventTypeRegExp),
           })
-          .describe("A kind of event that wakes the goal."),
+          .describe(
+            "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+          ),
       ),
       recurring: zod
         .boolean()
@@ -778,7 +790,9 @@ export const ResumeGoalResponse = zod.object({
               .max(resumeGoalResponseGoalSubscriptionsItemEventTypeMax)
               .regex(resumeGoalResponseGoalSubscriptionsItemEventTypeRegExp),
           })
-          .describe("A kind of event that wakes the goal."),
+          .describe(
+            "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+          ),
       ),
       recurring: zod
         .boolean()
@@ -905,7 +919,9 @@ export const CompleteGoalResponse = zod.object({
               .max(completeGoalResponseGoalSubscriptionsItemEventTypeMax)
               .regex(completeGoalResponseGoalSubscriptionsItemEventTypeRegExp),
           })
-          .describe("A kind of event that wakes the goal."),
+          .describe(
+            "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+          ),
       ),
       recurring: zod
         .boolean()
