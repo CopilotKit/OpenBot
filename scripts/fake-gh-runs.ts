@@ -277,7 +277,7 @@ export function ownRun(
 }
 
 type Recorded = {
-  jobs: (FakeJob & {
+  jobs: (Omit<FakeJob, "steps"> & {
     status: string;
     started_at?: string;
     steps: {
