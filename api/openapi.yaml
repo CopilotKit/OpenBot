@@ -33595,7 +33595,7 @@ paths:
         - Event wake-ups
       operationId: testEventWakeUp
       summary: Test an event wake-up before saving it
-      description: Try a draft event and condition against the last few real events of that kind that reached OpenBot for the caller, up to five, newest first, and say which of them would have woken the Bot and why. The same check runs as for a saved wake-up, so each event with a condition costs one small model call and no look. With no condition, every event of the type would wake it. Saves nothing. When none has arrived yet, `events` is empty and `note` says so.
+      description: Try a draft event and condition against the last few real events of that kind that reached OpenBot for the caller, up to five, newest first, and say which of them would have woken the Bot and why. When none has reached OpenBot yet, the last few real items of that kind are read just now from the caller's own connected account instead (their latest mail, Slack messages, calendar events, issues or pull requests), with reads only, and `readFrom` names the app. The same check runs as for a saved wake-up, so each event with a condition costs one small model call and no look. With no condition, every event of the type would wake it. Saves nothing and keeps nothing it read. When there is nothing to test against, such as for a plain webhook, `events` is empty and `note` says why and how to send a test event.
       security:
         - webSession: []
         - appOAuth:
@@ -59916,6 +59916,12 @@ components:
           minLength: 1
           maxLength: 500
           description: The words to try. Every event of the type would wake it when left out.
+    EventWakeUpTestOrigin:
+      type: string
+      x-extensible-enum:
+        - received
+        - read
+      description: 'Where the event came from: `received`, it reached OpenBot; `read`, it was read just now from the caller''s own connected account because none had reached OpenBot yet. Absent from older servers, which only test events that reached OpenBot.'
     EventWakeUpTestResult:
       type: object
       required:
@@ -59930,7 +59936,7 @@ components:
         receivedAt:
           type: string
           format: date-time
-          description: When it reached OpenBot.
+          description: When it reached OpenBot, or for one read from the caller's app, when it happened there.
         wouldWake:
           type: boolean
           description: Whether it would have woken the Bot.
@@ -59939,6 +59945,8 @@ components:
             - string
             - 'null'
           description: The check's one line on why, or null with no condition.
+        origin:
+          $ref: '#/components/schemas/EventWakeUpTestOrigin'
     EventWakeUpTest:
       type: object
       required:
@@ -59955,7 +59963,12 @@ components:
           type:
             - string
             - 'null'
-          description: One sentence when there is nothing to test against yet, or null.
+          description: One sentence when there is nothing to test against, saying why and how to send a test event, or null.
+        readFrom:
+          type:
+            - string
+            - 'null'
+          description: The app the events were read from, by the name the caller knows it by ("Gmail"), when they were read from the caller's own account. Null when they reached OpenBot, or there are none.
     EventWakeUpEventOption:
       type: object
       required:
@@ -76611,11 +76624,14 @@ components:
             receivedAt: '2026-12-09T16:12:00Z'
             wouldWake: true
             reason: A customer says their order arrived broken.
+            origin: read
           - summary: 'From Weekly Digest: This week in design'
             receivedAt: '2026-12-09T15:40:00Z'
             wouldWake: false
             reason: A newsletter, not a customer complaint.
+            origin: read
         note: null
+        readFrom: Gmail
     EventWakeUpSourcesExample:
       summary: Gmail connected, GitHub and webhooks available, Slack not paired.
       value:

@@ -100,7 +100,7 @@ let allowed = true;
 let eventWakeUps = true;
 const sent: { method: string; path: string; body: unknown }[] = [];
 
-/** The last few real Gmail events that reached OpenBot for this person. */
+/** The person's latest Gmail messages, as the server reads them for a Test. */
 const recentEmails = [
   { summary: "From Dana Lee: My order arrived broken", complaint: true },
   { summary: "From Weekly Digest: This week in design", complaint: false },
@@ -196,11 +196,28 @@ function serving() {
               },
             ],
           },
+          {
+            source: "webhook",
+            app: null,
+            name: "Webhook",
+            available: true,
+            unavailableReason: null,
+            delivery: "webhook",
+            events: [],
+          },
         ],
         limits: { eventsPerHour: 30, eventsPerDay: 720 },
       });
     if (path.endsWith("/event-wake-up-test") && method === "POST") {
-      // The server's check: each recent event against the person's words.
+      // A webhook has no past events to read: the server says so, and how to send one.
+      if (body.source === "webhook")
+        return Response.json({
+          events: [],
+          note: "A webhook has no past events OpenBot can read. Save it, send one event to the address it gives you, and Test again.",
+          readFrom: null,
+        });
+      // None has reached OpenBot yet, so the server reads the person's latest mail from Gmail and
+      // runs its check on each against the person's words.
       const wantsComplaints = /complaint/i.test(body.condition ?? "");
       return Response.json({
         events: recentEmails.map((email) => ({
@@ -212,8 +229,10 @@ function serving() {
               ? "A customer is unhappy."
               : "A newsletter, not a complaint."
             : null,
+          origin: "read",
         })),
         note: null,
+        readFrom: "Gmail",
       });
     }
     if (path.endsWith("/event-wake-ups"))
@@ -464,10 +483,41 @@ test("Add event's test says which of the last few real events would have woken i
     expect.stringContaining("My order arrived broken"),
     expect.stringContaining("Still no refund"),
   ]);
+  // Before any event has arrived, the results are the person's own latest mail, and say so.
+  expect(results.getAttribute("data-read-from")).toBe("Gmail");
+  expect(
+    [...results.querySelectorAll("[data-row=test-event]")].map((row) =>
+      row.getAttribute("data-origin"),
+    ),
+  ).toEqual(["read", "read", "read"]);
   // A test saves nothing.
   expect(sent.filter((each) => each.path.endsWith("/event-wake-ups"))).toEqual(
     [],
   );
+});
+
+test("Add event's test on a webhook, which has no past events, says how to send one", async () => {
+  checks = [
+    {
+      id: "check-1",
+      botId: BOT,
+      conversationId: "own-inbox",
+      subject: "My inbox",
+      focus: "",
+      enabled: true,
+      intervalMinutes: 60,
+    },
+  ];
+  serving();
+  const { view } = await draw(null, `/bots/${BOT}/proactivity/events/new`);
+  const user = userEvent.setup({ document, delay: null });
+  await user.click(await view.findByRole("combobox", { name: "App" }));
+  await user.click(await view.findByRole("option", { name: "Webhook" }));
+  await user.click(view.getByRole("button", { name: "Test" }));
+  const said = await view.findByRole("status");
+  expect(said.getAttribute("data-row")).toBe("test-none");
+  expect(said.textContent).toMatch(/send one event/);
+  expect(view.queryByRole("region", { name: "Test results" })).toBeNull();
 });
 
 test("the Bot page's tabs are links, and the old Proactivity address opens the tab", async () => {

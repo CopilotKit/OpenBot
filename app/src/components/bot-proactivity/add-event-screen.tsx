@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
-import { IconBolt, IconCheck } from "@/components/icons";
+import { IconBolt, IconCheck, IconInfoCircle } from "@/components/icons";
 import {
   PageCard,
   PageEmpty,
@@ -22,6 +22,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -374,27 +375,57 @@ export function AddEventScreen({ agent }: { agent: AgentProfile }) {
   );
 }
 
-/** Which of the last few real events would have woken it, and why. */
+/**
+ * Which of the last few real events would have woken it, and why. Before any has reached OpenBot, they
+ * are the latest items read just now from the person's own app (`readFrom`), which Test only reads.
+ */
 function TestResults({ result }: { result: EventWakeUpTest }) {
   if (result.events.length === 0)
     return (
-      <p className="mt-4 text-muted-foreground text-sm" data-slot="test-none">
-        {result.note ?? "No events of this kind have arrived yet."}
-      </p>
+      <Item
+        className="mt-4"
+        data-row="test-none"
+        role="status"
+        size="sm"
+        variant="muted"
+      >
+        <ItemMedia variant="icon">
+          <IconInfoCircle />
+        </ItemMedia>
+        <ItemContent>
+          <ItemDescription className="line-clamp-none">
+            {result.note ?? "No events of this kind have arrived yet."}
+          </ItemDescription>
+        </ItemContent>
+      </Item>
     );
   const woke = result.events.filter((event) => event.wouldWake).length;
+  const count = result.events.length;
+  const last = result.readFrom
+    ? `your last ${count} in ${result.readFrom}`
+    : `the last ${count}`;
   return (
-    <section aria-label="Test results" className="mt-4">
+    <section
+      aria-label="Test results"
+      className="mt-4"
+      data-read-from={result.readFrom ?? undefined}
+    >
       <p className="text-sm">
         {woke === 0
-          ? `None of the last ${result.events.length} would have woken it.`
-          : `${woke} of the last ${result.events.length} would have woken it.`}
+          ? `None of ${last} would wake it.`
+          : `${woke} of ${last} would wake it.`}
       </p>
+      {result.readFrom ? (
+        <p className="mt-1 text-muted-foreground text-xs">
+          Read just now from your {result.readFrom}. Nothing there was changed.
+        </p>
+      ) : null}
       <PageRows>
         {result.events.map((event, index) => (
           <div key={`${event.receivedAt}-${event.summary}`}>
             {index > 0 ? <Separator /> : null}
             <Item
+              data-origin={event.origin ?? "received"}
               data-row="test-event"
               data-would-wake={event.wouldWake}
               size="sm"

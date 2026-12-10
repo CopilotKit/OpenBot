@@ -1092,6 +1092,7 @@ export * from "./eventWakeUpSourceOption";
 export * from "./eventWakeUpSources";
 export * from "./eventWakeUpSourcesLimits";
 export * from "./eventWakeUpTest";
+export * from "./eventWakeUpTestOrigin";
 export * from "./eventWakeUpTestResult";
 export * from "./exchangeRecorderConnectCodeHeaders";
 export * from "./exchangeRecorderConnectCodeRequest";
