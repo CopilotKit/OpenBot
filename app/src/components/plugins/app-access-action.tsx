@@ -50,6 +50,7 @@ import {
 } from "@/lib/organizations/admin-names";
 import { useOrganizationAdmins } from "@/lib/organizations/queries";
 import { invalidateAppConnection } from "@/lib/plugins/mutations";
+import { teamBotConsentMutationOptions } from "@/lib/team-bots";
 import { queryClient } from "@/query-client";
 
 /**
@@ -695,6 +696,9 @@ function appAccessButton({
   role: string | null | undefined;
   tab: ConnectInNewTab;
 }) {
+  // Somebody else's shared Bot, on the person's own account: they can say yes before the first use.
+  if (access.state === "ready" && access.asksFirst)
+    return <AllowOwnAccountAction access={access} agentId={agentId} />;
   if (access.state === "ready" || access.state === "shared_not_approved")
     return null;
   /*
@@ -1363,6 +1367,56 @@ function AddAndConnectAction({
             : tab.pending
               ? openingWord(access)
               : "Connect"}
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * On somebody else's shared Bot that will use the person's own account (`asksFirst`): say yes now,
+ * the way "Always allow" on the card in a conversation does (`TeamBotConsentCard`), so the first
+ * message isn't stopped to ask. The app is read again once the server has it, and reads as no
+ * longer asking. Settings, Approvals, Shared Bots forgets the answer.
+ *
+ * As the leaders do it: Copilot Studio's connection card and ChatGPT's "Sign in to" let a person
+ * connect their own account to a shared agent before the tool runs, and Claude's own Allow card
+ * offers the standing yes.
+ */
+function AllowOwnAccountAction({
+  agentId,
+  access,
+}: {
+  agentId: string;
+  access: AppAccess;
+}) {
+  const bot = useQuery(agentQueryOptions(agentId)).data?.name ?? "this Bot";
+  // The write reads the app again once the server has it (`teamBotConsentMutationOptions`).
+  const allow = useMutation(teamBotConsentMutationOptions(queryClient));
+  // Said yes: the row is on its way to reading as not asking, so nothing is offered twice.
+  const busy = allow.isPending || allow.isSuccess;
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {allow.error ? (
+        <p className="text-destructive text-xs" role="alert">
+          <RefusalSaid error={allow.error} />
+        </p>
+      ) : null}
+      <Button
+        aria-label={
+          busy ? undefined : `Let ${bot} use your ${access.displayName} account`
+        }
+        disabled={busy}
+        onClick={() =>
+          allow.mutate({
+            botId: agentId,
+            serverId: access.key,
+            decision: "allow_always",
+          })
+        }
+        size="sm"
+        variant="outline"
+      >
+        {busy ? "Allowing…" : "Allow"}
       </Button>
     </div>
   );

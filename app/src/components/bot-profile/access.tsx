@@ -647,7 +647,13 @@ function Granted({
                   {/* A line of their own while a request's note is open under the row. */}
                   <ItemActions className="has-data-[slot=request-note]:basis-full">
                     {app.state === "ready" ? (
-                      <ToolCount count={labels.length} />
+                      <>
+                        <ToolCount count={labels.length} />
+                        {/* Somebody else's shared Bot on your own account: Allow it now. */}
+                        {app.asksFirst ? (
+                          <AppAccessAction access={app} agentId={agentId} />
+                        ) : null}
+                      </>
                     ) : (
                       <AppAccessAction access={app} agentId={agentId} />
                     )}
