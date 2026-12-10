@@ -19,6 +19,7 @@ import type {
   ChiefOfStaffOffBy,
   EventWakeUp,
   LastCheckIn,
+  MorningBriefSettings,
   ProactivityLook,
   ProactivityWake,
 } from "./api/generated/model";
@@ -438,6 +439,39 @@ export function versionSource(source: ChiefOfStaffInstructionsSource | string) {
       : source === "reset"
         ? "Reset to default"
         : "Saved";
+}
+
+/**
+ * When the morning brief comes (getMorningBriefSettings), as the person's clock reads it: "8:00 AM on weekdays". The
+ * days are ISO numbered, 1 Monday to 7 Sunday.
+ */
+export function briefLine(
+  brief: Pick<MorningBriefSettings, "time" | "weekdays">,
+): string {
+  const [hours, minutes] = brief.time.split(":").map(Number);
+  const time =
+    hours === undefined || Number.isNaN(hours)
+      ? brief.time
+      : new Date(2026, 0, 5, hours, minutes || 0).toLocaleTimeString(
+          undefined,
+          { hour: "numeric", minute: "2-digit" },
+        );
+  const sorted = [...new Set(brief.weekdays)].sort((a, b) => a - b);
+  const days = sorted.join(",");
+  const on =
+    days === "1,2,3,4,5"
+      ? "on weekdays"
+      : days === "1,2,3,4,5,6,7"
+        ? "every day"
+        : `on ${sorted
+            // 2026-01-05 is a Monday, so day n is the 4th plus n.
+            .map((day) =>
+              new Date(2026, 0, 4 + day).toLocaleDateString(undefined, {
+                weekday: "short",
+              }),
+            )
+            .join(", ")}`;
+  return `${time} ${on}`;
 }
 
 /**

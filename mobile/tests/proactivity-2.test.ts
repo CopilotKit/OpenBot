@@ -5,11 +5,12 @@
  * screens need a phone, so where they are wired, their source is read.
  */
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import type {
   EventWakeUpList,
+  MorningBriefSettings,
   ProactivityActivityPage,
   ProactivityLook,
   TaskListPage,
@@ -17,13 +18,13 @@ import type {
 import { notificationDestination } from "../src/links";
 import { createPendingHides, UNDO_MS } from "../src/pending-hide";
 import {
+  briefLine,
   lookLine,
   proactiveLine,
   wakeUpLine,
   wakeWords,
   watchesLine,
 } from "../src/proactivity";
-import { appsOf, morningBriefOf } from "../src/proactivity-contracts";
 import {
   buildTaskList,
   needsYouCount,
@@ -221,22 +222,31 @@ describe("the Tasks tab lists what the web app's Tasks tab lists", () => {
     expect(needsYouCount({ ...list, counts: undefined })).toBe(3);
   });
 
-  test("the list, event wake-ups and looks are read through the generated client, and an OpenBot from before them is not an error", () => {
+  test("Proactivity 2 is read through the generated client, and an OpenBot from before each part is not an error", () => {
     const queries = source("src", "queries.ts");
     expect(queries).toContain("listTaskListEntries(ORGANIZATION_ID, ME");
     expect(queries).toContain("listEventWakeUps(ORGANIZATION_ID, checkInId)");
     expect(queries).toContain("listProactivityActivity(ORGANIZATION_ID, ME");
-    for (const read of ["serverTaskList: ()", "looks: (botId"]) {
+    expect(queries).toContain("listChiefOfStaffApps(ORGANIZATION_ID, ME");
+    expect(queries).toContain("getMorningBriefSettings(ORGANIZATION_ID, ME)");
+    for (const read of [
+      "serverTaskList: ()",
+      "looks: (botId",
+      "chiefOfStaffApps: ()",
+      "morningBrief: ()",
+    ]) {
       const from = queries.indexOf(read);
       expect(from).toBeGreaterThan(-1);
-      expect(queries.slice(from, from + 900)).toContain(
-        'notOffered(error, ["ORGANIZATION_NOT_FOUND"])',
+      expect(queries.slice(from, from + 900)).toMatch(
+        /notOffered\(error, \[\s*"ORGANIZATION_NOT_FOUND"/,
       );
     }
-    // What is still made by hand is the Chief of Staff's writes alone, until S5's spec lands.
-    const byHand = source("src", "proactivity-reads.ts");
-    for (const gone of ["task-list", "/events", "proactivity-activity"])
-      expect(byHand).not.toContain(gone);
+    // Nothing of it is made by hand any more: the drafts are gone, and so is their place on the API's allow list.
+    const screen = source("app", "chief-of-staff.tsx");
+    expect(screen).toContain("updateMorningBriefSettings(ORGANIZATION_ID, ME");
+    expect(screen).toContain("updateChiefOfStaffApps(ORGANIZATION_ID, ME");
+    for (const draft of ["proactivity-contracts.ts", "proactivity-reads.ts"])
+      expect(existsSync(join(import.meta.dir, "..", "src", draft))).toBe(false);
     expect(source("src", "waiting-count.ts")).toContain("needsYouCount(");
     const tabs = source("app", "(tabs)", "_layout.tsx");
     expect(tabs).toContain(
@@ -524,28 +534,30 @@ describe("the Chief of Staff on the phone", () => {
       expect(layout).toContain(`name="${name}"`);
   });
 
-  test("the morning brief and the apps show only where the server sends them", () => {
-    expect(morningBriefOf({})).toBeNull();
-    expect(morningBriefOf({ morningBrief: { enabled: "yes" } })).toBeNull();
-    expect(morningBriefOf({ morningBrief: { enabled: true } })).toEqual({
-      enabled: true,
-      time: "08:00",
+  test("the morning brief says the spec's own time and days, and each part shows only where the server has it", () => {
+    const brief = parse(
+      readFileSync(
+        join(import.meta.dir, "..", "..", "api", "openapi", "tasks.yaml"),
+        "utf8",
+      ),
+    ).components.examples.MorningBriefSettingsExample
+      .value as MorningBriefSettings;
+    const eight = new Date(2026, 0, 5, 8, 0).toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
     });
-    expect(appsOf({})).toBeNull();
-    expect(
-      appsOf({
-        apps: [
-          { id: "gmail", name: "Gmail", enabled: true },
-          { id: 3 },
-          { id: "slack", enabled: false },
-        ],
-      }),
-    ).toEqual([
-      { id: "gmail", name: "Gmail", enabled: true },
-      { id: "slack", name: "slack", enabled: false },
-    ]);
+    expect(briefLine(brief)).toBe(`${eight} on weekdays`);
+    expect(briefLine({ time: "08:00", weekdays: [7, 1, 2, 3, 4, 5, 6] })).toBe(
+      `${eight} every day`,
+    );
+    expect(briefLine({ time: "08:00", weekdays: [6, 1] })).toMatch(
+      new RegExp(`^${eight} on \\S+, \\S+$`),
+    );
     const screen = source("app", "chief-of-staff.tsx");
     expect(screen).toContain("<BriefAndApps");
+    // An OpenBot from before either answers null for it, and its section is left off.
+    expect(screen).toContain("{brief ? (");
+    expect(screen).toContain("{apps ? (");
     expect(screen).toContain('pathname: "/learned-note"');
   });
 });

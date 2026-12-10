@@ -31,6 +31,7 @@ import {
 import {
   getChiefOfStaff,
   getChiefOfStaffInstructions,
+  listChiefOfStaffApps,
   listChiefOfStaffClosedItems,
   listChiefOfStaffCoverage,
   listChiefOfStaffInstructionVersions,
@@ -46,6 +47,7 @@ import { getPerson } from "./api/generated/people/people";
 import { listProactivityActivity } from "./api/generated/proactivity-activity/proactivity-activity";
 import { getRoutine, listRoutines } from "./api/generated/routines/routines";
 import {
+  getMorningBriefSettings,
   getTask,
   listTaskListEntries,
   listTasks,
@@ -309,6 +311,45 @@ export const queries = {
         (page) => listChiefOfStaffCoverage(ORGANIZATION_ID, ME, page),
         (page) => page.coverage,
       ),
+  }),
+  /**
+   * The apps the person connected, each with whether the Chief of Staff reads it (listChiefOfStaffApps), every page.
+   * Null on an OpenBot from before it reads apps, which doesn't have the address: its section is left off there.
+   */
+  chiefOfStaffApps: () => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff", "apps"],
+    queryFn: async () => {
+      try {
+        return await everyPage(
+          (page) => listChiefOfStaffApps(ORGANIZATION_ID, ME, page),
+          (page) => page.apps,
+        );
+      } catch (error) {
+        if (
+          notOffered(error, [
+            "ORGANIZATION_NOT_FOUND",
+            "CHIEF_OF_STAFF_NOT_FOUND",
+          ])
+        )
+          return null;
+        throw error;
+      }
+    },
+  }),
+  /**
+   * The person's morning brief (getMorningBriefSettings): on or off, its time and days. Null on an OpenBot from before
+   * the brief, which doesn't have the address: its section is left off there.
+   */
+  morningBrief: () => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff", "morningBrief"],
+    queryFn: async () => {
+      try {
+        return await getMorningBriefSettings(ORGANIZATION_ID, ME);
+      } catch (error) {
+        if (notOffered(error, ["ORGANIZATION_NOT_FOUND"])) return null;
+        throw error;
+      }
+    },
   }),
   /** The instructions the Chief of Staff works to now. */
   chiefOfStaffInstructions: () => ({

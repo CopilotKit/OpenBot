@@ -4,6 +4,7 @@ import { View } from "react-native";
 import { ME, ORGANIZATION_ID } from "../src/api";
 import {
   setUpChiefOfStaff,
+  updateChiefOfStaffApps,
   updateChiefOfStaffCoverage,
   updateChiefOfStaffSchedule,
 } from "../src/api/generated/chief-of-staff/chief-of-staff";
@@ -12,6 +13,7 @@ import type {
   ChiefOfStaffCoverageChange,
   ChiefOfStaffCoveredBot,
 } from "../src/api/generated/model";
+import { updateMorningBriefSettings } from "../src/api/generated/tasks/tasks";
 import { authClient } from "../src/auth";
 import {
   CoverageRows,
@@ -39,15 +41,7 @@ import {
   IconUsersGroup,
 } from "../src/icons";
 import {
-  appsOf,
   briefLine,
-  morningBriefOf,
-} from "../src/proactivity-contracts";
-import {
-  updateChiefOfStaffApp,
-  updateMorningBrief,
-} from "../src/proactivity-reads";
-import {
   closedLine,
   EVERY_HOUR,
   firstLine,
@@ -232,32 +226,30 @@ function SetUp({
 }
 
 /**
- * The morning brief and the person's apps it reads (S5), each where the server says it has them: the brief's switch
- * with its time, and a switch for each app, read-only to it whatever is switched. A server from before them leaves
- * both out of the Chief of Staff's answer, and so this draws nothing.
+ * The morning brief (getMorningBriefSettings) and the person's apps the Chief of Staff reads (listChiefOfStaffApps),
+ * each where the server has it: the brief's switch with its time and days, and a switch for each app, read-only to it
+ * whatever is switched. An OpenBot from before either answers null for it, and its section is left off.
  */
-function BriefAndApps({
-  chiefOfStaff,
-  off,
-  refresh,
-}: {
-  chiefOfStaff: ChiefOfStaff;
-  off: string | null;
-  refresh: () => Promise<void>;
-}) {
+function BriefAndApps({ off }: { off: string | null }) {
   const action = useAction();
+  const briefLoad = useLoad(queries.morningBrief());
+  const appsLoad = useLoad(queries.chiefOfStaffApps());
   // A switch follows the press while it saves, and what the server saved after.
   const [pressed, setPressed] = useState<Record<string, boolean>>({});
-  const brief = morningBriefOf(chiefOfStaff);
-  const apps = appsOf(chiefOfStaff);
-  if (!brief && !apps) return null;
+  const brief = briefLoad.data;
+  const apps = appsLoad.data;
   const locked = off === "admin" || Boolean(action.busy);
-  const save = (key: string, on: boolean, work: () => Promise<unknown>) =>
+  const save = (
+    key: string,
+    on: boolean,
+    work: () => Promise<unknown>,
+    reread: () => Promise<void>,
+  ) =>
     void action.run(key, async () => {
       setPressed((all) => ({ ...all, [key]: on }));
       try {
         await work();
-        await refresh();
+        await reread();
         readAgain(KINDS.needsYou);
       } finally {
         setPressed(({ [key]: _, ...rest }) => rest);
@@ -265,6 +257,7 @@ function BriefAndApps({
     });
   return (
     <>
+      <Notice message={briefLoad.error ?? appsLoad.error} />
       {brief ? (
         <Section title="Morning brief">
           <Rows>
@@ -278,7 +271,15 @@ function BriefAndApps({
                   value={pressed.brief ?? brief.enabled}
                   disabled={locked}
                   onValueChange={(on) =>
-                    save("brief", on, () => updateMorningBrief(on))
+                    save(
+                      "brief",
+                      on,
+                      () =>
+                        updateMorningBriefSettings(ORGANIZATION_ID, ME, {
+                          enabled: on,
+                        }),
+                      briefLoad.refresh,
+                    )
                   }
                 />
               }
@@ -296,17 +297,28 @@ function BriefAndApps({
             <Rows>
               {apps.map((app) => (
                 <Row
-                  key={app.id}
+                  key={app.appId}
                   icon={IconPlug}
                   title={app.name}
+                  description={
+                    app.needsReconnect
+                      ? "Connect it again in Connections for it to read it."
+                      : undefined
+                  }
                   trailing={
                     <Toggle
                       label={`Read ${app.name}`}
-                      value={pressed[`app:${app.id}`] ?? app.enabled}
+                      value={pressed[`app:${app.appId}`] ?? app.enabled}
                       disabled={locked}
                       onValueChange={(on) =>
-                        save(`app:${app.id}`, on, () =>
-                          updateChiefOfStaffApp(app.id, on),
+                        save(
+                          `app:${app.appId}`,
+                          on,
+                          () =>
+                            updateChiefOfStaffApps(ORGANIZATION_ID, ME, {
+                              apps: [{ appId: app.appId, enabled: on }],
+                            }),
+                          appsLoad.refresh,
                         )
                       }
                     />
@@ -457,7 +469,7 @@ function Overview({
           />
         </Rows>
       </Section>
-      <BriefAndApps chiefOfStaff={chiefOfStaff} off={off} refresh={refresh} />
+      <BriefAndApps off={off} />
       <Section
         title={
           coverage.data
