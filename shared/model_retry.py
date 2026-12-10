@@ -583,7 +583,11 @@ class Retries:
         # Rounded half up, as JavaScript's Math.round, not Python's half to even.
         jittered = math.floor(backoff * (1 - spread + self._random() * 2 * spread) + 0.5)
         return Next(
-            wait_ms=failure.asked_ms if failure.asked_ms is not None else jittered,
+            wait_ms=(
+                failure.asked_ms
+                if failure.asked_ms is not None and failure.asked_ms > 0
+                else jittered
+            ),
             attempt=of_kind + 1,
             attempts=attempts,
         )

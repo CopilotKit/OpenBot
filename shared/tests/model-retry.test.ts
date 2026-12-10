@@ -154,6 +154,17 @@ describe("the numbers are Claude Code's", () => {
     ).toBeUndefined();
   });
 
+  test("a wait of zero is no wait asked for: the call backs off, never asks again at once", () => {
+    /*
+     * FOUND IN THE END-TO-END RUN, 2026-12-10: Google's per-minute token limit answers
+     * `"retryDelay": "0s"`, and ten tries went in about a second. OpenAI's SDK keeps to a
+     * retry-after only above zero (openai-node, `retryRequest`), and backs off otherwise.
+     */
+    const tries = new Retries("attended", () => 0.5);
+    expect(tries.next({ kind: "throttled", askedMs: 0 })?.waitMs).toBe(500);
+    expect(tries.next({ kind: "throttled", askedMs: 0 })?.waitMs).toBe(1000);
+  });
+
   test("a run nobody watches waits out a longer one, up to five minutes", () => {
     const unattended = new Retries("unattended");
     expect(

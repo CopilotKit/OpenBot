@@ -577,7 +577,10 @@ export class Retries {
       backoff * (1 - spread + this.random() * 2 * spread),
     );
     return {
-      waitMs: failure.askedMs ?? jittered,
+      waitMs:
+        failure.askedMs !== undefined && failure.askedMs > 0
+          ? failure.askedMs
+          : jittered,
       attempt: ofKind + 1,
       attempts,
     };

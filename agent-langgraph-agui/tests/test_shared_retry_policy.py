@@ -118,6 +118,19 @@ def test_a_person_watching_is_told_of_a_wait_over_a_minute_and_an_unattended_run
     assert unattended.next(Passing("throttled", 301_000)) is None
 
 
+def test_a_wait_of_zero_is_no_wait_asked_for_and_the_call_backs_off():
+    # Google's per-minute token limit answers `"retryDelay": "0s"`: ten tries went in a second.
+    restore = use_retry_timing(
+        first_wait_ms=RETRY_POLICY["firstWaitMs"], longest_wait_ms=RETRY_POLICY["longestWaitMs"]
+    )
+    try:
+        tries = Retries("attended", lambda: 0.5)
+        assert tries.next(Passing("throttled", 0)).wait_ms == 500
+        assert tries.next(Passing("throttled", 0)).wait_ms == 1000
+    finally:
+        restore()
+
+
 def test_a_providers_wait_is_read_from_its_headers_and_from_its_words():
     assert asked_wait_ms({"Retry-After": "12"}, "") == 12_000
     assert asked_wait_ms(httpx2.Headers({"retry-after-ms": "250"}), "") == 250
