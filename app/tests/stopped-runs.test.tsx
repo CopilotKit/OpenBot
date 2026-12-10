@@ -8,19 +8,26 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { GoalPage } from "@/components/responsibilities/goal-page";
 import { RoutineRoutePage } from "@/components/routines/routine-page";
 import { RoutineRuns } from "@/components/routines/routine-runs";
 import { TaskBoardRow, TaskRow } from "@/components/tasks/task-row";
 import { groupActivity } from "@/lib/bot-lifecycle/activity-groups";
 import { rowFact } from "@/lib/routines/by-bot";
 import type { RoutineRecord } from "@/lib/routines/queries";
+import { stoppedLabel } from "@/lib/run-stop";
 import { orderTasks, waitsOnYou } from "@/lib/tasks/groups";
 import type { BotTask } from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
 import { answerBotsList } from "./bots-api";
-import { pathOf, ROUTINES_PATH, routineRunsPath } from "./schedules-api";
+import {
+  goalRunsPath,
+  pathOf,
+  ROUTINES_PATH,
+  routineRunsPath,
+} from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -314,6 +321,122 @@ test("a task OpenBot stopped waits on the person: listed with what to act on, ne
   ) as HTMLElement;
   expect(board.dataset.taskState).toBe("stopped_short");
   expect(board.textContent).not.toContain("Couldn't finish");
+  // The card's icon for it on every row, never the stop square that read as an empty checkbox.
+  for (const each of [row, board]) {
+    expect(each.querySelector(".icon-player-pause-circle")).not.toBeNull();
+    expect(each.querySelector(".icon-player-stop")).toBeNull();
+  }
+});
+
+/*
+ * FOUND IN THE PRODUCT (2026-12-09): a goal's stopped run read its reason, the Bot's reply, and then
+ * OpenBot's note on the stop again, and the goal's Last result ended with the note too. The server
+ * this app answers for a year took OpenBot's note (a message of its own in the conversation) in with
+ * the run's reply. The note and the run's `error` open with the same sentence and go on to
+ * different ways on, as the server writes them.
+ */
+const NOTE =
+  "OpenBot stopped this run because the Bot's last steps kept turning up nothing new. What it found is above. To carry on, reply here with what to try differently, or ask it to carry on.";
+const STOP_ERROR =
+  "OpenBot stopped this run because the Bot's last steps kept turning up nothing new. Open its conversation and reply with what to try differently.";
+const FOUND = "Door report: the door read closed every time I checked.";
+
+test("a goal's stopped run says its stop once, above its reply, and its last result doesn't end with the stop", async () => {
+  const goalRuns = [
+    {
+      id: "goal-run-stopped",
+      status: "stopped",
+      stopReason: "no_progress",
+      replyText: `${FOUND}\n\n${NOTE}`,
+      error: STOP_ERROR,
+      waiting: null,
+      startedAt: now,
+      finishedAt: now,
+      createdAt: now,
+    },
+    {
+      // A reply that ends with a line of its own, on a run that wasn't stopped: left as it is.
+      id: "goal-run-ok",
+      status: "succeeded",
+      stopReason: null,
+      replyText: `${FOUND}\n\nOpenBot stopped this run because it was told to.`,
+      error: null,
+      waiting: null,
+      startedAt: now,
+      finishedAt: now,
+      createdAt: now,
+    },
+  ];
+  global.fetch = (async (input: RequestInfo | URL) => {
+    const path = pathOf(input);
+    if (path === goalRunsPath("goal-1"))
+      return Response.json({ runs: goalRuns, nextCursor: null });
+    return Response.json({ triggers: [], runs: [], nextCursor: null });
+  }) as unknown as typeof fetch;
+  const view = inRouter(
+    <GoalPage
+      back={{ to: "/" }}
+      goal={{
+        id: "goal-1",
+        botId: "stock-desk",
+        conversationId: "conversation-1",
+        threadId: "thread-1",
+        title: "Check the door",
+        instruction: "Check the stockroom door.",
+        successCriteria: "The door is closed.",
+        status: "active",
+        progress: "",
+        lastResult: `${FOUND}\n\n${NOTE}`,
+        subscriptions: [],
+        recurring: false,
+        endsWhenMet: false,
+        createdAt: now,
+        updatedAt: now,
+        completedAt: null,
+      }}
+      routines={[]}
+    />,
+  );
+  const runs = (await view.findByRole("heading", { name: "Runs" })).closest(
+    "section",
+  ) as HTMLElement;
+  const stopped = (await waitFor(() => {
+    const row = runs.querySelector('[data-run-status="stopped"]');
+    expect(row).toBeTruthy();
+    return row;
+  })) as HTMLElement;
+  // The stop is said once, by the run's own sentence, and the reply under it is what the Bot found.
+  expect(stopped.querySelector('[data-slot="run-reason"]')?.textContent).toBe(
+    STOP_ERROR,
+  );
+  expect(
+    stopped.querySelector('[data-slot="run-reply"]')?.textContent?.trim(),
+  ).toBe(FOUND);
+  expect(stopped.textContent?.split("OpenBot stopped this run")).toHaveLength(
+    2,
+  );
+  // A run that wasn't stopped keeps every line of its reply.
+  expect(
+    runs.querySelector('[data-run-status="succeeded"] [data-slot="run-reply"]')
+      ?.textContent,
+  ).toContain("OpenBot stopped this run because it was told to.");
+
+  // The goal's last result is what the Bot found, with no stop at its end.
+  const standing = (
+    await view.findByRole("heading", { name: "Where it stands" })
+  ).closest("section") as HTMLElement;
+  await waitFor(() =>
+    expect(standing.textContent).not.toContain("OpenBot stopped this run"),
+  );
+  expect(standing.textContent).toContain(FOUND);
+});
+
+test("a stop for each reason says its own reason, so the words agree with the sentence under them", () => {
+  const labels = (
+    ["step_limit", "repeating", "no_progress", null] as const
+  ).map((reason) => stoppedLabel(reason));
+  expect(new Set(labels).size).toBe(4);
+  for (const label of labels) expect(label).toMatch(/^Stopped/);
 });
 
 test("a Bot's Activity lists a run or a task OpenBot stopped under Stopped, never under Done", () => {

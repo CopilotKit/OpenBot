@@ -21,14 +21,15 @@ const RUN_TONES: Record<string, RunTone> = {
 };
 
 /**
- * A run OpenBot stopped before its Bot finished, in a few words, by why: the step limit, or a Bot
- * that kept repeating itself or kept turning up nothing new. A reason a newer server sends that this
- * app doesn't know is a plain stop. The web app's words (app/src/lib/run-stop.ts).
+ * A run OpenBot stopped before its Bot finished, in a few words, by why: the step limit, a Bot that
+ * kept repeating itself, or one whose last steps kept turning up nothing new, each in its own words
+ * so they agree with the server's sentence under them. A reason a newer server sends that this app
+ * doesn't know is a plain stop. The web app's words (app/src/lib/run-stop.ts).
  */
 export function stoppedLabel(reason: string | null | undefined): string {
   if (reason === "step_limit") return "Stopped at the step limit";
-  if (reason === "repeating" || reason === "no_progress")
-    return "Stopped: kept repeating";
+  if (reason === "repeating") return "Stopped: kept repeating";
+  if (reason === "no_progress") return "Stopped: no progress";
   return "Stopped";
 }
 

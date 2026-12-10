@@ -71,6 +71,7 @@ import {
   routinesQueryOptions,
 } from "@/lib/routines/queries";
 import { type RunTone, runStatusWords } from "@/lib/routines/words";
+import { STOPPED_STATUS, withoutStopNote } from "@/lib/run-stop";
 import { queryClient } from "@/query-client";
 import { KIND_LABEL, Triggers } from "./triggers";
 import { useGoalRuns, useGoalTriggers } from "./use-goal-reads";
@@ -241,6 +242,20 @@ export function GoalPage({
     routines === undefined || routines.some((routine) => routine.enabled)
       ? "schedules, events and triggers"
       : "events and triggers";
+  /*
+   * The last result is the last run's reply, kept on the goal. Kept by a server that took OpenBot's
+   * note on a stop in with the reply, it ends with the stop said again: read off by the stopped
+   * runs' own sentences, as each run's reply is under Runs.
+   */
+  const runs = useGoalRuns(goal.id);
+  const lastResult = goal.lastResult
+    ? withoutStopNote(
+        goal.lastResult,
+        (runs.data ?? [])
+          .filter((run) => run.status === STOPPED_STATUS)
+          .map((run) => run.error),
+      )
+    : goal.lastResult;
   const standing = [
     goal.progress
       ? {
@@ -250,12 +265,12 @@ export function GoalPage({
           text: goal.progress,
         }
       : null,
-    goal.lastResult
+    lastResult
       ? {
           key: "result",
           label: "Last result",
           icon: IconFlag,
-          text: goal.lastResult,
+          text: lastResult,
         }
       : null,
   ].filter((entry) => entry !== null);
@@ -624,6 +639,11 @@ function Runs({ goalId, channelId }: { goalId: string; channelId: string }) {
         <PageRows>
           {runs.data.map((run, index) => {
             const status = runStatusWords(run.status, run.stopReason);
+            // A stopped run's reason is said once, above its reply: never again at the reply's end.
+            const reply =
+              run.replyText && run.status === STOPPED_STATUS
+                ? withoutStopNote(run.replyText, [run.error])
+                : run.replyText;
             return (
               <Fragment key={run.id}>
                 {index > 0 ? <Separator /> : null}
@@ -647,7 +667,7 @@ function Runs({ goalId, channelId }: { goalId: string; channelId: string }) {
                       Open conversation
                     </Link>
                   </ItemActions>
-                  {run.waiting || run.error || run.replyText ? (
+                  {run.waiting || run.error || reply ? (
                     <ItemFooter className="min-w-0 flex-col items-stretch">
                       {run.waiting && (
                         <p>
@@ -656,10 +676,17 @@ function Runs({ goalId, channelId }: { goalId: string; channelId: string }) {
                         </p>
                       )}
                       {run.error && (
-                        <p className="text-muted-foreground">{run.error}</p>
+                        <p
+                          className="text-muted-foreground"
+                          data-slot="run-reason"
+                        >
+                          {run.error}
+                        </p>
                       )}
-                      {run.replyText && (
-                        <RunMarkdown>{run.replyText}</RunMarkdown>
+                      {reply && (
+                        <div data-slot="run-reply">
+                          <RunMarkdown>{reply}</RunMarkdown>
+                        </div>
                       )}
                     </ItemFooter>
                   ) : null}

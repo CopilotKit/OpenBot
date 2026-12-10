@@ -1,3 +1,6 @@
+import { useMutation } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import type { HeldAnswer } from "@/components/approvals/waiting";
 import {
   IconAlertTriangle,
   IconCircleCheck,
@@ -7,10 +10,11 @@ import {
   IconPlayerStop,
   IconProgress,
 } from "@/components/icons";
-import { useMutation } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import type { HeldAnswer } from "@/components/approvals/waiting";
 import { BoardRow } from "@/components/needs-you/board-row";
+import {
+  STOPPED_BY_OPENBOT_ICON,
+  STOPPED_BY_YOU_ICON,
+} from "@/components/tasks/stop-icons";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import {
@@ -21,6 +25,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { failureSaid } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { relativeTime } from "@/lib/relative-time";
 import type { ListedTask } from "@/lib/tasks/groups";
@@ -46,7 +51,6 @@ import {
 } from "@/lib/tasks/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
-import { failureSaid } from "@/lib/load-failure";
 
 /** Each status's icon. A status a newer server sends that this app doesn't know has a plain circle. */
 const ICONS: Partial<Record<TaskStatus, typeof IconProgress>> = {
@@ -88,15 +92,19 @@ function look(listed: ListedTask): {
   if (stopped(listed))
     return {
       state: "stopped",
-      Icon: IconPlayerStop,
+      Icon: STOPPED_BY_YOU_ICON,
       dot: "bg-muted-foreground",
     };
   /*
    * OpenBot stopped its turn before its Bot finished. Not the person's stop, and not a failure: the
-   * stop icon with the dot of what waits on the person, since a reply carries it on.
+   * card's icon for it, with the dot of what waits on the person, since a reply carries it on.
    */
   if (stoppedByOpenBot(listed))
-    return { state: STOPPED_SHORT, Icon: IconPlayerStop, dot: "bg-warning" };
+    return {
+      state: STOPPED_SHORT,
+      Icon: STOPPED_BY_OPENBOT_ICON,
+      dot: "bg-warning",
+    };
   return {
     state: listed.status,
     Icon: ICONS[listed.status] ?? IconCircleDashed,

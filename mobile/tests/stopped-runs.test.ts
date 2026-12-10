@@ -11,22 +11,26 @@
 import { expect, test } from "bun:test";
 import type { LastCheckIn, Task } from "../src/api/generated/model";
 import { taskGroup, taskLabel } from "../src/bot-activity";
-import { checkStopped, lastRunLine as checkLine } from "../src/proactivity";
+import { lastRunLine as checkLine, checkStopped } from "../src/proactivity";
 import { lastRunLine, routineLines, runLabel, runTone } from "../src/routines";
 import { taskLine, waitingTasks } from "../src/tasks";
 
 test("a stopped routine run says it stopped and why, never Succeeded, in the tone of what needs the person", () => {
   const stepLimit = runLabel("stopped", "step_limit");
   const repeating = runLabel("stopped", "repeating");
+  const noProgress = runLabel("stopped", "no_progress");
   const newer = runLabel("stopped", "out_of_time");
-  for (const label of [stepLimit, repeating, newer]) {
+  for (const label of [stepLimit, repeating, noProgress, newer]) {
     expect(label).not.toBeNull();
     expect(label).toMatch(/^Stopped/);
     expect(label).not.toBe("Succeeded");
   }
-  // Each reason in its own words, and one the phone doesn't know is still a stop.
-  expect(new Set([stepLimit, repeating, newer]).size).toBe(3);
-  expect(runLabel("stopped", "no_progress")).toBe(repeating);
+  /*
+   * Each reason in its own words, and one the phone doesn't know is still a stop. FOUND IN THE
+   * PRODUCT: a run stopped for turning up nothing new read "kept repeating" over the server's
+   * sentence saying the steps kept turning up nothing new.
+   */
+  expect(new Set([stepLimit, repeating, noProgress, newer]).size).toBe(4);
   expect(runTone("stopped")).toBe("warning");
   expect(lastRunLine("stopped", "step_limit")).toBe(`Last run: ${stepLimit}`);
   // The routine's row says so, and it is not the row's failure alert.

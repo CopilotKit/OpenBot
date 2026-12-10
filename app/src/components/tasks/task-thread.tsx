@@ -3,6 +3,13 @@ import type {
   LinkedThread,
 } from "@openbot/shared/orchestration";
 import {
+  QueryClientContext,
+  useMutation,
+  useQuery,
+} from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { type ReactNode, useContext, useState } from "react";
+import {
   IconAlertTriangle,
   IconArrowUpRight,
   IconCircleCheck,
@@ -11,12 +18,9 @@ import {
   IconProgress,
 } from "@/components/icons";
 import {
-  QueryClientContext,
-  useMutation,
-  useQuery,
-} from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { type ReactNode, useContext, useState } from "react";
+  STOPPED_BY_OPENBOT_ICON,
+  STOPPED_BY_YOU_ICON,
+} from "@/components/tasks/stop-icons";
 import { Button } from "@/components/ui/button";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { elapsed, useNow } from "@/lib/elapsed";
@@ -34,11 +38,10 @@ import {
   TASK_FAILED_LABEL,
   TASK_STOPPED,
   TASK_STOPPED_LABEL,
-  TASK_STOPPED_SHORT,
   type TaskStatus,
   taskListQueryOptions,
-  taskStateLabel,
   taskQueryOptions,
+  taskStateLabel,
 } from "@/lib/tasks/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -109,16 +112,20 @@ const STATE: Record<
     dot: "bg-destructive",
     text: "text-destructive",
   },
+  // Never the plain stop square, which read as an empty checkbox in the tile (`stop-icons.ts`).
   stopped: {
     label: TASK_STOPPED_LABEL,
-    icon: IconPlayerStop,
+    icon: STOPPED_BY_YOU_ICON,
     dot: "bg-muted-foreground",
     text: "text-muted-foreground",
   },
-  // Said with why where the task is read (`taskStateLabel`); this is the word for one not yet read.
+  /*
+   * Said with why where the task is read (`taskStateLabel`); this is the word for one not yet read.
+   * Paused, not ended: a reply in its thread carries it on, which the person's own stop never does.
+   */
   stopped_short: {
     label: TASK_STOPPED_LABEL,
-    icon: IconPlayerStop,
+    icon: STOPPED_BY_OPENBOT_ICON,
     dot: "bg-warning",
     text: "text-warning",
   },
@@ -353,19 +360,16 @@ export function TaskCard({
    * What it waits for is said once, on the needs-you line the task posts, not here as well: the
    * card says only that it needs the person, and leads into the thread. Why it couldn't finish is
    * said once too, on the line it reports under the card, which also says what to do about it: the
-   * card said the same reason a second time just above it.
+   * card said the same reason a second time just above it. A task OpenBot stopped is the same: its
+   * card says it stopped and why in a few words, and the server's sentence (why, and how to carry it
+   * on) is said once, on the line it reports under the card.
    */
   const next =
     state === "stopped"
       ? TASK_STOPPED
-      : state === "stopped_short"
-        ? // OpenBot stopped it: the server's sentence on why and how it carries on.
-          task.data?.failure
-          ? failureSentence(task.data.failure)
-          : TASK_STOPPED_SHORT
-        : state === "working" && !taskId
-          ? "Starting…"
-          : null;
+      : state === "working" && !taskId
+        ? "Starting…"
+        : null;
   return (
     <TaskFrame
       below={children}
@@ -507,7 +511,7 @@ export function TaskReport({
   /** What the report said, as text, to tell a request still waiting from one answered since. */
   words?: string;
   /**
-   * A result drawn directly under its own task's card (`reportsUnderTheirCards`), which already
+   * A report drawn directly under its own task's card (`reportsUnderTheirCards`), which already
    * says which task it is and leads into its thread.
    */
   underCard?: boolean;
@@ -542,13 +546,16 @@ export function TaskReport({
       (failedSince || cutShort) && task.data?.failure
         ? failureSentence(task.data.failure)
         : null;
+    // The icon its card draws for where it stands now.
     const ResultIcon = waiting
-      ? IconHandStop
+      ? STATE.needs.icon
       : failedSince
-        ? IconAlertTriangle
-        : stoppedSince || cutShort
-          ? IconPlayerStop
-          : IconCircleCheck;
+        ? STATE.failed.icon
+        : stoppedSince
+          ? STATE.stopped.icon
+          : cutShort
+            ? STATE.stopped_short.icon
+            : STATE.done.icon;
     return (
       <div
         className="w-full space-y-2"
@@ -647,17 +654,23 @@ export function TaskReport({
             ? "A task was stopped"
             : "A task couldn't finish"
       }
+      /*
+       * A stop is not a failure, whoever stopped it: OpenBot's reads as its own note in the thread
+       * does, a plain card, with its warning tone on its words and its icon's dot. In light the
+       * warning color sits close to the failure red, and on a tinted fill it read as couldn't finish.
+       */
       className={cn(
         "w-full max-w-md rounded-xl border p-3",
-        kind === "needs" || cutShort
+        kind === "needs"
           ? "border-warning/30 bg-warning/5"
-          : stopped
+          : stopped || cutShort
             ? "border-border bg-card"
             : "border-destructive/30 bg-destructive/5",
         answered && "border-border bg-card opacity-80",
       )}
       data-kind={kind}
       data-slot="task-report"
+      data-state={answered ? live : state}
     >
       <div className="flex items-start gap-3">
         <StateIcon state={answered ? live : state} />
@@ -683,7 +696,11 @@ export function TaskReport({
           </div>
         </div>
       </div>
-      {channelId ? (
+      {/*
+       * Directly under its own card the card leads into the thread: a second Open thread under it
+       * read as the task shown twice.
+       */}
+      {channelId && !underCard ? (
         <div className="mt-3 flex justify-end">
           <OpenThread
             channelId={channelId}
