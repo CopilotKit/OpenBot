@@ -1,0 +1,286 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment, type ReactNode } from "react";
+import {
+  IconCheck,
+  IconLoader2,
+  IconPencil,
+  IconSun,
+} from "@/components/icons";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardTitle } from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import type { MorningBriefEntry } from "@/lib/api/generated/model";
+import { failureSaid } from "@/lib/load-failure";
+import { morningBriefQueryOptions } from "@/lib/tasks-list/queries";
+import { EntryBots, OpenTasksButton } from "./parts";
+
+/**
+ * The morning brief, as the Chief of Staff posts it in its conversation: its read of the day, what
+ * needs the person (Now first), each with the first step it drafted for them to review, and what the
+ * Bots are working on. As Claude Duet's morning brief, in the Chief of Staff's own conversation.
+ *
+ * READ BY ITS ID, AS IT STANDS NOW. The card is the `morning_brief` call the server recorded in the
+ * conversation, which names the brief; the brief is read from the server (`getMorningBrief`) with each
+ * entry as it is now. So a reload, or another device, shows what was done since: an entry finished
+ * reads Done, one no longer listed reads Cleared, and nothing is drawn twice.
+ */
+export function MorningBriefCard({ briefId }: { briefId: string }) {
+  const brief = useQuery(morningBriefQueryOptions(briefId));
+
+  // Not on this OpenBot (a conversation moved from another): nothing to draw.
+  if (brief.data === null) return null;
+
+  if (brief.isPending)
+    return (
+      <Frame briefId={briefId} state="loading">
+        <Header />
+        <div aria-busy className="flex flex-col gap-2 px-4 pb-4">
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-4/5" />
+          <Skeleton className="h-4 w-3/5" />
+        </div>
+      </Frame>
+    );
+
+  if (brief.error || !brief.data)
+    return (
+      <Frame briefId={briefId} state="failed">
+        <Header />
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-4">
+          <p className="text-destructive text-sm" role="alert">
+            {failureSaid(brief.error)}
+          </p>
+          <Button
+            disabled={brief.isFetching}
+            onClick={() => void brief.refetch()}
+            size="sm"
+            variant="outline"
+          >
+            {brief.isFetching ? "Retrying…" : "Retry"}
+          </Button>
+        </div>
+      </Frame>
+    );
+
+  const { summary, needsYou, beingHandled, localDate } = brief.data;
+  return (
+    <Frame briefId={briefId} state="posted">
+      <Header day={dayOf(localDate)} />
+      {summary.trim() ? (
+        <p className="whitespace-pre-wrap px-4 pb-3.5 text-sm [overflow-wrap:anywhere]">
+          {summary.trim()}
+        </p>
+      ) : null}
+      {needsYou.length ? (
+        <Part count={needsYou.length} title="Needs you">
+          {needsYou.map((entry) => (
+            <NeedsYouEntry entry={entry} key={entry.entryId} />
+          ))}
+        </Part>
+      ) : (
+        <p className="px-4 pb-3.5 text-muted-foreground text-sm">
+          Nothing needs you this morning.
+        </p>
+      )}
+      {beingHandled.length ? (
+        <Part count={beingHandled.length} title="Being handled">
+          {beingHandled.map((entry) => (
+            <HandledEntry entry={entry} key={entry.entryId} />
+          ))}
+        </Part>
+      ) : null}
+      <div className="flex justify-end border-border border-t px-4 py-2.5">
+        <OpenTasksButton variant="ghost" />
+      </div>
+    </Frame>
+  );
+}
+
+function Frame({
+  briefId,
+  state,
+  children,
+}: {
+  briefId: string;
+  state: "loading" | "failed" | "posted";
+  children: ReactNode;
+}) {
+  return (
+    <Card
+      className="my-2 w-full max-w-2xl overflow-hidden"
+      data-morning-brief={briefId}
+      data-slot="morning-brief-card"
+      data-state={state}
+    >
+      {children}
+    </Card>
+  );
+}
+
+function Header({ day }: { day?: string }) {
+  return (
+    <div className="flex items-center gap-2.5 px-4 pt-3.5 pb-2.5">
+      <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border text-muted-foreground [&_svg]:size-4">
+        <IconSun aria-hidden />
+      </span>
+      <div className="flex min-w-0 flex-col">
+        <CardTitle>Morning brief</CardTitle>
+        {day ? <p className="text-muted-foreground text-xs">{day}</p> : null}
+      </div>
+    </div>
+  );
+}
+
+/** "Tuesday, 9 December": the workday it briefed, read as a calendar day, never shifted by a zone. */
+function dayOf(localDate: string): string {
+  const [year, month, day] = localDate.split("-").map(Number);
+  if (!year || !month || !day) return localDate;
+  return new Date(year, month - 1, day).toLocaleDateString(undefined, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
+}
+
+/** One part of the brief under a small label and its count, its entries split by hairlines. */
+function Part({
+  title,
+  count,
+  children,
+}: {
+  title: string;
+  count: number;
+  children: ReactNode[];
+}) {
+  return (
+    <section aria-label={title} className="border-border border-t">
+      <h3 className="flex items-center gap-1.5 px-4 pt-3 pb-1 font-medium text-sm">
+        {title}
+        <span className="text-muted-foreground tabular-nums">{count}</span>
+      </h3>
+      <div className="flex flex-col">
+        {children.map((child, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: entries carry their own keys inside.
+          <Fragment key={index}>
+            {index > 0 ? <Separator className="mx-4 w-auto" /> : null}
+            {child}
+          </Fragment>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** What became of an entry since the brief, in place of its actions. */
+function Outcome({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return (
+    <p
+      className="flex items-center gap-1.5 text-muted-foreground text-xs [&_svg]:size-3.5 [&_svg]:shrink-0"
+      role="status"
+    >
+      {icon}
+      {children}
+    </p>
+  );
+}
+
+function NeedsYouEntry({ entry }: { entry: MorningBriefEntry }) {
+  const now = entry.current;
+  const title = now?.title ?? entry.title;
+  const done = now?.state === "done";
+  const gone = now === null;
+  const handled = now?.state === "being_handled";
+  const open = now?.state === "needs_you" ? now.conversationId : null;
+  return (
+    <div
+      className="flex flex-col gap-1.5 px-4 py-3"
+      data-entry={entry.entryId}
+      data-state={now?.state ?? "cleared"}
+    >
+      <div className="flex min-w-0 items-start gap-2">
+        <p
+          className={
+            done || gone
+              ? "min-w-0 flex-1 text-muted-foreground text-sm [overflow-wrap:anywhere]"
+              : "min-w-0 flex-1 font-medium text-sm [overflow-wrap:anywhere]"
+          }
+        >
+          {title}
+        </p>
+        {entry.speed === "now" && !done && !gone ? (
+          <Badge variant="warning">Now</Badge>
+        ) : null}
+      </div>
+      <EntryBots bots={now?.bots ?? entry.bots} />
+      {entry.firstStep && !done && !gone ? (
+        <div className="flex flex-col gap-1 rounded-md bg-muted px-3 py-2">
+          <p className="flex items-center gap-1.5 text-muted-foreground text-xs [&_svg]:size-3.5">
+            <IconPencil aria-hidden />
+            Drafted for you to review. Nothing is sent until you say so.
+          </p>
+          <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">
+            {entry.firstStep}
+          </p>
+        </div>
+      ) : null}
+      {done ? (
+        <Outcome icon={<IconCheck className="text-success" />}>Done</Outcome>
+      ) : gone ? (
+        <Outcome icon={<IconCheck />}>
+          Cleared. This no longer needs you.
+        </Outcome>
+      ) : handled ? (
+        <Outcome icon={<IconLoader2 className="text-in-progress" />}>
+          Being handled
+        </Outcome>
+      ) : open ? (
+        <div className="flex flex-wrap gap-2 pt-0.5">
+          <Button
+            render={(props) => (
+              <Link
+                params={{ channelId: open }}
+                to="/channel/$channelId"
+                {...props}
+              />
+            )}
+            size="sm"
+            variant="outline"
+          >
+            Open
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function HandledEntry({ entry }: { entry: MorningBriefEntry }) {
+  const now = entry.current;
+  const done = now?.state === "done";
+  return (
+    <div
+      className="flex flex-col gap-1 px-4 py-2.5"
+      data-entry={entry.entryId}
+      data-state={now?.state ?? "cleared"}
+    >
+      <p
+        className={
+          done
+            ? "text-muted-foreground text-sm [overflow-wrap:anywhere]"
+            : "text-sm [overflow-wrap:anywhere]"
+        }
+      >
+        {now?.title ?? entry.title}
+      </p>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <EntryBots bots={now?.bots ?? entry.bots} />
+        {done ? (
+          <Outcome icon={<IconCheck className="text-success" />}>Done</Outcome>
+        ) : null}
+      </div>
+    </div>
+  );
+}

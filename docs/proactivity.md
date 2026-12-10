@@ -106,3 +106,44 @@ Open Settings → Notifications and press your Chief of Staff's row. Its page ha
 - **Bots it covers**: each Bot's switch, and where it reports. Each change saves at once.
 - **What it closed**: everything your Bots reported in the last 30 days, each marked **Raised** or
   **Held back**, for every Bot or one.
+
+## Your Tasks list
+
+Everything your Bots bring you is on one list, the Chief of Staff's **Tasks**: what they raised,
+the approvals and questions waiting on you, and your tasks. Each says which Bots it came from.
+
+- **Needs you**: what waits on you, ranked, **Now** first.
+- **Being handled**: what a Bot is working on, and what it is waiting on.
+- **Done**: what was finished today.
+
+The Bots page keeps a short **Needs you** row: how many things need you, the first of them, and
+**Open Tasks**.
+
+**Now or Today.** A Bot says how soon something needs you. **Now** is a decision or a risk that
+can't wait: you get a notification within a minute, and it goes to the top of the list. Everything
+else is **Today**: it waits for the next hourly notification and for your morning brief. When a Bot
+that reports to your Chief of Staff raises something for Now, your Chief of Staff looks at once.
+Every Bot can say this, built in or connected over AG-UI.
+
+**Only you mark a task done.** A Bot can say a task looks finished; it stays on your list, marked,
+until you mark it done or say it isn't finished.
+
+**An approval you haven't answered doesn't hold up a task.** The task finishes every step that
+doesn't need it, then brings the approval back to the top of your list. When you allow it, the
+task carries on with it.
+
+## Your morning brief
+
+On weekdays at 8:00 your time, your Chief of Staff takes its first look of the day. It rebuilds
+your Tasks list and posts one brief in its conversation, with a notification: its read of the
+day, what needs you with Now first, and what your Bots are working on. Where it can, it drafts a
+first step for you to review, such as a reply. Nothing is sent until you say so. Open the
+conversation later and the brief shows what has been done since.
+
+To change it, open your Chief of Staff's page. Under **Schedule**, the **Morning brief** row has a
+switch to turn it off or on, and the time it comes. Or ask any of your Bots:
+
+- "Turn off my morning brief" or "brief me at 7:30 instead".
+- "What's on my Tasks list?" lists what needs you, what is being handled and what is done.
+- "Mark the venue task done" asks you on a card first, every time. "That one isn't finished"
+  keeps a task open.

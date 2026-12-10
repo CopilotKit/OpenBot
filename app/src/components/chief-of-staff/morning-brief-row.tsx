@@ -1,0 +1,146 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useId } from "react";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemTitle,
+} from "@/components/ui/item";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { failureSaid } from "@/lib/load-failure";
+import { updateMorningBriefMutationOptions } from "@/lib/tasks-list/mutations";
+import { morningBriefSettingsQueryOptions } from "@/lib/tasks-list/queries";
+import { queryClient } from "@/query-client";
+
+/** The times a person picks from, every half hour from 6:00 to 11:00. 8:00 is the default. */
+const TIMES = Array.from({ length: 11 }, (_, index) => {
+  const minutes = 6 * 60 + index * 30;
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+});
+
+/** "8:00 AM", in the person's own way of writing a time. */
+export function clockOf(time: string): string {
+  const [hours, minutes] = time.split(":").map(Number);
+  if (hours === undefined || minutes === undefined) return time;
+  return new Date(2000, 0, 1, hours, minutes).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+/**
+ * When the next brief comes, as a person says it: "Tomorrow at 8:00 AM", "Monday at 8:00 AM". Kept
+ * here, beside the row, so the row moves to whichever Chief of Staff screen holds it with nothing else.
+ */
+export function nextBrief(iso: string, now: Date = new Date()): string {
+  const at = new Date(iso);
+  if (!Number.isFinite(at.getTime())) return iso;
+  const time = at.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const day = (d: Date) =>
+    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(at) - day(now)) / 86_400_000);
+  if (days <= 0) return `Today at ${time}`;
+  if (days === 1) return `Tomorrow at ${time}`;
+  return `${at.toLocaleDateString(undefined, { weekday: "long" })} at ${time}`;
+}
+
+/**
+ * THE MORNING BRIEF, ON OR OFF, AND WHEN. The Chief of Staff's first look of the workday: it rebuilds
+ * the Tasks list and posts one summary in its conversation, with a push, as Claude Duet's morning
+ * brief does. On by default, at 8:00 on weekdays in the person's own time zone. The switch turns it
+ * off or on; the time moves it. Each is saved as soon as it is changed, as every switch is.
+ */
+export function MorningBriefRow({ disabled = false }: { disabled?: boolean }) {
+  const id = useId();
+  const settings = useQuery(morningBriefSettingsQueryOptions());
+  const update = useMutation(updateMorningBriefMutationOptions(queryClient));
+  const saved = settings.data;
+  if (!saved) {
+    if (!settings.error) return null;
+    return (
+      <Item size="sm">
+        <ItemContent>
+          <ItemTitle>Morning brief</ItemTitle>
+          <ItemDescription role="alert">
+            {failureSaid(settings.error)}
+          </ItemDescription>
+        </ItemContent>
+      </Item>
+    );
+  }
+  // The change shows while it is saved, and what the server saved after.
+  const shown = update.isPending ? { ...saved, ...update.variables } : saved;
+  const times = TIMES.includes(shown.time) ? TIMES : [...TIMES, shown.time];
+  return (
+    <>
+      <Item data-slot="morning-brief-row" size="sm">
+        <ItemContent>
+          <ItemTitle>
+            <label htmlFor={`${id}-on`}>Morning brief</label>
+          </ItemTitle>
+          <ItemDescription>
+            {shown.enabled
+              ? `Weekdays at ${clockOf(shown.time)}, your time.${
+                  saved.nextAt ? ` Next: ${nextBrief(saved.nextAt)}.` : ""
+                }`
+              : "Off. Your Chief of Staff doesn't brief you in the morning."}
+          </ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          {shown.enabled ? (
+            <Select
+              disabled={disabled || update.isPending}
+              items={times.map((time) => ({
+                value: time,
+                label: clockOf(time),
+              }))}
+              onValueChange={(time) => {
+                if (time !== null && time !== shown.time)
+                  update.mutate({ time });
+              }}
+              value={shown.time}
+            >
+              <SelectTrigger
+                aria-label="Morning brief time"
+                className="w-28"
+                size="sm"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {times.map((time) => (
+                  <SelectItem key={time} value={time}>
+                    {clockOf(time)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : null}
+          <Switch
+            aria-label="Morning brief"
+            checked={shown.enabled}
+            disabled={disabled || update.isPending}
+            id={`${id}-on`}
+            onCheckedChange={(enabled) => update.mutate({ enabled })}
+          />
+        </ItemActions>
+      </Item>
+      {update.error ? (
+        <p className="px-2 pb-2 text-destructive text-sm" role="alert">
+          {failureSaid(update.error)}
+        </p>
+      ) : null}
+    </>
+  );
+}

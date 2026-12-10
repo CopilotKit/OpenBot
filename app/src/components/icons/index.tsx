@@ -92,8 +92,8 @@ import {
   FileBracesIcon,
   FileRemoveIcon,
   FileScriptIcon,
-  FileValidationIcon,
   Files01Icon,
+  FileValidationIcon,
   FilterIcon,
   FilterRemoveIcon,
   FingerPrintIcon,
@@ -214,6 +214,7 @@ import {
   SquareUnlock02Icon,
   StarIcon,
   StopIcon,
+  Sun03Icon,
   SunMoonIcon,
   TableIcon,
   Tag01Icon,
@@ -625,6 +626,8 @@ export const IconSquareCheck = defineIcon(
 export const IconStack2 = defineIcon("stack-2", Layers01Icon);
 export const IconStar = defineIcon("star", StarIcon);
 export const IconSubtask = defineIcon("subtask", HierarchySquare02Icon);
+/** The morning brief: its card in the Chief of Staff's conversation and its settings row. */
+export const IconSun = defineIcon("sun", Sun03Icon);
 export const IconSunMoon = defineIcon("sun-moon", SunMoonIcon);
 export const IconTable = defineIcon("table", TableIcon);
 export const IconTag = defineIcon("tag", Tag01Icon);
