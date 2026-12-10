@@ -10,6 +10,11 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group";
+import {
+  clearOnEscape,
+  SearchClear,
+  searchFieldClasses,
+} from "@/components/ui/search-input";
 import { cn } from "@/lib/utils";
 
 const Combobox = ComboboxPrimitive.Root;
@@ -48,22 +53,43 @@ function ComboboxClear({ className, ...props }: ComboboxPrimitive.Clear.Props) {
   );
 }
 
+/**
+ * The combobox's field. With `search` it is a search box, as `SearchInput` is: a × once something
+ * is typed and Escape to empty it (search-input.tsx). `showClear` is different: it clears the value
+ * chosen.
+ */
 function ComboboxInput({
   className,
   children,
   disabled = false,
   showTrigger = true,
   showClear = false,
+  search = false,
   ...props
 }: ComboboxPrimitive.Input.Props & {
   showTrigger?: boolean;
   showClear?: boolean;
+  search?: boolean;
 }) {
   return (
     <InputGroup className={cn("w-auto", className)}>
       <ComboboxPrimitive.Input
-        render={<InputGroupInput disabled={disabled} />}
+        render={
+          <InputGroupInput
+            className={search ? searchFieldClasses : undefined}
+            disabled={disabled}
+            type={search ? "search" : undefined}
+          />
+        }
         {...props}
+        onKeyDown={
+          search
+            ? (event) => {
+                if (!clearOnEscape(event)) props.onKeyDown?.(event);
+              }
+            : props.onKeyDown
+        }
+        placeholder={search ? props.placeholder || " " : props.placeholder}
       />
       <InputGroupAddon align="inline-end">
         {showTrigger && (
@@ -83,6 +109,7 @@ function ComboboxInput({
         {showClear && <ComboboxClear disabled={disabled} />}
       </InputGroupAddon>
       {children}
+      {search && !disabled ? <SearchClear /> : null}
     </InputGroup>
   );
 }

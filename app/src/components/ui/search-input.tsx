@@ -1,0 +1,125 @@
+import type * as React from "react";
+import { IconX } from "@/components/icons";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group";
+
+/**
+ * A search box: a text field that narrows a list, with the clear button a search box has in every
+ * other app. Its × shows once something is typed; pressing it, or Escape, empties the box, keeps the
+ * cursor in it and shows the whole list again.
+ *
+ * Built on the input group, so the leading icon and any other addon are passed as children, as they
+ * are to `InputGroup`. The field's props are the input's: `value` and `onChange` as with `Input`.
+ * `className` goes on the box.
+ *
+ *   <SearchInput aria-label="Search Bots" placeholder="Search Bots…" value={search}
+ *     onChange={(event) => setSearch(event.target.value)}>
+ *     <InputGroupAddon><IconSearch /></InputGroupAddon>
+ *   </SearchInput>
+ *
+ * `ComboboxInput`'s `search` gives a picker's search the same clear.
+ */
+function SearchInput({
+  className,
+  children,
+  onKeyDown,
+  placeholder,
+  ...props
+}: Omit<React.ComponentProps<"input">, "type">) {
+  return (
+    <InputGroup className={className} data-slot="search-input">
+      <InputGroupInput
+        {...props}
+        className={searchFieldClasses}
+        onKeyDown={(event) => {
+          if (!clearOnEscape(event)) onKeyDown?.(event);
+        }}
+        // The clear shows while the placeholder doesn't, so the box always has one.
+        placeholder={placeholder || " "}
+        type="search"
+      />
+      {children}
+      <SearchClear />
+    </InputGroup>
+  );
+}
+
+/**
+ * A search field as a search box draws it: `type="search"` for the keyboard's Search key and the
+ * searchbox role, without the browser's own ×, so Safari and Chrome don't show a second one.
+ */
+const searchFieldClasses =
+  "appearance-none [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none";
+
+/**
+ * Empties a field as typing would, so the screen's `onChange` runs and the list it narrows shows
+ * everything again: the value is set past React's copy of it and an `input` event follows, which is
+ * what the browser's own × in a search field does.
+ */
+function clearSearch(input: HTMLInputElement) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+    input,
+    "",
+  );
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+/**
+ * Escape empties a search box that has something in it, and goes no further: the screen's own
+ * Escape, and a dialog, menu or picker around the box, wait for the next one. In an empty box Escape
+ * does what it did before, such as closing what holds it. One layer at a time, as a search field
+ * in macOS, Chrome and Safari, Raycast and the WAI-ARIA combobox pattern take it. True when it
+ * emptied the box.
+ */
+function clearOnEscape(event: React.KeyboardEvent<HTMLInputElement>): boolean {
+  const input = event.currentTarget;
+  if (event.key !== "Escape" || event.defaultPrevented || input.value === "")
+    return false;
+  event.preventDefault();
+  event.stopPropagation();
+  (
+    event as unknown as { preventBaseUIHandler?: () => void }
+  ).preventBaseUIHandler?.();
+  clearSearch(input);
+  return true;
+}
+
+/**
+ * The × at the end of a search box. It shows only while the box has something in it and can be
+ * changed, and empties it without taking the cursor out of it.
+ */
+function SearchClear() {
+  return (
+    <InputGroupAddon
+      align="inline-end"
+      className="group-has-[[data-slot=input-group-control]:disabled]/input-group:hidden group-has-[[data-slot=input-group-control]:placeholder-shown]/input-group:hidden"
+      data-slot="search-clear"
+    >
+      <InputGroupButton
+        aria-label="Clear search"
+        onClick={(event) => {
+          const input = event.currentTarget
+            .closest("[data-slot=input-group]")
+            ?.querySelector<HTMLInputElement>(
+              "input[data-slot=input-group-control]",
+            );
+          if (!input) return;
+          clearSearch(input);
+          input.focus();
+        }}
+        // Pressed, it leaves the cursor in the box rather than taking it.
+        onMouseDown={(event) => event.preventDefault()}
+        size="icon-xs"
+        variant="ghost"
+      >
+        <IconX />
+      </InputGroupButton>
+    </InputGroupAddon>
+  );
+}
+
+export { clearOnEscape, SearchClear, SearchInput, searchFieldClasses };
