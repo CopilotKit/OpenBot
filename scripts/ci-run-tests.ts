@@ -8,9 +8,13 @@
  * (scripts/test-floor.ts).
  *
  * Env, each a JSON array of paths from the repository root: TESTS, BROWSER_TESTS, WEBKIT_TESTS (the
- * browser tests that also want WebKit) and DESKTOP_BROWSER_TESTS (run from desktop/).
+ * browser tests that also want WebKit) and DESKTOP_BROWSER_TESTS (run from desktop/). CHANGED_BASE,
+ * set when a pull request's suite was narrowed, runs `bun test --changed=<it>` first, Bun's own
+ * module-graph selection, and then only the files of TESTS it did not run.
  */
-import { existsSync, lstatSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { isBunTest, unusualPath } from "./ci-changes";
 import {
   judge,
@@ -54,10 +58,15 @@ async function runGroup(
   label: string,
   command: string[],
   files: string[],
-  options: { cwd?: string; env?: Record<string, string> } = {},
+  options: {
+    cwd?: string;
+    env?: Record<string, string>;
+    /** Run with no files named: a command that selects its own (`--changed`). */
+    selectsItsOwn?: boolean;
+  } = {},
 ): Promise<boolean> {
-  if (files.length === 0) return true;
-  console.log(`\n${label}: ${files.join(" ")}`);
+  if (files.length === 0 && !options.selectsItsOwn) return true;
+  console.log(`\n${label}: ${files.join(" ") || command.slice(1).join(" ")}`);
   quarantine ??= readQuarantine();
   // A failed test runs once more; one that then passes is flaky, and named in the run's notes, and
   // a test set aside does not fail the group (scripts/flaky-tests.ts).
@@ -78,6 +87,14 @@ async function runGroup(
   process.stdout.write(report(verdict, setAside));
   if (verdict.blocking) return false;
   const count = testsRan(stderr);
+  // Bun's `--changed` may find nothing of the import graph to run: the rest is named after it.
+  // Bun says "--changed: N changed files, but no test files are affected" (or running 0/N).
+  if (
+    options.selectsItsOwn &&
+    !count &&
+    /no test files are affected|running 0\//.test(stderr)
+  )
+    return true;
   if (!count) {
     console.error(
       `\n${label}: ${count === 0 ? "no test ran" : "could not read how many tests ran"}. A file that throws while it is imported registers nothing, so this is a failure.`,
@@ -86,6 +103,65 @@ async function runGroup(
   }
   console.log(`\n${label}: ${count} tests ran.`);
   return true;
+}
+
+/** The test files a JUnit report from `bun test` names. */
+export function junitFiles(xml: string): Set<string> {
+  return new Set(
+    [...xml.matchAll(/<testsuite\b[^>]*\bfile="([^"]+)"/g)].flatMap((match) =>
+      match[1] ? [match[1].replace(/^\.\//, "")] : [],
+    ),
+  );
+}
+
+/**
+ * `bun test --changed=<base>`: Bun's own selection by its module graph, from the repository root,
+ * with the files it ran read back from its JUnit report. The base commit is fetched first when the
+ * checkout lacks it (a shallow checkout of the pull request's merge).
+ */
+async function runChanged(
+  base: string,
+): Promise<{ ran: Set<string>; passed: boolean }> {
+  if (!/^[0-9a-f]{40}$/.test(base))
+    throw new Error(`CHANGED_BASE ${base} is not a commit`);
+  const present = Bun.spawnSync(["git", "cat-file", "-e", `${base}^{commit}`]);
+  if (present.exitCode !== 0) {
+    const fetched = Bun.spawnSync([
+      "git",
+      "fetch",
+      "--no-tags",
+      "--depth=1",
+      "origin",
+      base,
+    ]);
+    if (fetched.exitCode !== 0) {
+      throw new Error(
+        `Could not fetch ${base} for bun test --changed: ${fetched.stderr.toString().trim()}`,
+      );
+    }
+  }
+  const report = join(
+    mkdtempSync(join(tmpdir(), "openbot-changed-")),
+    "junit.xml",
+  );
+  const passed = await runGroup(
+    "Changed tests, by Bun's module graph",
+    [
+      "bun",
+      "run",
+      "test",
+      `--changed=${base}`,
+      "--pass-with-no-tests",
+      "--reporter=junit",
+      `--reporter-outfile=${report}`,
+    ],
+    [],
+    { selectsItsOwn: true },
+  );
+  const ran = existsSync(report)
+    ? junitFiles(readFileSync(report, "utf8"))
+    : new Set<string>();
+  return { ran, passed };
 }
 
 if (import.meta.main) {
@@ -102,9 +178,31 @@ if (import.meta.main) {
   // `./` so no file name can read as a flag.
   const own = (paths: string[]) => paths.map((path) => `./${path}`);
   const browserEnv = { OPENBOT_APP_BROWSER: "1" };
-  const results = [
+  const base = process.env.CHANGED_BASE ?? "";
+  const results: boolean[] = [];
+  if (base) {
+    // The fast path's suite (scripts/ci-changes.ts, narrowPullRequest): Bun's own module-graph
+    // selection first, then the files only what Bun's graph cannot see reaches.
+    const { ran, passed } = await runChanged(base);
+    results.push(passed);
+    const rest = tests.filter((path) => !ran.has(path));
+    console.log(
+      `\nbun test --changed=${base} ran ${ran.size} files; ${rest.length} more are named: ${rest.join(" ") || "none"}.`,
+    );
+    results.push(
+      await runGroup(
+        "Changed tests Bun's graph does not reach",
+        ["bun", "run", "test"],
+        own(rest),
+      ),
+    );
+  } else {
     // `bun run test`, so the pretest hook writes the generated app config the tests import.
-    await runGroup("Changed tests", ["bun", "run", "test"], own(tests)),
+    results.push(
+      await runGroup("Changed tests", ["bun", "run", "test"], own(tests)),
+    );
+  }
+  results.push(
     await runGroup(
       "Changed browser tests",
       ["bun", "run", "test"],
@@ -132,6 +230,6 @@ if (import.meta.main) {
         .map((path) => `./${path.slice("desktop/".length)}`),
       { cwd: "desktop", env: { ...browserEnv, OPENBOT_APP_ENGINE: "webkit" } },
     ),
-  ];
+  );
   if (results.some((passed) => !passed)) process.exitCode = 1;
 }
