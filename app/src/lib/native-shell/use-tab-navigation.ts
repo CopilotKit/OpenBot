@@ -1,5 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { tabbedPageOf } from "@/lib/history-trail";
 import { type NativeTab, shellListens, tabForPath } from "./bridge";
 import { tellShell } from "./route-reports";
 import { nativeShell } from "./shell";
@@ -32,6 +33,7 @@ import {
  * - Back is `openbot:back` from native, or the page's own back control (`goBackInShell`): the
  *   current tab's stack popped once, never into another tab; nothing at a root. A navigation to the
  *   page just under the one on screen (a Cancel that is a link) is Back too, and said as Back.
+ * - The tabs of one page (`tabbedPageOf`) change in place: a tab pressed replaces the tab on top.
  * - The `route` message says which tab's stack the page is in and whether Back can go anywhere
  *   (`shellTabState`, read by `route-reports.ts`).
  * - A list keeps its scroll: the panel's is saved as the page is left and put back when it is shown
@@ -328,10 +330,29 @@ export function useTabNavigation(): void {
     const withinPageBeingLeft = (from: string, to: string) =>
       leaving > 0 && !signedOut(to) && !changesPage(from, to);
 
+    /**
+     * From one tab of a page to another (a Bot's Overview, Proactivity and Settings, which are
+     * links): the page changes in place, as a native app's tabs do. One step of the stack, so Back
+     * leaves the page, and a screen opened from a tab goes back to that tab.
+     *
+     * FOUND ON THE MOCK STACK when a Bot's page got its tabs: each tab pressed was a page pushed,
+     * so Back on a Bot's page walked back through every tab looked at before it reached Bots.
+     */
+    const betweenTabsOfOnePage = (from: string, to: string) => {
+      const page = tabbedPageOf(pathOf(from));
+      return (
+        page !== null &&
+        page === tabbedPageOf(pathOf(to)) &&
+        changesPage(from, to)
+      );
+    };
+
     history.push = (path, state, options) => {
       stopRestoring();
       const from = here();
       if (withinPageBeingLeft(from, path)) return replace(path, state, options);
+      if (!signedOut(path) && betweenTabsOfOnePage(from, path))
+        return history.replace(path, state, options);
       saveScroll(from);
       const next = signedOut(path)
         ? null

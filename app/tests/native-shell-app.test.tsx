@@ -49,6 +49,8 @@ import {
 import { forgetNativeShellForTests } from "@/lib/native-shell/shell";
 import {
   forgetTabStacksForTests,
+  goBackInShell,
+  shellTabState,
   useTabNavigation,
 } from "@/lib/native-shell/use-tab-navigation";
 import {
@@ -980,6 +982,51 @@ describe("the app's swipe back", () => {
       direction: "back",
       depth: 1,
     });
+  });
+
+  test("the tabs of one page change in place: Back from any of them leaves the page", async () => {
+    inShell(true);
+    const heard = hear("ios", true);
+    serve([]);
+    const { view, router } = renderApp("/bots");
+    await view.findByRole("heading", { name: "Bots" });
+    const go = (href: string) => act(() => router.navigate({ href } as never));
+    const steps = () =>
+      of(heard, "will-navigate").map(({ direction, depth }) => [
+        direction,
+        depth,
+      ]);
+    await go("/bots/research-bot");
+    await go("/bots/research-bot/proactivity");
+    await go("/bots/research-bot/settings");
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(
+        "/bots/research-bot/settings",
+      ),
+    );
+    // The Bot's page is one step however many of its tabs were looked at.
+    expect(steps()).toEqual([
+      ["push", 2],
+      ["replace", 2],
+      ["replace", 2],
+    ]);
+    expect(shellTabState()).toMatchObject({ tab: "bots", depth: 2 });
+    // A screen opened from a tab is a step, and goes back to that tab.
+    await go("/bots/research-bot/skills");
+    expect(shellTabState()).toMatchObject({ depth: 3 });
+    act(() => {
+      goBackInShell();
+    });
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(
+        "/bots/research-bot/settings",
+      ),
+    );
+    act(() => {
+      goBackInShell();
+    });
+    await waitFor(() => expect(router.state.location.pathname).toBe("/bots"));
+    expect(shellTabState()).toMatchObject({ tab: "bots", depth: 1 });
   });
 
   test("Back the app asks for is not announced back to it", async () => {
