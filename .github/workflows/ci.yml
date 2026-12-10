@@ -806,6 +806,7 @@ jobs:
             app/tests/artifact-error-notice-layout.test.tsx
             app/tests/artifact-events-socket.test.ts
             app/tests/artifact-kinds-browser.test.tsx
+            app/tests/artifact-page-fullscreen-browser.test.ts
             app/tests/artifact-page-stays-in-frame-browser.test.ts
             app/tests/artifact-page-storage-browser.test.ts
             app/tests/artifact-panel-resize-browser.test.tsx
