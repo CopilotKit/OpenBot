@@ -61,6 +61,7 @@ import {
   ItemFooter,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { grantRoster } from "@/lib/agents/grant-roster";
@@ -2265,7 +2266,7 @@ export function PluginPage({
                * name (`toolMatches`), as the Tools list above has. Each row is the tool in words and
                * what it does in one sentence, never its stored name.
                */}
-              <Input
+              <SearchInput
                 aria-label="Search tools to grant"
                 maxLength={SEARCH_MAX}
                 onChange={(event) => setToolSearch(event.target.value)}

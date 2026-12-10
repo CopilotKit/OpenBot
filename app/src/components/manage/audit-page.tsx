@@ -38,7 +38,8 @@ import {
 } from "@/components/icons";
 import { PageEmpty, PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { SearchInput } from "@/components/ui/search-input";
 import { explainable, WhyButton } from "@/components/what-if/why-button";
 import { useBotNames } from "@/lib/agents/bot-names";
 import { useBotListScope } from "@/lib/agents/list-scope";
@@ -732,18 +733,18 @@ export function AuditPage({
                     </fieldset>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="relative w-64">
-                      <IconSearch className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                      <Input
-                        aria-label="Search events"
-                        className="h-8 pl-8"
-                        maxLength={AUDIT_SEARCH_MAX}
-                        onChange={(event) => setQuery(event.target.value)}
-                        placeholder="Search events…"
-                        type="search"
-                        value={query}
-                      />
-                    </div>
+                    <SearchInput
+                      aria-label="Search events"
+                      className="h-8 w-64"
+                      maxLength={AUDIT_SEARCH_MAX}
+                      onChange={(event) => setQuery(event.target.value)}
+                      placeholder="Search events…"
+                      value={query}
+                    >
+                      <InputGroupAddon>
+                        <IconSearch className="size-3.5" />
+                      </InputGroupAddon>
+                    </SearchInput>
                     {/* Beside the other filters, on the row that wraps: it narrows what is asked for. */}
                     {bot && !ask ? (
                       <Button
