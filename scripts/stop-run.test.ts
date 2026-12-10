@@ -94,8 +94,13 @@ describe("Stop a run cancels the run once the failed job has ended, recorded as 
     ).toEqual([]);
   });
 
-  test("it starts only by dispatch, one at a time per run, and holds only what it needs", () => {
-    expect(Object.keys(workflow.on)).toEqual(["workflow_dispatch"]);
+  test("it starts only by dispatch or a call, one at a time per run, and holds only what it needs", () => {
+    // A call is another repository's own stop-run.yml, which takes the dispatch and runs this file
+    // (scripts/shared-ci.test.ts holds the two to the same inputs).
+    expect(Object.keys(workflow.on).sort()).toEqual([
+      "workflow_call",
+      "workflow_dispatch",
+    ]);
     expect(workflow.concurrency.group).toContain("inputs.run_id");
     expect(workflow.concurrency["cancel-in-progress"]).toBe(false);
     expect(workflow.jobs.stop.permissions).toEqual({ actions: "write" });

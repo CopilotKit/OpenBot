@@ -49,27 +49,11 @@ jobs:
       # To open, update, reopen and close the flaky-test issues.
       issues: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # No checkout: the action is fetched at this workflow's own commit with the scripts beside it,
+      # as another repository's run of it fetches them, pinned to a commit of this one.
+      - uses: $/.github/actions/flaky-tests-watch
         with:
-          persist-credentials: false
-          sparse-checkout: |
-            scripts/flaky-tests.ts
-            scripts/flaky-tests-watch.ts
-          sparse-checkout-cone-mode: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.3
-          no-cache: true
-      - name: Flaky tests
-        env:
-          GH_TOKEN: ${{ github.token }}
           # The jobs that run tests: only their notes are read.
-          JOBS: ^(tests \(|app \(real browser)
-          RUN_ID: ${{ inputs.run }}
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
-        run: |
-          set -uo pipefail
-          args=()
-          if [ -n "$RUN_ID" ]; then args+=(--run "$RUN_ID"); fi
-          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
-          bun scripts/flaky-tests-watch.ts "${args[@]}"
+          jobs: ^(tests \(|app \(real browser)
+          run: ${{ inputs.run }}
+          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
