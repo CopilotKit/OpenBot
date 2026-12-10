@@ -43,7 +43,10 @@ import {
   type ChannelSummary,
   channelListQueryOptions,
 } from "@/lib/channels/queries";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  GOAL_EVENT_SOURCES_BEFORE,
+  useGoalEventSources,
+} from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import {
   proactiveAllowedQueryOptions,
@@ -171,14 +174,19 @@ export function NewRoutinePage({
   const allowed = useQuery(proactiveAllowedQueryOptions()).data === true;
   // The same request as `allowed`: both read one key.
   const checkIns = useQuery(proactiveSettingsQueryOptions());
-  // FOUND IN REVIEW: Slack was offered as a source in every edition. The personal edition has no
-  // Slack (Connections leaves it out), so a goal woken by a Slack event there never ran, while its
-  // row named the event as if it would.
-  const personal =
-    useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
-  const eventSources = personal
-    ? EVENT_SOURCES.filter((source) => source !== "slack")
-    : EVENT_SOURCES;
+  /*
+   * Only a source the server matches to a goal's subscriptions (`goalEventSources`): one it doesn't
+   * would be saved and never start the goal. Every other source starts a goal through a trigger,
+   * added on the goal's page.
+   *
+   * FOUND IN REVIEW: Slack was offered in the personal edition, which has no Slack. FOUND 9 DECEMBER
+   * 2026: Slack and Connected app were offered everywhere, and neither had ever started a goal:
+   * Slack's events reach a goal only through a Slack trigger, and nothing sends a connected app's.
+   */
+  const matched = useGoalEventSources() ?? GOAL_EVENT_SOURCES_BEFORE;
+  const eventSources = EVENT_SOURCES.filter((source) =>
+    matched.includes(source),
+  );
   const timeZone = browserTimeZone();
   // A check-in for a Bot that reports to the Chief of Staff looks on its schedule, not its own.
   const reportsToChiefOfStaff = useReportsToChiefOfStaff();
@@ -717,6 +725,13 @@ export function NewRoutinePage({
                       <FieldDescription>
                         Events come from the repositories you connected in{" "}
                         <Link to="/connections">Apps</Link>.
+                      </FieldDescription>
+                    ) : null}
+                    {starts === "event" ? (
+                      <FieldDescription>
+                        Slack, Linear, Sentry, PagerDuty, email and webhooks
+                        start a goal through a trigger. Add one on the goal's
+                        page once it's made.
                       </FieldDescription>
                     ) : null}
                     {starts === "event" && "eventType" in shown ? (

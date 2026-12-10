@@ -189,7 +189,17 @@ export type DeploymentCapabilities = {
    * beside the Bots. False from a server that doesn't say: there the Bots search finds Bots alone.
    */
   conversationSearchWords?: boolean;
+  /**
+   * The event sources whose events this OpenBot matches to a goal's subscriptions
+   * (`goalEventSources`): all New routine offers under "When something happens", and the ones a
+   * goal's Events say start it. A server that doesn't say matches GitHub's alone, as every server
+   * before it did.
+   */
+  goalEventSources?: readonly string[];
 };
+
+/** What a server too old to say `goalEventSources` matches to a goal's subscriptions: GitHub's events. */
+export const GOAL_EVENT_SOURCES_BEFORE: readonly string[] = ["github"];
 
 /**
  * Whether this page shows the OpenBot on this computer inside OpenBot Desktop. There a request is admitted by the
@@ -517,6 +527,11 @@ export function deploymentCapabilitiesQueryOptions() {
         bugReports: body.bugReports !== false,
         conversationBotChange: body.conversationBotChange === true,
         conversationSearchWords: body.conversationSearchWords === true,
+        goalEventSources: Array.isArray(body.goalEventSources)
+          ? body.goalEventSources.filter(
+              (source): source is string => typeof source === "string",
+            )
+          : GOAL_EVENT_SOURCES_BEFORE,
         ...originOf(body.artifactsUrl),
       };
     },
@@ -615,6 +630,18 @@ export function useOffersBugReports(
     client,
   );
   return capabilities.data?.bugReports !== false;
+}
+
+/**
+ * The event sources this OpenBot matches to a goal's subscriptions (`goalEventSources`). Undefined
+ * while the answer is on its way, so nothing is offered, or called broken, before it is known.
+ */
+export function useGoalEventSources(): readonly string[] | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isError) return GOAL_EVENT_SOURCES_BEFORE;
+  return capabilities.data
+    ? (capabilities.data.goalEventSources ?? GOAL_EVENT_SOURCES_BEFORE)
+    : undefined;
 }
 
 /**
