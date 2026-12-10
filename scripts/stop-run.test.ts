@@ -15,6 +15,7 @@ import {
   fakeGitHub,
   OWN,
   ownRun,
+  recordedRun,
   type Step,
   stepEnv,
 } from "./fake-gh-runs";
@@ -65,6 +66,38 @@ describe("Stop a run cancels the run once the failed job has ended, recorded as 
       expect(one.steps.map((s) => s.conclusion)).not.toContain("failure");
   });
 
+  // CI's run on a pull request whose test shard failed on purpose (scripts/stop-on-failure.fixtures),
+  // replayed from the moment the shard's test step failed. A failed leg used to be recorded as
+  // cancelled, since its own stop cancelled the run. With Stop a run it stays failed.
+  test("a matrix leg that failed, in a recorded CI run, ends as failed and the other legs as cancelled", () => {
+    const recorded = JSON.parse(
+      readFileSync(
+        join(
+          ROOT,
+          "scripts/stop-on-failure.fixtures/shard-failed-rest-stopped.json",
+        ),
+        "utf8",
+      ),
+    );
+    const leg = recordedRun(fake, "ci.yml", recorded);
+    const after = stopRun(String(OWN), [leg.run]);
+    expect(after.cancelled).toEqual([String(OWN)]);
+    const jobs = after.runs[0].jobs ?? [];
+    expect(jobs.find((one) => one.name === leg.name)?.conclusion).toBe(
+      "failure",
+    );
+    const others = jobs.filter((one) => one.name !== leg.name);
+    // Every leg it stopped is cancelled with no failed step, and every leg that had passed passed.
+    for (const one of others) {
+      expect(["cancelled", "success", "skipped"]).toContain(
+        one.conclusion ?? "",
+      );
+      if (one.conclusion === "cancelled")
+        expect(one.steps.map((s) => s.conclusion)).not.toContain("failure");
+    }
+    expect(others.some((one) => one.conclusion === "cancelled")).toBe(true);
+  });
+
   test("a push to main, a merge group, the nightly run or the release is never cancelled", () => {
     for (const event of [
       "push",
@@ -94,8 +127,13 @@ describe("Stop a run cancels the run once the failed job has ended, recorded as 
     ).toEqual([]);
   });
 
-  test("it starts only by dispatch, one at a time per run, and holds only what it needs", () => {
-    expect(Object.keys(workflow.on)).toEqual(["workflow_dispatch"]);
+  test("it starts only by dispatch or a call, one at a time per run, and holds only what it needs", () => {
+    // A call is another repository's own stop-run.yml, which takes the dispatch and runs this file
+    // (scripts/shared-ci.test.ts holds the two to the same inputs).
+    expect(Object.keys(workflow.on).sort()).toEqual([
+      "workflow_call",
+      "workflow_dispatch",
+    ]);
     expect(workflow.concurrency.group).toContain("inputs.run_id");
     expect(workflow.concurrency["cancel-in-progress"]).toBe(false);
     expect(workflow.jobs.stop.permissions).toEqual({ actions: "write" });

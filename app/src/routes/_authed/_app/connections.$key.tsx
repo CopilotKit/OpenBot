@@ -1,3 +1,4 @@
+import { formatDateTime } from "@openbot/shared/time-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useParams } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -1078,7 +1079,7 @@ function AppConnectionPage({
               </ItemContent>
               <ItemActions>
                 <span className="text-muted-foreground text-xs">
-                  {new Date(connection.connectedAt).toLocaleString()}
+                  {formatDateTime(connection.connectedAt)}
                 </span>
               </ItemActions>
             </Item>

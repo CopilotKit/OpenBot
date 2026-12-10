@@ -11,6 +11,7 @@ import {
   type ConnectPrompt,
   readConnectPrompt,
 } from "@openbot/shared/connect-prompt";
+import { dateTimeFormat } from "@openbot/shared/time-text";
 import { connectorName, humanise, inFolder } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -78,7 +79,7 @@ type NameFor = (botId: string) => string;
  * on a row is what they can find it by.
  */
 
-const WHEN = new Intl.DateTimeFormat(undefined, {
+const WHEN = dateTimeFormat({
   month: "short",
   day: "numeric",
   year: "numeric",
@@ -92,13 +93,13 @@ export function whenText(event: AuditEvent): string {
   return WHEN.format(new Date(event.createdAt));
 }
 
-const DAY = new Intl.DateTimeFormat(undefined, {
+const DAY = dateTimeFormat({
   month: "short",
   day: "numeric",
   year: "numeric",
 });
 
-const TIME = new Intl.DateTimeFormat(undefined, {
+const TIME = dateTimeFormat({
   hour: "2-digit",
   minute: "2-digit",
   second: "2-digit",

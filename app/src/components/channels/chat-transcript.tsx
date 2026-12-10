@@ -200,6 +200,7 @@ import {
 import { readTeamBotConsent } from "@/lib/team-bots";
 import { isDiffFile } from "@/lib/unified-diff";
 import { cn } from "@/lib/utils";
+import { isViewOnly } from "@/lib/view-only";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
 import { AnotherAccountCard } from "./another-account-card";
 import { AppAccessCard } from "./app-access-card";
@@ -453,11 +454,14 @@ const NO_ARTIFACT_ASKS: ReadonlyMap<string, string> = new Map();
  * stops React's and the DOM's own listeners below it (React's capture pass runs at the root,
  * before the event reaches its target). React carries an event up its own tree, so a menu a row
  * opened into a portal is held too. The text stays readable and selectable, since selecting is not
- * a click. Links still open: following one changes nothing in the conversation.
+ * a click. Links still open: following one changes nothing in the conversation. Nor do the controls
+ * that only change what is seen (a table's Full screen, Copy and Download, a picture's Open), which
+ * work as anywhere else (`lib/view-only.ts`).
  */
 function holdPress(event: React.SyntheticEvent) {
   if (event.target instanceof Element && event.target.closest("a[href]"))
     return;
+  if (isViewOnly(event.target)) return;
   event.preventDefault();
   event.stopPropagation();
 }

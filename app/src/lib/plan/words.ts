@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import type { HeadsUp } from "./heads-up";
 import { type PlanStatus, trialUsedUp } from "./queries";
 
@@ -47,7 +48,7 @@ export function headsUpWords(
 
 /** The date in the person's own words: "20 Dec 2026". */
 function onDate(at: string): string {
-  return new Date(at).toLocaleDateString(undefined, {
+  return formatDate(at, {
     day: "numeric",
     month: "short",
     year: "numeric",

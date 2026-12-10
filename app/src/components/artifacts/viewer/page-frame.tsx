@@ -7,6 +7,7 @@ import {
   offerPageCapabilities,
   pageHasCapability,
 } from "@/lib/artifacts/bridge/capabilities/page-capabilities";
+import { PAGE_FRAME_ALLOW, PAGE_FRAME_SANDBOX } from "./page-frame-policy";
 
 /**
  * A page artifact, running in its sandbox.
@@ -111,11 +112,13 @@ function SandboxedPage({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <iframe
+        // The page's own Full screen works: see `PAGE_FRAME_ALLOW`.
+        allow={PAGE_FRAME_ALLOW}
         className="block h-full min-h-96 w-full flex-1 border-0 bg-background"
         data-slot="artifact-page-frame"
         ref={frame}
         referrerPolicy="no-referrer"
-        sandbox="allow-scripts"
+        sandbox={PAGE_FRAME_SANDBOX}
         src={contentUrl}
         title={title}
       />

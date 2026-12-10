@@ -32,6 +32,8 @@ import {
   readDesiredState,
   readsBoundCommands,
   releaseManifestDigest,
+  rotatesStatusToken,
+  STATUS_TOKEN_ROTATION_VERSION,
   SIGNED_MESSAGE_MAX_BYTES,
   SignedDesiredState,
   signCommand,
@@ -725,7 +727,8 @@ describe("enrollment contract", () => {
       EnrollmentStart.safeParse({ ...start, serverUrl: "file:///etc/passwd" })
         .success,
     ).toBe(false);
-    // The licence approves a start in licence mode; approval is the default.
+    // Who started it: the server by itself (licence) or Connect (approval, the default). An admin
+    // approves either.
     for (const mode of ["approval", "licence"] as const)
       expect(EnrollmentStart.parse({ ...start, mode })).toEqual({
         ...start,
@@ -879,4 +882,40 @@ test("an install's status reads with its window, and without one from a service 
       window: { weekday: 2, startUtc: "14:00", hours: 2 },
     }).success,
   ).toBe(false);
+});
+
+test("a replaced status token goes only to a server that asks, and a server from before reads every other answer", () => {
+  // The status a server from before reads: strict, with no replaced token.
+  const Before = InstallStatus.omit({
+    statusToken: true,
+    statusTokenExpiresAt: true,
+  });
+  const status = {
+    enrolled: true,
+    agentConnected: true,
+    lastHeartbeatAt: "2026-11-20T10:31:12Z",
+    agentVersion: "0.4.0",
+    window: { weekday: 2, startUtc: "14:00", hours: 4 },
+    upgrades: "on" as const,
+  };
+  const replaced = {
+    ...status,
+    statusToken: `obs_${"A".repeat(43)}`,
+    statusTokenExpiresAt: "2027-03-09T10:31:12.000Z",
+  };
+  expect(Before.safeParse(status).success).toBe(true);
+  expect(Before.safeParse(replaced).success).toBe(false);
+  expect(InstallStatus.parse(replaced)).toEqual(replaced);
+  expect(
+    InstallStatus.safeParse({ ...replaced, statusToken: "short" }).success,
+  ).toBe(false);
+  expect(
+    InstallStatus.safeParse({ ...replaced, statusTokenExpiresAt: "soon" })
+      .success,
+  ).toBe(false);
+  expect(rotatesStatusToken(STATUS_TOKEN_ROTATION_VERSION)).toBe(true);
+  expect(rotatesStatusToken(` ${STATUS_TOKEN_ROTATION_VERSION} `)).toBe(true);
+  expect(rotatesStatusToken(null)).toBe(false);
+  expect(rotatesStatusToken(undefined)).toBe(false);
+  expect(rotatesStatusToken("2")).toBe(false);
 });

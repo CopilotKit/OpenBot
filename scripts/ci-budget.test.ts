@@ -164,6 +164,64 @@ describe("what a push to a pull request costs, priced from its files", () => {
     }
   });
 
+  test("a job that runs when another failed counts as one a push can start", () => {
+    // Desktop with the job that stops the run when the shared build failed, as a pull request added
+    // it on 10 December 2026: its run 48610997755 started eight jobs, the eighth this one, while the
+    // files were counted as allowing seven (a `failure()` read as false), and CI watch opened
+    // #3380 for every run of it.
+    const stop = `
+  app-failed:
+    name: app failed, stop
+    needs: app
+    if: failure() && needs.app.result == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: "true"
+`;
+    const started = [
+      "changes",
+      "live (engines)",
+      "core",
+      "app / app (macos)",
+      "app / app (windows)",
+      "app / app (linux)",
+      "live (images)",
+      "app failed, stop",
+    ];
+    const tree = mkdtempSync(join(tmpdir(), "ci-budget-stop-"));
+    try {
+      cpSync(join(ROOT, ".github/workflows"), tree, { recursive: true });
+      const desktop = join(tree, "desktop.yml");
+      writeFileSync(desktop, `${readFileSync(desktop, "utf8")}${stop}`);
+      const count = pullRequestJobs(tree, REPOSITORY, readBudgets(ROOT));
+      expect(total(count, "Desktop")).toBe(started.length);
+      const job = count.jobs.find((j) => j.where === "desktop.yml/app-failed");
+      // Counted, but never as a job every push starts.
+      expect(job?.always).toBe(false);
+    } finally {
+      rmSync(tree, { recursive: true, force: true });
+    }
+  });
+
+  test("the cost check runs on every push, and verify, the required check, needs it", () => {
+    const ci = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ) as {
+      jobs: Record<
+        string,
+        { if?: string; needs?: string[]; steps?: { run?: string }[] }
+      >;
+    };
+    const budget = ci.jobs.budget;
+    expect(budget?.if).toBeUndefined();
+    expect(budget?.needs).toBeUndefined();
+    expect(
+      budget?.steps?.some((s) => s.run === "bun scripts/ci-budget.ts"),
+    ).toBe(true);
+    expect(ci.jobs.verify?.needs).toContain("budget");
+  });
+
   test("the ratchet only comes down", () => {
     const file = readBudgets(ROOT);
     const ratchet = file.limits.ratchet;

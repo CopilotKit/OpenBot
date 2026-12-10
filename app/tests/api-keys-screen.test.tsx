@@ -134,9 +134,9 @@ test("lists the person's keys with when each was made, last used and expires", a
     '[data-slot="item"]',
   );
   expect(used?.textContent).toContain("obk_Xy");
-  expect(used?.textContent).toContain("Created Nov 14, 2026");
+  expect(used?.textContent).toContain("Created Nov\u00A014,\u00A02026");
   expect(used?.textContent).toMatch(/Last used .+ ago|Last used/);
-  expect(used?.textContent).toContain("Expires Feb 12, 2027");
+  expect(used?.textContent).toContain("Expires Feb\u00A012,\u00A02027");
 
   const unused = view.getByText("Laptop script").closest('[data-slot="item"]');
   expect(unused?.textContent).toContain("Never used");
