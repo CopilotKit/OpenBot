@@ -923,5 +923,11 @@ function SignInNote({ name, tab }: { name: string; tab: ConnectInNewTab }) {
         Finish signing in to {name} in the tab that opened.
       </p>
     );
+  if (tab.unfinished && !tab.pending)
+    return (
+      <p className="text-xs" data-sign-in-unfinished role="status">
+        The sign-in didn't finish, so {name} isn't connected.
+      </p>
+    );
   return null;
 }

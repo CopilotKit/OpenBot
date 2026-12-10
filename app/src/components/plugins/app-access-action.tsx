@@ -1519,6 +1519,10 @@ function ConnectAction({
         <p className="text-muted-foreground text-xs" role="status">
           Finish in the tab that opened.
         </p>
+      ) : tab.unfinished && !tab.pending ? (
+        <p className="text-xs" data-sign-in-unfinished role="status">
+          The sign-in didn't finish, so {access.displayName} isn't connected.
+        </p>
       ) : null}
       <Button
         // Named for the app while it is idle; otherwise the visible words say what is happening.

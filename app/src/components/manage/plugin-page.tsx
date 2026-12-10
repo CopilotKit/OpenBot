@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 import { useEffect, useRef, useState } from "react";
 import { ASK_FIRST_TITLE } from "@/components/approvals/ask-first-copy";
+import { ConnectRefusedNotice } from "@/components/connections/connect-refused-notice";
 import {
   IconArrowUpRight,
   IconChevronRight,
@@ -91,6 +92,7 @@ import {
 import { vendorNameOf } from "@/lib/apps/vendor-name";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { useBrokerCameBackFailed } from "@/lib/connections/broker-return";
 import { disconnectedHere } from "@/lib/connections/disconnected-here";
 import { ALWAYS_ON_APP, failing } from "@/lib/connections/rows";
 import { storeMcpToken } from "@/lib/credentials/mutations";
@@ -700,6 +702,8 @@ export function PluginPage({
    * `connectSelf` and `disconnectSelf` above stay: they are the `user-oauth` row's Connect and
    * Disconnect, which is a different row with nothing brokered to confirm.
    */
+  /* A broker's sign-in that came back failed: said above the row, with Connect again. */
+  const brokerFailed = useBrokerCameBackFailed();
   const brokeredAccount = useBrokeredAccount({
     connectsWith: server?.connectsWith ?? null,
     // Off the declared capability, never off the vendor's name. See the row's own field.
@@ -1000,6 +1004,20 @@ export function PluginPage({
         <p className="break-words text-destructive text-sm" role="alert">
           {failureSaid(error)}
         </p>
+      ) : null}
+
+      {brokerFailed &&
+      auth === "brokered" &&
+      !brokeredAccount.connected &&
+      brokeredAccount.kind !== "fields" ? (
+        <ConnectRefusedNotice
+          app={title}
+          appKey={key}
+          className="mb-6"
+          onConnect={brokeredAccount.connect}
+          pending={brokeredAccount.connecting}
+          reason="unfinished"
+        />
       ) : null}
 
       {/*

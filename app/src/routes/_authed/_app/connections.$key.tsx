@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useParams } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { ConnectRefusedNotice } from "@/components/connections/connect-refused-notice";
 import { IdentityConnectionPage } from "@/components/connections/identity-connection-page";
 import {
   IconAppsOff,
@@ -51,7 +52,10 @@ import {
 } from "@/lib/apps/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { useDropBrokerReturn } from "@/lib/connections/broker-return";
+import {
+  useBrokerCameBackFailed,
+  useDropBrokerReturn,
+} from "@/lib/connections/broker-return";
 import { useConnectApp } from "@/lib/connections/connect-app";
 import { disconnectedHere } from "@/lib/connections/disconnected-here";
 import { ALWAYS_ON_APP, failing } from "@/lib/connections/rows";
@@ -103,10 +107,8 @@ export function brokeredFor(server: PluginServer | undefined): boolean {
 }
 
 // Whether the signed-in person is who added an app, as the server compares it.
-export { addedByMe };
-
 // The sentence after a disconnect the app couldn't be asked to carry out, shared with the app's page.
-export { disconnectedHere };
+export { addedByMe, disconnectedHere };
 
 /** The longest action name this page will repeat back. Real ones are far shorter. */
 const MAX_LANDED_ACTION = 200;
@@ -532,6 +534,8 @@ function AppConnectionPage({
     retryNow(key);
   }, [startConnect, unreachable, retryNow, key]);
 
+  /* A broker's sign-in that came back failed: said above the row, with Connect again. */
+  const brokerFailed = useBrokerCameBackFailed();
   /* Everything the brokered row below reads and does. See `brokered-account-row.tsx`. */
   const brokeredAccount = useBrokeredAccount({
     connectsWith: server?.connectsWith ?? null,
@@ -780,6 +784,18 @@ function AppConnectionPage({
           <p className="break-words text-destructive text-sm" role="alert">
             {failureSaid(shownNotice)}
           </p>
+        ) : null}
+
+        {brokerFailed &&
+        !brokeredAccount.connected &&
+        brokeredAccount.kind !== "fields" ? (
+          <ConnectRefusedNotice
+            app={server.title}
+            appKey={key}
+            onConnect={brokeredAccount.connect}
+            pending={brokeredAccount.connecting}
+            reason="unfinished"
+          />
         ) : null}
 
         {landedAction ? (

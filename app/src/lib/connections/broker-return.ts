@@ -1,5 +1,27 @@
 import { useLocation, useRouter } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+
+/**
+ * WHETHER THE BROKER SENT THE PERSON BACK SAYING THE SIGN-IN FAILED (`?status=failed`), read once
+ * as the page arrives and before {@link useDropBrokerReturn} takes it off the address.
+ *
+ * Only ever used to say "didn't connect" and offer Connect again, never to say anything worked:
+ * the page still asks the broker whether the account is live, and a notice drawn from this is
+ * hidden the moment that answer says connected. Reported: a refused sign-in came back to the app's
+ * page, which said nothing, and the person started over from the beginning.
+ */
+export function useBrokerCameBackFailed(): boolean {
+  const [failed] = useState(() => {
+    try {
+      return (
+        new URLSearchParams(window.location.search).get("status") === "failed"
+      );
+    } catch {
+      return false;
+    }
+  });
+  return failed;
+}
 
 /**
  * What an app's broker appends to the page it sends a person back to after its consent screen:

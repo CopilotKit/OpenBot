@@ -7,6 +7,10 @@ import {
   browseAppsLink,
 } from "@/components/connections/apps-toolbar";
 import {
+  ConnectRefusedNotice,
+  connectRefusalOf,
+} from "@/components/connections/connect-refused-notice";
+import {
   IconBrandGoogleDrive,
   IconBrandNotion,
   IconCheck,
@@ -20,7 +24,6 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-
 import { MovedAppsNotice } from "@/components/moves/moved-apps-notice";
 import {
   AppInitial,
@@ -142,12 +145,21 @@ export const Route = createFileRoute("/_authed/_app/connections/")({
     search: Record<string, unknown>,
   ): {
     connected?: string;
+    app?: string;
+    reason?: string;
     authorized?: string;
     linked?: string;
     view?: "catalogue";
   } => ({
     ...(search.view === "catalogue" ? { view: "catalogue" as const } : {}),
     ...searchTextEntry("connected", search.connected),
+    /*
+     * Beside `?connected=failed` only, from a callback that knows the app's own sign-in page said
+     * no: `app` is the app's key from the state the server sealed, `reason` a code from a closed set
+     * (`ConnectRefusedNotice`). Never trusted to say anything worked.
+     */
+    ...searchTextEntry("app", search.app),
+    ...searchTextEntry("reason", search.reason),
     /*
      * A CHANNEL OF ITS OWN, BESIDE `?connected=` AND NEVER FOLDED INTO IT. That one is the Composio
      * OAuth callback's and carries a server key or `failed`; this one is the brokered per-action
@@ -291,7 +303,14 @@ const MARKS: ReadonlyMap<
 const markFor = (key: string) => keyedLookup(MARKS, key);
 
 function RouteComponent() {
-  const { connected: outcome, authorized, linked, view } = Route.useSearch();
+  const {
+    connected: outcome,
+    app: refusedApp,
+    reason,
+    authorized,
+    linked,
+    view,
+  } = Route.useSearch();
   /*
    * ALL THREE READ ONCE HERE, AND ALL THREE DROPPED FROM THE URL BELOW — not just `?linked=`.
    *
@@ -315,6 +334,10 @@ function RouteComponent() {
    */
   const [arrival] = React.useState(() => ({
     outcome,
+    refused:
+      outcome === "failed" && refusedApp
+        ? { app: refusedApp, reason: connectRefusalOf(reason) }
+        : null,
     authorized,
     linked: linkedNotice(linked),
   }));
@@ -331,16 +354,25 @@ function RouteComponent() {
   React.useEffect(() => {
     if (
       outcome === undefined &&
+      refusedApp === undefined &&
+      reason === undefined &&
       authorized === undefined &&
       linked === undefined
     ) {
       return;
     }
     navigate({
-      search: ({ connected: _c, authorized: _a, linked: _l, ...rest }) => rest,
+      search: ({
+        connected: _c,
+        app: _p,
+        reason: _r,
+        authorized: _a,
+        linked: _l,
+        ...rest
+      }) => rest,
       replace: true,
     });
-  }, [outcome, authorized, linked, navigate]);
+  }, [outcome, refusedApp, reason, authorized, linked, navigate]);
   /*
    * A browser's sign-in can come back here (`?connected=<key>`): an app opened from the reconnect
    * list goes back to the list once it is connected. `?connected=failed` connects nothing, so the
@@ -441,6 +473,11 @@ function RouteComponent() {
   const mayAdd = mayAddApps(personal, role) || openTeam;
 
   const connectApp = useConnectApp();
+  /* The refused app's name as this page shows it, or null for a key no app here has. */
+  const refusedTitle = arrival.refused
+    ? ((apps.data ?? []).find((s) => s.id === arrival.refused?.app)?.title ??
+      null)
+    : null;
   const paths = useManagePaths();
   // Only installations with a directory get the Browse apps tab.
   const provider = directoryProvider(setup.data);
@@ -547,7 +584,27 @@ function RouteComponent() {
        * came back to now reads "Connected", which is the same news told by the thing it is news
        * about. `?linked=` is different and says both outcomes, through `linkedNotice` below.
        */}
-      {arrival.outcome === "failed" ? (
+      {/*
+       * WHERE THE APP'S OWN SIGN-IN PAGE SAID NO and the callback could name the app, the notice
+       * names it, says what to do, and starts its sign-in again in one press. The app is looked up
+       * among the apps here, so a key nobody added draws the plain sentence below, as an older
+       * callback's bare `?connected=failed` does. Gone once the app is connected.
+       */}
+      {refusedTitle && arrival.refused ? (
+        connected.has(arrival.refused.app) ? null : (
+          <ConnectRefusedNotice
+            app={refusedTitle}
+            appKey={arrival.refused.app}
+            className="mt-4"
+            onConnect={() => {
+              if (arrival.refused)
+                void connectApp.run(arrival.refused.app, "connect");
+            }}
+            pending={connectApp.pending === arrival.refused.app}
+            reason={arrival.refused.reason}
+          />
+        )
+      ) : arrival.outcome === "failed" ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           Couldn't connect that account. Nothing was saved. Try again.
         </p>
