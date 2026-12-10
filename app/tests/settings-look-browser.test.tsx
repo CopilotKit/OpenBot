@@ -19,6 +19,7 @@ import { WORK_ROWS } from "./bot-work-audit-rows";
 import { answerBotsList } from "./bots-api";
 import { launchBrowserEngines } from "./browser-engines";
 import { COMPONENTS_PATH, componentsResponse } from "./components-api";
+import { notificationsResponse } from "./notifications-api";
 import {
   engines,
   HeldServer,
@@ -36,10 +37,13 @@ import { test } from "./renderer-crash";
  *
  * - General: a setting's row carries its icon on the 44px tile; the message list's preview sits in
  *   its row's card, under the row's words; a shortcut's keys are the design's 32px keys.
- * - Setup: each check has its tile, "Ready" is the status badge with its check, and a fix's link
- *   sits under the row's words, not under its tile.
- * - Components gallery: three cards a row on a desktop window, each a card with a 160px preview.
- * - Activity: the trail's table is on a card.
+ * - Setup: each check has its tile, "Ready" is the status badge with its check, a fix's link sits
+ *   under the row's words, not under its tile, and Check again at the checks' left on any width.
+ * - Notifications: each kind's switches sit at the row's end, beside its words.
+ * - Vault: deleting a saved login is in the destructive color, light and dark.
+ * - Components gallery: three cards a row on a desktop window, each a card with a 160px preview
+ *   that its field fills to the edges.
+ * - Activity: the trail's table is on a card, with no square at a row's start.
  * - Approvals: its settings rows carry their tiles, and "Add a rule" its plus.
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/settings-look-browser.test.tsx
@@ -124,6 +128,10 @@ class SettingsServer extends HeldServer {
         preferences: { enabled: true, autoReview: false, hostCommands: "ask" },
       });
     if (answered) return answered;
+    const reach = notificationsResponse("GET", url.pathname, {
+      available: { push: true },
+    });
+    if (reach) return reach;
     switch (url.pathname) {
       case DEPLOYMENT_PATH:
         return deploymentResponse({
@@ -204,6 +212,23 @@ class SettingsServer extends HeldServer {
         return auditPage(WORK_ROWS);
       case `${ORGANIZATION}/skills`:
         return Response.json({ skills: [], nextCursor: null });
+      case `${ORGANIZATION}/check-ins`:
+        return Response.json({ checkIns: [], allowed: true, nextCursor: null });
+      case `${ORGANIZATION}/people/me/saved-logins`:
+        return Response.json({
+          savedLogins: [
+            {
+              id: "l1",
+              origin: "https://app.hubspot.com",
+              username: "dana@acme.test",
+              createdAt: "2026-12-01T09:00:00.000Z",
+              updatedAt: "2026-12-01T09:00:00.000Z",
+              lastUsedAt: null,
+            },
+          ],
+          passwordManager: true,
+          nextCursor: null,
+        });
       default:
         return undefined;
     }
@@ -368,6 +393,22 @@ describe.skipIf(!asked)("Settings, drawn as the design draws it", () => {
           );
         });
         expect(fix).toBe(0);
+        // Check again sits at the checks' left edge, on a phone as on a desktop window.
+        for (const width of [1280, 390]) {
+          await page.setViewportSize({ width, height: 860 });
+          const offset = await page.evaluate(() => {
+            const list = document.querySelector("ul[aria-label=Setup]");
+            const button = [...document.querySelectorAll("button")].find(
+              (each) => each.textContent?.includes("Check again"),
+            );
+            if (!list || !button) return null;
+            return Math.round(
+              button.getBoundingClientRect().left -
+                list.getBoundingClientRect().left,
+            );
+          });
+          expect({ width, offset }).toEqual({ width, offset: 0 });
+        }
       } finally {
         await page.close();
       }
@@ -388,20 +429,39 @@ describe.skipIf(!asked)("Settings, drawn as the design draws it", () => {
               const card = link.querySelector("[data-slot=card]");
               const preview = card?.lastElementChild;
               const box = link.getBoundingClientRect();
+              const field = preview?.querySelector("svg");
+              const stops = [...(field?.querySelectorAll("stop") ?? [])].map(
+                (stop) => getComputedStyle(stop).stopColor,
+              );
               return {
                 top: Math.round(box.top),
                 card: card !== null,
                 preview: preview
                   ? Math.round(preview.getBoundingClientRect().height)
                   : 0,
+                // The field fills the preview to its edges: nothing of the box is left unpainted.
+                filled:
+                  field !== null &&
+                  field !== undefined &&
+                  Math.round(field.getBoundingClientRect().height) ===
+                    (preview?.clientHeight ?? -1) &&
+                  Math.round(field.getBoundingClientRect().width) ===
+                    (preview?.clientWidth ?? -1) &&
+                  // Stretched to the box, so no part of the picture is cut off at its edge.
+                  field.getAttribute("preserveAspectRatio") === "none",
+                // The design's blue field, not the green and pink it was.
+                blue: stops.includes("rgb(49, 181, 255)"),
               };
             },
           ),
         );
         expect(cards.length).toBe(GALLERY.length);
-        expect(cards.every((card) => card.card && card.preview === 160)).toBe(
-          true,
-        );
+        expect(
+          cards.every(
+            (card) =>
+              card.card && card.preview === 160 && card.filled && card.blue,
+          ),
+        ).toBe(true);
         const firstRow = cards.filter((card) => card.top === cards[0]?.top);
         expect(firstRow.length).toBe(3);
       } finally {
@@ -420,6 +480,15 @@ describe.skipIf(!asked)("Settings, drawn as the design draws it", () => {
               ?.closest("[data-slot=card]") !== null,
         );
         expect(onCard).toBe(true);
+        // The outcome is the Decision's words and the row's tint: no square at a row's start.
+        expect(
+          await page
+            .locator("td[data-column=mark], th[data-column=mark]")
+            .count(),
+        ).toBe(0);
+        expect(await page.locator("thead th").first().textContent()).toContain(
+          "When",
+        );
       } finally {
         await page.close();
       }
@@ -449,4 +518,64 @@ describe.skipIf(!asked)("Settings, drawn as the design draws it", () => {
         await page.close();
       }
     }, 60_000);
+
+  for (const engine of engines)
+    test(`Notifications: each kind's switches sit at the row's end, in ${engine}`, async () => {
+      const page = await open(
+        engine,
+        "light",
+        "/settings/notifications",
+        "Where updates go",
+      );
+      try {
+        const placed = await page.evaluate(() => {
+          const toggle = document.querySelector(
+            "[role=switch][aria-label='Progress by Push']",
+          );
+          const row = toggle?.closest("[data-slot=item]");
+          const title = row?.querySelector("[data-slot=item-title]");
+          if (!toggle || !row || !title) return null;
+          const card = row.getBoundingClientRect();
+          const box = toggle.getBoundingClientRect();
+          return {
+            fromEnd: Math.round(card.right - box.right),
+            // Beside the row's words, not on a line under them.
+            beside: box.top < title.getBoundingClientRect().bottom + 24,
+          };
+        });
+        expect(placed).toEqual({ fromEnd: 21, beside: true });
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const engine of engines)
+    for (const theme of THEMES)
+      test(`Vault: deleting a saved login is in the destructive color, in ${engine}, ${theme}`, async () => {
+        const page = await open(
+          engine,
+          theme,
+          "/settings/vault",
+          "https://app.hubspot.com",
+        );
+        try {
+          const destructive = await page.evaluate(() => {
+            const probe = document.body.appendChild(
+              document.createElement("div"),
+            );
+            probe.style.color = "var(--destructive)";
+            const color = getComputedStyle(probe).color;
+            probe.remove();
+            return color;
+          });
+          const trash = page.getByRole("button", {
+            name: "Delete login for https://app.hubspot.com",
+          });
+          expect(
+            await trash.evaluate((node) => getComputedStyle(node).color),
+          ).toBe(destructive);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 });

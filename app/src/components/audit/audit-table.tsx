@@ -44,7 +44,6 @@ import {
   botIdOf,
   botText,
   DecisionCell,
-  OUTCOME_MARK,
   OUTCOME_ROW,
   StartedByCell,
   searchTextOf,
@@ -78,8 +77,11 @@ const SEARCHABLE = new Set(["search"]);
 /**
  * Columns that exist to be searched or filtered by and are not drawn as columns of their own. Who
  * started a row is drawn under its Bot (`WhoCell`), and still has a column for the Started by filter.
+ * The outcome is said by the Decision column's words and the row's tint, as the design draws the
+ * trail; a square at each row's start read as a checkbox to tick, so it is not drawn, and its column
+ * stays for the Outcome filter.
  */
-const UNDRAWN = new Set(["search", "startedBy"]);
+const UNDRAWN = new Set(["search", "startedBy", "mark"]);
 
 /**
  * Columns a phone draws under What instead of beside it. At 390px the table was When, What and part
@@ -266,9 +268,7 @@ export function AuditTable({
                     .map((header) => (
                       <TableHead
                         aria-sort={ariaSort(header.column.getIsSorted())}
-                        className={cn(
-                          header.column.id === "mark" && "w-8 pr-0 pl-4",
-                        )}
+                        className={cn()}
                         key={header.id}
                       >
                         {header.isPlaceholder ? null : (
@@ -294,7 +294,6 @@ export function AuditTable({
                       .map((cell) => (
                         <TableCell
                           className={cn(
-                            cell.column.id === "mark" && "w-8 pr-0 pl-4",
                             cell.column.id === "when" &&
                               "whitespace-nowrap font-mono text-muted-foreground text-xs tabular-nums",
                             // Room for a Bot's name and "Started by a person" on a line each; a longer
@@ -469,16 +468,7 @@ function auditColumns(
       id: "mark",
       accessorFn: (event) => OUTCOME_LABEL[outcomeOf(event)],
       filterFn: anyOf,
-      header: () => <span className="sr-only">Outcome</span>,
-      cell: ({ row }) => (
-        <span
-          aria-hidden
-          className={cn(
-            "mt-1 block size-2.5 rounded-[3px]",
-            OUTCOME_MARK[outcomeOf(row.original)],
-          )}
-        />
-      ),
+      header: "Outcome",
       enableSorting: false,
     },
     {

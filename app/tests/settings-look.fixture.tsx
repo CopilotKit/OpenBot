@@ -20,10 +20,12 @@ import { Route as ActivityRoute } from "@/routes/_authed/settings/_personal/acti
 import { Route as ApprovalsRoute } from "@/routes/_authed/settings/approvals";
 import { Route as GalleryRoute } from "@/routes/_authed/settings/components-gallery/index";
 import { Route as GeneralRoute } from "@/routes/_authed/settings/index";
+import { Route as NotificationsRoute } from "@/routes/_authed/settings/notifications";
 import { Route as SetupRoute } from "@/routes/_authed/settings/setup";
+import { Route as VaultRoute } from "@/routes/_authed/settings/vault";
 
 /**
- * Settings → General, Approvals, Setup, Components gallery and Activity, as pages of their own for
+ * Settings → General, Notifications, Approvals, Vault, Setup, Components gallery and Activity, as pages of their own for
  * settings-look-browser.test.tsx to bundle and load in a browser: the app's own routes, at their own
  * addresses, in Settings' frame. What the server answers comes from the test.
  */
@@ -68,6 +70,8 @@ const router = createRouter({
         page(SetupRoute, "/setup"),
         page(GalleryRoute, "/components-gallery/"),
         page(ActivityRoute, "/activity"),
+        page(NotificationsRoute, "/notifications"),
+        page(VaultRoute, "/vault"),
       ]),
     ]),
   ]),

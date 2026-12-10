@@ -79,8 +79,9 @@ export function SetupChecklist({
    */
   const checking = checklist.isFetching || recheck.isPending;
   const checkAgain = (
+    // Under the checks at their left edge, on a phone as on a desktop window, as the design draws it.
     <Button
-      className="self-center lg:self-start"
+      className="self-start"
       disabled={checking}
       onClick={() => {
         if (checklist.error) void checklist.refetch();

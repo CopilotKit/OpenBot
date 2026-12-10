@@ -1,162 +1,79 @@
-import type { SVGProps } from "react";
+import { type SVGProps, useId } from "react";
 
 /**
- * Decorative waiting artwork for the fixed-size computer frame.
+ * The field behind a component's preview in the components gallery, as the design draws it: a blue
+ * field with a teal glow from its top-left corner, under a fine grain.
+ *
+ * It fills whatever box it is given (`preserveAspectRatio="none"`): the gradients are soft, so
+ * stretching them reads the same at any shape, and nothing of the box is left unfilled. The colors
+ * are the design's own and the same in both themes: this is a picture of a stage for the preview,
+ * not a surface of the page.
  */
 export function SettingsItemBackground(props: SVGProps<SVGSVGElement>) {
+  // An id fit for `url(#…)` (React's own carries characters a fragment can trip on), one per field
+  // so two previews on a page never share a gradient.
+  const id = `field${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+  const field = `${id}-field`;
+  const glow = `${id}-glow`;
+  const grain = `${id}-grain`;
   return (
     <svg
-      viewBox="0 0 1200 800"
-      preserveAspectRatio="xMidYMin slice"
+      viewBox="0 0 309 160"
+      preserveAspectRatio="none"
       fill="none"
       aria-hidden="true"
       focusable="false"
       xmlns="http://www.w3.org/2000/svg"
       {...props}
     >
-      <g clipPath="url(#clip0_2002_10)">
-        <path fill="#fff" d="M0 0H1200V800H0z" />
-        <path fill="url(#paint0_linear_2002_10)" d="M0 0H1200V754H0z" />
-        <g
-          opacity={0.93}
-          filter="url(#filter0_n_2002_10)"
-          style={{
-            mixBlendMode: "lighten",
-          }}
-        >
-          <path
-            transform="rotate(180 1201 754)"
-            fill="url(#paint1_radial_2002_10)"
-            d="M1201 754H2402V1509H1201z"
-          />
-        </g>
-        <g
-          filter="url(#filter1_n_2002_10)"
-          style={{
-            mixBlendMode: "color-burn",
-          }}
-        >
-          <path fill="#F0F0F0" fillOpacity={0.84} d="M0 0H1200V754H0z" />
-        </g>
-      </g>
       <defs>
-        <filter
-          id="filter0_n_2002_10"
-          x={0}
-          y={-1}
-          width={1201}
-          height={755}
-          filterUnits="userSpaceOnUse"
-          colorInterpolationFilters="sRGB"
-        >
-          <feFlood floodOpacity={0} result="BackgroundImageFix" />
-          <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
-          <feTurbulence
-            type="fractalNoise"
-            baseFrequency="0.76923078298568726 0.76923078298568726"
-            stitchTiles="stitch"
-            numOctaves={3}
-            result="noise"
-            seed={2673}
-          />
-          <feComponentTransfer in="noise" result="coloredNoise1">
-            <feFuncR type="linear" slope={2} intercept={-0.5} />
-            <feFuncG type="linear" slope={2} intercept={-0.5} />
-            <feFuncB type="linear" slope={2} intercept={-0.5} />
-            <feFuncA
-              type="discrete"
-              tableValues="1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
-            />
-          </feComponentTransfer>
-          <feComposite
-            operator="in"
-            in2="shape"
-            in="coloredNoise1"
-            result="noise1Clipped"
-          />
-          <feComponentTransfer in="noise1Clipped" result="color1">
-            <feFuncA type="table" tableValues="0 0.15" />
-          </feComponentTransfer>
-          <feMerge result="effect1_noise_2002_10">
-            <feMergeNode in="shape" />
-            <feMergeNode in="color1" />
-          </feMerge>
-        </filter>
-        <filter
-          id="filter1_n_2002_10"
-          x={0}
-          y={0}
-          width={1200}
-          height={754}
-          filterUnits="userSpaceOnUse"
-          colorInterpolationFilters="sRGB"
-        >
-          <feFlood floodOpacity={0} result="BackgroundImageFix" />
-          <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
-          <feTurbulence
-            type="fractalNoise"
-            baseFrequency="2 2"
-            stitchTiles="stitch"
-            numOctaves={3}
-            result="noise"
-            seed={7521}
-          />
-          <feColorMatrix
-            in="noise"
-            type="luminanceToAlpha"
-            result="alphaNoise"
-          />
-          <feComponentTransfer in="alphaNoise" result="coloredNoise1">
-            <feFuncA
-              type="discrete"
-              tableValues="1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
-            />
-          </feComponentTransfer>
-          <feComposite
-            operator="in"
-            in2="shape"
-            in="coloredNoise1"
-            result="noise1Clipped"
-          />
-          <feFlood floodColor="rgba(0, 0, 0, 0.25)" result="color1Flood" />
-          <feComposite
-            operator="in"
-            in2="noise1Clipped"
-            in="color1Flood"
-            result="color1"
-          />
-          <feMerge result="effect1_noise_2002_10">
-            <feMergeNode in="shape" />
-            <feMergeNode in="color1" />
-          </feMerge>
-        </filter>
-        <linearGradient
-          id="paint0_linear_2002_10"
-          x1={1200}
-          y1={-53.8571}
-          x2={-274.518}
-          y2={423.589}
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop stopColor="#FFB8E7" />
-          <stop offset={1} stopColor="#2EE297" />
-        </linearGradient>
         <radialGradient
-          id="paint1_radial_2002_10"
+          id={field}
           cx={0}
           cy={0}
-          r={1}
-          gradientTransform="matrix(229.838 -1654.36 2337.29 481.415 2278.37 2408.36)"
+          r={10}
           gradientUnits="userSpaceOnUse"
+          gradientTransform="matrix(-2.9921 9.5211 -16.961 -9.4756 184.42 64.789)"
         >
-          <stop offset={0.420388} stopColor="#9DF200" />
-          <stop offset={0.66} stopColor="#0099A9" />
-          <stop offset={1} stopColor="#fff" />
+          <stop offset={0} stopColor="rgb(49 181 255)" />
+          <stop offset={0.5} stopColor="rgb(92 171 255)" />
+          <stop offset={1} stopColor="rgb(135 161 255)" />
         </radialGradient>
-        <clipPath id="clip0_2002_10">
-          <path fill="#fff" d="M0 0H1200V800H0z" />
-        </clipPath>
+        <radialGradient
+          id={glow}
+          cx={0}
+          cy={0}
+          r={10}
+          gradientUnits="userSpaceOnUse"
+          gradientTransform="matrix(16.7 19 -18.292 28.583 87.5 -30)"
+        >
+          <stop offset={0} stopColor="rgb(80 216 209)" />
+          <stop offset={0.25} stopColor="rgb(124 226 221)" stopOpacity={0.75} />
+          <stop offset={0.5} stopColor="rgb(168 236 232)" stopOpacity={0.5} />
+          <stop offset={1} stopColor="rgb(255 255 255)" stopOpacity={0} />
+        </radialGradient>
+        <filter id={grain} x={0} y={0} width="100%" height="100%">
+          <feTurbulence
+            type="fractalNoise"
+            baseFrequency={0.9}
+            numOctaves={2}
+            seed={7521}
+            stitchTiles="stitch"
+          />
+          <feColorMatrix type="saturate" values="0" />
+          <feComponentTransfer>
+            <feFuncA type="table" tableValues="0 0.12" />
+          </feComponentTransfer>
+        </filter>
       </defs>
+      <rect width={309} height={160} fill={`url(#${field})`} />
+      <rect width={309} height={160} fill={`url(#${glow})`} />
+      <rect
+        width={309}
+        height={160}
+        filter={`url(#${grain})`}
+        style={{ mixBlendMode: "soft-light" }}
+      />
     </svg>
   );
 }

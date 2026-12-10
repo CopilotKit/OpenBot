@@ -97,18 +97,14 @@ async function renderAudit() {
   return view;
 }
 
-test("five columns, not seven: what it acted on sits under the action, and who started it under the Bot", async () => {
+test("four columns, not seven: what it acted on sits under the action, who started it under the Bot, and no outcome square", async () => {
   const view = await renderAudit();
   const headers = [...view.container.querySelectorAll("thead th")].map(
     (th) => th.textContent,
   );
-  expect(headers).toEqual([
-    "Outcome",
-    "When, newest first",
-    "What",
-    "Bot",
-    "Decision",
-  ]);
+  // The outcome is the Decision's words and the row's tint: the square that read as a checkbox is
+  // not drawn, though its column still filters by Outcome.
+  expect(headers).toEqual(["When, newest first", "What", "Bot", "Decision"]);
 
   const [refused, routine] = [...view.container.querySelectorAll("tbody tr")];
   const cell = (row: Element | undefined, column: string) =>

@@ -110,9 +110,11 @@ export function SavedLogins() {
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
+                  {/* Deleting is for good: the trash is in the destructive color, as the design draws it. */}
                   <Button
                     aria-label={`Delete login for ${login.origin}`}
-                    size="sm"
+                    className="text-destructive hover:text-destructive"
+                    size="icon-sm"
                     variant="ghost"
                     disabled={deleting.includes(login.id)}
                     onClick={() => remove.mutate(login.id)}

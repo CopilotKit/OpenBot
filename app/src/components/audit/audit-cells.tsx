@@ -1686,13 +1686,6 @@ function RuleExpression({ expression }: { expression: string }) {
   );
 }
 
-/** The square at the start of each row: what happened, at a glance down the log. */
-export const OUTCOME_MARK: Record<AuditOutcome, string> = {
-  refused: "bg-destructive",
-  "did-not-happen": "bg-warning",
-  allowed: "bg-muted-foreground/20",
-};
-
 /** The faint tint on rows worth stopping at. Allowed rows stay plain. */
 export const OUTCOME_ROW: Record<AuditOutcome, string> = {
   refused: `${statusWash.destructive} ${statusWashHover.destructive}`,
