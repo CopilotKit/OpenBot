@@ -31921,7 +31921,7 @@ paths:
           in: query
           description: Only the looks this kind of wake-up started.
           schema:
-            $ref: '#/components/schemas/ProactivityWakeSource'
+            $ref: '#/components/schemas/ProactivityWakeSourceFilter'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -57762,16 +57762,16 @@ components:
             - string
             - 'null'
           description: Pass as cursor for the next page; null on the last.
-    ProactivityWakeSource:
+    ProactivityWakeSourceFilter:
       type: string
-      x-extensible-enum:
+      enum:
         - schedule
         - brief
         - event
         - bot_report
         - in_flight
         - run_now
-      description: 'What woke a look. schedule: its clock, the Chief of Staff''s or the Bot''s own. brief: the morning brief, the first look of the person''s workday. event: an app event the Bot listens for, which passed its condition. bot_report: a Bot that reports to the Chief of Staff raised something. in_flight: something already under way changed (a task finished, failed or waits, an approval waits too long, a connection broke). run_now: the person, or a Bot for them, asked for a look now. A client reads a value it doesn''t know as "other".'
+      description: A kind of wake-up to filter the activity log by. Closed, unlike ProactivityWakeSource in answers, so a request never carries a value the server doesn't know; a new kind of wake-up is added here as well.
     ProactivityLookKind:
       type: string
       x-extensible-enum:
@@ -57795,6 +57795,16 @@ components:
         avatarSeed:
           type: string
           description: What the Bot's picture is drawn from, as everywhere else the app draws a Bot.
+    ProactivityWakeSource:
+      type: string
+      x-extensible-enum:
+        - schedule
+        - brief
+        - event
+        - bot_report
+        - in_flight
+        - run_now
+      description: 'What woke a look. schedule: its clock, the Chief of Staff''s or the Bot''s own. brief: the morning brief, the first look of the person''s workday. event: an app event the Bot listens for, which passed its condition. bot_report: a Bot that reports to the Chief of Staff raised something. in_flight: something already under way changed (a task finished, failed or waits, an approval waits too long, a connection broke). run_now: the person, or a Bot for them, asked for a look now. A client reads a value it doesn''t know as "other".'
     ProactivityWakeEvent:
       type: object
       description: An app event that woke a Bot, or was checked and did not.

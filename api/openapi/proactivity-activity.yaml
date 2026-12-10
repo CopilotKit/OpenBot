@@ -49,7 +49,7 @@ paths:
           in: query
           description: Only the looks this kind of wake-up started.
           schema:
-            $ref: '#/components/schemas/ProactivityWakeSource'
+            $ref: '#/components/schemas/ProactivityWakeSourceFilter'
         - $ref: './common.yaml#/components/parameters/Limit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
@@ -204,6 +204,13 @@ paths:
           $ref: './common.yaml#/components/responses/UnexpectedError'
 components:
   schemas:
+    ProactivityWakeSourceFilter:
+      type: string
+      enum: [schedule, brief, event, bot_report, in_flight, run_now]
+      description: >-
+        A kind of wake-up to filter the activity log by. Closed, unlike
+        ProactivityWakeSource in answers, so a request never carries a value
+        the server doesn't know; a new kind of wake-up is added here as well.
     ProactivityWakeSource:
       type: string
       x-extensible-enum: [schedule, brief, event, bot_report, in_flight, run_now]
