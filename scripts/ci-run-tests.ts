@@ -88,7 +88,12 @@ async function runGroup(
   if (verdict.blocking) return false;
   const count = testsRan(stderr);
   // Bun's `--changed` may find nothing of the import graph to run: the rest is named after it.
-  if (options.selectsItsOwn && !count && /running 0\//.test(stderr))
+  // Bun says "--changed: N changed files, but no test files are affected" (or running 0/N).
+  if (
+    options.selectsItsOwn &&
+    !count &&
+    /no test files are affected|running 0\//.test(stderr)
+  )
     return true;
   if (!count) {
     console.error(
