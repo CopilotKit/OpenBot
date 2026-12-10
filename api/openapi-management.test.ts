@@ -76,6 +76,7 @@ test("the state is an open list a later server can add to", () => {
       "connected",
       "connecting",
       "opted-out",
+      "waiting-for-handoff",
     ],
   });
 });
@@ -106,7 +107,7 @@ test("connecting by licence: the answer says whether the chart installed the age
     spec.components.schemas.ManagementEnrollment?.properties ?? {};
   expect(properties.agentInstalledByChart).toMatchObject({ type: "boolean" });
   expect(properties.upgrades).toMatchObject({
-    "x-extensible-enum": ["on", "not-set-up"],
+    "x-extensible-enum": ["on", "not-set-up", "off"],
   });
   expect(properties.lastErrorCode).toMatchObject({
     "x-extensible-enum": ["not-entitled", "invalid-licence", "unreachable"],
@@ -120,4 +121,18 @@ test("the answer says when the chart's agent went with OpenBot's release, so the
   const properties =
     spec.components.schemas.ManagementEnrollment?.properties ?? {};
   expect(properties.agentRemovedWithChart).toMatchObject({ type: "boolean" });
+});
+
+test("where the backend owns managed updates, an admin turns them on or off, and off needs a reason", () => {
+  const put = spec.paths[`${base}/updates`]?.put;
+  expect(put?.operationId).toBe("setManagementUpdates");
+  expect(put?.responses?.["404"]?.$ref).toBe(
+    "#/components/responses/ManagementUnavailable",
+  );
+  expect(put?.responses?.["409"]?.$ref).toBe(
+    "#/components/responses/ManagementConflict",
+  );
+  expect(
+    spec.components.schemas.ManagementEnrollment?.properties.platform,
+  ).toMatchObject({ $ref: "#/components/schemas/ManagementPlatform" });
 });

@@ -53807,6 +53807,7 @@ components:
     ManagementUpdatesChange:
       type: object
       description: Turn managed updates on or off, where OpenBot's backend looks after them.
+      additionalProperties: false
       required:
         - upgrades
       properties:
