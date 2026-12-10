@@ -32,13 +32,13 @@ import { ChannelWorkRows } from "@/components/channels/channel-work";
 import { attachmentModality } from "@/components/channels/chat-messages";
 import { toAgentOptions } from "@/components/channels/composer";
 import {
-  forgetFirstMessage,
-  putBackFirstMessage,
-} from "@/components/channels/composer/kept-first-message";
-import {
   BotSwitcher,
   useMayChangeBot,
 } from "@/components/channels/composer/bot-switcher";
+import {
+  forgetFirstMessage,
+  putBackFirstMessage,
+} from "@/components/channels/composer/kept-first-message";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
@@ -140,7 +140,15 @@ import {
   keptTranscript,
   transcriptEra,
 } from "@/lib/copilot/kept-transcripts";
-import { holdLiveWindow } from "@/lib/copilot/live-window";
+import {
+  forgetSettled,
+  holdLiveWindow,
+  isSettled,
+  onSettled,
+  settledCount,
+  settleOlderPage,
+  withSettled,
+} from "@/lib/copilot/live-window";
 import {
   askRunEnding,
   askRunGoing,
@@ -1047,6 +1055,12 @@ export function ChannelChat({
       }),
     [agent, channel.threadId, runtimeAgentId],
   );
+  /*
+   * ITS OLDER STEPS SETTLE OFF THE AGENT once a turn has made many of them, and are drawn in front of
+   * what the agent holds (`live-window.ts`, `withSettled`): drawn again when they change, and let go
+   * when this screen closes.
+   */
+  useSyncExternalStore(onSettled, settledCount);
   /** How many messages of the older pages read so far could not be read: said with the newest's. */
   const olderUnreadable = useRef(0);
   /*
@@ -1067,11 +1081,16 @@ export function ChannelChat({
       const meets =
         first !== undefined && held.some((message) => message.id === first.id);
       if (meets && held.length > 0) return merged;
+      // Or meets the steps settled before what the agent holds (`live-window.ts`).
+      if (first !== undefined && isSettled(channel.threadId, first.id))
+        return merged;
       olderUnreadable.current = 0;
+      // A newest page apart from the steps settled before it: read back from as a fresh opening is.
+      forgetSettled(channel.threadId);
       setOlderThan(stored.olderThan);
       return meetingNewestPage(merged, held, stored.messages);
     },
-    [setOlderThan],
+    [setOlderThan, channel.threadId],
   );
   const voiceArchive = useVoiceArchive(channel.id);
   const [voiceContextNotice, setVoiceContextNotice] = useState<string | null>(
@@ -1990,7 +2009,10 @@ export function ChannelChat({
   // The calls in what was kept are drawn for this Bot only once it is the one declared (`useActiveBotIs`).
   const declared = useActiveBotIs(runtimeAgentId);
   // And what they did there is what the Activity pane beside its screen lists, whichever way they ran.
-  useConversationActivity(runtimeAgentId, agent.messages);
+  useConversationActivity(
+    runtimeAgentId,
+    withSettled(channel.threadId, agent.messages),
+  );
 
   const skillCommands = useSkillCommands(runtimeAgentId);
   const attachmentLimits = useAttachmentLimits();
@@ -2059,7 +2081,9 @@ export function ChannelChat({
       if (!historyInRef.current) return;
       keepTranscript(
         threadId,
-        workingRef.current ? [] : agentRef.current.messages,
+        workingRef.current
+          ? []
+          : [...withSettled(threadId, agentRef.current.messages)],
         {
           openedIn,
           unreadable: unreadableRef.current,
@@ -2070,6 +2094,8 @@ export function ChannelChat({
       );
     };
   }, [channel.threadId]);
+  // The steps settled off the agent are let go once this screen closes, after it kept what it drew.
+  useEffect(() => () => forgetSettled(channel.threadId), [channel.threadId]);
   // While the connection line shows, it says why the history is missing; this does not repeat it.
   const historyNotice = connection.lost
     ? null
@@ -2247,7 +2273,9 @@ export function ChannelChat({
         setOlderRead("idle");
         return;
       }
-      target.setMessages(withOlderPage(target.messages, page.messages));
+      // In front of the steps settled off the agent, where there are some; on the agent otherwise.
+      if (!settleOlderPage(channel.threadId, page.messages))
+        target.setMessages(withOlderPage(target.messages, page.messages));
       olderUnreadable.current += page.unreadable;
       if (page.unreadable > 0)
         setUnreadable((count) => count + page.unreadable);
@@ -3895,7 +3923,10 @@ export function ChannelChat({
    * before even that read is in, what was kept from the last time this conversation was open.
    */
   const shown = shownTranscript({
-    live: earlyShown ? earlyHistory : agent.messages,
+    // With the older steps settled off the agent in front (`live-window.ts`).
+    live: earlyShown
+      ? earlyHistory
+      : (withSettled(channel.threadId, agent.messages) as Message[]),
     kept: declared ? (kept?.messages ?? null) : null,
     loading: historyLoading,
   });

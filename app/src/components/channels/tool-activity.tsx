@@ -574,8 +574,11 @@ function readableInputs(
 }
 
 export function stepDetails(step: ToolItem): StepDetails {
-  return detailsOf(step, new Map());
+  return detailsOf(step, NO_FOLDERS);
 }
+
+/** No folder names: one value, so a step read with none is read once (`detailsOf`). */
+export const NO_FOLDERS: FolderNames = new Map();
 
 /** An app's name from its key: as it was added here (`useAppName`), or its key in words. */
 export type AppName = (appId: string) => string;
@@ -603,7 +606,64 @@ function appDetail(detail: string, appId: string, appName: AppName): string {
     : detail;
 }
 
+/**
+ * EACH STEP READ ONCE FOR AS LONG AS IT STAYS THE SAME. Every draw of a turn's line reads every step
+ * of it (`WorkLine`), and a turn of 1,700 steps was read again in full at every event, its results
+ * decoded and its tools named each time (the nightly soak's sampling profile). A step is read again
+ * only when its call, its result, or what it is read with changes. Kept by call id, the oldest let
+ * go first past {@link DETAILS_KEPT}.
+ */
+const detailsKept = new Map<
+  string,
+  {
+    name: string;
+    args: string;
+    result: string | undefined;
+    folders: FolderNames;
+    live: boolean;
+    appName: AppName;
+    details: StepDetails;
+  }
+>();
+const DETAILS_KEPT = 8_192;
+
 function detailsOf(
+  step: ToolItem,
+  folders: FolderNames,
+  live = true,
+  appName: AppName = connectorName,
+): StepDetails {
+  const known = detailsKept.get(step.id);
+  const { name, arguments: args } = step.toolCall.function;
+  if (
+    known &&
+    known.name === name &&
+    known.args === args &&
+    known.result === step.result &&
+    known.folders === folders &&
+    known.live === live &&
+    known.appName === appName
+  )
+    return known.details;
+  const details = readDetails(step, folders, live, appName);
+  detailsKept.delete(step.id);
+  if (detailsKept.size >= DETAILS_KEPT) {
+    const oldest = detailsKept.keys().next().value;
+    if (oldest !== undefined) detailsKept.delete(oldest);
+  }
+  detailsKept.set(step.id, {
+    name,
+    args,
+    result: step.result,
+    folders,
+    live,
+    appName,
+    details,
+  });
+  return details;
+}
+
+function readDetails(
   step: ToolItem,
   folders: FolderNames,
   live = true,
@@ -624,7 +684,7 @@ function detailsOf(
       subtask: _subtask,
       terminal: _terminal,
       ...details
-    } = detailsOf(underWay, folders, true, appName);
+    } = readDetails(underWay, folders, true, appName);
     return {
       ...details,
       // A subtask's own row reads its result; a cut-off one has none, so it is an ordinary step.
