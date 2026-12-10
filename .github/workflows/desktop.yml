@@ -60,6 +60,11 @@ jobs:
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || github.event_name == 'push' && '2' || '1' }}
           filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
+      # A run that starts after the pull request's head already failed elsewhere stops here
+      # (.github/actions/stop-on-failure).
+      - uses: $/.github/actions/stop-on-failure
+        with:
+          at: start
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.3
@@ -238,3 +243,26 @@ jobs:
       manifest_artifact: ""
       retention_days: 7
       platforms: '["macos","windows","linux"]'
+
+  # The shared build's jobs cannot stop the pull request's checks themselves: the release calls it
+  # too, granting no `actions: write`, and a called job cannot ask for more than its caller grants.
+  # So this job does, once the build failed (.github/actions/stop-on-failure).
+  app-failed:
+    name: app failed, stop
+    needs: app
+    if: failure() && needs.app.result == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/stop-on-failure
+          sparse-checkout-cone-mode: false
+      - if: "!cancelled()"
+        uses: $/.github/actions/stop-on-failure
+        with:
+          job: app

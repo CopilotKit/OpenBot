@@ -1,21 +1,61 @@
 name: Stop on failure
 description: >-
-  Cancels this run at once, and from CI the pull request's Desktop run on the same commit too. A
-  job's last step, with `if: failure()`. The job needs `actions: write`.
+  At a job's real failure, cancels every other run of the pull request's head (every workflow), and
+  its own run's other jobs once this one has ended as failed. A job's last step, with `if: failure()`. With `at: start`, right after checkout in a
+  workflow's first job: cancels this run when another run of the same head already failed. The job
+  needs `actions: write`.
+
+inputs:
+  at:
+    description: >-
+      `failure` (the default): the job failed, so stop the pull request's checks. `start`: this run
+      is just starting, so stop it if the pull request's head already failed elsewhere.
+    required: false
+    default: failure
+  job:
+    description: >-
+      The job that failed, when it is not this one: a called workflow's, stopped by a job of its
+      caller that needs it.
+    required: false
+    default: ""
 
 # A pull request's checks stop at the first failure rather than running to the end. The failing job
-# cancels its own run here, with its own token, so stopping holds no runner of its own: it used to
-# be a watcher workflow (ci-stop.yml) that sat on a 16-core runner for the whole of every pull
+# cancels the runs here, with its own token, so stopping holds no runner of its own: it used to be
+# a watcher workflow (ci-stop.yml) that sat on a 16-core runner for the whole of every pull
 # request's CI, polling for a failure, and took slots CI's real jobs were queued for.
 #
-# `verify` still runs on a cancelled CI run, since it runs always(), and reports the failure, so the
-# required check is red, never skipped. A failure in CI cancels the pull request's Desktop run on the
-# same commit too, since the pull request cannot merge anyway. A failure in Desktop cancels only
-# Desktop: its checks are not required, so its failure must not turn CI's required check red.
+# Any workflow's failure stops every workflow of the head: CI, Desktop, Desktop upgrade, the model
+# lock and the rest, whichever failed first. The pull request cannot merge on a red head, so
+# whatever else is still running or queued on it is spent for nothing. The runs are found by
+# listing, not by a list of workflow files, so a new workflow is stopped too.
 #
-# The failing job itself is recorded as cancelled, since its run is cancelled while it runs this
-# step. So this step names it in an error, which stays on the job, and `verify` names every job with
-# a failed step. Re-run failed jobs re-runs the cancelled ones with it.
+# A run that only starts after the failure (GitHub created it late, or it was queued behind a
+# concurrency group) is stopped by its own first job: `at: start` looks at the head's other runs and
+# cancels this one when one of their jobs failed. The stop itself lists the runs twice, a few
+# seconds apart, for a run created while it was cancelling.
+#
+# The failing job is never cancelled: it ends as failed, with its own failing test in its log,
+# summary and annotations. Cancelling a run cancels every job in it, and GitHub has no call that
+# cancels a single job, so this job does not cancel its own run: it asks Stop a run
+# (.github/workflows/stop-run.yml) to, and that waits for this job to end first. It used to cancel
+# its own run here, which recorded the job that failed as cancelled, and a reader of the run (a
+# person or an agent) saw no failed test and re-ran the whole suite.
+#
+# `verify` still runs on a cancelled CI run, since it runs always(), and reports it, so the required
+# check is red, never skipped, and names the job that failed (scripts/verify-failures.ts). Re-run
+# failed jobs re-runs it and the cancelled ones.
+#
+# Only a real failure stops anything, never a cancellation. A run already cancelled (a newer push,
+# by hand, or by this step in another job) stops nothing more: `!cancelled()` here, GitHub's own
+# alternative to always() for a step that must not run on a cancelled run. A job that still runs
+# after a job it needs did not succeed (`tests`, which adds up the shards; `release note`) fails
+# because of that job, which stopped the run itself if it failed; so such a job stops only when
+# every job it needs succeeded (its step `if` says so, and scripts/stop-on-failure-cascade.test.ts
+# holds every such job to it). And `at: start` counts a failed step, never a cancelled one, so a head
+# whose runs a newer push cancelled stops nothing.
+#
+# The runs it cancels are this pull request's own: the same head commit, the same head branch, from
+# this repository. Another pull request whose head is the same commit keeps its runs.
 #
 # Only on a pull request from this repository. A fork's token is read-only, so it could not cancel,
 # and its checks run to the end as before. A merge group, a push to main and the release's own call
@@ -28,43 +68,86 @@ description: >-
 runs:
   using: composite
   steps:
-    - if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    - if: "!cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository"
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
         REPOSITORY: ${{ github.repository }}
         RUN_ID: ${{ github.run_id }}
-        JOB: ${{ github.job }}
+        JOB: ${{ inputs.job || github.job }}
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        HEAD_REF: ${{ github.event.pull_request.head.ref }}
         # "<owner>/<repo>/.github/workflows/<file>@<ref>": which workflow this run is.
         WORKFLOW_REF: ${{ github.workflow_ref }}
-        # The required workflow, whose failure stops the other one too.
-        PRIMARY: .github/workflows/ci.yml
-        OTHERS: .github/workflows/desktop.yml
+        AT: ${{ inputs.at }}
+        # Where Stop a run (stop-run.yml) is dispatched from: a dispatch runs that branch's file.
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        # Seconds between the stop's two listings of the head's runs.
+        RELIST_AFTER: "10"
       run: |
         set -uo pipefail
-        echo "::error title=Stopped at the first failure::$JOB failed, so this run is cancelled here. Its log above shows the step that failed."
         workflow=".github/workflows/${WORKFLOW_REF#*/.github/workflows/}"
         workflow="${workflow%%@*}"
-        if [ "$workflow" = "$PRIMARY" ]; then
-          for path in $OTHERS; do
-            ids=$(gh api "repos/$REPOSITORY/actions/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" \
-              --jq ".workflow_runs[] | select((.path | split(\"@\")[0]) == \"$path\" and .status != \"completed\") | .id") \
-              || { echo "::warning::Could not list the pull request's $path runs, so they run to the end."; ids=""; }
-            ids="${ids//$'\r'/}" # Windows' gh ends its lines with CRLF.
-            for id in $ids; do
-              if gh run cancel "$id" --repo "$REPOSITORY"; then
-                echo "Cancelled run $id ($path): $JOB failed in run $RUN_ID."
-              else
-                echo "::warning::Could not cancel run $id ($path); it may be over already."
-              fi
-            done
-          done
+        # This pull request's other runs, every workflow and every status (queued, waiting, pending,
+        # requested, in progress, completed): its head commit, its head branch, this repository.
+        # One line each: id, status, workflow file.
+        others() {
+          local out
+          out=$(gh api -X GET "repos/$REPOSITORY/actions/runs" \
+            -f head_sha="$HEAD_SHA" -f branch="$HEAD_REF" -f event=pull_request -f per_page=100 \
+            --jq ".workflow_runs[] | select(.id != $RUN_ID and .head_sha == \"$HEAD_SHA\" and .head_branch == \"$HEAD_REF\" and .head_repository.full_name == \"$REPOSITORY\") | \"\(.id) \(.status) \(.path | split(\"@\")[0])\"") || return 1
+          printf '%s\n' "${out//$'\r'/}" # Windows' gh ends its lines with CRLF.
+        }
+
+        if [ "$AT" = start ]; then
+          # A run that starts after the head already failed elsewhere stops here, before its work.
+          list=$(others) || { echo "::warning::Could not list the pull request's other runs, so this run goes on."; exit 0; }
+          while read -r id status path; do
+            # Not this workflow's own other runs: one this run replaced (a re-run, a label) was
+            # cancelled by it, not failed.
+            [ -n "${id:-}" ] && [ "$path" != "$workflow" ] || continue
+            # A job that failed, or has a failed step (a stopped job is recorded as cancelled, its
+            # failed step as failed). A cancelled step is never a failure: a newer push, or a stop.
+            # Nor is `verify`, which runs always() and reports a cancelled run red.
+            failed=$(gh api --paginate "repos/$REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+              --jq '.jobs[] | select((.name | startswith("verify") | not) and (.conclusion == "failure" or any(.steps[]?; .conclusion == "failure"))) | .name') || continue
+            failed="${failed//$'\r'/}"
+            if [ -n "$failed" ]; then
+              echo "::notice title=Stopped before it started::\"${failed%%$'\n'*}\" already failed in run $id ($path) on this pull request's head, so this run is cancelled."
+              gh run cancel "$RUN_ID" --repo "$REPOSITORY" || echo "::warning::Could not cancel this run."
+              exit 0
+            fi
+          done <<< "$list"
+          exit 0
         fi
-        # Last, since cancelling this run ends this step too. Another failed job may have cancelled
-        # it first, which GitHub answers with a conflict.
-        if gh run cancel "$RUN_ID" --repo "$REPOSITORY"; then
-          echo "Cancelled this run ($workflow): $JOB failed."
+
+        echo "::error title=Stopped at the first failure::$JOB failed, so this run and the pull request's other checks are cancelled here. Its log above shows the step that failed."
+        done_ids=" "
+        cancel_others() {
+          local list id status path
+          list=$(others) || { echo "::warning::Could not list the pull request's other runs, so they run to the end."; return; }
+          while read -r id status path; do
+            [ -n "${id:-}" ] && [ "$status" != completed ] || continue
+            case "$done_ids" in *" $id "*) continue ;; esac
+            done_ids="$done_ids$id "
+            if gh run cancel "$id" --repo "$REPOSITORY"; then
+              echo "Cancelled run $id ($path, $status): $JOB failed in run $RUN_ID ($workflow)."
+            else
+              echo "::warning::Could not cancel run $id ($path); it may be over already."
+            fi
+          done <<< "$list"
+        }
+        cancel_others
+        # This run's other jobs. Cancelling a run cancels every job in it, this one too, and GitHub
+        # has no call that cancels one job, so cancelling it from here would record this job as
+        # cancelled rather than failed. Stop a run (stop-run.yml) cancels it once this job is over,
+        # recorded as failed. A dispatch is the one event this job's token can start a run with.
+        if gh workflow run stop-run.yml --repo "$REPOSITORY" --ref "$DEFAULT_BRANCH" \
+          -f run_id="$RUN_ID" -f job="$JOB"; then
+          echo "Asked Stop a run to cancel this run ($workflow) once $JOB is over."
         else
-          echo "::warning::Could not cancel this run; another failed job may have cancelled it already."
+          echo "::warning::Could not ask Stop a run to cancel this run, so its other jobs run to the end."
         fi
+        # Once more, for a run GitHub created while the first pass was cancelling.
+        sleep "$RELIST_AFTER"
+        cancel_others
