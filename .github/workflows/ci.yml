@@ -183,6 +183,10 @@ jobs:
       # port can be answered by another process on a busy machine.
       - name: Servers in tests listen on 127.0.0.1, port 0
         run: bun scripts/test-servers-on-loopback.ts
+      # No dependency on a pre-release without a reason and a date in prerelease-pins.json, and none
+      # past its date. See scripts/check-stable-pins.ts.
+      - name: Every pin is a stable release
+        run: bun scripts/check-stable-pins.ts
       - run: bun run typecheck
       # Desktop is not a root workspace; its test files still belong to its TypeScript project.
       - run: bun install --frozen-lockfile
