@@ -170,6 +170,13 @@ function agent(
                 ociRepository: "openbot-member",
                 pinsConfigMap: "openbot-member-pins",
                 valuesConfigMap: "openbot-agent-openbot-values",
+                valuesFrom: [
+                  {
+                    kind: "Secret",
+                    name: "openbot-openbot-values",
+                    valuesKey: "values.yaml",
+                  },
+                ],
               },
             ],
           },
@@ -1052,11 +1059,18 @@ describe("a set: Intelligence and OpenBot, two releases, moved together", () => 
         expect.objectContaining({ product: "intelligence", version: "0.18.0" }),
         { product: "openbot", version: "1.2.0", chartVersion: "unknown" },
       ]);
-      // OpenBot's release reads its own product values, then its pins, which carry its image.
+      // OpenBot's release reads the person's values for it first (its database, its Intelligence:
+      // without them Flux's upgrade of it renders nothing it can run), then its own product
+      // values, then its pins, which carry its image.
       expect(
         api.object("HelmRelease", "openbot-system", "openbot-member")?.spec
           .valuesFrom,
       ).toEqual([
+        {
+          kind: "Secret",
+          name: "openbot-openbot-values",
+          valuesKey: "values.yaml",
+        },
         {
           kind: "ConfigMap",
           name: "openbot-agent-openbot-values",

@@ -18,6 +18,15 @@ const name = z
   .regex(/^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$/)
   .max(63);
 
+/** One source of a HelmRelease's values: a Secret or ConfigMap in the agent's namespace (Flux's valuesFrom). */
+const valuesSource = z.strictObject({
+  kind: z.enum(["Secret", "ConfigMap"]),
+  name,
+  valuesKey: z.string().optional(),
+  targetPath: z.string().optional(),
+  optional: z.boolean().optional(),
+});
+
 /** Self-serve enrollment (enroll.ts): how an agent with no certificate yet gets one. */
 export const EnrollmentConfig = z.strictObject({
   /** OpenBot's internal status port, where the agent collects the enrollment token. */
@@ -116,15 +125,7 @@ export const AgentConfig = z
       release: z.strictObject({
         serviceAccountName: name,
         timeout: z.string().regex(/^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$/),
-        valuesFrom: z.array(
-          z.strictObject({
-            kind: z.enum(["Secret", "ConfigMap"]),
-            name,
-            valuesKey: z.string().optional(),
-            targetPath: z.string().optional(),
-            optional: z.boolean().optional(),
-          }),
-        ),
+        valuesFrom: z.array(valuesSource),
       }),
     }),
     backup: z.strictObject({
@@ -165,6 +166,13 @@ export const AgentConfig = z
                * ConfigMap is for the product. Absent: none.
                */
               valuesConfigMap: name.optional(),
+              /**
+               * The person's own values for this member's release (its database, its Intelligence,
+               * its secrets), read first, as `product.release.valuesFrom` is for the product: the
+               * chart's `set.products[].valuesFrom`. Without them the member's release has only what
+               * management adds, and Flux's first upgrade of it renders nothing it can run.
+               */
+              valuesFrom: z.array(valuesSource).max(8).optional(),
             }),
           )
           .min(1)

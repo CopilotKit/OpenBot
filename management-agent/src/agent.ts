@@ -1790,10 +1790,13 @@ export class ManagementAgent {
         ociRepository: member.ociRepository,
         pinsConfigMap: member.pinsConfigMap,
         source: { ...this.config.product.source, url: ref, digest: null },
-        // The member's own product values, then its pins last, so they win (as the product's).
+        // The person's values, then the member's own product values, then its pins last, so they
+        // win (as the product's).
         release: {
           ...this.config.product.release,
           valuesFrom: [
+            // The person's own values first, as the product's own release reads them.
+            ...(member.valuesFrom ?? []),
             ...(member.valuesConfigMap
               ? [
                   {
