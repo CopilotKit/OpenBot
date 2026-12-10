@@ -121,8 +121,18 @@ export function ArtifactTable({
         className={size === "large" ? "text-lg" : undefined}
         containerClassName="min-h-0 flex-1"
       >
-        {/* Unboxed, as a document's table: no strip, opaque for the heading that stays in view. */}
-        <TableHeader className={unboxed ? "bg-card" : undefined}>
+        {/*
+          * Unboxed, as a document's table: no strip, a line under the heading as the rows have, and
+          * opaque for the heading that stays in view, in the colour of the page it sits on (the
+          * card, or a theme's own background).
+          */}
+        <TableHeader
+          className={
+            unboxed
+              ? "bg-card in-data-own-surface:bg-background [&_tr]:border-b"
+              : undefined
+          }
+        >
           <TableRow>
             {columns.map((column, index) => {
               const align = alignOf(column);
