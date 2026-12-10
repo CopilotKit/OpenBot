@@ -467,14 +467,6 @@ function holdPressKey(event: React.KeyboardEvent) {
   if (event.key === "Enter" || event.key === " ") holdPress(event);
 }
 
-/*
- * On a phone or in a narrow window, the buttons under a reply (Copy, Response options) are at least
- * 40px, a fingertip's size, as the message box's are. The chat kit draws that row
- * (`copilot-assistant-toolbar`), so the transcript sizes its buttons from here.
- */
-const TOUCH_REPLY_ACTIONS =
-  "pointer-coarse:[&_[data-testid=copilot-assistant-toolbar]_button]:min-h-10 max-md:[&_[data-testid=copilot-assistant-toolbar]_button]:min-h-10 pointer-coarse:[&_[data-testid=copilot-assistant-toolbar]_button]:min-w-10 max-md:[&_[data-testid=copilot-assistant-toolbar]_button]:min-w-10";
-
 /* What a read-only row carries; see `holdPress`. */
 const READ_ONLY_ROW = {
   onClickCapture: holdPress,
@@ -4312,7 +4304,7 @@ export function ChatTranscript({
                 >
                   <MessageScrollerContent
                     aria-busy={busy}
-                    className={cn("py-6", TOUCH_REPLY_ACTIONS, column)}
+                    className={cn("py-6", column)}
                     data-transcript-column
                     spacerClassName="order-2"
                   >

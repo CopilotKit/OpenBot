@@ -117,8 +117,11 @@ function PanelItem({
   return (
     <StripItem
       active={current}
-      // Kept open over a page no section owns, or opened over another's, it is not that page.
-      aria-current={to !== undefined && page === id ? "page" : undefined}
+      /*
+       * Kept open over a page no section owns, or opened over another's, it is not that page. In the
+       * sheet it is a button that switches the list, as Chats is: pressed while open, no page's link.
+       */
+      aria-current={goesTo !== undefined && page === id ? "page" : undefined}
       end={end}
       icon={icon}
       label={label}
