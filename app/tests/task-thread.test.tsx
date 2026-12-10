@@ -1001,6 +1001,82 @@ test("a task that couldn't finish says why once, on the line it reports, not on 
 });
 
 /*
+ * FOUND IN THE PRODUCT (2026-12-09): a task OpenBot stopped (the run guard: the step limit, or a Bot
+ * that kept repeating itself) said the server's sentence on its card and again on the line it
+ * reports under the card, that line was tinted as a failure, each had an Open thread, and its icon,
+ * a stop square, read as an empty checkbox. As a task that couldn't finish does, it says why once,
+ * on the line; a stop is no failure; under its own card the card alone leads into the thread.
+ */
+test("a task OpenBot stopped says why once, under its card, as no failure, with one way into its thread", async () => {
+  const sentence =
+    "OpenBot stopped this run because the Bot's last steps kept turning up nothing new. Open its conversation and reply with what to try differently.";
+  task = {
+    ...task,
+    status: "stopped",
+    stopReason: "no_progress",
+    next: null,
+    failure: sentence,
+    failedAt: ago(1),
+    stoppedAt: null,
+    workingSince: null,
+  } as typeof task;
+  // As the conversation that asked draws them: the card, and the line it reports under it.
+  const view = draw(
+    <>
+      <TaskCard channelId="channel_task" taskId="task-1" title="Door round" />
+      <TaskReport kind="failed" taskId="task-1" underCard>
+        <p>{sentence}</p>
+      </TaskReport>
+    </>,
+  );
+  const card = await view.findByRole("region", { name: /^Task: / });
+  await waitFor(() =>
+    expect(card.getAttribute("data-state")).toBe("stopped_short"),
+  );
+  const line = view.getByRole("region", { name: "A task was stopped" });
+  await waitFor(() =>
+    expect(line.getAttribute("data-state")).toBe("stopped_short"),
+  );
+  // Said once: on the line, never on the card as well.
+  expect(card.textContent).not.toContain("turning up nothing new");
+  expect(view.getAllByText(sentence)).toHaveLength(1);
+  expect(line.textContent).toContain(sentence);
+  // A stop, not a failure: no failure tint on the line.
+  expect(line.className).not.toContain("destructive");
+  // One way into its thread: the card's.
+  const ways = view.getAllByRole("button", { name: /thread/i });
+  expect(ways).toHaveLength(1);
+  expect(card.contains(ways[0] as Node)).toBe(true);
+  // Never the stop square, which reads as an empty checkbox: OpenBot paused it until a reply.
+  for (const tile of [card, line]) {
+    expect(tile.querySelector(".icon-player-stop")).toBeNull();
+    expect(tile.querySelector(".icon-player-pause-circle")).not.toBeNull();
+  }
+});
+
+test("away from its card, a task OpenBot stopped still leads into its thread from the line it reports", async () => {
+  task = {
+    ...task,
+    status: "stopped",
+    stopReason: "step_limit",
+    next: null,
+    failure: "OpenBot stopped this run after 100 steps.",
+    failedAt: ago(1),
+    stoppedAt: null,
+    workingSince: null,
+  } as typeof task;
+  const view = draw(
+    <TaskReport kind="failed" taskId="task-1">
+      <p>OpenBot stopped this run after 100 steps.</p>
+    </TaskReport>,
+  );
+  await view.findByRole("region", { name: "A task was stopped" });
+  await waitFor(() =>
+    expect(view.getAllByRole("button", { name: /thread/i })).toHaveLength(1),
+  );
+});
+
+/*
  * An admin dismissing the Request access a task waited on ends it as couldn't finish, after its
  * result was already said: no failed line is reported under it. The card says only that it couldn't
  * finish, so the result above the app's card says why, once, and does not read as done.

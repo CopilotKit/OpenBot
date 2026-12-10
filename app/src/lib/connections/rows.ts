@@ -47,6 +47,17 @@ export type ConnectionRow = {
    * Connect, so an app that is on never reads as ready before anybody has signed in to it.
    */
   notConnected?: boolean;
+  /**
+   * Somebody added this app by its address, so it is listed under Your apps whatever state it is in,
+   * never only under Browse apps. Browse apps is the directory where one is on offer, and the
+   * directory never lists a server added by its address, so a row left to it was on no list at all.
+   */
+  added?: true;
+  /**
+   * A server with no account behind it that couldn't be reached the last time its tools were asked
+   * for. It reads Needs attention, and its press is Try again: there is no account to reconnect.
+   */
+  failing?: true;
   /** What draws the row's mark: a catalogue icon, an app's logo, or an identity provider's icon. */
   mark:
     | { kind: "catalogue"; key: string }
@@ -184,8 +195,18 @@ export function connectionRows(input: {
    * What is already in use first, so the list opens on what a person has rather than on everything
    * they could add. Stable within each half: the order above, which keeps apps before accounts.
    */
-  const inUse = (row: ConnectionRow) => row.state !== "available";
-  return [...rows.filter(inUse), ...rows.filter((row) => !inUse(row))];
+  return [...rows.filter(isYours), ...rows.filter((row) => !isYours(row))];
+}
+
+/**
+ * Whether a row belongs under Your apps rather than Browse apps: one in use (connected, to
+ * reconnect, or the organization's), and every server somebody added by its address, in whatever
+ * state it is in. An added server that still needs your sign-in is listed with Connect, as Claude's
+ * custom connectors are, rather than left to Browse apps, which never lists it where there is a
+ * directory.
+ */
+export function isYours(row: ConnectionRow): boolean {
+  return row.state !== "available" || row.added === true;
 }
 
 /**
@@ -259,8 +280,7 @@ export function personalConnectionRows(input: {
     providers: input.providers,
   }).filter((row) => row.key !== "slack");
   const rows = [...apps, ...rest];
-  const inUse = (row: ConnectionRow) => row.state !== "available";
-  return [...rows.filter(inUse), ...rows.filter((row) => !inUse(row))];
+  return [...rows.filter(isYours), ...rows.filter((row) => !isYours(row))];
 }
 
 /**
@@ -373,6 +393,12 @@ export function directoryRows(input: {
  * A server somebody added by its address. Its line is where it lives, which is how a person tells two
  * servers apart when nobody gave them a logo. One that signs each person in reads like any app you
  * connect: Connect until you have, then Connected. One that needs no account is On.
+ *
+ * EVERY ONE IS UNDER YOUR APPS (`added`), connected or not. One still waiting for your sign-in used
+ * to read as not in use and went to Browse apps, which is the directory wherever there is one, and
+ * the directory never lists a server added by its address: the server somebody had just added was
+ * on neither tab. Claude lists a custom connector in your own list with Connect until you sign in,
+ * and so does this.
  */
 function byUrlRow(
   server: PluginServer,
@@ -382,6 +408,7 @@ function byUrlRow(
   const base = {
     key: server.id,
     title: server.title,
+    added: true as const,
     mark: { kind: "logo", logo: server.logo } as const,
   };
   if (server.signIn) {
@@ -391,14 +418,33 @@ function byUrlRow(
       summary: host,
       state: state(server.id),
       /*
-       * No press-to-connect here, unlike a catalogue app: the tile opens the server's own page,
-       * which offers Connect beside the switch that takes the server away again. A server added by
-       * its address has no other way back to that switch.
+       * The press opens the server's own page with its sign-in started (`useOpenAppPage`), as
+       * Reconnect's does: one press, and the page it lands on keeps the switch that takes the
+       * server away again, which a server added by its address has no other way back to.
        */
       notConnected: !yours,
     };
   }
+  /*
+   * One that needs no account and couldn't be reached when its tools were last asked for (an address
+   * that wasn't answering yet, say a tunnel still starting) is kept, and says so: Needs attention,
+   * and Try again, never On over a server no Bot can use. Claude Code lists such a server as
+   * "Failed to connect" rather than dropping it.
+   */
+  if (failing(server))
+    return {
+      ...base,
+      summary: host,
+      state: "needs_reconnect",
+      noAccount: true,
+      failing: true,
+    };
   return { ...base, summary: host, state: "connected", noAccount: true };
+}
+
+/** A server whose tools couldn't be read the last time they were asked for: none, and an error. */
+export function failing(server: Pick<PluginServer, "lastError" | "tools">) {
+  return Boolean(server.lastError) && server.tools.length === 0;
 }
 
 function hostOf(url: string): string {

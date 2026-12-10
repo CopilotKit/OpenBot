@@ -865,9 +865,11 @@ test("every provider connected hides Connect another AI", async () => {
       "anthropic",
       "google",
       "xai",
+      "openrouter",
+      "openai-compatible",
+      "litellm",
       "trustedrouter",
       "privatemode",
-      "openai-compatible",
     ] as const
   ).map((provider, index) =>
     entry(provider, {

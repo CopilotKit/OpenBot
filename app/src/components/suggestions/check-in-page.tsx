@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { type LinkProps, useNavigate } from "@tanstack/react-router";
+import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { IconRadar } from "@/components/icons";
 import {
@@ -50,6 +50,7 @@ import {
   proactiveSettingsQueryOptions,
   watchedSubject,
 } from "@/lib/proactive";
+import { ON_CHIEF_OF_STAFF_SCHEDULE } from "@/lib/routines/merged";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import {
@@ -58,6 +59,8 @@ import {
   intervalItems,
   intervals,
   lastCheckInLine,
+  lastCheckInState,
+  lastCheckInTone,
   type ProactivityOff,
   useProactivityOff,
 } from "./proactive-panel";
@@ -165,7 +168,6 @@ export function CheckInPage({
    */
   const locked = off === "admin";
   const last = lastCheckInLine(setting.lastRun);
-  const outcome = setting.lastRun?.outcome;
   /*
    * Run now was queued and nothing has started since: say it is on its way until the check-in it
    * queued shows up as the last one, so the press is never followed by nothing.
@@ -201,8 +203,9 @@ export function CheckInPage({
                 <ItemDescription
                   className={cn(
                     "line-clamp-none",
-                    outcome === "failed" && "text-destructive",
+                    lastCheckInTone(setting.lastRun),
                   )}
+                  data-last-check={lastCheckInState(setting.lastRun)}
                 >
                   {last}
                 </ItemDescription>
@@ -281,39 +284,66 @@ export function CheckInPage({
             </ItemContent>
           </Item>
           <Separator />
-          <Item size="sm">
-            <ItemContent>
-              <ItemTitle>
-                <label htmlFor={`${id}-interval`}>How often</label>
-              </ItemTitle>
-            </ItemContent>
-            <ItemActions>
-              {/* Writes on pick: one value, no draft worth holding. */}
-              <Select
-                disabled={change.isPending}
-                items={intervalItems}
-                onValueChange={(minutes) => {
-                  if (minutes !== null && minutes !== setting.intervalMinutes)
-                    change.mutate({
-                      setting,
-                      change: { kind: "interval", minutes },
-                    });
-                }}
-                value={setting.intervalMinutes}
-              >
-                <SelectTrigger className="w-44" id={`${id}-interval`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {intervals.map((interval) => (
-                    <SelectItem key={interval.minutes} value={interval.minutes}>
-                      {interval.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </ItemActions>
-          </Item>
+          {setting.followsChiefOfStaff ? (
+            /*
+             * Its Bot reports to the person's Chief of Staff, so it looks when that runs: its own
+             * schedule does nothing while it does, and the one place to change it is a link away.
+             */
+            <Item data-follows-chief-of-staff size="sm">
+              <ItemContent>
+                <ItemTitle>How often</ItemTitle>
+                <ItemDescription>{ON_CHIEF_OF_STAFF_SCHEDULE}</ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Button
+                  render={(props) => (
+                    <Link to="/settings/chief-of-staff" {...props} />
+                  )}
+                  size="sm"
+                  variant="outline"
+                >
+                  Change
+                </Button>
+              </ItemActions>
+            </Item>
+          ) : (
+            <Item size="sm">
+              <ItemContent>
+                <ItemTitle>
+                  <label htmlFor={`${id}-interval`}>How often</label>
+                </ItemTitle>
+              </ItemContent>
+              <ItemActions>
+                {/* Writes on pick: one value, no draft worth holding. */}
+                <Select
+                  disabled={change.isPending}
+                  items={intervalItems}
+                  onValueChange={(minutes) => {
+                    if (minutes !== null && minutes !== setting.intervalMinutes)
+                      change.mutate({
+                        setting,
+                        change: { kind: "interval", minutes },
+                      });
+                  }}
+                  value={setting.intervalMinutes}
+                >
+                  <SelectTrigger className="w-44" id={`${id}-interval`}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {intervals.map((interval) => (
+                      <SelectItem
+                        key={interval.minutes}
+                        value={interval.minutes}
+                      >
+                        {interval.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </ItemActions>
+            </Item>
+          )}
           <Separator />
           <DeleteRow
             description={`${botName} stops looking at this for good.`}

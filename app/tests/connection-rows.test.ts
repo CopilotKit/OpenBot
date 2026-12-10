@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import type { Connection } from "@/lib/api/generated/model/connection";
-import { connectionRows, needsReconnecting } from "@/lib/connections/rows";
+import {
+  connectionRows,
+  isYours,
+  needsReconnecting,
+} from "@/lib/connections/rows";
 import type { LinkedAccount } from "@/lib/identity/queries";
 import {
   type CatalogueItem,
@@ -90,16 +94,41 @@ test("a server added by its address is its own tile, named by where it lives", (
       row.summary,
       row.noAccount ?? false,
       row.notConnected ?? false,
-      row.action ?? null,
+      row.added ?? false,
+      isYours(row),
     ]),
   ).toEqual([
     // Needs no account: on as soon as it is added.
-    ["deepwiki", "connected", "mcp.deepwiki.com", true, false, null],
-    ["notes", "connected", "notes.example.com", false, false, null],
-    // Signs each person in, and this person hasn't: the tile opens its page, which offers Connect
-    // beside the switch that removes it. No press-to-connect, or that switch could not be reached.
-    ["fireflies", "available", "api.fireflies.ai", false, true, null],
+    ["deepwiki", "connected", "mcp.deepwiki.com", true, false, true, true],
+    // Signs each person in, and this person hasn't: still one of their apps, with Connect, never
+    // left to Browse apps (which is the directory wherever there is one, and never lists it).
+    ["fireflies", "available", "api.fireflies.ai", false, true, true, true],
+    ["notes", "connected", "notes.example.com", false, false, true, true],
   ]);
+});
+
+test("a server added by its address that couldn't be reached stays one of your apps, to try again", () => {
+  const rows = connectionRows({
+    ...none,
+    byUrl: [
+      app("bi-data", "bi-data", "custom", {
+        url: "https://trading-published-selections-gourmet.trycloudflare.com/mcp",
+        signIn: false,
+        lastError: "The server didn't answer.",
+      }),
+    ],
+  });
+  expect(rows).toEqual([
+    expect.objectContaining({
+      key: "bi-data",
+      state: "needs_reconnect",
+      added: true,
+      failing: true,
+      noAccount: true,
+      summary: "trading-published-selections-gourmet.trycloudflare.com",
+    }),
+  ]);
+  expect(rows.every(isYours)).toBe(true);
 });
 
 test("a link already made is listed even where it can no longer be made, by its handle", () => {

@@ -52,6 +52,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useGoalEventSources } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { BotMarkdown, markdownComponents } from "@/lib/markdown";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
@@ -64,12 +65,19 @@ import {
   type TriggerRecord,
   updateResponsibilityMutationOptions,
 } from "@/lib/responsibilities";
-import { describeEvent, eventIdentifier } from "@/lib/routines/events";
+import {
+  describeEvent,
+  eventIdentifier,
+  neverStartsWords,
+  subscriptionStarts,
+} from "@/lib/routines/events";
 import { goalStarts } from "@/lib/routines/merged";
 import {
   type RoutineRecord,
   routinesQueryOptions,
 } from "@/lib/routines/queries";
+import { type RunTone, runStatusWords } from "@/lib/routines/words";
+import { STOPPED_STATUS, withoutStopNote } from "@/lib/run-stop";
 import { queryClient } from "@/query-client";
 import { KIND_LABEL, Triggers } from "./triggers";
 import { useGoalRuns, useGoalTriggers } from "./use-goal-reads";
@@ -111,6 +119,8 @@ export function summaryFor(
   goal: ResponsibilityRecord,
   triggers: TriggerRecord[] | undefined,
   routines: readonly RoutineRecord[] | undefined,
+  /** The sources the server matches to subscriptions; undefined until it says, when all are named. */
+  matched?: readonly string[],
 ): string {
   const status = goalStatusOf(goal.status).label;
   // A state this app doesn't know: nothing it can say about it, or about what starts it.
@@ -118,13 +128,19 @@ export function summaryFor(
   if (goal.status === "completed") return status;
   if (goal.status === "paused")
     return `${status} · Nothing starts it until you resume it`;
+  const enabled = triggers?.filter((trigger) => trigger.enabled);
   const starts = goalStarts(
     goal,
-    triggers
-      ?.filter((trigger) => trigger.enabled)
-      .map((trigger) => `${KIND_LABEL[trigger.kind]} trigger`),
+    enabled?.map((trigger) => `${KIND_LABEL[trigger.kind]} trigger`),
     routines,
     describeEvent,
+    (subscription) =>
+      !matched ||
+      subscriptionStarts(
+        subscription,
+        matched,
+        (enabled ?? []).map((trigger) => trigger.kind),
+      ),
   );
   if (starts === null) return status;
   return `${status} · ${starts === "When you ask" ? "Runs when asked" : starts}`;
@@ -226,6 +242,11 @@ export function GoalPage({
   const [successCriteria, setSuccessCriteria] = useState(goal.successCriteria);
   const [criteriaMissing, setCriteriaMissing] = useState(false);
   const triggers = useGoalTriggers(goal.id);
+  const matched = useGoalEventSources();
+  // The kinds of its enabled triggers: a subscription to one of them starts it through the trigger.
+  const triggerKinds = (triggers.data ?? [])
+    .filter((trigger) => trigger.enabled)
+    .map((trigger) => trigger.kind);
   const action = useMutation(responsibilityActionMutationOptions(queryClient));
   const edit = useMutation(updateResponsibilityMutationOptions(queryClient));
   const remove = useMutation(deleteResponsibilityMutationOptions(queryClient));
@@ -240,6 +261,20 @@ export function GoalPage({
     routines === undefined || routines.some((routine) => routine.enabled)
       ? "schedules, events and triggers"
       : "events and triggers";
+  /*
+   * The last result is the last run's reply, kept on the goal. Kept by a server that took OpenBot's
+   * note on a stop in with the reply, it ends with the stop said again: read off by the stopped
+   * runs' own sentences, as each run's reply is under Runs.
+   */
+  const runs = useGoalRuns(goal.id);
+  const lastResult = goal.lastResult
+    ? withoutStopNote(
+        goal.lastResult,
+        (runs.data ?? [])
+          .filter((run) => run.status === STOPPED_STATUS)
+          .map((run) => run.error),
+      )
+    : goal.lastResult;
   const standing = [
     goal.progress
       ? {
@@ -249,12 +284,12 @@ export function GoalPage({
           text: goal.progress,
         }
       : null,
-    goal.lastResult
+    lastResult
       ? {
           key: "result",
           label: "Last result",
           icon: IconFlag,
-          text: goal.lastResult,
+          text: lastResult,
         }
       : null,
   ].filter((entry) => entry !== null);
@@ -262,7 +297,7 @@ export function GoalPage({
   return (
     <PageShell
       backButton={{ label: "Routines", linkProps: back }}
-      description={summaryFor(goal, triggers.data, routines)}
+      description={summaryFor(goal, triggers.data, routines, matched)}
       title={goal.title}
     >
       {/* What can be done to it now. The page title names it, so this first section has no heading. */}
@@ -523,6 +558,14 @@ export function GoalPage({
                     <ItemDescription className="line-clamp-none break-all">
                       {eventIdentifier(subscription)}
                     </ItemDescription>
+                    {/* Saved before such events were refused: said plainly, with what to do instead. */}
+                    {matched &&
+                    triggers.data &&
+                    !subscriptionStarts(subscription, matched, triggerKinds) ? (
+                      <ItemDescription className="line-clamp-none text-destructive">
+                        {neverStartsWords(subscription)}
+                      </ItemDescription>
+                    ) : null}
                   </ItemContent>
                 </Item>
               </Fragment>
@@ -580,21 +623,18 @@ export function GoalPage({
   );
 }
 
-const RUN_LABEL: Record<string, string> = {
-  queued: "Queued",
-  running: "Running now",
-  waiting: "Waiting for you",
-  succeeded: "Succeeded",
-  failed: "Failed",
-  skipped: "Skipped",
+/**
+ * A goal run's title color, by what its status means (`runStatusWords`): a run OpenBot stopped is
+ * drawn as needing the person, never as a success or a failure.
+ */
+const RUN_TONE: Record<RunTone, string> = {
+  queued: "text-muted-foreground",
+  running: "text-muted-foreground",
+  success: "text-success",
+  failure: "text-destructive",
+  attention: "text-warning",
+  waiting: "text-muted-foreground",
 };
-function runStatusClass(status: string) {
-  return status === "failed"
-    ? "text-destructive"
-    : status === "succeeded"
-      ? "text-success"
-      : "text-muted-foreground";
-}
 
 /**
  * The runs, newest first: the newest page, read again when the server says a run started or ended,
@@ -624,46 +664,63 @@ function Runs({ goalId, channelId }: { goalId: string; channelId: string }) {
         </div>
       ) : runs.data.length ? (
         <PageRows>
-          {runs.data.map((run, index) => (
-            <Fragment key={run.id}>
-              {index > 0 ? <Separator /> : null}
-              <Item size="sm">
-                <ItemContent>
-                  <ItemTitle className={runStatusClass(run.status)}>
-                    {RUN_LABEL[run.status]}
-                  </ItemTitle>
-                  <ItemDescription>
-                    {new Date(run.createdAt).toLocaleString()}
-                  </ItemDescription>
-                </ItemContent>
-                <ItemActions>
-                  <Link
-                    className="text-sm underline"
-                    params={{ channelId }}
-                    to="/channel/$channelId"
-                  >
-                    Open conversation
-                  </Link>
-                </ItemActions>
-                {run.waiting || run.error || run.replyText ? (
-                  <ItemFooter className="min-w-0 flex-col items-stretch">
-                    {run.waiting && (
-                      <p>
-                        Waiting for {run.waiting.kind}. Answer at the top of
-                        this Bot's page or in the conversation.
-                      </p>
-                    )}
-                    {run.error && (
-                      <p className="text-muted-foreground">{run.error}</p>
-                    )}
-                    {run.replyText && (
-                      <RunMarkdown>{run.replyText}</RunMarkdown>
-                    )}
-                  </ItemFooter>
-                ) : null}
-              </Item>
-            </Fragment>
-          ))}
+          {runs.data.map((run, index) => {
+            const status = runStatusWords(run.status, run.stopReason);
+            // A stopped run's reason is said once, above its reply: never again at the reply's end.
+            const reply =
+              run.replyText && run.status === STOPPED_STATUS
+                ? withoutStopNote(run.replyText, [run.error])
+                : run.replyText;
+            return (
+              <Fragment key={run.id}>
+                {index > 0 ? <Separator /> : null}
+                <Item data-run-status={run.status} size="sm">
+                  <ItemContent>
+                    {status ? (
+                      <ItemTitle className={RUN_TONE[status.tone]}>
+                        {status.text}
+                      </ItemTitle>
+                    ) : null}
+                    <ItemDescription>
+                      {new Date(run.createdAt).toLocaleString()}
+                    </ItemDescription>
+                  </ItemContent>
+                  <ItemActions>
+                    <Link
+                      className="text-sm underline"
+                      params={{ channelId }}
+                      to="/channel/$channelId"
+                    >
+                      Open conversation
+                    </Link>
+                  </ItemActions>
+                  {run.waiting || run.error || reply ? (
+                    <ItemFooter className="min-w-0 flex-col items-stretch">
+                      {run.waiting && (
+                        <p>
+                          Waiting for {run.waiting.kind}. Answer at the top of
+                          this Bot's page or in the conversation.
+                        </p>
+                      )}
+                      {run.error && (
+                        <p
+                          className="text-muted-foreground"
+                          data-slot="run-reason"
+                        >
+                          {run.error}
+                        </p>
+                      )}
+                      {reply && (
+                        <div data-slot="run-reply">
+                          <RunMarkdown>{reply}</RunMarkdown>
+                        </div>
+                      )}
+                    </ItemFooter>
+                  ) : null}
+                </Item>
+              </Fragment>
+            );
+          })}
         </PageRows>
       ) : (
         <p className="mt-4 text-muted-foreground text-sm">No runs yet.</p>

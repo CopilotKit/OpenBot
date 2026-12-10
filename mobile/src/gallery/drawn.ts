@@ -10,6 +10,7 @@ import type {
   ConversationMessage,
   DrawnComponent,
 } from "../api/generated/model";
+import { withoutOpenBotNotes } from "../shared-copy/tool-name";
 
 /** Components drawn as cards that only show something. */
 export const SHOWN = [
@@ -113,7 +114,8 @@ export function answerOf(result: unknown): Answer | undefined {
   let read: unknown = result;
   if (typeof result === "string") {
     try {
-      read = JSON.parse(result);
+      // Without OpenBot's notes to the model (shared/openbot-notes.ts): the run guard's after JSON made it unreadable.
+      read = JSON.parse(withoutOpenBotNotes(result));
     } catch {
       return undefined;
     }

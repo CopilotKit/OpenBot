@@ -378,6 +378,12 @@ const SCREENS: Screen[] = [
   conversation("learning", "Turn on automatic approval"),
   conversation("organization", "Didn't work"),
   conversation("memory", "Memory source added"),
+  conversation("bring-over", "Memory brought over"),
+  {
+    name: "screen-memory-import",
+    path: "/memory/import",
+    ready: (page) => page.getByText("Copy this prompt").first().waitFor(),
+  },
   {
     name: "screen-skills",
     path: "/skills",

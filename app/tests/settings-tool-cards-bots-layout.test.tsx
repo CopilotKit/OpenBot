@@ -22,9 +22,12 @@ import { CALLS, waitingRequests } from "./settings-tool-cards-bots.calls";
  * Drawn in a real browser in the app's real frame (settings-tool-cards-bots.fixture.tsx): a Bot
  * pinned, paused, copied and refused a hide; a reset and a deletion waiting with exactly what goes
  * and who loses it, then done; a hand-off allowed; a Bot's sharing read, published, assigned and
- * unpublished. Beside them, the screens those changes show on: a Bot page's Manage section and its
- * Sharing page. Each approval is titled with what it does, by the Bot's name, and each card opens
- * its screen with the link every settings card uses.
+ * unpublished; the templates listed and a new Bot made from one, waiting with the template and what
+ * it makes, then done; a bug report waiting with exactly what it sends, then sent, and refused from a
+ * routine and where reporting is off. Beside them, the screens those changes show on: a Bot page's
+ * Manage section, its Sharing page, the Bots page's Templates tab and Report a bug. Each approval is
+ * titled with what it does, by the Bot's name, and each card opens its screen with the link every
+ * settings card uses.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/settings-tool-cards-bots-layout.test.tsx
  *
@@ -225,6 +228,8 @@ const APPROVAL_TITLES: Record<string, string[]> = {
   reset: ["Reset Scout", "Delete Ledger"],
   handoff: ["Let Scout hand work to another Bot"],
   sharing: ["Publish Scout"],
+  templates: ["Make a new Bot from the Plan My Day template"],
+  bugs: ["Send a bug report to OpenBot by CopilotKit"],
 };
 
 const waitingFor = (page: Page) =>
@@ -269,6 +274,36 @@ const SCREENS: Screen[] = [
       await waitingFor(page);
       await page.getByRole("button", { name: "Copy link" }).first().waitFor();
     },
+  },
+  {
+    name: "cards-templates",
+    path: "/conversation/templates",
+    cards: true,
+    ready: async (page) => {
+      await waitingFor(page);
+      await page.getByText("Open Morning plan").waitFor();
+      await page.getByText("Open Templates").waitFor();
+    },
+  },
+  {
+    name: "cards-bugs",
+    path: "/conversation/bugs",
+    cards: true,
+    ready: async (page) => {
+      await waitingFor(page);
+      await page.getByText("Open Report a bug").waitFor();
+    },
+  },
+  {
+    name: "screen-templates",
+    path: "/screens/templates",
+    ready: (page) => page.getByText("Plan My Day").first().waitFor(),
+  },
+  {
+    name: "screen-report-a-bug",
+    path: "/screens/report-a-bug",
+    ready: (page) =>
+      page.getByRole("button", { name: "Send report" }).waitFor(),
   },
   {
     name: "screen-bot-manage",

@@ -8,6 +8,7 @@ import {
   IconTerminal2,
 } from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-parts";
+import { statusInk } from "@/components/ui/status-tint";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { WindowsComputerView } from "@/components/windows-computer/windows-computer-page";
 import { agentQueryOptions } from "@/lib/agents/queries";
@@ -203,7 +204,7 @@ function LiveComputerPanel({
           </TabsList>
           {youHaveIt ? (
             <span
-              className="rounded-full bg-warning/15 px-2.5 py-1 font-medium text-warning text-xs"
+              className={`rounded-full px-2.5 py-1 font-medium text-xs ${statusInk.warning}`}
               role="status"
             >
               You have control

@@ -41,6 +41,12 @@ const SITE = "https://app-na2.hubspot.com";
 const CALL = "call-sign-in";
 const REFUSED =
   "The site still shows a password field, so the login was probably not accepted.";
+/*
+ * `?state=fresh` is W.build's Outlook sign-in (9 December): nothing refused yet, then a press the
+ * server refuses, and from then on the request carries that refusal as its outcome.
+ */
+const FRESH_REFUSAL = REFUSED;
+let pressed = false;
 const request = {
   id: "request-1",
   botId: BOT,
@@ -88,13 +94,26 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       signInRequests: state === "ended" ? [] : [request],
       nextCursor: null,
     });
-  if (path === `${LIST}/${request.id}/submit`)
+  if (path === `${LIST}/${request.id}/submit`) {
+    pressed = true;
     return Response.json(
-      { type: "about:blank", title: "Conflict", status: 409, detail: REFUSED },
-      { status: 409 },
+      {
+        type: "https://open.bot/errors/conflict",
+        title: "Conflict",
+        status: 409,
+        detail: REFUSED,
+        code: "CONFLICT",
+      },
+      { status: 409, headers: { "content-type": "application/problem+json" } },
     );
+  }
   if (path === `${LIST}/${request.id}` && method === "GET")
-    return Response.json({ signInRequest: request });
+    return Response.json({
+      signInRequest:
+        state === "fresh" && pressed
+          ? { ...request, outcome: FRESH_REFUSAL }
+          : request,
+    });
   return Response.json({ error: "Not found." }, { status: 404 });
 }) as typeof fetch;
 

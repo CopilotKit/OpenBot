@@ -31,6 +31,7 @@ import { apiUrl } from "@/lib/embed/config";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { hostTokenFormSchema } from "@/lib/plugins/form";
+import { addressForOutside, usePublicAppAddress } from "@/lib/public-address";
 
 /**
  * Admin → Apps → an app → Reach as the person asking: the token endpoint of the app OpenBot is part
@@ -49,6 +50,7 @@ export function HostTokenPage({ pluginKey }: { pluginKey: string }) {
   const paths = useManagePaths();
   const plugins = useQuery(appsQueryOptions());
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
+  const publicAddress = usePublicAppAddress();
   const server = plugins.data?.find((row) => row.id === pluginKey);
   const back = {
     label: server?.title ?? "App",
@@ -80,7 +82,7 @@ export function HostTokenPage({ pluginKey }: { pluginKey: string }) {
         <p>
           OpenBot signs a short statement about the person and swaps it at the
           token endpoint for an access token. The endpoint has to trust
-          OpenBot's key, published at {jwksAddress()}.
+          OpenBot's key, published at {jwksAddress(publicAddress)}.
         </p>
       }
       title={title}
@@ -299,7 +301,11 @@ function StopSection({ server }: { server: App }) {
   );
 }
 
-/** Where OpenBot publishes the key its statements about people are signed with. */
-function jwksAddress(): string {
-  return new URL(apiUrl("/.well-known/jwks.json"), window.location.href).href;
+/**
+ * Where OpenBot publishes the key its statements about people are signed with, as another app's
+ * token endpoint reaches it: on this OpenBot's own web address, never OpenBot Desktop's on this
+ * computer.
+ */
+function jwksAddress(publicAddress: string | null): string {
+  return addressForOutside(apiUrl("/.well-known/jwks.json"), publicAddress);
 }

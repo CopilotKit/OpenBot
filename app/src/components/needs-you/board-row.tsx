@@ -12,6 +12,7 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { statusFill } from "@/components/ui/status-tint";
 import { cn } from "@/lib/utils";
 
 /**
@@ -110,7 +111,7 @@ export function BoardRow({
         <span
           className={cn(
             "flex size-7 shrink-0 items-center justify-center rounded-md border border-border text-[13px] [&_svg]:size-4",
-            waiting && "border-warning/30 bg-warning/10",
+            waiting && ["border-warning/30", statusFill.warning],
           )}
         >
           {icon}

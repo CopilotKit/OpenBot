@@ -10,6 +10,12 @@
  * three say the same thing.
  */
 
+import {
+  BOT_TEMPLATES,
+  type BotTemplate,
+  botTemplate,
+} from "@openbot/shared/bot-templates";
+
 export type Change = {
   before: unknown;
   after: unknown;
@@ -25,13 +31,19 @@ export type Change = {
   bot?: { id: string; name: string };
 };
 
-export type Scene = "manage" | "reset" | "handoff" | "sharing";
+export type Scene =
+  | "manage"
+  | "reset"
+  | "handoff"
+  | "sharing"
+  | "templates"
+  | "bugs";
 
 export type Call = {
   id: string;
   scene: Scene;
   ask: string;
-  tool: "manage_bot" | "share_bot";
+  tool: "manage_bot" | "share_bot" | "report_a_bug";
   args: Record<string, unknown>;
   /** The preview while it waits, and the change it made once it ran. */
   change?: Change;
@@ -187,6 +199,88 @@ const ASSIGN: Change = {
   changes: [{ label: "Assigned to", before: null, after: "Sales" }],
   affected: "Everyone in Sales.",
   bot: { id: SCOUT.id, name: SCOUT.name },
+};
+
+/** A template as `manage_bot` sends it (`cardOf` in tools/bot-templates.ts), from the real library. */
+const templateCard = (template: BotTemplate) => ({
+  id: template.id,
+  name: template.name,
+  summary: template.summary,
+  category: template.category,
+  icon: template.icon,
+  needs: template.needs,
+  examples: [...template.examples],
+  skills: template.skills.map(({ slug, title, summary }) => ({
+    slug,
+    title,
+    summary,
+  })),
+});
+const PLAN = botTemplate("plan-my-day");
+if (!PLAN) throw new Error("The Plan my day template is in the library");
+const MORNING = {
+  id: "bot_morning",
+  name: "Morning plan",
+  avatarSeed: "morning-3",
+};
+const PLACED = [
+  {
+    wanted: "week-ahead",
+    slug: "week-ahead-2",
+    title: "Week ahead",
+    reused: false,
+  },
+  { wanted: "wrap-up", slug: "wrap-up", title: "Wrap up", reused: true },
+];
+
+const FROM_TEMPLATE: Change = {
+  before: { bot: null },
+  after: {
+    bot: { name: MORNING.name, visibility: "private", runsOn: "OpenBot" },
+    template: templateCard(PLAN),
+    skills: PLACED,
+  },
+  summary: `Make a new Bot, ${MORNING.name}, from the ${PLAN.name} template. It's private to you until you share it.`,
+  changes: [
+    { label: "Name", before: null, after: MORNING.name },
+    {
+      label: "Instructions",
+      before: null,
+      after: `From the ${PLAN.name} template. You can change them on its Setup page.`,
+    },
+    { label: "Skills", before: null, after: "/week-ahead-2 and /wrap-up" },
+    { label: "Runs on", before: null, after: "OpenBot" },
+  ],
+  affected: "Only you can use it until you share it.",
+};
+
+/** The words `report_a_bug` asks and refuses in (tools/bugs.ts). */
+const REPORT_ASKS =
+  "A bug report goes outside your organization, to OpenBot by CopilotKit, so it asks you every time.";
+const WHAT_HAPPENED =
+  "I asked Scout to draft the weekly status email and it stopped halfway, after the second section, with no error.";
+const EXPECTED = "It finishes the draft, or says why it stopped.";
+const REPORT: Change = {
+  before: { report: null },
+  after: {
+    sentTo: "copilotkit",
+    whatHappened: WHAT_HAPPENED,
+    expected: EXPECTED,
+  },
+  summary:
+    "Send this bug report to OpenBot by CopilotKit. It doesn't go to anybody in your organization.",
+  changes: [
+    { label: "What went wrong", before: null, after: WHAT_HAPPENED },
+    { label: "What did you expect", before: null, after: EXPECTED },
+    {
+      label: "OpenBot adds",
+      before: null,
+      after:
+        "Its version, and the times and outcomes of your Bot runs and failed requests in the last 30 minutes. None of your messages.",
+    },
+  ],
+  affected:
+    "Only OpenBot by CopilotKit receives it. Nobody in your organization does.",
 };
 
 /** The sharing as the Sharing page reads it, for a share_bot answer. */
@@ -472,6 +566,112 @@ export const CALLS: Call[] = [
     state: "refused",
     result:
       "Refused. sarah@harbor-legal.example isn't a member of this organization.",
+  },
+  {
+    id: "call-templates-read",
+    scene: "templates",
+    ask: "What templates can I start a Bot from?",
+    tool: "manage_bot",
+    args: { action: "templates" },
+    state: "done",
+    result: ranResult({
+      kind: "bot",
+      action: "templates",
+      state: null,
+      templates: BOT_TEMPLATES.map(templateCard),
+      screen: { label: "Templates", path: "/bots/templates" },
+    }),
+  },
+  {
+    id: "call-from-template-waiting",
+    scene: "templates",
+    ask: "Make me a Bot from Plan my day, call it Morning plan.",
+    tool: "manage_bot",
+    args: {
+      action: "from_template",
+      template: "Plan my day",
+      name: MORNING.name,
+    },
+    change: FROM_TEMPLATE,
+    asks: PERSONAL_ASKS,
+    state: "waiting",
+  },
+  ran({
+    id: "call-from-template-done",
+    scene: "templates",
+    ask: "Allowed.",
+    tool: "manage_bot",
+    args: {
+      action: "from_template",
+      template: "Plan my day",
+      name: MORNING.name,
+    },
+    change: FROM_TEMPLATE,
+    output: {
+      kind: "bot",
+      action: "from_template",
+      bot: MORNING,
+      state: { active: true, pinned: false, hidden: false },
+      template: templateCard(PLAN),
+      skills: PLACED,
+      screen: { label: MORNING.name, path: `/bots/${MORNING.id}` },
+    },
+  }),
+  {
+    id: "call-from-template-unknown",
+    scene: "templates",
+    ask: "Make me a Bot from the tax return template.",
+    tool: "manage_bot",
+    args: { action: "from_template", template: "Tax return" },
+    state: "refused",
+    result: `Refused. There's no template called Tax return. The templates are ${BOT_TEMPLATES.map((one) => one.name).join(", ")}.`,
+  },
+  {
+    id: "call-bug-waiting",
+    scene: "bugs",
+    ask: "That's broken. Report it as a bug.",
+    tool: "report_a_bug",
+    args: { whatHappened: WHAT_HAPPENED, expected: EXPECTED },
+    change: REPORT,
+    asks: REPORT_ASKS,
+    state: "waiting",
+  },
+  {
+    id: "call-bug-done",
+    scene: "bugs",
+    ask: "Allowed.",
+    tool: "report_a_bug",
+    args: { whatHappened: WHAT_HAPPENED, expected: EXPECTED },
+    state: "done",
+    result: ranResult({
+      kind: "bug_report",
+      sentTo: "copilotkit",
+      issue: "FOR-482",
+      whatHappened: WHAT_HAPPENED,
+      expected: EXPECTED,
+      screen: { label: "Report a bug", path: "/report-a-bug" },
+      ...REPORT,
+    }),
+  },
+  {
+    id: "call-bug-routine",
+    scene: "bugs",
+    ask: "(a routine) Report the failed sync as a bug.",
+    tool: "report_a_bug",
+    args: { whatHappened: "The nightly sync failed." },
+    state: "refused",
+    result:
+      "Refused. A bug report is only sent when you ask for it in a conversation. Nobody asked here, so nothing was sent. Your Bot won't try it another way, through OpenBot's screens or anything else, so ask for it in a conversation.",
+  },
+  {
+    id: "call-bug-off",
+    scene: "bugs",
+    ask: "Report this as a bug.",
+    tool: "report_a_bug",
+    args: { whatHappened: "The Apps page is blank." },
+    state: "refused",
+    result:
+      "Refused. Bug reporting is turned off for this OpenBot, so your Bot can't send a report. Whoever runs your OpenBot turned it off, and nothing was sent.",
   },
 ];
 

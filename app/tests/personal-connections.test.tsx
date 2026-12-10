@@ -320,7 +320,7 @@ describe("Connections in the personal edition", () => {
   test("searching finds an app that needs setup", async () => {
     const { view, user } = draw("personal", "/connections?view=catalogue");
     await user.type(
-      await view.findByRole("textbox", { name: "Search apps" }),
+      await view.findByRole("searchbox", { name: "Search apps" }),
       "drive",
     );
     expect(await view.findByTestId("account-google-drive")).toBeTruthy();
@@ -403,7 +403,7 @@ test("the shared toolbar stays above the connections grid", async () => {
   connected = ["notion"];
   const { view } = draw("personal");
   const yours = await view.findByTestId("account-notion");
-  const search = view.getByRole("textbox", { name: "Search apps" });
+  const search = view.getByRole("searchbox", { name: "Search apps" });
   expect(search.closest(".sticky")).toBeTruthy();
   expect(
     search.compareDocumentPosition(yours) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -415,7 +415,7 @@ test("a search that matches nothing says No matches, with no sections and no dir
   connected = ["notion"];
   const { view, user } = draw("personal");
   await view.findByTestId("account-browse");
-  await user.type(view.getByRole("textbox", { name: "Search apps" }), "zzzz");
+  await user.type(view.getByRole("searchbox", { name: "Search apps" }), "zzzz");
   expect(await view.findByText("No matches")).toBeTruthy();
   expect(
     view.getByText("Nothing matches “zzzz”. Clear the search to see them all."),
@@ -429,7 +429,7 @@ test("a search that matches nothing says No matches, with no sections and no dir
 
   // Cleared, everything is back.
   await user.type(
-    view.getByRole("textbox", { name: "Search apps" }),
+    view.getByRole("searchbox", { name: "Search apps" }),
     "{Backspace>4/}",
   );
   expect(await view.findByTestId("account-browse")).toBeTruthy();
@@ -440,7 +440,7 @@ test("in the team edition, a search that matches nothing says No matches", async
   connected = ["notion"];
   const { view, user } = draw("team");
   await view.findByTestId("account-notion");
-  await user.type(view.getByRole("textbox", { name: "Search apps" }), "zzzz");
+  await user.type(view.getByRole("searchbox", { name: "Search apps" }), "zzzz");
   expect(await view.findByText("No matches")).toBeTruthy();
   expect(view.queryByTestId("account-notion")).toBeNull();
 });

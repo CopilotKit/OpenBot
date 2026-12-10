@@ -942,7 +942,7 @@ export const ImportMemoriesResponse = zod.object({
 });
 
 /**
- * Return one page of the read actions a Bot holds that can be a memory source for the caller: actions that only read and change nothing. The caller must be able to use the Bot. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the read actions a Bot holds that can be a memory source for the caller: actions that only read and change nothing, and that list or search the person's own records (mail, messages, issues, pages, files, events), sorted by app, then by label. The caller must be able to use the Bot. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what a Bot could read facts in from
  */
 
@@ -999,11 +999,33 @@ export const ListMemorySourceToolsResponse = zod.object({
   tools: zod.array(
     zod.object({
       ref: zod.string().describe("The action, as appId/toolName."),
-      title: zod.string(),
-      description: zod.string(),
+      title: zod
+        .string()
+        .describe(
+          "The app's name and the source's, as \"App: Source\". A new source is called this unless the person names it.",
+        ),
+      app: zod
+        .string()
+        .optional()
+        .describe(
+          'The name of the app the source reads, such as GitHub, for grouping sources by app. An older server leaves it out: read the app from title, before its first ": ".',
+        ),
+      label: zod
+        .string()
+        .optional()
+        .describe(
+          "The source's name without the app's, such as Issues assigned to you. An older server leaves it out: read it from title, after its first \": \".",
+        ),
+      description: zod
+        .string()
+        .describe(
+          "One plain sentence for a person saying what the source brings into memory, such as Open issues assigned to you, across your repositories. An older server sent the app's own description of the action.",
+        ),
       inputSchema: zod
         .record(zod.string(), zod.unknown())
-        .describe("The JSON Schema of what the action is called with."),
+        .describe(
+          "The JSON Schema of the settings a person fills in for this source, which the action is called with. Settings the person has no reason to set (paging, output detail) are left out, and the app's own default applies.",
+        ),
     }),
   ),
   nextCursor: zod

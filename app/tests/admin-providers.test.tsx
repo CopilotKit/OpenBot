@@ -395,7 +395,7 @@ test("the allowlist is picked from the provider's models, and takes one it doesn
 
   // Search narrows the list.
   const user = userEvent.setup({ document });
-  const search = view.getByRole("textbox", { name: "Search models" });
+  const search = view.getByRole("searchbox", { name: "Search models" });
   await user.type(search, "sol");
   await waitFor(() => expect(dialog.textContent).not.toContain("GPT-4o"));
   fireEvent.click(view.getByRole("checkbox", { name: "Allow GPT-6 Sol" }));

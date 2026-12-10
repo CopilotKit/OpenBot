@@ -19,6 +19,7 @@ import type {
   ChiefOfStaffOffBy,
   LastCheckIn,
 } from "./api/generated/model";
+import { withoutOpenBotNotes } from "./shared-copy/tool-name";
 import { momentWhen, shortWhen } from "./when";
 
 /**
@@ -36,7 +37,8 @@ export const SUGGEST_NEXT_STEP_TOOL = "suggest_next_step";
 
 /** The server's answer to a call, decoded however many times it was encoded as JSON text. */
 function decoded(result: unknown): unknown {
-  let value = result;
+  // Without OpenBot's notes to the model (shared/openbot-notes.ts), which would leave the answer no JSON at all.
+  let value = typeof result === "string" ? withoutOpenBotNotes(result) : result;
   for (let depth = 0; depth < 3 && typeof value === "string"; depth++) {
     try {
       value = JSON.parse(value);
@@ -253,10 +255,71 @@ export function offLine(off: ChiefOfStaffOffBy | string): {
 
 /** What a Chief of Staff is, said on its page before it is set up and after, as on the web app. */
 export const WHAT_IT_IS =
-  "One Bot that hears from all your Bots and brings you what needs you, each morning.";
+  "One Bot that hears from all your Bots and brings you what needs you, every hour or on the schedule you choose.";
 export const WHAT_IT_DOES =
-  "Each morning it asks the Bots it covers what they found, drops what doesn't need you, and raises the rest in one place. A Bot that reaches you directly still tells you itself. It never acts for you: anything it suggests asks you first.";
+  "On its schedule it has the Bots it covers look, drops what doesn't need you, and raises the rest in one place. The Bots that report to it look on its schedule, not their own. A Bot that reaches you directly keeps its own schedule and still tells you itself. It never acts for you: anything it suggests asks you first.";
+
+/** How often the Chief of Staff looks, as the web app offers it: the four a check-in's how often has. */
+export const SCHEDULES = [
+  { minutes: 60, label: "Every hour" },
+  { minutes: 240, label: "Every 4 hours" },
+  { minutes: 720, label: "Twice a day" },
+  { minutes: 1440, label: "Once a day" },
+] as const;
+
+/** Every hour: what the server does when no schedule is sent. */
+export const EVERY_HOUR = 60;
+
+/** A schedule in words: "Every hour", or the minutes for one this app doesn't know. */
+export function scheduleLabel(minutes: number): string {
+  return (
+    SCHEDULES.find((schedule) => schedule.minutes === minutes)?.label ??
+    `Every ${minutes} minutes`
+  );
+}
+
+/** What the Schedule row says under its title. */
+export const SCHEDULE_REACHES =
+  "The Bots that report to it look on this schedule too.";
+
+/**
+ * The Chief of Staff's row in Notifications, once set up: how many Bots it covers, and how often it
+ * looks. A server from before schedules doesn't say how often (`intervalMinutes` absent).
+ */
+export function coversLine(covered: number, intervalMinutes?: number): string {
+  const covers = `Covers ${covered === 1 ? "1 Bot" : `${covered} Bots`}.`;
+  return intervalMinutes === undefined
+    ? covers
+    : `${covers} Looks ${scheduleLabel(intervalMinutes).toLowerCase()}.`;
+}
+
+/** What a Bot's proactivity says while it looks on the person's Chief of Staff's schedule. */
+export const ON_CHIEF_OF_STAFF_SCHEDULE = "On your Chief of Staff's schedule";
+
+/**
+ * Whether a Bot's proactivity looks on the Chief of Staff's schedule: any of its check-ins that says it
+ * follows it. A server from before sends no `followsChiefOfStaff`, which is its own schedule.
+ */
+export function followsChiefOfStaff(
+  checkIns: readonly { botId: string; followsChiefOfStaff?: boolean }[],
+  botId: string,
+): boolean {
+  return checkIns.some(
+    (checkIn) =>
+      checkIn.botId === botId && checkIn.followsChiefOfStaff === true,
+  );
+}
 export const NEW_BOTS_JOIN = "New Bots you start using join switched on.";
+
+/**
+ * Whether OpenBot stopped a check's last run before its Bot finished: its outcome is failed, and
+ * `stopReason` set is what says it was a stop and not a failure.
+ */
+export function checkStopped(
+  run: Pick<LastCheckIn, "outcome" | "stopReason"> | null | undefined,
+): boolean {
+  return run?.outcome === "failed" && Boolean(run.stopReason);
+}
 
 /** How a check-in last went, as the web app says it, or null before the first. */
 export function lastRunLine(
@@ -265,6 +328,12 @@ export function lastRunLine(
 ): string | null {
   if (!run) return null;
   const when = momentWhen(run.startedAt, now);
+  /*
+   * OpenBot stopped it before the Bot finished looking. Its outcome is failed, since the outcome is a
+   * closed list, but it is a stop, said as one, with the server's sentence on why.
+   */
+  if (checkStopped(run))
+    return run.why ? `Stopped ${when}. ${run.why}` : `Stopped ${when}.`;
   switch (run.outcome) {
     case "running":
       return `Started ${when}.`;
@@ -281,9 +350,11 @@ export function lastRunLine(
   }
 }
 
-/** When the morning sweep runs next, or that it doesn't while proactivity is off. */
-export function nextSweepLine(at: string | null | undefined, now = new Date()) {
-  return at ? momentWhen(at, now) : "None while proactivity is off.";
+/** When it looks next, at whatever time its schedule lands, or that it doesn't while proactivity is off. */
+export function nextLookLine(at: string | null | undefined, now = new Date()) {
+  if (!at) return "None while proactivity is off.";
+  // A time already past is one the scheduler hasn't picked up yet: it is due, as on the web app.
+  return Date.parse(at) <= now.getTime() ? "Due now" : momentWhen(at, now);
 }
 
 /** A covered Bot's line: whose it is, and when the person last used it. */

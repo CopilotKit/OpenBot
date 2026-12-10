@@ -20,10 +20,16 @@ export interface ChiefOfStaff {
   /** Its newest run, or null before the first. */
   lastRun: LastCheckIn | null;
   /**
-   * When it next asks every covered Bot to look: each morning in the person's time zone. Null while Proactivity is off.
+   * When it next runs on its schedule and has the Bots it covers look. Null while Proactivity is off.
    * @nullable
    */
   nextSweepAt: string | null;
+  /**
+   * Its schedule: how often it runs, in minutes, as a check-in's `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every hour unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.
+   * @minimum 60
+   * @maximum 1440
+   */
+  intervalMinutes?: number;
   /**
    * How many Bots it covers now.
    * @minimum 0
