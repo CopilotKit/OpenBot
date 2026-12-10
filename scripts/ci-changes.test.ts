@@ -126,6 +126,14 @@ const readTracked = (path: string) => {
 const isBrowserFile = (file: string) =>
   isBrowserTest(file, { read: readTracked });
 
+/**
+ * How long a run of the real CLI may take before the test kills it. A run that waited out a stall
+ * is killed here, with no exit code, and fails on that rather than on how long it took.
+ */
+const CLI_OUTER_BOUND_MS = 60_000;
+/** A remote call that never answers in the life of a test: far past `CLI_OUTER_BOUND_MS`. */
+const STALL_MS = 10 * 60_000;
+
 /** Runs the real Actions entry point with a local repository and recorded GitHub responses. */
 function actionsDecision(options: {
   event: "pull_request" | "push";
@@ -282,6 +290,7 @@ process.exit(result.exitCode);
           GITHUB_STEP_SUMMARY: "",
           CI_HISTORY_BUDGET_MS: String(options.historyBudgetMs ?? 45_000),
         },
+        timeout: CLI_OUTER_BOUND_MS,
       },
     );
     if (options.expectFailure) {
@@ -1511,35 +1520,39 @@ describe("CHANGELOG.md", () => {
 });
 
 describe("the checkout a passing run proves", () => {
-  test("a potentially lazy-fetching Git presence probe stays inside the history deadline", () => {
-    const started = performance.now();
-    const file = "app/tests/artifact-print-browser.test.ts";
-    const result = actionsDecision({
-      event: "pull_request",
-      historyBudgetMs: 1_000,
-      probeDelayMs: 3_000,
-      proof: true,
-      commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
-      responses: (sha) => ({
-        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
-          {
-            workflow_runs: [
-              {
-                id: 1,
-                event: "pull_request",
-                path: ".github/workflows/ci.yml",
-                head_repository: { full_name: "CopilotKit/OpenBot" },
-              },
-            ],
-          },
-        "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
-          { jobs: API_BASELINE_JOBS },
-      }),
-    });
-    expect(performance.now() - started).toBeLessThan(2_500);
-    expect(result.suite).toBe("true");
-    expect(JSON.parse(result.browser_tests)).toEqual([file]);
-  });
+  // The probe outlasts the test: a CLI that waited for it is killed at its outer bound and fails on
+  // its exit code. One that kept to its deadline decides, having started the probe.
+  test(
+    "a potentially lazy-fetching Git presence probe stays inside the history deadline",
+    () => {
+      const file = "app/tests/artifact-print-browser.test.ts";
+      const result = actionsDecision({
+        event: "pull_request",
+        historyBudgetMs: 1_000,
+        probeDelayMs: STALL_MS,
+        proof: true,
+        commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
+        responses: (sha) => ({
+          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+            {
+              workflow_runs: [
+                {
+                  id: 1,
+                  event: "pull_request",
+                  path: ".github/workflows/ci.yml",
+                  head_repository: { full_name: "CopilotKit/OpenBot" },
+                },
+              ],
+            },
+          "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+            { jobs: API_BASELINE_JOBS },
+        }),
+      });
+      expect(result.suite).toBe("true");
+      expect(JSON.parse(result.browser_tests)).toEqual([file]);
+    },
+    CLI_OUTER_BOUND_MS * 2,
+  );
 
   test("CLI CI script edits run unit fixtures in the full suite without browser partial work", () => {
     const result = actionsDecision({
