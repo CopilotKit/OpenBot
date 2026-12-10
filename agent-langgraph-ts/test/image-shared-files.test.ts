@@ -37,7 +37,9 @@ test("the image copies every file of shared/ the engine loads", () => {
     for (const target of loads(readFileSync(join(SHARED, name), "utf8"))) {
       if (!target.startsWith("./")) continue;
       const sibling = target.slice(2);
-      visit(`/shared/${/\.(ts|json)$/.test(sibling) ? sibling : `${sibling}.ts`}`);
+      visit(
+        `/shared/${/\.(ts|json)$/.test(sibling) ? sibling : `${sibling}.ts`}`,
+      );
     }
   };
   for (const file of readdirSync(join(ENGINE, "src")))
@@ -51,5 +53,9 @@ test("the image copies every file of shared/ the engine loads", () => {
     [...dockerfile.matchAll(/\bshared\/([\w.-]+)/g)].map((found) => found[1]),
   );
   const missing = [...needed].filter((name) => !copied.has(name)).sort();
-  assert.deepEqual(missing, [], "add these to the Dockerfile's COPY of shared/");
+  assert.deepEqual(
+    missing,
+    [],
+    "add these to the Dockerfile's COPY of shared/",
+  );
 });
