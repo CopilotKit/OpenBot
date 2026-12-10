@@ -866,7 +866,7 @@ function ModelFallbackNotice({ fallback }: { fallback: ModelFallback }) {
     <Item
       aria-label="Note from OpenBot"
       className="w-full bg-card"
-      data-slot="model-fallback"
+      data-row="model-fallback"
       data-testid="model-fallback-notice"
       role="note"
       size="sm"
