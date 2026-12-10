@@ -148,7 +148,8 @@ const BRIEF: MorningBrief = {
   localDate: "2026-12-09",
   summary:
     "A busy morning: one decision on Acme can't wait, the offsite needs a venue, and Support is working through the duplicate refunds.",
-  counts: { needsYou: 3, beingHandled: 1, done: 0, now: 1 },
+  // It names 3 of the 12 that needed them: the card says how many more.
+  counts: { needsYou: 12, beingHandled: 1, done: 0, now: 1 },
   needsYou: [
     {
       entryId: "approval:1",
@@ -539,6 +540,15 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
               .getByRole("button", { name: "Open Tasks" })
               .getAttribute("href"),
           ).toBe("/chief-of-staff/tasks");
+          // How many more need them than it names, read whole on the line with Open Tasks.
+          const more = card.locator("[data-slot=morning-brief-more]");
+          expect(await more.textContent()).toBe("9 more need you");
+          expect(
+            await cut(
+              page,
+              "[data-slot=morning-brief-card] [data-slot=morning-brief-more]",
+            ),
+          ).toEqual([]);
           // Done since the brief: under Done, out of the Needs you count, saying so, offering nothing.
           expect(
             await card
