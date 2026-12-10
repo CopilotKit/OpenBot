@@ -1,12 +1,7 @@
 import { deviceZoneDiffers, zoneName } from "@openbot/shared/person-time-zone";
 import { useState } from "react";
 import { IconWorld } from "@/components/icons";
-import {
-  Alert,
-  AlertAction,
-  AlertDescription,
-  AlertTitle,
-} from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -57,34 +52,38 @@ export function TimeZoneNotice({
   if (!device || hidden || !deviceZoneDiffers(kept, device)) return null;
   const here = zoneName(device);
   return (
-    <Alert data-slot="time-zone-notice">
-      <IconWorld aria-hidden="true" />
-      <AlertTitle>This device is on {here}.</AlertTitle>
-      <AlertDescription>
-        Your morning brief and your Bots use {zoneName(kept)}. Update them to{" "}
-        {here}?
-      </AlertDescription>
-      <AlertAction>
-        <Button
-          disabled={disabled}
-          onClick={() => {
-            keep(pair);
-            setHidden(true);
-          }}
-          size="sm"
-          variant="ghost"
-        >
-          Keep
-        </Button>
-        <Button
-          disabled={disabled}
-          onClick={() => onUpdate(device)}
-          size="sm"
-          variant="outline"
-        >
-          Update
-        </Button>
-      </AlertAction>
-    </Alert>
+    // Inset as the rows' words are, so its edge lines up with them: never wider than the rows.
+    <div className="px-2 pb-2">
+      <Alert data-slot="time-zone-notice">
+        <IconWorld aria-hidden="true" />
+        <AlertTitle>This device is on {here}.</AlertTitle>
+        <AlertDescription>
+          Your morning brief and your Bots use {zoneName(kept)}. Update them to{" "}
+          {here}?
+        </AlertDescription>
+        {/* Under the words, never beside them: a phone's width leaves the words room. */}
+        <div className="col-start-2 mt-2 flex flex-wrap gap-2">
+          <Button
+            disabled={disabled}
+            onClick={() => onUpdate(device)}
+            size="sm"
+            variant="outline"
+          >
+            Update
+          </Button>
+          <Button
+            disabled={disabled}
+            onClick={() => {
+              keep(pair);
+              setHidden(true);
+            }}
+            size="sm"
+            variant="ghost"
+          >
+            Keep
+          </Button>
+        </div>
+      </Alert>
+    </div>
   );
 }

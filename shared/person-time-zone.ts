@@ -82,12 +82,14 @@ function offsetAt(zone: string, at: Date): number {
     get("hour"),
     get("minute"),
   );
-  return Math.round((wall - Math.floor(at.getTime() / 60_000) * 60_000) / 60_000);
+  return Math.round(
+    (wall - Math.floor(at.getTime() / 60_000) * 60_000) / 60_000,
+  );
 }
 
 /**
  * Whether a device's zone keeps a different clock from the person's kept one, all year round: two
- * names for one clock (UTC and Etc/UTC, Los Angeles and Vancouver) are the same, and a device whose
+ * names for one clock (UTC and Etc/UTC, Tokyo and Seoul) are the same, and a device whose
  * zone can't be told never differs. Only then is the person asked whether to move their kept zone:
  * it never moves on its own (the server's people/time-zone.ts), as Google Calendar and Outlook ask
  * before they change an account's zone.

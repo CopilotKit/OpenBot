@@ -149,3 +149,16 @@ export function lookWakeSentence(
 
 /** What woke a look, what it read and what it cost, each a whole sentence. */
 export function lookSentences(look: LookForWords): string;
+
+/** The time zone this device is set to; undefined when it can't say (shared/person-time-zone.ts). */
+export function deviceTimeZone(): string | undefined;
+
+/** Whether this device keeps a different clock from the person's kept zone, all year round. */
+export function deviceZoneDiffers(
+  kept: string | null | undefined,
+  device: string | null | undefined,
+  now?: Date,
+): boolean;
+
+/** A zone as a person reads it: "Pacific Time", "UTC". */
+export function zoneName(zone: string, locale?: string): string;

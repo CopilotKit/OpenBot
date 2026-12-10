@@ -6696,7 +6696,15 @@ function deviceZoneDiffers(kept, device, now = new Date) {
   if (!a || !b || a === b)
     return false;
   const year = now.getUTCFullYear();
-  return [now, new Date(Date.UTC(year, 0, 15)), new Date(Date.UTC(year, 6, 15))].some((at) => offsetAt(a, at) !== offsetAt(b, at));
+  try {
+    return [
+      now,
+      new Date(Date.UTC(year, 0, 15)),
+      new Date(Date.UTC(year, 6, 15))
+    ].some((at) => offsetAt(a, at) !== offsetAt(b, at));
+  } catch {
+    return false;
+  }
 }
 function zoneName(zone, locale) {
   if (/^(Etc\/)?(UTC|UCT|GMT|Universal|Zulu)$/.test(zone))

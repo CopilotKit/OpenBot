@@ -500,3 +500,49 @@ test("the morning brief's row turns it off and on, each saved at once with its o
   expect(new Set(writes.map((one) => one.key)).size).toBe(2);
   expect(writes.every((one) => Boolean(one.key))).toBe(true);
 });
+
+/*
+ * Found on a test box: opening OpenBot on a cloud Mac set to UTC moved a person's zone, and their
+ * 8:00 brief to midnight, with nothing said. The server no longer moves it. The row says so when this
+ * device keeps another clock, and moves it only when the person says Update.
+ */
+test("a device on another zone is told so on the morning brief's row, and only Update moves the zone", async () => {
+  localStorage.clear();
+  const pacific = { ...SETTINGS, timeZone: "America/Los_Angeles" };
+  const sent = serving({ settings: pacific });
+  const view = await draw(<MorningBriefRow device="UTC" />);
+  await view.findByRole("switch", { name: "Morning brief" });
+  const update = await view.findByRole("button", { name: "Update" });
+  // Nothing is written by opening the screen.
+  expect(sent.filter((one) => one.method === "PATCH")).toEqual([]);
+  fireEvent.click(update);
+  await waitFor(() =>
+    expect(view.queryByRole("button", { name: "Update" })).toBeNull(),
+  );
+  expect(
+    sent
+      .filter((one) => one.method === "PATCH")
+      .map((one) => [one.path, one.body]),
+  ).toEqual([[`${PEOPLE}/morning-brief`, { timeZone: "UTC" }]]);
+  view.unmount();
+});
+
+test("Keep leaves the zone and hides the notice for that device; a device on the same clock is never asked", async () => {
+  localStorage.clear();
+  const pacific = { ...SETTINGS, timeZone: "America/Los_Angeles" };
+  const sent = serving({ settings: pacific });
+  const asked = await draw(<MorningBriefRow device="UTC" />);
+  fireEvent.click(await asked.findByRole("button", { name: "Keep" }));
+  await waitFor(() =>
+    expect(asked.queryByRole("button", { name: "Update" })).toBeNull(),
+  );
+  asked.unmount();
+  const again = await draw(<MorningBriefRow device="UTC" />);
+  await again.findByRole("switch", { name: "Morning brief" });
+  expect(again.queryByRole("button", { name: "Update" })).toBeNull();
+  again.unmount();
+  const home = await draw(<MorningBriefRow device="US/Pacific" />);
+  await home.findByRole("switch", { name: "Morning brief" });
+  expect(home.queryByRole("button", { name: "Update" })).toBeNull();
+  expect(sent.filter((one) => one.method === "PATCH")).toEqual([]);
+});
