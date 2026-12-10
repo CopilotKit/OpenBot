@@ -108,7 +108,9 @@ describe("action pins", () => {
     expect(all.length).toBeGreaterThan(50);
     const moving = all
       .filter((pin) => !namesFixedRelease(pin.comment))
-      .map((pin) => `${pin.where} ${pin.action} ${pin.comment || "(no comment)"}`);
+      .map(
+        (pin) => `${pin.where} ${pin.action} ${pin.comment || "(no comment)"}`,
+      );
     expect(moving).toEqual([]);
   });
 });
