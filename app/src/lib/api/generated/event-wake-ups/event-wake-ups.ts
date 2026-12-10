@@ -342,7 +342,7 @@ export const getCreateEventWakeUpUrl = (
 };
 
 /**
- * Have an event from an app wake one of the caller's check-ins, with an optional condition in plain words. For an app connected through Composio (`source` app), the event is listened for on the caller's own connected account. For GitHub, a generic webhook, Linear, Sentry or PagerDuty, the answer gives the address to paste into the sender, and for GitHub and a generic webhook the signing secret, once. Linear, Sentry and PagerDuty make their own secret: paste it here as `secret`, now or later with updateEventWakeUp. Refused for a source listEventWakeUpSources says is not available, and past 20 on one check-in. A repeated request with the same Idempotency-Key and body returns the first result.
+ * Have an event from an app wake one of the caller's check-ins, with an optional condition in plain words. For an app the caller connected under Apps (`source` app), the event is listened for on the caller's own connected account. For GitHub, a generic webhook, Linear, Sentry or PagerDuty, the answer gives the address to paste into the sender, and for GitHub and a generic webhook the signing secret, once. Linear, Sentry and PagerDuty make their own secret: paste it here as `secret`, now or later with updateEventWakeUp. Refused for a source listEventWakeUpSources says is not available, and past 20 on one check-in. A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Wake a check-in on an event
  */
 export const createEventWakeUp = async (
@@ -672,7 +672,7 @@ export const getDeleteEventWakeUpUrl = (
 };
 
 /**
- * Stop an event waking the check-in. Its sender's address stops answering, and for an app connected through Composio OpenBot stops listening on the caller's account unless something else of theirs still waits on that event. What it already woke stays in the check-in's history.
+ * Stop an event waking the check-in. Its sender's address stops answering, and for an app connected under Apps OpenBot stops listening on the caller's account unless something else of theirs still waits on that event. What it already woke stays in the check-in's history.
  * @summary Remove an event wake-up
  */
 export const deleteEventWakeUp = async (
@@ -984,7 +984,7 @@ export const getListEventWakeUpSourcesUrl = (organizationId: string) => {
 };
 
 /**
- * Return every source the caller can pick an event from, and only those: each of OpenBot's own senders, with whether it works here and why not, and each app the caller connected through Composio that sends events, with its events and whether they arrive in real time or are polled. A screen offers only what this lists, so it never offers a source nothing sends.
+ * Return every source the caller can pick an event from, and only those: each of OpenBot's own senders, with whether it works here and why not, and each app the caller connected under Apps that sends events, with its events and whether they arrive in real time or are polled. A screen offers only what this lists, so it never offers a source nothing sends.
  * @summary List what can wake a check-in
  */
 export const listEventWakeUpSources = async (

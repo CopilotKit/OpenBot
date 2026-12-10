@@ -3,6 +3,6 @@
  */
 
 /**
- * How events reach OpenBot: pushed by the app as they happen (`realtime`), read by Composio every few minutes (`polled`), posted by the sender to an address OpenBot gives (`webhook`), mailed to an address OpenBot gives (`email`), or heard by the Slack pairing (`slack`).
+ * How events reach OpenBot: pushed by the app as they happen (`realtime`), checked for new ones every few minutes (`polled`), posted by the sender to an address OpenBot gives (`webhook`), mailed to an address OpenBot gives (`email`), or heard by the Slack pairing (`slack`).
  */
 export type EventWakeUpDelivery = string;

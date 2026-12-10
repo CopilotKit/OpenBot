@@ -3,7 +3,7 @@
  */
 
 /**
- * Where the event comes from. `app` is an app the person connected through Composio, named by `app`. The others are OpenBot's own senders: GitHub, a generic webhook, Linear, Sentry, PagerDuty, an email to an address OpenBot gives, and Slack through the Slack pairing.
+ * Where the event comes from. `app` is an app the person connected under Apps, named by `app`. The others are OpenBot's own senders: GitHub, a generic webhook, Linear, Sentry, PagerDuty, an email to an address OpenBot gives, and Slack through the Slack pairing.
  */
 export type EventWakeUpSource =
   (typeof EventWakeUpSource)[keyof typeof EventWakeUpSource];
