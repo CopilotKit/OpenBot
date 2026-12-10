@@ -1,3 +1,4 @@
+import { eventName as eventWords } from "@openbot/shared/event-name";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
@@ -148,7 +149,16 @@ export function AddEventScreen({ agent }: { agent: AgentProfile }) {
     );
 
   const source = available.find((option) => sourceKey(option) === key);
-  const events = source?.events ?? [];
+  // Each event in plain words, by the one naming rule (`shared/event-name.ts`), whatever the server
+  // sent beside it: never Composio's own name for it ("New Gmail Message Received Trigger").
+  const events = (source?.events ?? []).map((event) => ({
+    ...event,
+    eventName: eventWords(
+      source?.app ?? null,
+      event.eventType,
+      event.eventName,
+    ),
+  }));
   const checkInId =
     checkId ?? (checks.find((check) => check.enabled) ?? checks[0]).id;
   const draft: EventDraft | null = source
@@ -165,7 +175,12 @@ export function AddEventScreen({ agent }: { agent: AgentProfile }) {
     draft !== null && (source?.source !== "app" || eventType.length > 0);
   const eventName =
     events.find((event) => event.eventType === eventType)?.eventName ??
-    (eventType ? eventType : `Any ${source?.name ?? ""} event`);
+    eventWords(
+      source?.source === "app"
+        ? (source.app ?? null)
+        : (source?.source ?? null),
+      eventType || "*",
+    );
   const changeDraft = () => test.reset();
 
   return (

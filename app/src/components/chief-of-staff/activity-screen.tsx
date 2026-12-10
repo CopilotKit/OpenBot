@@ -1,3 +1,4 @@
+import { eventWords } from "@openbot/shared/event-name";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
@@ -53,8 +54,10 @@ export function wakeWords(look: Look): string {
     case "run_now":
       return "Look now";
     case "event":
+      // In plain words, which name its app: "A new email arrives in Gmail", never
+      // "github: issue_comment.created".
       return wake.event
-        ? `${wake.event.app}: ${wake.event.name}`
+        ? eventWords(wake.event.app, wake.event.name)
         : "An app event";
     case "bot_report":
       return wake.fromBots?.length

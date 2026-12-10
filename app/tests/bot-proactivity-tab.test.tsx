@@ -191,7 +191,8 @@ function serving() {
             events: [
               {
                 eventType: "GMAIL_NEW_GMAIL_MESSAGE",
-                eventName: "A new email arrives in Gmail",
+                // Composio's own name for it, as a server passed it on: the picker says it plainly.
+                eventName: "New Gmail Message Received Trigger",
                 description: "",
               },
             ],
