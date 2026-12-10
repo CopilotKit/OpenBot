@@ -544,8 +544,9 @@ test("a Connect refused for the licence shows the not-in-your-licence state at o
 });
 
 /*
- * On by default: where OpenBot's chart installs the management agent, OpenBot connects by itself by
- * its licence, and an admin's Disconnect turns managed updates off until Connect.
+ * On by default: where OpenBot's chart installs the management agent, OpenBot asks to connect by
+ * itself with its licence, an admin approves its code, and an admin's Disconnect turns managed
+ * updates off until Connect.
  */
 const CHART_CONNECTED = {
   state: "connected",
@@ -557,7 +558,42 @@ const CHART_CONNECTED = {
   upgrades: "not-set-up",
 };
 
-test("connecting by itself says so, with what CopilotKit gets, and Stop asks first", async () => {
+test("asked by itself, OpenBot shows the code to approve as the only step, with no Helm command, and Stop asks first", async () => {
+  answer = {
+    status: 200,
+    body: {
+      ...WAITING_FOR_APPROVAL,
+      agentInstalledByChart: true,
+      installName: "Acme production",
+    },
+  };
+  const view = await draw(ManagementPage);
+  expect(await view.findByText("WDJB-MJHT")).toBeTruthy();
+  expect(view.getByText("Approve the code")).toBeTruthy();
+  expect(view.queryByText(/Step 1 of 2/)).toBeNull();
+  expect(view.getByText(/with nothing to install/)).toBeTruthy();
+  expect(
+    view
+      .getByRole("button", { name: "Open the approval page" })
+      .getAttribute("href"),
+  ).toBe("https://enroll.bot.copilotkit.ai/connect?code=WDJB-MJHT");
+  expect(view.getByText("Acme production")).toBeTruthy();
+  expect(view.queryByText(/helm install/)).toBeNull();
+  // Stopping it turns managed updates off, so it asks first.
+  fireEvent.click(view.getByRole("button", { name: "Stop" }));
+  expect(await view.findByText("Stop connecting?")).toBeTruthy();
+  expect(writes).toHaveLength(0);
+  answer = {
+    status: 200,
+    body: { state: "opted-out", agentInstalledByChart: true },
+  };
+  fireEvent.click(view.getByRole("button", { name: "Stop connecting" }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]).toMatchObject({ method: "DELETE", path: ENROLLMENT });
+  expect(await view.findByText("Turned off")).toBeTruthy();
+});
+
+test("connecting by itself, once approved, says so, with what CopilotKit gets, and Stop asks first", async () => {
   answer = {
     status: 200,
     body: { state: "connecting", agentInstalledByChart: true },
@@ -569,10 +605,9 @@ test("connecting by itself says so, with what CopilotKit gets, and Stop asks fir
   ).textContent;
   // The consent and window sentences, then one short line on what is happening.
   expect(connecting).toBe(
-    "CopilotKit sees this install's version and health, and upgrades it during a maintenance window. The window is agreed with CopilotKit; the default is Tuesdays, 14:00 to 18:00 UTC. OpenBot is connecting with its licence. This page updates itself.",
+    "CopilotKit sees this install's version and health, and upgrades it during a maintenance window. The window is agreed with CopilotKit; the default is Tuesdays, 14:00 to 18:00 UTC. The code is approved, and OpenBot is connecting. This page updates itself.",
   );
-  // Nothing to approve and nothing to install.
-  expect(view.queryByText(/approve/i)).toBeNull();
+  // Nothing left to install.
   expect(view.queryByText(/helm install/)).toBeNull();
   fireEvent.click(view.getByRole("button", { name: "Stop" }));
   expect(await view.findByText("Stop connecting?")).toBeTruthy();
@@ -707,7 +742,7 @@ test("turned off offers Connect, which turns managed updates back on", async () 
   expect(writes[0]).toMatchObject({ method: "POST", path: ENROLLMENT });
 });
 
-test("not connected with the chart's agent says OpenBot connects by itself, with no code to approve", async () => {
+test("not connected with the chart's agent says OpenBot tries again every hour, and offers Connect", async () => {
   answer = {
     status: 200,
     body: {
