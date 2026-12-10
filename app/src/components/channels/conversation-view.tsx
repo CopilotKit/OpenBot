@@ -903,8 +903,11 @@ export function ConversationView({
     busyRetry,
   ]);
 
+  const dropArea = useRef<HTMLDivElement>(null);
+
   return (
-    <div className="flex flex-col flex-1 min-h-0">
+    // The whole conversation takes a dropped file, as the box does (`dropArea`).
+    <div className="flex flex-col flex-1 min-h-0" ref={dropArea}>
       <div className="flex flex-1 min-h-0">
         {/*
          * The commands and their names as one string, rather than the option objects.
@@ -1003,6 +1006,7 @@ export function ConversationView({
           autoFocus={autoFocus}
           {...(channelId ? { channelId } : {})}
           holdsFilesUntilSent={holdsFilesUntilSent}
+          dropArea={dropArea}
           {...(attachmentLimits ? { attachmentLimits } : {})}
           {...(commands ? { commands } : {})}
           className="relative w-full mt-auto"
