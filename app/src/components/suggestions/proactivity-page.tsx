@@ -19,25 +19,9 @@ import {
   writeNoteMutationOptions,
 } from "@/lib/proactive";
 import { queryClient } from "@/query-client";
-import { ProactiveResearchSettings, SuggestionsInbox } from "./proactive-panel";
 
 /** Characters as the API counts them: code points, so an emoji is one. */
 const characters = (text: string) => [...text].length;
-
-/**
- * A Bot's Proactivity for the person: whether it is paused, what it raised, its check-ins, and what
- * it has learned is and isn't worth raising.
- */
-export function ProactivityPage({ agentId }: { agentId: string }) {
-  return (
-    <>
-      <PausedNotice agentId={agentId} />
-      <SuggestionsInbox agentId={agentId} />
-      <LearnedNote agentId={agentId} />
-      <ProactiveResearchSettings agentId={agentId} />
-    </>
-  );
-}
 
 /**
  * Said when nothing the Bot raised got an answer for a while and it stopped checking, with the one

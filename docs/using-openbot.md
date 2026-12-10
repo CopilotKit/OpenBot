@@ -106,7 +106,7 @@ itself, and you can take any sign-in over:
 ### The sites a Bot stays signed in to
 
 A Bot's browser keeps its sign-ins for later conversations: one browser per Bot, for each person. To
-see which sites you signed a Bot in to, open the Bot's page, and under **Settings for this Bot** open
+see which sites you signed a Bot in to, open the Bot's page, and on its **Settings** tab open
 **Computer**. **Signed in** lists each site and the day. **Sign out** signs the Bot out of one site,
 whenever you like. It doesn't sign the Bot out of Google or another account the site signed you in
 with. The list is there where your OpenBot gives Bots computers.

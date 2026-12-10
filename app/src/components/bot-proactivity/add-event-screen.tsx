@@ -395,12 +395,12 @@ function TestResults({ result }: { result: EventWakeUpTest }) {
           <div key={`${event.receivedAt}-${event.summary}`}>
             {index > 0 ? <Separator /> : null}
             <Item
-              data-slot="test-event"
+              data-row="test-event"
               data-would-wake={event.wouldWake}
               size="sm"
             >
               <ItemContent>
-                <ItemTitle className="line-clamp-1">{event.summary}</ItemTitle>
+                <ItemTitle className="line-clamp-2">{event.summary}</ItemTitle>
                 <ItemDescription>
                   {[relativeTime(event.receivedAt), event.reason]
                     .filter(Boolean)

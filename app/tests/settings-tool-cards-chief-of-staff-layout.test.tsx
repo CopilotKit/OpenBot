@@ -157,8 +157,8 @@ const SCENES: Scene[] = [
     ready: async (page) => {
       await page.getByText("What it closed").last().waitFor();
       await page.getByText("History").last().waitFor();
-      await page.locator("[data-slot=closed-row]").first().waitFor();
-      await page.locator("[data-slot=instructions-version]").first().waitFor();
+      await page.locator("[data-row=closed-row]").first().waitFor();
+      await page.locator("[data-row=instructions-version]").first().waitFor();
     },
   },
 ];
@@ -290,7 +290,7 @@ function pairs(page: Page) {
         ].map(words),
         screen: [
           ...(screen?.querySelectorAll(
-            "[data-slot=coverage-row] [data-slot=item-title], [data-slot=closed-row] [data-slot=item-title], [data-slot=instructions-version] [data-slot=item-title]",
+            "[data-row=coverage-row] [data-slot=item-title], [data-row=closed-row] [data-slot=item-title], [data-row=instructions-version] [data-slot=item-title]",
           ) ?? []),
         ].map(words),
         side:

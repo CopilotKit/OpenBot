@@ -89,7 +89,7 @@ export function CoverageRow({
     ? `Used ${relativeTime(bot.lastUsedAt)}`
     : "Not used yet";
   return (
-    <Item data-bot-id={bot.botId} data-slot="coverage-row" size="sm">
+    <Item data-bot-id={bot.botId} data-row="coverage-row" size="sm">
       <ItemMedia>
         <AbstractAvatar name={bot.name} seed={seed} size={28} />
       </ItemMedia>

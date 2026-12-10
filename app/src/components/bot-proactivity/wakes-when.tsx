@@ -54,7 +54,7 @@ export function WakesWhenRows({
     return (
       <>
         <Separator />
-        <Item data-slot="wakes-when-none" size="sm">
+        <Item data-row="wakes-when-none" size="sm">
           <ItemContent>
             <ItemTitle>Wakes when</ItemTitle>
             <ItemDescription>
@@ -97,7 +97,7 @@ function WakeUpRow({ wakeUp }: { wakeUp: EventWakeUp }) {
       : null,
   ].filter(Boolean);
   return (
-    <Item data-proactivity-setting="wakes-when" data-slot="wake-up" size="sm">
+    <Item data-proactivity-setting="wakes-when" data-row="wake-up" size="sm">
       <ItemContent>
         <ItemTitle className="line-clamp-2">{wakeUpLine(wakeUp)}</ItemTitle>
         <ItemDescription>

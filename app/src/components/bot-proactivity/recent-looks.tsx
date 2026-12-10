@@ -49,7 +49,7 @@ export function RecentLooks({
           {rows.map((row, index) => (
             <Fragment key={row.id}>
               {index > 0 ? <Separator /> : null}
-              <Item data-slot="recent-look" size="sm">
+              <Item data-row="recent-look" size="sm">
                 <ItemContent>
                   <ItemTitle>{row.title}</ItemTitle>
                   <ItemDescription className="line-clamp-2">

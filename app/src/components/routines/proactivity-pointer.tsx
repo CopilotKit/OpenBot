@@ -49,7 +49,7 @@ export function ProactivityPointer({ agentId }: { agentId?: string }) {
           <Fragment key={botId}>
             {index > 0 ? <Separator /> : null}
             <Item
-              data-slot="proactivity-pointer"
+              data-row="proactivity-pointer"
               render={
                 <Link
                   params={{ agentId: botId }}

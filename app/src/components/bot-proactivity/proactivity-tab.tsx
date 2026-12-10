@@ -73,7 +73,7 @@ import { WakesWhenRows } from "./wakes-when";
  *
  * Status, then who it reports to, what it watches, when it looks, what it raised, what it has
  * learned and its recent looks. Each setting is here or on a screen this tab opens, and nowhere
- * else (`tests/proactivity-settings-one-screen.test.ts`). Laid out as Duet lays out an agent: what
+ * else (`tests/bot-proactivity-tab.test.tsx`). Laid out as Duet lays out an agent: what
  * it watches and when it wakes beside what it found, with Grok Bot's event wake-ups and a plain-words
  * condition under When it looks.
  */
@@ -84,7 +84,11 @@ export function ProactivityTab({ agent }: { agent: AgentProfile }) {
   const on = isProactive(checks);
   return (
     <>
-      <PausedNotice agentId={agent.id} />
+      {/*
+       * Off for all the person's Bots says so first and alone: a pause for this Bot means nothing
+       * until proactivity is back on, and Turn back on couldn't turn it on.
+       */}
+      {off === null ? <PausedNotice agentId={agent.id} /> : null}
       <OffNotice off={off} />
       <StatusSection agent={agent} checks={checks} read={settings} />
       {settings.isSuccess && !on ? null : settings.isSuccess ? (
@@ -494,7 +498,7 @@ function RaisedSection({
           {held.map((one, index) => (
             <Fragment key={one.item.id}>
               {open.length > 0 || index > 0 ? <Separator /> : null}
-              <Item data-slot="held-back" size="sm">
+              <Item data-row="held-back" size="sm">
                 <ItemContent>
                   <ItemTitle className="text-muted-foreground">
                     {one.item.title}

@@ -203,7 +203,7 @@ function VersionRow({
   onUse: () => void;
 }) {
   return (
-    <Item data-slot="instructions-version" size="sm">
+    <Item data-row="instructions-version" size="sm">
       <ItemContent>
         <ItemTitle>
           Version {version.version}
