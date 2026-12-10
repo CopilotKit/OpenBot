@@ -31,7 +31,7 @@ function SearchInput({
   ...props
 }: Omit<React.ComponentProps<"input">, "type">) {
   return (
-    <InputGroup className={className} data-slot="search-input">
+    <InputGroup className={className}>
       <InputGroupInput
         {...props}
         className={searchFieldClasses}
