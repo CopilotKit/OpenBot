@@ -52,6 +52,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useGoalEventSources } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { BotMarkdown, markdownComponents } from "@/lib/markdown";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
@@ -64,7 +65,12 @@ import {
   type TriggerRecord,
   updateResponsibilityMutationOptions,
 } from "@/lib/responsibilities";
-import { describeEvent, eventIdentifier } from "@/lib/routines/events";
+import {
+  describeEvent,
+  eventIdentifier,
+  neverStartsWords,
+  subscriptionStarts,
+} from "@/lib/routines/events";
 import { goalStarts } from "@/lib/routines/merged";
 import {
   type RoutineRecord,
@@ -111,6 +117,8 @@ export function summaryFor(
   goal: ResponsibilityRecord,
   triggers: TriggerRecord[] | undefined,
   routines: readonly RoutineRecord[] | undefined,
+  /** The sources the server matches to subscriptions; undefined until it says, when all are named. */
+  matched?: readonly string[],
 ): string {
   const status = goalStatusOf(goal.status).label;
   // A state this app doesn't know: nothing it can say about it, or about what starts it.
@@ -118,13 +126,19 @@ export function summaryFor(
   if (goal.status === "completed") return status;
   if (goal.status === "paused")
     return `${status} · Nothing starts it until you resume it`;
+  const enabled = triggers?.filter((trigger) => trigger.enabled);
   const starts = goalStarts(
     goal,
-    triggers
-      ?.filter((trigger) => trigger.enabled)
-      .map((trigger) => `${KIND_LABEL[trigger.kind]} trigger`),
+    enabled?.map((trigger) => `${KIND_LABEL[trigger.kind]} trigger`),
     routines,
     describeEvent,
+    (subscription) =>
+      !matched ||
+      subscriptionStarts(
+        subscription,
+        matched,
+        (enabled ?? []).map((trigger) => trigger.kind),
+      ),
   );
   if (starts === null) return status;
   return `${status} · ${starts === "When you ask" ? "Runs when asked" : starts}`;
@@ -226,6 +240,11 @@ export function GoalPage({
   const [successCriteria, setSuccessCriteria] = useState(goal.successCriteria);
   const [criteriaMissing, setCriteriaMissing] = useState(false);
   const triggers = useGoalTriggers(goal.id);
+  const matched = useGoalEventSources();
+  // The kinds of its enabled triggers: a subscription to one of them starts it through the trigger.
+  const triggerKinds = (triggers.data ?? [])
+    .filter((trigger) => trigger.enabled)
+    .map((trigger) => trigger.kind);
   const action = useMutation(responsibilityActionMutationOptions(queryClient));
   const edit = useMutation(updateResponsibilityMutationOptions(queryClient));
   const remove = useMutation(deleteResponsibilityMutationOptions(queryClient));
@@ -262,7 +281,7 @@ export function GoalPage({
   return (
     <PageShell
       backButton={{ label: "Routines", linkProps: back }}
-      description={summaryFor(goal, triggers.data, routines)}
+      description={summaryFor(goal, triggers.data, routines, matched)}
       title={goal.title}
     >
       {/* What can be done to it now. The page title names it, so this first section has no heading. */}
@@ -523,6 +542,14 @@ export function GoalPage({
                     <ItemDescription className="line-clamp-none break-all">
                       {eventIdentifier(subscription)}
                     </ItemDescription>
+                    {/* Saved before such events were refused: said plainly, with what to do instead. */}
+                    {matched &&
+                    triggers.data &&
+                    !subscriptionStarts(subscription, matched, triggerKinds) ? (
+                      <ItemDescription className="line-clamp-none text-destructive">
+                        {neverStartsWords(subscription)}
+                      </ItemDescription>
+                    ) : null}
                   </ItemContent>
                 </Item>
               </Fragment>

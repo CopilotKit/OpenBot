@@ -460,3 +460,29 @@ test("the goal's switch and Delete are rows of its actions, not in the header", 
   expect(remove.closest('[data-slot="page-rows"]')).toBe(actions);
   expect(actions?.lastElementChild).toBe(remove);
 });
+
+/*
+ * FOUND 9 DECEMBER 2026: goals saved to wait on Connected app or Slack events said "When a Connected
+ * app event arrives" as what starts them, and nothing ever sent one. Such a subscription is no
+ * longer named as a start, and the goal's Events say what to do instead.
+ */
+test("an event nothing sends is not named as a start, and its row says what to do instead", async () => {
+  const view = open([], "active", {
+    subscriptions: [
+      { source: "github", eventType: "issues.opened" },
+      { source: "connector", eventType: "gmail.new_message" },
+      { source: "slack", eventType: "message" },
+    ],
+  });
+  // Only GitHub's event starts it.
+  expect(await header(view)).toBe("Active · When a GitHub issue opens");
+  await view.findByText(
+    "OpenBot isn't sent Connected app events, so this never starts the goal. Add a webhook trigger below if the app can send one, or run the goal from a routine on a schedule.",
+  );
+  expect(
+    view.getByText(
+      "Slack events start a goal through a trigger, so this never starts it. Add a Slack trigger below.",
+    ),
+  ).toBeTruthy();
+  expect(view.queryAllByText(/never starts/)).toHaveLength(2);
+});
