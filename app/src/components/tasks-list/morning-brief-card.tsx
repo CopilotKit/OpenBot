@@ -155,7 +155,7 @@ function dayOf(localDate: string): string {
 }
 
 /** One part of the brief under a small label and its count, its entries split by hairlines. */
-function Part({
+export function Part({
   title,
   count,
   children,
@@ -197,7 +197,7 @@ function Outcome({ icon, children }: { icon: ReactNode; children: ReactNode }) {
 }
 
 /** One that still needs the person: Now first, the step drafted for review, and Open. */
-function NeedsYouEntry({ entry }: { entry: MorningBriefEntry }) {
+export function NeedsYouEntry({ entry }: { entry: MorningBriefEntry }) {
   const now = entry.current;
   return (
     <div
@@ -247,7 +247,7 @@ function NeedsYouEntry({ entry }: { entry: MorningBriefEntry }) {
 }
 
 /** One a Bot is on now, by which Bot. */
-function HandledEntry({ entry }: { entry: MorningBriefEntry }) {
+export function HandledEntry({ entry }: { entry: MorningBriefEntry }) {
   const now = entry.current;
   return (
     <div
@@ -264,7 +264,7 @@ function HandledEntry({ entry }: { entry: MorningBriefEntry }) {
 }
 
 /** One finished since the brief, or no longer on the list: it says which, and offers nothing. */
-function DoneEntry({ entry }: { entry: MorningBriefEntry }) {
+export function DoneEntry({ entry }: { entry: MorningBriefEntry }) {
   const now = entry.current;
   return (
     <div

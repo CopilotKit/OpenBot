@@ -555,4 +555,52 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
         }
       }
     }, 60_000);
+
+  for (const width of WIDTHS)
+    test(`a look's card stacks in a ${width}px window, nothing cut or outside`, async () => {
+      for (const theme of themes) {
+        const page = await open(
+          "/channel/conv_cos_look",
+          theme,
+          width,
+          (page) =>
+            page.locator("[data-slot=look-card][data-state=posted]").waitFor(),
+        );
+        try {
+          const card = page.locator("[data-slot=look-card]");
+          // What it raised, each as it stands on the list now: one a Bot took on is Being handled.
+          const needsYou = card.getByRole("region", { name: "Needs you" });
+          expect(await needsYou.locator("[data-entry]").count()).toBe(2);
+          expect(
+            await card
+              .getByRole("region", { name: "Being handled" })
+              .locator("[data-entry='task:4']")
+              .count(),
+          ).toBe(1);
+          expect(
+            await card
+              .getByRole("button", { name: "Open Tasks" })
+              .getAttribute("href"),
+          ).toBe("/chief-of-staff/tasks");
+          expect(await measured(page)).toEqual({
+            sideways: false,
+            cut: [],
+            dialogInside: true,
+          });
+          expect(
+            await outsideOf(
+              page,
+              "[data-slot=look-card] a, [data-slot=look-card] button, [data-slot=look-card] [data-slot=badge]",
+              "[data-slot=look-card]",
+            ),
+          ).toEqual([]);
+          expect(
+            await cut(page, "[data-slot=look-card] [data-entry] p"),
+          ).toEqual([]);
+          await shoot(page, `tasks-list-look-card-${engine}-${theme}-${width}`);
+        } finally {
+          await page.close();
+        }
+      }
+    }, 60_000);
 });
