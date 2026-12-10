@@ -702,6 +702,10 @@ paths:
   /api/v2/organizations/{organizationId}/import-syncs/{source}/pause: { $ref: './import-sync.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1import-syncs~1{source}~1pause' }
   /api/v2/organizations/{organizationId}/import-syncs/{source}/resume: { $ref: './import-sync.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1import-syncs~1{source}~1resume' }
   /api/v2/organizations/{organizationId}/import-syncs/{source}/runs: { $ref: './import-sync.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1import-syncs~1{source}~1runs' }
+  /api/v2/organizations/{organizationId}/people/{personId}/task-list: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1task-list' }
+  /api/v2/organizations/{organizationId}/tasks/{taskId}/keep-open: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1tasks~1{taskId}~1keep-open' }
+  /api/v2/organizations/{organizationId}/people/{personId}/morning-brief: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1morning-brief' }
+  /api/v2/organizations/{organizationId}/people/{personId}/morning-briefs/{morningBriefId}: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1morning-briefs~1{morningBriefId}' }
 components:
   securitySchemes:
     webSession:

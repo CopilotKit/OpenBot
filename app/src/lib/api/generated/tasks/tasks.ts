@@ -19,10 +19,17 @@ import type {
 
 import type {
   ForbiddenResponse,
+  IdempotencyConflictResponse,
   InvalidRequestResponse,
+  KeepTaskOpenHeaders,
+  ListTaskListEntriesParams,
   ListTaskTurnsParams,
   ListTasksParams,
+  MorningBrief,
+  MorningBriefNotFoundResponse,
+  MorningBriefSettings,
   OrganizationNotFoundResponse,
+  OwnOnlyResponse,
   PlanRequiredResponse,
   ReopenTaskHeaders,
   ResolveTaskHeaders,
@@ -31,6 +38,9 @@ import type {
   ServiceUnavailableResponse,
   StopTaskHeaders,
   TaskConflictResponse,
+  TaskListEntry,
+  TaskListPage,
+  TaskListTaskNotFoundResponse,
   TaskNotFoundResponse,
   TaskPage,
   TaskResponse,
@@ -38,6 +48,8 @@ import type {
   TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
+  UpdateMorningBriefSettingsHeaders,
+  UpdateMorningBriefSettingsRequest,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -1341,3 +1353,1078 @@ export const useStopTask = <
 > => {
   return useMutation(getStopTaskMutationOptions(options), queryClient);
 };
+export const getListTaskListEntriesUrl = (
+  organizationId: string,
+  personId: string,
+  params?: ListTaskListEntriesParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["state"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? "null" : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/task-list?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/task-list`;
+};
+
+/**
+ * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's Tasks list
+ */
+export const listTaskListEntries = async (
+  organizationId: string,
+  personId: string,
+  params?: ListTaskListEntriesParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<TaskListPage> => {
+  return apiRequest<TaskListPage>(
+    getListTaskListEntriesUrl(organizationId, personId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListTaskListEntriesQueryKey = (
+  organizationId: string,
+  personId: string,
+  params?: ListTaskListEntriesParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/people/${personId}/task-list`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListTaskListEntriesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listTaskListEntries>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListTaskListEntriesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listTaskListEntries>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListTaskListEntriesQueryKey(organizationId, personId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listTaskListEntries>>
+  > = ({ signal }) =>
+    listTaskListEntries(organizationId, personId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      personId !== null &&
+      personId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listTaskListEntries>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListTaskListEntriesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listTaskListEntries>>
+>;
+export type ListTaskListEntriesQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | OwnOnlyResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useListTaskListEntries<
+  TData = Awaited<ReturnType<typeof listTaskListEntries>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params: undefined | ListTaskListEntriesParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listTaskListEntries>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTaskListEntries>>,
+          TError,
+          Awaited<ReturnType<typeof listTaskListEntries>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListTaskListEntries<
+  TData = Awaited<ReturnType<typeof listTaskListEntries>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListTaskListEntriesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listTaskListEntries>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTaskListEntries>>,
+          TError,
+          Awaited<ReturnType<typeof listTaskListEntries>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListTaskListEntries<
+  TData = Awaited<ReturnType<typeof listTaskListEntries>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListTaskListEntriesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listTaskListEntries>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List a person's Tasks list
+ */
+
+export function useListTaskListEntries<
+  TData = Awaited<ReturnType<typeof listTaskListEntries>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListTaskListEntriesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listTaskListEntries>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListTaskListEntriesQueryOptions(
+    organizationId,
+    personId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getKeepTaskOpenUrl = (organizationId: string, taskId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/tasks/${encodeURIComponent(String(taskId))}/keep-open`;
+};
+
+/**
+ * The person's answer to a Bot that said the task looks finished: it isn't. The Bot's word is cleared and the task stays where it stands. Only the person marks a task done (resolveTask); a Bot can only say it looks finished. A task no Bot said looks finished is answered as it stands. Another person's task is not found.
+ * @summary Say a task isn't done yet
+ */
+export const keepTaskOpen = async (
+  organizationId: string,
+  taskId: string,
+  headers: KeepTaskOpenHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<TaskListEntry> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<TaskListEntry>(getKeepTaskOpenUrl(organizationId, taskId), {
+    ...options,
+    method: "POST",
+    headers: { ...headers, ...getHeaders(options?.headers) },
+  });
+};
+
+export const getKeepTaskOpenMutationKey = () => ["keepTaskOpen"] as const;
+
+export const getKeepTaskOpenMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | TaskListTaskNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof keepTaskOpen>>,
+    TError,
+    KeepTaskOpenMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof keepTaskOpen>>,
+  TError,
+  KeepTaskOpenMutationVariables,
+  TContext
+> => {
+  const mutationKey = getKeepTaskOpenMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof keepTaskOpen>>,
+    KeepTaskOpenMutationVariables
+  > = (props) => {
+    const { organizationId, taskId, headers } = props ?? {};
+
+    return keepTaskOpen(organizationId, taskId, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type KeepTaskOpenMutationResult = NonNullable<
+  Awaited<ReturnType<typeof keepTaskOpen>>
+>;
+
+export type KeepTaskOpenMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | TaskListTaskNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type KeepTaskOpenMutationVariables = {
+  organizationId: string;
+  taskId: string;
+  headers: KeepTaskOpenHeaders;
+};
+
+/**
+ * @summary Say a task isn't done yet
+ */
+export const useKeepTaskOpen = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | TaskListTaskNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof keepTaskOpen>>,
+      TError,
+      KeepTaskOpenMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof keepTaskOpen>>,
+  TError,
+  KeepTaskOpenMutationVariables,
+  TContext
+> => {
+  return useMutation(getKeepTaskOpenMutationOptions(options), queryClient);
+};
+export const getGetMorningBriefSettingsUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/morning-brief`;
+};
+
+/**
+ * Whether the person's Chief of Staff briefs them each workday, at what local time, when it next will and when it last did. On by default, at 8:00 in the person's time zone, Monday to Friday. The brief is the workday's first look: the Chief of Staff rebuilds the Tasks list and posts one summary in its conversation, with a push. It never emails.
+ * @summary Read a person's morning brief settings
+ */
+export const getMorningBriefSettings = async (
+  organizationId: string,
+  personId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<MorningBriefSettings> => {
+  return apiRequest<MorningBriefSettings>(
+    getGetMorningBriefSettingsUrl(organizationId, personId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetMorningBriefSettingsQueryKey = (
+  organizationId: string,
+  personId: string,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/people/${personId}/morning-brief`,
+  ] as const;
+};
+
+export const getGetMorningBriefSettingsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getMorningBriefSettings>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getMorningBriefSettings>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetMorningBriefSettingsQueryKey(organizationId, personId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getMorningBriefSettings>>
+  > = ({ signal }) =>
+    getMorningBriefSettings(organizationId, personId, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      personId !== null &&
+      personId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getMorningBriefSettings>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetMorningBriefSettingsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getMorningBriefSettings>>
+>;
+export type GetMorningBriefSettingsQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | OwnOnlyResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useGetMorningBriefSettings<
+  TData = Awaited<ReturnType<typeof getMorningBriefSettings>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getMorningBriefSettings>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMorningBriefSettings>>,
+          TError,
+          Awaited<ReturnType<typeof getMorningBriefSettings>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetMorningBriefSettings<
+  TData = Awaited<ReturnType<typeof getMorningBriefSettings>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getMorningBriefSettings>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMorningBriefSettings>>,
+          TError,
+          Awaited<ReturnType<typeof getMorningBriefSettings>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetMorningBriefSettings<
+  TData = Awaited<ReturnType<typeof getMorningBriefSettings>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getMorningBriefSettings>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read a person's morning brief settings
+ */
+
+export function useGetMorningBriefSettings<
+  TData = Awaited<ReturnType<typeof getMorningBriefSettings>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getMorningBriefSettings>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetMorningBriefSettingsQueryOptions(
+    organizationId,
+    personId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getUpdateMorningBriefSettingsUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/morning-brief`;
+};
+
+/**
+ * Turn the morning brief on or off, or move it to another local time. Only the fields sent change. A new time takes effect from the next workday that hasn't had its brief yet: moving it later on a day that was already briefed doesn't brief again.
+ * @summary Change a person's morning brief
+ */
+export const updateMorningBriefSettings = async (
+  organizationId: string,
+  personId: string,
+  updateMorningBriefSettingsRequest: UpdateMorningBriefSettingsRequest,
+  headers: UpdateMorningBriefSettingsHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<MorningBriefSettings> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<MorningBriefSettings>(
+    getUpdateMorningBriefSettingsUrl(organizationId, personId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(updateMorningBriefSettingsRequest),
+    },
+  );
+};
+
+export const getUpdateMorningBriefSettingsMutationKey = () =>
+  ["updateMorningBriefSettings"] as const;
+
+export const getUpdateMorningBriefSettingsMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateMorningBriefSettings>>,
+    TError,
+    UpdateMorningBriefSettingsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateMorningBriefSettings>>,
+  TError,
+  UpdateMorningBriefSettingsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateMorningBriefSettingsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateMorningBriefSettings>>,
+    UpdateMorningBriefSettingsMutationVariables
+  > = (props) => {
+    const { organizationId, personId, data, headers } = props ?? {};
+
+    return updateMorningBriefSettings(
+      organizationId,
+      personId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateMorningBriefSettingsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateMorningBriefSettings>>
+>;
+export type UpdateMorningBriefSettingsMutationBody =
+  UpdateMorningBriefSettingsRequest;
+export type UpdateMorningBriefSettingsMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | OwnOnlyResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UpdateMorningBriefSettingsMutationVariables = {
+  organizationId: string;
+  personId: string;
+  data: UpdateMorningBriefSettingsRequest;
+  headers: UpdateMorningBriefSettingsHeaders;
+};
+
+/**
+ * @summary Change a person's morning brief
+ */
+export const useUpdateMorningBriefSettings = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateMorningBriefSettings>>,
+      TError,
+      UpdateMorningBriefSettingsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateMorningBriefSettings>>,
+  TError,
+  UpdateMorningBriefSettingsMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getUpdateMorningBriefSettingsMutationOptions(options),
+    queryClient,
+  );
+};
+export const getGetMorningBriefUrl = (
+  organizationId: string,
+  personId: string,
+  morningBriefId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/morning-briefs/${encodeURIComponent(String(morningBriefId))}`;
+};
+
+/**
+ * One morning brief as it was posted, with each entry it named as that entry stands now, so the brief's card in the Chief of Staff's conversation shows what became of each one when it is opened again, on any device. An entry no longer on the list (answered, hidden or cleared long ago) keeps its words and has `current` null.
+ * @summary Read one morning brief
+ */
+export const getMorningBrief = async (
+  organizationId: string,
+  personId: string,
+  morningBriefId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<MorningBrief> => {
+  return apiRequest<MorningBrief>(
+    getGetMorningBriefUrl(organizationId, personId, morningBriefId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetMorningBriefQueryKey = (
+  organizationId: string,
+  personId: string,
+  morningBriefId: string,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/people/${personId}/morning-briefs/${morningBriefId}`,
+  ] as const;
+};
+
+export const getGetMorningBriefQueryOptions = <
+  TData = Awaited<ReturnType<typeof getMorningBrief>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | MorningBriefNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  morningBriefId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getMorningBrief>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetMorningBriefQueryKey(organizationId, personId, morningBriefId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getMorningBrief>>> = ({
+    signal,
+  }) =>
+    getMorningBrief(organizationId, personId, morningBriefId, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      personId !== null &&
+      personId !== undefined &&
+      morningBriefId !== null &&
+      morningBriefId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getMorningBrief>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetMorningBriefQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getMorningBrief>>
+>;
+export type GetMorningBriefQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | OwnOnlyResponse
+  | MorningBriefNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useGetMorningBrief<
+  TData = Awaited<ReturnType<typeof getMorningBrief>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | MorningBriefNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  morningBriefId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getMorningBrief>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMorningBrief>>,
+          TError,
+          Awaited<ReturnType<typeof getMorningBrief>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetMorningBrief<
+  TData = Awaited<ReturnType<typeof getMorningBrief>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | MorningBriefNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  morningBriefId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getMorningBrief>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMorningBrief>>,
+          TError,
+          Awaited<ReturnType<typeof getMorningBrief>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetMorningBrief<
+  TData = Awaited<ReturnType<typeof getMorningBrief>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | MorningBriefNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  morningBriefId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getMorningBrief>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read one morning brief
+ */
+
+export function useGetMorningBrief<
+  TData = Awaited<ReturnType<typeof getMorningBrief>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | MorningBriefNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  morningBriefId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getMorningBrief>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetMorningBriefQueryOptions(
+    organizationId,
+    personId,
+    morningBriefId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}

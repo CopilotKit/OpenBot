@@ -43,6 +43,7 @@ not touch the same lines:
 | `artifact-exports.yaml` | Turning a version of an artifact into a real file: PDF, Word, Markdown, PowerPoint, PNG, Excel, CSV, SVG or one HTML file, by kind |
 | `bug-reports.yaml` | Bug reports: making one with its files, a person's own reports and an admin's list of everybody's, and downloading a report's files |
 | `token-usage.yaml` | Token usage: how many tokens model calls used, by person, team, Bot or model and by day, week or month, and its CSV export |
+| `tasks.yaml` | The Tasks list: one ranked list of a person's items, approvals, questions, tasks and stalled hand-offs, each with its Bots, state and speed (now or today); saying a task isn't done yet; and the morning brief, its settings and each brief as posted |
 | `import-sync.yaml` | Enterprise history sync: an organization's Claude Enterprise or ChatGPT Enterprise history kept in step every hour with an admin's key; connecting, pausing, resuming, syncing now and disconnecting |
 
 An area file holds its operations under `paths`, and under `components` the schemas, parameters,
