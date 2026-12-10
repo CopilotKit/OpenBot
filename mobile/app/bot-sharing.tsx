@@ -3,6 +3,7 @@ import { Button } from "heroui-native/button";
 import { useState } from "react";
 import { Share, View } from "react-native";
 import { ORGANIZATION_ID } from "../src/api";
+import { listBotApps } from "../src/api/generated/bot-grants/bot-grants";
 import { updateBot } from "../src/api/generated/bots/bots";
 import { getAppsSetting } from "../src/api/generated/organization-settings/organization-settings";
 import {
@@ -14,6 +15,11 @@ import {
   unassignTeamBot,
   unpublishTeamBot,
 } from "../src/api/generated/team-bots/team-bots";
+import {
+  type AppAccess,
+  appAccessOf,
+  ownAccountsWords,
+} from "../src/app-access";
 import { authClient, serverUrl } from "../src/auth";
 import {
   assignChoices,
@@ -98,7 +104,37 @@ export default function BotSharingScreen() {
     },
     signedIn && Boolean(value?.canManage) && !context.personal,
   );
-  const pull = usePull(bot.refresh, published.refresh, shared.refresh);
+  /*
+   * Which of its apps each person it reaches uses on their own account, asked first (`ownAccountsWords`), for its
+   * owner or an admin, as the web app's Sharing page says it. Every page of its apps.
+   */
+  const ownApps = useLoad(
+    {
+      queryKey: ["bots", botId, "apps"],
+      queryFn: async () => {
+        const apps: AppAccess[] = [];
+        let cursor: string | undefined;
+        const seen = new Set<string>();
+        do {
+          const page = await listBotApps(ORGANIZATION_ID, botId, {
+            limit: 100,
+            ...(cursor ? { cursor } : {}),
+          });
+          apps.push(...page.apps.map(appAccessOf));
+          if (cursor) seen.add(cursor);
+          cursor = page.nextCursor ?? undefined;
+        } while (cursor && !seen.has(cursor));
+        return apps;
+      },
+    },
+    signedIn && (Boolean(value?.mine) || context.admin) && !context.personal,
+  );
+  const pull = usePull(
+    bot.refresh,
+    published.refresh,
+    shared.refresh,
+    ownApps.refresh,
+  );
   if (!session && !isPending) return <Redirect href="/" />;
   if (!value || published.data === undefined)
     return (
@@ -147,6 +183,7 @@ export default function BotSharingScreen() {
     (shared.data?.pending ?? []).map((request) => request.serverId),
   );
   const assigned = teamBot?.assignedGroups ?? [];
+  const ownAccounts = ownAccountsWords(ownApps.data ?? []);
 
   return (
     <ScrollScreen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
@@ -157,6 +194,11 @@ export default function BotSharingScreen() {
       <Notice
         message={action.error || bot.error || published.error || shared.error}
       />
+      {ownAccounts ? (
+        <Text tone="muted" className="px-1 text-sm">
+          {ownAccounts}
+        </Text>
+      ) : null}
       <Section title="Published">
         {teamBot ? (
           <Rows>

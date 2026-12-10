@@ -20,6 +20,7 @@ import {
   unpublishTeamBot,
 } from "@/lib/api/generated/team-bots/team-bots";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { appAccessKeys } from "@/lib/app-access/queries";
 import { inBackground } from "@/lib/in-background";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { sharedUseKeys } from "@/lib/plugins/shared-use";
@@ -197,8 +198,17 @@ export function assignTeamBotMutationOptions(queryClient: QueryClient) {
 
 export type TeamBotConsentDecision = TeamBotConsentAnswerDecision;
 
-export function teamBotConsentMutationOptions() {
+/**
+ * A yes or a no, or forgetting them, changes whether a shared Bot's app asks first (`asksFirst` on
+ * every app read), on the Bot's page and on any card. Read again behind the screen, whichever of
+ * the three places the answer was given in.
+ */
+const refreshAppAccess = (queryClient: QueryClient) =>
+  inBackground(queryClient.invalidateQueries({ queryKey: appAccessKeys.all }));
+
+export function teamBotConsentMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
+    onSettled: () => refreshAppAccess(queryClient),
     mutationFn: async (input: {
       botId: string;
       serverId: string;
@@ -215,8 +225,9 @@ export function teamBotConsentMutationOptions() {
   });
 }
 
-export function clearTeamBotConsentsMutationOptions() {
+export function clearTeamBotConsentsMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
+    onSettled: () => refreshAppAccess(queryClient),
     mutationFn: async () => {
       await clearTeamBotConsents(organizationId(), "me", once(), {
         fallback: "Your connector preferences could not be cleared.",

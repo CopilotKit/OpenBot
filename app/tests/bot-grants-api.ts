@@ -159,6 +159,10 @@ export function botAppBody(access: AppAccess) {
     granted: access.granted,
     ownerGrants: access.ownerGrants,
     givenByOwner: access.givenByOwner,
+    // Left out where the test plays an OpenBot from before the field.
+    ...(access.teammatesUse !== undefined
+      ? { teammatesUse: access.teammatesUse }
+      : {}),
     needsConnect: access.needsConnect,
     connectedAt: access.connectedAt,
     requestKind: access.requestKind,
