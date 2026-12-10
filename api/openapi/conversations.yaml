@@ -4278,8 +4278,12 @@ components:
         - resolved
         - failed
         - ready_for_review
+        - stopped
       description: 'Where a task stands: waiting on the person, being worked on,
-        marked done, failed, or finished and ready to read.'
+        marked done, failed, finished and ready to read, or stopped by OpenBot
+        before its Bot finished (`stopReason` says why; a reply in its
+        conversation carries it on). An app reads a value it doesn''t know as
+        nothing to say.'
     TaskStatusFilter:
       type: string
       enum:
@@ -4288,6 +4292,7 @@ components:
         - resolved
         - failed
         - ready_for_review
+        - stopped
       description: A status listTasks is asked for, one of the values TaskStatus
         answers.
     Task:
@@ -4383,11 +4388,18 @@ components:
             result is said.
         status:
           $ref: '#/components/schemas/TaskStatus'
+        stopReason:
+          oneOf:
+            - $ref: './schedules.yaml#/components/schemas/RunStopReason'
+            - type: 'null'
+          description: Why OpenBot stopped its turn, while its status is stopped. Null
+            otherwise, and absent from a server that predates it.
         failure:
           type:
             - string
             - 'null'
-          description: Why its turn could not finish, while it is failed.
+          description: Why its turn could not finish, while it is failed, or why OpenBot
+            stopped it, in one sentence for the person, while it is stopped.
         failedAt:
           type:
             - string

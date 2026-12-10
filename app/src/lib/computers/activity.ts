@@ -16,6 +16,7 @@ import {
   type ApprovalQueueData,
   approvalQueueOptions,
 } from "@/lib/approvals";
+import { withoutOpenBotNotes } from "@/lib/plugins/tool-result";
 import type { ToolOutcome } from "./call";
 import { followView, latestView } from "./panel-view";
 import { fileSize, sentFileOf } from "./sent-file";
@@ -605,7 +606,9 @@ const FORWARDED_TO_CLIENT = "Forwarded to client";
  */
 export function readOutcome(content: unknown): ToolOutcome | null {
   if (typeof content !== "string") return null;
-  const text = content.trim();
+  // Read from the message itself, so without OpenBot's notes to the model (`withoutOpenBotNotes`):
+  // the run guard's note on a step's last answer made a computer's JSON read as a refusal.
+  const text = withoutOpenBotNotes(content).trim();
   if (!text || text === FORWARDED_TO_CLIENT) return null;
   let parsed: unknown;
   try {
@@ -991,7 +994,7 @@ function commandAskedAbout(call: {
 function decisionIn(content: unknown): "approved" | "declined" | null {
   if (typeof content !== "string") return null;
   try {
-    const parsed: unknown = JSON.parse(content);
+    const parsed: unknown = JSON.parse(withoutOpenBotNotes(content));
     const decision =
       parsed && typeof parsed === "object"
         ? (parsed as { decision?: unknown }).decision

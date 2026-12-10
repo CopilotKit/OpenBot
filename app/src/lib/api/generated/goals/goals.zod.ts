@@ -1069,7 +1069,11 @@ export const ListGoalRunsResponse = zod.object({
       zod
         .object({
           id: zod.string().describe("The run's id."),
-          status: zod.string(),
+          status: zod
+            .string()
+            .describe(
+              "stopped is a run OpenBot ended before the Bot finished (`stopReason` says why, `error` in words); it is not a success. An app reads a value it doesn't know as nothing to say, and shows `error`.",
+            ),
           replyText: zod
             .string()
             .nullable()
@@ -1077,7 +1081,22 @@ export const ListGoalRunsResponse = zod.object({
           error: zod
             .string()
             .nullable()
-            .describe("Why it failed or was skipped, or null."),
+            .describe(
+              "Why it failed, was skipped or was stopped, in one sentence for the person, or null.",
+            ),
+          stopReason: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              "Why OpenBot stopped it, while `status` is stopped. Null otherwise, and absent from a server that predates it.",
+            ),
           waiting: zod.union([
             zod
               .looseObject({
