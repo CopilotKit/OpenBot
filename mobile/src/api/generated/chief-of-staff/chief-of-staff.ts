@@ -52,7 +52,7 @@ export const getSetUpChiefOfStaffUrl = (
 };
 
 /**
- * Make the person's Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every hour unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied. Refused while Proactivity is off for them.
+ * Make the person's Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every 4 hours unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied. Refused while Proactivity is off for them.
  * @summary Set up a Chief of Staff
  */
 export const setUpChiefOfStaff = async (

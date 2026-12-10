@@ -491,7 +491,9 @@ export const GetOrganizationSettingsResponse = zod
       .int()
       .min(1)
       .max(getOrganizationSettingsResponseOneProactiveDailyRunsMax)
-      .describe("How many check-ins each Bot may run for one person in a day."),
+      .describe(
+        "Looks per person per day: how many times, over any 24 hours, each person's Chief of Staff, and each Bot on its own schedule, may look for them. A Chief of Staff's round counts once, with every Bot that looks on its schedule. Run now has as many again, so it never uses a scheduled look.",
+      ),
     modelSelection: zod
       .boolean()
       .describe(
@@ -671,7 +673,9 @@ export const UpdateOrganizationSettingsBody = zod
       .min(1)
       .max(updateOrganizationSettingsBodyOneProactiveDailyRunsMax)
       .optional()
-      .describe("How many check-ins each Bot may run for one person in a day."),
+      .describe(
+        "Looks per person per day: how many times, over any 24 hours, each person's Chief of Staff, and each Bot on its own schedule, may look for them. A Chief of Staff's round counts once, with every Bot that looks on its schedule. Run now has as many again, so it never uses a scheduled look.",
+      ),
     modelSelection: zod
       .boolean()
       .optional()
@@ -820,7 +824,9 @@ export const UpdateOrganizationSettingsResponse = zod
       .int()
       .min(1)
       .max(updateOrganizationSettingsResponseOneProactiveDailyRunsMax)
-      .describe("How many check-ins each Bot may run for one person in a day."),
+      .describe(
+        "Looks per person per day: how many times, over any 24 hours, each person's Chief of Staff, and each Bot on its own schedule, may look for them. A Chief of Staff's round counts once, with every Bot that looks on its schedule. Run now has as many again, so it never uses a scheduled look.",
+      ),
     modelSelection: zod
       .boolean()
       .describe(

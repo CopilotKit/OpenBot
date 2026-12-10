@@ -151,6 +151,8 @@ tags:
     description: A person reporting something that went wrong, with what they expected and a screenshot or file if they like. OpenBot adds what is needed to look into it by itself, and never answers that part back. Each person sees their own reports and where each stands; an admin sees everybody's.
   - name: Chief of Staff
     description: 'A person''s Chief of Staff: one Bot of their own that looks across the Bots they use and brings them what matters. Which Bots it covers, whether each reports to it or reaches the person directly, its instructions and their history, and what it closed. Each person''s is theirs alone.'
+  - name: Proactivity activity
+    description: 'Every look a person''s Bots and their Chief of Staff took for them: what woke it, what it read, how it ended and what it cost, what the Chief of Staff held back, and how many looks were used, by Bot and by what woke them. Each person''s is theirs alone.'
   - name: Token usage
     description: How many tokens the organization's model calls used, by person, team, Bot or model, over days, weeks or months, and the same as a CSV file. Counts only, never what was written or answered. An administrator reads everybody's; anybody else reads their own.
   - name: Imports
@@ -31428,7 +31430,7 @@ paths:
         - Chief of Staff
       operationId: setUpChiefOfStaff
       summary: Set up a Chief of Staff
-      description: 'Make the person''s Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every hour unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied. Refused while Proactivity is off for them.'
+      description: 'Make the person''s Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every 4 hours unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied. Refused while Proactivity is off for them.'
       security:
         - webSession: []
         - appOAuth:
@@ -31885,6 +31887,174 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/proactivity/activity:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Proactivity activity
+      operationId: listProactivityActivity
+      summary: List the looks Bots took for a person
+      description: 'Return one page of the person''s proactive looks, newest first: each look one of their Bots or their Chief of Staff took, and each app event a Bot checked and did not wake for. Each says when, what woke it, what it read, how it ended and what it cost in looks. A Chief of Staff''s look lists what it held back, each with whether the person raised it anyway. With botId, only that Bot''s looks, which is what a Bot''s Proactivity tab shows. With wake, only the looks one kind of wake-up started. The last 30 days. A missing cursor starts at the newest, and nextCursor null ends the list.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      parameters:
+        - name: botId
+          in: query
+          description: Only this Bot's looks.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: \S
+        - name: wake
+          in: query
+          description: Only the looks this kind of wake-up started.
+          schema:
+            $ref: '#/components/schemas/ProactivityWakeSource'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of looks.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProactivityActivityPage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ProactivityActivityPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/proactivity/usage:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Proactivity activity
+      operationId: getProactivityUsage
+      summary: Read how many looks a person's Bots used
+      description: |-
+        Return how many looks the person's Bots and Chief of Staff used today and over the last 7 days, by Bot and by what woke them, and how much of each one's daily allowance is used. Today starts at midnight in the person's time zone (UTC when they have none); the week is today and the 6 days before it. Every number is counted from the same looks the activity list returns, so the two always agree.
+
+        The allowance is the administrator's daily limit, per person: each Chief of Staff round, and each look a Bot takes on its own schedule, uses one look of its own allowance over any 24 hours. A round counts once, however many Bots look in it. Run now has an allowance of the same size beside it, so it never uses a scheduled look. A look an app event woke counts against the person's event limits, not the daily allowance.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The person's usage.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProactivityUsage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ProactivityUsageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/proactivity/held-back/{itemId}/raise:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+      - name: itemId
+        in: path
+        required: true
+        description: The held-back item, as a look's heldBack lists it.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: \S
+    post:
+      tags:
+        - Proactivity activity
+      operationId: raiseHeldBackItem
+      summary: Raise an item the Chief of Staff held back
+      description: 'Bring an item the Chief of Staff weighed and held back to the person after all: it becomes an item of the Chief of Staff''s own, naming the Bot it came from, on the person''s list as anything it raises is, and the Chief of Staff learns the person wanted it. Raising one already raised answers the item it became, and changes nothing. Costs no look.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The item it became.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RaisedHeldBackItem'
+              examples:
+                answer:
+                  value:
+                    itemId: sug_3f9a7c21-0b4e-4d6a-8c1f-5e2d9b7a6c40
+                    heldBackItemId: sug_8e1d4b70-2c9f-4a3e-b6d5-1f0a7c3e9b28
+                    alreadyRaised: false
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/HeldBackItemNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -36412,7 +36582,7 @@ components:
           type: integer
           minimum: 1
           maximum: 1440
-          description: How many check-ins each Bot may run for one person in a day.
+          description: 'Looks per person per day: how many times, over any 24 hours, each person''s Chief of Staff, and each Bot on its own schedule, may look for them. A Chief of Staff''s round counts once, with every Bot that looks on its schedule. Run now has as many again, so it never uses a scheduled look.'
         modelSelection:
           type: boolean
           deprecated: true
@@ -57310,7 +57480,7 @@ components:
           type: integer
           minimum: 60
           maximum: 1440
-          description: 'Its schedule: how often it runs, in minutes, as a check-in''s `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every hour unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.'
+          description: 'Its schedule: how often it runs, in minutes, as a check-in''s `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every 4 hours unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.'
         covered:
           type: integer
           minimum: 0
@@ -57368,7 +57538,7 @@ components:
           type: integer
           minimum: 60
           maximum: 1440
-          description: How often it runs, in minutes. Left out, every hour. For a person who has one already, left out keeps its schedule.
+          description: How often it runs, in minutes. Left out, every 4 hours. For a person who has one already, left out keeps its schedule.
         coverage:
           type: array
           maxItems: 500
@@ -57592,6 +57762,429 @@ components:
             - string
             - 'null'
           description: Pass as cursor for the next page; null on the last.
+    ProactivityWakeSource:
+      type: string
+      x-extensible-enum:
+        - schedule
+        - brief
+        - event
+        - bot_report
+        - in_flight
+        - run_now
+      description: 'What woke a look. schedule: its clock, the Chief of Staff''s or the Bot''s own. brief: the morning brief, the first look of the person''s workday. event: an app event the Bot listens for, which passed its condition. bot_report: a Bot that reports to the Chief of Staff raised something. in_flight: something already under way changed (a task finished, failed or waits, an approval waits too long, a connection broke). run_now: the person, or a Bot for them, asked for a look now. A client reads a value it doesn''t know as "other".'
+    ProactivityLookKind:
+      type: string
+      x-extensible-enum:
+        - look
+        - event_check
+      description: 'look: a Bot or the Chief of Staff looked. event_check: an app event was checked against the Bot''s condition and did not wake it, so no look ran and it cost nothing.'
+    ProactivityBotRef:
+      type: object
+      description: A Bot, as the app draws it.
+      required:
+        - id
+        - name
+        - avatarSeed
+      properties:
+        id:
+          type: string
+          description: The Bot's id.
+        name:
+          type: string
+          description: The Bot's name.
+        avatarSeed:
+          type: string
+          description: What the Bot's picture is drawn from, as everywhere else the app draws a Bot.
+    ProactivityWakeEvent:
+      type: object
+      description: An app event that woke a Bot, or was checked and did not.
+      required:
+        - app
+        - name
+        - condition
+      properties:
+        app:
+          type: string
+          description: The app it came from, by the name the person knows it by ("Gmail").
+        name:
+          type: string
+          description: The event in plain words ("A new email").
+        condition:
+          type:
+            - string
+            - 'null'
+          description: The person's words it was checked against, or null when it has none.
+        summary:
+          type:
+            - string
+            - 'null'
+          description: 'One line on the event itself, as the check saw it ("From Dana Reyes: Renewal terms"), or null. Never the whole message.'
+    ProactivityWakeInFlight:
+      type: object
+      description: Something already under way that changed and woke the Chief of Staff.
+      required:
+        - kind
+        - title
+      properties:
+        kind:
+          type: string
+          x-extensible-enum:
+            - task_finished
+            - task_failed
+            - task_waiting
+            - approval_waiting
+            - connection_broken
+            - handoff_stalled
+            - thread_quiet
+          description: What changed. A client reads a value it doesn't know as "other".
+        title:
+          type:
+            - string
+            - 'null'
+          description: What it was, in plain words ("Draft the Q3 renewal email"), or null.
+    ProactivityWake:
+      type: object
+      description: What woke a look, and the detail that kind of wake-up has.
+      required:
+        - source
+      properties:
+        source:
+          $ref: '#/components/schemas/ProactivityWakeSource'
+        event:
+          description: For an event, or an event check, the event and the condition it was checked against.
+          oneOf:
+            - $ref: '#/components/schemas/ProactivityWakeEvent'
+            - type: 'null'
+        fromBots:
+          type: array
+          description: For bot_report, the Bots whose items woke the Chief of Staff.
+          items:
+            $ref: '#/components/schemas/ProactivityBotRef'
+        inFlight:
+          description: For in_flight, what changed.
+          oneOf:
+            - $ref: '#/components/schemas/ProactivityWakeInFlight'
+            - type: 'null'
+    ProactivityRound:
+      type: object
+      description: 'The Chief of Staff''s round a look belongs to: a Bot that follows the Chief of Staff''s schedule looks in its round, and its look costs nothing more. The Chief of Staff''s own look is the round''s lead.'
+      required:
+        - leadLookId
+        - lead
+      properties:
+        leadLookId:
+          type: string
+          description: The Chief of Staff's own look in this round.
+        lead:
+          type: boolean
+          description: Whether this look is the Chief of Staff's own.
+    ProactivityAppReads:
+      type: object
+      required:
+        - app
+        - count
+      properties:
+        app:
+          type: string
+          description: The app, by the name the person knows it by.
+        count:
+          type: integer
+          minimum: 1
+          description: How many reads of it.
+    ProactivityReads:
+      type: object
+      description: What a look read, from the audit trail of its reads.
+      required:
+        - total
+        - apps
+      properties:
+        total:
+          type: integer
+          minimum: 0
+          description: How many reads it made.
+        apps:
+          type: array
+          description: Its reads by app, most first. Empty for a look from before apps were kept, whose total is all there is.
+          items:
+            $ref: '#/components/schemas/ProactivityAppReads'
+    ProactivityLookState:
+      type: string
+      x-extensible-enum:
+        - running
+        - quiet
+        - raised
+        - held_back
+        - skipped
+        - failed
+        - not_woken
+      description: 'How the look ended. running: still looking. quiet: nothing needed the person. raised: it raised at least one item (raised says how many). held_back: a Chief of Staff weighed what its Bots found and raised none of it (heldBack says how many). skipped: it never looked, and skipReason says why. failed: it could not finish. not_woken: an event check that did not pass the condition.'
+    ProactivitySkipReason:
+      type: string
+      x-extensible-enum:
+        - off_admin
+        - off_person
+        - paused
+        - capped
+        - unreachable
+        - no_sources
+        - busy
+        - events_capped
+      description: 'Why a look was skipped before the Bot looked: an administrator or the person turned proactivity off, the Bot is paused, it used its looks for the day, the Bot or its conversation is no longer reachable, there is nothing for it to read, another look was still running, or the person''s app events reached their limit for the hour or the day. A client reads a value it doesn''t know as "other".'
+    ProactivityOutcome:
+      type: object
+      description: How a look ended.
+      required:
+        - state
+        - raised
+        - heldBack
+        - skipReason
+        - why
+      properties:
+        state:
+          $ref: '#/components/schemas/ProactivityLookState'
+        raised:
+          type: integer
+          minimum: 0
+          description: How many items it raised.
+        heldBack:
+          type: integer
+          minimum: 0
+          description: How many items a Chief of Staff weighed and held back. 0 for any other Bot.
+        skipReason:
+          oneOf:
+            - $ref: '#/components/schemas/ProactivitySkipReason'
+            - type: 'null'
+        why:
+          type:
+            - string
+            - 'null'
+          description: One sentence on why it was skipped, could not finish, or was not woken; or null.
+    ProactivityHeldBackItem:
+      type: object
+      description: Something a Bot raised that the Chief of Staff weighed in this look and kept from the person.
+      required:
+        - itemId
+        - title
+        - fromBot
+        - raisedAnyway
+      properties:
+        itemId:
+          type: string
+          description: The item, for Raise anyway.
+        title:
+          type: string
+          description: What the Bot raised, in its words.
+        fromBot:
+          $ref: '#/components/schemas/ProactivityBotRef'
+        raisedAnyway:
+          type: boolean
+          description: Whether the person raised it anyway since.
+    ProactivityLook:
+      type: object
+      description: One look, or one event checked and not woken for.
+      required:
+        - id
+        - kind
+        - bot
+        - chiefOfStaff
+        - startedAt
+        - finishedAt
+        - wake
+        - round
+        - reads
+        - outcome
+        - looks
+        - heldBack
+      properties:
+        id:
+          type: string
+          description: The look's id.
+        kind:
+          $ref: '#/components/schemas/ProactivityLookKind'
+        bot:
+          $ref: '#/components/schemas/ProactivityBotRef'
+        chiefOfStaff:
+          type: boolean
+          description: Whether the Bot that looked is the person's Chief of Staff.
+        checkInId:
+          type:
+            - string
+            - 'null'
+          description: The check-in it ran as, or null for an event check.
+        startedAt:
+          type: string
+          format: date-time
+          description: When it started, or when the event was checked.
+        finishedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When it ended, or null while it runs.
+        wake:
+          $ref: '#/components/schemas/ProactivityWake'
+        round:
+          oneOf:
+            - $ref: '#/components/schemas/ProactivityRound'
+            - type: 'null'
+          description: The Chief of Staff's round it belongs to, or null when it looked on its own.
+        reads:
+          $ref: '#/components/schemas/ProactivityReads'
+        outcome:
+          $ref: '#/components/schemas/ProactivityOutcome'
+        looks:
+          type: integer
+          minimum: 0
+          maximum: 1
+          description: 'What it cost, in looks: 1 for a look that went to the model and used one of the allowance, 0 for a skipped look, an event check, or a Bot''s look in the Chief of Staff''s round.'
+        runNow:
+          type: boolean
+          description: Whether it used the Run now allowance rather than the scheduled one.
+        heldBack:
+          type: array
+          description: What a Chief of Staff's look weighed and held back, at most 30. Empty for any other look.
+          items:
+            $ref: '#/components/schemas/ProactivityHeldBackItem'
+    ProactivityActivityPage:
+      type: object
+      required:
+        - looks
+        - nextCursor
+      properties:
+        looks:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/ProactivityLook'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
+    ProactivityUsageByBot:
+      type: object
+      required:
+        - bot
+        - chiefOfStaff
+        - looks
+        - inRounds
+        - runNow
+        - skipped
+        - allowanceUsed
+      properties:
+        bot:
+          $ref: '#/components/schemas/ProactivityBotRef'
+        chiefOfStaff:
+          type: boolean
+          description: Whether this is the person's Chief of Staff.
+        looks:
+          type: integer
+          minimum: 0
+          description: Looks it used, Run now included.
+        inRounds:
+          type: integer
+          minimum: 0
+          description: Looks it took in the Chief of Staff's rounds, which cost nothing more.
+        runNow:
+          type: integer
+          minimum: 0
+          description: Of looks, how many were Run now.
+        skipped:
+          type: integer
+          minimum: 0
+          description: Looks it skipped, which cost nothing.
+        allowanceUsed:
+          type: integer
+          minimum: 0
+          description: Scheduled looks it used in the last 24 hours, against the daily allowance. 0 for a Bot that looks only in the Chief of Staff's rounds.
+    ProactivityUsageByWake:
+      type: object
+      required:
+        - wake
+        - looks
+        - checks
+      properties:
+        wake:
+          $ref: '#/components/schemas/ProactivityWakeSource'
+        looks:
+          type: integer
+          minimum: 0
+          description: Looks it started that used the allowance.
+        checks:
+          type: integer
+          minimum: 0
+          description: Everything it started, the looks in a Chief of Staff's round and skipped looks included.
+    ProactivityUsageWindow:
+      type: object
+      required:
+        - from
+        - to
+        - looks
+        - checkedNotWoken
+        - byBot
+        - byWake
+      properties:
+        from:
+          type: string
+          format: date-time
+          description: When the window starts.
+        to:
+          type: string
+          format: date-time
+          description: When it ends (now).
+        looks:
+          type: integer
+          minimum: 0
+          description: Looks used in the window, each Chief of Staff round once.
+        checkedNotWoken:
+          type: integer
+          minimum: 0
+          description: App events checked and not woken for, which cost nothing.
+        byBot:
+          type: array
+          description: Most looks first. Only Bots with something in the window.
+          items:
+            $ref: '#/components/schemas/ProactivityUsageByBot'
+        byWake:
+          type: array
+          description: Most looks first. Only wake-ups with something in the window.
+          items:
+            $ref: '#/components/schemas/ProactivityUsageByWake'
+    ProactivityUsage:
+      type: object
+      required:
+        - looksPerDay
+        - timeZone
+        - today
+        - week
+      properties:
+        looksPerDay:
+          type: integer
+          minimum: 1
+          description: 'The administrator''s daily limit: how many looks each Chief of Staff round and each Bot on its own schedule may use over any 24 hours, and Run now beside it.'
+        timeZone:
+          type: string
+          description: The time zone today was counted in.
+        today:
+          $ref: '#/components/schemas/ProactivityUsageWindow'
+        week:
+          $ref: '#/components/schemas/ProactivityUsageWindow'
+    RaisedHeldBackItem:
+      type: object
+      required:
+        - itemId
+        - heldBackItemId
+        - alreadyRaised
+      properties:
+        itemId:
+          type: string
+          description: The Chief of Staff's own item it became.
+        heldBackItemId:
+          type: string
+          description: The held-back item that was raised.
+        alreadyRaised:
+          type: boolean
+          description: Whether it had been raised already, so nothing changed.
     ImportSourceInput:
       type: string
       enum:
@@ -67962,6 +68555,27 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    HeldBackItemNotFound:
+      description: No item the person's Chief of Staff held back has this id, or the person has no Chief of Staff.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notFound:
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: That item isn't one your Chief of Staff held back.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     AssistantImportNotFound:
       description: The import doesn't exist, or isn't the caller's.
       headers:
@@ -74731,6 +75345,184 @@ components:
             raisedAsItemId: null
             closedAt: '2026-12-08T08:01:40Z'
         nextCursor: null
+    ProactivityActivityPageExample:
+      value:
+        looks:
+          - id: run_5c2e9f10-3a7b-4d8e-9f21-0b6c4d2e8a13
+            kind: look
+            bot:
+              id: agent_1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+              name: Chief of Staff
+              avatarSeed: agent_1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+            chiefOfStaff: true
+            checkInId: sch_0f1e2d3c-4b5a-4968-8776-5f4e3d2c1b0a
+            startedAt: '2026-12-09T14:00:04Z'
+            finishedAt: '2026-12-09T14:01:12Z'
+            wake:
+              source: schedule
+            round:
+              leadLookId: run_5c2e9f10-3a7b-4d8e-9f21-0b6c4d2e8a13
+              lead: true
+            reads:
+              total: 0
+              apps: []
+            outcome:
+              state: raised
+              raised: 1
+              heldBack: 2
+              skipReason: null
+              why: null
+            looks: 1
+            runNow: false
+            heldBack:
+              - itemId: sug_8e1d4b70-2c9f-4a3e-b6d5-1f0a7c3e9b28
+                title: Newsletter from Acme about their holiday hours
+                fromBot:
+                  id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                  name: Inbox
+                  avatarSeed: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                raisedAnyway: false
+          - id: run_7d3f0a21-4b8c-4e9f-a032-1c7d5e3f9b24
+            kind: look
+            bot:
+              id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+              name: Inbox
+              avatarSeed: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            chiefOfStaff: false
+            checkInId: sch_2a3b4c5d-6e7f-4809-9a1b-2c3d4e5f6a7b
+            startedAt: '2026-12-09T14:00:02Z'
+            finishedAt: '2026-12-09T14:00:41Z'
+            wake:
+              source: schedule
+            round:
+              leadLookId: run_5c2e9f10-3a7b-4d8e-9f21-0b6c4d2e8a13
+              lead: false
+            reads:
+              total: 7
+              apps:
+                - app: Gmail
+                  count: 5
+                - app: Google Calendar
+                  count: 2
+            outcome:
+              state: raised
+              raised: 3
+              heldBack: 0
+              skipReason: null
+              why: null
+            looks: 0
+            runNow: false
+            heldBack: []
+          - id: evc_4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8
+            kind: event_check
+            bot:
+              id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+              name: Inbox
+              avatarSeed: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            chiefOfStaff: false
+            checkInId: null
+            startedAt: '2026-12-09T13:42:10Z'
+            finishedAt: '2026-12-09T13:42:11Z'
+            wake:
+              source: event
+              event:
+                app: Gmail
+                name: A new email
+                condition: Only if it's a customer complaint
+                summary: 'From Acme: Our holiday hours'
+            round: null
+            reads:
+              total: 0
+              apps: []
+            outcome:
+              state: not_woken
+              raised: 0
+              heldBack: 0
+              skipReason: null
+              why: It didn't match "Only if it's a customer complaint".
+            looks: 0
+            runNow: false
+            heldBack: []
+        nextCursor: null
+    ProactivityUsageExample:
+      value:
+        looksPerDay: 24
+        timeZone: America/Los_Angeles
+        today:
+          from: '2026-12-09T08:00:00Z'
+          to: '2026-12-09T22:00:00Z'
+          looks: 5
+          checkedNotWoken: 3
+          byBot:
+            - bot:
+                id: agent_1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+                name: Chief of Staff
+                avatarSeed: agent_1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+              chiefOfStaff: true
+              looks: 4
+              inRounds: 0
+              runNow: 1
+              skipped: 0
+              allowanceUsed: 3
+            - bot:
+                id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                name: Inbox
+                avatarSeed: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+              chiefOfStaff: false
+              looks: 1
+              inRounds: 3
+              runNow: 0
+              skipped: 0
+              allowanceUsed: 0
+          byWake:
+            - wake: schedule
+              looks: 3
+              checks: 6
+            - wake: run_now
+              looks: 1
+              checks: 1
+            - wake: event
+              looks: 1
+              checks: 1
+        week:
+          from: '2026-12-03T08:00:00Z'
+          to: '2026-12-09T22:00:00Z'
+          looks: 9
+          checkedNotWoken: 12
+          byBot:
+            - bot:
+                id: agent_1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+                name: Chief of Staff
+                avatarSeed: agent_1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+              chiefOfStaff: true
+              looks: 8
+              inRounds: 0
+              runNow: 1
+              skipped: 0
+              allowanceUsed: 3
+            - bot:
+                id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                name: Inbox
+                avatarSeed: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+              chiefOfStaff: false
+              looks: 1
+              inRounds: 7
+              runNow: 0
+              skipped: 1
+              allowanceUsed: 0
+          byWake:
+            - wake: schedule
+              looks: 6
+              checks: 14
+            - wake: brief
+              looks: 1
+              checks: 1
+            - wake: run_now
+              looks: 1
+              checks: 1
+            - wake: event
+              looks: 1
+              checks: 1
     AssistantImportPageExample:
       value:
         items:
