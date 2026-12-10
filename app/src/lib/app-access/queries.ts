@@ -82,6 +82,12 @@ export type AppAccess = {
   /** Why the app is switched off, when state is "disabled"; null otherwise. */
   unavailable: AppUnavailable | null;
   /**
+   * Why nobody can connect the app on this OpenBot, in the server's words, or null where it can be
+   * connected (an OpenBot from before it said answers without it, read as null). The screens then
+   * show this sentence and no button: there is no step anybody can take, so none is offered.
+   */
+  cannotConnect: string | null;
+  /**
    * Whose account a personal-account app's calls use for this person on this Bot: "you", or "owner"
    * when this is somebody else's published Team Bot and its owner has connected the app (calls then
    * run on the owner's account). null when the app is not a personal-account app.
@@ -188,6 +194,7 @@ export function appAccessOf(app: BotApp): AppAccess {
     connect: app.connect,
     state: app.state,
     unavailable: app.unavailable,
+    cannotConnect: app.cannotConnect ?? null,
     accountHolder: app.accountHolder,
     asksFirst: app.asksFirst,
     granted: app.granted,

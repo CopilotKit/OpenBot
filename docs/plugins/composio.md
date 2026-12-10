@@ -637,6 +637,15 @@ page and a card in a conversation say the same thing a call would find:
 | `not_granted`          | Enabled, and this Bot holds none of its actions                            | **Request access**                |
 | `owner_grantable`      | Enabled, this Bot holds none of its actions, and the person looking owns the Bot and the app lets owners give it | **Give** the app to the Bot, connecting first where needed |
 
+Two answers sit beside the state. `cannotConnect` is set for an app the directory lists that this
+deployment can't connect at all (Composio holds no sign-in for it, so OpenBot would have to be
+registered with the vendor first). Its state stays `disabled`, but the card shows that sentence and
+no button, for an admin as much as anybody, there is nothing to request, and a Bot that asks is told
+plainly that nobody can connect it here. `restrictedBy: app_not_approved` is set where the
+organization allows only approved apps (the MCP allowlist) and an app nobody has added isn't one:
+adding it is then an admin's, so the card offers **Request access**, never a one-press add the
+allowlist would refuse.
+
 "Connected" is what this deployment last recorded: the same `verified` and probe columns the
 Connections page reads. Nothing asks the vendor per page load, so an account ended in
 Composio's dashboard reads as `ready` until the next call or re-check finds out — and the call that
