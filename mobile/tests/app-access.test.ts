@@ -161,7 +161,7 @@ test("the press is the web app's for each state", () => {
 
 test("an app nobody can connect here offers no press to anybody, and says why", () => {
   const said =
-    "DocuSign can't be connected on this OpenBot yet. DocuSign allows a sign-in only once OpenBot is registered with DocuSign, and it isn't yet.";
+    "DocuSign only allows sign-ins through apps registered with DocuSign. That's DocuSign's rule, not OpenBot's. To use DocuSign here, OpenBot has to be registered with DocuSign first.";
   const docusign = access({
     id: "composio-docusign",
     title: "DocuSign",

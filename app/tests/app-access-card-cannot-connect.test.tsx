@@ -83,7 +83,7 @@ afterAll(async () => {
 const BOT = "esign";
 const DOCUSIGN = "composio-docusign";
 const SAID =
-  "DocuSign can't be connected on this OpenBot yet. DocuSign allows a sign-in only once OpenBot is registered with DocuSign, and it isn't yet.";
+  "DocuSign only allows sign-ins through apps registered with DocuSign. That's DocuSign's rule, not OpenBot's. To use DocuSign here, OpenBot has to be registered with DocuSign first.";
 
 const MEMBERS: OrganizationMember[] = [
   organizationMember("Priya Raman", "priya@northwind.test", "owner"),
@@ -140,7 +140,8 @@ function serving(options: {
 const prompt: ConnectPrompt = {
   serverId: DOCUSIGN,
   title: "DocuSign",
-  message: "DocuSign can't be connected on this OpenBot yet.",
+  message:
+    "DocuSign only allows sign-ins through apps registered with DocuSign.",
   agentId: BOT,
   reason: "access",
   blocked: true,
