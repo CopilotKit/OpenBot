@@ -225,8 +225,9 @@ test("the strip has the rows the real one starts with, and no Memory", async () 
     .filter(isNavigationLink)
     .filter((item) => item.section === "primary");
   expect(sections.some((item) => item.id === "memory")).toBe(false);
+  // Home's orb and Conversations, then the menu's sections.
   expect(stripOf(view)?.querySelectorAll("nav > *").length).toBe(
-    sections.length + 1,
+    sections.length + 2,
   );
   cleanup();
 

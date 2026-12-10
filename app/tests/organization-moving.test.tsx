@@ -51,7 +51,7 @@ describe.skipIf(!asked)("Routines while the organization is moved", () => {
         const server = new FakeServer();
         const page = await open(engine, look, server, "/");
         try {
-          await page.getByRole("heading", { name: "Home" }).waitFor();
+          await page.getByRole("heading", { level: 1, name: "Home" }).waitFor();
           // The move begins, and lasts less than the Retry-After it answers with.
           server.retryAfterSeconds = 2;
           server.movingUntil = Date.now() + 1_200;

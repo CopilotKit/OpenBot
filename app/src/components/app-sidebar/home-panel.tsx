@@ -63,7 +63,8 @@ export function HomePanel({ hidden = false }: { hidden?: boolean }) {
             ) : !attention.data ? (
               // Said where it is, not raised as an alert: the page beside it may have one of its own.
               <p className="px-2.5 py-1.5 text-muted-foreground text-xs">
-                Couldn't load what your Bots are waiting on.
+                Couldn't load what your Bots are waiting on. Try again in a
+                moment.
               </p>
             ) : waiting.length === 0 ? (
               <p className="px-2.5 py-1.5 text-muted-foreground text-xs">

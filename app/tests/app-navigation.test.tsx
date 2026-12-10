@@ -202,20 +202,24 @@ test.each(["user", "admin"] as const)(
   async (role) => {
     const { view, user } = renderSidebar(role);
     const footer = await view.findByRole("navigation", { name: "Sections" });
-    // Every destination in the shared list's order, after Conversations, the one button (it switches
-    // its panel): each a link to its page, Bots too, which also shows its panel beside the page.
+    // Every destination in the shared list's order, after Home (the orb, a link home) and
+    // Conversations, the one button (it switches its panel): each a link to its page, Bots too, which
+    // also shows its panel beside the page.
     const names = [
       ...footer.querySelectorAll<HTMLElement>("a[href], button"),
     ].map(
       (item) => item.querySelector('[data-slot="strip-label"]')?.textContent,
     );
-    // The strip's one short name, Chats for Conversations; the rest as listed, Apps included.
+    // Home's orb first, then the strip's one short name, Chats for Conversations; the rest as listed,
+    // Apps included.
     expect(names).toEqual([
+      "Home",
       "Chats",
       ...expected(role, "primary").map((item) => item.label),
     ]);
     expect(names).toContain("Apps");
     expect(links(footer).map(({ to }) => to)).toEqual([
+      "/",
       "/bots",
       "/routines",
       "/memory",

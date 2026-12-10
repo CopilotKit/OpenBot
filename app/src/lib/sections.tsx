@@ -44,10 +44,7 @@ export function sectionForPath(
   routes: readonly SectionRoute[],
 ): SectionId | null {
   if (pathname === "/") return HOME;
-  if (
-    pathname === "/channel" ||
-    pathname.startsWith("/channel/")
-  ) {
+  if (pathname === "/channel" || pathname.startsWith("/channel/")) {
     return CONVERSATIONS;
   }
   const page = underConnections(pathname) ? "/connections" : pathname;
