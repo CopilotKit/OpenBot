@@ -19,7 +19,7 @@ import {
   coverageChanges,
   coverageDraft,
   coversLine,
-  EVERY_FOUR_HOURS,
+  DEFAULT_SCHEDULE_MINUTES,
   feedbackLine,
   followsChiefOfStaff,
   itemOutcome,
@@ -32,15 +32,18 @@ import {
   offLine,
   originWords,
   SCHEDULES,
-  scheduleToSend,
   SUGGEST_NEXT_STEP_TOOL,
+  scheduleToSend,
   showsProactivityOn,
   suggestedItemOf,
   WHAT_IT_DOES,
   WHAT_IT_IS,
   workOnMessage,
 } from "../src/proactivity";
-import { readLiveCheckIn } from "../src/shared-copy/tool-name";
+import {
+  CHIEF_OF_STAFF_WHAT_IT_IS,
+  readLiveCheckIn,
+} from "../src/shared-copy/tool-name";
 
 const source = (...parts: string[]) =>
   readFileSync(join(import.meta.dir, "..", ...parts), "utf8");
@@ -226,8 +229,12 @@ describe("the Chief of Staff's schedule", () => {
       expect(merged).toContain(
         `{ minutes: ${schedule.minutes}, label: "${schedule.label}" }`,
       );
+    // What it is, with its default timing, is the web app's: both say shared/chief-of-staff-schedule.ts.
     const setup = web("src", "components", "chief-of-staff", "setup.tsx");
-    expect(setup).toContain(WHAT_IT_IS);
+    expect(setup).toContain(
+      "export const WHAT_IT_IS = CHIEF_OF_STAFF_WHAT_IT_IS;",
+    );
+    expect(WHAT_IT_IS).toBe(CHIEF_OF_STAFF_WHAT_IT_IS);
     expect(setup).toContain(WHAT_IT_DOES);
     expect(web("src", "lib", "routines", "merged.ts")).toContain(
       ON_CHIEF_OF_STAFF_SCHEDULE,
@@ -236,13 +243,17 @@ describe("the Chief of Staff's schedule", () => {
 
   test("set-up sends a schedule only when the person picked one other than what the server made", () => {
     // Left alone: the server's own default stays, whichever version it is, and stays a default.
-    expect(scheduleToSend(null, EVERY_FOUR_HOURS)).toBeUndefined();
+    expect(scheduleToSend(null, DEFAULT_SCHEDULE_MINUTES)).toBeUndefined();
     expect(scheduleToSend(null, 60)).toBeUndefined();
     // Hourly stays a choice: picked on a server whose default is every 4 hours, it is sent.
-    expect(scheduleToSend(60, EVERY_FOUR_HOURS)).toBe(60);
-    expect(scheduleToSend(EVERY_FOUR_HOURS, 60)).toBe(EVERY_FOUR_HOURS);
+    expect(scheduleToSend(60, DEFAULT_SCHEDULE_MINUTES)).toBe(60);
+    expect(scheduleToSend(DEFAULT_SCHEDULE_MINUTES, 60)).toBe(
+      DEFAULT_SCHEDULE_MINUTES,
+    );
     // Picked what the server made already, or a server from before schedules: nothing to send.
-    expect(scheduleToSend(EVERY_FOUR_HOURS, EVERY_FOUR_HOURS)).toBeUndefined();
+    expect(
+      scheduleToSend(DEFAULT_SCHEDULE_MINUTES, DEFAULT_SCHEDULE_MINUTES),
+    ).toBeUndefined();
     expect(scheduleToSend(720, undefined)).toBeUndefined();
     // The screen starts on nothing picked, showing the default, rather than on a schedule of its own.
     const screen = readFileSync(
@@ -250,7 +261,7 @@ describe("the Chief of Staff's schedule", () => {
       "utf8",
     );
     expect(screen).toContain("useState<number | null>(null)");
-    expect(screen).toContain("minutes={picked ?? EVERY_FOUR_HOURS}");
+    expect(screen).toContain("minutes={picked ?? DEFAULT_SCHEDULE_MINUTES}");
   });
 
   test("the Notifications row says how often it looks, and nothing of it to a server from before", () => {

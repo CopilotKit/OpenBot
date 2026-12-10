@@ -145,7 +145,8 @@ conversation. Your Chief of Staff is yours alone; nobody else's Bot can read or 
 
 ## What a Chief of Staff does
 
-On its schedule, every 4 hours unless you choose another, it has the Bots it covers look, drops what
+On its schedule, a morning brief at 8:00 your time on weekdays, then every 4 hours, unless you
+choose another, it has the Bots it covers look, drops what
 doesn't need you, and raises the rest in one place: the Bots page, under **Needs you**. It also looks when a Bot that reports to it raised something, at most once an hour.
 One look asks up to 8 Bots; the rest wait for the next.
 

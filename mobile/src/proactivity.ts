@@ -23,6 +23,11 @@ import type {
   ProactivityLook,
   ProactivityWake,
 } from "./api/generated/model";
+import {
+  CHIEF_OF_STAFF_DEFAULT,
+  CHIEF_OF_STAFF_SCHEDULES,
+  CHIEF_OF_STAFF_WHAT_IT_IS,
+} from "./shared-copy/tool-name";
 import { momentWhen, shortWhen } from "./when";
 
 /**
@@ -255,25 +260,22 @@ export function offLine(off: ChiefOfStaffOffBy | string): {
       };
 }
 
-/** What a Chief of Staff is, said on its page before it is set up and after, as on the web app. */
-export const WHAT_IT_IS =
-  "One Bot that hears from all your Bots and brings you what needs you, every 4 hours or on the schedule you choose.";
+/**
+ * What a Chief of Staff is, said on its page before it is set up and after, as on the web app, with its default
+ * timing from the one place every surface reads it (shared/chief-of-staff-schedule.ts, through ./shared-copy).
+ */
+export const WHAT_IT_IS = CHIEF_OF_STAFF_WHAT_IT_IS;
 export const WHAT_IT_DOES =
   "On its schedule it has the Bots it covers look, drops what doesn't need you, and raises the rest in one place. The Bots that report to it look on its schedule, not their own. A Bot that reaches you directly keeps its own schedule and still tells you itself. It never acts for you: anything it suggests asks you first.";
 
 /** How often the Chief of Staff looks, as the web app offers it: the four a check-in's how often has. */
-export const SCHEDULES = [
-  { minutes: 60, label: "Every hour" },
-  { minutes: 240, label: "Every 4 hours" },
-  { minutes: 720, label: "Twice a day" },
-  { minutes: 1440, label: "Once a day" },
-] as const;
+export const SCHEDULES = CHIEF_OF_STAFF_SCHEDULES;
 
 /**
- * Every 4 hours: what the server does when no schedule is sent, as Claude's Duet looks a few times a
- * day. An OpenBot from before Proactivity 2 makes it every hour instead.
+ * What the server does when no schedule is sent, from the one default every surface reads. An OpenBot from
+ * before Proactivity 2 used another.
  */
-export const EVERY_FOUR_HOURS = 240;
+export const DEFAULT_SCHEDULE_MINUTES = CHIEF_OF_STAFF_DEFAULT.intervalMinutes;
 
 /**
  * The schedule to set once set-up has answered, or undefined to keep what the server made.

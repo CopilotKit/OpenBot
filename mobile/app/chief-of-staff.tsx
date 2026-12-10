@@ -43,7 +43,7 @@ import {
 import {
   briefLine,
   closedLine,
-  EVERY_FOUR_HOURS,
+  DEFAULT_SCHEDULE_MINUTES,
   firstLine,
   instructionsTitle,
   lastRunLine,
@@ -128,7 +128,7 @@ function SetUp({
   const [changes, setChanges] = useState<
     ReadonlyMap<string, ChiefOfStaffCoverageChange>
   >(new Map());
-  // What the person picked, or null while they leave it on the server's default (every 4 hours).
+  // What the person picked, or null while they leave it on the server's default (DEFAULT_SCHEDULE_MINUTES).
   const [picked, setPicked] = useState<number | null>(null);
   const locked = off !== null || Boolean(action.busy);
   const bots = coverage.data ?? [];
@@ -187,7 +187,7 @@ function SetUp({
       <Section title="Schedule">
         <Rows iconless>
           <ScheduleRow
-            minutes={picked ?? EVERY_FOUR_HOURS}
+            minutes={picked ?? DEFAULT_SCHEDULE_MINUTES}
             disabled={locked}
             onPick={setPicked}
           />

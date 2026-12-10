@@ -1,3 +1,4 @@
+import { CHIEF_OF_STAFF_WHAT_IT_IS } from "@openbot/shared/chief-of-staff-schedule";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
@@ -18,7 +19,7 @@ import {
 } from "@/components/ui/item";
 import {
   type CoverageChange,
-  EVERY_FOUR_HOURS,
+  DEFAULT_SCHEDULE_MINUTES,
   setUpChiefOfStaffMutationOptions,
 } from "@/lib/chief-of-staff/mutations";
 import {
@@ -36,20 +37,22 @@ import {
 import { ProactivityOffNotice } from "./off-notice";
 import { HowOftenSelect, SCHEDULE_REACHES } from "./schedule";
 
-/** What a Chief of Staff is, said once on the page before there is one and on its page after. */
-export const WHAT_IT_IS =
-  "One Bot that hears from all your Bots and brings you what needs you, every 4 hours or on the schedule you choose.";
+/**
+ * What a Chief of Staff is, said once on the page before there is one and on its page after, with its
+ * default timing from the one place every surface reads it (shared/chief-of-staff-schedule.ts).
+ */
+export const WHAT_IT_IS = CHIEF_OF_STAFF_WHAT_IT_IS;
 
 export const WHAT_IT_DOES =
   "On its schedule it has the Bots it covers look, drops what doesn't need you, and raises the rest in one place. The Bots that report to it look on its schedule, not their own. A Bot that reaches you directly keeps its own schedule and still tells you itself. It never acts for you: anything it suggests asks you first.";
 
 /**
- * Setting up the Chief of Staff: how often it looks, every 4 hours unless the person picks another, and
+ * Setting up the Chief of Staff: how often it looks, the default unless the person picks another, and
  * every Bot the person uses, each switched on and reporting to it, for them to change before they
  * press Set up.
  *
  * The changes stay on the screen until Set up, which sends only what differs from the default, so a
- * Bot the person never touched is covered as every new one is, and every 4 hours is never sent. On
+ * Bot the person never touched is covered as every new one is, and the default is never sent. On
  * success it opens the Chief of Staff's conversation, where its first look runs live, and the person
  * watches it work.
  *
@@ -63,7 +66,9 @@ export function ChiefOfStaffSetup({ off }: { off: string | null }) {
   const [changes, setChanges] = useState<ReadonlyMap<string, CoverageChange>>(
     new Map(),
   );
-  const [intervalMinutes, setIntervalMinutes] = useState(EVERY_FOUR_HOURS);
+  const [intervalMinutes, setIntervalMinutes] = useState<number>(
+    DEFAULT_SCHEDULE_MINUTES,
+  );
   const locked = off !== null || setUp.isPending;
 
   const pick = (bot: CoveredBot): { enabled: boolean; route: Route } => {

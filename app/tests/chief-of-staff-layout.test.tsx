@@ -1,3 +1,7 @@
+import {
+  CHIEF_OF_STAFF_SCHEDULES,
+  scheduleChoiceLabel,
+} from "@openbot/shared/chief-of-staff-schedule";
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -465,13 +469,10 @@ for (const engine of engines)
                 await page
                   .getByRole("combobox", { name: "How often it looks" })
                   .click();
-                // Waited for: the list opens with a short animation.
-                for (const choice of [
-                  "Every hour",
-                  "Every 4 hours",
-                  "Twice a day",
-                  "Once a day",
-                ])
+                // Waited for: the list opens with a short animation. The default is marked in the list.
+                for (const choice of CHIEF_OF_STAFF_SCHEDULES.map((schedule) =>
+                  scheduleChoiceLabel(schedule.minutes),
+                ))
                   await page
                     .getByRole("option", { name: choice, exact: true })
                     .waitFor({ state: "visible", timeout: 5_000 });

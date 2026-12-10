@@ -1,3 +1,4 @@
+import { CHIEF_OF_STAFF_DEFAULT } from "@openbot/shared/chief-of-staff-schedule";
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import {
   chooseChiefOfStaffBot,
@@ -49,13 +50,14 @@ const refresh = (queryClient: QueryClient) =>
   );
 
 /**
- * The Chief of Staff's schedule when nobody chose one: every 4 hours, as Claude's Duet looks a few
- * times a day. A server from before Proactivity 2 makes it every hour when none is sent.
+ * How often the Chief of Staff looks when nobody chose, from the one default every surface reads
+ * (shared/chief-of-staff-schedule.ts). A server from before Proactivity 2 used another when none was
+ * sent.
  */
-export const EVERY_FOUR_HOURS = 240;
+export const DEFAULT_SCHEDULE_MINUTES = CHIEF_OF_STAFF_DEFAULT.intervalMinutes;
 
 /**
- * What Set up sends: the coverage changes, and how often it looks. Every 4 hours is what the server
+ * What Set up sends: the coverage changes, and how often it looks. The default is what the server
  * does when none is sent, so only another choice is sent, every hour included: hourly stays a choice
  * the person makes, and the server keeps it as theirs.
  */
@@ -82,7 +84,9 @@ export const setUpChiefOfStaffMutationOptions = (queryClient: QueryClient) =>
         once(),
         {
           ...(coverage.length > 0 ? { coverage } : {}),
-          ...(intervalMinutes !== EVERY_FOUR_HOURS ? { intervalMinutes } : {}),
+          ...(intervalMinutes !== DEFAULT_SCHEDULE_MINUTES
+            ? { intervalMinutes }
+            : {}),
         },
         { fallback: "Couldn't set up your Chief of Staff. Try again." },
       ),

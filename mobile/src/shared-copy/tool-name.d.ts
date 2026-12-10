@@ -1,8 +1,8 @@
 /**
  * The types of ./tool-name.js, the phone's copy of `readToolName` in shared/tool-name.ts, of
  * `researchRoleOfToolName` in shared/research.ts, and of `readConnectPrompt`, `readAnotherAccountPrompt` and
- * `SHOW_APP_ACCESS_TOOL` in shared/connect-prompt.ts, and of `readLiveCheckIn` in shared/live-check-in.ts
- * (scripts/generate-mobile-shared.ts).
+ * `SHOW_APP_ACCESS_TOOL` in shared/connect-prompt.ts, of `readLiveCheckIn` in shared/live-check-in.ts, and of
+ * the Chief of Staff's default timing in shared/chief-of-staff-schedule.ts (scripts/generate-mobile-shared.ts).
  */
 
 /** A tool call's name in words. */
@@ -86,3 +86,25 @@ export function readAnotherAccountPrompt(
  * the turn is drawn as that check-in, not as something they typed.
  */
 export function readLiveCheckIn(text: string): string | null;
+
+/** The Chief of Staff's default timing (shared/chief-of-staff-schedule.ts). */
+export const CHIEF_OF_STAFF_DEFAULT: {
+  readonly briefTime: string;
+  readonly briefWeekdays: readonly (1 | 2 | 3 | 4 | 5 | 6 | 7)[];
+  readonly intervalMinutes: number;
+};
+
+/** "a morning brief at 8:00 your time on weekdays, then every 4 hours". */
+export const CHIEF_OF_STAFF_DEFAULT_WORDS: string;
+
+/** The four schedules a person can pick, with their words. */
+export const CHIEF_OF_STAFF_SCHEDULES: readonly {
+  readonly minutes: number;
+  readonly label: string;
+}[];
+
+/** What a Chief of Staff is, with its default timing. */
+export const CHIEF_OF_STAFF_WHAT_IT_IS: string;
+
+/** A schedule's words in a picker's list, with the default marked: "Every 4 hours (default)". */
+export function scheduleChoiceLabel(minutes: number): string;
