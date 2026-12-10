@@ -102,17 +102,21 @@ export function formatChange(change: number, locale?: string): string {
 
 function formatDate(value: string, withTime: boolean, locale?: string) {
   // A bare date is a calendar day, not midnight in UTC, so it never shifts a day in the viewer's zone.
-  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  const date = day
-    ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]))
-    : new Date(value);
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const date = new Date(day ? `${value}T00:00:00Z` : value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(locale, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    ...(withTime ? { hour: "numeric", minute: "2-digit" } : {}),
-  }).format(date);
+  if (day && date.toISOString().slice(0, 10) !== value) return value;
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      ...(day ? { timeZone: "UTC" } : {}),
+      ...(withTime ? { hour: "numeric", minute: "2-digit" } : {}),
+    }).format(date);
+  } catch {
+    return value;
+  }
 }
 
 /** The value a cell sorts by: numbers as numbers, dates as times, text case-insensitively. */
