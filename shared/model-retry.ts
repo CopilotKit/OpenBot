@@ -442,6 +442,13 @@ export function sortModelFailure(
   if (chain.some((link) => NEVER_AGAIN.test(namesOf(link))))
     return { class: "other" };
   const text = chain.map(textOf).join(" ");
+  /*
+   * OpenBot's model gateway saying the model declined (`[openbot_model_declined …]`): the same
+   * request to the same model is declined again (Anthropic: "Re-sending a refused request to the
+   * same model usually results in another refusal"). The run's own recovery tries once more without
+   * the refused answer, on another model where there is one; a per-call retry never does.
+   */
+  if (/\[openbot_model_declined\b/.test(text)) return { class: "other" };
   if (
     chain.some((link) => /\bModelSilenceError\b/.test(namesOf(link))) ||
     SILENT.test(text)
