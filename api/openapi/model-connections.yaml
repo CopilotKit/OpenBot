@@ -1287,6 +1287,62 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/ai-connections/{connectionId}/check:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AiConnectionId'
+    post:
+      tags: [Models]
+      operationId: checkAiConnection
+      summary: Check one of the organization's AI connections again
+      description: >-
+        Ask the provider again whether this AI connection works, with one
+        small model call on its own key and model, and answer the connection
+        as it stands after. A connection the provider's answers marked
+        (problem key-refused, out-of-credit or model-not-found) that now
+        works is cleared, and the runs refused on it start again: what a
+        person does once they have added credit, raised a limit or fixed the
+        model with the provider. One that still doesn't keeps its problem,
+        which may now say something else. A connection with no such problem
+        is answered as it is, with no call. OpenBot also asks by itself a
+        while after a mark, so a fixed connection runs again with nobody
+        checking. Any member of the organization may check one, and reads it
+        as listAiConnections answers a member.
+      security:
+        - webSession: []
+        - appOAuth: [ai-connection:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The connection after the check. Never a key.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiConnectionEntry'
+              examples:
+                default:
+                  $ref: '#/components/examples/AiConnectionEntryExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/AiConnectionNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/ai-connection-sign-ins:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -1680,6 +1736,54 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/ai-connections/{connectionId}/check:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/AiConnectionId'
+    post:
+      tags: [Models]
+      operationId: checkPersonalAiConnection
+      summary: Check one of a person's own AI connections again
+      description: >-
+        Ask the provider again whether this connection of the person's own
+        works, as checkAiConnection does for the organization's, and answer it
+        as it stands after. Only the person themselves may check it.
+      security:
+        - webSession: []
+        - appOAuth: [personal-ai-connection:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The connection after the check. Never a key.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiConnectionEntry'
+              examples:
+                default:
+                  $ref: '#/components/examples/AiConnectionEntryExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/AiConnectionNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
 components:
   parameters:
     AiConnectionId:
@@ -2034,11 +2138,24 @@ components:
       properties:
         code:
           type: string
-          x-extensible-enum: [sign-in-ended, key-refused, unreachable, no-key, no-default, sign-in-retired, provider-retired]
+          x-extensible-enum: [sign-in-ended, key-refused, unreachable, no-key, no-default, sign-in-retired, provider-retired, out-of-credit, model-not-found, not-connected]
           description: >-
             sign-in-ended: the provider stopped renewing the sign-in, so it
             has to be signed in to again. key-refused: the provider refuses
-            its key. unreachable: its address doesn't answer. no-key: its key
+            its key (a 401, or its code for a wrong key). out-of-credit: the
+            provider says the account is out of credit, over a spending limit
+            or at a daily quota; adding credit or raising the limit with the
+            provider fixes it. model-not-found: the provider can't find the
+            model the connection names, or there is nothing at the address it
+            calls. key-refused, out-of-credit and model-not-found come from
+            what the provider answered a run, and the next call that works
+            clears them (checkAiConnection asks at once). not-connected: no AI
+            is connected at all, so a run has nothing to use until one is
+            connected. A run of a Bot that runs on OpenBot, on a connection
+            with any problem but unreachable, is refused before it starts as
+            AI_CONNECTION_STOPPED, and a model call through OpenBot on it is
+            refused in the same words.
+            unreachable: its address doesn't answer. no-key: its key
             is no longer kept. no-default: several connections are connected
             and none is the default, so a run with no pick has nothing to use
             until one is made default. sign-in-retired: OpenBot no longer

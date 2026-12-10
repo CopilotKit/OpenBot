@@ -6188,6 +6188,52 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/ai-connections/{connectionId}/check:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AiConnectionId'
+    post:
+      tags:
+        - Models
+      operationId: checkAiConnection
+      summary: Check one of the organization's AI connections again
+      description: 'Ask the provider again whether this AI connection works, with one small model call on its own key and model, and answer the connection as it stands after. A connection the provider''s answers marked (problem key-refused, out-of-credit or model-not-found) that now works is cleared, and the runs refused on it start again: what a person does once they have added credit, raised a limit or fixed the model with the provider. One that still doesn''t keeps its problem, which may now say something else. A connection with no such problem is answered as it is, with no call. OpenBot also asks by itself a while after a mark, so a fixed connection runs again with nobody checking. Any member of the organization may check one, and reads it as listAiConnections answers a member.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - ai-connection:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The connection after the check. Never a key.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiConnectionEntry'
+              examples:
+                default:
+                  $ref: '#/components/examples/AiConnectionEntryExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/AiConnectionNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/ai-connection-sign-ins:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -6544,6 +6590,53 @@ paths:
           $ref: '#/components/responses/AiConnectionNotFound'
         '409':
           $ref: '#/components/responses/AiConnectionNotReady'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/ai-connections/{connectionId}/check:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/AiConnectionId'
+    post:
+      tags:
+        - Models
+      operationId: checkPersonalAiConnection
+      summary: Check one of a person's own AI connections again
+      description: Ask the provider again whether this connection of the person's own works, as checkAiConnection does for the organization's, and answer it as it stands after. Only the person themselves may check it.
+      security:
+        - webSession: []
+        - appOAuth:
+            - personal-ai-connection:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The connection after the check. Never a key.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiConnectionEntry'
+              examples:
+                default:
+                  $ref: '#/components/examples/AiConnectionEntryExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/AiConnectionNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -39168,7 +39261,10 @@ components:
             - no-default
             - sign-in-retired
             - provider-retired
-          description: 'sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key. unreachable: its address doesn''t answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider''s sign-in (a Google sign-in for Gemini), so it can''t run, and signing in again isn''t offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection''s provider at all, so it can''t run and nothing on it fixes it. It is removed, and another AI connected in its place.'
+            - out-of-credit
+            - model-not-found
+            - not-connected
+          description: 'sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key (a 401, or its code for a wrong key). out-of-credit: the provider says the account is out of credit, over a spending limit or at a daily quota; adding credit or raising the limit with the provider fixes it. model-not-found: the provider can''t find the model the connection names, or there is nothing at the address it calls. key-refused, out-of-credit and model-not-found come from what the provider answered a run, and the next call that works clears them (checkAiConnection asks at once). not-connected: no AI is connected at all, so a run has nothing to use until one is connected. A run of a Bot that runs on OpenBot, on a connection with any problem but unreachable, is refused before it starts as AI_CONNECTION_STOPPED, and a model call through OpenBot on it is refused in the same words. unreachable: its address doesn''t answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider''s sign-in (a Google sign-in for Gemini), so it can''t run, and signing in again isn''t offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection''s provider at all, so it can''t run and nothing on it fixes it. It is removed, and another AI connected in its place.'
         detail:
           type: string
           description: One sentence a person reads, saying what to do.

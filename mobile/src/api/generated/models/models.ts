@@ -590,6 +590,31 @@ export const makeAiConnectionDefault = async (
   );
 };
 
+export const getCheckAiConnectionUrl = (
+  organizationId: string,
+  connectionId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/ai-connections/${encodeURIComponent(String(connectionId))}/check`;
+};
+
+/**
+ * Ask the provider again whether this AI connection works, with one small model call on its own key and model, and answer the connection as it stands after. A connection the provider's answers marked (problem key-refused, out-of-credit or model-not-found) that now works is cleared, and the runs refused on it start again: what a person does once they have added credit, raised a limit or fixed the model with the provider. One that still doesn't keeps its problem, which may now say something else. A connection with no such problem is answered as it is, with no call. OpenBot also asks by itself a while after a mark, so a fixed connection runs again with nobody checking. Any member of the organization may check one, and reads it as listAiConnections answers a member.
+ * @summary Check one of the organization's AI connections again
+ */
+export const checkAiConnection = async (
+  organizationId: string,
+  connectionId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AiConnectionEntry> => {
+  return apiRequest<AiConnectionEntry>(
+    getCheckAiConnectionUrl(organizationId, connectionId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
 export const getStartAiSignInUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/ai-connection-sign-ins`;
 };
@@ -851,6 +876,33 @@ export const makePersonalAiConnectionDefault = async (
       personId,
       connectionId,
     ),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getCheckPersonalAiConnectionUrl = (
+  organizationId: string,
+  personId: string,
+  connectionId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/ai-connections/${encodeURIComponent(String(connectionId))}/check`;
+};
+
+/**
+ * Ask the provider again whether this connection of the person's own works, as checkAiConnection does for the organization's, and answer it as it stands after. Only the person themselves may check it.
+ * @summary Check one of a person's own AI connections again
+ */
+export const checkPersonalAiConnection = async (
+  organizationId: string,
+  personId: string,
+  connectionId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AiConnectionEntry> => {
+  return apiRequest<AiConnectionEntry>(
+    getCheckPersonalAiConnectionUrl(organizationId, personId, connectionId),
     {
       ...options,
       method: "POST",
