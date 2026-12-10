@@ -236,7 +236,7 @@ const events = (page: Page) =>
 async function search(page: Page, term: string) {
   if (new URL(page.url()).pathname === "/connections")
     await page.getByTestId("account-browse").click();
-  await page.getByRole("textbox", { name: "Search apps" }).fill(term);
+  await page.getByRole("searchbox", { name: "Search apps" }).fill(term);
   await page
     .getByRole("heading", { name: "Search results" })
     .waitFor({ timeout: 15_000 });

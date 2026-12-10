@@ -293,7 +293,7 @@ describe("the skill editor's tools", () => {
     expect(dialog.textContent ?? "").not.toMatch(/\bGITHUB\b/);
 
     await user.type(
-      within(dialog).getByRole("textbox", { name: "Search GitHub tools" }),
+      within(dialog).getByRole("searchbox", { name: "Search GitHub tools" }),
       "get the authenticated user",
     );
     await waitFor(() =>
