@@ -12,9 +12,10 @@ import { test } from "./renderer-crash";
  * Reported in dogfooding: replies in a conversation had no Copy, while the Bot chat page has
  * CopilotKit's toolbar under each one. The real transcript and the Bot chat page's message view are
  * drawn in a real browser, bundled from the fixture beside this file, with CopilotKit's stylesheet
- * and the app's, as the app loads them: the conversation's Copy sits under the reply, lined up with
- * its words, the same size and colour as the Bot chat page's, inside the window at a phone's width
- * as on a laptop. Light and dark, 390 and 1440.
+ * and the app's, as the app loads them: the conversation's Copy sits just under the reply, its icon
+ * on the words' left edge, drawn as the Bot chat page's (colour, ground, round) but smaller, 24px
+ * with a 16px icon, so it keeps two messages close; inside the window at a phone's width as on a
+ * laptop. Light and dark, 390 and 1440.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/conversation-reply-toolbar-layout.test.tsx
  *
@@ -229,7 +230,7 @@ describe.skipIf(!asked)("a conversation's finished reply", () => {
   for (const engine of engines)
     for (const theme of THEMES)
       for (const window of WINDOWS)
-        test(`has the Bot chat page's Copy under it, in ${engine}, ${theme}, ${window.width}px`, async () => {
+        test(`has a small Copy just under it, in ${engine}, ${theme}, ${window.width}px`, async () => {
           const conversation = await open(
             engine,
             theme,
@@ -255,25 +256,23 @@ describe.skipIf(!asked)("a conversation's finished reply", () => {
             const theirs = await measured(bot);
             expect(ours.inside).toBe(true);
             expect(ours.sideways).toBe(false);
-            // Copy stays below the reply and sits a little closer than on the Bot chat page.
+            // Copy stays just below the reply, closer than on the Bot chat page.
             expect(ours.below ?? -1).toBeGreaterThanOrEqual(0);
-            const closer = (theirs.below ?? -99) - (ours.below ?? 99);
-            expect(closer).toBeGreaterThanOrEqual(4);
-            expect(closer).toBeLessThanOrEqual(12);
-            // Lined up with the words as it is there, to the pixel the two layouts round to.
-            expect(
-              Math.abs((ours.indent ?? -99) - (theirs.indent ?? 99)),
-            ).toBeLessThanOrEqual(1);
-            // Drawn as the Bot chat page draws it.
+            expect(ours.below ?? 99).toBeLessThanOrEqual(8);
+            expect(ours.below ?? 99).toBeLessThan(theirs.below ?? -99);
+            // Its icon on the words' left edge, to the pixel the layout rounds to.
+            expect(Math.abs(ours.indent ?? 99)).toBeLessThanOrEqual(1);
+            // Smaller than the Bot chat page's: the conversation header's 24px, with a 16px icon.
+            expect({ button: ours.button, icon: ours.icon }).toEqual({
+              button: [24, 24],
+              icon: [16, 16],
+            });
+            // Otherwise drawn as the Bot chat page draws it.
             expect({
-              button: ours.button,
-              icon: ours.icon,
               colour: ours.colour,
               background: ours.background,
               radius: ours.radius,
             }).toEqual({
-              button: theirs.button,
-              icon: theirs.icon,
               colour: theirs.colour,
               background: theirs.background,
               radius: theirs.radius,

@@ -77,19 +77,23 @@ export function ConversationActions({
     }) && botId !== undefined;
 
   return (
-    <section className="grid gap-2">
+    <section className="grid gap-3">
       {/* Headed like the profile's own sections, so it reads as about the conversation, not the Bot. */}
-      <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        This conversation
-      </h2>
-      <div className="flex flex-col gap-2">
+      <h2 className="text-muted-foreground text-xs">This conversation</h2>
+      {/* Side by side, as the design draws them, of one width: two, or three where it can move. */}
+      <div
+        className={
+          movable ? "grid grid-cols-3 gap-2" : "grid grid-cols-2 gap-2"
+        }
+      >
         {/* The heading names the conversation, so the labels drop it; screen readers still hear it. */}
         <Button
           aria-label={pinned ? "Unpin conversation" : "Pin conversation"}
-          className="w-full text-sm!"
+          className="w-full"
           disabled={pinned === undefined || setPinned.isPending}
           onClick={() => setPinned.mutate({ channelId, pinned: !pinned })}
-          variant="outline"
+          size="lg"
+          variant="secondary"
         >
           {pinned ? <IconPinnedOff /> : <IconPin />}
           {pinned ? "Unpin" : "Pin"}
@@ -97,9 +101,10 @@ export function ConversationActions({
         {movable ? (
           <Button
             aria-label="Move conversation to another Bot…"
-            className="w-full text-sm!"
+            className="w-full"
             onClick={() => setMoving(true)}
-            variant="outline"
+            size="lg"
+            variant="secondary"
           >
             <IconArrowsExchange />
             Move to…
@@ -107,8 +112,9 @@ export function ConversationActions({
         ) : null}
         <Button
           aria-label="Delete conversation…"
-          className="w-full text-sm!"
+          className="w-full"
           onClick={() => setConfirming(true)}
+          size="lg"
           variant="destructive"
         >
           <IconTrash />

@@ -53,9 +53,9 @@ export type OrbName =
   | "periwinkle";
 
 /**
- * OpenBot's own orb: the designers' periwinkle, the nearest of their colors to OpenBot's mark. It
- * is not a Bot's: Home's field and the Business orb draw it, and no Bot does, so a Bot is never
- * mistaken for OpenBot.
+ * OpenBot's own orb: the designers' periwinkle, the nearest of their colors to OpenBot's old mark.
+ * It is not a Bot's: Home's field and the onboarding reels draw it, and no Bot does, so a Bot is
+ * never mistaken for OpenBot. OpenBot's mark itself is `OPENBOT_MARK`.
  */
 export const OPENBOT_ORB: OrbPalette = {
   name: "periwinkle",
@@ -78,6 +78,21 @@ export const OPENBOT_ORB: OrbPalette = {
     [153, 180, 254],
   ],
   deep: [110, 81, 216],
+};
+
+/**
+ * OpenBot's mark, as a still drawing: the designers' new orb (Figma, OpenBot (MASTER): "Orb",
+ * color=turquoise, 8185:30779), pink at the top left, lavender and periwinkle through the middle,
+ * cyan at the foot. Their rim and foot light are read from the design as they are; the ground, its
+ * bright spot and its sweep were fitted to their render, to 2.9 apart in OKLab (×100) at 128px.
+ * OpenBot's moving orb draws the same colors (`AGENT_ORB_COLORS` in shared/agent-orb.ts).
+ */
+export const OPENBOT_MARK: OrbSilk = {
+  from: [54, 174, 255],
+  to: [174, 155, 253],
+  hot: [255, 113, 231],
+  rim: [251, 238, 253],
+  glow: [3, 255, 255],
 };
 
 /**

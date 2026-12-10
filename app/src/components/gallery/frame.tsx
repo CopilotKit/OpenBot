@@ -1,6 +1,13 @@
 import type { ReactNode } from "react";
-import { statusInk } from "@/components/ui/status-tint";
+import { Badge as StatusBadge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+
+/**
+ * A card a Bot draws, as the design's kit draws a card in a reply: the card's own surface, hairline
+ * border and 12px corners, 20px in, the title in 14px semibold with its one line 12px under it, and
+ * 16px between the heading and the body, with no line between them. A figure rather than `Card`,
+ * since the heading is its caption; drawn in `Card`'s own classes.
+ */
 
 export function GalleryFrame({
   title,
@@ -25,15 +32,15 @@ export function GalleryFrame({
     <figure
       data-slot="gallery-frame"
       className={cn(
-        "my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card",
+        "my-2 flex w-full max-w-2xl flex-col gap-4 overflow-hidden rounded-lg border border-border bg-card p-5 text-card-foreground",
         className,
       )}
     >
       {(title || action || pendingTitle) && (
-        <figcaption className="flex items-start justify-between gap-4 border-b border-border px-4 py-3">
+        <figcaption className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             {title ? (
-              <p className="truncate text-sm font-medium">{title}</p>
+              <p className="truncate font-semibold text-sm">{title}</p>
             ) : pendingTitle ? (
               <div className="flex h-5 w-32 items-center">
                 <GalleryPlaceholder className="h-2.5 w-full" />
@@ -46,7 +53,7 @@ export function GalleryFrame({
           {action ? <div className="shrink-0">{action}</div> : null}
         </figcaption>
       )}
-      <div className="px-4 py-3">{children}</div>
+      <div className="min-w-0">{children}</div>
     </figure>
   );
 }
@@ -67,12 +74,14 @@ export function GalleryPlaceholder({ className }: { className: string }) {
 /** Fixed semantic tone vocabulary for model-filled components. */
 export type Tone = "neutral" | "positive" | "caution" | "negative";
 
-const TONES: Record<Tone, string> = {
-  neutral: "bg-foreground/5 text-foreground/70",
-  positive: "bg-success/10 text-success",
-  caution: statusInk.warning,
-  negative: statusInk.destructive,
-};
+/** A tone is the app's status badge of that meaning, so a card's badge is every other badge. */
+const TONES = {
+  // The design's neutral badge is gray ("No change"), as `muted` is.
+  neutral: "muted",
+  positive: "success",
+  caution: "warning",
+  negative: "destructive",
+} as const satisfies Record<Tone, string>;
 
 export function Badge({
   tone = "neutral",
@@ -81,13 +90,7 @@ export function Badge({
   tone?: Tone;
   children: ReactNode;
 }) {
-  return (
-    <span
-      className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-xs font-medium ${TONES[tone]}`}
-    >
-      {children}
-    </span>
-  );
+  return <StatusBadge variant={TONES[tone] ?? "muted"}>{children}</StatusBadge>;
 }
 
 /** Only web addresses become links. Anything else the model wrote is shown as text. */

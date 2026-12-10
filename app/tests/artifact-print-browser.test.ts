@@ -122,8 +122,18 @@ async function openInApp(): Promise<Page> {
     built.outputs[0]
   )?.text();
   const index = readFileSync(join(DIST, "index.html"), "utf8");
-  const stylesheet = /href="(\/assets\/[^"]+\.css)"/.exec(index)?.[1];
-  if (!script || !stylesheet) throw new Error("no app bundle or stylesheet");
+  /*
+   * Every stylesheet the app's page links, in its order: the build puts CopilotKit's, which
+   * main.tsx imports first, in a chunk of its own ahead of the app's, and the first link alone
+   * drew the slide unstyled.
+   */
+  const stylesheets = [
+    ...index.matchAll(
+      /<link rel="stylesheet"[^>]*href="(\/assets\/[^"]+\.css)"/g,
+    ),
+  ].map((match) => match[1]);
+  if (!script || stylesheets.length === 0)
+    throw new Error("no app bundle or stylesheet");
   const context = await browser.newContext({
     viewport: { width: SLIDE_WIDTH, height: SLIDE_HEIGHT },
     deviceScaleFactor: 2,
@@ -135,7 +145,7 @@ async function openInApp(): Promise<Page> {
     if (url.pathname === "/")
       return route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="${stylesheet}"></head><body style="margin:0"><div id="root"></div><script type="module" src="/compare.js"></script></body></html>`,
+        body: `<!doctype html><html lang="en"><head><meta charset="utf-8">${stylesheets.map((href) => `<link rel="stylesheet" href="${href}">`).join("")}</head><body style="margin:0"><div id="root"></div><script type="module" src="/compare.js"></script></body></html>`,
       });
     if (url.pathname === "/compare.js")
       return route.fulfill({ contentType: "text/javascript", body: script });

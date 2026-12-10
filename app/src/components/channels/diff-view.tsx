@@ -7,6 +7,7 @@ import {
 } from "@/components/icons";
 import { byPosition } from "@/components/gallery/positions";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { statusFill } from "@/components/ui/status-tint";
 import {
   type DiffFile,
@@ -356,40 +357,43 @@ export function DiffFrame({
 }) {
   const { title, path } = diffTitle(diff);
   return (
-    <section
-      aria-label={path ? `Diff of ${path}` : "Diff"}
-      className="my-1.5 flex w-full min-w-0 flex-col gap-2 rounded-xl border border-border bg-sidebar p-2"
-      data-streamdown="code-block"
-    >
-      <header
-        className="flex h-8 min-w-0 items-center gap-2 px-1 text-xs"
-        data-streamdown="code-block-header"
+    <Card className="my-1.5 w-full min-w-0 p-2">
+      <section
+        aria-label={path ? `Diff of ${path}` : "Diff"}
+        className="flex min-w-0 flex-col gap-2"
+        data-streamdown="code-block"
       >
-        <IconGitCompare
-          aria-hidden
-          className="size-4 shrink-0 text-muted-foreground"
-        />
-        <span className="min-w-0 flex-1 truncate font-mono" title={path}>
-          {title}
-        </span>
-        <DiffCounts added={diff.added} removed={diff.removed} />
-        <span className="flex shrink-0 items-center">
-          <CopyDiffButton
-            className="text-muted-foreground hover:text-foreground"
-            text={text}
+        {/* The design's code module, as the terminal's block (computer/terminal-block.tsx). */}
+        <header
+          className="flex h-12 min-w-0 items-center gap-3 px-3 text-sm"
+          data-streamdown="code-block-header"
+        >
+          <IconGitCompare
+            aria-hidden
+            className="size-5 shrink-0 text-muted-foreground"
           />
-          {aside ?? (
-            <DownloadDiffButton name={downloadName(diff)} text={text} />
-          )}
-        </span>
-      </header>
-      <div
-        className="min-w-0 overflow-hidden rounded-md border border-border bg-background"
-        data-streamdown="code-block-body"
-      >
-        <DiffBody diff={diff} limit={limit} />
-      </div>
-    </section>
+          <span className="min-w-0 flex-1 truncate font-mono" title={path}>
+            {title}
+          </span>
+          <DiffCounts added={diff.added} removed={diff.removed} />
+          <span className="flex shrink-0 items-center">
+            <CopyDiffButton
+              className="text-muted-foreground hover:text-foreground"
+              text={text}
+            />
+            {aside ?? (
+              <DownloadDiffButton name={downloadName(diff)} text={text} />
+            )}
+          </span>
+        </header>
+        <div
+          className="min-w-0 overflow-hidden rounded-lg border border-border bg-background"
+          data-streamdown="code-block-body"
+        >
+          <DiffBody diff={diff} limit={limit} />
+        </div>
+      </section>
+    </Card>
   );
 }
 

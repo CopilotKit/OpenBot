@@ -723,7 +723,7 @@ function answerShown(page: Page) {
 
 /** Pick a second Bot into To: beside the first, which makes the conversation a group. */
 async function addBot(page: Page, name: string) {
-  await page.getByPlaceholder("Add another Bot for a group…").click();
+  await page.getByPlaceholder("Add another Bot for a group").click();
   await page.keyboard.type(name);
   await page.getByRole("option", { name }).click();
   await page

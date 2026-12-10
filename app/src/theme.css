@@ -35,11 +35,11 @@
   --border: oklch(0.928 0.001 252);
   --input: oklch(0.928 0.001 252);
   --ring: oklch(0.607 0.09 271.7);
-  --chart-1: oklch(0.46 0.2 264);
-  --chart-2: oklch(0.66 0.146 66);
-  --chart-3: oklch(0.62 0.122 170);
-  --chart-4: oklch(0.5 0.2 18);
-  --chart-5: oklch(0.6 0.2 286);
+  --chart-1: oklch(0.5313 0.1593 263.29);
+  --chart-2: oklch(0.6251 0.1529 55.75);
+  --chart-3: oklch(0.6036 0.1335 160.69);
+  --chart-4: oklch(0.6296 0.112 330.17);
+  --chart-5: oklch(0.6327 0.151 286.12);
   --empty-pattern-color: oklch(0.746 0.117 279.9);
   --sidebar: oklch(0.936 0.009 264.5);
   --sidebar-foreground: oklch(0.179 0.02 252.2);
@@ -89,11 +89,11 @@
   --border: oklch(0.314 0.017 251.8);
   --input: oklch(0.314 0.017 251.8);
   --ring: oklch(0.607 0.09 271.7);
-  --chart-1: oklch(0.58 0.2 264);
-  --chart-2: oklch(0.76 0.168 66);
-  --chart-3: oklch(0.86 0.17 170);
-  --chart-4: oklch(0.6 0.2 18);
-  --chart-5: oklch(0.76 0.128 286);
+  --chart-1: oklch(0.708 0.1227 242.84);
+  --chart-2: oklch(0.7969 0.1241 64.37);
+  --chart-3: oklch(0.7933 0.1081 158.73);
+  --chart-4: oklch(0.7051 0.1077 12.04);
+  --chart-5: oklch(0.855 0.107 315.97);
   --empty-pattern-color: oklch(0.832 0.085 281.4);
   --sidebar: oklch(0.113 0.011 251.8);
   --sidebar-foreground: oklch(0.962 0.011 252.1);
@@ -148,12 +148,13 @@ body {
  * reads `text-base`, so unclassed text is 16px. Text was once 15/16 of these, which put every
  * step on a fraction of a pixel and made it smaller than the same step in shadcn.
  *
- * `--text-conversation` is ours: the size a conversation's messages are set in. `--text-composer-touch`
+ * `--text-conversation` is ours: the size a conversation's messages are set in, the design's 14px on
+ * a 20px line (Body/14), the same as `text-sm`. `--text-composer-touch`
  * is the message box's on a touch screen.
  */
 @theme inline {
-  --text-conversation: 0.9375rem; /* 15px */
-  --text-conversation--line-height: 1.5;
+  --text-conversation: 0.875rem; /* 14px */
+  --text-conversation--line-height: calc(1.25 / 0.875); /* 20px */
   /* The message box on a touch screen: iPhone Safari zooms the page into a field under 16px. */
   --text-composer-touch: 1rem; /* 16px */
   --text-composer-touch--line-height: 1.5;

@@ -1,5 +1,6 @@
 import { IconBrowser, IconExternalLink, IconWorld } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { type OwnBrowserPage, readableAddress } from "@/lib/own-browser/answer";
 
 /**
@@ -29,44 +30,46 @@ export function OwnBrowserPageCard({
   const { host, path } = readableAddress(page.url);
   const title = page.title || host;
   return (
-    <figure
-      aria-label={`${did}: ${title}`}
-      className="my-2 flex w-full max-w-sm flex-col overflow-hidden rounded-xl border border-border bg-muted/40"
-    >
-      <div className="flex items-center gap-3 p-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-border bg-background text-muted-foreground">
-          <IconWorld aria-hidden className="size-5" />
-        </span>
-        <span className="min-w-0 flex-1">
-          {/* `title` because a long title or address is cut, not wrapped, in the narrow column. */}
-          <span className="block truncate font-medium text-sm" title={title}>
-            {title}
+    <Card className="my-2 w-full max-w-sm overflow-hidden">
+      <figure aria-label={`${did}: ${title}`} className="flex flex-col">
+        <div className="flex items-center gap-3 p-5">
+          <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+            <IconWorld aria-hidden className="size-5" />
           </span>
-          <span
-            className="block truncate text-muted-foreground text-xs"
-            title={page.url}
+          <span className="min-w-0 flex-1">
+            {/* `title` because a long title or address is cut, not wrapped, in the narrow column. */}
+            <span
+              className="block truncate font-semibold text-sm"
+              title={title}
+            >
+              {title}
+            </span>
+            <span
+              className="block truncate text-muted-foreground text-xs"
+              title={page.url}
+            >
+              {host}
+              {path ? <span className="opacity-70">{path}</span> : null}
+            </span>
+          </span>
+          <Button
+            aria-label={`Open ${title}`}
+            nativeButton={false}
+            render={
+              <a href={page.url} rel="noopener noreferrer" target="_blank" />
+            }
+            size="sm"
+            variant="outline"
           >
-            {host}
-            {path ? <span className="opacity-70">{path}</span> : null}
-          </span>
-        </span>
-        <Button
-          aria-label={`Open ${title}`}
-          nativeButton={false}
-          render={
-            <a href={page.url} rel="noopener noreferrer" target="_blank" />
-          }
-          size="sm"
-          variant="outline"
-        >
-          <IconExternalLink data-icon="inline-start" />
-          <span className="max-sm:sr-only">Open</span>
-        </Button>
-      </div>
-      <figcaption className="flex items-center gap-1.5 border-border border-t px-3 py-2 text-muted-foreground text-xs">
-        <IconBrowser aria-hidden className="size-3.5 shrink-0" />
-        <span className="min-w-0 truncate">{did}</span>
-      </figcaption>
-    </figure>
+            <IconExternalLink data-icon="inline-start" />
+            <span className="max-sm:sr-only">Open</span>
+          </Button>
+        </div>
+        <figcaption className="flex items-center gap-1.5 border-border border-t px-5 py-3 text-muted-foreground text-xs">
+          <IconBrowser aria-hidden className="size-3.5 shrink-0" />
+          <span className="min-w-0 truncate">{did}</span>
+        </figcaption>
+      </figure>
+    </Card>
   );
 }

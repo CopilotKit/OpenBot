@@ -260,8 +260,8 @@ describe.skipIf(!asked)("the composer's Bot switcher", () => {
               expect(closed.inside).toBe(true);
               expect(closed.apart).toBe(true);
               expect(closed.sideways).toBe(false);
-              // The composer's small ghost buttons are 32px tall, as the model picker's is.
-              expect(closed.height).toBe(32);
+              // 36px tall, as every control in the message box is, the model picker's too.
+              expect(closed.height).toBe(36);
               expect(closed.orb).toBe(16);
               expect(closed.ellipsis).toBe(true);
               /*

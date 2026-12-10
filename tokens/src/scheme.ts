@@ -102,16 +102,17 @@ const light: Palette = {
   input: "oklch(0.928 0.001 252)",
   ring: "oklch(0.607 0.09 271.7)",
   /*
-   * The chart series are OpenBot's own hues: the brand blue, warning's amber, success's teal,
-   * destructive's rose and the sidebar's violet. Each is clearly colourful and at least 3:1 against
-   * the card in its mode, and the order keeps neighbours apart for protan, deutan and tritan
-   * colour vision (tokens/tests/chart.test.ts holds both).
+   * The chart series are the design's chart colours (its Semantic set's colors/charts): blue,
+   * apricot, green, rose and lavender, first to fifth; its sixth, turquoise, is too gray for a
+   * series here and is left out. Each is clearly colourful and at least 3:1 against the card in its
+   * mode, and the order keeps neighbours apart for protan, deutan and tritan colour vision
+   * (tokens/tests/chart.test.ts holds both).
    */
-  "chart-1": "oklch(0.46 0.2 264)",
-  "chart-2": "oklch(0.66 0.146 66)",
-  "chart-3": "oklch(0.62 0.122 170)",
-  "chart-4": "oklch(0.5 0.2 18)",
-  "chart-5": "oklch(0.6 0.2 286)",
+  "chart-1": "oklch(0.5313 0.1593 263.29)",
+  "chart-2": "oklch(0.6251 0.1529 55.75)",
+  "chart-3": "oklch(0.6036 0.1335 160.69)",
+  "chart-4": "oklch(0.6296 0.112 330.17)",
+  "chart-5": "oklch(0.6327 0.151 286.12)",
   "empty-pattern-color": "oklch(0.746 0.117 279.9)",
   sidebar: "oklch(0.936 0.009 264.5)",
   "sidebar-foreground": "oklch(0.179 0.02 252.2)",
@@ -161,11 +162,11 @@ const dark: Palette = {
   border: "oklch(0.314 0.017 251.8)",
   input: "oklch(0.314 0.017 251.8)",
   ring: "oklch(0.607 0.09 271.7)",
-  "chart-1": "oklch(0.58 0.2 264)",
-  "chart-2": "oklch(0.76 0.168 66)",
-  "chart-3": "oklch(0.86 0.17 170)",
-  "chart-4": "oklch(0.6 0.2 18)",
-  "chart-5": "oklch(0.76 0.128 286)",
+  "chart-1": "oklch(0.708 0.1227 242.84)",
+  "chart-2": "oklch(0.7969 0.1241 64.37)",
+  "chart-3": "oklch(0.7933 0.1081 158.73)",
+  "chart-4": "oklch(0.7051 0.1077 12.04)",
+  "chart-5": "oklch(0.855 0.107 315.97)",
   "empty-pattern-color": "oklch(0.832 0.085 281.4)",
   sidebar: "oklch(0.113 0.011 251.8)",
   "sidebar-foreground": "oklch(0.962 0.011 252.1)",

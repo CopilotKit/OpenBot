@@ -218,11 +218,13 @@ async function look(page: Page, id: keyof typeof TITLES) {
       return {
         said,
         /**
-         * Its state icons, ahead of any Stop button: never the stop square, which reads as an
-         * empty checkbox in a tile.
+         * Its state icons, on their tiles: never the stop square, which reads as an empty checkbox
+         * in a tile. The square stays on a Stop button, beside its word.
          */
         stopSquare: [card, report].some((root) =>
-          root?.firstElementChild?.querySelector("svg.icon-player-stop"),
+          root?.querySelector(
+            "[data-slot=task-state-icon] svg.icon-player-stop",
+          ),
         ),
         /** The report drawn as a failure. */
         failureTint: Boolean(report?.className.includes("destructive")),

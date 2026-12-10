@@ -708,13 +708,14 @@ function Picker({
               className={cn(
                 showValue
                   ? "min-w-0 w-full justify-start gap-2 px-3 font-normal"
-                  : "h-8 shrink-0 gap-1 px-2 font-normal text-muted-foreground",
+                  : "shrink-0 gap-1 px-2 font-normal text-muted-foreground",
                 className,
               )}
               data-slot="composer-model"
               render={
+                // 36px either way, as every control in the message box is.
                 <Button
-                  size={showValue ? "default" : "sm"}
+                  size="default"
                   type="button"
                   variant={showValue ? "outline" : "ghost"}
                 />

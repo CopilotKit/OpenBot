@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { oklchToRgb, parseOklch } from "../src/color";
+import { oklchToHex, oklchToRgb, parseOklch } from "../src/color";
 import { type Mode, scheme } from "../src/scheme";
 
 /*
@@ -118,4 +118,17 @@ describe("chart series colours", () => {
       expect(closeTogether).toEqual([]);
     });
   }
+});
+
+/*
+ * The design's chart colours (its Semantic set's colors/charts, blue, apricot, green, rose and
+ * lavender), in the order a chart takes them. Agreed on 2026-12-10 for the conversation's cards.
+ */
+test("the series are the design's chart colours, first to fifth, light and dark", () => {
+  const hex = (mode: Mode) =>
+    SERIES.map((token) => oklchToHex(scheme[mode][token]));
+  expect({ light: hex("light"), dark: hex("dark") }).toEqual({
+    light: ["#3966c7", "#cb6a02", "#089966", "#af6fa9", "#8479e0"],
+    dark: ["#54a9e7", "#f4ab62", "#7bd1a2", "#da838e", "#ebbaff"],
+  });
 });

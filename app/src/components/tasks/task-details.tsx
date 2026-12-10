@@ -11,6 +11,8 @@ import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { HarnessMark } from "@/components/agents/harness-mark";
 import { ChannelAvatar } from "@/components/channels/avatar";
+import { ItemMedia } from "@/components/ui/item";
+import { Separator } from "@/components/ui/separator";
 import { setupSummary } from "@/lib/agents/bot-summaries";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -36,10 +38,8 @@ const SHOWN = 4;
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="grid gap-2" aria-label={title}>
-      <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        {title}
-      </h2>
+    <section className="grid gap-3" aria-label={title}>
+      <h2 className="text-muted-foreground text-xs">{title}</h2>
       {children}
     </section>
   );
@@ -59,9 +59,8 @@ function Row({
 }) {
   const body = (
     <>
-      <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground">
-        {icon}
-      </span>
+      {/* The icon on its tile, as a row's media is drawn: what kind of thing the row is. */}
+      <ItemMedia variant="icon">{icon}</ItemMedia>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm">{label}</span>
         {detail ? (
@@ -71,11 +70,11 @@ function Row({
         ) : null}
       </span>
       {href ? (
-        <IconArrowUpRight className="size-3.5 shrink-0 text-muted-foreground" />
+        <IconArrowUpRight className="size-4.5 shrink-0 text-muted-foreground" />
       ) : null}
     </>
   );
-  const shape = "-mx-2 flex items-center gap-2.5 rounded-md px-2 py-1.5";
+  const shape = "-mx-2 flex items-center gap-3 rounded-md px-2 py-1.5";
   return (
     <li>
       {href ? (
@@ -113,7 +112,7 @@ function ShortList<T>({
       <ul className="grid">{shown.map(row)}</ul>
       {items.length > SHOWN ? (
         <button
-          className="w-fit rounded-md text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="w-fit rounded-md font-semibold text-sm outline-none hover:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring"
           aria-expanded={all}
           onClick={() => setAll(!all)}
           type="button"
@@ -210,12 +209,14 @@ export function TaskDetails({ task }: { task: BotTask }) {
   const ongoing = task.status === "working" || task.status === "needs_input";
   const yet = ongoing ? " yet" : "";
   return (
-    <div className="flex w-full flex-col gap-6 p-8" data-slot="task-details">
+    // As the design's side panel draws a task: who ran it, what it made and what it read, each its
+    // own section under a small label, a line between them.
+    <div className="flex w-full flex-col gap-5 p-5" data-slot="task-details">
       <Section title="Ran by">
-        <div className="flex items-center gap-3">
-          <ChannelAvatar participantIds={[task.agentId]} size={32} />
-          <div className="grid min-w-0 gap-0.5">
-            <span className="truncate font-medium text-sm">
+        <div className="flex items-start gap-3">
+          <ChannelAvatar participantIds={[task.agentId]} size={40} />
+          <div className="grid min-w-0 gap-1 pt-0.5">
+            <span className="truncate font-semibold text-sm">
               {bot?.name ?? "Your Bot"}
             </span>
             <span className="truncate text-muted-foreground text-xs">
@@ -245,6 +246,7 @@ export function TaskDetails({ task }: { task: BotTask }) {
           </div>
         </div>
       </Section>
+      <Separator />
       <Section title="Outputs">
         <ShortList
           empty={`Nothing made or changed${yet}.`}
@@ -252,6 +254,7 @@ export function TaskDetails({ task }: { task: BotTask }) {
           row={OutputRow}
         />
       </Section>
+      <Separator />
       <Section title="Sources">
         <ShortList
           empty={`Nothing read${yet}.`}
@@ -259,6 +262,7 @@ export function TaskDetails({ task }: { task: BotTask }) {
           row={SourceRow}
         />
       </Section>
+      {work.usedComputer ? <Separator /> : null}
       {work.usedComputer ? (
         <Section title="Computer">
           <ul className="grid">

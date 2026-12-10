@@ -82,18 +82,19 @@ function StarterSuggestionChoices({ onSelect, disabled = false }: Props) {
      * rather than with the composer's border. In a window narrower than the conversation column the
      * composer runs to the pane's edge, and with no inset the first task sat on that edge too, its
      * border lost in the pane's. `mb-3` is the app's gap between stacked controls; the 8px it had
-     * read as the row sitting on the composer.
+     * read as the row sitting on the composer. The tasks are the design's suggestions: 32px pills
+     * 8px apart, a hairline edge, 14px words.
      */
     <section
       aria-label="Starter tasks"
-      className="relative mb-3 w-full max-w-2xl px-3 [&>div]:gap-1 [&>div]:bg-transparent"
+      className="relative mb-3 w-full max-w-2xl px-3 [&>div]:gap-2 [&>div]:bg-transparent"
     >
       <CopilotChatSuggestionView
         suggestions={STARTER_SUGGESTIONS}
         suggestion={{
           disabled: disabled || sending,
           className:
-            "px-2 py-1 text-xs leading-4 text-muted-foreground bg-transparent",
+            "h-8 border-border bg-transparent px-2 py-1 text-muted-foreground text-sm leading-5",
         }}
         onSelectSuggestion={(_suggestion, index) => {
           void choose(index);

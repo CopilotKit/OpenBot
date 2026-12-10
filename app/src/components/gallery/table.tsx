@@ -18,7 +18,7 @@ function PlaceholderRow({
   heading?: boolean;
 }) {
   return (
-    <tr aria-hidden className={heading ? "bg-muted/50" : "even:bg-muted/20"}>
+    <tr aria-hidden className={heading ? "bg-muted" : undefined}>
       {byPosition(
         Array.from({ length: columns }, (_, position) => position),
       ).map(({ item: position, key }) => (
@@ -178,7 +178,7 @@ export function DataTable(props: Record<string, unknown>) {
           <caption className="sr-only">
             {title}. Select a column heading to sort.
           </caption>
-          <thead className="bg-muted/50 text-xs text-muted-foreground">
+          <thead className="bg-muted text-xs text-muted-foreground">
             <tr>
               {byPosition(columns).map(({ item: column, key }, index) => (
                 <th
@@ -222,10 +222,7 @@ export function DataTable(props: Record<string, unknown>) {
           </thead>
           <tbody className="divide-y divide-border">
             {ordered.map((row) => (
-              <tr
-                key={row.position}
-                className="even:bg-muted/20 hover:bg-muted/40"
-              >
+              <tr key={row.position} className="hover:bg-muted/40">
                 {byPosition(columns).map(({ key }, index) => (
                   <td
                     key={key}

@@ -2453,10 +2453,8 @@ export function Composer({
   const sendLabel = parking ? "Queue message" : "Send message";
   const callAction =
     draft.isEmpty && draft.attachments.length === 0 ? voiceCall : undefined;
-  const actionClassName = cn(
-    "rounded-full p-0",
-    compact ? "size-8 self-end" : "size-7",
-  );
+  // Every control in the box is a 36px icon button with a control's corner, as the design draws it.
+  const actionClassName = compact ? "self-end" : undefined;
   const primaryAction = canStop ? (
     <Button
       aria-label="Stop the Bot"
@@ -2464,7 +2462,7 @@ export function Composer({
       data-slot="composer-stop"
       data-testid="composer-stop"
       onClick={onStop}
-      size="icon"
+      size="icon-lg"
       type="button"
     >
       <IconPlayerStopFilled className="size-3" />
@@ -2482,7 +2480,7 @@ export function Composer({
       className={actionClassName}
       disabled={disabled || dictation.busy || !callAction.supported}
       onClick={callAction.onStart}
-      size="icon"
+      size="icon-lg"
       type="button"
     >
       <IconWaveform className="size-4" />
@@ -2493,7 +2491,7 @@ export function Composer({
       className={actionClassName}
       data-slot="composer-send"
       disabled={!canSend}
-      size="icon"
+      size="icon-lg"
       type="submit"
     >
       {spinsWhileSending && isSubmitting ? (
@@ -2595,7 +2593,7 @@ export function Composer({
     </p>
   ) : null;
 
-  // The transcript's 15px at a computer. On a touch screen 16px: iPhone Safari zooms the page into
+  // The transcript's 14px at a computer. On a touch screen 16px: iPhone Safari zooms the page into
   // a field set any smaller. At fractional zoom, WebKit can report a pixel of horizontal overflow
   // even when the text wraps. Keep PromptArea's vertical scrolling for long drafts.
   const inputClassName = cn(
@@ -2626,6 +2624,7 @@ export function Composer({
         <LiveDictationNotice dictation={dictation} />
         <form
           aria-busy={isBusy}
+          data-disabled={disabled ? "" : undefined}
           data-slot="composer"
           data-typing={draft.isEmpty ? undefined : ""}
           className={cn(
@@ -2637,7 +2636,7 @@ export function Composer({
              * A column: the attachment strip across the top, the message box under it, and the
              * controls row at the bottom.
              */
-            "flex flex-col px-3 py-3",
+            "flex flex-col p-4",
             MESSAGE_BOX_FRAME,
             className,
           )}
@@ -2689,7 +2688,7 @@ export function Composer({
                     // message has not lost the ability to attach, it has lost the message.
                     disabled={disabled}
                     onClick={() => fileInputRef.current?.click()}
-                    size="icon"
+                    size="icon-lg"
                     type="button"
                     variant="ghost"
                   >
@@ -2741,6 +2740,7 @@ export function Composer({
       <LiveDictationNotice dictation={dictation} />
       <form
         aria-busy={isBusy}
+        data-disabled={disabled ? "" : undefined}
         className={cn("overflow-hidden", MESSAGE_BOX_FRAME)}
         data-slot="composer"
         data-typing={draft.isEmpty ? undefined : ""}
@@ -2789,7 +2789,7 @@ export function Composer({
               {attachmentsEnabled ? (
                 <Button
                   aria-label="Attach a file"
-                  className="size-7 rounded-full p-0"
+                  size="icon-lg"
                   data-slot="composer-attach"
                   disabled={disabled}
                   onClick={() => fileInputRef.current?.click()}

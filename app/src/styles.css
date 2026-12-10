@@ -107,14 +107,14 @@
  * A Bot's reply in a conversation, set by shadcn/typeset (`replyMarkdownComponents` in
  * lib/markdown.tsx draws the prose bare so typeset reaches it). Tuned for a chat column: the
  * conversation's size, the one its messages and the composer use, on every window (typeset would set
- * it 1.125 times larger on a narrow one, an article's choice that a phone's chat does not need), the
- * leading and paragraph spacing of a long read, and headings on the chat's own smaller scale rather
- * than an article's.
+ * it 1.125 times larger on a narrow one, an article's choice that a phone's chat does not need), on
+ * the design's 20px line, the paragraph spacing of a long read, and headings on the chat's own
+ * smaller scale rather than an article's.
  */
 @layer components {
   .typeset-reply {
     --typeset-size: var(--text-conversation);
-    --typeset-leading: 1.7;
+    --typeset-leading: var(--text-conversation--line-height);
     --typeset-flow: 1em;
     font-size: var(--typeset-size);
   }
@@ -166,12 +166,29 @@
   .typeset-reply > * {
     margin-block: revert-layer;
   }
+
+  /*
+   * A list's second level, as the design's List item draws it: a numbered list's steps lettered
+   * ("a."), a bulleted list's points dashed ("–"). Here, past Streamdown's own list utilities.
+   */
+  .typeset-reply :is(ol, ul) ol {
+    list-style-type: lower-alpha;
+  }
+
+  .typeset-reply :is(ol, ul) ul {
+    list-style-type: "–\00a0\00a0";
+  }
 }
 
 /* Embedded code and tables keep to one surface in a conversation's reply. */
 [data-reply-prose] [data-streamdown="code-block"] {
   background: var(--card);
   gap: 0;
+  padding: 0;
+}
+
+/* A diff drawn as a code block is a `Card` around one: the card gives up its inset there too. */
+[data-reply-prose] [data-slot="card"]:has(> [data-streamdown="code-block"]) {
   padding: 0;
 }
 
@@ -701,42 +718,6 @@
     auto,
     100% 100%;
   mask-composite: intersect;
-}
-
-/*
- * The same pattern as a halo behind a Bot's orb at the top of a conversation, from the same tokens,
- * so swapping or turning off the empty-state pattern does the same here. It fades out from the
- * center instead of a corner, and is gone by the edge of its own box (`closest-side`), so the box's
- * square never shows. The intro leaves it room to reach that edge (`HALO_ROOM` in
- * conversation-intro.tsx).
- *
- * The dark theme's light pattern on a near-black ground stood out about 1.6 times as strongly as the
- * light theme's, and read as a block of pixels around the orb rather than a halo; it is drawn at 0.6
- * of the token's strength there so the two themes match. A skin's 0 is still 0.
- */
-.orb-pattern {
-  position: absolute;
-  inset: -40px;
-  z-index: -1;
-  pointer-events: none;
-  background-color: var(--empty-pattern-color);
-  opacity: var(--empty-pattern-opacity);
-  mask-image:
-    var(--empty-pattern),
-    radial-gradient(
-      circle closest-side,
-      #000 42%,
-      rgb(0 0 0 / 0.35) 78%,
-      transparent 100%
-    );
-  mask-repeat: repeat, no-repeat;
-  mask-size:
-    auto,
-    100% 100%;
-  mask-composite: intersect;
-}
-.dark .orb-pattern {
-  opacity: calc(var(--empty-pattern-opacity) * 0.6);
 }
 
 /*

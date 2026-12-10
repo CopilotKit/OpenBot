@@ -303,7 +303,8 @@ async function open(
 
 const LOGO = `figure[aria-label="Picture from the Bot: ${PICTURES.logo.name}"]`;
 const BANNER = `figure[aria-label="Picture from the Bot: ${PICTURES.banner.name}"]`;
-const SENT = `figure[aria-label="File from the Bot: ${PICTURES.chart.name}"]`;
+/** The card a sent file is drawn on (`Card`), around its figure. */
+const SENT = `[data-slot="card"]:has(> figure[aria-label="File from the Bot: ${PICTURES.chart.name}"])`;
 const MAKING = 'figure[aria-label="Making the image"]';
 const VERIFY = '[role="note"][aria-label="The image model needs verification"]';
 const REFUSED = '[role="note"][aria-label="The image model turned this down"]';

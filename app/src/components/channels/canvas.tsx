@@ -272,12 +272,12 @@ export function CanvasButton({
     <Button
       aria-expanded={open}
       aria-label={open ? "Close canvas" : "Open canvas"}
-      className={open ? "bg-foreground/5" : undefined}
+      className={open ? "bg-muted" : undefined}
       onClick={() => onOpenChange(!open)}
-      size="icon"
+      size="icon-xs"
       variant="ghost"
     >
-      <IconLayoutDashboard className="size-4.5" />
+      <IconLayoutDashboard className="size-4" />
     </Button>
   );
 }

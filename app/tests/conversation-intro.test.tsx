@@ -130,8 +130,8 @@ test("the orb is the large one, named once", () => {
   const view = draw(<ConversationIntro agent={expenseReview} />);
   const orb = view.getByRole("img");
   expect(orb.getAttribute("aria-label")).toBe("Expense Review");
-  // 96px, with the designers' silk folds.
-  expect(orb.style.width).toBe("96px");
+  // 64px, as the design's chat draws it, with the designers' silk folds.
+  expect(orb.style.width).toBe("64px");
   expect(orb.querySelector(".bot-orb-silk")).not.toBeNull();
 });
 

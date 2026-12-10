@@ -29,17 +29,6 @@
   "components/bot-profile/sharing.tsx": {
     "cornerStep": 2
   },
-  "components/browser/browser-bar.tsx": {
-    "corner": 1,
-    "text": 1,
-    "darkColor": 1
-  },
-  "components/browser/browser-screen.tsx": {
-    "corner": 1,
-    "shadow": 2,
-    "shadowStep": 1,
-    "darkColor": 1
-  },
   "components/browser/teach-steps.tsx": {
     "cornerStep": 2,
     "shadowStep": 2,
@@ -55,9 +44,6 @@
   "components/channels/composer/rejected-files.tsx": {
     "cornerStep": 1
   },
-  "components/channels/conversation-intro.tsx": {
-    "text": 1
-  },
   "components/channels/group-chat.tsx": {
     "cornerStep": 1
   },
@@ -70,15 +56,7 @@
   "components/channels/voice-chat-card.tsx": {
     "cornerStep": 1
   },
-  "components/computer/activity-log.tsx": {
-    "text": 3
-  },
-  "components/computer/computer-terminal.tsx": {
-    "cornerStep": 1,
-    "darkColor": 1
-  },
   "components/computer/computer-view.tsx": {
-    "cornerStep": 1,
     "shadowStep": 1
   },
   "components/computer/desktop-illustration.tsx": {
@@ -91,20 +69,10 @@
   },
   "components/computer/terminal-block.tsx": {
     "text": 1,
-    "darkColor": 2
+    "darkColor": 1
   },
   "components/decisions/decision-card.tsx": {
     "card": 1
-  },
-  "components/gallery/activity.tsx": {
-    "cornerStep": 2
-  },
-  "components/gallery/cards.tsx": {
-    "corner": 1,
-    "text": 1
-  },
-  "components/gallery/charts.tsx": {
-    "corner": 3
   },
   "components/gallery/frame.tsx": {
     "card": 1
@@ -185,7 +153,7 @@
     "cornerStep": 1
   },
   "components/tasks/task-thread.tsx": {
-    "cornerStep": 2,
+    "cornerStep": 1,
     "card": 3
   },
   "components/what-if/action-chips.tsx": {

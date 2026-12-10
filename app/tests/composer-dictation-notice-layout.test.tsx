@@ -308,8 +308,8 @@ describe.skipIf(!asked)("composer text at zoom", () => {
           };
         });
         expect(wrapped.overflowX).toBe("hidden");
-        expect(wrapped.font).toBe("15px");
-        expect(wrapped.line).toBe("22.5px");
+        expect(wrapped.font).toBe("14px");
+        expect(wrapped.line).toBe("20px");
         expect(wrapped.overflowWidth).toBeLessThanOrEqual(1);
         expect(wrapped.height).toBeGreaterThan(45);
 

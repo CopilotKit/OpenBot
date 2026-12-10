@@ -134,8 +134,8 @@ export function ActivityReportCard({
   if (state.status === "refused") {
     return (
       <GalleryFrame title={title ?? "Report"}>
-        <p className="text-sm text-destructive">Not shown</p>
-        <p className="mt-1 text-sm text-foreground/80">{state.reason}</p>
+        <p className="font-semibold text-destructive text-sm">Not shown</p>
+        <p className="mt-0.5 text-foreground/80 text-xs">{state.reason}</p>
       </GalleryFrame>
     );
   }
@@ -206,9 +206,9 @@ function ActivityChart({
             <span className="w-40 shrink-0 truncate text-xs text-muted-foreground">
               {nameFor(row.bot)}
             </span>
-            <span className="h-4 flex-1 overflow-hidden rounded bg-foreground/5">
+            <span className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
               <span
-                className="block h-full rounded"
+                className="block h-full rounded-full"
                 style={{
                   backgroundColor: seriesColour(index),
                   // Normalize to the busiest Bot so relative activity stays readable across ranges.

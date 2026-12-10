@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { useLayoutEffect, useState } from "react";
 import { ChannelAvatar } from "@/components/channels/avatar";
+import { CONVERSATION_HEADER_INSET } from "@/components/channels/conversation-header-inset";
 import {
   ConversationIntro,
   ConversationIntroPlaceholder,
@@ -91,17 +92,17 @@ function RouteComponent() {
   return (
     <div className="flex flex-col flex-1 min-h-0">
       <div
-        className="min-h-12 border-b border-border sticky top-0 flex flex-row flex-wrap items-center justify-between px-3 py-2 gap-2"
+        className={`min-h-12 border-b border-border sticky top-0 flex flex-row flex-wrap items-center justify-between py-2 gap-2 ${CONVERSATION_HEADER_INSET}`}
         data-slot="conversation-header"
       >
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-2">
           <SidebarToggle />
           {agentId ? (
-            <ChannelAvatar participantIds={[agentId]} size={22} />
+            <ChannelAvatar participantIds={[agentId]} size={28} />
           ) : null}
           <span
             className={cn(
-              "min-w-0 text-sm tracking-tight truncate",
+              "min-w-0 truncate font-medium text-sm",
               agentId ? null : "text-muted-foreground",
             )}
           >

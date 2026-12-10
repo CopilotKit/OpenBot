@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { useConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { botAppQueryOptions } from "@/lib/app-access/queries";
 import { useDeclaredBotId } from "@/lib/copilot/active-bot";
 import { failureSaid } from "@/lib/load-failure";
@@ -79,8 +80,8 @@ export function AnotherAccountCard({
   }, [connectedSince, waiting, stopWaiting]);
 
   return (
-    <div
-      className="my-2 flex w-full max-w-2xl flex-col gap-3 rounded-xl border border-border p-4"
+    <Card
+      className="my-2 flex w-full max-w-2xl flex-col gap-4 p-5"
       data-another-account={prompt.serverId}
       data-state={
         listing.isPending
@@ -92,18 +93,19 @@ export function AnotherAccountCard({
               : "only-one"
       }
     >
-      <div className="flex items-start gap-3">
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border">
+      {/* The design's horizontal card: the app's mark on a 44px tile, its name and the sentence. */}
+      <div className="flex items-center gap-3">
+        <div className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-muted">
           <PluginLogo logo={app.data?.logo} />
         </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <p className="font-medium text-sm">{name}</p>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <p className="font-semibold text-sm">{name}</p>
           {listing.isPending ? null : listing.error ? (
-            <p className="text-muted-foreground text-sm" role="alert">
+            <p className="text-muted-foreground text-xs" role="alert">
               {name}'s accounts couldn't be loaded. Try again in a moment.
             </p>
           ) : (
-            <p className="text-muted-foreground text-sm">
+            <p className="text-muted-foreground text-xs">
               {sentence(
                 name,
                 newest,
@@ -151,7 +153,7 @@ export function AnotherAccountCard({
         </div>
       ) : null}
       {tab.consentStep}
-    </div>
+    </Card>
   );
 }
 

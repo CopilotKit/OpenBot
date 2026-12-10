@@ -2,17 +2,24 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type * as React from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
-import { IconChevronRight } from "@/components/icons";
+import {
+  IconBell,
+  IconChevronRight,
+  IconMessage,
+  IconPlayerPause,
+} from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { BotNeedsYou } from "@/components/needs-you/board";
 import { DoneTasks, useNeedsYou } from "@/components/needs-you/needs-you";
 import { NotificationsOfferRow } from "@/components/notifications/notifications-offer-row";
 import { SharedAppNotice } from "@/components/plugins/shared-app-notice";
+import { Card } from "@/components/ui/card";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -73,25 +80,38 @@ export function BotProfileHeader({
         ? "Your Bot."
         : null;
   return (
-    <div className="mt-6 flex items-center gap-3">
-      <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={40} />
-      <div className="min-w-0">
-        {/* Up to three lines, so a phone shows the whole of a subtitle like the starter's. */}
-        {agent.title && (
-          <p className="line-clamp-3 text-pretty font-medium">
-            {shownSubtitle(agent.title)}
-          </p>
-        )}
-        <p className="line-clamp-2 text-muted-foreground text-sm">
-          {agent.roleDescription}
-        </p>
-        {whose ? (
-          <p className="text-muted-foreground text-sm" data-testid="bot-whose">
-            {whose}
-          </p>
-        ) : null}
+    /*
+     * A card, as Bots and Home draw a Bot: its orb, then what it is for in bold and what it does
+     * under it. One thing, so a `Card` (docs/app-guidelines.md, "The look"). In a narrow card (a
+     * phone) the orb sits above the words, which keep the card's whole width: beside a 64px orb a
+     * subtitle like the starter's ran past its three lines.
+     */
+    <Card className="@container mt-6 p-5">
+      <div className="flex flex-col items-start gap-3 @md:flex-row @md:items-center">
+        <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={64} />
+        <div className="flex min-w-0 flex-col gap-2">
+          {/* Up to three lines, so a phone shows the whole of a subtitle like the starter's. */}
+          {agent.title && (
+            <p className="line-clamp-3 text-pretty font-semibold">
+              {shownSubtitle(agent.title)}
+            </p>
+          )}
+          <div>
+            <p className="line-clamp-2 text-muted-foreground text-sm">
+              {agent.roleDescription}
+            </p>
+            {whose ? (
+              <p
+                className="text-muted-foreground text-sm"
+                data-testid="bot-whose"
+              >
+                {whose}
+              </p>
+            ) : null}
+          </div>
+        </div>
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -153,7 +173,14 @@ export function BotProfile({
               </p>
             ) : null}
             <PageRows>
+              {/*
+               * Each setting's row carries its icon on a tile, as the design draws a Bot's page: the
+               * glyphs are the design's, the tile is `ItemMedia`'s.
+               */}
               <Item size="sm">
+                <ItemMedia variant="icon">
+                  <IconPlayerPause />
+                </ItemMedia>
                 <ItemContent>
                   {/* On means working, the way a responsibility's Active switch reads: titled "Paused",
                     the row showed the word "Paused" beside a switch that was off for a running Bot. */}
@@ -178,6 +205,9 @@ export function BotProfile({
               </Item>
               <Separator />
               <Item size="sm">
+                <ItemMedia variant="icon">
+                  <IconBell />
+                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Notifications</ItemTitle>
                   <ItemDescription>
@@ -233,6 +263,9 @@ export function BotProfile({
                 render={<Link to="/channel/new" search={{ agent: agent.id }} />}
                 size="sm"
               >
+                <ItemMedia variant="icon">
+                  <IconMessage />
+                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Message {agent.name}</ItemTitle>
                   <ItemDescription>Start a conversation.</ItemDescription>

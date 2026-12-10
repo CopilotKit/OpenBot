@@ -8,12 +8,9 @@ import { useComputerInUse } from "./use-computer-in-use";
 export function ComputerControlButton({
   computerId,
   onTakeControl,
-  prominent = false,
 }: {
   computerId: string;
   onTakeControl?: () => void;
-  /** Take control drawn solid rather than outlined: where it is the one action offered, over the Bot's screen. */
-  prominent?: boolean;
 }) {
   const { control, busy, problem, change, someoneElse } =
     useComputerControl(computerId);
@@ -21,9 +18,9 @@ export function ComputerControlButton({
   const human = control?.holder === "human" && !someoneElse;
   return (
     <div className="flex flex-col items-start gap-1">
+      {/* As the design draws the wheel: Take control a quieter button, Hand back the main one. */}
       <Button
-        size="sm"
-        variant={human || prominent ? "default" : "outline"}
+        variant={human ? "default" : "secondary"}
         disabled={busy || !control || control.transitioning || someoneElse}
         aria-busy={busy || control?.transitioning}
         onClick={async () => {
@@ -112,23 +109,23 @@ export function ComputerChatControls({
     <Button
       aria-expanded={open}
       aria-label={open ? "Close Computer" : "Open Computer"}
-      className={open ? "relative bg-foreground/5" : "relative"}
+      className={open ? "relative bg-muted" : "relative"}
       disabled={!computerId}
       onClick={() => onOpenChange(!open)}
-      size="icon"
+      size="icon-xs"
       variant="ghost"
     >
-      <IconDeviceDesktop className="size-4.5" />
+      <IconDeviceDesktop className="size-4" />
       {needsYou ? (
         <span
           aria-label="Needs you"
-          className="absolute top-1 right-1 size-2 rounded-full bg-warning ring-2 ring-background"
+          className="absolute -top-1 -right-1 size-2.5 rounded-full bg-warning ring-2 ring-background"
           role="img"
         />
       ) : inUse && !open ? (
         <span
           aria-label="In use"
-          className="absolute top-1 right-1 size-2 rounded-full bg-success ring-2 ring-background motion-safe:animate-pulse"
+          className="absolute -top-1 -right-1 size-2.5 rounded-full bg-success ring-2 ring-background motion-safe:animate-pulse"
           role="img"
         />
       ) : null}

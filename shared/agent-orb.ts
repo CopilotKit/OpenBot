@@ -19,18 +19,24 @@ export type AgentOrbColors = {
 };
 
 /**
- * Higher chroma than the original pastels.
+ * The designers' orb (Figma, OpenBot (MASTER): "Orb", color=turquoise, 8185:30779) in the moving
+ * mesh's terms: pink at the top left, lavender and periwinkle through the middle, sky blue to
+ * cyan at the foot, on a pale lilac ground.
  *
- * The first palette sat at chroma 0.12–0.15, which washes out once the mesh is
- * blurred and the dot pattern is overlaid on top. Pushing to ~0.2 and adding a
- * saturate() pass to the mesh is what makes the colour survive all that.
+ * The mesh does not draw its stops as given. Its blur, `contrast()` and `saturate(1.4)`, and the
+ * pale dots laid over it in `overlay`, push every stop lighter and brighter: a sky blue comes out
+ * cyan, a light pastel comes out nearly white. So these are the stops that come out as the
+ * design's colors once the orb has drawn them, darker and calmer than the colors you see, and the
+ * blue sits toward violet so it stays blue. Matched across a whole turn of the mesh at 28, 64 and
+ * 96px: a lighter set reads closer in the sidebar's 28px but washes the larger orbs out to white.
+ * app/tests/openbot-mark.test.tsx holds the orb at rest to the design's colors.
  */
 export const AGENT_ORB_COLORS: AgentOrbColors = {
-  bg: "oklch(92% 0.03 300)",
-  c1: "oklch(68% 0.21 350)", // Pink
-  c2: "oklch(70% 0.18 210)", // Blue
-  c3: "oklch(66% 0.2 285)", // Violet
-  c4: "oklch(72% 0.19 325)", // Magenta, the fourth stop for variety
+  bg: "oklch(95% 0.03 310)",
+  c1: "oklch(70% 0.15 320)", // Pink
+  c2: "oklch(58% 0.15 268)", // Periwinkle, drawn twice: the orb's main color
+  c3: "oklch(62% 0.15 288)", // Lavender
+  c4: "oklch(62% 0.14 238)", // Sky blue, which the mesh lights to cyan
 };
 
 const SIZE_THRESHOLD_SMALL = 50;

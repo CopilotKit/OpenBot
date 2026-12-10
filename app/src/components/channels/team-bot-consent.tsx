@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { failureSaid } from "@/lib/load-failure";
 import {
   type TeamBotConsentDecision,
@@ -30,8 +31,8 @@ export function TeamBotConsentCard({
       { onSuccess: () => setChosen(decision) },
     );
   return (
-    <div
-      className="flex flex-col gap-2 rounded-lg border border-border p-3 text-sm"
+    <Card
+      className="flex flex-col gap-3 p-5 text-sm"
       data-team-bot-consent={serverId}
     >
       <p>{message}</p>
@@ -85,6 +86,6 @@ export function TeamBotConsentCard({
           {failureSaid(answer.error)}
         </p>
       ) : null}
-    </div>
+    </Card>
   );
 }

@@ -143,7 +143,8 @@ test("the window's address bar says where the Bot's browser is: the site, then t
   const host = await view.findByText("shop.example.com");
   const bar = host.closest("figcaption");
   expect(bar).not.toBeNull();
-  expect(bar?.textContent).toBe("shop.example.com/orders?id=7");
+  // The address, read as one: the site, then the rest. The row also says the Bot is acting on it.
+  expect(host.parentElement?.textContent).toBe("shop.example.com/orders?id=7");
   // Where it is, not whose it is: the name gives way to the address once there is one.
   expect(within(bar as HTMLElement).queryByText("Sales")).toBeNull();
 });

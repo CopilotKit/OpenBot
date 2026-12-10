@@ -595,6 +595,12 @@ test("a search asks the server and finds a Bot past the first page", async () =>
   await view.findByText("Shared 029");
   expect(view.queryByText("Needle")).toBeNull();
   const box = () => view.getByRole("searchbox", { name: "Search Bots" });
+  // The design's search field: the magnifier before the words, as every search with one draws it.
+  expect(
+    box()
+      .closest('[data-slot="input-group"]')
+      ?.querySelector('[data-slot="input-group-addon"] svg'),
+  ).toBeTruthy();
   await person.type(box(), "needle");
   expect(await view.findByText("Needle")).toBeTruthy();
   // The hidden Bot it found, under Hidden, where a person who hid it looks.
@@ -668,6 +674,13 @@ function namesIn(view: ReturnType<typeof draw>, title: string): string[] {
     (each) => each.textContent === title,
   );
   const section = heading?.closest("section");
+  // Each Bot is a card, a link to its page, in the section's order; its name is the card's title.
+  const cards = [...(section?.querySelectorAll('a[href^="/bots/"]') ?? [])];
+  if (cards.length > 0)
+    return cards.map(
+      (card) => card.querySelector("[title]")?.getAttribute("title") ?? "",
+    );
+  // A section of rows (the conversations a search found): each row's title.
   return [...(section?.querySelectorAll('[data-slot="item-title"]') ?? [])].map(
     (each) => each.textContent ?? "",
   );

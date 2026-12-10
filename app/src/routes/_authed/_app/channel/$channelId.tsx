@@ -21,6 +21,7 @@ import {
 import { CanvasPanel } from "@/components/channels/canvas-panel";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { ConversationActions } from "@/components/channels/conversation-actions";
+import { CONVERSATION_HEADER_INSET } from "@/components/channels/conversation-header-inset";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
 import { useCardsFirst } from "@/components/computer/use-cards-first";
@@ -271,11 +272,11 @@ function RouteComponent() {
           <div className="flex flex-col">
             <div
               // A container, so what sits beside the name can give way to it when the header is narrow.
-              className="@container/conversation-header min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2"
+              className={`@container/conversation-header min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between py-2 gap-2 ${CONVERSATION_HEADER_INSET}`}
               data-slot="conversation-header"
             >
               {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
-              <div className="flex min-w-0 flex-1 items-center gap-1.5">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
                 <SidebarToggle />
                 <motion.div
                   animate={{ opacity: 1 }}
@@ -289,7 +290,7 @@ function RouteComponent() {
                 >
                   <ChannelAvatar
                     participantIds={named?.agentIds ?? []}
-                    size={22}
+                    size={28}
                   />
                 </motion.div>
                 <motion.span
@@ -298,7 +299,7 @@ function RouteComponent() {
                       ? { opacity: 1 }
                       : { opacity: 1, transform: "translateY(0px)" }
                   }
-                  className="min-w-0 text-sm tracking-tight truncate"
+                  className="min-w-0 truncate font-medium text-sm"
                   title={named?.name}
                   initial={
                     !headingEnters
@@ -321,17 +322,17 @@ function RouteComponent() {
                   <ImportedFromBadge importedFrom={channel.data.importedFrom} />
                 ) : null}
               </div>
-              <div className="flex shrink-0 flex-row gap-1.5">
+              <div className="flex shrink-0 flex-row items-center gap-5">
                 {task ? (
                   <Button
                     aria-label="Task details"
                     aria-pressed={isShowingDetails}
-                    className={isShowingDetails ? "bg-foreground/5" : undefined}
+                    className={isShowingDetails ? "bg-muted" : undefined}
                     onClick={() => show(isShowingDetails ? null : "details")}
                     variant="ghost"
-                    size="icon"
+                    size="icon-xs"
                   >
-                    <IconListDetails className="size-4.5" />
+                    <IconListDetails className="size-4" />
                   </Button>
                 ) : null}
                 <CanvasButton
@@ -349,13 +350,13 @@ function RouteComponent() {
                 <Button
                   aria-label="This conversation's Bot"
                   aria-pressed={isSettingsOpen}
-                  className={isSettingsOpen ? "bg-foreground/5" : undefined}
+                  className={isSettingsOpen ? "bg-muted" : undefined}
                   disabled={agentId === undefined}
                   onClick={() => show(isSettingsOpen ? null : "settings")}
                   variant="ghost"
-                  size="icon"
+                  size="icon-xs"
                 >
-                  <IconSettings className="size-4.5" />
+                  <IconSettings className="size-4" />
                 </Button>
               </div>
             </div>

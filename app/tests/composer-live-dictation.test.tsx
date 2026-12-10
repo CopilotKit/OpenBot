@@ -152,7 +152,9 @@ for (const compact of [true, false]) {
     await waitFor(() =>
       expect(box().textContent).toBe("Existing draft book a table for two"),
     );
-    expect(view.getByRole("button", { name: "Stop dictation" })).toBeDefined();
+    const stop = view.getByRole("button", { name: "Stop dictation" });
+    // On the design's pale blue, the `secondary` fill, while it listens.
+    expect(stop.className).toContain("bg-secondary");
     expect(
       view.queryByRole("button", { name: "Dictate a message" }),
     ).toBeNull();

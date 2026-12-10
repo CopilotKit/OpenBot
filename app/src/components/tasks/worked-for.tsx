@@ -352,13 +352,19 @@ function WorkLine({
          * doing, and a step on the person's Windows computer is reported from it (above).
          */
         drawnWhenOpened
+        /*
+         * The apps it used, by their logos, which say something the words don't. While it runs, the
+         * kinds of steps it is taking when it uses no app. Done, a turn that used no app reads as
+         * the design's status line above the answer: its words alone, 12px.
+         */
         icon={
           apps.length ? (
             <WorkAppIcons names={apps} />
-          ) : (
+          ) : running ? (
             <WorkStepIcons items={work.rows.map((row) => row.item)} />
-          )
+          ) : undefined
         }
+        small={!running}
         /*
          * THE ONE APP, NAMED. "Worked through 2 steps" beside Google Calendar's logo said which app
          * only to someone who knew the logo, and its rows don't name it in words (`AppMark`). Where

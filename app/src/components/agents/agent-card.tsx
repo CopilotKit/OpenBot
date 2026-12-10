@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { IconArrowRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
@@ -8,9 +9,12 @@ import type { AgentProfile } from "@/lib/agents/queries";
 export function AgentCard({
   agent,
   appearance = "compact",
+  badge,
 }: {
   agent: AgentProfile;
   appearance?: "compact" | "row";
+  /** On the row's right: how many things from it wait on the person, on Bots. */
+  badge?: ReactNode;
 }) {
   if (appearance === "row") {
     return (
@@ -31,6 +35,7 @@ export function AgentCard({
             {agent.roleDescription}
           </span>
         </div>
+        {badge ? <div className="ml-auto shrink-0">{badge}</div> : null}
       </Card>
     );
   }

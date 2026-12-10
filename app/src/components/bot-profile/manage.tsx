@@ -1,6 +1,13 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { IconChevronRight } from "@/components/icons";
+import {
+  IconChevronRight,
+  IconCopy,
+  IconEyeOff,
+  IconPin,
+  IconRefresh,
+  IconTrash,
+} from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,6 +24,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -206,6 +214,9 @@ export function ManageSection({
       ) : null}
       <PageRows>
         <Item size="sm">
+          <ItemMedia variant="icon">
+            <IconPin />
+          </ItemMedia>
           <ItemContent>
             <ItemTitle>Pinned</ItemTitle>
             <ItemDescription>
@@ -229,6 +240,9 @@ export function ManageSection({
         </Item>
         <Separator />
         <Item size="sm">
+          <ItemMedia variant="icon">
+            <IconEyeOff />
+          </ItemMedia>
           <ItemContent>
             <ItemTitle>Hidden</ItemTitle>
             <ItemDescription>
@@ -264,6 +278,9 @@ export function ManageSection({
           }
           size="sm"
         >
+          <ItemMedia variant="icon">
+            <IconCopy />
+          </ItemMedia>
           <ItemContent>
             <ItemTitle>Duplicate</ItemTitle>
             <ItemDescription>
@@ -276,6 +293,9 @@ export function ManageSection({
           render={<button onClick={() => setResetOpen(true)} type="button" />}
           size="sm"
         >
+          <ItemMedia variant="icon">
+            <IconRefresh />
+          </ItemMedia>
           <ItemContent>
             <ItemTitle>Reset</ItemTitle>
             <ItemDescription>
@@ -298,6 +318,9 @@ export function ManageSection({
               }
               size="sm"
             >
+              <ItemMedia variant="icon">
+                <IconTrash />
+              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Delete</ItemTitle>
                 <ItemDescription>

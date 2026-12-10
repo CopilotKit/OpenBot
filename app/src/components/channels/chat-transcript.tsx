@@ -1629,6 +1629,15 @@ function ResponsibilityFiring({
  * It is also what keeps the entrance honest — no remount means no replay of the fade.
  */
 /**
+ * The toolbar under a message (Copy, and what sits beside it), small: 24px buttons with 16px
+ * icons, the size of the conversation header's actions, and the first icon on the words' left edge.
+ * Its row is kept whether or not it shows, so it is what stands between two messages beside the
+ * column's 16px: 4px above it, 24px of it. CopilotKit's own toolbar, on the Bot chat page, is 36px.
+ */
+const MESSAGE_TOOLBAR =
+  "[&_button]:size-6 [&_svg]:size-4 [&_[data-testid=copilot-assistant-toolbar]]:-ml-1";
+
+/**
  * Shown when the pointer is over the message, or the keyboard is in it. A screen with no hover (a
  * phone, a tablet) shows it always: there is no pointer to bring it out with.
  */
@@ -1657,7 +1666,12 @@ function ReplyActions({
   return (
     <div
       aria-hidden={settled ? undefined : true}
-      className={cn("mt-3", !settled && "invisible", !newestReply && ON_HOVER)}
+      className={cn(
+        "mt-1",
+        MESSAGE_TOOLBAR,
+        !settled && "invisible",
+        !newestReply && ON_HOVER,
+      )}
       data-reply-actions=""
       inert={!settled}
     >
@@ -1799,13 +1813,15 @@ const TranscriptMessage = memo(function TranscriptMessage({
           */}
           <Bubble
             align={align}
-            variant={isUser ? "muted" : "ghost"}
+            variant={isUser ? "secondary" : "ghost"}
             className={isUser ? undefined : "w-full"}
           >
             <BubbleContent
               className={cn(
                 "text-(length:--text-conversation)/(--text-conversation--line-height)",
-                !isUser && "w-full",
+                // The person's bubble, as the design draws it: the card's corner, squared where it
+                // points at the person, and 12px of room on every side.
+                isUser ? "rounded-lg rounded-tr-none p-3" : "w-full",
               )}
             >
               {isUser ? (
@@ -1894,15 +1910,20 @@ const TranscriptMessage = memo(function TranscriptMessage({
           {isUser && said.trim() !== "" ? (
             <div
               // As wide as its button and pushed right: the SDK's toolbar fills what it is given.
-              className={cn("mt-1 ml-auto w-fit", ON_HOVER)}
+              className={cn(
+                "mt-1 ml-auto w-fit -mr-1",
+                MESSAGE_TOOLBAR,
+                "[&_[data-testid=copilot-assistant-toolbar]]:ml-0",
+                ON_HOVER,
+              )}
               data-slot="own-message-copy"
             >
               <ReplyToolbar messageId={messageId} text={said} />
             </div>
           ) : null}
           {/*
-           * The Bot chat page's own toolbar, under a finished reply: Copy, as it has there, and as
-           * far below the last line as it sits there (a paragraph's space).
+           * The Bot chat page's own toolbar, under a finished reply: Copy, as it has there, drawn
+           * small and close under the last line, so two messages stay close (`MESSAGE_TOOLBAR`).
            *
            * Its room is kept while the reply is still being written, unseen and out of reach, so the
            * reply does not move when its turn ends and the toolbar shows: the transcript holds a
@@ -1959,6 +1980,7 @@ const MakeArtifactAction = memo(function MakeArtifactAction({
       aria-hidden={settled ? undefined : true}
       className={cn(
         "mt-1",
+        MESSAGE_TOOLBAR,
         !settled && "invisible",
         settled && !newest && ON_HOVER,
       )}
@@ -2093,6 +2115,15 @@ export const TranscriptBotFiles = memo(function TranscriptBotFiles({
  * LEFT edge, under the person's own right-aligned bubble, reading as though the Bot had sent them.
  * `Bubble` escapes this because it carries its own `group-data-[align=end]/message:self-end`.
  */
+/**
+ * A file in a message, as the design draws one: a 240px bubble in the person's own colour with the
+ * file's icon, its name over its kind and size, and its buttons at the end. A grid, so the icon and
+ * the buttons, which sit in one row of their own in the markup, take the ends of the line and the
+ * words the middle.
+ */
+const FILE_TILE =
+  "grid w-60 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 rounded-lg bg-secondary p-3";
+
 function AttachmentTiles({
   attachments,
   className,
@@ -2117,7 +2148,7 @@ function AttachmentTiles({
 }
 
 /**
- * One tile in that row, and all three shapes are the same size on purpose.
+ * One tile in that row, and all three shapes are the same width on purpose.
  *
  * A document used to draw as a `ToolLine`, which was the right call while an attachment was a row
  * of its own: that component is one line for one thing a Bot did, and a filename beside a label is
@@ -2162,15 +2193,15 @@ function NotInExportTile({
   const name = filename ?? "Untitled file";
   return (
     <div
-      className="flex h-32 w-44 flex-col justify-between rounded-xl border border-border border-dashed bg-muted/40 p-3"
+      className="flex w-60 items-center gap-2 rounded-lg border border-border border-dashed p-3"
       role="note"
     >
       <FileTypeIcon
-        className="size-6 text-muted-foreground"
+        className="size-6 shrink-0 text-muted-foreground"
         mimeType={claimedTypeOfName(name)}
       />
-      <div className="min-w-0">
-        <p className="truncate font-medium text-sm" title={filename}>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm" title={filename}>
           {name}
         </p>
         <p className="line-clamp-2 text-muted-foreground text-xs">
@@ -2235,10 +2266,10 @@ function StoredAttachmentTile({ attachment }: { attachment: SentAttachment }) {
        * name — is what says the file is gone when the reader reaches it.
        */
       <div
-        className="flex min-h-32 w-44 flex-col justify-center gap-2 rounded-xl border border-destructive border-dashed p-3 text-destructive"
+        className="flex w-60 items-center gap-2 rounded-lg border border-destructive border-dashed p-3 text-destructive"
         role="note"
       >
-        <IconAlertTriangle className="size-6" />
+        <IconAlertTriangle className="size-6 shrink-0" />
         <p className="text-sm [overflow-wrap:anywhere]">
           {unavailableSentence(filename)}
         </p>
@@ -2258,17 +2289,17 @@ function StoredAttachmentTile({ attachment }: { attachment: SentAttachment }) {
       ? kindLabel(attachment.mimeType, name)
       : undefined;
     return (
-      <div className="flex h-32 w-44 flex-col justify-between rounded-xl border border-border bg-muted/40 p-3">
-        <div className="flex items-start justify-between gap-2">
+      <div className={FILE_TILE}>
+        <div className="contents">
           <FileTypeIcon
-            className="size-6 text-muted-foreground"
+            className="col-start-1 row-start-1 size-6"
             mimeType={
               isDiffFile(name, attachment.mimeType)
                 ? "text/x-diff"
                 : attachment.mimeType
             }
           />
-          <div className="flex gap-1">
+          <div className="col-start-3 row-start-1 flex gap-1">
             {/* A diff opens as the change itself; the tile is too small to draw one. */}
             {isDiffFile(name, attachment.mimeType) ? (
               <AttachedDiffButton
@@ -2295,9 +2326,9 @@ function StoredAttachmentTile({ attachment }: { attachment: SentAttachment }) {
             </Button>
           </div>
         </div>
-        <div className="min-w-0">
+        <div className="col-start-2 row-start-1 min-w-0">
           {/* `title` because the tile is fixed-width and a long name is cut, not wrapped. */}
-          <p className="truncate font-medium text-sm" title={filename}>
+          <p className="truncate text-sm" title={filename}>
             {name}
           </p>
           {/*
@@ -2348,7 +2379,7 @@ function StoredAttachmentTile({ attachment }: { attachment: SentAttachment }) {
     <AttachmentLightbox filename={filename} url={address}>
       <img
         alt={filename ? `Attachment: ${filename}` : "Attachment"}
-        className="size-32 rounded-xl object-cover"
+        className="h-50 w-60 rounded-lg object-cover"
         decoding="async"
         onError={() => setFailedToLoad(true)}
         src={address}
@@ -2392,10 +2423,10 @@ function PictureFileTile({
   const name = filename ?? "Untitled file";
   const kind = facts?.mimeType ? kindLabel(facts.mimeType, name) : "Image";
   return (
-    <div className="flex h-32 w-44 flex-col justify-between rounded-xl border border-border bg-muted/40 p-3">
-      <div className="flex items-start justify-between gap-2">
-        <IconPhoto aria-hidden className="size-6 text-muted-foreground" />
-        <div className="flex gap-1">
+    <div className={FILE_TILE}>
+      <div className="contents">
+        <IconPhoto aria-hidden className="col-start-1 row-start-1 size-6" />
+        <div className="col-start-3 row-start-1 flex gap-1">
           {openable ? (
             <AttachmentLightbox
               filename={name}
@@ -2422,9 +2453,9 @@ function PictureFileTile({
           </Button>
         </div>
       </div>
-      <div className="min-w-0">
+      <div className="col-start-2 row-start-1 min-w-0">
         {/* `title` because the tile is fixed-width and a long name is cut, not wrapped. */}
-        <p className="truncate font-medium text-sm" title={name}>
+        <p className="truncate text-sm" title={name}>
           {name}
         </p>
         <p className="truncate text-muted-foreground text-xs">
@@ -3945,7 +3976,7 @@ export function ChatTranscript({
     return (
       <div className="flex size-full min-h-0 flex-col overflow-hidden">
         <div
-          className={cn("flex flex-col gap-6 py-6", column)}
+          className={cn("flex flex-col gap-4 py-6", column)}
           data-transcript-column
         >
           <RestoringTranscript />
@@ -4249,10 +4280,10 @@ export function ChatTranscript({
         {/*
          * Inside the message's own row, not a row of its own: the scroller counts its rows by
          * position, and a row added beside a message would read as a new one arriving. The gap is
-         * the column's own (`gap-6`), so it sits as the live notice does.
+         * the column's own (`gap-4`), so it sits as the live notice does.
          */}
         {refusal !== undefined ? (
-          <div className="mt-6">
+          <div className="mt-4">
             <Stopped
               notice={item.id === noticeUnder ? stoppedNotice : undefined}
               reason={{ message: refusal }}
@@ -4292,7 +4323,8 @@ export function ChatTranscript({
                 >
                   <MessageScrollerContent
                     aria-busy={busy}
-                    className={cn("py-6", column)}
+                    // 16px between messages, as the design's chat spaces them.
+                    className={cn("gap-4 py-6", column)}
                     data-transcript-column
                     spacerClassName="order-2"
                   >
@@ -4367,7 +4399,7 @@ export function ChatTranscript({
                      * hoisting the queue out of `MessageScrollerContent` into a sibling region — the
                      * cleanest END STATE, since a parked message is genuinely not a log entry — puts it
                      * outside a column that is `min-h-full`, so it lands below the fold on a short
-                     * transcript, outside the `gap-6` rhythm, and outside the spacer's height arithmetic.
+                     * transcript, outside the `gap-4` rhythm, and outside the spacer's height arithmetic.
                      * Paying it properly means the scroller identifying new rows by identity rather than by
                      * position, which is the library's to change and is worth asking for.
                      */}
