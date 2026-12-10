@@ -1,0 +1,10 @@
+data: {"choices":[{"delta":{"extra_content":{"google":{"thought":true}},"role":"assistant"},"index":0}],"created":1796920452,"id":"hNQaa_CYBPi4jdoPioqGkA0","model":"gemma-4-31b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"The weather in Paris is currently sunny and 21°C","role":"assistant"},"index":0}],"created":1796920452,"id":"hNQaa_CYBPi4jdoPioqGkA0","model":"gemma-4-31b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":".","role":"assistant"},"index":0}],"created":1796920452,"id":"hNQaa_CYBPi4jdoPioqGkA0","model":"gemma-4-31b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"role":"assistant"},"finish_reason":"stop","index":0}],"created":1796920452,"id":"hNQaa_CYBPi4jdoPioqGkA0","model":"gemma-4-31b-it","object":"chat.completion.chunk"}
+
+data: [DONE]
+
