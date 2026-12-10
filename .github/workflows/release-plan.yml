@@ -1,0 +1,42 @@
+name: Release plan
+
+# The release in flight lists the pull requests it waits on in .github/release-plan.json (the
+# release builder writes it). A listed pull request's runs take the reserved runner
+# (scripts/release-critical.ts reads the plan from main when a run starts). When the plan changes,
+# this restarts each listed open pull request's unfinished runs, so they move to the reserved runner
+# now rather than at their next push. A re-run replays its run's original event, so it is the
+# release-critical step's own read of main's plan that moves it.
+on:
+  push:
+    branches: [main]
+    paths: [.github/release-plan.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-plan
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: restart the listed pull requests' runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10 # a few API calls, and up to two minutes per run waiting for its cancel
+    permissions:
+      contents: read
+      # To stop and re-run the listed pull requests' runs.
+      actions: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      - name: Restart the listed pull requests' unfinished runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/release-critical.ts rerun

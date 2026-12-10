@@ -105,6 +105,8 @@ jobs:
       ignored_only: ${{ steps.decide.outputs.ignored_only }}
       # A pull request's narrowed suite: `tests (changed files)` runs `bun test --changed=<it>`.
       changed_base: ${{ steps.decide.outputs.changed_base }}
+      # Release-critical: the 16-core jobs take the reserved runner (scripts/release-critical.ts).
+      priority: ${{ steps.class.outputs.priority }}
     steps:
       # A pull request's or a merge group's history, without file contents (a diff of names needs only
       # the trees); any other event needs none.
@@ -143,6 +145,15 @@ jobs:
           # main's own run of the same push.
           WORKFLOW_NAME: ${{ github.workflow }}
         run: bun scripts/ci-changes.ts ci
+      # Whether this pull request is release-critical (scripts/release-critical.ts): listed in the
+      # release plan on its base branch, or labelled `release` or `release-blocker` now. Read when the
+      # run starts, so a re-run sees a plan or label added since. Its 16-core jobs then take the
+      # reserved runner.
+      - id: class
+        name: Runner class
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/release-critical.ts
       # The tests set aside, read here once for the run with one request, and handed to each test
       # job, whose steps hold no token (scripts/flaky-tests.ts). A read that fails, a rate limit
       # included, sets nothing aside with a warning and never fails this job.
@@ -478,7 +489,7 @@ jobs:
     # release, main, the merge queue and a pull request labelled `release` or `release-blocker` the
     # reserved runner named by the repository variable OPENBOT_PRIORITY_RUNNER, which no other pull
     # request can take; every other run the shared 16-core pool. Unset, everything stays on the pool.
-    runs-on: &pool-linux "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER || 'openbot-ubuntu-16core' }}"
+    runs-on: &pool-linux "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (needs.changes.outputs.priority == 'true' || github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER || 'openbot-ubuntu-16core' }}"
     timeout-minutes: 20 # usually about 4 minutes
     permissions:
       contents: read
@@ -1311,7 +1322,7 @@ jobs:
     name: startup (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.startup == 'true' && !github.event.pull_request.draft
-    runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER_WINDOWS || 'openbot-windows-16core') || matrix.os }}
+    runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || (needs.changes.outputs.priority == 'true' || github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER_WINDOWS || 'openbot-windows-16core') || matrix.os }}
     timeout-minutes: 15 # usually about a minute; room for a macOS runner to arrive
     permissions:
       contents: read

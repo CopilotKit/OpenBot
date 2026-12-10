@@ -575,6 +575,12 @@ export const ALLOWED: Allowed[] = [
     why: "GitHub's API, for the open flaky-test issues that set a test aside, never OpenBot's server",
   },
   {
+    file: "scripts/release-critical.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "GitHub's API, for the release plan on main, a pull request's labels and its runs, never OpenBot's server",
+  },
+  {
     file: "scripts/flaky-tests-watch.ts",
     what: "fetch()",
     rule: "third-party",

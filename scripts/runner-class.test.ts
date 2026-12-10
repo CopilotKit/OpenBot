@@ -375,8 +375,9 @@ function runners(
   job: Job,
   run: Run,
   vars: Record<string, string>,
+  needs: Record<string, unknown> = {},
 ) {
-  const c = { run, file, vars };
+  const c = { run, file, vars, needs };
   return legs(job, c).legs.map((matrix) => {
     const value = evaluate(job["runs-on"], { ...c, matrix });
     return Array.isArray(value) ? value.join(",") : String(value);
@@ -443,6 +444,57 @@ describe("release and blocking runs take the reserved runner", () => {
         })),
       );
     }
+  });
+});
+
+/**
+ * A pull request the release plan lists, or one labelled since its run's event, is release-critical
+ * by its `changes` job's read when the run starts (scripts/release-critical.ts), not by its event:
+ * every 16-core job that waits on that job follows it.
+ */
+describe("a pull request the release plan lists takes the reserved runner, with no label", () => {
+  const decided = (priority: string) => ({
+    changes: { result: "success", outputs: { priority } },
+  });
+  const following = poolJobs.filter(
+    ([file, , job]) =>
+      "pull_request" in triggers(file) &&
+      [job.needs ?? []].flat().includes("changes"),
+  );
+
+  test("CI's and Desktop's 16-core jobs follow it", () => {
+    const ids = following.map(([file, id]) => `${file}:${id}`);
+    for (const id of [
+      "ci.yml:test",
+      "ci.yml:app-browser",
+      "ci.yml:startup",
+      "desktop.yml:live",
+    ])
+      expect(ids).toContain(id);
+  });
+
+  test.each(
+    following.map(([file, id, job]) => [`${file}: ${id}`, file, job] as const),
+  )("%s", (_, file, job) => {
+    const listed = runners(file, job, READY, VARIABLES, decided("true"));
+    const shared = runners(file, job, READY, {}, decided("true"));
+    expect(listed).toEqual(
+      shared.map((runner) =>
+        runner in SHARED ? RESERVED[SHARED[runner]] : runner,
+      ),
+    );
+    // Unlisted, the same pull request keeps the shared pool.
+    for (const runner of runners(file, job, READY, VARIABLES, decided("false")))
+      expect(runner).not.toMatch(/^reserved-/);
+    // A fork's pull request keeps a standard runner whatever the plan says.
+    for (const runner of runners(
+      file,
+      job,
+      pullRequest("a fork", { from: "someone/OpenBot" }),
+      VARIABLES,
+      decided("true"),
+    ))
+      expect(runner).not.toMatch(/^reserved-|16core/);
   });
 });
 

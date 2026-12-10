@@ -50,9 +50,13 @@ jobs:
       # To read which jobs passed on earlier commits, and to cancel this run at its first failure
       # (.github/actions/stop-on-failure).
       actions: write
+      # To read the pull request's labels now (scripts/release-critical.ts).
+      issues: read
     outputs:
       core: ${{ steps.decide.outputs.core }}
       app: ${{ steps.decide.outputs.app }}
+      # Release-critical: the 16-core jobs take the reserved runner (scripts/release-critical.ts).
+      priority: ${{ steps.class.outputs.priority }}
     steps:
       # A pull request's history, without file contents; a push's commit and its parent, to tell a
       # release commit (only the release files' versions) from any other.
@@ -78,6 +82,15 @@ jobs:
           # main is told from it.
           WORKFLOW_NAME: ${{ github.workflow }}
         run: bun scripts/ci-changes.ts desktop
+      # Whether this pull request is release-critical (scripts/release-critical.ts): listed in the
+      # release plan on its base branch, or labelled `release` or `release-blocker` now. Read when the
+      # run starts, so a re-run sees a plan or label added since. Its 16-core jobs then take the
+      # reserved runner.
+      - id: class
+        name: Runner class
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/release-critical.ts
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -153,7 +166,7 @@ jobs:
     # release, main, the merge queue and a pull request labelled `release` or `release-blocker` the
     # reserved runner named by the repository variable OPENBOT_PRIORITY_RUNNER, which no other pull
     # request can take; every other run the shared 16-core pool. Unset, everything stays on the pool.
-    runs-on: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER || 'openbot-ubuntu-16core' }}"
+    runs-on: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (needs.changes.outputs.priority == 'true' || github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER || 'openbot-ubuntu-16core' }}"
     timeout-minutes: 30 # usually about 6 minutes
     permissions:
       contents: read
