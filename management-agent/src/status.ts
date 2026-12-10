@@ -131,7 +131,12 @@ export async function collectHeartbeat(options: {
    * accepts the platform heartbeat (`PLATFORM_HEARTBEAT_HEADER`). The platform fields, `upgrades:
    * "off"` and a heartbeat without `openbot` go only to a service that accepts them.
    */
-  platform?: { reading: PlatformReading; accepted: boolean };
+  platform?: {
+    reading: PlatformReading;
+    accepted: boolean;
+    /** A set's products as they run now (set-upgrade.ts), each reported among `products`. */
+    members?: { version: string; chartVersion: string }[];
+  };
 }): Promise<Heartbeat> {
   const { config, kube } = options;
   const namespace = config.product.namespace;
@@ -226,7 +231,13 @@ export async function collectHeartbeat(options: {
       };
     return heartbeat;
   }
-  return withPlatform(heartbeat, config, platform.reading, intelligenceChart);
+  return withPlatform(
+    heartbeat,
+    config,
+    platform.reading,
+    intelligenceChart,
+    platform.members ?? [],
+  );
 }
 
 /**
@@ -238,6 +249,7 @@ export function withPlatform(
   config: Pick<AgentConfig, "product" | "managedUpgrades">,
   reading: PlatformReading,
   intelligenceChart: string | undefined,
+  members: { version: string; chartVersion: string }[] = [],
 ): Heartbeat {
   const status = reading.status;
   const off = reading.upgrades !== "on";
@@ -282,6 +294,13 @@ export function withPlatform(
       version: unknown(status.version),
       chartVersion: intelligenceChartVersion,
     });
-  next.products = products;
+  // A set's members, at what runs, so the service's N/N-1 check reads the running OpenBots.
+  for (const member of members)
+    products.push({
+      product: "openbot",
+      version: unknown(member.version),
+      chartVersion: unknown(member.chartVersion),
+    });
+  next.products = products.slice(0, 8);
   return next;
 }

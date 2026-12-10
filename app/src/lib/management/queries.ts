@@ -36,6 +36,8 @@ export type ManagementPlatform = {
   reason?: string;
   securityFixesBlocked: boolean;
   handoff?: string;
+  /** After Disconnect: the Helm command that removes the agent, when one is left to remove. */
+  helmUninstall?: string;
 };
 
 export type ManagementStatus = {

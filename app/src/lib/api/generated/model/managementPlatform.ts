@@ -24,4 +24,9 @@ export interface ManagementPlatform {
   securityFixesBlocked: boolean;
   /** Where OpenBot's one-time handoff of its own management record to the backend stands. pending is shown as "Waiting for OpenBot's handoff". A later OpenBot may add a value; read one you don't know as absent. */
   handoff?: string;
+  /**
+   * After Disconnect, the Helm command that removes the management agent from the cluster, when one is left to remove (an agent release of its own, or nothing to retire it with). Holds nothing secret. Absent otherwise.
+   * @minLength 1
+   */
+  helmUninstall?: string;
 }

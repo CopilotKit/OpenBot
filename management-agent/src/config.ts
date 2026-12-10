@@ -159,6 +159,12 @@ export const AgentConfig = z
               helmRelease: name,
               ociRepository: name,
               pinsConfigMap: name,
+              /**
+               * The product values this member's release reads before its pins (the chart's
+               * `openbot-agent-<name>-values`): what management needs of it, as the product values
+               * ConfigMap is for the product. Absent: none.
+               */
+              valuesConfigMap: name.optional(),
             }),
           )
           .min(1)

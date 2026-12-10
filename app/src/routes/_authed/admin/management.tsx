@@ -97,6 +97,8 @@ const UPGRADES_NOT_SET_UP = "Needs a one-time setup in the cluster.";
 /** Platform mode: Intelligence takes over OpenBot's own management record once, as OpenBot starts. */
 const HANDOFF_WAIT =
   "OpenBot's backend now looks after managed updates for the whole install. OpenBot is handing over its own connection to it. This page updates itself.";
+const REMOVE_STEP =
+  "Managed updates are disconnected. Run this where kubectl reaches the cluster to remove the management agent too. It holds nothing secret.";
 const OFF_WARNING =
   "Security fixes will not install while managed updates are off.";
 
@@ -219,13 +221,18 @@ export function ManagementPage() {
           {CONSENT} {WINDOW_AGREED} {CONNECTING}
         </PageEmpty>
       ) : status.state === "opted-out" ? (
-        <PageEmpty
-          action={connectButton}
-          icon={IconCloudOff}
-          title="Turned off"
-        >
-          {TURNED_OFF} {CONSENT} {WINDOW_AGREED}
-        </PageEmpty>
+        <>
+          <PageEmpty
+            action={status.platform ? undefined : connectButton}
+            icon={IconCloudOff}
+            title="Turned off"
+          >
+            {TURNED_OFF} {CONSENT} {WINDOW_AGREED}
+          </PageEmpty>
+          {status.platform?.helmUninstall ? (
+            <RemoveAgent command={status.platform.helmUninstall} />
+          ) : null}
+        </>
       ) : status.state === "waiting-for-approval" ? (
         <WaitingForApproval cancelButton={cancelButton} status={status} />
       ) : status.state === "waiting-for-agent" ? (
@@ -379,6 +386,28 @@ function PlatformSwitch({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </PageSection>
+  );
+}
+
+/**
+ * After Disconnect where managed updates belong to the backend: the one step left in the cluster,
+ * removing the management agent's own release, as the backend says it (`helmUninstall`).
+ */
+function RemoveAgent({ command }: { command: string }) {
+  return (
+    <PageSection description={REMOVE_STEP} title="Remove the management agent">
+      <PageCard className="mt-4">
+        <div className="flex items-start gap-3">
+          <pre
+            className="min-w-0 flex-1 whitespace-pre-wrap break-words rounded bg-muted px-3 py-2 font-mono text-xs leading-relaxed"
+            data-management-helm-uninstall=""
+          >
+            {command}
+          </pre>
+          <CopyButton label="Copy the command" text={command} />
+        </div>
+      </PageCard>
     </PageSection>
   );
 }

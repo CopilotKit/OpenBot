@@ -169,6 +169,7 @@ function agent(
                 helmRelease: "openbot-member",
                 ociRepository: "openbot-member",
                 pinsConfigMap: "openbot-member-pins",
+                valuesConfigMap: "openbot-agent-openbot-values",
               },
             ],
           },
@@ -183,9 +184,18 @@ function agent(
       backup:
         "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: backup-__OPERATION__\n  namespace: openbot-system\nspec: {}\n",
       supportBundle: "kind: Job\n",
+      ...(backupTargetEndpoint
+        ? {
+            backupTarget:
+              "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: backup-target-__OPERATION__\n  namespace: openbot-system\nspec: {}\n",
+          }
+        : {}),
     },
   };
 }
+
+/** What the cloud says the backup target (backup.rdsSnapshot.instance) answers on; null: no Job. */
+let backupTargetEndpoint: string | null = null;
 
 /**
  * A cluster whose helm-controller installs whatever the source is pinned to (or fails, when
@@ -205,6 +215,38 @@ async function cluster(
     if (object.kind === "Job" && request.verb === "create") {
       order.push(`job:${object.metadata.name}`);
       object.status = { succeeded: 1 };
+      // The backup-target Job writes what the cloud describes to its termination message.
+      if (
+        object.metadata.name.startsWith("backup-target-") &&
+        backupTargetEndpoint
+      )
+        api.put({
+          apiVersion: "v1",
+          kind: "Pod",
+          metadata: {
+            name: `${object.metadata.name}-pod`,
+            namespace: "openbot-system",
+            labels: { "batch.kubernetes.io/job-name": object.metadata.name },
+          },
+          status: {
+            containerStatuses: [
+              {
+                name: "describe",
+                state: {
+                  terminated: {
+                    message: JSON.stringify({
+                      kind: "rds-snapshot",
+                      describe: {
+                        id: "intelligence-db",
+                        endpoint: backupTargetEndpoint,
+                      },
+                    }),
+                  },
+                },
+              },
+            ],
+          },
+        });
     }
     if (
       object.kind === "HelmRelease" &&
@@ -568,6 +610,8 @@ describe("a standalone Intelligence", () => {
       expect(messages).toContain("backup done");
       expect(messages).toContain("pinned Intelligence");
       expect(messages).toContain("Intelligence promotion check passed");
+      // The platform's settings page shows where the agent is moving the install.
+      expect(fake.reports.at(-1)?.targetVersion).toBe("0.18.0");
 
       // The heartbeat is the platform's: no OpenBot, Intelligence as the product.
       await management.tick();
@@ -719,12 +763,21 @@ describe("the managed agent beside a bundle turns platform mode on by itself", (
 });
 
 describe("Intelligence's backup target", () => {
-  async function migrating(database: PlatformStatus["database"] | undefined) {
+  async function migrating(
+    database: PlatformStatus["database"] | undefined,
+    endpoint: string | null = null,
+  ) {
     fleet.platformHeartbeat = true;
     fleet.unsignedDesired = null;
+    backupTargetEndpoint = endpoint;
     const { fake, statusUrl } = platform();
     if (database) fake.status.database = database;
-    const { api, kube, order } = await cluster();
+    const { api, kube, order } = await cluster({
+      onRelease: () => {
+        fake.status.version = "0.18.0";
+        fake.status.lastAppliedMigration = "0042_platform_management";
+      },
+    });
     // 0.17.0 accepted already, so 0.18.0 migrates and needs a backup.
     api.put({
       apiVersion: "v1",
@@ -772,7 +825,8 @@ describe("Intelligence's backup target", () => {
         "journal.json"
       ] ?? "{}",
     );
-    return { journal, order, logs };
+    backupTargetEndpoint = null;
+    return { journal, order, logs, api, fake };
   }
 
   test(
@@ -805,6 +859,51 @@ describe("Intelligence's backup target", () => {
       expect(journal.phase).toBe("recovery-required");
       expect(journal.error).toContain("no backup-target Job");
       expect(order).toEqual([]);
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "Intelligence's reported database is the backup target: backed up, then upgraded",
+    async () => {
+      const host = "intelligence-db.abc123.us-east-2.rds.amazonaws.com";
+      const { journal, order, logs, api } = await migrating(
+        { host, instanceConnectionName: null },
+        host,
+      );
+      expect(journal.phase).toBe("accepted");
+      expect(order).toEqual([
+        expect.stringMatching(/^job:backup-target-/),
+        expect.stringMatching(/^job:backup-\d/),
+        `pin:sha256:${"2".repeat(64)}`,
+      ]);
+      expect(stateOf(api).accepted.version).toBe("0.18.0");
+      expect(
+        logs.some(
+          (entry) =>
+            entry.message === "backup target confirmed" &&
+            entry.fields?.product === "intelligence",
+        ),
+      ).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "a backup target that is not Intelligence's database is refused before anything is touched",
+    async () => {
+      const { journal, order } = await migrating(
+        {
+          host: "intelligence-db.abc123.us-east-2.rds.amazonaws.com",
+          instanceConnectionName: null,
+        },
+        "old-intelligence-db.abc123.us-east-2.rds.amazonaws.com",
+      );
+      expect(journal.phase).toBe("recovery-required");
+      // Neither name resolves here, so the agent cannot match them: refused, never passed.
+      expect(journal.error).toContain("cannot be confirmed as its database");
+      expect(journal.recovery).toContain("Nothing was changed");
+      expect(order).toEqual([expect.stringMatching(/^job:backup-target-/)]);
     },
     TIMEOUT_MS,
   );
@@ -938,6 +1037,33 @@ describe("a set: Intelligence and OpenBot, two releases, moved together", () => 
       const state = stateOf(api);
       expect(state.accepted.version).toBe("0.18.0");
       expect(state.setAccepted.openbot.version).toBe("1.2.0");
+      // The next heartbeat reports OpenBot as it runs, for the service's N/N-1 check.
+      await management.tick();
+      expect(fleet.heartbeats.at(-1)?.products).toEqual([
+        expect.objectContaining({ product: "intelligence", version: "0.18.0" }),
+        { product: "openbot", version: "1.2.0", chartVersion: "unknown" },
+      ]);
+      // OpenBot's release reads its own product values, then its pins, which carry its image.
+      expect(
+        api.object("HelmRelease", "openbot-system", "openbot-member")?.spec
+          .valuesFrom,
+      ).toEqual([
+        {
+          kind: "ConfigMap",
+          name: "openbot-agent-openbot-values",
+          valuesKey: "values.yaml",
+        },
+        {
+          kind: "ConfigMap",
+          name: "openbot-member-pins",
+          valuesKey: "values.yaml",
+          optional: true,
+        },
+      ]);
+      expect(
+        api.object("ConfigMap", "openbot-system", "openbot-member-pins")
+          ?.data?.["values.yaml"],
+      ).toContain("ghcr.io/copilotkit/openbot");
       const messages = logs.map((entry) => entry.message);
       expect(messages).toEqual(
         expect.arrayContaining([

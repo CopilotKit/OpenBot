@@ -61,12 +61,14 @@ import {
   ChartRefused,
   Flux,
   type FluxView,
+  type HelmRelease,
   pinnedOf,
   SIGNATURE_CHECK_SECONDS,
 } from "./flux";
 import { operationId, runJob } from "./jobs";
 import {
   DEPLOYMENT,
+  HELM_RELEASE,
   type Kind,
   type Kube,
   KubeApiError,
@@ -194,6 +196,8 @@ export class ManagementAgent {
   private certificate: "ok" | "refused" | "none" = "none";
   /** Whether platform mode applied at the last heartbeat (`platformActive`); null before the first. */
   private platformOn: boolean | null = null;
+  /** The version of the last signed desired state read: the report's `targetVersion`. */
+  private desiredVersion: string | null = null;
   /** The state the last reconcile read: what a set it starts moves from. */
   private lastState: AgentState | null = null;
   /** Whether the opt-out was logged, so it is said once rather than every minute. */
@@ -380,6 +384,7 @@ export class ManagementAgent {
             platform: {
               reading: platform,
               accepted: this.client.platformHeartbeat,
+              members: await this.setMembersRunning(view.state),
             },
           }
         : {}),
@@ -405,9 +410,11 @@ export class ManagementAgent {
     if (this.certificate !== "ok")
       this.log("the service accepts the install's certificate", {});
     this.certificate = "ok";
-    if (platform) await this.reportPlatform(platform, view.state);
     // The window and the pause come from the signed desired state too; with none, nothing moves.
     const signed = await this.signedDesired(reply.commands, view.desired);
+    if (signed?.desired) this.desiredVersion = signed.desired.version;
+    // After the desired state is read, so the report names the version it moves to.
+    if (platform) await this.reportPlatform(platform, view.state);
     this.serviceWindow = signed?.window ?? null;
     this.servicePaused = signed?.paused ?? false;
     const handled = await this.handleCommands(reply.commands);
@@ -454,6 +461,42 @@ export class ManagementAgent {
     return on;
   }
 
+  /**
+   * A set's products as they run now: each member's server's own word on `/release` (its internal
+   * status Service), else the version the agent last accepted for it; its chart from its
+   * HelmRelease's last release. Empty outside a set.
+   */
+  private async setMembersRunning(state: AgentState) {
+    const products = this.config.set?.products ?? [];
+    return Promise.all(
+      products.map(async (member) => {
+        const identity = await internalIdentity({
+          ...this.config,
+          product: {
+            ...this.config.product,
+            releaseName: member.releaseName,
+            namespace: member.namespace,
+          },
+        });
+        const release = await this.kube
+          .get<HelmRelease>(
+            this.config.agentNamespace,
+            HELM_RELEASE,
+            member.helmRelease,
+          )
+          .catch(() => null);
+        return {
+          version:
+            identity?.version ??
+            state.setAccepted[member.name]?.version ??
+            "unknown",
+          chartVersion:
+            release?.status?.history?.[0]?.chartVersion ?? "unknown",
+        };
+      }),
+    );
+  }
+
   /** The agent's report to the platform (design 2.4): what it runs and what it last applied. */
   private async reportPlatform(platform: PlatformReading, state: AgentState) {
     await this.platform?.report({
@@ -465,6 +508,10 @@ export class ManagementAgent {
       databaseIdentity: platform.applied?.databaseIdentity ?? null,
       revision: platform.applied?.revision ?? null,
       upgrades: platform.applied?.upgrades ?? null,
+      // Only once there is one: a report without it is what every Intelligence takes.
+      ...(this.desiredVersion
+        ? { targetVersion: this.desiredVersion.slice(0, 64) }
+        : {}),
     });
   }
 
@@ -1723,7 +1770,27 @@ export class ManagementAgent {
         ociRepository: member.ociRepository,
         pinsConfigMap: member.pinsConfigMap,
         source: { ...this.config.product.source, url: ref, digest: null },
-        release: { ...this.config.product.release, valuesFrom: [] },
+        // The member's own product values, then its pins last, so they win (as the product's).
+        release: {
+          ...this.config.product.release,
+          valuesFrom: [
+            ...(member.valuesConfigMap
+              ? [
+                  {
+                    kind: "ConfigMap" as const,
+                    name: member.valuesConfigMap,
+                    valuesKey: "values.yaml",
+                  },
+                ]
+              : []),
+            {
+              kind: "ConfigMap" as const,
+              name: member.pinsConfigMap,
+              valuesKey: "values.yaml",
+              optional: true,
+            },
+          ],
+        },
       },
     };
     return new Flux(this.kube, config);
@@ -1831,7 +1898,14 @@ export class ManagementAgent {
         },
         release: async (name, digest) => {
           const flux = fluxes.get(name);
-          if (!flux) throw new Error(`no set product named ${name}`);
+          const member = members.find((one) => one.name === name);
+          if (!flux || !member) throw new Error(`no set product named ${name}`);
+          // The member's image by digest and its release identity, as for the product's own pin.
+          await flux.writePins(
+            this.pinsFor(
+              parseReleaseManifest(JSON.parse(member.releaseManifest)),
+            ) as unknown as Record<string, unknown>,
+          );
           const token = await flux.pin(digest);
           await flux.waitForRelease(digest, PROMOTION_TIMEOUT_SECONDS, token);
         },

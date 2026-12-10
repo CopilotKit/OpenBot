@@ -949,3 +949,26 @@ test("turning managed updates off asks why first, sends it, and then says securi
   await waitFor(() => expect(updatesSent).toHaveLength(2));
   expect(updatesSent[1]?.upgrades).toBe("on");
 });
+
+test("after Disconnect where the backend owns managed updates, the page gives the Helm step that removes the agent", async () => {
+  const command = "helm uninstall openbot-agent --namespace openbot-system";
+  answer = {
+    status: 200,
+    body: {
+      state: "opted-out",
+      agentInstalledByChart: true,
+      platform: {
+        upgrades: "on",
+        securityFixesBlocked: false,
+        handoff: "completed",
+        helmUninstall: command,
+      },
+    },
+  };
+  const view = await draw(ManagementPage);
+  expect(await view.findByText("Remove the management agent")).toBeTruthy();
+  expect(view.getByText(command)).toBeTruthy();
+  expect(view.getByRole("button", { name: "Copy the command" })).toBeTruthy();
+  // OpenBot no longer connects by itself here: the backend owns managed updates.
+  expect(view.queryByRole("button", { name: "Connect" })).toBeNull();
+});

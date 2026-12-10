@@ -53715,6 +53715,10 @@ components:
             - declined
             - not-awaited
           description: Where OpenBot's one-time handoff of its own management record to the backend stands. pending is shown as "Waiting for OpenBot's handoff". A later OpenBot may add a value; read one you don't know as absent.
+        helmUninstall:
+          type: string
+          minLength: 1
+          description: After Disconnect, the Helm command that removes the management agent from the cluster, when one is left to remove (an agent release of its own, or nothing to retire it with). Holds nothing secret. Absent otherwise.
     ManagementEnrollment:
       type: object
       description: Where connecting this OpenBot to managed updates stands. Which fields are present depends on state.

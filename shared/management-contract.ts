@@ -1152,5 +1152,10 @@ export const PlatformAgentReport = z.strictObject({
   databaseIdentity: text.nullable(),
   revision: z.number().int().min(0).nullable(),
   upgrades: z.enum(PLATFORM_SWITCH).nullable(),
+  /**
+   * The version the agent is moving the install to: the signed desired state's version, once it has
+   * one. Optional: left out before then, and by agents from before it (Intelligence's I1).
+   */
+  targetVersion: z.string().min(1).max(64).nullable().optional(),
 });
 export type PlatformAgentReport = z.infer<typeof PlatformAgentReport>;
