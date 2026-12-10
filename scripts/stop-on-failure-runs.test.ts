@@ -61,6 +61,7 @@ function runStop(
     "inputs.job || github.job": given.job || "format",
     "inputs.job": given.job ?? "",
     "inputs.at": given.at ?? "failure",
+    "inputs.runner": given.runner ?? "",
     "github.event.pull_request.head.sha": SHA,
     "github.event.pull_request.head.ref": ours.head_branch,
     "github.event.repository.default_branch": "main",
@@ -124,6 +125,33 @@ describe("a matrix leg that fails, as in a recorded CI run", () => {
         inputs: { run_id: String(OWN), job: leg.name },
       },
     ]);
+  });
+});
+
+// On the shared pool, Stop a run waited 4 min 49 s behind the jobs it was to cancel (10 Dec 2026).
+describe("Stop a run is dispatched with the runner the stop was given", () => {
+  test("a runner given goes with the dispatch", () => {
+    const after = runStop("ci.yml", [ownRun(fake, "ci.yml")], {
+      runner: "reserved-linux",
+    });
+    expect(after.dispatched).toEqual([
+      {
+        workflow: "stop-run.yml",
+        inputs: {
+          run_id: String(OWN),
+          job: "test (3)",
+          runner: "reserved-linux",
+        },
+      },
+    ]);
+  });
+
+  test("none given, none passed: a Stop a run without the input still takes the dispatch", () => {
+    const after = runStop("ci.yml", [ownRun(fake, "ci.yml")]);
+    expect(after.dispatched[0]?.inputs).toEqual({
+      run_id: String(OWN),
+      job: "test (3)",
+    });
   });
 });
 

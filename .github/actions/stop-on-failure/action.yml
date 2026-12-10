@@ -19,6 +19,13 @@ inputs:
       caller that needs it.
     required: false
     default: ""
+  runner:
+    description: >-
+      The runner Stop a run takes, passed on with its dispatch: the calling repository's reserved
+      one, so a stop never queues behind the work it is meant to cancel. Empty, Stop a run's own
+      default (a standard runner), and the dispatch passes none.
+    required: false
+    default: ""
 
 # Shared action: other repositories use this same file; change it here first. The
 # stop-on-failure-cascade and stop-on-failure-runs tests hold the workflows and this script to it,
@@ -93,6 +100,8 @@ runs:
         AT: ${{ inputs.at }}
         # Where Stop a run (stop-run.yml) is dispatched from: a dispatch runs that branch's file.
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        # The runner for Stop a run, when the caller names one.
+        STOP_RUNNER: ${{ inputs.runner }}
         # Seconds between the stop's two listings of the head's runs.
         RELIST_AFTER: "10"
         # The workflows whose result is an outside system's live state (a model provider's), not
@@ -218,8 +227,12 @@ runs:
         # has no call that cancels one job, so cancelling it from here would record this job as
         # cancelled rather than failed. Stop a run (stop-run.yml) cancels it once this job is over,
         # recorded as failed. A dispatch is the one event this job's token can start a run with.
+        # The runner only when one is named: a Stop a run that does not take the input yet refuses
+        # a dispatch that passes it.
+        runner_input=()
+        [ -n "${STOP_RUNNER:-}" ] && runner_input=(-f runner="$STOP_RUNNER")
         if gh workflow run stop-run.yml --repo "$REPOSITORY" --ref "$DEFAULT_BRANCH" \
-          -f run_id="$RUN_ID" -f job="$JOB"; then
+          -f run_id="$RUN_ID" -f job="$JOB" ${runner_input[@]+"${runner_input[@]}"}; then
           echo "Asked Stop a run to cancel this run ($workflow) once $JOB is over."
         else
           echo "::warning::Could not ask Stop a run to cancel this run, so its other jobs run to the end."
