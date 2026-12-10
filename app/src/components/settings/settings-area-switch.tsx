@@ -1,6 +1,4 @@
 import { Link } from "@tanstack/react-router";
-import { menuSidebarGroupClassName } from "@/components/layout/menu-sidebar";
-import { SidebarGroup } from "@/components/ui/sidebar";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useNavigationItems } from "@/lib/navigation";
 
@@ -23,37 +21,37 @@ export type SettingsArea = "personal" | "admin";
  * sidebar is as it was.
  *
  * In the list, not the header: the header keeps the app sidebar's height (see admin-sidebar.tsx).
- * So it opens the page's menu, under its title, 12px in as the menu's groups are.
+ * It sits on the menu's title row, at the right of "Settings" (`MenuSidebarPanel`'s `action`), as
+ * the designer drew it (2026-12-10), and goes under the title where the sidebar is too narrow for
+ * the two side by side.
  */
 export function SettingsAreaSwitch({ area }: { area: SettingsArea }) {
   const navigation = useNavigationItems();
   if (!navigation.some((item) => item.id === "admin")) return null;
   return (
-    <SidebarGroup className={menuSidebarGroupClassName}>
-      <nav aria-label="Settings or Admin">
-        <Tabs value={area}>
-          {/*
-           * The list's own `muted` track: the menu lies on the page's level (`background`), where
-           * it shows, as the Bots and Apps pages' tabs do.
-           */}
-          <TabsList className="w-full">
-            <TabsTrigger
-              nativeButton={false}
-              render={<Link to="/settings" />}
-              value="personal"
-            >
-              Personal
-            </TabsTrigger>
-            <TabsTrigger
-              nativeButton={false}
-              render={<Link to="/admin" />}
-              value="admin"
-            >
-              Admin
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-      </nav>
-    </SidebarGroup>
+    <nav aria-label="Settings or Admin" className="shrink-0">
+      <Tabs value={area}>
+        {/*
+         * The list's own `muted` track: the menu lies on the page's level (`background`), where
+         * it shows, as the Bots and Apps pages' tabs do.
+         */}
+        <TabsList>
+          <TabsTrigger
+            nativeButton={false}
+            render={<Link to="/settings" />}
+            value="personal"
+          >
+            Personal
+          </TabsTrigger>
+          <TabsTrigger
+            nativeButton={false}
+            render={<Link to="/admin" />}
+            value="admin"
+          >
+            Admin
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+    </nav>
   );
 }

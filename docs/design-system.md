@@ -45,7 +45,7 @@ A screen is a few surfaces, one on another. Each level has its token, and the to
 
 | Level | Token | What it is | Edge and shadow |
 | --- | --- | --- | --- |
-| Window | `window` | What the sidebar and the page lie on, with its dots: the window's edges around the two, which meet with square corners and a line between them. The darkest in light; in dark lifted above the slabs, as the design draws it. | None |
+| Window | `window` | What the sidebar and the page lie on, with its dots: the window's edges around the two, which meet with a line between them and no window in it. The darkest in light; in dark lifted above the slabs, as the design draws it. | None |
 | Frame | `sidebar` | The sidebar's slab: the strip, and the row of the window's buttons. | None |
 | Panel | `background` | What the page sits in. | None |
 | Card | `card` | A group on the panel: a form, a table, one thing such as a Bot's tile. The lightest. | A hairline border, no shadow |

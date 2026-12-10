@@ -277,9 +277,11 @@ export function SettingsSidebar({
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
-      <MenuSidebarPanel title="Settings">
+      <MenuSidebarPanel
+        action={<SettingsAreaSwitch area="personal" />}
+        title="Settings"
+      >
         <SidebarContent>
-          <SettingsAreaSwitch area="personal" />
           {/*
            * Group outside menu, as Admin has it. The other way round nests a list item inside a div
            * inside the `ul`, which is not markup a list is allowed to be made of.

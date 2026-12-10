@@ -78,9 +78,11 @@ export function AdminSidebar({
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
-      <MenuSidebarPanel title="Admin">
+      <MenuSidebarPanel
+        action={<SettingsAreaSwitch area="admin" />}
+        title="Settings"
+      >
         <SidebarContent>
-          <SettingsAreaSwitch area="admin" />
           <SidebarGroup className={menuSidebarGroupClassName}>
             <SidebarMenu>
               <SidebarMenuItem>

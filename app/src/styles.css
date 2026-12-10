@@ -790,10 +790,12 @@
  * Where the sidebar meets the page the two slabs touch and read as one: the page's edge is the line
  * between them, and the corners there are square, as the design's Sidebar draws them (the window no
  * longer dips between the two). Each slab keeps its rounded corners on the window's side only: the
- * sidebar's on the left, the page's on the right. Only a sidebar laid on the window as a slab
- * (`SIDEBAR_SLAB`, which marks its container `sidebar-slab`) meets the page so; one folded away
- * (Settings, Admin) leaves the page its own corners. On a narrow window the sidebar is a sheet, and
- * none of this applies.
+ * sidebar's on the left, the page's on the right. Folded down to the strip, the page takes the
+ * place the panel has while the sidebar is open, the second level beside the strip, and rounds its
+ * corners on the strip's side as the panel does, with the strip's color under them, not the window
+ * (the designer, 2026-12-10). Only a sidebar laid on the window as a slab (`SIDEBAR_SLAB`, which
+ * marks its container `sidebar-slab`) meets the page so; one folded away (Settings, Admin) leaves
+ * the page its own corners. On a narrow window the sidebar is a sheet, and none of this applies.
  */
 .window-pattern > [data-slot="sidebar-inset"] {
   border-width: 0;
@@ -821,8 +823,24 @@
     > .peer[data-collapsible="icon"]:has(> .sidebar-slab)
     ~ [data-slot="sidebar-inset"] {
     border-left-width: 1px;
+  }
+  .window-pattern
+    > .peer[data-state="expanded"]:has(> .sidebar-slab)
+    ~ [data-slot="sidebar-inset"] {
     border-top-left-radius: 0;
     border-bottom-left-radius: 0;
+  }
+  /*
+   * Folded, the page keeps its rounded corners on the strip's side, and a shadow of the strip's
+   * color a corner wide lies to its left: the strip's slab covers it (it is drawn above the page),
+   * except in the two corners, where it fills what the curve leaves with the strip's color. Drawn
+   * outside the page, so the page's own clipping doesn't cut it, and under the strip, so the edge
+   * that unfolds the sidebar stays on top.
+   */
+  .window-pattern
+    > .peer[data-collapsible="icon"]:has(> .sidebar-slab)
+    ~ [data-slot="sidebar-inset"] {
+    box-shadow: calc(-1 * var(--radius)) 0 0 0 var(--sidebar);
   }
   .window-pattern
     > .peer[data-state="expanded"]

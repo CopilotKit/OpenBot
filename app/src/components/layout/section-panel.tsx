@@ -7,8 +7,8 @@ import { cn } from "@/lib/utils";
  * what the section lists under them. It fills whatever width the strip leaves.
  *
  * It is the page's level (`background`) laid into the sidebar's slab, as the design draws it: flush
- * with the slab's right and bottom edges, whose corners round it there, and its own corner where it
- * meets the strip.
+ * with the slab's right and bottom edges, and its own corners, top and bottom, where it meets the
+ * strip. Folded down to the strip, the page takes its place there and rounds those corners too.
  *
  * `hidden` keeps a panel that is not the open section's mounted out of sight, so going back to it
  * finds it as it was left: its search, its scroll, what is open in it.
@@ -38,7 +38,7 @@ export function SectionPanel({
       data-slot="section-panel"
       data-desktop-drag=""
       className={cn(
-        "h-auto w-auto min-w-0 flex-1 overflow-hidden rounded-tl-lg bg-background in-data-[desktop-titlebar=overlay]:mt-12",
+        "h-auto w-auto min-w-0 flex-1 overflow-hidden rounded-l-lg bg-background in-data-[desktop-titlebar=overlay]:mt-12",
         className,
       )}
       hidden={hidden}

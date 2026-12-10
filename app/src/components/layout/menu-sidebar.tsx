@@ -9,15 +9,20 @@ import { SelectionNotch } from "./selection-notch";
  *
  * The sidebar is a slab on the window, as the app's is: Back to app on the slab's top row, beside
  * the window's buttons in OpenBot Desktop on macOS, and under it the page's level filling the rest
- * of the slab, with the page's title, the page's menu in groups, and the version at its foot
- * (`MenuSidebarPanel`). The chosen page is marked as the open section is on the app's strip, by a
- * notch at the slab's edge (`MenuSidebarNotch`), and its name is a little heavier.
+ * of the slab, with the menu's title, the page's menu in groups and the version at its foot
+ * (`MenuSidebarPanel`). The title shares its row with `action`, for an admin the Personal / Admin
+ * switch at its right (the designer, 2026-12-10); where the sidebar is too narrow for both, the
+ * switch goes under the title rather than cutting it short. The chosen page is marked as the open
+ * section is on the app's strip, by a notch at the slab's edge (`MenuSidebarNotch`), and its name
+ * is a little heavier.
  */
 export function MenuSidebarPanel({
   title,
+  action,
   children,
 }: {
   title: string;
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -25,9 +30,13 @@ export function MenuSidebarPanel({
       className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
       data-slot="menu-sidebar-panel"
     >
-      <h2 className="shrink-0 truncate px-3 pt-4 pb-2 font-semibold text-base tracking-tight">
-        {title}
-      </h2>
+      <div
+        className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2"
+        data-slot="menu-sidebar-header"
+      >
+        <h2 className="font-semibold text-base tracking-tight">{title}</h2>
+        {action}
+      </div>
       {children}
       <MenuSidebarVersion />
     </div>
