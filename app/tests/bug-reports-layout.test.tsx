@@ -170,12 +170,12 @@ async function open(
   });
   page.on("pageerror", (error) => console.error(error));
   // The app's own face (app/src/styles.css): the page is measured in the type it ships with.
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const at = new URL(route.request().url()).pathname;
     if (at === "/bug-reports.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, at.split("/").pop() ?? "");
+    const font = join(inter, at.split("/").pop() ?? "");
     if (at.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The fixture answers the API itself; anything that reaches the network has nowhere to go.

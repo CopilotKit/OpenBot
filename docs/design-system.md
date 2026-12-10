@@ -106,8 +106,9 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
 - **The shared scales keep their meaning.** `rounded-lg`, `text-sm`, `p-4` and `shadow-lg` mean
   what they mean in Tailwind and shadcn. Corners all come from the one `--radius`: to make the app
   rounder or sharper, change that one value, as the look did. Don't set `--radius-lg` and its
-  neighbors to pixel values of your own. The type scale and the spacing grid are Tailwind's own,
-  and are not redefined to match a design.
+  neighbors to pixel values of your own. The spacing grid is Tailwind's own. The type scale is
+  Tailwind's times 15/16, set once in `theme.css` (`text-sm` is 13.125px), because Inter at
+  Tailwind's own sizes read a size too big. Neither is redefined to match a design.
 - **Names are a contract.** A customer's theme sets tokens by name. A token is never renamed or
   removed; change its value.
 
@@ -154,10 +155,11 @@ icons a screen draws with. What it leaves to this page:
 - **No pixel value copied from a design** (`w-[91px]`, `h-[43px]`). Use the nearest step of the
   scale, never a smaller one. A look changes how things are drawn. A change of size is a change to
   a scale, for every screen at once, agreed first.
-- **One typeface and one icon set, in every app.** Figtree and Hugeicons' free set today, in the
+- **One typeface and one icon set, in every app.** Inter and Hugeicons' free set today, in the
   web app, OpenBot Desktop and the extension. Changing either is a change for all three at once,
-  agreed first. It never lands in one app. Figtree covers Latin only: Cyrillic, Greek and other
-  scripts are drawn in the system's face, and nothing loads a second face for them.
+  agreed first. It never lands in one app. Inter covers Latin, Cyrillic, Greek and
+  Vietnamese, each subset fetched only when a page uses it; other scripts are drawn in the
+  system's face.
 - **Draw with tokens, not with pictures.** A picture has one set of colors: it can't follow dark
   mode, a skin or a customer's theme. Draw interface parts in CSS or as an SVG that takes
   `currentColor`. A picture that is content, such as a screenshot or a photo, is a dependency like

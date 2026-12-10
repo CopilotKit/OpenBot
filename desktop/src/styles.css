@@ -3,13 +3,13 @@
  *
  * The values are OpenBot's tokens, written here from `tokens/src/scheme.ts` by
  * `bun run tokens:generate` rather than approximated, so the
- * window someone sets up in looks like the product it turns into: Figtree, OpenBot's lavender frame
+ * window someone sets up in looks like the product it turns into: Inter, OpenBot's lavender frame
  * with a white card on it, its near-black primary button, its periwinkle focus ring, its 10px radius
- * and its type scale (Tailwind's, in whole pixels, as the app's). The app's shadcn names are kept as
+ * and its type scale (on a 15px base, as the app sets text). The app's shadcn names are kept as
  * written (`--background`, `--card`, `--muted-foreground`, ...) and the names these screens were
  * first written against are mapped onto them below, so every rule still reads one vocabulary.
  *
- * Figtree is bundled (`@fontsource-variable`), not fetched: the window draws before anything
+ * Inter is bundled (`@fontsource-variable`), not fetched: the window draws before anything
  * guarantees a network, and a first-run screen that falls back to the system face is not on brand.
  *
  * Light and dark follow the system through `prefers-color-scheme`, as the window's appearance does.
@@ -46,13 +46,13 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
 
-  /* OpenBot's type scale: Tailwind's own, in whole pixels, as the app's (theme.css). */
-  --text-xs: 0.75rem; /* 12px */
-  --text-sm: 0.875rem; /* 14px */
-  --text-base: 1rem; /* 16px */
-  --text-lg: 1.125rem; /* 18px */
-  --text-2xl: 1.5rem; /* 24px */
-  --text-3xl: 1.875rem; /* 30px */
+  /* OpenBot's type scale: Tailwind's sizes times 15/16 (theme.css `@theme`). */
+  --text-xs: 0.703125rem; /* 11.25px */
+  --text-sm: 0.8203125rem; /* 13.125px */
+  --text-base: 0.9375rem; /* 15px */
+  --text-lg: 1.0546875rem; /* 16.875px */
+  --text-2xl: 1.40625rem; /* 22.5px */
+  --text-3xl: 1.7578125rem; /* 28.125px */
 
   /* Tailwind's shadows, which the app's cards and popovers use. */
   --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.05);
@@ -105,8 +105,8 @@
   --elevation-sm: var(--shadow-xs);
   --elevation-md: var(--shadow-sm);
 
-  /* Figtree covers Latin only: Cyrillic, Greek and other scripts fall to the system's face. */
-  --sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
+  /* Inter covers Latin, Cyrillic, Greek and Vietnamese; other scripts fall to the system's face. */
+  --sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   /* Machine output only (technical details, commands): the system's own monospace. */
   --mono:
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",

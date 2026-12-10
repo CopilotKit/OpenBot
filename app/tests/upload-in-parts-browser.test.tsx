@@ -619,7 +619,7 @@ async function reply(request: Request): Promise<Response> {
     });
   if (url.pathname.startsWith("/files/")) {
     const font = join(
-      packageDir("@fontsource-variable/figtree"),
+      packageDir("@fontsource-variable/inter"),
       "files",
       url.pathname.split("/").pop() ?? "",
     );

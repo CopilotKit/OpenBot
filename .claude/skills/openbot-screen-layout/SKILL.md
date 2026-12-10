@@ -242,8 +242,9 @@ Only where the request asks for a dialog (Screens, Not Dialogs).
 ## Units
 
 The root is the browser's 16px, so Tailwind's spacing, sizes and widths are their documented values
-(`p-4` is 16px, `max-w-3xl` is 768px) and land on its 4px grid. Text is on Tailwind's own scale
-too: `text-xs` is 12px, `text-sm` 14px and body text 16px. Do not size text in px or rem by hand.
+(`p-4` is 16px, `max-w-3xl` is 768px) and land on its 4px grid. Text alone is on a 15px base:
+each step is Tailwind's times 15/16 (`theme.css`), so `text-xs` is 11.25px, `text-sm` 13.125px and
+body text 15px. Do not size text in px or rem by hand.
 
 Even so, never hardcode a pixel constant derived from a Tailwind token, and never compute a ratio
 from one. Measure the element — `offsetWidth`, `clientWidth`, a `ResizeObserver` — and scale from what

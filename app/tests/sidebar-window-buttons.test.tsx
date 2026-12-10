@@ -398,7 +398,7 @@ async function open(
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   const mark = macDesktop ? ' data-desktop-titlebar="overlay"' : "";
   const stored = shown.hidden
     ? `<script>localStorage.setItem("openbot-sidebar", "collapsed")</script>`
@@ -413,7 +413,7 @@ async function open(
     if (path === "/shell.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
     // The app's own typeface, so a heading is as wide here as it is in the app.
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
@@ -989,12 +989,15 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
     // Measured on main without the mark, so a sidebar that moves outside the desktop fails. Measured
     // again after the strip was redrawn wider (#2124), which moved its pieces on purpose, and again
     // when this test first ran in CI: the strip's orb is an `AgentOrb` now, whose sphere sits a pixel
-    // inside its box, and the panel's heading had come to sit a pixel higher on main by then.
+    // inside its box, and the panel's heading had come to sit a pixel higher on main by then. On the
+    // 15/16 type scale the heading's line is shorter, centred in the same row, so its top is 1px lower.
+    // Then the panel moved into the page's card: 8px clear of the strip and inside the card's 1px
+    // border, so its heading is 9px further right and 1px lower.
     const before: Record<string, Awaited<ReturnType<typeof corner>>> = {
       "app-conversations": {
         orb: { x: 23, y: 23 },
         firstSection: { x: 8, y: 64 },
-        heading: { x: 80, y: 20 },
+        heading: { x: 89, y: 22 },
         back: null,
       },
       admin: {

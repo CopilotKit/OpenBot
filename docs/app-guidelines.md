@@ -224,7 +224,7 @@ Native's, and builds its own only when neither fits. The development build shows
 - **HeroUI Native from its own paths:** `heroui-native/button`, never `heroui-native`, for the same
   reason.
 - **The look is the web app's, in its own type and icons.** Inter and Tabler at a 1.75 line (the
-  web app and OpenBot Desktop use Figtree and Hugeicons), buttons as rounded rectangles
+  web app and OpenBot Desktop use Inter and Hugeicons), buttons as rounded rectangles
   rather than HeroUI's pills, rows as one card with hairline dividers and 32px icon tiles, the
   person's messages in a quiet bubble and a Bot's as plain text, and the message box the one
   control that lights while someone types.
@@ -360,8 +360,8 @@ screen takes the step it needs and never sets one of its own. A size changes onl
 changes, for every screen at once, in a change agreed first.
 
 1. **Colors.** Only the scheme's tokens, as above.
-2. **Type.** Figtree on Tailwind's own type scale, in whole pixels: `text-xs` is 12px, `text-sm`
-   14px, `text-base` 16px and a page title's `text-2xl` 24px. Controls, rows and navigation are
+2. **Type.** Inter on a 15px base, Tailwind's type scale times 15/16: `text-xs` is 11.25px,
+   `text-sm` 13.125px, `text-base` 15px and a page title's `text-2xl` 22.5px. Controls, rows and navigation are
    `text-sm`; labels (a table's column headings among them), times and counts are `text-xs`. A
    button's label is semibold. The line under a row's name (`ItemDescription`) is `text-sm` too, in
    `muted-foreground`: the name's weight and color set it apart. No text size written by hand

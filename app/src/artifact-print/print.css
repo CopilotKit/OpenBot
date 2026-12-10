@@ -1,10 +1,10 @@
 /*
- * The print page's styles: the app's own (Tailwind, OpenBot's tokens, Figtree) and the rules paper
+ * The print page's styles: the app's own (Tailwind, OpenBot's tokens, Inter) and the rules paper
  * needs. Nothing here is fetched from anywhere but the page's own files.
  */
 @import "tailwindcss";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/figtree";
+@import "@fontsource-variable/inter";
 @import "../theme.css";
 
 /* Streamdown draws the Markdown; Tailwind only ships classes it can see used (see styles.css). */

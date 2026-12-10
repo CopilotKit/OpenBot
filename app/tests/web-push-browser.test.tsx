@@ -166,7 +166,7 @@ const browsers: Browser[] = [];
 beforeAll(async () => {
   if (!asked) return;
   script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -180,8 +180,8 @@ beforeAll(async () => {
         return new Response(Bun.file(join(APP, "public", "sw.js")), {
           headers: servedHeaders("/sw.js"),
         });
-      // Figtree, which the app's stylesheet asks for at ./files/: the widths are the app's own.
-      const font = join(figtree, url.pathname.split("/").pop() ?? "");
+      // Inter, which the app's stylesheet asks for at ./files/: the widths are the app's own.
+      const font = join(inter, url.pathname.split("/").pop() ?? "");
       if (url.pathname.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (url.pathname.startsWith("/api/")) {

@@ -1362,7 +1362,7 @@ the sign-in pages' look: the page's background with a soft, still orb glow behin
 corners and a lavender shadow, the orb at 76px with its glow at the card's top, OpenBot's name at
 the top left, and the card rising in (still when less motion is asked for). The glow stands in for
 Home's animated orb field, which needs a script this page does not run. Light and dark follow the
-system. Figtree when the computer has it, the system's own face otherwise: a font is a file, and
+system. Inter when the computer has it, the system's own face otherwise: a font is a file, and
 this page fetches none.
 */
 const END_PAGE_STYLE: &str = r#"
@@ -1410,7 +1410,7 @@ body {
     radial-gradient(ellipse 22rem 16rem at 58% 62%, var(--glow-2), transparent 70%),
     var(--background);
   color: var(--foreground);
-  font-family: "Figtree Variable", "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 15px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
