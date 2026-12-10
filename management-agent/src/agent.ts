@@ -29,6 +29,7 @@ import {
   type AcceptedDesiredState,
   type Command,
   type CommandResult,
+  DESIRED_STATE_KIND,
   type DesiredState,
   type HeldManifest,
   type MaintenanceWindow,
@@ -75,8 +76,11 @@ import {
 import {
   type AcceptedRelease,
   type AgentState,
+  type CommandLedger,
+  HANDLED_COMMANDS_MAX,
   journalBlocks,
   StateStore,
+  withoutExpired,
 } from "./state";
 import {
   collectHeartbeat,
@@ -165,6 +169,8 @@ export class ManagementAgent {
   /** The release manifest of the last signed desired state accepted, named in each heartbeat so
    * the reply can leave its text out. In memory only: after a restart the next reply carries it. */
   private held: HeldManifest | null = null;
+  /** Whether the ledger already says commands must name this install, so it is written once. */
+  private boundCommands = false;
   private stateLock: Promise<unknown> = Promise.resolve();
   /** The release whose last attempt was undone, and when. */
   private lastFailure: { digest: string; at: number; error: string } | null =
@@ -364,6 +370,8 @@ export class ManagementAgent {
             counter: reading.signed.counter,
             signature: reading.signed.signature,
           });
+        // The service's cut-over: from here on, a command must name this install.
+        if (reading.signed.boundCommands) await this.keepBoundCommands();
         this.refusal = null;
         return reading.signed;
       }
@@ -1218,35 +1226,76 @@ export class ManagementAgent {
 
   // --- commands ------------------------------------------------------------------------------
 
-  /** Runs the reply's commands; says whether there were any. */
+  /**
+   * Runs the reply's commands; says whether there were any. A command runs only when it is signed,
+   * for this install (`readCommands`), and its id is not one already handled: ids are kept until
+   * their command expires (commands.json), and after that the command's expiry refuses it, so no
+   * command runs twice in its lifetime however many come after it.
+   */
   async handleCommands(commands: unknown[]) {
+    if (
+      !commands.some(
+        (value) =>
+          !(
+            value &&
+            typeof value === "object" &&
+            (value as { kind?: unknown }).kind === DESIRED_STATE_KIND
+          ),
+      )
+    )
+      return false;
+    let ledger: CommandLedger;
+    try {
+      ledger = withoutExpired(await this.store.readLedger(), this.clock());
+    } catch (error) {
+      // Without the ids already handled, any command could be a replay: none runs.
+      this.log("commands refused: the handled commands could not be read", {
+        error: String(error),
+      });
+      return false;
+    }
     // The signed desired state rides among the commands; it is not one to run.
-    const { accepted, ignored } = await readCommands(
-      commands,
-      this.config.commandPublicKey,
-      this.clock(),
-    );
+    const { accepted, ignored } = await readCommands(commands, {
+      publicKey: this.config.commandPublicKey,
+      installId: this.config.installId,
+      requireInstall: ledger.boundCommands,
+      now: this.clock(),
+    });
     if (!accepted.length && !ignored.length) return false;
     const { state } = await this.store.read();
-    // Ids already handled, plus the ones taken in this reply: `state` is read once, so a repeated
-    // id would otherwise look fresh again.
-    const seen = new Set(state.handledCommands);
+    // Ids already handled, plus the ones taken in this reply: both are read once, so a repeated id
+    // would otherwise look fresh again. `handledCommands` is the list agents before the ledger kept.
+    const seen = new Set([
+      ...state.handledCommands,
+      ...ledger.handled.map((entry) => entry.id),
+    ]);
     const fresh = (id: string | null): id is string =>
       id !== null && !seen.has(id);
     for (const entry of ignored) {
       this.log("command ignored", { ...entry });
       // Only a command that was signed and has terminally expired is recorded: any other reason
-      // (malformed, unknown, not yet issued) could otherwise use up an id a later, correctly
-      // signed command still needs.
+      // (malformed, unknown, not yet issued, another install's) could otherwise use up an id a
+      // later, correctly signed command still needs.
       if (!fresh(entry.id) || entry.reason !== "expired") continue;
       seen.add(entry.id);
-      await this.markHandled(entry.id);
+      await this.markHandled(entry.id, null);
       await this.report(entry.id, false, `ignored: ${entry.reason}`);
     }
     for (const command of accepted) {
       if (!fresh(command.id)) continue;
       seen.add(command.id);
-      await this.markHandled(command.id);
+      try {
+        await this.markHandled(command.id, command.expiresAt);
+      } catch (error) {
+        // Not kept, so not run: a command whose id could not be kept could be run again.
+        this.log("command refused", { id: command.id, error: String(error) });
+        await this.report(
+          command.id,
+          false,
+          `refused: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        continue;
+      }
       this.log("command", { id: command.id, kind: command.kind });
       try {
         await this.execute(command);
@@ -1261,10 +1310,34 @@ export class ManagementAgent {
     return true;
   }
 
-  private markHandled(id: string) {
-    return this.updateState((state) => {
+  /**
+   * Keeps a handled command's id: in the ledger until the command expires (`expiresAt`; null for
+   * one already expired, which its expiry refuses), and in state.json's last 200, which an agent
+   * from before the ledger reads if it is ever put back. Throws, before anything runs, when the
+   * ledger is full of ids still in force.
+   */
+  private async markHandled(id: string, expiresAt: string | null) {
+    if (expiresAt !== null)
+      await this.store.updateLedger((ledger) => {
+        if (ledger.handled.length >= HANDLED_COMMANDS_MAX)
+          throw new Error(
+            `${HANDLED_COMMANDS_MAX} commands handled are still in force; try again once some expire`,
+          );
+        ledger.handled.push({ id, expiresAt });
+      }, this.clock());
+    await this.updateState((state) => {
       state.handledCommands = [...state.handledCommands, id].slice(-200);
     });
+  }
+
+  /** Sets, for good, that commands must name this install, once a signed desired state says so. */
+  private async keepBoundCommands() {
+    if (this.boundCommands) return;
+    await this.store.updateLedger((ledger) => {
+      ledger.boundCommands = true;
+    }, this.clock());
+    this.boundCommands = true;
+    this.log("commands must now name this install");
   }
 
   private async report(commandId: string, ok: boolean, reason: string) {
