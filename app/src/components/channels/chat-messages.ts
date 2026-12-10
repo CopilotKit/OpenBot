@@ -14,6 +14,7 @@ import {
 } from "@openbot/shared/orchestration";
 import { leftOutOfTranscript } from "@openbot/shared/tool-steps";
 import { classifyAttachment } from "@/lib/channels/attachments";
+import { readBack } from "@/lib/copilot/live-window";
 import { toolResultFailed, toolResultText } from "@/lib/plugins/tool-result";
 import { isEmptyCanvasSurface } from "./drawn-answers";
 
@@ -477,7 +478,11 @@ export function toVisibleChatItems(
     // move the throw into the flatMap below rather than remove it.
     if (!isReadableMessage(message)) continue;
     if (isToolResult(message))
-      results.set(message.toolCallId, toolResultText(message.content));
+      results.set(
+        message.toolCallId,
+        // A result cut short here and read back whole as its step was opened (`live-window.ts`).
+        readBack(message.toolCallId) ?? toolResultText(message.content),
+      );
   }
 
   const visible = messages.flatMap((message): VisibleChatItem[] => {

@@ -83,6 +83,7 @@ import { readOutcome } from "@/lib/computers/activity";
 import { useActiveBotHolder, useDeclaredBotId } from "@/lib/copilot/active-bot";
 import { codingLook, foreignCodingCall } from "@/lib/copilot/coding-calls";
 import { reportComputerActivity } from "@/lib/copilot/computer-activity";
+import { readBackWhenCut } from "@/lib/copilot/live-window";
 import {
   type FolderNames,
   FolderNamesContext,
@@ -1696,7 +1697,11 @@ export function StepRow({
             </dl>
           ) : null}
           {step.output && !step.sources ? (
-            <StepOutput output={step.output} verbatim={step.verbatim} />
+            <StepOutput
+              output={step.output}
+              stepId={step.id}
+              verbatim={step.verbatim}
+            />
           ) : null}
         </div>
       </StepFold>
@@ -1749,10 +1754,19 @@ function CommandBlock(props: NonNullable<StepDetails["terminal"]>) {
 export function StepOutput({
   output,
   verbatim,
+  stepId,
 }: {
   output: string;
   verbatim?: boolean;
+  /**
+   * The step's call. Opened, a result this page cut short is read back whole and drawn in its
+   * place (`live-window.ts`); until then its opening is drawn.
+   */
+  stepId?: string;
 }) {
+  useEffect(() => {
+    if (stepId) readBackWhenCut(stepId);
+  }, [stepId]);
   const [open, setOpen] = useState(false);
   const { ref, long } = useOverflows<HTMLDivElement>();
   return (

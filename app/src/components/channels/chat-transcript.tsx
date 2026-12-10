@@ -50,6 +50,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
@@ -143,6 +144,7 @@ import {
 } from "@/lib/computers/sent-file";
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import { foreignCodingCall } from "@/lib/copilot/coding-calls";
+import { onReadBack, readBackCount } from "@/lib/copilot/live-window";
 import {
   type Retrying,
   retryingAnnouncement,
@@ -3354,6 +3356,8 @@ export function ChatTranscript({
   working,
   reconnecting = null,
 }: ChatTranscriptProps) {
+  // Drawn again when a step's result cut short here has been read back whole (`live-window.ts`).
+  useSyncExternalStore(onReadBack, readBackCount);
   const isDrawn = useDrawnTool();
   // Which calls draw a component, so one asked for too early is left out. See `shared/tool-steps.ts`.
   const isComponent = useComponentTest();
