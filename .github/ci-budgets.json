@@ -1,6 +1,6 @@
 {
   "limits": {
-    "pull request jobs": 84,
+    "pull request jobs": 85,
     "time limit": 30,
     "slowest job": 8,
     "run": 11,
@@ -47,6 +47,7 @@
       "component list": 1,
       "component dockerfile (*)": 8,
       "release note": 1,
+      "server serves this commit": 8,
       "verify": 1
     }
   },
