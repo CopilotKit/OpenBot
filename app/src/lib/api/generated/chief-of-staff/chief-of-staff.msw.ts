@@ -47,6 +47,7 @@ export const getGetChiefOfStaffResponseMock = (): ChiefOfStaffState => ({
     paused: false,
     hasLooked: true,
     builtIn: true,
+    builtInBotId: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
   },
   off: null,
 });
@@ -74,6 +75,7 @@ export const getUpdateChiefOfStaffResponseMock = (): ChiefOfStaffState => ({
     paused: false,
     hasLooked: true,
     builtIn: true,
+    builtInBotId: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
   },
   off: null,
 });
@@ -101,6 +103,7 @@ export const getSetUpChiefOfStaffResponseMock = (): ChiefOfStaffState => ({
     paused: false,
     hasLooked: true,
     builtIn: true,
+    builtInBotId: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
   },
   off: null,
 });
@@ -169,6 +172,7 @@ export const getUpdateChiefOfStaffScheduleResponseMock =
       paused: false,
       hasLooked: true,
       builtIn: true,
+      builtInBotId: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
     },
     off: null,
   });
@@ -269,6 +273,7 @@ export const getChooseChiefOfStaffBotResponseMock = (): ChiefOfStaffState => ({
     paused: false,
     hasLooked: true,
     builtIn: true,
+    builtInBotId: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
   },
   off: null,
 });

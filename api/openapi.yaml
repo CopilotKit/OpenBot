@@ -57826,6 +57826,11 @@ components:
         builtIn:
           type: boolean
           description: True when it is the Bot OpenBot made for the role, false when the person chose one of their own Bots, a connected one included. Absent from a server that predates it.
+        builtInBotId:
+          type:
+            - string
+            - 'null'
+          description: The Bot OpenBot made for the role, whether it holds the role now or is kept while another of the person's Bots does. A picker of which Bot is the Chief of Staff lists it once, as OpenBot's own, never again among the person's Bots. Null when there is none. Absent from a server that predates it.
     ChiefOfStaffOffBy:
       type: string
       x-extensible-enum:
@@ -75860,6 +75865,7 @@ components:
           paused: false
           hasLooked: true
           builtIn: true
+          builtInBotId: agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e
         'off': null
     ChiefOfStaffNotSetUpExample:
       summary: Not set up yet.
