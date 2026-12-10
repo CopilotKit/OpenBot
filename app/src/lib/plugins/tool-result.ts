@@ -122,7 +122,9 @@ export function asText(value: unknown): string {
   const text = textOf(value);
   const trimmed = text.trim();
   if (!trimmed.startsWith('"')) return text;
-  const known = text.length >= DECODED_FROM ? decoded.get(text) : undefined;
+  const long = text.length >= LONG_FROM;
+  const kept = long ? decodedLong : decoded;
+  const known = kept.get(text);
   if (known !== undefined) return known;
   let answer = text;
   try {
@@ -131,26 +133,36 @@ export function asText(value: unknown): string {
   } catch {
     // Not a JSON string after all: what arrived is what it says.
   }
-  if (text.length >= DECODED_FROM) {
-    if (decoded.size >= DECODED_KEPT) decoded.clear();
-    decoded.set(text, answer);
+  // The oldest let go first.
+  if (kept.size >= (long ? LONG_KEPT : DECODED_KEPT)) {
+    const oldest = kept.keys().next().value;
+    if (oldest !== undefined) kept.delete(oldest);
   }
+  kept.set(text, answer);
   return answer;
 }
 
 /**
- * THE LONG RESULTS ALREADY DECODED, BY WHAT ARRIVED. Every draw of a conversation reads each step's
+ * EVERY RESULT ALREADY DECODED, BY WHAT ARRIVED. Every draw of a conversation reads each step's
  * result again, several times over (whether it failed, was cut off, asks the person, which app it
- * came from), and the SDK hands the screen a new copy of the conversation at every event, so the
- * same result arrives as a new string each time. Decoding a long one is a whole parse and a new
- * string of its length: following a long turn, the page decoded gigabytes a minute of results it had
- * decoded already (`live-turn-memory.test.tsx`). Kept here, a result is decoded once. Only results
- * of {@link DECODED_FROM} characters or more, where decoding costs more than finding it, and at most
- * {@link DECODED_KEPT} of them, about the newest page's (`live-window.ts`): dropped together when full.
+ * came from, the Slack names it holds), and the SDK hands the screen a new copy of what the agent
+ * holds at every event, so the same result arrives as a new string each time. Decoding one is a parse
+ * and a new string of its length. Following a long turn, the page decoded gigabytes a minute of
+ * results it had decoded already: first long ones (`live-turn-memory.test.tsx`), then, with those
+ * kept short, the short ones, 1,700 of them at every draw (the nightly soak's sampling profile, half
+ * of all the page allocated). Kept here, any result is decoded once, short ones too, and found again
+ * by its text without a new string. Up to {@link DECODED_KEPT}: past every result of a conversation
+ * of 4,000 steps, the oldest let go first.
  */
 const decoded = new Map<string, string>();
-const DECODED_FROM = 1_000;
-const DECODED_KEPT = 256;
+const DECODED_KEPT = 8_192;
+/**
+ * Long results apart, and only about a page's worth of them (`live-window.ts` cuts the older ones
+ * short): what they weigh is held for no longer than they are drawn whole.
+ */
+const decodedLong = new Map<string, string>();
+const LONG_FROM = 2_000;
+const LONG_KEPT = 256;
 
 /**
  * The content inside the untrusted-content envelope, without the notice in front of it.

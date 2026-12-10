@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { VisibleChatItem } from "@/components/channels/chat-messages";
-import { stepDetailsIn } from "@/components/channels/tool-activity";
+import { NO_FOLDERS, stepDetailsIn } from "@/components/channels/tool-activity";
 import { asText } from "@/lib/plugins/tool-result";
 
 /*
@@ -51,7 +51,8 @@ function changedSomething(text: string): boolean {
 
 /** The sources and outputs in a thread's items, each once, in the order the task met them. */
 export function threadWorkOf(items: readonly VisibleChatItem[]): ThreadWork {
-  const details = stepDetailsIn(new Map());
+  // No folder names, as one value: each step is read once while it stays the same (`detailsOf`).
+  const details = stepDetailsIn(NO_FOLDERS);
   const sources: Source[] = [];
   const outputs: Output[] = [];
   const pages = new Set<string>();

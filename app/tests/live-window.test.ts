@@ -7,11 +7,15 @@ import {
   afterCutResults,
   CUT_MARK,
   forgetCutResults,
+  hasSettled,
   holdLiveWindow,
   KEPT_WHOLE,
+  SETTLE_FROM,
+  settleBoundary,
   shortened,
   shortenOlderResults,
   wasCut,
+  withSettled,
 } from "@/lib/copilot/live-window";
 import { forgetHeldRunParts, partsByReference } from "@/lib/copilot/run-parts";
 import { deploymentKeys } from "@/lib/deployment/queries";
@@ -37,31 +41,35 @@ function connectorResult(step: number, chars = 18_000): string {
   );
 }
 
+/** Step `at` of a turn: an app's call and its long result. */
+function step(at: number, name = GET): Message[] {
+  return [
+    {
+      id: `c${at}`,
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: `call_${at}`,
+          type: "function",
+          function: { name, arguments: '{"transcriptId":"MEETING1"}' },
+        },
+      ],
+    },
+    {
+      id: `r${at}`,
+      role: "tool",
+      toolCallId: `call_${at}`,
+      content: connectorResult(at),
+    },
+  ];
+}
+
 function turn(steps: number, name = GET): Message[] {
   const messages: Message[] = [
     { id: "ask", role: "user", content: "Read this week's meetings." },
   ];
-  for (let at = 1; at <= steps; at += 1)
-    messages.push(
-      {
-        id: `c${at}`,
-        role: "assistant",
-        content: "",
-        toolCalls: [
-          {
-            id: `call_${at}`,
-            type: "function",
-            function: { name, arguments: '{"transcriptId":"MEETING1"}' },
-          },
-        ],
-      },
-      {
-        id: `r${at}`,
-        role: "tool",
-        toolCallId: `call_${at}`,
-        content: connectorResult(at),
-      },
-    );
+  for (let at = 1; at <= steps; at += 1) messages.push(...step(at, name));
   return messages;
 }
 
@@ -183,7 +191,7 @@ describe("the live window", () => {
     };
     let allowed = false;
     holdLiveWindow(agent as never, { allowed: () => allowed, ...WHERE });
-    const messages = turn(300);
+    const messages = turn(120);
     expect(onEvent?.({ messages })).toBeUndefined();
     allowed = true;
     const answer = onEvent?.({ messages });
@@ -191,5 +199,105 @@ describe("the live window", () => {
     expect(JSON.stringify(answer?.messages).length).toBeLessThan(
       JSON.stringify(messages).length / 2,
     );
+    expect(hasSettled(WHERE.threadId)).toBe(false);
+  });
+
+  test("a long turn's older steps settle off the agent: the agent keeps a page, and the screen draws every message", () => {
+    let onEvent:
+      | ((params: {
+          messages: Message[];
+        }) => { messages: Message[] } | undefined)
+      | undefined;
+    const agent = {
+      subscribe: (subscriber: { onEvent: typeof onEvent }) => {
+        onEvent = subscriber.onEvent;
+        return { unsubscribe: () => {} };
+      },
+    };
+    holdLiveWindow(agent as never, { allowed: () => true, ...WHERE });
+    const messages = turn(SETTLE_FROM);
+    const held = onEvent?.({ messages })?.messages ?? [];
+    // The agent keeps the newest page, from the start of a step.
+    expect(held.length).toBe(KEPT_WHOLE);
+    expect(held[0]?.role).toBe("assistant");
+    const drawn = withSettled(WHERE.threadId, held);
+    expect(drawn.map((one) => one.id)).toEqual(messages.map((one) => one.id));
+    // The same settled messages each time, so what is read of them is read once.
+    expect(withSettled(WHERE.threadId, held)).toBe(drawn);
+    // A history read that puts older messages back on the agent draws each once, as the agent has it.
+    const again = [...messages.slice(-KEPT_WHOLE - 10)];
+    expect(withSettled(WHERE.threadId, again).map((one) => one.id)).toEqual(
+      messages.map((one) => one.id),
+    );
+    // As the turn goes on, what the agent holds stays a page or so, however long the turn.
+    let holding = held;
+    for (let at = SETTLE_FROM + 1; at <= SETTLE_FROM * 4; at += 1) {
+      holding = [...holding, ...step(at)];
+      holding = onEvent?.({ messages: holding })?.messages ?? holding;
+      expect(holding.length).toBeLessThan(SETTLE_FROM);
+    }
+    expect(withSettled(WHERE.threadId, holding).length).toBe(
+      1 + 2 * SETTLE_FROM * 4,
+    );
+  });
+
+  test("a step still waiting on its answer stays on the agent", () => {
+    const messages = turn(SETTLE_FROM);
+    const waiting = messages.findIndex((one) => one.id === "r10");
+    // The tenth step's answer has not come: the person is asked first.
+    const held = messages.filter((_, at) => at !== waiting);
+    expect(held[settleBoundary(held)]?.id).toBe("c10");
+  });
+
+  test("a run from the settled agent carries what it holds, and the server hands the Bot the whole conversation", async () => {
+    let onEvent:
+      | ((params: {
+          messages: Message[];
+        }) => { messages: Message[] } | undefined)
+      | undefined;
+    holdLiveWindow(
+      {
+        subscribe: (subscriber: { onEvent: typeof onEvent }) => {
+          onEvent = subscriber.onEvent;
+          return { unsubscribe: () => {} };
+        },
+      } as never,
+      { allowed: () => true, ...WHERE },
+    );
+    const stored = turn(SETTLE_FROM);
+    const held = onEvent?.({ messages: stored })?.messages ?? [];
+    const asked: Message = { id: "next", role: "user", content: "And now?" };
+    const queries = new QueryClient();
+    queries.setQueryData(deploymentKeys.capabilities(), {
+      runPartsByReference: true,
+      runHistoryByReference: true,
+    });
+    let posted: Record<string, unknown> = {};
+    const send = async (_url: string, init?: RequestInit) => {
+      posted = JSON.parse(String(init?.body));
+      return new Response("{}", { status: 200 });
+    };
+    await partsByReference(send, queries)("/api/copilotkit/agent/bot-1/run", {
+      method: "POST",
+      body: JSON.stringify({
+        threadId: WHERE.threadId,
+        runId: "run-1",
+        messages: [...held, asked],
+        tools: [],
+        context: [],
+        state: {},
+        forwardedProps: {},
+      }),
+    });
+    const filled = await fillRunParts(posted, async () => undefined, {
+      history: async (_thread, before) =>
+        stored.slice(
+          0,
+          stored.findIndex((one) => one.id === before),
+        ),
+    });
+    expect(filled.outcome).toBe("filled");
+    if (filled.outcome !== "filled") return;
+    expect(filled.body.messages).toEqual([...stored, asked]);
   });
 });

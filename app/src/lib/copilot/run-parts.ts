@@ -5,7 +5,7 @@ import {
   sentByReference,
 } from "@openbot/shared/run-parts";
 import type { QueryClient } from "@tanstack/react-query";
-import { afterCutResults } from "@/lib/copilot/live-window";
+import { afterCutResults, hasSettled } from "@/lib/copilot/live-window";
 import {
   HISTORY_READ_CEILING_MS,
   readThreadMessages,
@@ -192,7 +192,11 @@ function partialHistoryOf(
   if (!run || typeof url !== "string") return undefined;
   if (!RUN_ONLY.test(new URL(url, "http://openbot.invalid").pathname))
     return undefined;
-  if (typeof run.threadId !== "string" || !partOfHistory.has(run.threadId))
+  // Part of it read a page at a time, or its older steps settled off the agent (`live-window.ts`).
+  if (
+    typeof run.threadId !== "string" ||
+    !(partOfHistory.has(run.threadId) || hasSettled(run.threadId))
+  )
     return undefined;
   const first = Array.isArray(run.messages)
     ? (run.messages[0] as { id?: unknown } | undefined)
