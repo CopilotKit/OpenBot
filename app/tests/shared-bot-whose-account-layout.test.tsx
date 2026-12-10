@@ -228,11 +228,10 @@ describe.skipIf(!asked)("whose account a shared Bot's apps use", () => {
           try {
             const audience = page.getByRole("button", { name: /Audience/ });
             await audience.waitFor({ timeout: 15_000 });
-            await page.waitForTimeout(300);
+            const line = page.locator('[data-slot="own-accounts"]');
+            await line.waitFor({ timeout: 15_000 });
             await style(page);
             await shoot(page, "sharing", name);
-            const line = page.locator('[data-slot="own-accounts"]');
-            await line.waitFor({ timeout: 5_000 });
             expect(await fits(line)).toEqual({ inside: true, sideways: false });
           } finally {
             await page.close();

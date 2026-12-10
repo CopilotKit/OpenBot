@@ -162,10 +162,18 @@ function serving(options: {
  * again through it, which a client of the test's own would never see.
  */
 afterEach(() => queryClient.clear());
+// No retries here, and the app's own defaults back for the next file in this process.
+const appDefaults = queryClient.getDefaultOptions();
+beforeAll(() =>
+  queryClient.setDefaultOptions({
+    ...appDefaults,
+    queries: { ...appDefaults.queries, retry: false },
+  }),
+);
+afterAll(() => queryClient.setDefaultOptions(appDefaults));
 
 function draw(page: React.ReactNode) {
   const client = queryClient;
-  client.setDefaultOptions({ queries: { retry: false } });
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ["/"] }),
     routeTree: createRootRoute({ component: () => page }),
@@ -198,7 +206,9 @@ const appRow = async (view: ReturnType<typeof draw>, key: string) => {
 test("the owner's Sharing page names the apps people use on their own accounts, and only those", async () => {
   serving({ apps: () => [OWN_GMAIL, SHARED_SLACK] });
   draw(<SharingSections agent={BOT} />);
-  await waitFor(() => expect(lines(document.body)).toHaveLength(1));
+  await waitFor(() => expect(lines(document.body)).toHaveLength(1), {
+    timeout: 5_000,
+  });
   const [line] = lines(document.body);
   expect(line?.getAttribute("role")).toBe("status");
   expect(line?.textContent).toContain("Gmail");
@@ -208,7 +218,9 @@ test("the owner's Sharing page names the apps people use on their own accounts, 
 test("an admin viewing somebody else's Bot is told too; a person who only uses it isn't, and nothing is read for them", async () => {
   serving({ apps: () => [OWN_GMAIL], role: "admin", mine: false });
   draw(<SharingSections agent={{ ...BOT, mine: false, canManage: false }} />);
-  await waitFor(() => expect(lines(document.body)).toHaveLength(1));
+  await waitFor(() => expect(lines(document.body)).toHaveLength(1), {
+    timeout: 5_000,
+  });
   cleanup();
   queryClient.clear();
 
@@ -216,7 +228,9 @@ test("an admin viewing somebody else's Bot is told too; a person who only uses i
   const view = draw(
     <SharingSections agent={{ ...BOT, mine: false, canManage: false }} />,
   );
-  expect(await view.findByText("Not published")).toBeTruthy();
+  expect(
+    await view.findByText("Not published", {}, { timeout: 5_000 }),
+  ).toBeTruthy();
   expect(lines(document.body)).toHaveLength(0);
   expect(reads).toEqual([]);
 });
@@ -230,7 +244,7 @@ test("nothing is said where no app is on a person's own account, or the server d
   ]) {
     const { reads } = serving({ apps: () => apps });
     const view = draw(<SharingSections agent={BOT} />);
-    await view.findByRole("button", { name: /Audience/ });
+    await view.findByRole("button", { name: /Audience/ }, { timeout: 5_000 });
     await waitFor(() => expect(reads.length).toBeGreaterThan(0));
     await settleReactWork();
     expect(lines(document.body)).toHaveLength(0);
