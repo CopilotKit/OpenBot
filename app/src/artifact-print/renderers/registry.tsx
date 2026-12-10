@@ -93,7 +93,7 @@ function PrintDashboard({ title, content }: PrintRendererProps<"dashboard">) {
   const filters = filterLine(content.filters);
   return (
     <ArtifactThemeScope
-      className="bg-background px-10 py-10"
+      className="bg-card px-10 py-10 data-own-surface:bg-background"
       theme={content.theme}
     >
       <div data-print-page="dashboard" style={{ width: DASHBOARD_WIDTH - 80 }}>

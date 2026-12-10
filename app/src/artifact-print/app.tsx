@@ -13,6 +13,7 @@ import {
   DirectiveView,
   themeVariables,
 } from "@/components/artifacts/kinds";
+import { UnboxedFrames } from "@/components/gallery/frame";
 import {
   type ArtifactPrintJob,
   type HtmlBlockPrintJob,
@@ -221,7 +222,10 @@ function PrintPage({
             ) : job.target === "figure" ? (
               <div data-print-figure="" style={{ width: job.width }}>
                 <ArtifactThemeScope theme={theme}>
-                  <DirectiveView body={job.body} line={1} name={job.fence} />
+                  {/* Unboxed, as the document draws it on screen and in its PDF. */}
+                  <UnboxedFrames.Provider value>
+                    <DirectiveView body={job.body} line={1} name={job.fence} />
+                  </UnboxedFrames.Provider>
                 </ArtifactThemeScope>
               </div>
             ) : (
