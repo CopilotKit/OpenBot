@@ -162,7 +162,7 @@ const LOOKS = [
       source: "event",
       event: {
         app: "Gmail",
-        name: "A new email",
+        name: "A new email arrives in Gmail",
         condition: "It's from a customer and they sound upset",
         summary: "From Dana Reyes: My order arrived broken",
       },
@@ -176,8 +176,9 @@ const LOOKS = [
     {
       source: "event",
       event: {
+        // As a server before the one naming rule sent it: the identifier, put in words here.
         app: "Gmail",
-        name: "A new email",
+        name: "GMAIL_NEW_GMAIL_MESSAGE",
         condition: "It's from a customer and they sound upset",
         summary: "From Weekly Digest: This week in design",
       },
@@ -323,7 +324,8 @@ const answers: Record<string, unknown> = {
         events: [
           {
             eventType: "GMAIL_NEW_GMAIL_MESSAGE",
-            eventName: "A new email arrives in Gmail",
+            // Composio's own name, as a server before the one naming rule passed it on.
+            eventName: "New Gmail Message Received Trigger",
             description: "Each new email in the inbox.",
           },
         ],
@@ -337,8 +339,8 @@ const answers: Record<string, unknown> = {
         delivery: "polled",
         events: [
           {
-            eventType: "GOOGLEDRIVE_FILE_CHANGED",
-            eventName: "A file changes in Google Drive",
+            eventType: "GOOGLEDRIVE_FILE_UPDATED_TRIGGER",
+            eventName: "File Updated",
             description: "",
           },
         ],
@@ -408,16 +410,26 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
   edition: "team",
   eventWakeUps: true,
 });
-// The apps it reads with, as its grants answer them.
+/*
+ * The apps it reads with, as its grants answer them: by the keys a real deployment gives them. Gmail
+ * and Google Drive brokered by Composio, and OpenBot's own settings tools, which every Bot holds.
+ * Invented keys ("gmail", "google-drive") read well in words by luck, and hid that the tab put the
+ * real ones in words as "Composio Gmail" and "Openbot Settings".
+ */
 queryClient.setQueryData(pluginKeys.forAgent(BOT), {
   tools: [
-    { ref: "gmail/GMAIL_FETCH_EMAILS", description: "", read: true },
-    { ref: "google-drive/GOOGLEDRIVE_FIND_FILE", description: "", read: true },
+    { ref: "composio-gmail/GMAIL_FETCH_EMAILS", description: "", read: true },
     {
-      ref: "google-calendar/GOOGLECALENDAR_LIST_EVENTS",
+      ref: "composio-googledrive/GOOGLEDRIVE_FIND_FILE",
       description: "",
       read: true,
     },
+    {
+      ref: "composio-googlecalendar/GOOGLECALENDAR_LIST_EVENTS",
+      description: "",
+      read: true,
+    },
+    { ref: "openbot-settings/how_do_i", description: "", read: true },
   ],
   skills: [],
 });

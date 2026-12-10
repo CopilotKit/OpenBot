@@ -88,7 +88,7 @@ const router = createRouter({
             args={{
               lookId: "run_look",
               wake: "event",
-              event: { app: "Gmail", name: "A new email" },
+              event: { app: "Gmail", name: "A new email arrives in Gmail" },
               at: new Date().toISOString(),
               raised: [
                 {

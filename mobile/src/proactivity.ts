@@ -27,6 +27,7 @@ import {
   CHIEF_OF_STAFF_DEFAULT,
   CHIEF_OF_STAFF_SCHEDULES,
   CHIEF_OF_STAFF_WHAT_IT_IS,
+  eventWords,
 } from "./shared-copy/tool-name";
 import { momentWhen, shortWhen } from "./when";
 
@@ -526,8 +527,10 @@ export function wakeWords(wake: ProactivityWake): string {
     case "brief":
       return "Morning brief";
     case "event":
+      // In plain words, which name the app: "A new email arrives in Gmail", never
+      // "github: issue_comment.created" (shared/event-name.ts, from the phone's generated copy).
       return wake.event
-        ? [wake.event.app, wake.event.name].filter(Boolean).join(": ")
+        ? eventWords(wake.event.app, wake.event.name)
         : "An app event";
     case "bot_report": {
       const names = (wake.fromBots ?? []).map((bot) => bot.name);

@@ -461,7 +461,7 @@ describe("a Bot's Proactivity at a phone's size", () => {
     expect(looks.map((look) => wakeWords(look.wake))).toEqual([
       "On its schedule",
       "On its schedule",
-      "Gmail: A new email",
+      "A new email arrives in Gmail",
     ]);
     expect(looks.map((look) => lookLine(look).description)).toEqual([
       "Raised 1 · 1 look",

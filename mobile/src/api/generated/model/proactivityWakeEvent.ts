@@ -8,7 +8,7 @@
 export interface ProactivityWakeEvent {
   /** The app it came from, by the name the person knows it by ("Gmail"). */
   app: string;
-  /** The event in plain words ("A new email"). */
+  /** The event in plain words, which name its app ("A new email arrives in Gmail"). Never its identifier; a client that receives one (an older server sent `issue_comment.created`) puts it in words with shared/event-name.ts. */
   name: string;
   /**
    * The person's words it was checked against, or null when it has none.

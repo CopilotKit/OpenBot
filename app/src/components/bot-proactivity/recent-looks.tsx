@@ -1,3 +1,4 @@
+import { eventWords } from "@openbot/shared/event-name";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
@@ -88,8 +89,10 @@ function wokeBy(look: ProactivityLook): string {
     case "brief":
       return "For your morning brief";
     case "event":
+      // "A new email arrives in Gmail": the words name the app. A server that sends the event's
+      // identifier ("issue_comment.created") has it put in words here, never shown as it stands.
       return look.wake.event
-        ? `${look.wake.event.app}: ${look.wake.event.name}`
+        ? eventWords(look.wake.event.app, look.wake.event.name)
         : "An app event";
     case "bot_report":
       return "A Bot reported";

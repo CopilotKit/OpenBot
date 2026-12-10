@@ -289,7 +289,7 @@ const LOOKS = [
       source: "event",
       event: {
         app: "Gmail",
-        name: "A new email",
+        name: "A new email arrives in Gmail",
         condition: "only customer complaints",
         summary: "From Dana Reyes: Lunch on Friday?",
       },

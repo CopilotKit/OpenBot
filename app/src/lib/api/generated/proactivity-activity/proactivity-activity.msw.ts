@@ -104,7 +104,7 @@ export const getListProactivityActivityResponseMock =
           source: "event",
           event: {
             app: "Gmail",
-            name: "A new email",
+            name: "A new email arrives in Gmail",
             condition: "Only if it's a customer complaint",
             summary: "From Acme: Our holiday hours",
           },

@@ -1,3 +1,4 @@
+import { eventWords } from "@openbot/shared/event-name";
 import type { ReactNode } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { IconArrowUp, IconRadar } from "@/components/icons";
@@ -141,7 +142,9 @@ function wokeBy(look: ProactivityLook): string {
   const words = wakeWords(look.wake.source);
   const from = look.wake.fromBots?.map((bot) => bot.name) ?? [];
   if (from.length > 0) return `${words}: ${from.join(", ")}`;
-  if (look.wake.event?.app) return `${words}: ${look.wake.event.app}`;
+  // The event in plain words, which name its app: "A new email arrives in Gmail".
+  if (look.wake.event)
+    return eventWords(look.wake.event.app, look.wake.event.name);
   return words;
 }
 
