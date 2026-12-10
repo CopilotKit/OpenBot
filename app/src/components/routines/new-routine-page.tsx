@@ -44,6 +44,7 @@ import {
   channelListQueryOptions,
 } from "@/lib/channels/queries";
 import {
+  deploymentCapabilitiesQueryOptions,
   GOAL_EVENT_SOURCES_BEFORE,
   useGoalEventSources,
 } from "@/lib/deployment/queries";
@@ -187,6 +188,12 @@ export function NewRoutinePage({
   const eventSources = EVENT_SOURCES.filter((source) =>
     matched.includes(source),
   );
+  // The personal edition has no Slack, so the sources a trigger brings don't name it there.
+  const personal =
+    useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
+  const triggerSources = personal
+    ? "Linear, Sentry, PagerDuty, email and webhooks"
+    : "Slack, Linear, Sentry, PagerDuty, email and webhooks";
   const timeZone = browserTimeZone();
   // A check-in for a Bot that reports to the Chief of Staff looks on its schedule, not its own.
   const reportsToChiefOfStaff = useReportsToChiefOfStaff();
@@ -729,9 +736,8 @@ export function NewRoutinePage({
                     ) : null}
                     {starts === "event" ? (
                       <FieldDescription>
-                        Slack, Linear, Sentry, PagerDuty, email and webhooks
-                        start a goal through a trigger. Add one on the goal's
-                        page once it's made.
+                        {triggerSources} start a goal through a trigger. Add one
+                        on the goal's page once it's made.
                       </FieldDescription>
                     ) : null}
                     {starts === "event" && "eventType" in shown ? (
