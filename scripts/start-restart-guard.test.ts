@@ -1,3 +1,4 @@
+// ci-reads: none (the fake docker's log the test writes itself)
 import { describe, expect, test } from "bun:test";
 import {
   chmod,

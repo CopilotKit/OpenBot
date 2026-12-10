@@ -102,6 +102,8 @@ jobs:
       desktop_browser_tests: ${{ steps.decide.outputs.desktop_browser_tests }}
       queue_run: ${{ steps.decide.outputs.queue_run }}
       ignored_only: ${{ steps.decide.outputs.ignored_only }}
+      # A pull request's narrowed suite: `tests (changed files)` runs `bun test --changed=<it>`.
+      changed_base: ${{ steps.decide.outputs.changed_base }}
     steps:
       # A pull request's or a merge group's history, without file contents (a diff of names needs only
       # the trees); any other event needs none.
@@ -1262,6 +1264,7 @@ jobs:
           BROWSER_TESTS: ${{ needs.changes.outputs.browser_tests }}
           WEBKIT_TESTS: ${{ needs.changes.outputs.webkit_tests }}
           DESKTOP_BROWSER_TESTS: ${{ needs.changes.outputs.desktop_browser_tests }}
+          CHANGED_BASE: ${{ needs.changes.outputs.changed_base }}
         run: bun scripts/ci-run-tests.ts
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
