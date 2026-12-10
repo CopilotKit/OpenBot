@@ -26,7 +26,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { agentListQueryOptions, isSharedWithYou } from "@/lib/agents/queries";
-import { firstConversationGreeting } from "@/lib/auth/greeting";
+import { firstConversationGreeting, wroteInAny } from "@/lib/auth/greeting";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import {
   beginPendingStart,
@@ -85,7 +85,7 @@ function Greeting() {
   const choose = () =>
     firstConversationGreeting(
       user,
-      channels.isSuccess && channels.data.length === 0,
+      channels.isSuccess && !wroteInAny(channels.data),
     );
   // Whether the list was still on its way when the page drew, so the line has to be kept for it.
   const [waits] = useState(() => channels.isPending);
