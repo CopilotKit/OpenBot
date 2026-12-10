@@ -37,22 +37,19 @@ export function clockOf(time: string): string {
 }
 
 /**
- * When the next brief comes, as a person says it: "Tomorrow at 8:00 AM", "Monday at 8:00 AM". Kept
- * here, beside the row, so the row moves to whichever Chief of Staff screen holds it with nothing else.
+ * Which day the next brief comes, as a person says it: "today", "tomorrow", "Monday". Its time is
+ * said beside it already. Kept here, beside the row, so the row moves to whichever Chief of Staff
+ * screen holds it with nothing else.
  */
 export function nextBrief(iso: string, now: Date = new Date()): string {
   const at = new Date(iso);
   if (!Number.isFinite(at.getTime())) return iso;
-  const time = at.toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
   const day = (d: Date) =>
     new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((day(at) - day(now)) / 86_400_000);
-  if (days <= 0) return `Today at ${time}`;
-  if (days === 1) return `Tomorrow at ${time}`;
-  return `${at.toLocaleDateString(undefined, { weekday: "long" })} at ${time}`;
+  if (days <= 0) return "today";
+  if (days === 1) return "tomorrow";
+  return at.toLocaleDateString(undefined, { weekday: "long" });
 }
 
 /**
@@ -84,12 +81,17 @@ export function MorningBriefRow({ disabled = false }: { disabled?: boolean }) {
   const times = TIMES.includes(shown.time) ? TIMES : [...TIMES, shown.time];
   return (
     <>
-      <Item data-slot="morning-brief-row" size="sm">
+      {/*
+       * Marked by an attribute of its own, never its `data-slot`: PageRows lays out its rows by
+       * `data-slot="item"`, and a row renamed there was drawn indented from the rows around it.
+       */}
+      <Item data-morning-brief-row="" size="sm">
         <ItemContent>
           <ItemTitle>
             <label htmlFor={`${id}-on`}>Morning brief</label>
           </ItemTitle>
-          <ItemDescription>
+          {/* Wrapped, never clamped: at a phone's width the time and switch leave it two lines. */}
+          <ItemDescription className="line-clamp-none">
             {shown.enabled
               ? `Weekdays at ${clockOf(shown.time)}, your time.${
                   saved.nextAt ? ` Next: ${nextBrief(saved.nextAt)}.` : ""

@@ -24,8 +24,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { ComponentType, ReactNode } from "react";
-import { BotRoster } from "@/components/bots/bot-roster";
-import { BotNeedsYou } from "@/components/needs-you/board";
+import { BotNeedsYou, NeedsYouBoard } from "@/components/needs-you/board";
 import { RoutinesList } from "@/components/routines/routines-list";
 import { CheckInRoutePage } from "@/components/suggestions/check-in-page";
 import { ProactiveResearchSettings } from "@/components/suggestions/proactive-panel";
@@ -38,9 +37,9 @@ import type {
   CheckInMetrics,
 } from "@/lib/enterprise/queries";
 import { queryClient } from "@/query-client";
-import { routeTree } from "@/routeTree.gen";
 import { CheckInsPage } from "@/routes/_authed/admin/proactive";
 import { Route as NotificationsRoute } from "@/routes/_authed/settings/notifications";
+import { routeTree } from "@/routeTree.gen";
 import { PREFERENCES_PATH, preferencesResponse } from "./accounts-api";
 import { overviewResponse } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
@@ -444,11 +443,12 @@ test("the Routines list marks a proactive check Proactive", async () => {
   expectNoCheckIn();
 });
 
-test("Needs you: what proactivity found, on the Bots page and the Bot's own", async () => {
+test("Needs you: what proactivity found, on the board for every Bot and the Bot's own", async () => {
   serving({ checkIns: [checkIn()], items: [item] });
+  // The board for every Bot: the Bots page draws a short strip in its place (decision 11).
   const view = await screen(
     <>
-      <BotRoster />
+      <NeedsYouBoard />
       <BotNeedsYou agentId="inbox" />
     </>,
   );

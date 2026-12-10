@@ -72,9 +72,7 @@ const router = createRouter({
       // The conversation's column: as wide as its messages, the card under the Bot's line.
       app("/channel/conv_cos", () => (
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 py-8">
-          <p className="text-sm">
-            Good morning. Here is your brief for today.
-          </p>
+          <p className="text-sm">Good morning. Here is your brief for today.</p>
           <MorningBriefCard briefId="brief_1" />
         </div>
       )),
