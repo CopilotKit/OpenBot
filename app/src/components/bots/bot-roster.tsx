@@ -5,39 +5,22 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Fragment, useState } from "react";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { useState } from "react";
+import { AgentCard } from "@/components/agents/agent-card";
 import {
   attentionSummary,
   useStoppedTasks,
   waitingOnYou,
 } from "@/components/bot-profile/attention";
 import { ConversationMatches } from "@/components/bots/conversation-matches";
-import {
-  IconBolt,
-  IconChevronRight,
-  IconPlus,
-  IconSearch,
-} from "@/components/icons";
-import { LoadingRows } from "@/components/layout/loading-rows";
-import {
-  PageEmpty,
-  PageRows,
-  PageSection,
-} from "@/components/layout/page-shell";
+import { IconBolt, IconPlus, IconSearch } from "@/components/icons";
+import { PageEmpty, PageSection } from "@/components/layout/page-shell";
 import { NeedsYouBoard } from "@/components/needs-you/board";
 import { DoneTasks, useNeedsYou } from "@/components/needs-you/needs-you";
 import { Button } from "@/components/ui/button";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemMedia,
-  ItemTitle,
-} from "@/components/ui/item";
+import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
-import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   type AgentProfile,
   type BotPage,
@@ -60,6 +43,7 @@ import {
   useConversationSearchWords,
 } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
+import { cn } from "@/lib/utils";
 
 /*
  * A SECTION AT A TIME, A PAGE AT A TIME. Each section is its own read of the server (`group`), so
@@ -123,7 +107,7 @@ export function BotRoster() {
   if (all.some((section) => section.isPending))
     return (
       <PageSection>
-        <LoadingRows label="Loading your Bots" media="avatar" />
+        <LoadingCards />
       </PageSection>
     );
   // Only when nothing ever loaded: a failed background refetch keeps the roster it had.
@@ -169,7 +153,10 @@ export function BotRoster() {
     </Button>
   );
 
-  // Shown once there is a Bot to search, or something typed, as on Teams.
+  /*
+   * Shown once there is a Bot to search, or something typed, as on Teams. The design's search field:
+   * a field with the magnifier before the words, as Artifacts and the sidebar draw theirs.
+   */
   const searchBox =
     search.typed || available > 0 || hiddenCount > 0 ? (
       <SearchInput
@@ -183,7 +170,11 @@ export function BotRoster() {
             : "Search by name"
         }
         value={search.typed}
-      />
+      >
+        <InputGroupAddon>
+          <IconSearch />
+        </InputGroupAddon>
+      </SearchInput>
     ) : null;
 
   if (searching)
@@ -282,6 +273,32 @@ export function BotRoster() {
 }
 
 type BotPages = UseInfiniteQueryResult<InfiniteData<BotPage>>;
+
+/**
+ * The shape of the cards before they load: card-sized placeholders in the same grid, so nothing
+ * jumps when the Bots arrive. One status for the whole list; the pulse stops for reduced motion.
+ */
+function LoadingCards() {
+  return (
+    <div
+      aria-label="Loading your Bots"
+      className="@container mt-2"
+      role="status"
+    >
+      <div
+        aria-hidden="true"
+        className="grid grid-cols-1 gap-2 @xl:grid-cols-2"
+      >
+        {["one", "two", "three", "four"].map((key) => (
+          <Skeleton
+            className="h-28 rounded-lg motion-reduce:animate-none"
+            key={key}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
 
 /** Every Bot the pages read so far, in the server's order. */
 function botsOf(pages: BotPages): AgentProfile[] {
@@ -442,6 +459,11 @@ function HiddenSection({
   );
 }
 
+/**
+ * The Bots of a section as cards, two a row once the column has room for them, as Explore lays them
+ * out on Home: the same card (`AgentCard`), 8px apart, as the design spaces cards side by side. A
+ * card alone in its section takes the whole row, as the design draws Included with OpenBot.
+ */
 function RosterRows({
   agents,
   byId,
@@ -450,14 +472,20 @@ function RosterRows({
   byId: Map<string, BotAttention>;
 }) {
   return (
-    <PageRows>
-      {agents.map((agent, index) => (
-        <Fragment key={agent.id}>
-          {index > 0 ? <Separator /> : null}
-          <RosterRow agent={agent} state={byId.get(agent.id)} />
-        </Fragment>
-      ))}
-    </PageRows>
+    <div className="@container mt-2">
+      <ul
+        className={cn(
+          "grid grid-cols-1 gap-2",
+          agents.length > 1 ? "@xl:grid-cols-2" : null,
+        )}
+      >
+        {agents.map((agent) => (
+          <li className="min-w-0" key={agent.id}>
+            <RosterRow agent={agent} state={byId.get(agent.id)} />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -487,33 +515,33 @@ function RosterRow({
         .join(" · ")
     : "";
   const waiting = state ? waitingOnYou(state) : 0;
+  /*
+   * The card's second line is the roster's own: what the Bot waits on, else its subtitle, and whose
+   * it is. Handed over as the card's description, where Home shows what the Bot does.
+   */
+  const line = [
+    summary || shownSubtitle(agent.title),
+    shared ? SHARED_BOT_LINE : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <Item
-      render={<Link params={{ agentId: agent.id }} to="/bots/$agentId" />}
-      size="sm"
+    <Link
+      className="block rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring"
+      params={{ agentId: agent.id }}
+      to="/bots/$agentId"
     >
-      <ItemMedia>
-        <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={28} />
-      </ItemMedia>
-      <ItemContent>
-        <ItemTitle>{agent.name}</ItemTitle>
-        <ItemDescription>
-          {[
-            summary || shownSubtitle(agent.title),
-            shared ? SHARED_BOT_LINE : "",
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </ItemDescription>
-      </ItemContent>
-      <ItemActions>
-        {waiting > 0 ? (
-          <span className="rounded-full bg-primary px-1.5 text-xs font-medium text-primary-foreground tabular-nums">
-            {waiting}
-          </span>
-        ) : null}
-        <IconChevronRight className="size-4 text-muted-foreground" />
-      </ItemActions>
-    </Item>
+      <AgentCard
+        agent={{ ...agent, roleDescription: line }}
+        appearance="row"
+        badge={
+          waiting > 0 ? (
+            <span className="rounded-full bg-primary px-1.5 text-xs font-medium text-primary-foreground tabular-nums">
+              {waiting}
+            </span>
+          ) : null
+        }
+      />
+    </Link>
   );
 }

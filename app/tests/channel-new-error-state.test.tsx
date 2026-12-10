@@ -496,7 +496,7 @@ test("picking and removing Bots keeps the conversation being written", async () 
 });
 
 /** What To: says while nobody is in it and there is a Bot for OpenBot to pick: home's own hint. */
-const OPENBOT_PICKS = "OpenBot picks the right Bot, or choose one…";
+const OPENBOT_PICKS = "OpenBot picks the right Bot, or choose one";
 
 /**
  * What one + press gives: To: empty and closed, saying OpenBot picks, and the caret in an empty
@@ -590,7 +590,7 @@ test("Enter with no Bot at all keeps the message, says so, and opens To: to make
   // Nobody for OpenBot to pick, so To: asks for one in its own words.
   expect(
     ((await view.findByRole("combobox")) as HTMLInputElement).placeholder,
-  ).toBe("Choose a Bot…");
+  ).toBe("Choose a Bot");
   await typeDraft("hello there", view);
 
   await userEvent.setup({ document }).keyboard("{Enter}");

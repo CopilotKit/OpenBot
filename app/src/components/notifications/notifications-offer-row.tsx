@@ -1,9 +1,11 @@
+import { IconBellRinging } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -35,6 +37,10 @@ export function NotificationsOfferRow() {
     <>
       <Separator />
       <Item size="sm">
+        {/* A setting's row like the others on the page: its icon on a tile. */}
+        <ItemMedia variant="icon">
+          <IconBellRinging />
+        </ItemMedia>
         <ItemContent>
           <ItemTitle>Browser notifications</ItemTitle>
           {/* Whole on a phone too: clamped, the sentence lost what it was for. */}

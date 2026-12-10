@@ -1032,12 +1032,13 @@ test("one wait inside a task is one row and one count, and rows that wait on nob
     ).toBeNull();
     expect(surface.queryByText("Check the venue's doors time")).toBeNull();
   }
-  // The Bot's own badge on the Bots page says the same number.
+  // The Bot's own badge on the Bots page says the same number, on the card that opens the Bot.
   const bots = region("Bots page");
-  const botRow = (await bots.findByText("1 task waiting on you")).closest(
-    "[data-slot=item]",
+  const botCard = (await bots.findByText("1 task waiting on you")).closest(
+    "a",
   ) as HTMLElement;
-  expect(within(botRow).getByText("1")).toBeTruthy();
+  expect(botCard.getAttribute("href")).toBe("/bots/inbox");
+  expect(within(botCard).getByText("1")).toBeTruthy();
   // Answered from the board, without opening the thread: the whole question, and a box to answer in.
   fireEvent.click(bots.getByRole("button", { name: "Answer" }));
   const dialog = await within(document.body).findByRole("dialog");

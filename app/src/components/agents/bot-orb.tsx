@@ -144,7 +144,8 @@ export function BotOrbArt({
   className,
   ...svg
 }: {
-  look: OrbLook;
+  /** How it is painted, and how far its folds turn: a Bot's look, or OpenBot's mark. */
+  look: Pick<OrbLook, "silk" | "tilt">;
   /** Its size in px, which picks the silk drawn at about that size (`SILK`). */
   size: number;
 } & Omit<ComponentProps<"svg">, "children">) {
@@ -155,7 +156,10 @@ export function BotOrbArt({
   return (
     <svg
       aria-hidden="true"
-      className={cn("block", className)}
+      // `size-full` as well as the attributes below: a menu's row sizes every svg in it that names no
+      // size of its own (`[&_svg:not([class*='size-'])]:size-4`), and a class beats an attribute, so
+      // the orb in Choose a Bot's list was drawn 16px in the corner of its 24px box.
+      className={cn("block size-full", className)}
       height="100%"
       // It clips to its box, so the orb draws nothing past it, with a pixel's margin: a browser snaps
       // an svg's clip to whole device pixels but draws inside it at the exact place, so at a

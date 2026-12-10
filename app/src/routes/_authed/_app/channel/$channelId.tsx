@@ -21,6 +21,7 @@ import {
 import { CanvasPanel } from "@/components/channels/canvas-panel";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { ConversationActions } from "@/components/channels/conversation-actions";
+import { CONVERSATION_HEADER_INSET } from "@/components/channels/conversation-header-inset";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
 import { useCardsFirst } from "@/components/computer/use-cards-first";
@@ -271,7 +272,7 @@ function RouteComponent() {
           <div className="flex flex-col">
             <div
               // A container, so what sits beside the name can give way to it when the header is narrow.
-              className="@container/conversation-header min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2"
+              className={`@container/conversation-header min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between py-2 gap-2 ${CONVERSATION_HEADER_INSET}`}
               data-slot="conversation-header"
             >
               {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}

@@ -1,16 +1,17 @@
 import type { BrowserApiState } from "@openbot/shared/openbot-browser";
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useId, useRef, useState } from "react";
+import AgentOrb from "@/components/agents/orb/agent-orb";
 import { ComputerBlocked } from "@/components/computer/computer-blocked";
 import {
   LiveScreen,
   type LiveScreenHandle,
   SHARPEST_FRAME_WIDTH,
 } from "@/components/computer/live-screen";
-import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import { IconSearch } from "@/components/icons";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   InputGroup,
   InputGroupAddon,
@@ -162,11 +163,16 @@ export function ScreenBrowser({
               start={<SidebarToggle />}
             />
             <TabPanel active={active} className="flex flex-col" ids={ids}>
-              <div className="flex flex-wrap items-center gap-x-2 border-border border-b bg-background pr-3">
+              {/*
+               * The address keeps room to read what is typed (`min-w-84`): where the window is too narrow for it and
+               * Record side by side, a phone's, Record goes to a line of its own under it. With `min-w-64` the bar
+               * kept Record beside it and showed "Search or" on a phone.
+               */}
+              <div className="flex flex-wrap items-center gap-x-2 border-border border-b bg-card pr-3">
                 <AddressBar
                   // A new tab, or switching to one, starts the bar again from that tab's own address.
                   key={active?.id ?? "none"}
-                  className="min-w-64 flex-1 border-b-0"
+                  className="min-w-84 flex-1 border-b-0"
                   address={shownAddress(active)}
                   disabled={!state.open || !active}
                   focus={newTab.focus}
@@ -206,7 +212,7 @@ export function ScreenBrowser({
               ) : null}
               {failure ? (
                 <p
-                  className="border-b border-border bg-background px-3 py-2 text-destructive text-sm"
+                  className="border-b border-border bg-card px-3 py-2 text-destructive text-sm"
                   role="alert"
                 >
                   {failureSaid(failure)}
@@ -273,23 +279,25 @@ export function BrowserDesk({
     sharpest: SHARPEST_FRAME_WIDTH,
   });
   return (
+    /*
+     * On the page's own panel, as the design draws it, with no tint of its own: 48px above and below and 44px at the
+     * sides on a window, a phone's 16 and 32, and 36px between the heading, the window and what is under it.
+     */
     <div
       ref={desk}
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-muted/40 p-3 sm:p-5"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-8 sm:px-11 sm:py-12"
     >
       {/* As tall as the desk, so what is under the window takes the height left; past it, the desk scrolls. */}
       <div
         ref={column}
-        className="mx-auto flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4"
+        className="mx-auto flex min-h-0 w-full min-w-0 flex-1 flex-col gap-6 sm:gap-9"
         style={width === undefined ? undefined : { width }}
       >
         {heading ?? <h1 className="sr-only">Browser</h1>}
-        <div
-          ref={frame}
-          className="flex shrink-0 flex-col overflow-clip rounded-xl border bg-background shadow-sm"
-        >
+        {/* A card in the page: its hairline and corner, and no shadow, as nothing in the page has one. */}
+        <Card ref={frame} className="flex shrink-0 flex-col overflow-clip">
           {browserWindow}
-        </div>
+        </Card>
         {children ? (
           <div
             ref={under}
@@ -332,23 +340,24 @@ export function OpeningBrowser({
       window={
         <>
           {/* The window's frame and toolbar, empty, at the heights the browser's own have. */}
-          <div className="flex min-w-0 items-end gap-1 border-border border-b bg-sidebar px-2 pt-1.5">
+          <div className="flex min-w-0 items-end gap-1 border-border border-b bg-secondary px-2 pt-3">
             <div className="flex shrink-0 items-center self-center pb-1.5">
               <SidebarToggle />
             </div>
+            {/* The tab that will show: the toolbar's colour over the strip's line, as the real one is. */}
             <div
               aria-hidden="true"
-              className="h-8 w-44 rounded-t-[10px] border border-border border-b-0 bg-background"
+              className="-mb-px h-9 w-65 rounded-t-lg bg-card"
             />
           </div>
           <div
             aria-hidden="true"
-            className="flex items-center border-border border-b px-3 py-1.5"
+            className="flex items-center border-border border-b bg-card px-3 py-1.5"
           >
-            <div className="h-8 flex-1 rounded-full bg-muted/70" />
+            <div className="h-9 flex-1 rounded-md bg-background" />
           </div>
           <div
-            className="relative w-full bg-background"
+            className="relative w-full bg-card"
             style={{ aspectRatio: SCREEN_ASPECT_RATIO }}
           >
             {blocked ? (
@@ -374,10 +383,10 @@ export function OpeningBrowser({
                 aria-live="polite"
                 className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-muted-foreground text-sm"
               >
-                <OpenBotLogo
-                  aria-hidden="true"
-                  className="size-12 drop-shadow-[0_8px_24px_rgb(120_100_220/0.35)] motion-safe:animate-pulse"
-                />
+                {/* OpenBot's own orb, as the strip draws it, working while the browser opens. */}
+                <div aria-hidden="true">
+                  <AgentOrb size="64px" state="thinking" />
+                </div>
                 Opening your browser…
               </div>
             )}
@@ -424,7 +433,7 @@ function Screen({
   // The page sits flush under the toolbar, at the browser's own shape, as wide as the window.
   return (
     <div
-      className="relative w-full overflow-hidden bg-background"
+      className="relative w-full overflow-hidden bg-card"
       style={{ aspectRatio: SCREEN_ASPECT_RATIO }}
     >
       {open ? (
@@ -459,7 +468,7 @@ function Screen({
           </Button>
         </div>
       ) : problem ? (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background/85 p-4 text-center text-muted-foreground text-sm">
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-card/85 p-4 text-center text-muted-foreground text-sm">
           <span>{problem}</span>
           <Button
             onClick={() => {
@@ -481,16 +490,20 @@ function Screen({
 
 /**
  * What an empty tab shows: the OpenBot orb and one field to search or go to a site, as a browser's new tab page does,
- * over the empty page the browser itself would draw white. It goes where the address bar would.
+ * over the empty page the browser itself would draw white. It goes where the address bar would. The field is a plain
+ * field, 48px tall, as the design draws it.
  */
 function StartPage({ onGo }: { onGo: (url: string) => void }) {
   const [typed, setTyped] = useState("");
   return (
-    <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 bg-background px-6">
-      <OpenBotLogo className="size-14 drop-shadow-[0_8px_24px_rgb(120_100_220/0.35)]" />
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 bg-card px-6">
+      {/* OpenBot's own orb, as the strip draws it and the design draws an empty tab. */}
+      <div aria-hidden="true">
+        <AgentOrb size="64px" />
+      </div>
       <form
         aria-label="Search or go to a site"
-        className="w-full max-w-lg"
+        className="w-full max-w-md"
         onSubmit={(event) => {
           event.preventDefault();
           const url = addressFrom(typed);
@@ -499,7 +512,7 @@ function StartPage({ onGo }: { onGo: (url: string) => void }) {
           onGo(url);
         }}
       >
-        <InputGroup className="h-11 rounded-full bg-muted/50 shadow-xs dark:bg-input/40">
+        <InputGroup className="h-12">
           <InputGroupInput
             aria-label="Search or go to a site"
             onChange={(event) => setTyped(event.target.value)}
