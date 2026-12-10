@@ -99,6 +99,16 @@ const openRouter = {
   keyLink: "Get an OpenRouter API key",
 };
 
+/** One address per AWS Region: the region and a Bedrock API key. Behind Show more, last. */
+const bedrock = {
+  id: "bedrock",
+  name: "Amazon Bedrock",
+  model: "global.anthropic.claude-sonnet-5-5",
+  keyUrl:
+    "https://console.aws.amazon.com/bedrock/home#/api-keys/long-term/create",
+  keyLink: "Get an Amazon Bedrock API key",
+};
+
 /** A proxy at an address of the person's own: the address, a model, and a key if it needs one. */
 const liteLlm: Provider = {
   id: "litellm",
@@ -1922,6 +1932,111 @@ test("a saved connection at a LiteLLM proxy's address comes back on the OpenAI-c
     "value",
     "claude-proxy",
   );
+});
+
+/*
+ * Amazon Bedrock's address is one per AWS Region: its row asks for the region and a Bedrock API key,
+ * never an address or a model, and saves bedrock-runtime's address in that region with the model
+ * the preset names. Desktop is told it is an OpenAI-compatible endpoint, as every Desktop knows.
+ */
+test("Amazon Bedrock asks for its AWS Region and a key, and saves the region's address", async () => {
+  invokeHandler = async (command) => {
+    if (command === "providers")
+      return [...allProviders, keyOnly(bedrock)] satisfies Provider[];
+    if (command === "plugin:opener|open_url") return null;
+    throw new Error(`unexpected command ${command}`);
+  };
+  const choices: unknown[] = [];
+  const view = await renderPicker((choice) => choices.push(choice));
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.click(await findRow(view, /Amazon Bedrock/));
+
+  expect(view.queryByLabelText("Base URL")).toBeNull();
+  expect(view.queryByLabelText("Model name")).toBeNull();
+  const region = view.getByLabelText("Region") as HTMLSelectElement;
+  expect(region.value).toBe("us-east-1");
+  expect(
+    [...region.options].map((option) => option.textContent).slice(0, 2),
+  ).toEqual(["US East (N. Virginia)", "US West (Oregon)"]);
+  const continueButton = view.getByRole("button", { name: "Continue" });
+  // A named provider's key is asked for: nothing to continue on without it.
+  expect(continueButton).toHaveProperty("disabled", true);
+
+  await user.click(view.getByRole("link", { name: bedrock.keyLink }));
+  expect(invokeCalls).toContainEqual({
+    command: "plugin:opener|open_url",
+    args: { url: bedrock.keyUrl },
+  });
+
+  await user.selectOptions(region, "eu-central-1");
+  await user.type(
+    view.getByLabelText("Amazon Bedrock API key"),
+    "ABSK-synthetic-bedrock-key",
+  );
+  await user.click(continueButton);
+  expect(choices[0]).toEqual({
+    provider: "openai-compatible",
+    login: "endpoint",
+    baseUrl: "https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1",
+    model: bedrock.model,
+    apiKey: "ABSK-synthetic-bedrock-key",
+  });
+});
+
+/*
+ * OpenBot Desktop saves Bedrock as the OpenAI-compatible endpoint it is to Desktop, so a saved one
+ * is known by its address's host: it comes back on Amazon Bedrock's row, in its own region, with
+ * its model, never on the OpenAI-compatible row with the address to retype.
+ */
+test("a saved connection at Bedrock's address comes back on its row, in its region", async () => {
+  invokeHandler = async (command) => {
+    if (command === "providers")
+      return [...allProviders, keyOnly(bedrock)] satisfies Provider[];
+    throw new Error(`unexpected command ${command}`);
+  };
+  const choices: unknown[] = [];
+  const view = await renderPickerWithHeld(
+    {
+      OPENAI_BASE_URL:
+        "https://bedrock-runtime.ap-northeast-1.amazonaws.com/openai/v1",
+      BOT_MODEL: "jp.anthropic.claude-sonnet-5-5",
+      saved: {
+        model: "compatible-endpoint",
+        modelApiKeys: { compatible: true },
+      },
+    },
+    (choice) => choices.push(choice),
+  );
+  await view.findAllByRole("radio");
+  expect(shownRows(view)).toEqual(["bedrock"]);
+  expect(view.getByLabelText("Region")).toHaveProperty(
+    "value",
+    "ap-northeast-1",
+  );
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.click(view.getByRole("button", { name: "Continue" }));
+  expect(choices[0]).toEqual({
+    provider: "openai-compatible",
+    login: "endpoint",
+    saved: true,
+    baseUrl: "https://bedrock-runtime.ap-northeast-1.amazonaws.com/openai/v1",
+    model: "jp.anthropic.claude-sonnet-5-5",
+  });
+
+  // Moved to another region, the Japan profile can't be called there: the global one is saved.
+  await user.selectOptions(view.getByLabelText("Region"), "eu-central-1");
+  await user.type(
+    view.getByLabelText("Amazon Bedrock API key"),
+    "ABSK-synthetic-bedrock-key",
+  );
+  await user.click(view.getByRole("button", { name: "Continue" }));
+  expect(choices[1]).toEqual({
+    provider: "openai-compatible",
+    login: "endpoint",
+    apiKey: "ABSK-synthetic-bedrock-key",
+    baseUrl: "https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1",
+    model: "global.anthropic.claude-sonnet-5-5",
+  });
 });
 
 test("a chosen provider stands alone, and Change or Escape shows them all again", async () => {

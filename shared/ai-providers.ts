@@ -58,7 +58,87 @@ export type EndpointPreset = {
    * for the key alone.
    */
   ownAddress?: true;
+  /**
+   * The provider's own address is one per region (Amazon Bedrock's, one per AWS Region): the row
+   * asks for the region and the key, and the address is the region's (`addressIn`). `baseUrl` is
+   * the first region's. Absent: one address.
+   */
+  regions?: readonly ProviderRegion[];
 };
+
+/** A region a provider serves from, by its own code and the name its console gives it. */
+export type ProviderRegion = { code: string; name: string };
+
+/**
+ * The AWS Regions where Amazon Bedrock takes a Bedrock API key, as AWS lists them
+ * (https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-supported.html, read 2026-12-09),
+ * named as AWS names them (https://docs.aws.amazon.com/global-infrastructure/latest/regions/aws-regions.html).
+ * US East (N. Virginia) first: AWS's own examples and Claude Code fall back to it.
+ *
+ * Not the two AWS GovCloud (US) Regions, though they take the keys: Claude Sonnet 5.5's global
+ * inference profile, the model a connection names when nobody picked one, can't be called from them
+ * (https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-5.html).
+ * A GovCloud address still connects on the OpenAI-compatible endpoint's row.
+ */
+export const BEDROCK_REGIONS: readonly ProviderRegion[] = [
+  { code: "us-east-1", name: "US East (N. Virginia)" },
+  { code: "us-west-2", name: "US West (Oregon)" },
+  { code: "ca-central-1", name: "Canada (Central)" },
+  { code: "sa-east-1", name: "South America (São Paulo)" },
+  { code: "eu-central-1", name: "Europe (Frankfurt)" },
+  { code: "eu-central-2", name: "Europe (Zurich)" },
+  { code: "eu-north-1", name: "Europe (Stockholm)" },
+  { code: "eu-south-1", name: "Europe (Milan)" },
+  { code: "eu-south-2", name: "Europe (Spain)" },
+  { code: "eu-west-1", name: "Europe (Ireland)" },
+  { code: "eu-west-2", name: "Europe (London)" },
+  { code: "eu-west-3", name: "Europe (Paris)" },
+  { code: "ap-northeast-1", name: "Asia Pacific (Tokyo)" },
+  { code: "ap-northeast-2", name: "Asia Pacific (Seoul)" },
+  { code: "ap-northeast-3", name: "Asia Pacific (Osaka)" },
+  { code: "ap-south-1", name: "Asia Pacific (Mumbai)" },
+  { code: "ap-south-2", name: "Asia Pacific (Hyderabad)" },
+  { code: "ap-southeast-1", name: "Asia Pacific (Singapore)" },
+  { code: "ap-southeast-2", name: "Asia Pacific (Sydney)" },
+];
+
+/**
+ * Amazon Bedrock's own address in a region: bedrock-runtime's OpenAI-compatible base
+ * (https://docs.aws.amazon.com/bedrock/latest/userguide/endpoints.html). The
+ * server reads the region from its host and calls Bedrock's own APIs there (Converse, and the
+ * control plane for the model list); an OpenAI client pointed at it still reaches the models
+ * bedrock-runtime serves Chat Completions for.
+ */
+export function bedrockAddress(region: string): string {
+  return `https://bedrock-runtime.${region}.amazonaws.com/openai/v1`;
+}
+
+/** The AWS Region a bedrock-runtime address is in, by its host, or null for any other address. */
+export function bedrockRegionOf(
+  address: string | null | undefined,
+): string | null {
+  if (!address) return null;
+  let host: string;
+  try {
+    host = new URL(address.trim()).hostname.toLowerCase();
+  } catch {
+    host = address.trim().toLowerCase();
+  }
+  return (
+    /^bedrock-runtime\.([a-z]{2}(?:-gov)?-[a-z]+-\d)\.amazonaws\.com$/.exec(
+      host,
+    )?.[1] ?? null
+  );
+}
+
+/** The address a preset's row connects to: the region's, where the provider has one per region. */
+export function addressIn(preset: EndpointPreset, region?: string): string {
+  if (!preset.regions) return preset.baseUrl;
+  const code =
+    preset.regions.find((one) => one.code === region)?.code ??
+    preset.regions[0]?.code;
+  return code ? bedrockAddress(code) : preset.baseUrl;
+}
 
 export const ENDPOINT_PRESETS: Readonly<Record<string, EndpointPreset>> = {
   // https://ai.google.dev/gemini-api/docs/openai
@@ -110,6 +190,24 @@ export const ENDPOINT_PRESETS: Readonly<Record<string, EndpointPreset>> = {
     keyUrl: "https://portal.privatemode.ai",
     keyLink: "Get a Privatemode AI API key",
   },
+  /*
+   * Amazon Bedrock, in the AWS Region the person picks, with a Bedrock API key: the way in Claude
+   * Code, Cline, Zed, Continue, LiteLLM and the AI SDK all take, sent as a bearer token
+   * (https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html). A long-term key is
+   * made on the console's API keys page, and is the one a connection can keep: a short-term key
+   * lasts 12 hours at most (https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html).
+   * The model a connection names when nobody picked: Claude Sonnet 5.5, which Bedrock serves only
+   * through an inference profile, so its global one, callable from every commercial Region
+   * (https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-5.html).
+   */
+  bedrock: {
+    baseUrl: bedrockAddress("us-east-1"),
+    model: "global.anthropic.claude-sonnet-5-5",
+    keyUrl:
+      "https://console.aws.amazon.com/bedrock/home#/api-keys/long-term/create",
+    keyLink: "Get an Amazon Bedrock API key",
+    regions: BEDROCK_REGIONS,
+  },
 };
 
 /**
@@ -121,8 +219,10 @@ export function presetProviderOfHost(
 ): string | null {
   if (!host) return null;
   const wanted = host.toLowerCase();
+  // Amazon Bedrock's address is one per AWS Region, any of them.
+  if (bedrockRegionOf(wanted)) return "bedrock";
   for (const [id, preset] of Object.entries(ENDPOINT_PRESETS)) {
-    if (preset.ownAddress) continue;
+    if (preset.ownAddress || preset.regions) continue;
     try {
       if (new URL(preset.baseUrl).host === wanted) return id;
     } catch {
@@ -151,9 +251,9 @@ const DESKTOP_KNOWS = new Set([
 
 /**
  * The provider to name to OpenBot Desktop for a connection. A provider added since (OpenRouter,
- * LiteLLM) is an address of OpenAI's API like any other, which Desktop runs the same way whichever
- * row it came from, so it is named as the OpenAI-compatible endpoint it is. The server keeps its
- * own name for it.
+ * LiteLLM, Amazon Bedrock) is an address of OpenAI's API like any other, which Desktop runs the same
+ * way whichever row it came from, so it is named as the OpenAI-compatible endpoint it is. The server
+ * keeps its own name for it, and knows Amazon Bedrock's address by its host.
  */
 export function providerForDesktop(provider: string, login: string): string {
   if (DESKTOP_KNOWS.has(provider) || login !== "endpoint") return provider;

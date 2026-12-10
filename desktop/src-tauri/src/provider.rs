@@ -123,7 +123,7 @@ pub fn catalogue() -> Vec<Provider> {
              * for a key in its place.
              */
             logins: vec![Login::Endpoint],
-            mark: Some("google-color".into()),
+            mark: None,
             caution: None,
         },
         Provider {
@@ -131,7 +131,7 @@ pub fn catalogue() -> Vec<Provider> {
             name: "xAI".into(),
             summary: "Use an xAI API key or sign in to your xAI account.".into(),
             logins: vec![Login::Endpoint, Login::Oauth],
-            mark: Some("xai".into()),
+            mark: None,
             caution: None,
         },
         Provider {
@@ -201,6 +201,14 @@ pub fn catalogue() -> Vec<Provider> {
                         .into(),
             }),
         },
+        Provider {
+            id: "bedrock".into(),
+            name: "Amazon Bedrock".into(),
+            summary: "Use an Amazon Bedrock API key for models in your AWS account.".into(),
+            logins: vec![Login::Endpoint],
+            mark: None,
+            caution: None,
+        },
     ]
 }
 
@@ -253,6 +261,7 @@ mod tests {
                 "litellm",
                 "trustedrouter",
                 "privatemode",
+                "bedrock",
             ]
         );
         for provider in catalogue()
@@ -299,8 +308,23 @@ mod tests {
                 "trustedrouter",
                 "privatemode",
                 "cloudflare",
+                "bedrock",
             ]
         );
+    }
+
+    /// Amazon Bedrock asks for its AWS Region and a Bedrock API key (shared/ai-providers.ts), named
+    /// as AWS names it, and drawn with no mark: AWS asks that its services be named in plain text,
+    /// no logos (https://aws.amazon.com/trademark-guidelines/).
+    #[test]
+    fn bedrock_asks_for_an_endpoint_and_has_no_mark() {
+        let bedrock = catalogue()
+            .into_iter()
+            .find(|p| p.id == "bedrock")
+            .expect("bedrock is not offered");
+        assert_eq!(bedrock.logins, vec![Login::Endpoint]);
+        assert_eq!(bedrock.name, "Amazon Bedrock");
+        assert_eq!(bedrock.mark, None);
     }
 
     /// OpenRouter and LiteLLM have no sign-in: each row asks for an address's key, and LiteLLM's

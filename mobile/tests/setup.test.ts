@@ -306,11 +306,12 @@ test("a named provider's key asks for no model name; only an address of the pers
 
 /*
  * The web app and OpenBot Desktop gained OpenRouter and LiteLLM, and their six-first order with
- * Show more, on 2026-12-09 (shared/ai-providers.ts). OpenBot Mobile takes them in a change of its
+ * Show more, on 2026-12-09 (shared/ai-providers.ts), and Amazon Bedrock on 2026-12-10. OpenBot
+ * Mobile takes them in a change of its
  * own; until then the phone offers every other provider, in its own order. Once the phone lists
  * one, take it off here: the test then holds the phone to it like the rest.
  */
-const NOT_ON_THE_PHONE_YET = ["openrouter", "litellm"];
+const NOT_ON_THE_PHONE_YET = ["openrouter", "litellm", "bedrock"];
 
 test("the phone offers every provider the web app does, with its key way in and the same presets", () => {
   // Every one with a key or an address to give: a provider whose only way in is a sign-in OpenBot

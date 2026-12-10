@@ -1,3 +1,4 @@
+import { addressIn, bedrockRegionOf } from "@openbot/shared/ai-providers";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -58,6 +59,14 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   type AiConnectionOwner,
@@ -262,18 +271,30 @@ export function ChooserCard({ children }: { children: ReactNode }) {
   );
 }
 
-/** A provider's mark on the row's tile, or a cloud for the row that stands for every provider. */
+/**
+ * A provider's mark on the row's tile, or a cloud for the row that stands for every provider. A
+ * named provider whose owner gives no mark we may use (Google Gemini, xAI, Amazon Bedrock:
+ * shared/ai-provider-brands.ts) keeps its tile empty, so its name reads alone and no other
+ * provider's picture stands in for it.
+ */
 export function ProviderTile({
   provider,
 }: {
   provider: AiProvider | undefined;
 }) {
+  // Named alone: the tile's room is kept, so its name lines up with the rest, and nothing is drawn.
+  if (
+    provider &&
+    provider.id !== "openai-compatible" &&
+    !markFor(provider.mark)
+  )
+    return <span aria-hidden="true" className="size-8 shrink-0" />;
   return (
     <ItemMedia variant="icon">
-      {provider?.mark && markFor(provider.mark) ? (
-        <HarnessMark id={provider.mark} name={provider.name} />
-      ) : provider ? (
+      {provider?.id === "openai-compatible" ? (
         <IconCloud />
+      ) : provider ? (
+        <HarnessMark id={provider.mark} name={provider.name} />
       ) : (
         <IconSparkles />
       )}
@@ -503,6 +524,7 @@ export function ChooseConnection({
   const fixed = provider ? fixedPreset(provider.id) : undefined;
   const [apiKey, setApiKey] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
+  const [region, setRegion] = useState("");
   const [model, setModel] = useState("");
   const [useSaved, setUseSaved] = useState(true);
   const [phase, setPhase] = useState<ConnectPhase>("checking");
@@ -580,6 +602,17 @@ export function ChooseConnection({
     const nextKept = keptSignIn(mode, next ?? undefined, nextLogin);
     setApiKey("");
     setBaseUrl(nextPreset?.baseUrl ?? "");
+    /*
+     * A provider with one address per region starts in the region its saved key was used in, so
+     * reconnecting changes nothing the person didn't; otherwise in its first region.
+     */
+    const savedRegion = next
+      ? (connection?.saved ?? [])
+          .filter((saved) => saved.provider === next.id)
+          .map((saved) => bedrockRegionOf(saved.endpointHost))
+          .find((code) => nextPreset?.regions?.some((one) => one.code === code))
+      : undefined;
+    setRegion(savedRegion ?? nextPreset?.regions?.[0]?.code ?? "");
     setModel(
       nextKept?.model ??
         nextPreset?.model ??
@@ -612,7 +645,8 @@ export function ChooseConnection({
     setLogin(next);
   }
 
-  const address = fixed ? fixed.baseUrl : baseUrl;
+  // A provider whose address is one per region (Amazon Bedrock): the region's.
+  const address = fixed ? addressIn(fixed, region) : baseUrl;
   const host = hostOf(address);
   const savedKey =
     provider &&
@@ -649,9 +683,25 @@ export function ChooseConnection({
    */
   const endpointModel = fixed
     ? (
-        (provider ? ownModel(provider.id, "endpoint") : null) ?? fixed.model
+        (provider && sameRegionAsSaved(provider.id)
+          ? ownModel(provider.id, "endpoint")
+          : null) ?? fixed.model
       ).trim()
     : typedModel;
+
+  /*
+   * Amazon Bedrock pairs a model with the AWS Region it is called in: an inference profile of one
+   * geography (`us.`) isn't callable from another's region. So a connection moved to another region
+   * starts on the preset's model, the global profile callable from every region the row offers,
+   * and the picker then lists what that region serves. A provider with one address keeps its own.
+   */
+  function sameRegionAsSaved(id: AiProvider["id"]): boolean {
+    if (!fixed?.regions) return true;
+    const saved = (connection?.saved ?? []).find(
+      (one) => one.provider === id && one.login === "endpoint",
+    );
+    return !saved || bedrockRegionOf(saved.endpointHost) === region;
+  }
 
   const ready =
     !!provider &&
@@ -1260,6 +1310,39 @@ export function ChooseConnection({
                   spellCheck={false}
                   value={model}
                 />
+              </Field>
+            ) : null}
+
+            {login === "endpoint" && fixed?.regions ? (
+              <Field>
+                <FieldLabel htmlFor="ai-connection-region">Region</FieldLabel>
+                <Select
+                  disabled={busy}
+                  items={Object.fromEntries(
+                    fixed.regions.map((one) => [one.code, one.name]),
+                  )}
+                  onValueChange={(value) => {
+                    resetFailure();
+                    if (typeof value === "string") setRegion(value);
+                  }}
+                  value={region}
+                >
+                  <SelectTrigger className="w-full" id="ai-connection-region">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {fixed.regions.map((one) => (
+                        <SelectItem key={one.code} value={one.code}>
+                          {one.name}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+                <FieldDescription>
+                  The AWS Region your Bots' models run in.
+                </FieldDescription>
               </Field>
             ) : null}
 
