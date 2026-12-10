@@ -1,4 +1,5 @@
 import type { DashboardFilter } from "@openbot/shared/artifacts/kinds";
+import { IconFilter } from "@/components/icons";
 import type { ComponentType } from "react";
 import {
   ArtifactThemeScope,
@@ -10,7 +11,6 @@ import {
   SlideCanvas,
 } from "@/components/artifacts/kinds";
 import { HEADING_FONT } from "@/components/artifacts/kinds/theme";
-import { IconFilter } from "@/components/icons";
 import {
   DASHBOARD_WIDTH,
   type PrintableContentByKind,
@@ -92,7 +92,10 @@ export function filterLine(
 function PrintDashboard({ title, content }: PrintRendererProps<"dashboard">) {
   const filters = filterLine(content.filters);
   return (
-    <ArtifactThemeScope className="bg-card px-10 py-10" theme={content.theme}>
+    <ArtifactThemeScope
+      className="bg-card px-10 py-10 data-own-surface:bg-background"
+      theme={content.theme}
+    >
       <div data-print-page="dashboard" style={{ width: DASHBOARD_WIDTH - 80 }}>
         <header className="mb-6">
           <h1

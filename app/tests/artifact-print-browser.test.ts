@@ -8,7 +8,7 @@ import {
   SLIDE_HEIGHT,
   SLIDE_WIDTH,
 } from "../src/artifact-print/contract";
-import { DECK, JOBS } from "./artifact-print.fixture";
+import { DASHBOARD, DECK, JOBS } from "./artifact-print.fixture";
 import { marksPlugin } from "./marks-plugin";
 
 /**
@@ -498,6 +498,51 @@ describe.skipIf(!asked)("the print page in a browser", () => {
       });
     }
     await page.context().close();
+  }, 120_000);
+
+  test("a dashboard prints on the card, as the viewer shows it, and a themed one on its own background", async () => {
+    for (const [name, theme] of [
+      ["plain", undefined],
+      ["cream", { colors: { background: "#f7f6ef" } }],
+    ] as const) {
+      const { page } = await open(
+        { ...JOBS.dashboard, content: { ...DASHBOARD, theme } },
+        { width: 1280, height: 900 },
+      );
+      try {
+        expect((await ready(page)).state).toBe("true");
+        const drawn = await page
+          .locator(
+            '[data-slot="artifact-theme"]:has(> [data-print-page="dashboard"])',
+          )
+          .evaluate((scope) => {
+            // The colour a token resolves to here, read the way the scope's own is.
+            const token = (name: string) => {
+              const probe = document.createElement("div");
+              probe.style.background = `var(${name})`;
+              scope.append(probe);
+              const colour = getComputedStyle(probe).backgroundColor;
+              probe.remove();
+              return colour;
+            };
+            return {
+              background: getComputedStyle(scope).backgroundColor,
+              card: token("--card"),
+              page: token("--background"),
+            };
+          });
+        if (name === "plain") {
+          expect(drawn.background).toBe(drawn.card);
+          expect(drawn.background).not.toBe(drawn.page);
+        } else expect(drawn.background).toBe("rgb(247, 246, 239)");
+        if (shots)
+          await page
+            .locator(PRINT_SELECTORS.root)
+            .screenshot({ path: join(shots, `dashboard-surface-${name}.png`) });
+      } finally {
+        await page.context().close();
+      }
+    }
   }, 120_000);
 
   test("draws a Mermaid diagram as a self-contained SVG", async () => {
