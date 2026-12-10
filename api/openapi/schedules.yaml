@@ -3088,7 +3088,6 @@ components:
       additionalProperties: false
       required:
         - botId
-        - conversationId
       properties:
         botId:
           type: string
@@ -3101,7 +3100,9 @@ components:
           minLength: 1
           maxLength: 128
           pattern: \S
-          description: A conversation the caller and the Bot share.
+          description: A conversation the caller and the Bot share. Left out, the caller's own
+            conversation with the Bot, made if they have none yet, as a Bot's Proactivity tab
+            turns it on.
         focus:
           type: string
           description: What to look for.

@@ -250,7 +250,10 @@ export const CreateCheckInBody = zod.object({
     .min(1)
     .max(createCheckInBodyConversationIdMax)
     .regex(createCheckInBodyConversationIdRegExp)
-    .describe("A conversation the caller and the Bot share."),
+    .optional()
+    .describe(
+      "A conversation the caller and the Bot share. Left out, the caller's own conversation with the Bot, made if they have none yet, as a Bot's Proactivity tab turns it on.",
+    ),
   focus: zod
     .string()
     .max(createCheckInBodyFocusMax)
