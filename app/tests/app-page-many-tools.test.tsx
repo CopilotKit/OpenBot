@@ -261,7 +261,7 @@ describe("an app with more tools than a page holds", () => {
     const view = draw();
     const user = userEvent.setup({ document });
     await view.findByText("CRM action 000");
-    const search = view.getByRole("textbox", { name: "Search tools" });
+    const search = view.getByRole("searchbox", { name: "Search tools" });
     await user.type(search, "weekly pipeline");
     await waitFor(() => expect(toolRows(view)).toHaveLength(1));
     expect(view.getByText("CRM action 077")).toBeTruthy();

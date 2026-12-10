@@ -15,7 +15,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -23,6 +22,7 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { appsQueryOptions } from "@/lib/apps/queries";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
@@ -287,7 +287,7 @@ export function SkillTools({
              * its stored name (`toolMatches`), above the list rather than inside its scroll.
              */}
             {current.tools.length >= SEARCH_FROM ? (
-              <Input
+              <SearchInput
                 aria-label={`Search ${current.title} tools`}
                 className="mt-4"
                 onChange={(event) => setSearch(event.target.value)}

@@ -43,6 +43,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { describeConnection } from "@/lib/ai-connection/describe";
@@ -726,7 +727,7 @@ export function AllowedModelsDialog({
          */}
         {/* Nothing listed and nothing added yet: nothing to search. */}
         {listsModels || selected.length > 0 ? (
-          <Input
+          <SearchInput
             aria-label="Search models"
             className="mt-4 shrink-0"
             onChange={(event) => setSearch(event.target.value)}

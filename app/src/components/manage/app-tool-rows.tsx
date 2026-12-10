@@ -7,7 +7,6 @@ import { LoadingRows } from "@/components/layout/loading-rows";
 import { PageEmpty, PageRows } from "@/components/layout/page-shell";
 import { reachWords } from "@/components/manage/paged-bots";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -15,6 +14,7 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { appToolsQueryOptions, TOOLS_PAGE } from "@/lib/apps/queries";
 import { loadFailure } from "@/lib/load-failure";
@@ -73,7 +73,7 @@ export function AppToolRows({
 
   return (
     <>
-      <Input
+      <SearchInput
         aria-label="Search tools"
         className="mt-2"
         maxLength={SEARCH_MAX}

@@ -15,7 +15,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -24,6 +23,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { enterpriseOverviewQueryOptions } from "@/lib/enterprise/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { markFor } from "@/lib/marks";
@@ -250,7 +250,7 @@ function TeamModelsDialog({
             </p>
           ) : (
             <>
-              <Input
+              <SearchInput
                 aria-label="Search models"
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search models"

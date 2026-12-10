@@ -37,7 +37,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -45,6 +44,7 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { useBotNames } from "@/lib/agents/bot-names";
 import { useBotListScope } from "@/lib/agents/list-scope";
@@ -448,7 +448,7 @@ export function ComputersPage({
           {searchable &&
           !noComputers &&
           (search || query || (computers?.length ?? 0) > 0) ? (
-            <Input
+            <SearchInput
               aria-label="Search computers"
               className="mb-3"
               maxLength={SEARCH_MAX}
