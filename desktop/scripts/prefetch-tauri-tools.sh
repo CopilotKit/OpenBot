@@ -146,8 +146,14 @@ windows() {
     "$nsis_sha256" "$work/nsis-3.11.zip"
   release_asset tauri-apps/nsis-tauri-utils nsis_tauri_utils-v0.5.3 nsis_tauri_utils.dll \
     345882097 "$plugin_sha256" "$work/nsis_tauri_utils.dll"
-  # The zip unpacks to nsis-3.11/, which Tauri renames to NSIS.
-  unzip -q "$work/nsis-3.11.zip" -d "$work"
+  # The zip unpacks to nsis-3.11/, which Tauri renames to NSIS. Git for Windows 2.56 no longer
+  # ships unzip; Windows' own tar.exe is bsdtar and reads a zip.
+  if command -v unzip > /dev/null; then
+    unzip -q "$work/nsis-3.11.zip" -d "$work"
+  else
+    "$SYSTEMROOT/System32/tar.exe" -xf "$(cygpath -w "$work/nsis-3.11.zip")" \
+      -C "$(cygpath -w "$work")"
+  fi
   mkdir -p "$(dirname "$work/nsis-3.11/$plugin_path")"
   mv "$work/nsis_tauri_utils.dll" "$work/nsis-3.11/$plugin_path"
   rm -rf "$nsis"
