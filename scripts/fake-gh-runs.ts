@@ -12,6 +12,8 @@
  * - `run cancel ID` cancels the run as GitHub does: there is no call that cancels one job, so every
  *   job not yet completed is completed as cancelled, every completed one keeps its conclusion, and
  *   the run is completed as cancelled.
+ *   A run with `ignores_cancel` answers the cancel and stays as it is, as a run waiting for a runner
+ *   did on 10 Dec 2026; `api -X POST .../force-cancel` cancels it.
  * - `workflow run FILE -f k=v` records the dispatch.
  * --jq is applied with jq, as gh does.
  * https://docs.github.com/en/rest/actions/workflow-runs, https://docs.github.com/en/rest/actions/workflow-jobs
@@ -39,15 +41,25 @@ const jobsOf = (run) => (run.jobs ?? []).map((job) => {
   const over = job.ends_at_look === undefined || (state.looks[run.id] ?? 0) >= job.ends_at_look;
   return { ...job, status: over ? "completed" : "in_progress", conclusion: over ? job.conclusion : null };
 });
+const cancel = (run) => {
+  run.jobs = jobsOf(run).map((job) => job.status === "completed" ? job : { ...job, conclusion: "cancelled", steps: job.steps.map((s) => ({ ...s, conclusion: s.conclusion ?? "cancelled" })) });
+  for (const job of run.jobs) delete job.ends_at_look;
+  run.status = "completed";
+  run.conclusion = "cancelled";
+};
 if (args[0] === "run" && args[1] === "cancel") {
   const run = state.runs.find((r) => String(r.id) === args[2]);
   state.cancelled.push(args[2]);
-  if (run) {
-    run.jobs = jobsOf(run).map((job) => job.status === "completed" ? job : { ...job, conclusion: "cancelled", steps: job.steps.map((s) => ({ conclusion: s.conclusion ?? "cancelled" })) });
-    for (const job of run.jobs) delete job.ends_at_look;
-    run.status = "completed";
-    run.conclusion = "cancelled";
-  }
+  // A run waiting for a runner can accept a cancel (202) and never apply it.
+  if (run && !run.ignores_cancel) cancel(run);
+  save();
+  process.exit(0);
+}
+const forced = /\\/actions\\/runs\\/(\\d+)\\/force-cancel$/.exec(args.find((a) => a.includes("/force-cancel")) ?? "");
+if (args[0] === "api" && forced) {
+  const run = state.runs.find((r) => String(r.id) === forced[1]);
+  state.forceCancelled.push(forced[1]);
+  if (run) cancel(run);
   save();
   process.exit(0);
 }
@@ -100,7 +112,8 @@ export type Step = { if?: string; run?: string; env?: Record<string, string> };
 export type FakeJob = {
   name: string;
   conclusion: string | null;
-  steps: { conclusion: string | null }[];
+  steps: { name?: string; conclusion: string | null }[];
+  runner_name?: string;
   ends_at_look?: number;
 };
 export type FakeRun = {
@@ -113,6 +126,7 @@ export type FakeRun = {
   event: string;
   head_repository: { full_name: string };
   listed_from?: number;
+  ignores_cancel?: boolean;
   jobs?: FakeJob[];
 };
 export type FakeState = {
@@ -121,7 +135,10 @@ export type FakeState = {
   looks: Record<string, number>;
   calls: string[];
   cancelled: string[];
+  forceCancelled: string[];
   dispatched: { workflow: string; inputs: Record<string, string> }[];
+  /** What the script printed (its annotations). */
+  out?: string;
 };
 
 export const SHA = "1111111111111111111111111111111111111111";
@@ -148,6 +165,7 @@ export function fakeGitHub(repository: string) {
       status?: string;
       repo?: string;
       listed_from?: number;
+      ignores_cancel?: boolean;
       jobs?: FakeJob[];
     } = {},
   ): FakeRun => {
@@ -171,7 +189,10 @@ export function fakeGitHub(repository: string) {
   ): FakeJob => ({
     name,
     conclusion,
-    steps: steps.map((step) => ({ conclusion: step })),
+    steps: steps.map((step, i) => ({
+      name: `step ${i + 1}`,
+      conclusion: step,
+    })),
     ...more,
   });
 
@@ -188,6 +209,7 @@ export function fakeGitHub(repository: string) {
       looks: {},
       calls: [],
       cancelled: [],
+      forceCancelled: [],
       dispatched: [],
     };
     writeFileSync(stateFile, JSON.stringify(start));
@@ -200,7 +222,10 @@ export function fakeGitHub(repository: string) {
     });
     expect(result.stderr.toString()).toBe("");
     expect(result.exitCode).toBe(0);
-    return JSON.parse(readFileSync(stateFile, "utf8")) as FakeState;
+    return {
+      ...(JSON.parse(readFileSync(stateFile, "utf8")) as FakeState),
+      out: result.stdout.toString(),
+    };
   };
 
   return {
@@ -227,6 +252,9 @@ export function stepEnv(
   );
 }
 
+/** The runner the failing job of `ownRun` is on. */
+export const FAILING_RUNNER = "openbot-ubuntu-16core_3";
+
 /** The failing job's own run: it, still in its last steps, and two jobs still at work. */
 export function ownRun(
   fake: ReturnType<typeof fakeGitHub>,
@@ -237,6 +265,7 @@ export function ownRun(
     jobs: [
       fake.job("test (3)", "failure", ["success", "failure", "success", null], {
         ends_at_look: endsAtLook,
+        runner_name: FAILING_RUNNER,
       }),
       fake.job("test (4)", null, ["success", null], { ends_at_look: 1000 }),
       fake.job("journeys (chat)", null, ["success", null], {
@@ -245,4 +274,73 @@ export function ownRun(
       fake.job("plan", "success", ["success"]),
     ],
   });
+}
+
+type Recorded = {
+  jobs: (FakeJob & {
+    status: string;
+    started_at?: string;
+    steps: {
+      name?: string;
+      conclusion: string | null;
+      completed_at?: string;
+    }[];
+  })[];
+};
+
+/**
+ * A run GitHub recorded (`GET .../runs/{id}/attempts/{n}/jobs`, trimmed), as it stood when its first
+ * failing step had just failed, before any stop: that job still running its last steps (it ends at
+ * the third look), every job the stop cancelled still at work, the jobs that had passed passed, and
+ * no job that started after the failure (`verify` and the other always() jobs). Returns the run and
+ * the failing job's name, runner and failed step.
+ */
+export function recordedRun(
+  fake: ReturnType<typeof fakeGitHub>,
+  file: string,
+  recorded: Recorded,
+) {
+  const failedAt = (one: Recorded["jobs"][number]) =>
+    one.steps.find((step) => step.conclusion === "failure")?.completed_at ?? "";
+  const failing = recorded.jobs
+    .filter((one) => failedAt(one) && !one.name.startsWith("verify"))
+    .sort((a, b) => failedAt(a).localeCompare(failedAt(b)))[0];
+  if (!failing) throw new Error("the recorded run has no failed step");
+  const at = failedAt(failing);
+  const jobs = recorded.jobs
+    .filter((one) => !one.name.startsWith("verify"))
+    .filter((one) => !one.started_at || one.started_at <= at)
+    .map((one): FakeJob => {
+      if (one === failing)
+        return {
+          ...one,
+          conclusion: "failure",
+          // Its steps after the failure (the stop's) not over yet.
+          steps: one.steps.map((step) =>
+            step.conclusion === "cancelled"
+              ? { ...step, conclusion: null }
+              : step,
+          ),
+          ends_at_look: 3,
+        };
+      if (one.conclusion === "cancelled")
+        return {
+          ...one,
+          conclusion: null,
+          steps: one.steps.map((step) =>
+            step.conclusion === "cancelled"
+              ? { ...step, conclusion: null }
+              : step,
+          ),
+          ends_at_look: 1000,
+        };
+      return one;
+    });
+  return {
+    run: fake.run(OWN, file, { jobs }),
+    name: failing.name,
+    runner: failing.runner_name ?? "",
+    step:
+      failing.steps.find((step) => step.conclusion === "failure")?.name ?? "",
+  };
 }
