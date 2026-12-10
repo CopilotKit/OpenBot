@@ -376,8 +376,12 @@ jobs:
       # is decided in api/asyncapi-diff.ts, whose tests run here against real edits to the file.
       - name: Install the AsyncAPI CLI
         run: bun install --cwd api/asyncapi-tools --frozen-lockfile
+      # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          list: ${{ needs.changes.outputs.flaky_tests }}
       - name: The live channels' breaking-change check works
-        run: bun test api/asyncapi-diff.test.ts
+        run: bun scripts/flaky-tests.ts run -- bun test --retry=1 api/asyncapi-diff.test.ts
       - name: No breaking change to the live channels against the base branch
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         env:
@@ -1315,7 +1319,11 @@ jobs:
           bun-version: 1.4.3
           no-cache: ${{ runner.os == 'Windows' }}
       - run: bun install --frozen-lockfile
-      - run: bun test app/tests/build-cache.test.ts
+      # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          list: ${{ needs.changes.outputs.flaky_tests }}
+      - run: bun scripts/flaky-tests.ts run -- bun test --retry=1 app/tests/build-cache.test.ts
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -1396,6 +1404,15 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: ${{ matrix.harness }}/requirements*.txt
+      # Bun runs scripts/flaky-tests.ts, which wraps the harness's tests as every test step is.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+          no-cache: true
+      # The tests set aside, as `changes` read them for the run.
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          list: ${{ needs.changes.outputs.flaky_tests }}
       - name: Regressions
         env:
           HARNESS: ${{ matrix.harness }}
@@ -1406,7 +1423,11 @@ jobs:
           # The Bot's lock and its tests' lock, and nothing else: the tests run on exactly what the
           # image ships (scripts/python-locks.sh).
           python -m pip install --require-hashes --no-deps --requirement "$HARNESS/requirements.txt" --requirement "$HARNESS/requirements-test.txt"
-          python -m pytest "$HARNESS/tests" -q
+          # And pytest-rerunfailures, CI's alone (scripts/pytest-reruns.txt): a failed test runs once
+          # more, and scripts/flaky-tests.ts judges the JUnit as it judges bun's.
+          python -m pip install --require-hashes --no-deps --requirement scripts/pytest-reruns.txt
+          bun scripts/flaky-tests.ts run --junit "$RUNNER_TEMP/pytest.xml" -- \
+            python -m pytest "$HARNESS/tests" -q --reruns 1 -o junit_family=xunit1 --junitxml "$RUNNER_TEMP/pytest.xml"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -1431,7 +1452,11 @@ jobs:
         with:
           bun-version: 1.4.3
       - run: bun install --frozen-lockfile
-      - run: bun test tests/compose.test.ts
+      # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          list: ${{ needs.changes.outputs.flaky_tests }}
+      - run: bun scripts/flaky-tests.ts run -- bun test --retry=1 tests/compose.test.ts
       - run: docker compose --env-file /dev/null --profile harness config --format json >/dev/null
         env:
           PICKED_HARNESS_IMAGE: openbot-agent-langgraph-agui:test

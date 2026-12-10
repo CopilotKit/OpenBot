@@ -1,6 +1,6 @@
 name: Flaky tests
 
-# After each run of CI from the merge queue or on main: reads the "Flaky tests" notes that one run's
+# After each run of CI (from the merge queue or on main) or of Desktop on main: reads the "Flaky tests" notes that one run's
 # test steps left (scripts/flaky-tests.ts), and keeps one `flaky-test` issue per flaky test
 # (scripts/flaky-tests-watch.ts). A test that failed and then passed on its retry opens its issue,
 # with an owner and a review date, and is set aside while the issue is open: it still runs, and its
@@ -15,7 +15,7 @@ name: Flaky tests
 # request's code, and runs from forks are left alone.
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, Desktop]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -53,7 +53,8 @@ jobs:
       # as another repository's run of it fetches them, pinned to a commit of this one.
       - uses: $/.github/actions/flaky-tests-watch
         with:
-          # The jobs that run tests: only their notes are read.
-          jobs: ^(tests \(|app \(real browser)
+          # The jobs that run tests: only their notes are read. CI's, and Desktop's Rust tests
+          # (`live (...)`, and `app / app (...)` from desktop-build.yml).
+          jobs: ^(tests \(|app \(real browser|API spec$|startup \(|compose config$|python harness \(|live \(|app / app \()
           run: ${{ inputs.run }}
           dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
