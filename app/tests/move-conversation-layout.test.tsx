@@ -170,7 +170,13 @@ afterAll(async () => {
 type Held = {
   botId: string;
   moves: { botId: string; key: string | null }[];
+  thread: number;
+  answered: Map<string, { botId: string; reply: object }>;
 };
+
+function held(botId: string): Held {
+  return { botId, moves: [], thread: 0, answered: new Map() };
+}
 
 /**
  * The server's side: the conversation open here, and the one the person named in it, which the
@@ -184,7 +190,7 @@ function channelOf(server: Held, id = CONVERSATION) {
     id,
     name: BOTS.find((bot) => bot.id === server.botId)?.name ?? "",
     agentIds: [server.botId],
-    threadId: `thread-${id}-${server.botId}`,
+    threadId: `thread-${id}-${server.thread}`,
     active: true,
     lastMessageAt: "2026-12-09T10:00:00.000Z",
     summary: "Q4 pipeline review",
@@ -227,19 +233,21 @@ async function answer(route: Route, server: Server) {
     });
   if (id && held && method === "PATCH") {
     const body = request.postDataJSON() as { botId: string };
-    held.moves.push({
-      botId: body.botId,
-      key: (await request.allHeaders())["idempotency-key"] ?? null,
-    });
+    const key = (await request.allHeaders())["idempotency-key"] ?? null;
+    const first = key ? held.answered.get(key) : undefined;
+    if (first && first.botId === body.botId)
+      return route.fulfill({ json: first.reply });
+    held.moves.push({ botId: body.botId, key });
     held.botId = body.botId;
+    held.thread += 1;
     const channel = channelOf(held, id);
-    return route.fulfill({
-      json: {
-        botIds: channel.agentIds,
-        name: channel.name,
-        threadId: channel.threadId,
-      },
-    });
+    const reply = {
+      botIds: channel.agentIds,
+      name: channel.name,
+      threadId: channel.threadId,
+    };
+    if (key) held.answered.set(key, { botId: body.botId, reply });
+    return route.fulfill({ json: reply });
   }
   return route.fulfill({
     status: 404,
@@ -358,11 +366,7 @@ describe.skipIf(!asked)("moving a conversation to another Bot", () => {
         { width: 390, height: 844 },
       ])
         test(`from the Bot's card, the list's Move to… and This conversation, in ${engine}, ${theme}, ${window.width}px`, async () => {
-          const server: Server = {
-            botId: "inbox",
-            moves: [],
-            named: { botId: "inbox", moves: [] },
-          };
+          const server: Server = { ...held("inbox"), named: held("inbox") };
           const page = await open(engine, theme, window, server);
           const shot = async (step: string) => {
             /*
@@ -505,6 +509,36 @@ describe.skipIf(!asked)("moving a conversation to another Bot", () => {
               "inbox",
             ]);
             await shot("5-back-from-panel");
+
+            // 4. The card again, the same move as in 1: a move of its own, under a key of its own.
+            await page
+              .locator('[data-part="card-offer"]')
+              .getByRole("button", { name: "Move to Sales Bot" })
+              .click();
+            await cardSays(page, "Moved to Sales Bot");
+            expect(server.botId).toBe("sales");
+
+            // 5. The list's Move to… again, the same move as in 2.
+            await page
+              .locator('[data-part="sidebar"] a')
+              .first()
+              .click({ button: "right" });
+            await page.getByRole("menuitem", { name: "Move to…" }).click();
+            await dialog.waitFor({ timeout: 15_000 });
+            await styled(page);
+            await dialog.getByRole("option", { name: "Research Desk" }).click();
+            await dialog.waitFor({ state: "hidden", timeout: 15_000 });
+            await cardSays(page, "Moved to Research Desk");
+            expect(server.botId).toBe("research");
+            expect(server.moves.map((move) => move.botId)).toEqual([
+              "sales",
+              "research",
+              "inbox",
+              "sales",
+              "research",
+            ]);
+            const keys = server.moves.map((move) => move.key);
+            expect(new Set(keys).size).toBe(keys.length);
           } finally {
             await page.close();
           }

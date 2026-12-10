@@ -118,7 +118,10 @@ export function MoveConversationDialog({
                       ),
                     },
                     {
-                      onSuccess: () => onOpenChange(false),
+                      onSuccess: () => {
+                        once.forget();
+                        onOpenChange(false);
+                      },
                       onSettled: done,
                     },
                   ),

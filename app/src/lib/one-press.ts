@@ -29,6 +29,9 @@ export function useOnePress() {
           kept.current = { what, key: idempotencyKey() };
         return kept.current.key;
       },
+      forget(): void {
+        kept.current = null;
+      },
       /** Whether a press is still going. */
       get going() {
         return going.current;

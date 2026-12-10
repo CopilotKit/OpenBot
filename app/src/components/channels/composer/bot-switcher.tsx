@@ -169,6 +169,7 @@ export function BotSwitcher({
                   },
                   {
                     onSuccess: () => {
+                      once.forget();
                       setOpen(false);
                       trigger.current?.focus();
                     },
