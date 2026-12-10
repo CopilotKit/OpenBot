@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
@@ -147,7 +148,7 @@ function Header({ day }: { day?: string }) {
 function dayOf(localDate: string): string {
   const [year, month, day] = localDate.split("-").map(Number);
   if (!year || !month || !day) return localDate;
-  return new Date(year, month - 1, day).toLocaleDateString(undefined, {
+  return formatDate(new Date(year, month - 1, day), {
     weekday: "long",
     day: "numeric",
     month: "long",

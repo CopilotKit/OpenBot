@@ -24,6 +24,7 @@ import {
   personTimeZone,
   zoneName,
 } from "./person-time-zone";
+import { formatDate, formatTime } from "./time-text";
 
 /** Which clock a time is said on. */
 export type ScheduleClock = {
@@ -94,12 +95,13 @@ function daysAhead(at: Date, { zone, now }: Resolved): number {
   return dayNumber(at, zone) - dayNumber(now, zone);
 }
 
+/** "10:23 AM", never broken between the time and its AM or PM (shared/time-text.ts). */
 function timeOf(at: Date, { zone, locale }: Resolved): string {
-  return at.toLocaleTimeString(locale, {
-    ...(zone ? { timeZone: zone } : {}),
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return formatTime(
+    at,
+    { ...(zone ? { timeZone: zone } : {}), hour: "numeric", minute: "2-digit" },
+    locale,
+  );
 }
 
 function weekdayOf(
@@ -107,10 +109,11 @@ function weekdayOf(
   { zone, locale }: Resolved,
   weekday: "long" | "short",
 ): string {
-  return at.toLocaleDateString(locale, {
-    ...(zone ? { timeZone: zone } : {}),
-    weekday,
-  });
+  return formatDate(
+    at,
+    { ...(zone ? { timeZone: zone } : {}), weekday },
+    locale,
+  );
 }
 
 function dateOf(at: Date, resolved: Resolved): string {
@@ -120,12 +123,16 @@ function dateOf(at: Date, resolved: Resolved): string {
       ...(zone ? { timeZone: zone } : {}),
       year: "numeric",
     }).format(d);
-  return at.toLocaleDateString(locale, {
-    ...(zone ? { timeZone: zone } : {}),
-    month: "short",
-    day: "numeric",
-    ...(year(at) === year(now) ? {} : { year: "numeric" }),
-  });
+  return formatDate(
+    at,
+    {
+      ...(zone ? { timeZone: zone } : {}),
+      month: "short",
+      day: "numeric",
+      ...(year(at) === year(now) ? {} : { year: "numeric" }),
+    },
+    locale,
+  );
 }
 
 /** A time of day, with the zone named when the device keeps another clock: "7:23 AM Pacific Time". */

@@ -207,3 +207,27 @@ export function sayScheduleIn(schedule: string, clock?: ScheduleClock): string;
  * a read answered again, and the run guard's "[OpenBot: you are repeating yourself]…" after a step's last result.
  */
 export function withoutOpenBotNotes(text: string): string;
+
+/**
+ * A date, a time, or both, never broken across lines inside the date or inside the time: "10:23 AM", never "10:23"
+ * over "AM" (shared/time-text.ts). Each writes what `toLocaleString`, `toLocaleDateString` and `toLocaleTimeString`
+ * do for the same options, or "" for a value that isn't a date.
+ */
+export function formatDateTime(
+  at: Date | string | number,
+  options?: Intl.DateTimeFormatOptions,
+  locale?: string | string[],
+): string;
+export function formatDate(
+  at: Date | string | number,
+  options?: Intl.DateTimeFormatOptions,
+  locale?: string | string[],
+): string;
+export function formatTime(
+  at: Date | string | number,
+  options?: Intl.DateTimeFormatOptions,
+  locale?: string | string[],
+): string;
+
+/** Every run of spaces as one no-break space, so the text never breaks across lines. */
+export function unbreakable(text: string): string;

@@ -1,3 +1,4 @@
+import { dateTimeFormat, formatDate } from "@openbot/shared/time-text";
 import {
   type Icon,
   IconBrain,
@@ -192,7 +193,7 @@ function afterApp(label: string): string {
   return at >= 0 ? label.slice(at + 2) : label;
 }
 
-const day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const day = dateTimeFormat({ dateStyle: "medium" });
 
 /** A date the server sent, as the screens write one, or nothing when it isn't one. */
 function onDay(iso: string | null | undefined): string | null {
@@ -426,7 +427,7 @@ function signedInDay(iso: string | undefined, now = new Date()): string | null {
   if (!iso) return null;
   const when = new Date(iso);
   if (Number.isNaN(when.getTime())) return null;
-  return when.toLocaleDateString(undefined, {
+  return formatDate(when, {
     month: "short",
     day: "numeric",
     ...(when.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
@@ -495,7 +496,7 @@ const capitalised = (text: string) =>
   text.charAt(0).toUpperCase() + text.slice(1);
 
 /** When a browser connected, to the minute, as Connected browsers says it. */
-const connectedOn = new Intl.DateTimeFormat(undefined, {
+const connectedOn = dateTimeFormat({
   dateStyle: "medium",
   timeStyle: "short",
 });

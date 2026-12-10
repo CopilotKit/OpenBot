@@ -1,3 +1,4 @@
+import { formatDate, formatTime } from "@openbot/shared/time-text";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
@@ -635,7 +636,7 @@ test("a card that had stopped reading its task reads it again when the conversat
     client,
   );
   await view.findByText("Done");
-  expect(lastActivityOf(view)).toBe("Finished 10 minutes ago");
+  expect(lastActivityOf(view)).toBe("Finished 10\u00A0minutes\u00A0ago");
 
   // The person replied in its thread and the task carries on. Done is no longer read on a timer,
   // so nothing tells the card: it still says Done well past the few seconds a working card waits.
@@ -762,10 +763,10 @@ test("last activity moves when the task does something, and keeps ageing when it
     <TaskCard channelId="channel_task" taskId="task-1" title="Order seeds" />,
   );
   await view.findByText("Working");
-  expect(lastActivityOf(view)).toMatch(/^Last activity 5\d seconds ago$/);
+  expect(lastActivityOf(view)).toMatch(/^Last activity 5\d\sseconds\sago$/);
   // The task says and does nothing: the same stamp reads older as the seconds pass, by itself.
   await waitFor(
-    () => expect(lastActivityOf(view)).toBe("Last activity 1 minute ago"),
+    () => expect(lastActivityOf(view)).toBe("Last activity 1\u00A0minute\u00A0ago"),
     { timeout: 6_000 },
   );
   // It takes a step: the stamp moves, and the card shows it on its next read.
@@ -773,7 +774,7 @@ test("last activity moves when the task does something, and keeps ageing when it
   await waitFor(
     () =>
       expect(lastActivityOf(view)).toMatch(
-        /^Last activity (now|\d seconds? ago)$/,
+        /^Last activity (now|\d\sseconds?\sago)$/,
       ),
     { timeout: 6_000 },
   );
@@ -807,15 +808,12 @@ test("a working task that waits to try again says so and when, and reads as befo
   expect(elapsedOf(view)).toMatch(/^12:0\d$/);
   expect(waitingOf(view)).toBe("retry");
   // The time is the person's own clock's, with the date only when it is another day.
-  const time = at.toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  const time = formatTime(at, { hour: "numeric", minute: "2-digit" });
   const sameDay = at.toDateString() === new Date().toDateString();
   expect(tryingAgainOf(view)?.textContent).toBe(
     sameDay
       ? `Waiting to try again at ${time}`
-      : `Waiting to try again on ${at.toLocaleDateString(undefined, { month: "short", day: "numeric" })} at ${time}`,
+      : `Waiting to try again on ${formatDate(at, { month: "short", day: "numeric" })} at ${time}`,
   );
   expect(tryingAgainOf(view)?.querySelector("time")?.dateTime).toBe(
     at.toISOString(),
@@ -828,7 +826,7 @@ test("a working task that waits to try again says so and when, and reads as befo
   await waitFor(
     () =>
       expect(tryingAgainOf(view)?.textContent).toBe(
-        `Waiting to try again on ${later.toLocaleDateString(undefined, { month: "short", day: "numeric" })} at ${later.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`,
+        `Waiting to try again on ${formatDate(later, { month: "short", day: "numeric" })} at ${formatTime(later, { hour: "numeric", minute: "2-digit" })}`,
       ),
     { timeout: 6_000 },
   );
@@ -847,7 +845,7 @@ test("a working task that waits to try again says so and when, and reads as befo
     timeout: 9_000,
   });
   expect(waitingOf(view)).toBeNull();
-  expect(lastActivityOf(view)).toMatch(/^Last activity 1\d minutes ago$/);
+  expect(lastActivityOf(view)).toMatch(/^Last activity 1\d\sminutes\sago$/);
   expect(view.getByText("Working")).toBeTruthy();
 }, 30_000);
 
@@ -868,7 +866,7 @@ test("a task that is not waiting to try again, or is no longer working, reads as
     <TaskCard channelId="channel_task" taskId="task-1" title="Order seeds" />,
   );
   await none.findByText("Working");
-  expect(lastActivityOf(none)).toBe("Last activity 2 minutes ago");
+  expect(lastActivityOf(none)).toBe("Last activity 2\u00A0minutes\u00A0ago");
   expect(tryingAgainOf(none)).toBeNull();
   expect(waitingOf(none)).toBeNull();
   cleanup();
@@ -881,7 +879,7 @@ test("a task that is not waiting to try again, or is no longer working, reads as
     <TaskCard channelId="channel_task" taskId="task-1" title="Order seeds" />,
   );
   await absent.findByText("Working");
-  expect(lastActivityOf(absent)).toBe("Last activity 2 minutes ago");
+  expect(lastActivityOf(absent)).toBe("Last activity 2\u00A0minutes\u00A0ago");
   expect(tryingAgainOf(absent)).toBeNull();
   expect(waitingOf(absent)).toBeNull();
   cleanup();
@@ -893,7 +891,7 @@ test("a task that is not waiting to try again, or is no longer working, reads as
     <TaskCard channelId="channel_task" taskId="task-1" title="Order seeds" />,
   );
   await past.findByText("Working");
-  expect(lastActivityOf(past)).toBe("Last activity 2 minutes ago");
+  expect(lastActivityOf(past)).toBe("Last activity 2\u00A0minutes\u00A0ago");
   expect(tryingAgainOf(past)).toBeNull();
   expect(waitingOf(past)).toBeNull();
   cleanup();

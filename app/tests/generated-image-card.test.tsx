@@ -1,3 +1,4 @@
+import { formatDate, formatTime } from "@openbot/shared/time-text";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -309,17 +310,14 @@ test("when a limit resets reads as today, tomorrow or the day, and never as a ti
   const at = (days: number, hour: number) =>
     new Date(2026, 10, 30 + days, hour, 30).toISOString();
   const clock = (iso: string) =>
-    new Intl.DateTimeFormat(undefined, {
-      hour: "numeric",
-      minute: "2-digit",
-    }).format(new Date(iso));
+    formatTime(iso, { hour: "numeric", minute: "2-digit" });
   expect(resetsWhen(at(0, 16), now)).toBe(`today at ${clock(at(0, 16))}`);
   expect(resetsWhen(at(1, 1), now)).toBe(`tomorrow at ${clock(at(1, 1))}`);
-  const later = new Intl.DateTimeFormat(undefined, {
+  const later = formatDate(at(3, 9), {
     weekday: "long",
     month: "long",
     day: "numeric",
-  }).format(new Date(at(3, 9)));
+  });
   expect(resetsWhen(at(3, 9), now)).toBe(`on ${later} at ${clock(at(3, 9))}`);
   expect(resetsWhen(at(0, 9), now)).toBeNull();
   expect(resetsWhen("not a time", now)).toBeNull();

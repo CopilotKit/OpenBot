@@ -1,3 +1,4 @@
+import { dateTimeFormat } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { IconExternalLink, IconKey, IconPlus } from "@/components/icons";
@@ -48,7 +49,7 @@ import { copyText } from "./linked-accounts";
 /** The longest name the API takes (`CreateApiKeyRequest.name`). */
 const NAME_LIMIT = 32;
 
-const day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const day = dateTimeFormat({ dateStyle: "medium" });
 
 /** What a key is called on screen. The API allows a key with no name; the screen never makes one. */
 function keyName(apiKey: ApiKey): string {
