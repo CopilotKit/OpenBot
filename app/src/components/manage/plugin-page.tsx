@@ -63,6 +63,7 @@ import {
 } from "@/components/ui/item";
 import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
+import { statusWash } from "@/components/ui/status-tint";
 import { Switch } from "@/components/ui/switch";
 import { grantRoster } from "@/lib/agents/grant-roster";
 import { useBotListScope } from "@/lib/agents/list-scope";
@@ -2177,7 +2178,7 @@ export function PluginPage({
                */}
               {grantFailures.length > 0 ? (
                 <div
-                  className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm"
+                  className={`rounded-md border border-destructive/40 p-3 text-sm ${statusWash.destructive}`}
                   role="alert"
                 >
                   <p className="font-medium text-destructive">

@@ -26,8 +26,9 @@ import { test } from "./renderer-crash";
  * warning painted a flat gray-brown. The fix is shadcn's: a red as saturated as its words allow, and
  * a 20% fill in dark.
  *
- * Measured on what the browser paints, not on the tokens: each alert and button from
- * status-fill-paint.fixture.tsx, on the page, a card, a menu and a muted row, styled by the app's
+ * Measured on what the browser paints, not on the tokens: each alert, button and screen notice in
+ * the shared fill (components/ui/status-tint.ts) from status-fill-paint.fixture.tsx, on the page, a
+ * card, a menu and a muted row, styled by the app's
  * stylesheet. A pixel of each fill is read back as OKLCH: its hue must be within 30° of its color's
  * own, and it must be at least as colorful as the same fill is in light on a card. The alert's words
  * must read on the fill at 4.5:1 and its icon on its tile at 3:1; the button's red words at 4.5:1.
@@ -264,6 +265,31 @@ async function measure(
             contrast(await textColor(page, `${alert} > svg`), tile) * 100,
           ) / 100,
       });
+      // A screen's own notice in the shared fill: the same red and amber as the alert's.
+      const notice = `${at} [data-probe="screen ${tone}"]`;
+      const noticeBox = await page.locator(notice).boundingBox();
+      if (!noticeBox) throw new Error(`no ${notice}`);
+      const noticeFill = await pixel(
+        page,
+        noticeBox.x + noticeBox.width - 4,
+        noticeBox.y + 3,
+      );
+      const noticeSeen = rgbToOklch(noticeFill);
+      found.push({
+        what: `screen ${tone} on ${ground}`,
+        hueOff: held
+          ? Math.round(
+              hueDistance(noticeSeen.h, parseOklch(scheme[theme][tone]).h),
+            )
+          : 0,
+        chroma: Math.round(noticeSeen.c * 10_000) / 10_000,
+        colorful: !held || noticeSeen.c >= enough(tone) - ROUNDING,
+        words:
+          Math.round(
+            contrast(await textColor(page, notice), noticeFill) * 100,
+          ) / 100,
+        mark: NON_TEXT,
+      });
     }
     if (ground === "muted") continue;
     const button = `${at} [data-probe="button destructive"]`;
@@ -304,8 +330,8 @@ describe.skipIf(!asked)("a status fill, as the browser paints it", () => {
           console.log(
             `  ${each.what}: hue ${each.hueOff}° off, chroma ${each.chroma}, words ${each.words}:1, icon ${each.mark}:1`,
           );
-        // Two alerts on each of four surfaces, a button on three.
-        expect(found.length).toBe(11);
+        // Two alerts and two screen notices on each of four surfaces, a button on three.
+        expect(found.length).toBe(19);
         expect(
           found.filter(
             (each) =>

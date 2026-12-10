@@ -46,6 +46,7 @@ import {
 } from "@/components/ui/item";
 import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
+import { statusFill } from "@/components/ui/status-tint";
 import { useBotNames } from "@/lib/agents/bot-names";
 import { useBotListScope } from "@/lib/agents/list-scope";
 import { agentListQueryOptions } from "@/lib/agents/queries";
@@ -825,7 +826,9 @@ function HostFoldersSection({
       <FailureNotice className="mb-3" error={problem} />
 
       {desktop && !connected && !loading && !unread ? (
-        <p className="mb-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+        <p
+          className={`mb-3 rounded-md border border-warning/40 px-3 py-2 text-sm ${statusFill.warning}`}
+        >
           The desktop app is offline. Open it to approve folders or run
           commands.
         </p>
@@ -952,7 +955,7 @@ function FolderGrantList({
       ))}
       {botPending.map((request) => (
         <div
-          className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
+          className={`rounded-md border border-warning/40 px-3 py-2 text-sm ${statusFill.warning}`}
           key={request.operationId}
         >
           {pendingSentence(request, personal)}
