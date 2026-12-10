@@ -355,29 +355,33 @@ const answers: Record<string, unknown> = {
   [`${ORG}/goals`]: { goals: [], nextCursor: null },
 };
 
-/** The server's check of the person's words against the last few real emails. */
+/** The server's check of the person's words against their latest emails, read from Gmail because none has reached OpenBot yet. */
 const TESTED = {
   events: [
     {
       summary: "From Dana Reyes: My order arrived broken",
       receivedAt: ago(45),
       wouldWake: true,
+      origin: "read",
       reason: "A customer, and they're upset about a broken order.",
     },
     {
       summary: "From Weekly Digest: This week in design",
       receivedAt: ago(70),
       wouldWake: false,
+      origin: "read",
       reason: "A newsletter, not a customer.",
     },
     {
       summary: "From Sam Ortiz: Still no refund after two weeks",
       receivedAt: ago(200),
       wouldWake: true,
+      origin: "read",
       reason: "A customer chasing a refund.",
     },
   ],
   note: null,
+  readFrom: "Gmail",
 };
 
 window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
