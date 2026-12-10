@@ -2117,21 +2117,20 @@ describe("the shell the server runs in", () => {
     const shell = start('echo "No licence." >&2; exit 78');
     await Bun.sleep(1_500);
     expect(shell.exitCode).toBeNull();
-    const began = Date.now();
+    // A stop that did not end the wait would hold `exited` until this test's own timeout, which is
+    // what fails it, rather than a ceiling on the real clock (tests/real-clock-bounds.test.ts).
     shell.kill("SIGTERM");
     expect(await shell.exited).toBe(78);
-    expect(Date.now() - began).toBeLessThan(5_000);
     const said = await new Response(shell.stderr).text();
     expect(said).toContain("No licence.");
     expect(said).toContain("The server refused to start (exit 78)");
-  }, 20_000);
+  }, 8_000);
 
+  // At once: an exit the wrapper held as it holds a refusal would meet this test's own timeout.
   test("passes any other exit straight on, at once", async () => {
-    const began = Date.now();
     expect(await start("exit 3").exited).toBe(3);
     expect(await start("exit 0").exited).toBe(0);
-    expect(Date.now() - began).toBeLessThan(5_000);
-  }, 20_000);
+  }, 5_000);
 
   test("hands a stop to the server, which shuts down as it would on its own", async () => {
     const shell = start(

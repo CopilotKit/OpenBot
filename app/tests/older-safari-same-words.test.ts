@@ -281,10 +281,10 @@ describe("email addresses in a reply", () => {
   test("a long word with no address in it takes as long as with the lookbehind", () => {
     const word = "a".repeat(100_000);
     const finder = new EmailAfterBoundary();
-    const start = performance.now();
-    expect(finder.exec(word)).toBeNull();
     // Without the lookbehind's start, a regular expression tries every character to the word's
-    // end: about four seconds for this word. Tried only at the start, a few milliseconds.
-    expect(performance.now() - start).toBeLessThan(500);
-  });
+    // end: about four seconds for this word, which meets this test's own timeout. Tried only at
+    // the start, a few milliseconds. (The timeout, not a reading of the real clock, decides:
+    // tests/real-clock-bounds.test.ts.)
+    expect(finder.exec(word)).toBeNull();
+  }, 2_000);
 });

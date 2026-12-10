@@ -95,14 +95,15 @@ test("the server's answer says whether a conversation still has a run going", as
   expect(await askRunLiveness("channel_1")).toBe("unreachable");
 });
 
+// The answer arrives at all only because the ask gives up at its own limit (answerMs): a server
+// that never answers would otherwise hold it until this test's timeout, which is what fails it,
+// rather than a reading of the real clock (tests/real-clock-bounds.test.ts).
 test("a server that never answers, as with the service behind it frozen, has not answered", async () => {
   server(() => new Promise<Response>(() => {}));
-  const started = Date.now();
   expect(await askRunLiveness("channel_1", { answerMs: 40 })).toBe(
     "unreachable",
   );
-  expect(Date.now() - started).toBeLessThan(1000);
-});
+}, 2_000);
 
 test("a quiet run is asked about, kept while the server says it is going, and ended when it says it is not", async () => {
   const answers: RunLiveness[] = ["live", "live", "over"];

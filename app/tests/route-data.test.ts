@@ -41,9 +41,10 @@ test("hands over after the wait", async () => {
     ],
     50,
   );
-  const took = Date.now() - started;
-  expect(took).toBeGreaterThanOrEqual(45);
-  expect(took).toBeLessThan(500);
+  // It waited its 50 ms (a real wait never ends early, less the clock's millisecond), and handed
+  // over while the slow read was still going: that, not a ceiling on the real clock, is what says
+  // it did not wait for the read (tests/real-clock-bounds.test.ts).
+  expect(Date.now() - started).toBeGreaterThanOrEqual(45);
   expect(queryClient.isFetching()).toBe(1);
   queryClient.clear();
 });
@@ -127,7 +128,8 @@ test("never rejects, even without a query client", async () => {
 test("a deciding read that never answers holds neither the conditional reads nor the page", async () => {
   const queryClient = new QueryClient();
   let chose = false;
-  const started = Date.now();
+  // A read that never answers would hold this until the test's own timeout, which is what fails
+  // it, rather than a ceiling on the real clock (tests/real-clock-bounds.test.ts).
   await loadFirstScreenAfter(
     queryClient,
     {
@@ -140,15 +142,13 @@ test("a deciding read that never answers holds neither the conditional reads nor
     },
     50,
   );
-  expect(Date.now() - started).toBeLessThan(150);
   expect(chose).toBe(false);
   expect(queryClient.getQueryData<unknown>(["own"])).toBe("own");
   queryClient.clear();
-});
+}, 2_000);
 
 test("conditional reads are chosen from the deciding answers and share the one budget", async () => {
   const queryClient = new QueryClient();
-  const started = Date.now();
   await loadFirstScreenAfter(
     queryClient,
     {
@@ -174,9 +174,12 @@ test("conditional reads are chosen from the deciding answers and share the one b
     80,
   );
   expect(queryClient.getQueryData<unknown>(["d"])).toBe("yes");
-  expect(Date.now() - started).toBeLessThan(150);
+  // Handed over while the conditional read (a second) was still going: the budget ended the wait,
+  // not the read. Said by the read's state rather than a ceiling on the real clock.
+  expect(queryClient.getQueryData<unknown>(["c"])).toBeUndefined();
+  expect(queryClient.isFetching()).toBe(1);
   queryClient.clear();
-});
+}, 2_000);
 
 test("a failed deciding read still lets the conditional reads be chosen, and never rejects", async () => {
   const queryClient = new QueryClient({

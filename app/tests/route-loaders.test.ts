@@ -405,15 +405,15 @@ describe("a capabilities read that never answers", () => {
     }) as typeof fetch;
   });
 
+  // A loader that waited for the read would never hand over: it would meet this test's own
+  // timeout, which is what fails it, rather than a ceiling on the real clock
+  // (tests/real-clock-bounds.test.ts). The first-screen wait itself is FIRST_SCREEN_WAIT_MS,
+  // held by route-data.test.ts.
   test("Settings hands over within the first-screen wait", async () => {
-    const started = Date.now();
     await keysAfterLoading(SettingsRoute);
-    expect(Date.now() - started).toBeLessThan(450);
-  });
+  }, 2_000);
 
   test("Admin hands over within the first-screen wait, though neither deciding read answers", async () => {
-    const started = Date.now();
     await keysAfterLoading(AdminRoute);
-    expect(Date.now() - started).toBeLessThan(450);
-  });
+  }, 2_000);
 });

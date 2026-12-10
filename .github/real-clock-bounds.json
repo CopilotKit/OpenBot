@@ -1,0 +1,74 @@
+{
+  "$comment": "scripts/real-clock-bounds.ts: the trees of this repository that hold tests, the fewest test files each must hold, and the standing offenders, each with why. The list is checked both ways (a new offence fails, and so does an entry since fixed), so it only shrinks.",
+  "trees": [
+    "app",
+    "api",
+    "desktop/src",
+    "desktop/scripts",
+    "mobile",
+    "shared",
+    "tests",
+    "scripts"
+  ],
+  "atLeast": { "app": 300 },
+  "allow": [
+    {
+      "file": "app/tests/browse-apps-pages.test.tsx",
+      "context": [
+        "`the first page shows at once and the next loads on scrolling, in ${name}`"
+      ],
+      "expression": "expect(shownAfter).toBeLessThan(FIRST_PAGE_MS)",
+      "reason": "How long a person waits for the first page, measured in a real browser: the requirement itself."
+    },
+    {
+      "file": "app/tests/rejoin-fresh-token-browser.test.tsx",
+      "context": [
+        "`is joined again at once with a fresh token and reads whole, ${way}, in ${engine}`"
+      ],
+      "expression": "expect(wholeMs??Infinity).toBeLessThanOrEqual(WHOLE_WITHIN_MS)",
+      "reason": "How long a person waits for the reply to read whole after a rejoin, in a real browser: the requirement itself."
+    },
+    {
+      "file": "app/tests/wedged-run-socket-browser.test.tsx",
+      "context": [
+        "`ends within seconds in the server's words when its socket wedges, in ${engine}`"
+      ],
+      "expression": "expect(endedMs??Number.POSITIVE_INFINITY).toBeLessThanOrEqual(RECOVERS_WITHIN_MS)",
+      "reason": "How long a wedged run takes to end for the person, in a real browser: the requirement itself."
+    },
+    {
+      "file": "app/tests/browser-page.test.tsx",
+      "context": [
+        "\"on hosted OpenBot the page narrates a recording, and Stop sends the phrase being said before the recording ends\""
+      ],
+      "expression": "expect(Math.abs(Date.now()-sentAt)).toBeLessThan(10_000)",
+      "reason": "The browser Recorder's narration, which is out of scope for this team; ten seconds either way."
+    },
+    {
+      "file": "app/tests/recorder-browsers.test.tsx",
+      "context": [
+        "`once the person ${how === \"cancelled\" ? \"cancels on\" : \"closes\"} the Connect page, the row says so within a second, with Connect back`"
+      ],
+      "expression": "expect(Date.now()-at).toBeLessThan(1500)",
+      "reason": "The browser Recorder's Connect row, which is out of scope for this team; the findByText before it already waits at most as long."
+    },
+    {
+      "file": "scripts/ci-changes.test.ts",
+      "context": [
+        "\"a merge group\"",
+        "`the real merge-group CLI drops stalled queued-PR ${stall} within its shared budget`"
+      ],
+      "expression": "expect(performance.now()-started).toBeLessThan(1_500)",
+      "reason": "A synchronous run of the CLI, which a test timeout cannot stop: the ceiling sits between its 0.6 s budget and the 1.8 s stall it must drop."
+    },
+    {
+      "file": "scripts/ci-changes.test.ts",
+      "context": [
+        "\"the checkout a passing run proves\"",
+        "\"a potentially lazy-fetching Git presence probe stays inside the history deadline\""
+      ],
+      "expression": "expect(performance.now()-started).toBeLessThan(2_500)",
+      "reason": "A synchronous run of the CLI, which a test timeout cannot stop: the ceiling sits well past its history deadline and short of the stalled probe."
+    }
+  ]
+}

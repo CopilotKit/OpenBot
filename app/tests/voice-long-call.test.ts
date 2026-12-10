@@ -97,7 +97,11 @@ const contextOf = (leg: Leg) => JSON.stringify(leg.sent);
 afterEach(() => setSystemTime());
 
 test("a call carries on past fifteen minutes and past its provider session's end, with what was said", async () => {
-  const started = Date.now();
+  // The clock pinned before the call starts, so the call's own start is this instant. Read off the
+  // real clock before it, a busy runner started the call a millisecond later, and its length came
+  // out a second short (3,059 s against 3,060 on #3374 and #3375; tests/real-clock-bounds.test.ts).
+  const started = Date.parse("2026-12-10T09:00:00Z");
+  setSystemTime(started);
   const { session, legs, saved } = call();
   try {
     await session.start();
@@ -148,7 +152,9 @@ test("a call carries on past fifteen minutes and past its provider session's end
 });
 
 test("a move waits for a pause, then goes ahead before the provider would end the session", async () => {
-  const started = Date.now();
+  // Pinned first, as above.
+  const started = Date.parse("2026-12-10T09:00:00Z");
+  setSystemTime(started);
   const { session, legs } = call();
   try {
     await session.start();

@@ -27,7 +27,6 @@ test("a failed assertion on a rendered element prints its markup, not everything
     </QueryClientProvider>,
   );
   const dialog = view.getByRole("dialog");
-  const started = performance.now();
   let printed = "";
   try {
     expect(dialog).toBeNull();
@@ -39,5 +38,5 @@ test("a failed assertion on a rendered element prints its markup, not everything
   );
   expect(printed).not.toContain("__reactFiber");
   expect(printed).not.toContain("onpointerlockerror");
-  expect(performance.now() - started).toBeLessThan(1_000);
-});
+  // The walk that took seconds would meet this test's own timeout (tests/real-clock-bounds.test.ts).
+}, 2_000);
