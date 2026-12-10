@@ -130,6 +130,8 @@ export type AppAccess = {
   connect: BotApp["connect"];
   state: BotApp["state"];
   unavailable: BotApp["unavailable"];
+  /** The web app's `cannotConnect`: why nobody can connect it here, or null. */
+  cannotConnect: string | null;
   accountHolder: BotApp["accountHolder"];
   asksFirst: boolean;
   granted: boolean;
@@ -154,6 +156,7 @@ export function appAccessOf(app: BotApp): AppAccess {
     connect: app.connect,
     state: app.state,
     unavailable: app.unavailable,
+    cannotConnect: app.cannotConnect ?? null,
     accountHolder: app.accountHolder,
     asksFirst: app.asksFirst,
     granted: app.granted,
@@ -243,6 +246,7 @@ export function namesAnAdmin(
   ownerless = false,
 ): boolean {
   if (admin || edition !== "team") return false;
+  if (access.cannotConnect) return false;
   if (access.restrictedBy !== undefined)
     return (
       access.restrictedBy !== null && access.restrictedBy !== "bot_not_yours"
@@ -268,6 +272,8 @@ export function appAccessSentence(
 ): string {
   const name = access.displayName;
   const owners = access.accountHolder === "owner";
+  // Nobody can connect it here: the server's sentence, and no press (`cardPress`).
+  if (access.cannotConnect) return access.cannotConnect;
   if (
     edition === "personal" &&
     (access.state === "not_granted" ||
@@ -388,6 +394,11 @@ function restrictedSentence(
     case "owner_apps_off":
       return withAdmins(
         `This Bot hasn't been given ${name}. An admin turned off giving apps to your own Bots, so only an admin can give it.`,
+        admins,
+      );
+    case "app_not_approved":
+      return withAdmins(
+        `Your organization uses only apps an admin approved, and ${name} isn't one yet. Only an admin can add it.`,
         admins,
       );
     case "app_admins_only":
@@ -686,6 +697,7 @@ export function cardPress(
 ): CardPress | null {
   if (access.state === "ready" || access.state === "shared_not_approved")
     return null;
+  if (access.cannotConnect) return null;
   if (
     personal &&
     !(actions && access.state === "not_granted") &&

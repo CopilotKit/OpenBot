@@ -126,6 +126,8 @@ export function namesAnAdmin(
   ownerless = false,
 ): boolean {
   if (admin || edition !== "team") return false;
+  // Nobody can connect it here, an admin included, so there is nobody to name.
+  if (access.cannotConnect) return false;
   /*
    * The server's reason, where it gives one: an admin's step names them, except on somebody else's
    * Bot, whose sentence sends the person to its owner first.
@@ -163,6 +165,12 @@ export function appAccessSentence(
 ): string {
   const name = access.displayName;
   const owners = access.accountHolder === "owner";
+  /*
+   * NOBODY CAN CONNECT IT ON THIS OPENBOT: the server's own sentence, for everybody, and no button
+   * beside it (`appAccessButton`). FOUND IN DOGFOODING (DocuSign): the card said "isn't connected
+   * yet" over Connect and give it, and the press was refused with this sentence.
+   */
+  if (access.cannotConnect) return access.cannotConnect;
   /*
    * No admin in the personal edition: the button beside this turns the app on and connects it
    * (`PersonalConnectAction`), so the sentence says what is missing, not who to ask.
@@ -325,6 +333,11 @@ function restrictedSentence(
     case "owner_apps_off":
       return withAdmins(
         `This Bot hasn't been given ${name}. An admin turned off giving apps to your own Bots, so only an admin can give it.`,
+        admins,
+      );
+    case "app_not_approved":
+      return withAdmins(
+        `Your organization uses only apps an admin approved, and ${name} isn't one yet. Only an admin can add it.`,
         admins,
       );
     case "app_admins_only":
@@ -684,6 +697,12 @@ function appAccessButton({
 }) {
   if (access.state === "ready" || access.state === "shared_not_approved")
     return null;
+  /*
+   * NOTHING TO PRESS WHERE NOTHING CAN WORK. Nobody can connect this app on this OpenBot, so no
+   * button: not Connect, not Give, not Request access, for an admin or anybody else. The sentence
+   * says why (`appAccessSentence`).
+   */
+  if (access.cannotConnect) return null;
   /*
    * The personal edition's Connect is for an app not turned on yet. Actions not given, of an app the
    * Bot already holds, are the give itself, which the one person takes as an admin does.

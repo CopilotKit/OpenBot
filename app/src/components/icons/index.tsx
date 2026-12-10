@@ -103,8 +103,11 @@ import {
   Folder01Icon,
   FolderLibraryIcon,
   FolderSearchIcon,
+  GitBranchIcon,
+  GitCommitIcon,
   GitCompareIcon,
   GithubIcon,
+  GitPullRequestIcon,
   Globe02Icon,
   GlobeOffIcon,
   GoogleDriveIcon,
@@ -495,7 +498,13 @@ export const IconFolderFilled = defineIcon("folder-filled", Folder01Icon, {
 export const IconFolders = defineIcon("folders", FolderLibraryIcon);
 export const IconFolderSearch = defineIcon("folder-search", FolderSearchIcon);
 export const IconGauge = defineIcon("gauge", DashboardSpeed01Icon);
+export const IconGitBranch = defineIcon("git-branch", GitBranchIcon);
+export const IconGitCommit = defineIcon("git-commit", GitCommitIcon);
 export const IconGitCompare = defineIcon("git-compare", GitCompareIcon);
+export const IconGitPullRequest = defineIcon(
+  "git-pull-request",
+  GitPullRequestIcon,
+);
 export const IconHandStop = defineIcon("hand-stop", HandIcon);
 export const IconHeartbeat = defineIcon("heartbeat", Pulse01Icon);
 export const IconHelpCircle = defineIcon("help-circle", HelpCircleIcon);

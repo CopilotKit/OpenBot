@@ -68,6 +68,7 @@ import {
   type AIMessageChunk,
   type BaseMessage,
   HumanMessage,
+  SystemMessage,
   ToolMessage,
 } from "@langchain/core/messages";
 import type { RunnableConfig } from "@langchain/core/runnables";
@@ -79,19 +80,35 @@ import {
   START,
   StateGraph,
 } from "@langchain/langgraph";
+import {
+  roomAfter,
+  smallerOutputBudget,
+  UNDER_LIMIT_SHARE,
+} from "../../shared/context-overflow.ts";
+import { cachedSummary, transcriptOf } from "../../shared/context-summary.ts";
 import { clearTriggerFor } from "../../shared/context-window.ts";
 import {
+  learnFrom,
+  type ModelAt,
+  startingFor,
+} from "../../shared/learned-window.ts";
+import {
+  CHARS_PER_TOKEN,
   clearsOnServer,
   conversationTokens,
+  earlierSaid,
+  estimateTokens,
   harderTrigger,
   LAST_STAGE,
+  needsEarlierMade,
+  nextStage,
   RECALL,
   recall,
   refusesContextEditing,
   roomFor,
   runContextWindow,
   stopContextEditing,
-  tooLong,
+  tooBig,
   withRecall,
 } from "./context-room.ts";
 import {
@@ -100,6 +117,7 @@ import {
   MODEL_REFUSED,
   ModelDeclinedError,
   runFailure,
+  WindowTooSmallError,
 } from "./errors.ts";
 import { forGemini, modelMessages, STANDING_ROLE_PREFIX } from "./history.ts";
 import {
@@ -198,6 +216,11 @@ export type RunContext = {
     /** The largest request of the turn the provider took, in tokens of conversation. */
     accepted: number;
   };
+  /**
+   * The run's model, where it is served and on whose account, for what a provider's refusal teaches
+   * about it (shared/learned-window.ts): its window, and the answer budget it takes.
+   */
+  at: ModelAt;
   /**
    * The run asked Claude for its progress updates, so a thinking block with text is a line for the
    * person (progress-updates.ts). Otherwise thinking is never shown.
@@ -701,7 +724,44 @@ async function answer(state: StateType, config: RunnableConfig) {
     unfinished: [],
     reconnecting: false,
   };
+  /*
+   * On a model whose window a refusal named, a request that its stage's clearing leaves past that
+   * window goes straight to a harder stage, summarized if need be, as Claude Code compacts at a
+   * window it knows, rather than refused first. FOUND IN THE END-TO-END RUN: each run of a long
+   * turn on a 62,000-token model was refused once before it was made to fit.
+   */
+  const knownWindow = startingFor(run.at, undefined).window;
+  if (
+    knownWindow !== undefined &&
+    run.room.stage < LAST_STAGE &&
+    !(run.room.stage === 0 && clearsOnServer(run.model)) &&
+    conversationTokens(
+      roomFor(state.messages, {
+        stage: run.room.stage,
+        clearsOnServer: false,
+        extraChars: toolChars,
+        trigger: run.room.trigger,
+      }),
+      toolChars,
+    ) > knownWindow
+  )
+    run.room.stage = nextStage(
+      state.messages,
+      run.room.stage,
+      run.room.trigger,
+      toolChars,
+      knownWindow,
+    );
   for (;;) {
+    // A hard stage gives up what was said before the person's latest message for its summary, made
+    // by the run's own model once and then the same words on every later step (context-summary.ts).
+    const summary = needsEarlierMade(state.messages, {
+      stage: run.room.stage,
+      trigger: run.room.trigger,
+      extraChars: toolChars,
+    })
+      ? await summaryFor(state.messages, run)
+      : undefined;
     // Only what this call sends is cleared: the run's own thread stays whole, for recall and for
     // the snapshot it hands back.
     const room = roomFor(state.messages, {
@@ -709,6 +769,7 @@ async function answer(state: StateType, config: RunnableConfig) {
       clearsOnServer: clearsOnServer(run.model),
       extraChars: toolChars,
       trigger: run.room.trigger,
+      ...(summary ? { summary } : {}),
     });
     const sent = run.reminder
       ? withReminders(room, places, run.reminder)
@@ -806,18 +867,162 @@ async function answer(state: StateType, config: RunnableConfig) {
         run.reminder = "turn";
         continue;
       }
-      const words = tooLong(error);
-      if (words === undefined) throw error;
-      // Everything earlier is already cleared and cut: what is too long is the latest message.
+      const found = tooBig(error);
+      if (found === undefined) throw error;
+      const { words, overflow } = found;
+      // The limit it named is this model's, for every later run on it too (learned-window.ts).
+      learnFrom(run.at, overflow);
+      // The answer's budget is what is over: asked again at once with a smaller one, as Claude
+      // Code retries "with a reduced max_tokens" (context-overflow.ts).
+      const budget = smallerOutputBudget(overflow, outputBudgetOf(run.model));
+      if (budget !== undefined) {
+        setOutputBudget(run.model, budget);
+        run.log.warn(JSON.stringify({ type: "output-budget-lowered", budget }));
+        continue;
+      }
+      // What every request carries, as the provider counted it against our count: past the limit,
+      // no room made can fit it, and the run says so now instead of clearing harder three times.
+      const sentCount = conversationTokens(room, toolChars);
+      // Our count of the whole request, to read the provider's against; not where Anthropic
+      // cleared the request on its side before it counted.
+      const clearedThere = run.room.stage === 0 && clearsOnServer(run.model);
+      const after = roomAfter(
+        overflow,
+        sentCount,
+        toolChars / CHARS_PER_TOKEN,
+        clearedThere ? undefined : estimateTokens(room, toolChars),
+      );
+      if (after && !after.fits) {
+        run.log.warn(
+          JSON.stringify({
+            type: "context-cannot-fit",
+            limit: after.window,
+            fixed: after.fixed,
+            perMinute: overflow.perMinute === true,
+          }),
+        );
+        throw new WindowTooSmallError(words);
+      }
+      // Everything earlier is already cleared and summarized: what is too long is the latest message.
       if (run.room.stage >= LAST_STAGE) throw new MessageTooLongError(words);
-      // Past the largest request taken (or a quarter of this one) from here on, held (context-room.ts).
-      run.room.stage += 1;
-      run.room.trigger = harderTrigger(
+      // Past the largest request taken (or a quarter of this one), held from here on
+      // (context-room.ts); with the provider's numbers, under the room they leave, but never below
+      // a request this turn has already had taken.
+      const harder = harderTrigger(
         run.room.trigger,
-        conversationTokens(room, toolChars),
+        sentCount,
         run.room.accepted,
       );
+      run.room.trigger =
+        after?.conversation !== undefined
+          ? Math.min(
+              run.room.trigger,
+              Math.max(
+                Math.floor(after.conversation),
+                run.room.accepted > 0 ? harder : 0,
+              ),
+            )
+          : harder;
+      // Straight to summarizing where clearing old tool results can't make it fit.
+      run.room.stage = nextStage(
+        state.messages,
+        run.room.stage,
+        run.room.trigger,
+        toolChars,
+        after?.conversation !== undefined
+          ? after.conversation / UNDER_LIMIT_SHARE
+          : undefined,
+      );
+      run.log.warn(
+        JSON.stringify({
+          type: "context-cleared-harder",
+          stage: run.room.stage,
+          trigger: run.room.trigger,
+          ...(after ? { limit: after.window } : {}),
+        }),
+      );
     }
+  }
+}
+
+/** The answer budget the model is asked with, where one is set. */
+function outputBudgetOf(model: BaseChatModel): number | undefined {
+  const fields = model as {
+    maxTokens?: unknown;
+    params?: { maxOutputTokens?: unknown };
+  };
+  const value =
+    model instanceof ChatGoogle
+      ? fields.params?.maxOutputTokens
+      : fields.maxTokens;
+  return typeof value === "number" && value > 0 ? value : undefined;
+}
+
+/** Ask the model for at most `budget` tokens of answer from here on. */
+function setOutputBudget(model: BaseChatModel, budget: number): void {
+  if (model instanceof ChatGoogle) {
+    const fields = model as unknown as { params?: Record<string, unknown> };
+    if (fields.params) fields.params.maxOutputTokens = budget;
+    return;
+  }
+  (model as { maxTokens?: number }).maxTokens = budget;
+}
+
+/**
+ * The summary of what was said before the person's latest message, made by the run's own model, or
+ * undefined where it couldn't be made: the stage then cuts each earlier message to its start, as
+ * before. Its usage is the run's, like any of its calls.
+ */
+async function summaryFor(
+  messages: readonly BaseMessage[],
+  run: RunContext,
+): Promise<string | undefined> {
+  const transcript = transcriptOf(earlierSaid(messages));
+  if (!transcript.trim()) return undefined;
+  try {
+    return await cachedSummary(
+      transcript,
+      async (instructions, text) => {
+        // Streamed, as every step is: the way every provider and OpenBot's gateway answer this engine.
+        let reply: AIMessageChunk | undefined;
+        for await (const chunk of await run.model.stream(
+          [
+            new SystemMessage({ content: instructions }),
+            new HumanMessage({ content: text }),
+          ],
+          { signal: run.signal },
+        ))
+          reply = reply ? reply.concat(chunk) : chunk;
+        if (!reply) return "";
+        counted(run, reply);
+        const content = reply.content as unknown;
+        return typeof content === "string"
+          ? content
+          : Array.isArray(content)
+            ? content
+                .map((part) =>
+                  part && typeof part === "object" && "text" in part
+                    ? String((part as { text?: unknown }).text ?? "")
+                    : "",
+                )
+                .join("")
+            : "";
+      },
+      // The summarizer is sent its instructions and the earlier part alone: the model's window is
+      // its room, where a refusal or the server said it.
+      startingFor(run.at, undefined).window ??
+        Math.max(run.room.trigger, 25_000),
+    );
+  } catch (error) {
+    if (run.signal?.aborted) throw error;
+    const link = error as { name?: unknown };
+    run.log.warn(
+      JSON.stringify({
+        type: "context-summary-failed",
+        error: typeof link?.name === "string" ? link.name : typeof error,
+      }),
+    );
+    return undefined;
   }
 }
 
@@ -1052,7 +1257,28 @@ export async function runAgent(
   try {
     const model = (options.makeModel ?? chatModel)(choice, env);
     const offered = input.tools ?? [];
+    // What earlier refusals taught about this model: its window and the answer budget it takes.
+    const served = failureContext(env, choice);
+    const named = (model as { model?: unknown }).model;
+    const at: ModelAt = {
+      where: served.baseUrl ?? served.provider,
+      model:
+        choice.model || (typeof named === "string" ? named : "") || "default",
+      // The account a per-minute cap belongs to: the organization behind OpenBot's gateway (whose
+      // run token is new every run), else the key this engine calls with.
+      credential:
+        choice.organization ??
+        (env.OPENAI_API_KEY?.trim() || env.ANTHROPIC_API_KEY?.trim()),
+    };
+    const starting = startingFor(at, choice.contextWindow);
+    const asked = outputBudgetOf(model);
+    if (
+      starting.outputBudget !== undefined &&
+      (asked === undefined || starting.outputBudget < asked)
+    )
+      setOutputBudget(model, starting.outputBudget);
     const run: RunContext = {
+      at,
       // A Bot with tools can read back a result cleared to make room (context-room.ts).
       tools: withRecall(offered),
       model,
@@ -1063,7 +1289,7 @@ export async function runAgent(
       usage,
       log,
       answersRecall: !offered.some((tool) => tool.name === RECALL),
-      room: startingRoom(input, clearTriggerFor(choice.contextWindow)),
+      room: startingRoom(input, clearTriggerFor(starting.window)),
       progressUpdates: showsProgressUpdates(model),
       reminder: reminderForm(model),
       // Every step and turn of the thread under one key, where the address takes it.

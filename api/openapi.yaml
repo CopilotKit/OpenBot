@@ -7151,6 +7151,12 @@ paths:
           description: Only the catalogue, or only the wider directory.
           schema:
             $ref: '#/components/schemas/AppDirectorySource'
+        - name: unavailable
+          in: query
+          description: Also list the directory's apps this OpenBot can't connect, after every other entry, each with cannotConnect saying why, so a screen can show them as not available here with no way to add them. Left out, they aren't listed, as before.
+          schema:
+            type: boolean
+            default: false
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -40220,6 +40226,11 @@ components:
             - string
             - 'null'
           description: The app it was added as, or null.
+        cannotConnect:
+          type:
+            - string
+            - 'null'
+          description: 'Why this OpenBot can''t connect the app, in words to show the person, or null where it can. Set only when the list was asked for with unavailable=true. Such an app can''t be added: show it as not available here, with this sentence and no button. Absent means null.'
         logo:
           type:
             - string
@@ -41360,7 +41371,7 @@ components:
           format: date-time
     AppRestriction:
       type: string
-      description: 'Why a step on an app is an administrator''s. bot_ownerless: nobody owns the Bot, as with a Bot shared with the whole organization, so only an administrator can give it apps. bot_not_yours: the Bot is somebody else''s, so its owner or an administrator gives it apps. app_admins_only: an administrator kept the app to administrators. apps_locked_down: the organization''s apps are locked down, so adding and giving apps are an administrator''s. owner_apps_off: an administrator''s rule, for the organization, a role or a team, stops this person giving apps to their own Bots. needs_admin_setup: the app needs something only an administrator can add, such as a key or an OAuth client. shared_account: the app uses the organization''s shared account, which only an administrator connects or opens to more people. A later OpenBot may add reasons; read one you don''t know as an administrator''s step.'
+      description: 'Why a step on an app is an administrator''s. bot_ownerless: nobody owns the Bot, as with a Bot shared with the whole organization, so only an administrator can give it apps. bot_not_yours: the Bot is somebody else''s, so its owner or an administrator gives it apps. app_admins_only: an administrator kept the app to administrators. apps_locked_down: the organization''s apps are locked down, so adding and giving apps are an administrator''s. owner_apps_off: an administrator''s rule, for the organization, a role or a team, stops this person giving apps to their own Bots. needs_admin_setup: the app needs something only an administrator can add, such as a key or an OAuth client. shared_account: the app uses the organization''s shared account, which only an administrator connects or opens to more people. app_not_approved: the organization allows only the apps an administrator approved, and this app nobody has added isn''t one, so adding it is an administrator''s. A later OpenBot may add reasons; read one you don''t know as an administrator''s step.'
       x-extensible-enum:
         - bot_ownerless
         - bot_not_yours
@@ -41369,6 +41380,7 @@ components:
         - owner_apps_off
         - needs_admin_setup
         - shared_account
+        - app_not_approved
     BotApp:
       type: object
       description: 'One app as it stands for the person asking, on one Bot. state is OpenBot''s: a client draws it and never works it out from the other fields.'
@@ -41449,6 +41461,11 @@ components:
                 - oauth_client_missing
                 - token_missing
             - type: 'null'
+        cannotConnect:
+          description: 'Why nobody can connect the app on this OpenBot, in words to show the person, or null where it can be connected. Set for an app the directory lists that this OpenBot can''t connect, such as one that signs in only once OpenBot is registered with it. state is then disabled, and there is no step anybody can take: requestKind and restrictedBy are null. A client shows this sentence and offers no button. Absent from servers before this field: read absent as null.'
+          type:
+            - string
+            - 'null'
         accountHolder:
           description: 'Whose own account the actions use for this person: theirs, or on somebody else''s shared Bot the owner''s, which only the owner can reconnect. Null where no person''s own account is used.'
           oneOf:

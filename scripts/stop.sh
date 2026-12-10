@@ -9,6 +9,12 @@
 # on the host, and the `worker` container from when that was a Compose service. The Bot computers
 # come last because they are made by the supervisor rather than by compose, so
 # `docker compose down` leaves them running and they are the heaviest thing here, one Chromium each.
+#
+# ONLY THIS CHECKOUT'S. Many checkouts run stacks on one machine at once (scripts/stack-own.sh), with
+# the same command lines and labels. So a process is stopped only when it runs from this checkout,
+# Docker is stopped only in this checkout's Compose project, and a Bot computer only when it is on
+# that project's network. Another worktree's stack, openbot-backend's, and OpenBot Desktop's are
+# left running.
 
 # Before anything else, and before the `set` line below, which is itself bash-only: this file is
 # bash, and being read by `sh` used to end it with exit 1 and no output at all. See that file.
@@ -16,11 +22,13 @@
 # `holder`, `port_pids`, `kill_pids`, `running` and `stop_matching`, which also work in Git Bash on
 # Windows. See that file.
 . "$(dirname "$0")/processes.sh"
+. "$(dirname "$0")/stack-own.sh"
 
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
+ROOT_REAL="$(pwd -P)"
 
 KEEP_COMPUTERS=false
 for arg in "$@"; do
@@ -55,13 +63,28 @@ setting() {
     # finding nothing is an exit status of 1 that `pipefail` makes the pipeline's. The fallback on
     # the next line is what the second argument promises, and it must not depend on whether the key
     # happened to be written down.
-    value="$(grep -E "^$name=" "$ROOT/.env" | tail -1 | cut -d= -f2- | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/" || true)"
+    value="$(file_setting "$name")"
   fi
   printf '%s' "${value:-$fallback}"
 }
+file_setting() {
+  [ -f "$ROOT/.env" ] || return 0
+  grep -E "^$1=" "$ROOT/.env" | tail -1 | cut -d= -f2- | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/" || true
+}
 
-APP_PORT="$(setting APP_PORT 3010)"
-SERVER_PORT="$(setting SERVER_PORT 3001)"
+# The same slot, ports and Compose project start.sh used (scripts/stack-own.sh).
+CHECKOUT="$(stack_own_checkout "$ROOT")"
+if ! SLOT="$(stack_own_local_slot "$ROOT" "$CHECKOUT")"; then
+  SLOT=0
+fi
+port() { stack_own_port_setting "${!1:-}" "$(file_setting "$1")" "$SLOT" "$2"; }
+if [ "$CHECKOUT" = linked ]; then
+  COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-$(stack_own_name openbot "$ROOT" linked)}"
+  export COMPOSE_PROJECT_NAME
+fi
+
+APP_PORT="$(port APP_PORT app)"
+SERVER_PORT="$(port SERVER_PORT server)"
 
 green() { printf '\033[32m%s\033[0m\n' "$1"; }
 red()   { printf '\033[31m%s\033[0m\n' "$1"; }
@@ -103,7 +126,7 @@ held_by_engine() {
 # both exit on the first signal, but a process wedged mid-request would otherwise keep the port and
 # make the next start.sh refuse it.
 stop_port() {
-  local port="$1" name="$2" who pids
+  local port="$1" name="$2" who pids where
   who="$(holder "$port")"
   if [ -z "$who" ]; then
     info "  $name: not running on $port"
@@ -118,12 +141,18 @@ stop_port() {
     red "  Left it alone. Stop it yourself if it is in the way."
     return 0
   fi
-  pids="$(port_pids "$port")"
-  [ -z "$pids" ] && { info "  $name: not running on $port"; return 0; }
+  # OpenBot, and this checkout's: another checkout's app or server on the same port is that
+  # checkout's to stop.
+  pids="$(port_pids_here "$port" "$ROOT_REAL")"
+  if [ -z "$pids" ]; then
+    where="$(port_holder_directory "$port")"
+    info "  $name: port $port is another checkout's OpenBot${where:+, running from $where}. Left it alone."
+    return 0
+  fi
   # shellcheck disable=SC2086
   kill_pids $pids
   sleep 2
-  pids="$(port_pids "$port")"
+  pids="$(port_pids_here "$port" "$ROOT_REAL")"
   if [ -n "$pids" ]; then
     # shellcheck disable=SC2086
     kill_pids -9 $pids
@@ -146,8 +175,8 @@ for retired in $(remove_retired_services); do
 done
 # Or on the host, by the pattern it was started with. It has to stay that specific: a bare
 # `bun src/index.ts` matches the computer and supervisor containers on a Linux host.
-if running "bun worker/src/index.ts"; then
-  stop_matching "bun worker/src/index.ts"
+if running_matching_here "bun worker/src/index.ts" "$ROOT_REAL"; then
+  stop_matching_here "bun worker/src/index.ts" "$ROOT_REAL"
   green "  worker on the host: stopped"
 fi
 if [ -n "$(docker compose ps -q server 2>/dev/null)" ]; then
@@ -158,20 +187,20 @@ fi
 stop_port "$SERVER_PORT" server
 # The personal edition's own browser, which an earlier start ran on the host beside the server. Its
 # browser is asked to close first: the computer closes it on SIGTERM.
-if running "bun scripts/start-local-chrome-computer.ts"; then
-  stop_matching "bun scripts/start-local-chrome-computer.ts"
+if running_matching_here "bun scripts/start-local-chrome-computer.ts" "$ROOT_REAL"; then
+  stop_matching_here "bun scripts/start-local-chrome-computer.ts" "$ROOT_REAL"
   green "  your browser: stopped"
 fi
 
 info "3/3  Docker"
-if docker compose ps --quiet 2>/dev/null | grep -q .; then
-  docker compose down >/dev/null 2>&1
-  green "  compose services: stopped"
-else
-  info "  compose services: not running"
+# The Bot computers this checkout's supervisor made: on its project's network (COMPUTER_NETWORK in
+# start.sh), which no other stack's computers join. Removed before `down`, which can only take the
+# network away once nothing is on it.
+PROJECT="$(docker compose config 2>/dev/null | sed -n 's/^name: *//p' | head -1 | tr -d "\"'\r" || true)"
+COMPUTERS=""
+if [ -n "$PROJECT" ]; then
+  COMPUTERS="$(docker ps -q --filter label=openbot.supervisor=true --filter "network=${PROJECT}_default" 2>/dev/null || true)"
 fi
-
-COMPUTERS="$(docker ps -q --filter label=openbot.supervisor=true 2>/dev/null || true)"
 if [ -z "$COMPUTERS" ]; then
   info "  Bot computers: none running"
 elif [ "$KEEP_COMPUTERS" = "true" ]; then
@@ -180,6 +209,12 @@ else
   # shellcheck disable=SC2086
   docker rm -f $COMPUTERS >/dev/null 2>&1 || true
   green "  Bot computers: removed ($(printf '%s\n' "$COMPUTERS" | wc -l | tr -d ' '))"
+fi
+if docker compose ps --quiet 2>/dev/null | grep -q .; then
+  docker compose down >/dev/null 2>&1
+  green "  compose services: stopped"
+else
+  info "  compose services: not running"
 fi
 
 cat <<EOF

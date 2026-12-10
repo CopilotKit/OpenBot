@@ -5434,6 +5434,8 @@ var NAMES = {
   dnd: "DND",
   dns: "DNS",
   gdpr: "GDPR",
+  github: "GitHub",
+  gitlab: "GitLab",
   gpg: "GPG",
   graphql: "GraphQL",
   html: "HTML",
@@ -5629,8 +5631,24 @@ function readToolName(given, running = false) {
     if (words)
       return { label: running ? words.running : words.done };
   }
+  if (rawServer === SETTINGS_APP) {
+    const tool = rest.join("__");
+    const words = Object.hasOwn(SETTINGS_ELSEWHERE_TOOLS, tool) ? SETTINGS_ELSEWHERE_TOOLS[tool] : undefined;
+    if (words)
+      return { label: running ? words.running : words.done };
+  }
   return appToolName(rawServer ?? "", rest.join("__"));
 }
+var SETTINGS_ELSEWHERE_TOOLS = {
+  get_code_from_github: {
+    running: "Getting code from GitHub",
+    done: "Got code from GitHub"
+  },
+  save_code_to_github: {
+    running: "Saving code to GitHub",
+    done: "Saved code to GitHub"
+  }
+};
 var ROUTINES_APP = "routines";
 var ROUTINES_SCREEN_TOOLS = {
   run_routine: { running: "Starting a routine", done: "Started a routine" },
@@ -5684,6 +5702,7 @@ function connectorName(server) {
     return own;
   return wordsOf(brokeredApp(server) ?? server).map((word) => word[0]?.toUpperCase() + word.slice(1)).join(" ");
 }
+var SETTINGS_APP = "openbot-settings";
 var INTERNAL_ARGS = new Set([
   "ref",
   "snapshotId",
