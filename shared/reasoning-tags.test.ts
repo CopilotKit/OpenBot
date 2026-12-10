@@ -20,7 +20,12 @@ const recorded = (name: string) => readFileSync(join(FIXTURES, name), "utf8");
 const gemma = reasoningTagsFor("gemma-4-31b-it");
 if (!gemma) throw new Error("Gemma 4 is not in reasoning-tags.json");
 
-type Read = { content: string; reasoning: string; calls: number; finished: boolean };
+type Read = {
+  content: string;
+  reasoning: string;
+  calls: number;
+  finished: boolean;
+};
 
 /** What a client reads from a stream: its answer text, its reasoning, its tool calls. */
 function read(sse: string): Read {
@@ -44,7 +49,9 @@ async function filtered(sse: string, size = 0): Promise<string> {
   const bytes = new TextEncoder().encode(sse);
   const pieces: Uint8Array[] = [];
   if (!size) pieces.push(bytes);
-  else for (let at = 0; at < bytes.length; at += size) pieces.push(bytes.slice(at, at + size));
+  else
+    for (let at = 0; at < bytes.length; at += size)
+      pieces.push(bytes.slice(at, at + size));
   const source = new ReadableStream<Uint8Array>({
     start(controller) {
       for (const piece of pieces) controller.enqueue(piece);
@@ -126,11 +133,18 @@ describe("Gemma 4's thought block, as Google streamed it", () => {
       const closing = lines.findIndex((line) => line.includes("</thought>"));
       const chunk = JSON.parse(lines[closing].slice(5));
       const delta = chunk.choices[0].delta;
-      delta.content = delta.content.slice(0, delta.content.indexOf("</thought>"));
-      delete delta.tool_calls;
-      const cut = [...lines.slice(0, closing), `data: ${JSON.stringify(chunk)}`, "", "data: [DONE]", ""].join(
-        "\n",
+      delta.content = delta.content.slice(
+        0,
+        delta.content.indexOf("</thought>"),
       );
+      delete delta.tool_calls;
+      const cut = [
+        ...lines.slice(0, closing),
+        `data: ${JSON.stringify(chunk)}`,
+        "",
+        "data: [DONE]",
+        "",
+      ].join("\n");
       for (const ending of [cut, cut.replace("data: [DONE]", "")]) {
         const got = read(await filtered(characterByCharacter(ending)));
         expect(got.content).toBe("");
@@ -151,7 +165,9 @@ describe("Gemma 4's thought block, as Google streamed it", () => {
   });
 
   test("a whole (unstreamed) answer", () => {
-    const body = JSON.parse(chatCompletionBody(recorded("gemma-4-31b-it.json"), gemma!) ?? "{}");
+    const body = JSON.parse(
+      chatCompletionBody(recorded("gemma-4-31b-it.json"), gemma!) ?? "{}",
+    );
     expect(body.choices[0].message.content).toBe("OK");
     expect(body.choices[0].message.reasoning_content).toContain('"OK"');
   });
@@ -181,10 +197,12 @@ describe("only a leading block, only for a family", () => {
   });
 
   test("families by the model's own name", () => {
-    expect(reasoningTagsFor("google/gemma-4-26b-a4b-it")?.family).toBe("gemma-4");
-    expect(reasoningTagsFor("deepseek-ai/DeepSeek-R1-Distill-Qwen-32B")?.family).toBe(
-      "deepseek-r1",
+    expect(reasoningTagsFor("google/gemma-4-26b-a4b-it")?.family).toBe(
+      "gemma-4",
     );
+    expect(
+      reasoningTagsFor("deepseek-ai/DeepSeek-R1-Distill-Qwen-32B")?.family,
+    ).toBe("deepseek-r1");
     expect(reasoningTagsFor("gemini-3.6-flash")).toBeUndefined();
     expect(reasoningTagsFor("gpt-5.6-terra")).toBeUndefined();
     expect(reasoningTagsFor("gemma-3-27b-it")).toBeUndefined();
@@ -193,12 +211,17 @@ describe("only a leading block, only for a family", () => {
 
 describe("Gemma 4's reasoning effort", () => {
   test("minimal where the caller set none", () => {
-    expect(withReasoningDefaults({ model: "gemma-4-31b-it" })?.reasoning_effort).toBe("minimal");
+    expect(
+      withReasoningDefaults({ model: "gemma-4-31b-it" })?.reasoning_effort,
+    ).toBe("minimal");
   });
   test("the caller's own is kept", () => {
-    expect(withReasoningDefaults({ model: "gemma-4-31b-it", reasoning_effort: "high" })).toBe(
-      undefined,
-    );
+    expect(
+      withReasoningDefaults({
+        model: "gemma-4-31b-it",
+        reasoning_effort: "high",
+      }),
+    ).toBe(undefined);
     expect(
       withReasoningDefaults({
         model: "gemma-4-31b-it",
@@ -207,25 +230,35 @@ describe("Gemma 4's reasoning effort", () => {
     ).toBe(undefined);
   });
   test("no other model is touched", () => {
-    expect(withReasoningDefaults({ model: "gemini-3.6-flash" })).toBe(undefined);
+    expect(withReasoningDefaults({ model: "gemini-3.6-flash" })).toBe(
+      undefined,
+    );
     expect(withReasoningDefaults({ model: "qwen3-32b" })).toBe(undefined);
   });
 });
 
 describe("reasoningTagsFetch, as a model client calls it", () => {
-  const google = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+  const google =
+    "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 
   test("a streamed Gemma answer reaches the client clean, and the request asks for minimal", async () => {
     let sent: Record<string, unknown> = {};
     const upstream = (async (_url: string, init?: RequestInit) => {
       sent = JSON.parse(String(init?.body));
       return new Response(recorded("gemma-4-31b-it.stream.sse"), {
-        headers: { "content-type": "text/event-stream", "content-length": "976" },
+        headers: {
+          "content-type": "text/event-stream",
+          "content-length": "976",
+        },
       });
     }) as typeof fetch;
     const response = await reasoningTagsFetch(upstream)(google, {
       method: "POST",
-      body: JSON.stringify({ model: "gemma-4-31b-it", stream: true, messages: [] }),
+      body: JSON.stringify({
+        model: "gemma-4-31b-it",
+        stream: true,
+        messages: [],
+      }),
     });
     expect(sent.reasoning_effort).toBe("minimal");
     expect(response.headers.get("content-length")).toBeNull();
@@ -239,10 +272,19 @@ describe("reasoningTagsFetch, as a model client calls it", () => {
     let body = "";
     const upstream = (async (_url: string, init?: RequestInit) => {
       body = String(init?.body);
-      return new Response(raw, { headers: { "content-type": "text/event-stream" } });
+      return new Response(raw, {
+        headers: { "content-type": "text/event-stream" },
+      });
     }) as typeof fetch;
-    const asked = JSON.stringify({ model: "gemini-3.6-flash", stream: true, messages: [] });
-    const response = await reasoningTagsFetch(upstream)(google, { method: "POST", body: asked });
+    const asked = JSON.stringify({
+      model: "gemini-3.6-flash",
+      stream: true,
+      messages: [],
+    });
+    const response = await reasoningTagsFetch(upstream)(google, {
+      method: "POST",
+      body: asked,
+    });
     expect(body).toBe(asked);
     expect(await response.text()).toBe(raw);
   });

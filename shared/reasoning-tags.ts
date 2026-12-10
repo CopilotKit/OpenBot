@@ -61,7 +61,9 @@ export function modelName(model: unknown): string | undefined {
 }
 
 /** The family a model writes tagged reasoning in, if it is one. */
-export function reasoningTagsFor(model: unknown): ReasoningTagFamily | undefined {
+export function reasoningTagsFor(
+  model: unknown,
+): ReasoningTagFamily | undefined {
   const name = modelName(model);
   if (!name) return undefined;
   return FAMILIES.find(({ pattern }) => pattern.test(name))?.family;
@@ -155,7 +157,9 @@ function apply(target: Json, split: Split, whole: boolean): void {
   else delete target.content;
   if (split.reasoning) {
     const before =
-      typeof target.reasoning_content === "string" ? target.reasoning_content : "";
+      typeof target.reasoning_content === "string"
+        ? target.reasoning_content
+        : "";
     target.reasoning_content = before + split.reasoning;
   }
 }
@@ -221,7 +225,8 @@ export function chatCompletionsStream(
       if (!isObject(choice)) return;
       const index = typeof choice.index === "number" ? choice.index : position;
       const delta = isObject(choice.delta) ? choice.delta : undefined;
-      const text = typeof delta?.content === "string" ? delta.content : undefined;
+      const text =
+        typeof delta?.content === "string" ? delta.content : undefined;
       const split =
         text !== undefined
           ? splitter(index).push(text)
@@ -277,7 +282,8 @@ export function chatCompletionBody(
   if (!isObject(body) || !Array.isArray(body.choices)) return undefined;
   let changed = false;
   for (const choice of body.choices) {
-    const message = isObject(choice) && isObject(choice.message) ? choice.message : undefined;
+    const message =
+      isObject(choice) && isObject(choice.message) ? choice.message : undefined;
     if (typeof message?.content !== "string") continue;
     const splitter = new ThoughtSplitter(family.tags);
     const first = splitter.push(message.content);
@@ -301,7 +307,8 @@ export function withReasoningDefaults(body: unknown): Json | undefined {
   if (!isObject(body)) return undefined;
   const effort = reasoningTagsFor(body.model)?.reasoningEffort;
   if (!effort) return undefined;
-  if (body.reasoning_effort !== undefined || body.reasoning !== undefined) return undefined;
+  if (body.reasoning_effort !== undefined || body.reasoning !== undefined)
+    return undefined;
   const extra = isObject(body.extra_body) ? body.extra_body : undefined;
   const google = isObject(body.google)
     ? body.google
@@ -315,7 +322,9 @@ export function withReasoningDefaults(body: unknown): Json | undefined {
 /** Whether a URL is a Chat Completions call. */
 function isChatCompletions(url: string): boolean {
   try {
-    return new URL(url).pathname.replace(/\/+$/, "").endsWith("/chat/completions");
+    return new URL(url).pathname
+      .replace(/\/+$/, "")
+      .endsWith("/chat/completions");
   } catch {
     return false;
   }
@@ -330,8 +339,14 @@ export function reasoningTagsFetch(inner?: typeof fetch): typeof fetch {
   return (async (input: string | URL | Request, init?: RequestInit) => {
     const send = inner ?? globalThis.fetch;
     const url = input instanceof Request ? input.url : String(input);
-    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
-    if (method !== "POST" || typeof init?.body !== "string" || !isChatCompletions(url))
+    const method = (
+      init?.method ?? (input instanceof Request ? input.method : "GET")
+    ).toUpperCase();
+    if (
+      method !== "POST" ||
+      typeof init?.body !== "string" ||
+      !isChatCompletions(url)
+    )
       return send(input, init);
     let asked: unknown;
     try {
@@ -359,9 +374,16 @@ export async function cleanedAnswer(
   const type = response.headers.get("content-type")?.toLowerCase() ?? "";
   const headers = new Headers(response.headers);
   headers.delete("content-length");
-  const init = { status: response.status, statusText: response.statusText, headers };
+  const init = {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  };
   if (type.includes("text/event-stream"))
-    return new Response(response.body.pipeThrough(chatCompletionsStream(family)), init);
+    return new Response(
+      response.body.pipeThrough(chatCompletionsStream(family)),
+      init,
+    );
   if (!type.includes("json")) return response;
   const text = await response.text();
   return new Response(chatCompletionBody(text, family) ?? text, init);
