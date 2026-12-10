@@ -278,7 +278,7 @@ const SIGN_IN_NAMES: Record<string, string> = {
   anthropic: "Claude",
   google: "Google",
   openai: "ChatGPT",
-  xai: "xAI",
+  xai: "Grok",
 };
 
 /** Where a sign-in stands, in the spec's shape, with the server's sentence when it is over. */
@@ -1236,11 +1236,11 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
 
         // A second, by xAI's sign-in, the server's as before: connected as soon as it is signed
         // in, with nothing else pressed, and back to the list again.
-        await chooser.getByRole("button", { name: /^xAI/ }).click();
+        await chooser.getByRole("button", { name: /^Grok/ }).click();
         await chooser
-          .getByRole("button", { name: "Sign in with xAI", exact: true })
+          .getByRole("button", { name: "Sign in with Grok", exact: true })
           .click();
-        const xai = chooser.getByRole("button", { name: /^xAI/ });
+        const xai = chooser.getByRole("button", { name: /^Grok/ });
         await xai.getByRole("img", { name: "Connected" }).waitFor();
         expect(await connected.count()).toBe(2);
         // The first stays the default, and says so now that there are two.
@@ -1248,7 +1248,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         expect(await xai.textContent()).not.toContain("Default");
         await page
           .getByRole("status")
-          .filter({ hasText: "xAI is connected." })
+          .filter({ hasText: "Grok is connected." })
           .waitFor();
         // Connected beside each other: never the one connection's replace.
         expect(server.connects).toEqual([
@@ -2696,9 +2696,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await chooser.getByRole("button", { name: "Cancel sign-in" }).click();
         await copy.waitFor({ state: "detached" });
         await chooser.getByRole("button", { name: "Back" }).click();
-        await chooser.getByRole("button", { name: /^xAI/ }).click();
+        await chooser.getByRole("button", { name: /^Grok/ }).click();
         await chooser
-          .getByRole("button", { name: "Sign in with xAI", exact: true })
+          .getByRole("button", { name: "Sign in with Grok", exact: true })
           .click();
         await chooser.getByText("MQ7T-WD4X").waitFor();
         expect(await copy.textContent()).toBe("Copy");
@@ -2892,13 +2892,13 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       try {
         await heading(page, "Connect your AI");
         const chooser = page.locator("[data-ai-chooser]");
-        await chooser.getByRole("button", { name: /^xAI/ }).click();
+        await chooser.getByRole("button", { name: /^Grok/ }).click();
         expect(await chooser.getByRole("tab").allTextContents()).toEqual([
           "Sign in",
           "Use an API key",
         ]);
         await chooser
-          .getByRole("button", { name: "Sign in with xAI", exact: true })
+          .getByRole("button", { name: "Sign in with Grok", exact: true })
           .click();
         await chooser.getByText("MQ7T-WD4X").waitFor();
         /*
@@ -2914,7 +2914,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           { provider: "xai", login: "oauth", model: "grok-4.7" },
         ]);
         expect(await connected.textContent()).toContain(
-          "Signed in with your xAI account. Model: grok-4.7",
+          "Signed in with your Grok account. Model: grok-4.7",
         );
       } finally {
         await page.close();
@@ -2971,9 +2971,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           try {
             await heading(page, "Connect another AI");
             const chooser = page.locator("[data-ai-chooser]");
-            await chooser.getByRole("button", { name: /^xAI/ }).click();
+            await chooser.getByRole("button", { name: /^Grok/ }).click();
             await chooser
-              .getByRole("button", { name: "Sign in with xAI", exact: true })
+              .getByRole("button", { name: "Sign in with Grok", exact: true })
               .click();
             // While it waits: nothing to type, no model name, no field at all.
             await chooser.getByText("MQ7T-WD4X").waitFor();
@@ -2981,7 +2981,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
             await shoot(page, "settings-xai-waiting", engine, theme, window);
 
             // Approved: connected at once, with nothing else pressed.
-            const xai = chooser.getByRole("button", { name: /^xAI/ });
+            const xai = chooser.getByRole("button", { name: /^Grok/ });
             const checked = xai.getByRole("img", { name: "Connected" });
             // Wherever it leads, it is seen first, then held to where it should lead.
             await checked
@@ -2994,7 +2994,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
             );
             expect(await checked.count()).toBe(1);
             expect(await xai.textContent()).toContain(
-              "Signed in with your xAI account.",
+              "Signed in with your Grok account.",
             );
             // Two now: the first stays the default, and says so.
             expect(
@@ -3005,7 +3005,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
             expect(
               await page
                 .getByRole("status")
-                .filter({ hasText: "xAI is connected." })
+                .filter({ hasText: "Grok is connected." })
                 .count(),
             ).toBe(1);
             expect(await measured(page)).toEqual(FINE);
@@ -3021,7 +3021,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
             await page.waitForURL(
               (url) => url.pathname === "/settings/providers",
             );
-            await page.getByRole("link", { name: /^xAI/ }).waitFor();
+            await page.getByRole("link", { name: /^Grok/ }).waitFor();
             await shoot(page, "settings-providers", engine, theme, window);
           } finally {
             await page.close();
@@ -3052,7 +3052,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       try {
         const chooser = page.locator("[data-ai-chooser]");
         await chooser
-          .getByRole("button", { name: "Sign in with xAI", exact: true })
+          .getByRole("button", { name: "Sign in with Grok", exact: true })
           .click();
         await chooser.getByText("MQ7T-WD4X").waitFor();
         expect(await chooser.getByRole("textbox").count()).toBe(0);
@@ -3084,16 +3084,16 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       try {
         await heading(page, "Connect your AI");
         const chooser = page.locator("[data-ai-chooser]");
-        await chooser.getByRole("button", { name: /^xAI/ }).click();
+        await chooser.getByRole("button", { name: /^Grok/ }).click();
         const signIn = chooser.getByRole("button", {
-          name: "Sign in with xAI",
+          name: "Sign in with Grok",
           exact: true,
         });
         const alert = chooser.getByRole("alert");
         await signIn.click();
         await alert.waitFor();
         expect(await alert.textContent()).toBe(
-          "xAI didn't approve the sign-in. Sign in again.",
+          "Grok didn't approve the sign-in. Sign in again.",
         );
         // Nothing to connect yet.
         expect(
@@ -3101,7 +3101,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         ).toBe(true);
         await signIn.click();
         await chooser
-          .getByText("The xAI sign-in expired. Sign in again.")
+          .getByText("The Grok sign-in expired. Sign in again.")
           .waitFor();
         await signIn.click();
         // Approved, and connected at once.
@@ -3111,7 +3111,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
 
         // A sign-in still waiting stops being read once the person leaves the row.
         await chooser.getByRole("button", { name: "Change" }).click();
-        await chooser.getByRole("button", { name: /^xAI/ }).click();
+        await chooser.getByRole("button", { name: /^Grok/ }).click();
         await signIn.click();
         await page.waitForFunction(
           () => document.body.textContent?.includes("MQ7T-WD4X") ?? false,
@@ -3152,8 +3152,8 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           },
         ],
         [
-          /^xAI/,
-          "xAI API key",
+          /^Grok/,
+          "Grok API key",
           {
             provider: "xai",
             login: "endpoint",
@@ -3219,7 +3219,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         const chooser = page.locator("[data-ai-chooser]");
         const presets: [RegExp, string, boolean][] = [
           [/^Google Gemini/, "Google Gemini API key", false],
-          [/^xAI/, "xAI API key", true],
+          [/^Grok/, "Grok API key", true],
           [/^OpenRouter/, "OpenRouter API key", false],
           [/^TrustedRouter/, "TrustedRouter API key", false],
           [/^Privatemode AI/, "Privatemode AI API key", false],
@@ -3313,13 +3313,13 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
               expect(await measured(page)).toEqual(FINE);
               await shoot(page, "step", engine, theme, window);
               const chooser = page.locator("[data-ai-chooser]");
-              await chooser.getByRole("button", { name: /^xAI/ }).click();
+              await chooser.getByRole("button", { name: /^Grok/ }).click();
               expect(await measured(page)).toEqual(FINE);
               await shoot(page, "step-xai", engine, theme, window);
               await chooser
                 .getByRole("tab", { name: "Use an API key" })
                 .click();
-              await chooser.getByLabel("xAI API key").fill("xai-key");
+              await chooser.getByLabel("Grok API key").fill("xai-key");
               await chooser.getByRole("button", { name: "Connect" }).click();
               await chooser.getByRole("status").waitFor();
               expect(await measured(page)).toEqual(FINE);
@@ -3359,7 +3359,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
                 .click();
               await settings
                 .getByRole("dialog")
-                .getByRole("button", { name: /^xAI/ })
+                .getByRole("button", { name: /^Grok/ })
                 .waitFor();
               await shoot(settings, "settings-chooser", engine, theme, window);
               await settings.keyboard.press("Escape");
@@ -3521,14 +3521,14 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
               await look("key-google");
               await back();
 
-              await row(/^xAI/);
+              await row(/^Grok/);
               await chooser
-                .getByRole("button", { name: "Sign in with xAI" })
+                .getByRole("button", { name: "Sign in with Grok" })
                 .click();
               await chooser.getByRole("alert").waitFor();
               await look("sign-in-xai-failed");
               await chooser
-                .getByRole("button", { name: "Sign in with xAI" })
+                .getByRole("button", { name: "Sign in with Grok" })
                 .click();
               await chooser.getByRole("status").waitFor();
               await look("sign-in-xai-connected");

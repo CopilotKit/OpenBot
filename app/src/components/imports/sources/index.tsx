@@ -62,7 +62,8 @@ export const IMPORT_SOURCES: readonly ImportSourceEntry[] = [
     name: "Grok",
     description:
       "Bring your conversations, files and projects from Grok. Projects become Bots.",
-    mark: "xai",
+    // Named alone: SpaceXSI gives no Grok mark for this use (shared/ai-provider-brands.ts).
+    mark: null,
     Steps: GrokSourceSteps,
     file: { accept: ".zip,application/zip" },
   },
@@ -71,7 +72,8 @@ export const IMPORT_SOURCES: readonly ImportSourceEntry[] = [
     name: "Grok Bot",
     description:
       "Bring your Bots with their skills, memory, apps and routines from Grok Bot.",
-    mark: "xai",
+    // Named alone: SpaceXSI gives no Grok mark for this use (shared/ai-provider-brands.ts).
+    mark: null,
     Steps: GrokBotSourceSteps,
     // One file per Bot, a Bot's answer saved as text, or all of them in a zip.
     file: {

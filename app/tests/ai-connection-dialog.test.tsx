@@ -411,11 +411,29 @@ const FIRST_SIX = [
   "OpenAI",
   "Anthropic",
   "Google Gemini",
-  "xAI",
+  "Grok",
   "OpenRouter",
   "Any OpenAI-compatible endpoint",
 ];
-const BEHIND_SHOW_MORE = ["LiteLLM", "TrustedRouter", "Privatemode AI"];
+const BEHIND_SHOW_MORE = [
+  "LiteLLM",
+  "TrustedRouter",
+  "Privatemode AI",
+  "Amazon Bedrock",
+];
+
+/**
+ * The rows that draw their owner's mark (shared/ai-provider-brands.ts). Google Gemini, Grok and
+ * Amazon Bedrock are named alone: their owners give no mark a product may use here.
+ */
+const MARKED = [
+  "OpenAI",
+  "Anthropic",
+  "OpenRouter",
+  "LiteLLM",
+  "TrustedRouter",
+  "Privatemode AI",
+];
 
 /** Each provider mark the list draws, by its name, and whether the browser drew it. */
 function marksDrawn(page: Page) {
@@ -626,7 +644,7 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
   for (const engine of engines)
     for (const theme of THEMES)
       for (const window of [WIDE, PHONE])
-        test(`six first, Show more for the rest, and OpenRouter's and LiteLLM's presets, in ${engine}, ${theme}, ${window.width}`, async () => {
+        test(`six first, Show more for the rest, and OpenRouter's, LiteLLM's and Amazon Bedrock's presets, in ${engine}, ${theme}, ${window.width}`, async () => {
           const server = new FakeServer();
           const page = await open(
             "/settings/providers",
@@ -661,16 +679,9 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
             expect(await titles()).toEqual([...FIRST_SIX, ...BEHIND_SHOW_MORE]);
             const less = dialog.getByRole("button", { name: "Show less" });
             expect(await less.getAttribute("aria-expanded")).toBe("true");
-            // Every row with a mark draws it, OpenRouter's and LiteLLM's included, all one size.
+            // Every row with its owner's mark draws it, all one size; the rest are named alone.
             const marks = await marksDrawn(page);
-            expect(marks.map(({ mark }) => mark)).toEqual([
-              "OpenAI",
-              "Anthropic",
-              "Google Gemini",
-              "xAI",
-              "OpenRouter",
-              ...BEHIND_SHOW_MORE,
-            ]);
+            expect(marks.map(({ mark }) => mark)).toEqual(MARKED);
             expect(marks.every(({ drawn }) => drawn)).toBe(true);
             expect(new Set(marks.map(({ size }) => size)).size).toBe(1);
             expect(await measured(page)).toEqual(FINE);
@@ -749,10 +760,70 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
               baseUrl: "https://litellm.northwind.example/v1",
               model: "claude-sonnet",
             });
+
+            /*
+             * Amazon Bedrock, last behind Show more: its AWS Region and a Bedrock API key, and the
+             * console page its keys are made on. It connects to bedrock-runtime's address in the
+             * region chosen, with the model its preset names.
+             */
+            await dialog.getByRole("button", { name: "Done" }).click();
+            await page
+              .getByRole("button", { name: /^LiteLLM/ })
+              .first()
+              .click();
+            await dialog.waitFor();
+            await style(page);
+            await dialog
+              .getByRole("button", { name: "Change", exact: true })
+              .click();
+            await dialog.getByRole("button", { name: "Show more" }).click();
+            await dialog
+              .getByRole("button", { name: /^Amazon Bedrock/ })
+              .click();
+            const bedrockKey = dialog.getByLabel("Amazon Bedrock API key");
+            await bedrockKey.waitFor();
+            await style(page);
+            expect(await dialog.getByLabel("Address").count()).toBe(0);
+            expect(await dialog.getByLabel("Model name").count()).toBe(0);
+            const region = dialog.getByRole("combobox", { name: "Region" });
+            expect(await region.textContent()).toContain(
+              "US East (N. Virginia)",
+            );
+            expect(
+              await dialog
+                .getByRole("link", { name: "Get an Amazon Bedrock API key" })
+                .getAttribute("href"),
+            ).toBe(
+              "https://console.aws.amazon.com/bedrock/home#/api-keys/long-term/create",
+            );
+            const connectBedrock = dialog.getByRole("button", {
+              name: "Connect",
+            });
+            expect(await connectBedrock.isDisabled()).toBe(true);
+            await region.click();
+            await page
+              .getByRole("option", { name: "Europe (Frankfurt)" })
+              .click();
+            expect(await region.textContent()).toContain("Europe (Frankfurt)");
+            await bedrockKey.fill(GOOD_KEY);
+            expect(await connectBedrock.isDisabled()).toBe(false);
+            expect(await measured(page)).toEqual(FINE);
+            await shoot(page, "bedrock", engine, theme, window);
+            await connectBedrock.click();
+            await connectedTo(dialog, "Amazon Bedrock").waitFor();
+            expect(server.replaces.at(-1)?.body).toEqual({
+              provider: "bedrock",
+              login: "endpoint",
+              baseUrl:
+                "https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1",
+              model: "global.anthropic.claude-sonnet-5-5",
+              apiKey: GOOD_KEY,
+            });
+            expect(server.connection.provider).toBe("bedrock");
           } finally {
             await page.close();
           }
-        }, 90_000);
+        }, 150_000);
 
   // Two Settings pages from before, to look at beside the new dialog.
   test.skipIf(!shots)(

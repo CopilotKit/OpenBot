@@ -37,7 +37,7 @@ export function canSignIn(
 export function signInLabel(provider: SignInProvider): string {
   if (provider === "openai") return "Sign in with ChatGPT";
   if (provider === "anthropic") return "Sign in with Claude";
-  return "Sign in with xAI";
+  return "Sign in with Grok";
 }
 
 /** What starting the sign-in sends. */

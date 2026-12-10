@@ -56,15 +56,15 @@ export const AI_PROVIDERS: AiProvider[] = [
     keySummary: "Use a Google AI Studio key for the Gemini API.",
     // An API key only: a Google sign-in saved before reads `sign-in-retired` (GOOGLE_SIGN_IN_ENDED).
     logins: ["endpoint"],
-    mark: "google-color",
+    mark: null,
   },
   {
     id: "xai",
-    name: "xAI",
-    summary: "Use an xAI API key or sign in to your xAI account.",
-    keySummary: "Use an xAI API key.",
+    name: "Grok",
+    summary: "Use a Grok API key or sign in to your Grok account.",
+    keySummary: "Use a Grok API key.",
     logins: ["endpoint", "oauth"],
-    mark: "xai",
+    mark: null,
   },
   {
     id: "openrouter",
@@ -118,6 +118,14 @@ export const AI_PROVIDERS: AiProvider[] = [
       "Sign in with Cloudflare to use AI Gateway models on your credits.",
     logins: ["oauth"],
     mark: "cloudflare",
+  },
+  {
+    id: "bedrock",
+    name: "Amazon Bedrock",
+    summary: "Use an Amazon Bedrock API key for models in your AWS account.",
+    keySummary: "Use an Amazon Bedrock API key for models in your AWS account.",
+    logins: ["endpoint"],
+    mark: null,
   },
 ];
 

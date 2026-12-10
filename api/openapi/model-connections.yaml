@@ -2368,18 +2368,20 @@ components:
         Gateway, billed to the person's Cloudflare credits. trustedrouter:
         TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter, at
         its own address. litellm: a LiteLLM proxy, at the address given.
+        bedrock: Amazon Bedrock, at its address in the AWS Region chosen.
         openai-compatible: any server that speaks OpenAI's API, at an address
         given.
-      enum: [openai, anthropic, google, xai, cloudflare, trustedrouter, privatemode, openrouter, litellm, openai-compatible]
+      enum: [openai, anthropic, google, xai, cloudflare, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible]
     AiConnectionProviderAnswer:
       type: string
-      x-extensible-enum: [openai, anthropic, google, xai, cloudflare, trustedrouter, privatemode, openrouter, litellm, openai-compatible]
+      x-extensible-enum: [openai, anthropic, google, xai, cloudflare, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible]
       description: >-
         The AI provider OpenBot's Bots run on, as the server answers it.
         openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai:
         xAI. cloudflare: Cloudflare AI Gateway, billed to the person's
         Cloudflare credits. trustedrouter: TrustedRouter. privatemode:
         Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy.
+        bedrock: Amazon Bedrock.
         openai-compatible: any server that speaks OpenAI's API, at an address
         given. The list can grow: a client shows a provider it
         doesn't know by its id. A request still names one of
@@ -2394,7 +2396,7 @@ components:
         ChatGPT plan (openai, anthropic). api-key: a key from the provider
         (openai, anthropic). endpoint: an address and, where it asks for one,
         a key (google, xai, trustedrouter, privatemode, openrouter, litellm,
-        openai-compatible).
+        bedrock, openai-compatible).
         oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A
         Google sign-in (google, oauth) saved before Gemini took an API key
         only is still listed, with the problem sign-in-retired, and is never
@@ -2513,8 +2515,8 @@ components:
       description: >-
         The connection to switch to. openai and anthropic take plan or
         api-key; xai takes endpoint or oauth; cloudflare takes oauth; google,
-        trustedrouter, privatemode, openrouter, litellm and openai-compatible
-        take endpoint. Any
+        trustedrouter, privatemode, openrouter, litellm, bedrock and
+        openai-compatible take endpoint. Any
         other pair is refused: google with oauth is refused with the words of
         the problem sign-in-retired.
       required: [provider, login]
