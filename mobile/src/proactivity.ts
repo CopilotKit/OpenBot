@@ -309,6 +309,37 @@ export function followsChiefOfStaff(
 }
 export const NEW_BOTS_JOIN = "New Bots you start using join switched on.";
 
+/**
+ * A Bot's Proactivity switch, said in the present tense as the web app's tab says it: how often it looks while it is
+ * on, on the Chief of Staff's schedule or its own.
+ */
+export function proactiveLine(
+  on: boolean,
+  follows: boolean,
+  intervalMinutes?: number,
+): string {
+  if (!on) return "Off. It doesn't look until you turn it on.";
+  const when = follows
+    ? "on your Chief of Staff's schedule"
+    : intervalMinutes === undefined
+      ? "on its schedule"
+      : scheduleLabel(intervalMinutes).toLowerCase();
+  return `Looks ${when} and tells you when something needs you.`;
+}
+
+/** What a check watches, as its row says it: its subject, or everything the Bot reads. */
+export function watchesLine(check: { subject: string; focus: string }): {
+  title: string;
+  description?: string;
+} {
+  const subject = check.subject.trim();
+  const focus = check.focus.trim();
+  return {
+    title: subject || "Everything it can read",
+    ...(focus ? { description: focus } : {}),
+  };
+}
+
 /** How a check-in last went, as the web app says it, or null before the first. */
 export function lastRunLine(
   run: LastCheckIn | null | undefined,

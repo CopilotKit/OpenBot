@@ -48,6 +48,7 @@ import { loadDestinations, loadPublished } from "./bot-context";
 import { SEARCH_PAGE, searchText } from "./conversation-search";
 import { type LoadPages, PAGE_SIZE } from "./load-pages";
 import type { NewestLoad } from "./newest-pages";
+import { readLooks, readTaskList, readWakeEvents } from "./proactivity-reads";
 import { WAITS_ON_YOU, waitingTasks } from "./tasks";
 
 /** The kinds of data the socket names, and the first part of every key that holds one. */
@@ -365,6 +366,24 @@ export const queries = {
         throw error;
       }
     },
+  }),
+  /**
+   * The server's merged Tasks list (S4), for each entry's part, speed and place, or null where the server doesn't offer
+   * it: the Tasks tab then places the same records itself (./task-list.ts). Under `needsYou`, with what it orders.
+   */
+  serverTaskList: (offered: boolean) => ({
+    queryKey: [...KINDS.needsYou, "taskList", offered],
+    queryFn: async () => (offered ? await readTaskList() : null),
+  }),
+  /** The app events one check wakes on (S3). Read only where the server offers them. */
+  wakeEvents: (checkInId: string) => ({
+    queryKey: [...KINDS.needsYou, "wakeEvents", checkInId],
+    queryFn: () => readWakeEvents(checkInId),
+  }),
+  /** One Bot's recent looks (S6). Read only where the server offers them. */
+  looks: (botId: string) => ({
+    queryKey: [...KINDS.needsYou, "looks", botId],
+    queryFn: () => readLooks(botId),
   }),
   /** One Bot's routines: asked of the server by Bot, and kept to it here for an OpenBot older than the filter. */
   botRoutines: (botId: string) => ({

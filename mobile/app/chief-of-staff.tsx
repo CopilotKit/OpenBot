@@ -27,14 +27,26 @@ import {
   ScrollScreen,
   Section,
   Text,
+  Toggle,
 } from "../src/components";
 import {
   IconCheck,
   IconEyeOff,
   IconFileText,
+  IconPlug,
   IconRadar,
+  IconSunrise,
   IconUsersGroup,
 } from "../src/icons";
+import {
+  appsOf,
+  briefLine,
+  morningBriefOf,
+} from "../src/proactivity-contracts";
+import {
+  updateChiefOfStaffApp,
+  updateMorningBrief,
+} from "../src/proactivity-reads";
 import {
   closedLine,
   EVERY_HOUR,
@@ -220,6 +232,101 @@ function SetUp({
 }
 
 /**
+ * The morning brief and the person's apps it reads (S5), each where the server says it has them: the brief's switch
+ * with its time, and a switch for each app, read-only to it whatever is switched. A server from before them leaves
+ * both out of the Chief of Staff's answer, and so this draws nothing.
+ */
+function BriefAndApps({
+  chiefOfStaff,
+  off,
+  refresh,
+}: {
+  chiefOfStaff: ChiefOfStaff;
+  off: string | null;
+  refresh: () => Promise<void>;
+}) {
+  const action = useAction();
+  // A switch follows the press while it saves, and what the server saved after.
+  const [pressed, setPressed] = useState<Record<string, boolean>>({});
+  const brief = morningBriefOf(chiefOfStaff);
+  const apps = appsOf(chiefOfStaff);
+  if (!brief && !apps) return null;
+  const locked = off === "admin" || Boolean(action.busy);
+  const save = (key: string, on: boolean, work: () => Promise<unknown>) =>
+    void action.run(key, async () => {
+      setPressed((all) => ({ ...all, [key]: on }));
+      try {
+        await work();
+        await refresh();
+        readAgain(KINDS.needsYou);
+      } finally {
+        setPressed(({ [key]: _, ...rest }) => rest);
+      }
+    });
+  return (
+    <>
+      {brief ? (
+        <Section title="Morning brief">
+          <Rows>
+            <Row
+              icon={IconSunrise}
+              title="Morning brief"
+              description={`${briefLine(brief)}, in its chat, with a notification.`}
+              trailing={
+                <Toggle
+                  label="Morning brief"
+                  value={pressed.brief ?? brief.enabled}
+                  disabled={locked}
+                  onValueChange={(on) =>
+                    save("brief", on, () => updateMorningBrief(on))
+                  }
+                />
+              }
+            />
+          </Rows>
+        </Section>
+      ) : null}
+      {apps ? (
+        <Section title="Your apps it reads">
+          <Text tone="muted" className="px-1 text-sm">
+            It only reads them, to catch what no one Bot is watching. Anything
+            it suggests asks you first.
+          </Text>
+          {apps.length ? (
+            <Rows>
+              {apps.map((app) => (
+                <Row
+                  key={app.id}
+                  icon={IconPlug}
+                  title={app.name}
+                  trailing={
+                    <Toggle
+                      label={`Read ${app.name}`}
+                      value={pressed[`app:${app.id}`] ?? app.enabled}
+                      disabled={locked}
+                      onValueChange={(on) =>
+                        save(`app:${app.id}`, on, () =>
+                          updateChiefOfStaffApp(app.id, on),
+                        )
+                      }
+                    />
+                  }
+                />
+              ))}
+            </Rows>
+          ) : (
+            <Text tone="muted" className="px-1 text-sm">
+              Connect an app in Connections and it can read it here.
+            </Text>
+          )}
+        </Section>
+      ) : null}
+      <Notice message={action.error} />
+    </>
+  );
+}
+
+/**
  * Its page once set up: its conversation, when it last looked and looks next, its instructions, the Bots it covers
  * (each change saved at once, as a switch is), what it has learned, and what it closed of what the Bots reported.
  */
@@ -343,13 +450,14 @@ function Overview({
             description="What is and isn't worth raising for you"
             onPress={() =>
               router.push({
-                pathname: "/bot-proactivity",
+                pathname: "/learned-note",
                 params: { botId: chiefOfStaff.botId },
               })
             }
           />
         </Rows>
       </Section>
+      <BriefAndApps chiefOfStaff={chiefOfStaff} off={off} refresh={refresh} />
       <Section
         title={
           coverage.data
