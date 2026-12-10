@@ -180,7 +180,7 @@ export function GetCodeCard({
                   <span className="truncate">{got.folder}</span>
                 </ItemTitle>
                 {got.checkedOut ? (
-                  <ItemDescription className="break-words">
+                  <ItemDescription className="line-clamp-none break-words">
                     On branch {got.checkedOut}
                   </ItemDescription>
                 ) : null}
@@ -203,7 +203,7 @@ export function GetCodeCard({
                         `#${got.pullRequest.number} ${got.pullRequest.title}`
                       )}
                     </ItemTitle>
-                    <ItemDescription className="break-words">
+                    <ItemDescription className="line-clamp-none break-words">
                       {plural(got.pullRequest.commits, "commit", "commits")}
                       {got.pullRequest.head && got.pullRequest.base
                         ? `, ${got.pullRequest.head} into ${got.pullRequest.base}`
@@ -231,13 +231,13 @@ export function GetCodeCard({
                         <IconGitBranch />
                       </ItemMedia>
                       <ItemContent className="min-w-0">
-                        <ItemTitle className="w-auto min-w-0 font-mono text-xs">
+                        <ItemTitle className="line-clamp-none w-auto min-w-0 font-mono text-xs [overflow-wrap:anywhere]">
                           {branch.url ? (
-                            <GitHubLink className="truncate" href={branch.url}>
+                            <GitHubLink href={branch.url}>
                               {branch.name}
                             </GitHubLink>
                           ) : (
-                            <span className="truncate">{branch.name}</span>
+                            <span>{branch.name}</span>
                           )}
                         </ItemTitle>
                       </ItemContent>

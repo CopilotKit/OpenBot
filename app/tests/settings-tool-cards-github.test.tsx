@@ -166,12 +166,13 @@ test("a save waits with its whole plan, and calls out the commits a replaced his
   expect(hrefOf(rebase, "dana/route-planner")).toBe(
     `${REPO}/tree/dana/route-planner`,
   );
-  // The commits it saves, with their hashes on the computer (not links: they aren't on GitHub yet).
+  // The commits it saves, by title only: a hash on the computer never appears on GitHub, where each
+  // commit is written again, so the card shows none and links none.
   const commits = rebaseRegion?.querySelectorAll("[data-commit]") ?? [];
-  expect([...commits].map((row) => row.getAttribute("data-commit"))).toEqual([
-    "9e4c1a7f3b",
-    "2d7b0e5a19",
-    "f03a6c8d42",
+  expect([...commits].map((row) => row.textContent)).toEqual([
+    "Plan routes nearest stop first",
+    "Round drive time up and add loading time",
+    "Test the route planner and say how routes are ordered",
   ]);
   expect(commits[0]?.querySelector("a")).toBeNull();
   // The pull request's target moves, said with both branches, linked to the pull request.

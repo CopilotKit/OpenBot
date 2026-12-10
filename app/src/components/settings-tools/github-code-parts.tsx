@@ -253,6 +253,13 @@ export function ReplacedHistory({
   );
 }
 
+/**
+ * A row's badge at a phone's width: on a line of its own under the row's words, lined up with them
+ * (past the 32px mark and its 12px gap), so a branch name or a pull request's title keeps the row's
+ * width instead of squeezing beside it. Beside them from a laptop's width up.
+ */
+const UNDER_AT_PHONE_WIDTH = "max-sm:basis-full max-sm:pl-11";
+
 /** Where it saves: the repository (on the approval card, whose title doesn't name it) and the branch. */
 function Destination({
   save,
@@ -290,18 +297,17 @@ function Destination({
           <IconGitBranch />
         </ItemMedia>
         <ItemContent className="min-w-0">
-          <ItemTitle className="w-auto min-w-0 font-mono text-xs">
+          {/* Never cut: at a phone's width beside its badge, "dana/route-plann…" hid which branch. */}
+          <ItemTitle className="line-clamp-none w-auto min-w-0 font-mono text-xs [overflow-wrap:anywhere]">
             {save.branchUrl ? (
-              <GitHubLink className="truncate" href={save.branchUrl}>
-                {save.branch}
-              </GitHubLink>
+              <GitHubLink href={save.branchUrl}>{save.branch}</GitHubLink>
             ) : (
-              <span className="truncate">{save.branch}</span>
+              <span>{save.branch}</span>
             )}
           </ItemTitle>
         </ItemContent>
         {badge ? (
-          <ItemActions>
+          <ItemActions className={UNDER_AT_PHONE_WIDTH}>
             <Badge tone={badge.tone}>{badge.label}</Badge>
           </ItemActions>
         ) : null}
@@ -344,10 +350,15 @@ function Commits({ save, made }: { save: SaveView; made: boolean }) {
                     )}
                   </ItemTitle>
                 </ItemContent>
-                {commit.sha || commit.local ? (
+                {/*
+                 * Only GitHub's own hash. A commit on the computer is written again on GitHub as a
+                 * new commit, so its local hash never appears there and the saved card would show a
+                 * different one (found in the end-to-end check, 9 Dec 2026).
+                 */}
+                {commit.sha ? (
                   <ItemActions>
                     <ShaLink
-                      sha={commit.sha ?? commit.local ?? ""}
+                      sha={commit.sha}
                       {...(commit.url ? { url: commit.url } : {})}
                     />
                   </ItemActions>
@@ -409,12 +420,16 @@ function PullRequest({ save, made }: { save: SaveView; made: boolean }) {
                 name || "A new pull request"
               )}
             </ItemTitle>
-            <ItemDescription className="break-words" data-pull-request-change>
+            {/* Never cut: the target it moves to is what the person checks. */}
+            <ItemDescription
+              className="line-clamp-none break-words"
+              data-pull-request-change
+            >
               {description}
             </ItemDescription>
           </ItemContent>
           {badge ? (
-            <ItemActions>
+            <ItemActions className={UNDER_AT_PHONE_WIDTH}>
               <Badge tone={badge.tone}>{badge.label}</Badge>
             </ItemActions>
           ) : null}
@@ -502,7 +517,16 @@ function Files({ save, made }: { save: SaveView; made: boolean }) {
             </div>
           </CardRows>
         ) : null}
-        {diff ? <DiffFrame text={diff} /> : null}
+        {diff ? (
+          /*
+           * Drawn as a diff in a Bot's reply is: one surface, its lines running to the frame's own
+           * rounded edge (styles.css, `[data-reply-prose]`). In its padded frame, a long line ran
+           * into the inner box's edge at a phone's width (found in the end-to-end check, 9 Dec 2026).
+           */
+          <div data-reply-prose="">
+            <DiffFrame text={diff} />
+          </div>
+        ) : null}
         {save.diffTruncated ? (
           <p className="text-muted-foreground text-xs" data-diff-cut>
             {made
