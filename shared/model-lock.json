@@ -343,7 +343,7 @@
     "agent-crewai": {
       "clients": {
         "ag-ui-crewai": "1.0.0",
-        "crewai": "1.15.41",
+        "crewai": "1.15.49",
         "litellm": "1.105.7",
         "openai": "2.54.0"
       },
