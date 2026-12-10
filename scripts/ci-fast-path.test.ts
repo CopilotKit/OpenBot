@@ -205,7 +205,8 @@ describe("a pull request's fast path, on real pull requests' files", () => {
     ]);
     // The WebKit list's file runs in WebKit too, as its job runs it.
     expect(decision.webkitTests).toContain("app/tests/a2ui-canvas.test.tsx");
-    expect(decision.tests).toEqual([]);
+    // No suite test reaches either fixture; this file names them, so it runs as well.
+    expect(decision.tests).toEqual(["scripts/ci-fast-path.test.ts"]);
   });
 
   test("#3343, the app's components: every job whole, the app reaches most of the suite", () => {
