@@ -148,6 +148,12 @@ const REAL = { mentions: realMentions, read: readTracked };
 const CLI_OUTER_BOUND_MS = 60_000;
 /** A remote call that never answers in the life of a test: far past `CLI_OUTER_BOUND_MS`. */
 const STALL_MS = 10 * 60_000;
+/**
+ * The CLI's history budget where only a stalled call should run it out: seconds, so every call that
+ * is not stalled finishes inside it on a loaded runner. At 600 ms, with 41 test files at once, the
+ * calls before the stalled one sometimes did not, and the CLI dropped them too.
+ */
+const CLI_BUDGET_MS = 3_000;
 
 /** Runs the real Actions entry point with a local repository and recorded GitHub responses. */
 function actionsDecision(options: {
@@ -2025,7 +2031,7 @@ describe("a merge group", () => {
       () => {
         const result = actionsDecision({
           event: "merge_group",
-          historyBudgetMs: 600,
+          historyBudgetMs: CLI_BUDGET_MS,
           commits: [{ "server/src/main.ts": "changed" }],
           queue: {
             delays: { [stall]: STALL_MS },
@@ -2091,10 +2097,10 @@ describe("a merge group", () => {
   test("a fetch that runs out of its own deadline falls back to main and says so", () => {
     const result = actionsDecision({
       event: "merge_group",
-      historyBudgetMs: 600,
+      historyBudgetMs: CLI_BUDGET_MS,
       commits: [{ "server/src/main.ts": "changed" }],
       queue: {
-        delays: { fetch: 900 },
+        delays: { fetch: STALL_MS },
         calls: ["api", "fetch"],
         reason:
           "The pull request's own runs are not used: its head could not be fetched",
@@ -2209,7 +2215,7 @@ describe("the checkout a passing run proves", () => {
       const file = "app/tests/artifact-print-browser.test.ts";
       const result = actionsDecision({
         event: "pull_request",
-        historyBudgetMs: 1_000,
+        historyBudgetMs: CLI_BUDGET_MS,
         probeDelayMs: STALL_MS,
         proof: true,
         commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
