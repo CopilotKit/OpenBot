@@ -3111,6 +3111,7 @@ describe("the rules name the jobs the workflows run", () => {
       "synchronize",
       "reopened",
       "labeled",
+      "ready_for_review",
     ]);
     expect(workflow.jobs.changes.if).toBeUndefined();
     expect(workflow.jobs.verify.if).toBe("always()");
@@ -3420,9 +3421,10 @@ describe("the rules name the jobs the workflows run", () => {
     const job = parsed.jobs["app-browser-webkit"];
     const fork =
       "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository";
-    expect(job?.["runs-on"]).toBe(
-      `\${{ ${fork} && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}`,
-    );
+    // A fork's standard runner, and otherwise the other browser jobs' runner (its class is
+    // scripts/runner-class.test.ts's).
+    expect(job?.["runs-on"]).toStartWith(`\${{ ${fork} && 'ubuntu-latest' || `);
+    expect(job?.["runs-on"]).toBe(parsed.jobs["app-browser"]?.["runs-on"]);
     expect(job?.env?.TEST_WORKERS).toBe(`\${{ ${fork} && '2' || '8' }}`);
     expect(job?.env?.TEST_TIMEOUT_MS).toBe(
       `\${{ ${fork} && '15000' || '5000' }}`,
@@ -3456,7 +3458,9 @@ describe("the rules name the jobs the workflows run", () => {
       [...platforms.map((platform) => `app / app (${platform})`), ...live],
     );
     // The live jobs stand on the app's gate, so a commit that skips the builds skips them too.
-    expect(parsed.jobs.live.if).toBe("needs.changes.outputs.app == 'true'");
+    expect(parsed.jobs.live.if).toBe(
+      (parsed.jobs as unknown as Record<string, { if: string }>).app.if,
+    );
   });
 
   // The Docker regression tests moved out of the Linux build into desktop.yml's live jobs. Every

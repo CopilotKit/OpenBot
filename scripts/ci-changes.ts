@@ -866,7 +866,12 @@ function fullBrowserFiles(
         id === "app-browser-webkit" &&
         job?.name ===
           `app (real browser, ${engineExpression}) (shard ${shardExpression} of 3)` &&
-        job.if === "needs.changes.outputs.app_browser_webkit == 'true'" &&
+        // A draft skips the job and runs it once marked ready (scripts/runner-class.test.ts); a
+        // skipped job never passed, so it proves nothing either way.
+        [
+          "needs.changes.outputs.app_browser_webkit == 'true'",
+          "needs.changes.outputs.app_browser_webkit == 'true' && !github.event.pull_request.draft",
+        ].includes(String(job.if)) &&
         JSON.stringify(Object.keys(matrix ?? {}).sort()) ===
           '["engine","shard"]' &&
         JSON.stringify(matrix?.engine) === '["Chromium","WebKit"]' &&

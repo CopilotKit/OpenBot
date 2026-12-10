@@ -35,7 +35,11 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository
     # The 16-core pool, not the shared standard one: a lock change starts a job per harness, and on
     # the standard runners they queued behind every other workflow's jobs.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    # The runner class (scripts/runner-class.test.ts): a fork's pull request a standard runner; a
+    # release, main, the merge queue and a pull request labelled `release` or `release-blocker` the
+    # reserved runner named by the repository variable OPENBOT_PRIORITY_RUNNER, which no other pull
+    # request can take; every other run the shared 16-core pool. Unset, everything stays on the pool.
+    runs-on: &pool-linux "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER || 'openbot-ubuntu-16core' }}"
     timeout-minutes: 5
     permissions:
       contents: read
@@ -75,11 +79,13 @@ jobs:
     name: ${{ matrix.harness }}
     needs: changed
     if: needs.changed.outputs.harnesses != '[]'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    runs-on: *pool-linux
     timeout-minutes: 30 # usually 1 to 7 minutes (.github/ci-budgets.json holds every job to 30)
     permissions:
       contents: read
     strategy:
+      # A pull request holds at most 16 of the 16-core pool at once (scripts/runner-class.test.ts).
+      max-parallel: ${{ github.event_name == 'pull_request' && 16 || 256 }}
       fail-fast: false
       matrix:
         harness: ${{ fromJSON(needs.changed.outputs.harnesses) }}

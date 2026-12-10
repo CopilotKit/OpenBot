@@ -9,6 +9,8 @@ name: Desktop
 # it at runtime with an `expect`, so a bad row panics the window rather than failing a type check.
 on:
   pull_request:
+    # A draft runs the fast set; marking it ready runs the rest (scripts/runner-class.test.ts).
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: ["desktop/**", "shared/harnesses.json", "shared/marks/**", "shared/recorder-extension.json", "shared/fixtures/client-version/**", "package.json", ".github/workflows/desktop.yml", ".github/workflows/desktop-build.yml", "!**/*.md"]
   push:
     branches: [main]
@@ -142,8 +144,12 @@ jobs:
   live:
     name: live (${{ matrix.suite }})
     needs: changes
-    if: needs.changes.outputs.app == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    if: needs.changes.outputs.app == 'true' && !github.event.pull_request.draft
+    # The runner class (scripts/runner-class.test.ts): a fork's pull request a standard runner; a
+    # release, main, the merge queue and a pull request labelled `release` or `release-blocker` the
+    # reserved runner named by the repository variable OPENBOT_PRIORITY_RUNNER, which no other pull
+    # request can take; every other run the shared 16-core pool. Unset, everything stays on the pool.
+    runs-on: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER || 'openbot-ubuntu-16core' }}"
     timeout-minutes: 30 # usually about 6 minutes
     permissions:
       contents: read
@@ -249,7 +255,7 @@ jobs:
   app:
     name: app
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app == 'true' && !github.event.pull_request.draft
     uses: $/.github/workflows/desktop-build.yml
     with:
       ref: ${{ github.event.pull_request.head.sha || github.sha }}

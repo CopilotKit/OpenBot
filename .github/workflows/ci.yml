@@ -3,7 +3,8 @@ name: CI
 on:
   pull_request:
     # Adding full-ci must start the full replacement run on the same commit.
-    types: [opened, synchronize, reopened, labeled]
+    # A draft runs the fast set; marking it ready runs the rest (scripts/runner-class.test.ts).
+    types: [opened, synchronize, reopened, labeled, ready_for_review]
   push:
     branches: [main]
   # The merge queue: main's merge queue builds each pull request on top of main and the pull
@@ -44,7 +45,7 @@ permissions:
 # branch, and is never cancelled by the next one (scripts/workflow-concurrency.test.ts).
 concurrency:
   group: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && format('ci-{0}-forks', github.workflow) || format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'labeled' || github.event.label.name == 'full-ci') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker') }}
 
 # Runners. The checks run on the 16-core larger runners (org runner group openbot-larger, billed per
 # minute) for main, releases and pull requests from this repository: the standard runners are shared
@@ -462,8 +463,12 @@ jobs:
   app-browser:
     name: app (real browser)
     needs: changes
-    if: needs.changes.outputs.app_browser == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    if: needs.changes.outputs.app_browser == 'true' && !github.event.pull_request.draft
+    # The runner class (scripts/runner-class.test.ts): a fork's pull request a standard runner; a
+    # release, main, the merge queue and a pull request labelled `release` or `release-blocker` the
+    # reserved runner named by the repository variable OPENBOT_PRIORITY_RUNNER, which no other pull
+    # request can take; every other run the shared 16-core pool. Unset, everything stays on the pool.
+    runs-on: &pool-linux "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER || 'openbot-ubuntu-16core' }}"
     timeout-minutes: 20 # usually about 4 minutes
     permissions:
       contents: read
@@ -740,8 +745,8 @@ jobs:
         shard: [1, 2, 3]
     # On a pull request, only when the app, what it imports or its tests change (scripts/ci-changes.ts,
     # app_browser_webkit). A merge group and main run it every time.
-    if: needs.changes.outputs.app_browser_webkit == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    if: needs.changes.outputs.app_browser_webkit == 'true' && !github.event.pull_request.draft
+    runs-on: *pool-linux
     # Usually about 8 minutes on the larger runners, and 35 on a fork's runner.
     timeout-minutes: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 60 || 30 }}
     permissions:
@@ -1056,8 +1061,8 @@ jobs:
   app-browser-desktop:
     name: app (real browser, desktop setup window)
     needs: changes
-    if: needs.changes.outputs.app_browser == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    if: needs.changes.outputs.app_browser == 'true' && !github.event.pull_request.draft
+    runs-on: *pool-linux
     timeout-minutes: 25 # usually about 6 minutes
     permissions:
       contents: read
@@ -1121,7 +1126,7 @@ jobs:
     name: tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     needs: changes
     if: needs.changes.outputs.suite == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    runs-on: *pool-linux
     timeout-minutes: 15 # usually about 4 minutes
     permissions:
       contents: read
@@ -1280,8 +1285,8 @@ jobs:
   startup:
     name: startup (${{ matrix.os }})
     needs: changes
-    if: needs.changes.outputs.startup == 'true'
-    runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'openbot-windows-16core') || matrix.os }}
+    if: needs.changes.outputs.startup == 'true' && !github.event.pull_request.draft
+    runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER_WINDOWS || 'openbot-windows-16core') || matrix.os }}
     timeout-minutes: 15 # usually about a minute; room for a macOS runner to arrive
     permissions:
       contents: read
@@ -1484,7 +1489,7 @@ jobs:
     name: build
     needs: changes
     if: needs.changes.outputs.build == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    runs-on: *pool-linux
     timeout-minutes: 10 # usually under a minute
     permissions:
       contents: read
