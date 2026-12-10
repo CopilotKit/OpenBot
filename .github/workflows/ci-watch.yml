@@ -48,9 +48,12 @@ jobs:
       # To open and update the flaky-test and ci-budget issues.
       issues: write
     steps:
+      # The default branch's workflows and budgets, which the watch holds runs to. The scripts come
+      # with the action (.github/actions/ci-watch), as another repository's run of it gets them.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout: .github
       # The pull request's own workflow files and budgets, to count the jobs a push to it may start:
       # read as data by main's script above, never run. Not a fork's: its runs are left alone.
       - name: The pull request's workflow files
@@ -63,26 +66,13 @@ jobs:
           path: run-tree
           sparse-checkout: .github
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.3
-          no-cache: true
-      # For GitHub's expression parser (@actions/expressions), which reads the jobs' conditions. Main's
-      # lockfile, and no package's install scripts.
-      - run: bun install --frozen-lockfile --ignore-scripts
       - name: Flakes and budgets
         id: watch
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run }}
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
-        run: |
-          set -euo pipefail
-          args=()
-          if [ -n "$RUN_ID" ]; then args+=(--run "$RUN_ID"); fi
-          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
-          if [ -d run-tree/.github ]; then args+=(--tree run-tree); fi
-          bun scripts/ci-watch.ts "${args[@]}"
+        uses: $/.github/actions/ci-watch
+        with:
+          run: ${{ inputs.run }}
+          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          tree: run-tree
 
   # Red when the watched run's workflow is over its run-level budget by its median over its last
   # runs on main and in the merge queue: its minutes (queue left out) or its runner minutes. Skipped,

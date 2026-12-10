@@ -1,6 +1,10 @@
 {
   "$comment": "CI pieces kept here once, for this repository and for any other repository that runs the same CI process, pinned to a full commit sha of this one. A workflow is called (`uses: <owner>/<repo>/.github/workflows/<file>@<sha>`) from a file of the same name in the caller, which keeps the triggers and holds no steps of its own. An action is used as `<owner>/<repo>/.github/actions/<name>@<sha>` and brings the scripts it runs. A script listed here runs only through those, so a caller keeps no copy of it. scripts/shared-ci.test.ts holds every entry to that; CONTRIBUTING.md, \"One CI process\", says how to add one.",
   "workflows": ["stop-run.yml"],
-  "actions": ["flaky-tests-watch"],
-  "scripts": ["scripts/flaky-tests-watch.ts"]
+  "actions": ["flaky-tests-watch", "ci-watch", "ci-budget"],
+  "scripts": [
+    "scripts/flaky-tests-watch.ts",
+    "scripts/ci-watch.ts",
+    "scripts/ci-budget.ts"
+  ]
 }
