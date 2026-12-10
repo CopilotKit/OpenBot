@@ -842,7 +842,10 @@ export const NOTE_LENGTH = 500;
 export const CONSENT_CHOICES = [
   { decision: "allow_once", label: "Allow once" },
   { decision: "allow_always", label: "Always allow for this Bot" },
-  { decision: "allow_all_team_bots", label: "Always allow for all Team Bots" },
+  {
+    decision: "allow_all_team_bots",
+    label: "Always allow for all shared Bots",
+  },
   { decision: "skip", label: "Skip" },
 ] as const;
 export type ConsentDecision = (typeof CONSENT_CHOICES)[number]["decision"];
@@ -852,7 +855,7 @@ export function consentAnswered(chosen: ConsentDecision): string {
     : chosen === "allow_once"
       ? "Allowed once. Ask the Bot to try again."
       : chosen === "allow_all_team_bots"
-        ? "Always allowed for every Team Bot. Ask it to try again."
+        ? "Always allowed for every shared Bot. Ask it to try again."
         : "Always allowed for this Bot. Ask it to try again.";
 }
 
