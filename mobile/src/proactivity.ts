@@ -29,6 +29,7 @@ import {
   CHIEF_OF_STAFF_WHAT_IT_IS,
   lookSentences,
   lookWakeSentence,
+  zoneName,
 } from "./shared-copy/tool-name";
 import { momentWhen, shortWhen } from "./when";
 
@@ -368,13 +369,17 @@ export function watchesLine(check: { subject: string; focus: string }): {
   };
 }
 
-/** How a check-in last went, as the web app says it, or null before the first. */
+/**
+ * How a check-in last went, as the web app says it, or null before the first. Its time on the person's kept clock
+ * (`zone`, getMorningBriefSettings' `timeZone`), named when the phone keeps another.
+ */
 export function lastRunLine(
   run: LastCheckIn | null | undefined,
   now = new Date(),
+  zone?: string | null,
 ): string | null {
   if (!run) return null;
-  const when = momentWhen(run.startedAt, now);
+  const when = momentWhen(run.startedAt, now, zone);
   switch (run.outcome) {
     case "running":
       return `Started ${when}.`;
@@ -391,11 +396,20 @@ export function lastRunLine(
   }
 }
 
-/** When it looks next, at whatever time its schedule lands, or that it doesn't while proactivity is off. */
-export function nextLookLine(at: string | null | undefined, now = new Date()) {
+/**
+ * When it looks next, at whatever time its schedule lands, on the person's kept clock (`zone`) and named when the
+ * phone keeps another, or that it doesn't while proactivity is off.
+ */
+export function nextLookLine(
+  at: string | null | undefined,
+  now = new Date(),
+  zone?: string | null,
+) {
   if (!at) return "None while proactivity is off.";
   // A time already past is one the scheduler hasn't picked up yet: it is due, as on the web app.
-  return Date.parse(at) <= now.getTime() ? "Due now" : momentWhen(at, now);
+  return Date.parse(at) <= now.getTime()
+    ? "Due now"
+    : momentWhen(at, now, zone);
 }
 
 /** A covered Bot's line: whose it is, and when the person last used it. */
@@ -423,12 +437,13 @@ export function showsProactivityOn(
 /** The longest learned note the server keeps, in characters. */
 export const NOTE_MAX = 2000;
 
-/** One thing the Chief of Staff closed of a Bot's: raised or held back, and when. */
+/** One thing the Chief of Staff closed of a Bot's: raised or held back, and when, on the person's kept clock. */
 export function closedLine(
   closed: Pick<ChiefOfStaffClosedItem, "outcome" | "closedAt">,
   now = new Date(),
+  zone?: string | null,
 ): string {
-  const when = momentWhen(closed.closedAt, now);
+  const when = momentWhen(closed.closedAt, now, zone);
   return closed.outcome === "raised"
     ? `Raised · ${when}`
     : closed.outcome === "held"
@@ -470,16 +485,19 @@ export function versionSource(source: ChiefOfStaffInstructionsSource | string) {
  * days are ISO numbered, 1 Monday to 7 Sunday.
  */
 export function briefLine(
-  brief: Pick<MorningBriefSettings, "time" | "weekdays">,
+  brief: Pick<MorningBriefSettings, "time" | "weekdays"> &
+    Partial<Pick<MorningBriefSettings, "timeZone">>,
 ): string {
   const [hours, minutes] = brief.time.split(":").map(Number);
-  const time =
+  const clock =
     hours === undefined || Number.isNaN(hours)
       ? brief.time
       : new Date(2026, 0, 5, hours, minutes || 0).toLocaleTimeString(
           undefined,
           { hour: "numeric", minute: "2-digit" },
         );
+  // The zone it is kept in, always, as the web app's Morning brief row says it: "8:00 AM Pacific Time".
+  const time = brief.timeZone ? `${clock} ${zoneName(brief.timeZone)}` : clock;
   const sorted = [...new Set(brief.weekdays)].sort((a, b) => a - b);
   const days = sorted.join(",");
   const on =
@@ -559,12 +577,16 @@ function outcomeWords({ outcome }: ProactivityLook): string | null {
  * A look's row: when, then what woke it, what it read and what it cost, and how it came out, each a whole sentence
  * (shared/proactivity-look-words.ts), as the web app's Activity says them.
  */
-export function lookLine(look: ProactivityLook): {
+export function lookLine(
+  look: ProactivityLook,
+  zone?: string | null,
+): {
   title: string;
   description: string;
 } {
   return {
-    title: momentWhen(look.startedAt),
+    // On the person's kept clock, named when the phone keeps another.
+    title: momentWhen(look.startedAt, new Date(), zone),
     description: [
       lookSentences(look),
       look.wake.event?.summary?.trim()

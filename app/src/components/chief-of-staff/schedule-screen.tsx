@@ -19,6 +19,7 @@ import { Separator } from "@/components/ui/separator";
 import { updateChiefOfStaffScheduleMutationOptions } from "@/lib/chief-of-staff/mutations";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { usePersonClock } from "@/lib/schedule-clock";
 import { queryClient } from "@/query-client";
 import { ProactivityOffNotice } from "./off-notice";
 import { BACK_TO_SETTINGS, lookWhen } from "./page-frame";
@@ -46,6 +47,7 @@ export function ChiefOfStaffScheduleScreen() {
   const chief = state.data?.chiefOfStaff ?? null;
   const off = state.data?.off ?? null;
   const id = useId();
+  const clock = usePersonClock();
   const update = useMutation(
     updateChiefOfStaffScheduleMutationOptions(queryClient),
   );
@@ -107,7 +109,7 @@ export function ChiefOfStaffScheduleScreen() {
                 chief.paused
                   ? "None while it's paused."
                   : chief.nextSweepAt
-                    ? lookWhen(chief.nextSweepAt)
+                    ? lookWhen(chief.nextSweepAt, clock)
                     : "None while proactivity is off."
               }
             />

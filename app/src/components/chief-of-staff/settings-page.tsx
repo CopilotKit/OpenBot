@@ -49,6 +49,7 @@ import {
   type Usage,
 } from "@/lib/chief-of-staff/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { usePersonClock } from "@/lib/schedule-clock";
 import { queryClient } from "@/query-client";
 import { ClosedSection } from "./closed-section";
 import {
@@ -357,6 +358,8 @@ export function WhenItLooksSection({
     ...chiefOfStaffWakeUpsQueryOptions(chief?.checkInId ?? ""),
     enabled: chief !== null,
   });
+  // On the morning brief's clock, the person's own, just above it: one clock on the screen.
+  const clock = usePersonClock();
   return (
     <PageSection title="When it looks">
       <PageRows>
@@ -384,7 +387,7 @@ export function WhenItLooksSection({
                   chief.paused
                     ? "Paused."
                     : chief.nextSweepAt
-                      ? `Next: ${lookWhen(chief.nextSweepAt)}.`
+                      ? `Next: ${lookWhen(chief.nextSweepAt, clock)}.`
                       : null,
                 ]
                   .filter(Boolean)

@@ -1,3 +1,5 @@
+import { eventWords } from "@openbot/shared/event-name";
+import { sayTimeOfDay } from "@openbot/shared/scheduled-time";
 import { useQuery } from "@tanstack/react-query";
 import type { ComponentType, SVGProps } from "react";
 import {
@@ -13,8 +15,8 @@ import type {
   TaskListBot,
   TaskListSpeed,
 } from "@/lib/api/generated/model";
+import { usePersonClock } from "@/lib/schedule-clock";
 import { groupBrief } from "@/lib/tasks-list/groups";
-import { eventWords } from "@openbot/shared/event-name";
 import { tasksListQueryOptions } from "@/lib/tasks-list/queries";
 import {
   DoneEntry,
@@ -70,16 +72,6 @@ function wokenBy(args: LookCardArgs): { words: string; icon: Icon } {
   }
 }
 
-/** "9:48 PM": when the look ended, in the person's own clock. */
-function timeOf(at: string): string {
-  const when = new Date(at);
-  if (Number.isNaN(when.getTime())) return "";
-  return when.toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
 /**
  * A look that raised something, as the Chief of Staff posts it in its conversation: what woke it,
  * when, and each thing it raised, Now first, as Claude Duet's main thread posts when something needs
@@ -94,7 +86,8 @@ function timeOf(at: string): string {
 export function LookCard({ args }: { args: LookCardArgs }) {
   const list = useQuery(tasksListQueryOptions());
   const { words, icon } = wokenBy(args);
-  const at = timeOf(args.at);
+  // "9:48 PM": when the look ended, on the person's own kept clock, named when this device keeps another.
+  const at = sayTimeOfDay(args.at, usePersonClock());
   const now = new Map(
     (list.data?.entries ?? []).map((entry) => [entry.id, entry]),
   );

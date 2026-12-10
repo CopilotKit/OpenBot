@@ -162,3 +162,41 @@ export function deviceZoneDiffers(
 
 /** A zone as a person reads it: "Pacific Time", "UTC". */
 export function zoneName(zone: string, locale?: string): string;
+
+/**
+ * Which clock a scheduled time is said on (shared/scheduled-time.ts): the zone its schedule is kept in (the person's
+ * kept zone, or a routine's own), this device's, the moment "today" is counted from, and the language.
+ */
+export type ScheduleClock = {
+  zone?: string | null | undefined;
+  device?: string | null | undefined;
+  now?: Date | undefined;
+  locale?: string | undefined;
+};
+
+/** The zone's name when this device keeps a different clock from the schedule's, else null. */
+export function scheduleZoneNamed(clock?: ScheduleClock): string | null;
+
+/** "Today at 3:00 PM", "Tomorrow at 9:00 AM Pacific Time", or "Due now" for a time already past. */
+export function sayNext(iso: string, clock?: ScheduleClock): string;
+
+/** "10:02 AM" today, "Tue 2:00 PM" another day, with the zone named when the device keeps another clock. */
+export function sayClock(iso: string, clock?: ScheduleClock): string;
+
+/** Only the time of day, "9:48 PM", with the zone named when the device keeps another clock. */
+export function sayTimeOfDay(
+  iso: string | null | undefined,
+  clock?: ScheduleClock,
+): string;
+
+/** "Today, 8:42 AM", "Yesterday, 5:42 PM", "Monday, 5:42 PM", "Dec 1, 5:42 PM", zone named when it differs. */
+export function sayMoment(
+  iso: string | null | undefined,
+  clock?: ScheduleClock,
+): string;
+
+/** "today", "tomorrow", "Monday": the day, counted on the schedule's clock. */
+export function sayDay(iso: string, clock?: ScheduleClock): string;
+
+/** A schedule's own words with its zone named when the device keeps another clock: "Weekdays at 09:00 · Eastern Time". */
+export function sayScheduleIn(schedule: string, clock?: ScheduleClock): string;

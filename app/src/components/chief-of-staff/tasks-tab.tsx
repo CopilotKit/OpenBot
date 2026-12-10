@@ -1,3 +1,4 @@
+import type { ScheduleClock } from "@openbot/shared/scheduled-time";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useState } from "react";
@@ -38,6 +39,7 @@ import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { resolveSuggestionMutationOptions, sourceSite } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
+import { usePersonClock } from "@/lib/schedule-clock";
 import {
   resolveTaskMutationOptions,
   tryTaskAgainMutationOptions,
@@ -84,6 +86,7 @@ export function ChiefOfStaffTasks({
   page: Pick<Page, "chiefOfStaff" | "off">;
 }) {
   const list = useQuery(tasksListQueryOptions());
+  const clock = usePersonClock();
   const coverage = useQuery({
     ...chiefOfStaffCoverageQueryOptions(),
     enabled: page.chiefOfStaff !== null,
@@ -128,7 +131,7 @@ export function ChiefOfStaffTasks({
               <EntryRows entries={needs} />
             ) : (
               <PageEmpty icon={IconCircleCheck} title="Nothing needs you">
-                {lastLooked(page.chiefOfStaff)}
+                {lastLooked(page.chiefOfStaff, clock)}
               </PageEmpty>
             )}
           </PageSection>
@@ -475,11 +478,11 @@ function TaskActions({ entry }: { entry: TaskListEntry }) {
   );
 }
 
-/** "Last looked 10:02 AM.", or that it hasn't yet. */
-function lastLooked(chief: Configured | null) {
+/** "Last looked 10:02 AM.", on the person's own clock, or that it hasn't yet. */
+function lastLooked(chief: Configured | null, clock: ScheduleClock) {
   const run = chief?.lastRun;
   return run
-    ? `Last looked ${clockTime(run.startedAt)}.`
+    ? `Last looked ${clockTime(run.startedAt, clock)}.`
     : "It hasn't looked yet.";
 }
 
@@ -495,6 +498,7 @@ function TasksEmpty({
   noBots: boolean;
 }) {
   const look = useLookNow();
+  const clock = usePersonClock();
   if (noBots)
     return (
       <PageEmpty
@@ -555,7 +559,7 @@ function TasksEmpty({
         icon={IconCircleCheck}
         title="Nothing needs you"
       >
-        {lastLooked(chief)}
+        {lastLooked(chief, clock)}
       </PageEmpty>
     </div>
   );
