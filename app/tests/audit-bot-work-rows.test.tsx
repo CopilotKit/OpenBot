@@ -38,7 +38,7 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-async function renderAdmin() {
+async function renderAdmin(events = WORK_ROWS) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
@@ -50,7 +50,7 @@ async function renderAdmin() {
     localEvaluation: false,
     edition: "team",
   });
-  seedAuditPage(queryClient, "", { events: WORK_ROWS });
+  seedAuditPage(queryClient, "", { events });
   queryClient.setQueryData(agentKeys.list(false), [
     { id: WORK_BOT, name: "Notes" },
     { id: OTHER_BOT, name: "Research" },
@@ -96,6 +96,30 @@ test("a file never sent is a refusal or a failure, a refused task action is a re
   expect(DID_NOT_HAPPEN_EVENT_TYPES as readonly string[]).toEqual(
     expect.arrayContaining(["file.send_failed", "agent.subagent_failed"]),
   );
+});
+
+/*
+ * A subtask its turn's stop ended is written as `agent.subagent_failed` with reason "stopped". Its row
+ * in the conversation says Stopped, so Activity says the same, never "Didn't finish". A real failure
+ * keeps "Didn't finish" and its reason.
+ */
+test("Activity says a subtask its turn's stop ended was stopped, and keeps Didn't finish for a real failure", async () => {
+  const failed = WORK_ROWS.find((row) => row.id === "subtask-failed");
+  if (!failed) throw new Error("the fixture's failed subtask is gone");
+  const view = await renderAdmin([
+    {
+      ...failed,
+      id: "subtask-stopped",
+      payload: { ...failed.payload, reason: "stopped" },
+    },
+    failed,
+  ]);
+  const rows = drawn(view.container);
+  expect(rows[0]?.decision).toEqual([
+    "Stopped",
+    "The turn it was working for was stopped.",
+  ]);
+  expect(rows[1]?.decision[0]).toBe("Didn't finish");
 });
 
 test("every reason a task action is refused has words for people, and none reads as a code or as text for the model", () => {
