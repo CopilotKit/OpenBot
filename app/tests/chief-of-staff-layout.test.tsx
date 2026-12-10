@@ -61,11 +61,12 @@ const absent = async (page: Page, role: "combobox" | "button", name: string) =>
   expect(await page.getByRole(role, { name, exact: true }).count()).toBe(0);
 
 /**
- * Every row of a section whose words don't start where the section's title does, by its title.
+ * Every row of a section that is out of place, by its title.
  *
- * A list (`PageRows`) pulls itself 8px past the column and pads each row 8px back in, finding its rows
- * by `data-slot="item"`. A row that names itself with its own `data-slot` drops out of that and sits
- * 8px in from every other row (the Morning brief, Usage and Held back rows did). Measured here, on
+ * A list (`PageRows`) is a card whose edge is where the section's title starts, and it pads each row
+ * 16px in from its border, finding its rows by `data-slot="item"`. A row that names itself with its
+ * own `data-slot` drops out of that and sits apart from every other row (the Morning brief, Usage and
+ * Held back rows did). A row outside a list starts where the title does. Measured here, on
  * every screen, so any row that falls out of its list goes red, whatever made it. So does a row whose
  * words run under its own actions on a phone (the Bots rows' did, before their actions wrapped).
  */
@@ -86,7 +87,15 @@ const rowsOffTheColumn = (page: Page) =>
         const at = first.getBoundingClientRect().left;
         const name =
           content.querySelector('[data-slot="item-title"]')?.textContent ?? "?";
-        if (Math.abs(at - left) > 1)
+        const list = content.closest('[data-slot="page-rows"]');
+        if (list) {
+          const edge = list.getBoundingClientRect().left;
+          if (Math.abs(edge - left) > 1)
+            off.push(`${name}: its list ${Math.round(edge - left)}px`);
+          // 16px of padding inside the card's border, which is 1px, or half a pixel on a 2x screen.
+          if (at - edge < 16 || at - edge > 18)
+            off.push(`${name}: ${Math.round(at - edge)}px inside its list`);
+        } else if (Math.abs(at - left) > 1)
           off.push(`${name}: ${Math.round(at - left)}px`);
         // Its words never run under its actions: on a line of their own, or beside them.
         const actions = content
