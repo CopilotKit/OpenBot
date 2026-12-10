@@ -4,7 +4,8 @@
  * OpenBot Mobile is a package of its own and doesn't import shared/ (mobile/AGENTS.md), so what it needs from
  * there is written into mobile/src/shared-copy/ by this script and committed, as the color scheme's copies are
  * (tokens/generate.ts). Never edit a copy: change shared/ and run `bun run mobile:shared`.
- * mobile/tests/tool-name-copy.test.ts fails when a copy no longer says what shared/ says.
+ * mobile/tests/tool-name-copy.test.ts and mobile/tests/ai-providers-copy.test.ts fail when a copy no longer says
+ * what shared/ says.
  *
  * - tool-name.js: `readToolName`, a tool call's name in words ("Asking you", "Asked you"),
  *   `researchRoleOfToolName`, whether a call searches the web or reads pages, and `readConnectPrompt` and
@@ -14,53 +15,114 @@
  *   turn a check-in the person watches starts with, so it is drawn as that check-in rather than as their message;
  *   and `withoutOpenBotNotes` (shared/openbot-notes.ts), a tool's result without the notes OpenBot wrote onto it for
  *   the model, so a step that worked never reads as one that didn't.
+ * - ai-providers.ts and ai-provider-brands.ts: shared/ai-providers.ts and shared/ai-provider-brands.ts, word for
+ *   word under a header. Both import nothing, so they are copied rather than bundled, and the phone lists the
+ *   same rows first, presets, AWS Regions, names and marks as the web app and OpenBot Desktop.
+ * - ai-provider-marks.ts: the text of each mark shared/ai-provider-brands.ts gives a provider
+ *   (shared/marks/<id>.svg), unchanged, for react-native-svg to draw.
  */
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { PROVIDER_BRANDS } from "../shared/ai-provider-brands";
 
 const root = join(import.meta.dir, "..");
 const out = join(root, "mobile", "src", "shared-copy");
 const entry = join(out, ".entry.ts");
 
-const HEADER = `/**
+const TOOL_NAME_HEADER = `/**
  * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts and shared/openbot-notes.ts. Do not edit: change shared/ and run
  * \`bun run mobile:shared\`.
  */
 `;
 
-await mkdir(out, { recursive: true });
-await writeFile(
-  entry,
-  [
-    'export { researchRoleOfToolName } from "../../../shared/research";',
-    'export { readToolName } from "../../../shared/tool-name";',
-    'export { readAnotherAccountPrompt, readConnectPrompt, SHOW_APP_ACCESS_TOOL } from "../../../shared/connect-prompt";',
-    'export { readLiveCheckIn } from "../../../shared/live-check-in";',
-    'export { withoutOpenBotNotes } from "../../../shared/openbot-notes";',
-    "",
-  ].join("\n"),
-);
-try {
-  const built = await Bun.build({
-    entrypoints: [entry],
-    format: "esm",
-    target: "browser",
-    minify: false,
-  });
-  if (!built.success) {
-    for (const log of built.logs) console.error(log);
-    process.exit(1);
-  }
-  const code = await built.outputs[0]?.text();
-  if (!code) throw new Error("Nothing was built.");
-  // The bundler names each source by its path on this computer in a comment: left out, so the copy is the same
-  // wherever it is written.
-  const clean = code
-    .split("\n")
-    .filter((line) => !/^\/\/ .*\.ts$/.test(line))
-    .join("\n");
-  await writeFile(join(out, "tool-name.js"), `${HEADER}${clean}`);
-} finally {
-  await rm(entry, { force: true });
+/** The files copied word for word from shared/, by the name each has in both places. */
+export const COPIED = ["ai-providers.ts", "ai-provider-brands.ts"] as const;
+
+/** A word-for-word copy of a file in shared/: the file under a header that says where it came from. */
+export function copiedFile(file: string, source: string): string {
+  return `/**
+ * Written by scripts/generate-mobile-shared.ts from shared/${file}, word for word. Do not edit: change shared/
+ * and run \`bun run mobile:shared\`.
+ */
+${source}`;
 }
-console.log("Wrote mobile/src/shared-copy/tool-name.js");
+
+/** The phone's copy of the providers' marks: the text of every mark shared/ai-provider-brands.ts names. */
+export async function marksFile(): Promise<string> {
+  const lines: string[] = [];
+  for (const brand of Object.values(PROVIDER_BRANDS)) {
+    if (!brand.mark) continue;
+    const svg = await readFile(
+      join(root, "shared", "marks", `${brand.mark}.svg`),
+      "utf8",
+    );
+    lines.push(
+      `  ${JSON.stringify(brand.mark)}:\n    ${JSON.stringify(svg.trim())},`,
+    );
+  }
+  return `/**
+ * Written by scripts/generate-mobile-shared.ts from shared/marks/, for every provider shared/ai-provider-brands.ts
+ * gives a mark. Do not edit: change shared/ and run \`bun run mobile:shared\`.
+ */
+
+/** Each provider's own mark by its id: the text of shared/marks/<id>.svg, unchanged. */
+export const PROVIDER_MARKS: Readonly<Record<string, string>> = {
+${lines.join("\n")}
+};
+`;
+}
+
+async function writeToolName() {
+  await writeFile(
+    entry,
+    [
+      'export { researchRoleOfToolName } from "../../../shared/research";',
+      'export { readToolName } from "../../../shared/tool-name";',
+      'export { readAnotherAccountPrompt, readConnectPrompt, SHOW_APP_ACCESS_TOOL } from "../../../shared/connect-prompt";',
+      'export { readLiveCheckIn } from "../../../shared/live-check-in";',
+      'export { withoutOpenBotNotes } from "../../../shared/openbot-notes";',
+      "",
+    ].join("\n"),
+  );
+  try {
+    const built = await Bun.build({
+      entrypoints: [entry],
+      format: "esm",
+      target: "browser",
+      minify: false,
+    });
+    if (!built.success) {
+      for (const log of built.logs) console.error(log);
+      process.exit(1);
+    }
+    const code = await built.outputs[0]?.text();
+    if (!code) throw new Error("Nothing was built.");
+    // The bundler names each source by its path on this computer in a comment: left out, so the copy is the same
+    // wherever it is written.
+    const clean = code
+      .split("\n")
+      .filter((line) => !/^\/\/ .*\.ts$/.test(line))
+      .join("\n");
+    await writeFile(join(out, "tool-name.js"), `${TOOL_NAME_HEADER}${clean}`);
+  } finally {
+    await rm(entry, { force: true });
+  }
+  console.log("Wrote mobile/src/shared-copy/tool-name.js");
+}
+
+async function writeAiProviders() {
+  for (const file of COPIED) {
+    const source = await readFile(join(root, "shared", file), "utf8");
+    await writeFile(join(out, file), copiedFile(file, source));
+    console.log(`Wrote mobile/src/shared-copy/${file}`);
+  }
+  await writeFile(join(out, "ai-provider-marks.ts"), await marksFile());
+  console.log("Wrote mobile/src/shared-copy/ai-provider-marks.ts");
+}
+
+// Run as a script (`bun run mobile:shared`); imported by the copy's test, it writes nothing.
+if (import.meta.main) {
+  await mkdir(out, { recursive: true });
+  await writeToolName();
+  await writeAiProviders();
+}

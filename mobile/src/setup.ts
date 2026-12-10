@@ -17,6 +17,17 @@ import type {
   PersonalAiConnection,
   ServiceTerms,
 } from "./api/generated/model";
+import {
+  type BrandedProvider,
+  PROVIDER_BRANDS,
+} from "./shared-copy/ai-provider-brands";
+import {
+  addressIn,
+  bedrockRegionOf,
+  ENDPOINT_PRESETS,
+  type EndpointPreset,
+  shownFirst,
+} from "./shared-copy/ai-providers";
 
 /** What one question to the server came back with. */
 export type Answer<T> =
@@ -254,87 +265,98 @@ export function aiConnectMode(
 /** A provider the phone connects with a key, the web app's words for it (app/src/lib/ai-connection/providers.ts). */
 export type PhoneProvider = {
   id: AiConnectionProvider;
+  /** Its name as its owner writes it (shared/ai-provider-brands.ts). */
   name: string;
   summary: string;
   login: Extract<AiConnectionLogin, "api-key" | "endpoint">;
-  /** The address, model and key page a named provider's endpoint fills in. The person types only the key. */
-  preset?: { baseUrl: string; model: string; keyUrl: string; keyLink: string };
+  /**
+   * What a named provider's endpoint fills in (shared/ai-providers.ts): its address, model and key page, so the
+   * person types only the key. Where the address is the person's own (`ownAddress`: a LiteLLM proxy), the form
+   * starts from `baseUrl` and asks for the address, the model and, if it needs one, the key. Where the provider has
+   * an address per region (`regions`: Amazon Bedrock), the form asks for the region and the key.
+   */
+  preset?: EndpointPreset;
 };
 
 /**
- * The providers, in the setup window's order, each with its key or address way in. A sign-in (a ChatGPT or Claude
- * plan, a Google or xAI account) runs in the browser and comes back to OpenBot on a computer: the API
- * has no way back to the phone, so those are connected there.
+ * Each provider the phone offers, with its way in and the web app's `keySummary` for it, in the web app's order
+ * (app/src/lib/ai-connection/providers.ts `AI_PROVIDERS`): every one with a key or an address to give.
+ * Cloudflare's only way in is a sign-in OpenBot Desktop runs, so the phone has nothing to offer for it. A sign-in
+ * (a ChatGPT or Claude plan, an xAI account) is offered beside the key where the server runs it
+ * (./ai-sign-in.ts). tests/setup.test.ts holds this to the web app's list.
  */
-export const PHONE_PROVIDERS: readonly PhoneProvider[] = [
-  {
-    id: "openai",
-    name: "OpenAI",
-    summary: "Use an OpenAI API key.",
-    login: "api-key",
-  },
-  {
-    id: "anthropic",
-    name: "Anthropic",
-    summary: "Use an Anthropic API key.",
-    login: "api-key",
-  },
-  {
-    id: "google",
-    name: "Google Gemini",
-    summary: "Use a Google AI Studio key for the Gemini API.",
-    login: "endpoint",
-    preset: {
-      baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
-      model: "gemini-3.8-flash",
-      keyUrl: "https://aistudio.google.com/apikey",
-      keyLink: "Get a Google Gemini API key",
-    },
-  },
-  {
-    id: "xai",
-    name: "xAI",
-    summary: "Use an xAI API key.",
-    login: "endpoint",
-    preset: {
-      baseUrl: "https://api.x.ai/v1",
-      model: "grok-4.7",
-      keyUrl: "https://console.x.ai/",
-      keyLink: "Get an xAI API key",
-    },
-  },
-  {
-    id: "trustedrouter",
-    name: "TrustedRouter",
-    summary: "Use a TrustedRouter API key for models from many providers.",
-    login: "endpoint",
-    preset: {
-      baseUrl: "https://api.trustedrouter.com/v1",
-      model: "anthropic/claude-sonnet-5.5",
-      keyUrl: "https://trustedrouter.com/console/api-keys",
-      keyLink: "Get a TrustedRouter API key",
-    },
-  },
-  {
-    id: "privatemode",
-    name: "Privatemode AI",
-    summary:
-      "Use a Privatemode AI API key for models run in confidential computing.",
-    login: "endpoint",
-    preset: {
-      baseUrl: "https://proxyless-api.privatemode.ai/v1",
-      model: "glm-latest",
-      keyUrl: "https://portal.privatemode.ai",
-      keyLink: "Get a Privatemode AI API key",
-    },
-  },
-  {
-    id: "openai-compatible",
-    name: "Any OpenAI-compatible endpoint",
-    summary: "Azure, Bedrock, Mistral, DeepSeek, Ollama, vLLM or your own.",
-    login: "endpoint",
-  },
+const PHONE_ROWS: readonly [
+  BrandedProvider & AiConnectionProvider,
+  PhoneProvider["login"],
+  string,
+][] = [
+  ["openai", "api-key", "Use an OpenAI API key."],
+  ["anthropic", "api-key", "Use an Anthropic API key."],
+  ["google", "endpoint", "Use a Google AI Studio key for the Gemini API."],
+  ["xai", "endpoint", "Use an xAI API key."],
+  [
+    "openrouter",
+    "endpoint",
+    "Use an OpenRouter API key for models from many providers.",
+  ],
+  [
+    "openai-compatible",
+    "endpoint",
+    "Azure, Bedrock, Mistral, DeepSeek, Ollama, vLLM or your own.",
+  ],
+  [
+    "litellm",
+    "endpoint",
+    "Use your own LiteLLM proxy for models from many providers.",
+  ],
+  [
+    "trustedrouter",
+    "endpoint",
+    "Use a TrustedRouter API key for models from many providers.",
+  ],
+  [
+    "privatemode",
+    "endpoint",
+    "Use a Privatemode AI API key for models run in confidential computing.",
+  ],
+  [
+    "bedrock",
+    "endpoint",
+    "Use an Amazon Bedrock API key for models in your AWS account.",
+  ],
 ];
+
+/** The providers, in the web app's order, named as their owners name them, each with its preset. */
+export const PHONE_PROVIDERS: readonly PhoneProvider[] = PHONE_ROWS.map(
+  ([id, login, summary]) => {
+    const preset = ENDPOINT_PRESETS[id];
+    return {
+      id,
+      name: PROVIDER_BRANDS[id].name,
+      summary,
+      login,
+      ...(preset ? { preset } : {}),
+    };
+  },
+);
+
+/**
+ * The providers a list shows before "Show more", in order, and the rest after it, as every picker does
+ * (shared/ai-providers.ts `PROVIDERS_SHOWN_FIRST`). The list opens with the rest showing when the provider Bots use
+ * now is among them, so its check is never hidden.
+ */
+export function providersShownFirst(using?: string | null): {
+  first: PhoneProvider[];
+  more: PhoneProvider[];
+  startsOpen: boolean;
+} {
+  const { first, more } = shownFirst(PHONE_PROVIDERS);
+  return {
+    first,
+    more,
+    startsOpen: more.some((one) => one.id === using),
+  };
+}
 
 /** A provider's name, by its id. One this app doesn't know is shown by its id (the list grows). */
 export function providerName(id: string | null | undefined): string {
@@ -348,20 +370,71 @@ export function isEndpointAddress(address: string): boolean {
   return ENDPOINT_ADDRESS.test(address.trim());
 }
 
-/** What the person typed on the form. */
-export type KeyForm = { apiKey: string; baseUrl: string; model: string };
-
 /**
- * Whether the form asks for a model by name: only for an endpoint of the person's own. A named provider's key asks for
- * none, since the picker offers every model the provider lists once it's connected; it sends the preset's.
+ * What the person typed on the form. `region` is the code of the region picked, for a provider with an address per
+ * region (Amazon Bedrock's AWS Region); empty for any other.
  */
-export function asksForModel(provider: PhoneProvider): boolean {
-  return provider.login === "endpoint" && !provider.preset;
+export type KeyForm = {
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+  region: string;
+};
+
+/** Whether the address is the person's own to type: an endpoint of their own, or a LiteLLM proxy. */
+export function asksForAddress(provider: PhoneProvider): boolean {
+  return (
+    provider.login === "endpoint" &&
+    (!provider.preset || provider.preset.ownAddress === true)
+  );
 }
 
 /**
- * The request a filled form sends, or null while it is missing something. A key for every provider with a key page,
- * an address and a model for an endpoint of the person's own, where the key is theirs to leave out.
+ * Whether the form asks for a model by name: only where the address is the person's own, whose model names are
+ * theirs. A named provider's key asks for none, since the picker offers every model the provider lists once it's
+ * connected; it sends the preset's.
+ */
+export function asksForModel(provider: PhoneProvider): boolean {
+  return asksForAddress(provider);
+}
+
+/** A connection kept for the person, as the server lists it (`saved`): enough to find the region it was used in. */
+type Kept = {
+  provider: string;
+  login: string;
+  endpointHost: string | null;
+};
+
+/**
+ * The form a provider's page starts with. A provider with its own address starts at its preset's address (a LiteLLM
+ * proxy's usual one) with the model left to the person. A provider with an address per region starts in the region
+ * its kept key was used in, so connecting again changes nothing the person didn't, else in its first region.
+ */
+export function startingForm(
+  provider: PhoneProvider | null,
+  kept: readonly Kept[] = [],
+): KeyForm {
+  const preset = provider?.preset;
+  const keptRegion = kept
+    .filter((one) => one.provider === provider?.id && one.login === "endpoint")
+    .map((one) => bedrockRegionOf(one.endpointHost))
+    .find((code) => preset?.regions?.some((one) => one.code === code));
+  return {
+    apiKey: "",
+    baseUrl: preset?.ownAddress ? preset.baseUrl : "",
+    model: preset?.model ?? "",
+    region: keptRegion ?? preset?.regions?.[0]?.code ?? "",
+  };
+}
+
+/**
+ * The request a filled form sends, or null while it is missing something. A key for every named provider, at its
+ * own address (in the region picked, where it has one per region) with its preset's model; an address and a model
+ * for an address of the person's own, where the key is theirs to leave out.
+ *
+ * Amazon Bedrock pairs a model with the region it is called in, so a connection moved to another region always
+ * names the preset's model, the global inference profile every region the form offers can call, as the web app
+ * does (`sameRegionAsSaved` in app/src/components/settings/ai-connection-chooser.tsx).
  */
 export function connectionInput(
   provider: PhoneProvider,
@@ -370,10 +443,17 @@ export function connectionInput(
   const apiKey = form.apiKey.trim();
   if (provider.login === "api-key")
     return apiKey ? { provider: provider.id, login: "api-key", apiKey } : null;
-  const model = form.model.trim() || provider.preset?.model || "";
-  const baseUrl = provider.preset?.baseUrl ?? form.baseUrl.trim();
+  const preset = provider.preset;
+  const own = asksForAddress(provider);
+  const model = own
+    ? form.model.trim()
+    : preset?.regions
+      ? preset.model
+      : form.model.trim() || preset?.model || "";
+  const baseUrl =
+    !own && preset ? addressIn(preset, form.region) : form.baseUrl.trim();
   if (!model || !isEndpointAddress(baseUrl)) return null;
-  if (provider.preset && !apiKey) return null;
+  if (!own && !apiKey) return null;
   return {
     provider: provider.id,
     login: "endpoint",

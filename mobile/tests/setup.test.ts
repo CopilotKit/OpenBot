@@ -5,17 +5,21 @@
  */
 import { expect, test } from "bun:test";
 import {
+  providersShownFirst as providersWebShowsFirst,
   ENDPOINT_PRESETS as WEB_PRESETS,
   AI_PROVIDERS as WEB_PROVIDERS,
 } from "../../app/src/lib/ai-connection/providers";
+import { PROVIDER_BRANDS } from "../../shared/ai-provider-brands";
 import type {
   Person,
   PersonalAiConnection,
   ServiceTerms,
 } from "../src/api/generated/model";
+import { providerName as groupName } from "../src/bot-settings";
 import {
   aiConnectMode,
   askSetupFacts,
+  asksForAddress,
   asksForModel,
   CONNECT_YOUR_AI_ROUTE,
   connectAiRouteFor,
@@ -26,8 +30,10 @@ import {
   nextSetupStep,
   onboardingSteps,
   PHONE_PROVIDERS,
+  providersShownFirst,
   resumeStep,
   type SetupQuestions,
+  startingForm,
 } from "../src/setup";
 
 /** A refusal as the phone's request function throws it (src/api/request.ts's ApiError). */
@@ -239,12 +245,7 @@ test("everybody connects their own AI where they can; elsewhere an admin connect
 });
 
 test("a key form sends what the API asks for, and nothing while it is missing something", () => {
-  const byId = (id: string) => {
-    const found = PHONE_PROVIDERS.find((one) => one.id === id);
-    if (!found) throw new Error(id);
-    return found;
-  };
-  const empty = { apiKey: "", baseUrl: "", model: "" };
+  const empty = { apiKey: "", baseUrl: "", model: "", region: "" };
   expect(connectionInput(byId("openai"), empty)).toBeNull();
   expect(
     connectionInput(byId("anthropic"), { ...empty, apiKey: " sk-ant " }),
@@ -290,10 +291,18 @@ test("a key form sends what the API asks for, and nothing while it is missing so
 test("a named provider's key asks for no model name; only an address of the person's own does", () => {
   expect(PHONE_PROVIDERS.filter(asksForModel).map((one) => one.id)).toEqual([
     "openai-compatible",
+    "litellm",
   ]);
-  for (const named of PHONE_PROVIDERS.filter((one) => one.preset)) {
+  for (const named of PHONE_PROVIDERS.filter(
+    (one) => one.preset && !asksForAddress(one),
+  )) {
     expect(
-      connectionInput(named, { apiKey: "typed", baseUrl: "", model: "" }),
+      connectionInput(named, {
+        apiKey: "typed",
+        baseUrl: "",
+        model: "",
+        region: "",
+      }),
     ).toEqual({
       provider: named.id,
       login: "endpoint",
@@ -305,26 +314,16 @@ test("a named provider's key asks for no model name; only an address of the pers
 });
 
 /*
- * The web app and OpenBot Desktop gained OpenRouter and LiteLLM, and their six-first order with
- * Show more, on 2026-12-09 (shared/ai-providers.ts), and Amazon Bedrock on 2026-12-10. OpenBot
- * Mobile takes them in a change of its
- * own; until then the phone offers every other provider, in its own order. Once the phone lists
- * one, take it off here: the test then holds the phone to it like the rest.
+ * The phone and the web app list the same providers: every one with a key or an address to give (a provider whose
+ * only way in is a sign-in OpenBot Desktop runs, Cloudflare, has nothing a phone can offer), in the same order, with
+ * the same names, words and presets. Until 2026-12-10 the phone kept a list of its own, and missed OpenRouter, LiteLLM
+ * and Amazon Bedrock when the web app gained them.
  */
-const NOT_ON_THE_PHONE_YET = ["openrouter", "litellm", "bedrock"];
-
-test("the phone offers every provider the web app does, with its key way in and the same presets", () => {
-  // Every one with a key or an address to give: a provider whose only way in is a sign-in OpenBot
-  // Desktop runs (Cloudflare) has nothing a phone can offer.
-  const phone = PHONE_PROVIDERS.map((one) => one.id);
-  expect(phone.filter((id) => NOT_ON_THE_PHONE_YET.includes(id))).toEqual([]);
-  expect([...phone].sort()).toEqual(
+test("the phone offers every provider the web app does, in its order, with its key way in and the same presets", () => {
+  expect(PHONE_PROVIDERS.map((one) => one.id)).toEqual(
     WEB_PROVIDERS.filter((one) =>
       one.logins.some((login) => login === "api-key" || login === "endpoint"),
-    )
-      .map((one) => one.id)
-      .filter((id) => !NOT_ON_THE_PHONE_YET.includes(id))
-      .sort(),
+    ).map((one) => one.id),
   );
   for (const phone of PHONE_PROVIDERS) {
     const web = WEB_PROVIDERS.find((one) => one.id === phone.id);
@@ -333,6 +332,163 @@ test("the phone offers every provider the web app does, with its key way in and 
     expect(web?.logins).toContain(phone.login);
     expect(phone.preset).toEqual(WEB_PRESETS[phone.id]);
   }
+  // Amazon Bedrock's preset carries the AWS Regions its form offers, the web app's list of them.
+  expect(
+    PHONE_PROVIDERS.find((one) => one.id === "bedrock")?.preset?.regions,
+  ).toEqual(WEB_PRESETS.bedrock?.regions);
+});
+
+test("the list shows the web app's six first and the rest behind Show more, open where the connected one is", () => {
+  const closed = providersShownFirst();
+  const webFirst = providersWebShowsFirst(
+    WEB_PROVIDERS.filter(
+      (one) =>
+        one.logins.includes("endpoint") || one.logins.includes("api-key"),
+    ),
+  );
+  expect(closed.first.map((one) => one.id)).toEqual(
+    webFirst.first.map((one) => one.id),
+  );
+  expect(closed.first.map((one) => one.id)).toEqual([
+    "openai",
+    "anthropic",
+    "google",
+    "xai",
+    "openrouter",
+    "openai-compatible",
+  ]);
+  expect(closed.more.map((one) => one.id)).toEqual(
+    webFirst.more.map((one) => one.id),
+  );
+  expect(closed.more.map((one) => one.id)).toEqual([
+    "litellm",
+    "trustedrouter",
+    "privatemode",
+    "bedrock",
+  ]);
+  expect(closed.startsOpen).toBe(false);
+  expect(providersShownFirst("openai").startsOpen).toBe(false);
+  expect(providersShownFirst("bedrock").startsOpen).toBe(true);
+  expect(providersShownFirst("litellm").startsOpen).toBe(true);
+});
+
+const byId = (id: string) => {
+  const found = PHONE_PROVIDERS.find((one) => one.id === id);
+  if (!found) throw new Error(id);
+  return found;
+};
+
+test("Amazon Bedrock connects in the AWS Region picked, with the global profile as its model", () => {
+  const bedrock = byId("bedrock");
+  expect(asksForModel(bedrock)).toBe(false);
+  expect(asksForAddress(bedrock)).toBe(false);
+  // It starts in the first region, AWS's own default.
+  const fresh = startingForm(bedrock);
+  expect(fresh.region).toBe("us-east-1");
+  expect(connectionInput(bedrock, fresh)).toBeNull();
+  expect(connectionInput(bedrock, { ...fresh, apiKey: " ABSK " })).toEqual({
+    provider: "bedrock",
+    login: "endpoint",
+    baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+    model: "global.anthropic.claude-sonnet-5-5",
+    apiKey: "ABSK",
+  });
+  expect(
+    connectionInput(bedrock, { ...fresh, region: "eu-west-1", apiKey: "ABSK" }),
+  ).toMatchObject({
+    baseUrl: "https://bedrock-runtime.eu-west-1.amazonaws.com/openai/v1",
+    model: "global.anthropic.claude-sonnet-5-5",
+  });
+  // A region the form doesn't offer is never sent: the first region's address is.
+  expect(
+    connectionInput(bedrock, { ...fresh, region: "us-gov-west-1", apiKey: "k" })
+      ?.baseUrl,
+  ).toBe("https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1");
+});
+
+test("a Bedrock connection starts in the region its kept key was used in, and moving it starts on the preset's model", () => {
+  const bedrock = byId("bedrock");
+  const kept = [
+    { provider: "openai", login: "api-key", endpointHost: null },
+    {
+      provider: "bedrock",
+      login: "endpoint",
+      endpointHost: "bedrock-runtime.ap-southeast-2.amazonaws.com",
+    },
+  ];
+  const form = startingForm(bedrock, kept);
+  expect(form.region).toBe("ap-southeast-2");
+  expect(connectionInput(bedrock, { ...form, apiKey: "k" })?.baseUrl).toBe(
+    "https://bedrock-runtime.ap-southeast-2.amazonaws.com/openai/v1",
+  );
+  /*
+   * Moved to Frankfurt, with a geography's own profile left on the form (`apac.` can't be called from Europe): the
+   * request names the global profile, as the web app's does (`sameRegionAsSaved`).
+   */
+  expect(
+    connectionInput(bedrock, {
+      ...form,
+      region: "eu-central-1",
+      model: "apac.anthropic.claude-sonnet-5-5",
+      apiKey: "k",
+    }),
+  ).toMatchObject({
+    baseUrl: "https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1",
+    model: "global.anthropic.claude-sonnet-5-5",
+  });
+  // A kept address outside the regions offered (GovCloud) starts in the first region.
+  expect(
+    startingForm(bedrock, [
+      {
+        provider: "bedrock",
+        login: "endpoint",
+        endpointHost: "bedrock-runtime.us-gov-west-1.amazonaws.com",
+      },
+    ]).region,
+  ).toBe("us-east-1");
+});
+
+test("a LiteLLM proxy asks for its address, starting at the usual one, and a model; its key is the person's to leave out", () => {
+  const litellm = byId("litellm");
+  expect(asksForAddress(litellm)).toBe(true);
+  const form = startingForm(litellm);
+  expect(form).toEqual({
+    apiKey: "",
+    baseUrl: "http://localhost:4000/v1",
+    model: "",
+    region: "",
+  });
+  // The proxy's model names are its own config's: nothing is sent until one is named.
+  expect(connectionInput(litellm, form)).toBeNull();
+  expect(
+    connectionInput(litellm, {
+      ...form,
+      baseUrl: " https://litellm.example.com/v1 ",
+      model: "claude-sonnet",
+    }),
+  ).toEqual({
+    provider: "litellm",
+    login: "endpoint",
+    baseUrl: "https://litellm.example.com/v1",
+    model: "claude-sonnet",
+  });
+  expect(
+    connectionInput(litellm, { ...form, model: "gpt-5", apiKey: "sk-1234" }),
+  ).toEqual({
+    provider: "litellm",
+    login: "endpoint",
+    baseUrl: "http://localhost:4000/v1",
+    model: "gpt-5",
+    apiKey: "sk-1234",
+  });
+});
+
+test("a model group is named as its provider's owner names it", () => {
+  for (const [id, brand] of Object.entries(PROVIDER_BRANDS))
+    if (id !== "openai-compatible") expect(groupName(id)).toBe(brand.name);
+  expect(groupName("bedrock")).toBe("Amazon Bedrock");
+  expect(groupName("openai-compatible")).toBe("OpenAI-compatible");
+  expect(groupName("someday")).toBe("someday");
 });
 
 test("a run that failed for want of an AI points to Connect your AI", () => {

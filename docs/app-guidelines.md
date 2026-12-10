@@ -190,7 +190,9 @@ light and for dark, written by `bun run tokens:generate` with the mapping below 
 
 No other file in `mobile/` has a color value in it, but two: `src/orb-palette.ts`, a Bot's orb
 colors, and `src/brand-logo.tsx`, an AI provider's own mark in its own colors. Those are a Bot's identity, the same on the phone as on
-the web app, and `mobile/tests/orb-palette.test.ts` holds them to `app/src/lib/orb-palette.ts`.
+the web app, and `mobile/tests/orb-palette.test.ts` holds them to `app/src/lib/orb-palette.ts`. The marks, and the
+provider list's names, order and presets, are a written copy of `shared/` (`bun run mobile:shared`), which
+`mobile/tests/ai-providers-copy.test.ts` holds to it.
 
 | HeroUI Native token | Takes the scheme's |
 | --- | --- |
