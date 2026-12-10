@@ -1,6 +1,14 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
-import { IconInbox, IconRoute } from "@/components/icons";
+import {
+  type Icon,
+  IconApps,
+  IconBellRinging,
+  IconInbox,
+  IconMessageQuestion,
+  IconProgress,
+  IconRoute,
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -9,9 +17,10 @@ import {
 import { buttonVariants } from "@/components/ui/button";
 import {
   Item,
+  ItemActions,
   ItemContent,
   ItemDescription,
-  ItemFooter,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -36,6 +45,7 @@ import { transportsQueryOptions } from "@/lib/delivery";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { primitive } from "@/lib/primitives";
 import { mayOpenSetup } from "@/lib/setup/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -47,6 +57,25 @@ import { queryClient } from "@/query-client";
  */
 export const CHANNEL_SETUP_DOCS =
   "https://github.com/CopilotKit/openbot/blob/main/docs/configuration.md#slack-and-microsoft-teams-opentag-pairing";
+
+/**
+ * Each kind's mark on its row's tile, as the design gives every row of Settings one: decisions take
+ * Approvals' own, the rest say what they bring.
+ */
+const KIND_ICON: Record<UpdateKind, Icon> = {
+  progress: IconProgress,
+  decision: primitive("approvals").icon,
+  question: IconMessageQuestion,
+  attention: IconBellRinging,
+};
+
+function KindIcon({ kind }: { kind: UpdateKind }) {
+  const Glyph = KIND_ICON[kind];
+  return <Glyph />;
+}
+
+/** A row's switches, one for each way an update can go, stacked at the row's end. */
+const TRANSPORT_SWITCHES = "flex-col items-end gap-3";
 
 const KIND_LABEL: Record<UpdateKind, { title: string; description: string }> = {
   progress: {
@@ -168,18 +197,28 @@ export function UpdateRoutingSection() {
               <Fragment key={kind}>
                 {index > 0 ? <Separator /> : null}
                 <Item size="sm">
+                  <ItemMedia variant="icon">
+                    <KindIcon kind={kind} />
+                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{KIND_LABEL[kind].title}</ItemTitle>
                     <ItemDescription>
                       {KIND_LABEL[kind].description}
                     </ItemDescription>
                   </ItemContent>
-                  <ItemFooter className="flex-wrap justify-start gap-x-6 gap-y-3">
+                  {/*
+                   * At the row's end, where every setting's row keeps its control, as the design
+                   * draws a switch: each way's name, then its switch, one under another.
+                   */}
+                  <ItemActions className={TRANSPORT_SWITCHES}>
                     {shown.map((transport) => (
                       <div
-                        className="flex items-center gap-2 text-sm"
+                        className="flex items-center gap-3 text-sm"
                         key={transport.id}
                       >
+                        <span className="leading-tight whitespace-nowrap">
+                          {transport.label}
+                        </span>
                         <Switch
                           aria-label={`${KIND_LABEL[kind].title} by ${transport.label}`}
                           checked={
@@ -199,14 +238,10 @@ export function UpdateRoutingSection() {
                                   : next,
                             });
                           }}
-                          size="sm"
                         />
-                        <span className="leading-tight whitespace-nowrap">
-                          {transport.label}
-                        </span>
                       </div>
                     ))}
-                  </ItemFooter>
+                  </ItemActions>
                 </Item>
               </Fragment>
             );
@@ -306,16 +341,22 @@ export function AppRequestRoutingSection() {
       ) : (
         <PageRows>
           <Item size="sm">
+            <ItemMedia variant="icon">
+              <IconApps />
+            </ItemMedia>
             <ItemContent>
               <ItemTitle>{APP_REQUESTS_ROW.title}</ItemTitle>
               <ItemDescription>{APP_REQUESTS_ROW.description}</ItemDescription>
             </ItemContent>
-            <ItemFooter className="flex-wrap justify-start gap-x-6 gap-y-3">
+            <ItemActions className={TRANSPORT_SWITCHES}>
               {channels.map((channel) => (
                 <div
-                  className="flex items-center gap-2 text-sm"
+                  className="flex items-center gap-3 text-sm"
                   key={channel.id}
                 >
+                  <span className="leading-tight whitespace-nowrap">
+                    {channel.title}
+                  </span>
                   <Switch
                     aria-label={`${APP_REQUESTS_ROW.title} by ${channel.title}`}
                     checked={allowedBy(route ?? routing.data.route, channel.id)}
@@ -330,14 +371,10 @@ export function AppRequestRoutingSection() {
                         ),
                       )
                     }
-                    size="sm"
                   />
-                  <span className="leading-tight whitespace-nowrap">
-                    {channel.title}
-                  </span>
                 </div>
               ))}
-            </ItemFooter>
+            </ItemActions>
           </Item>
         </PageRows>
       )}

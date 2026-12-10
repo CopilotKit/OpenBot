@@ -1,9 +1,11 @@
+import { IconMoon } from "@/components/icons";
 import { useTheme } from "@/components/theme-provider";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -30,6 +32,9 @@ export function ThemeRow() {
 
   return (
     <Item size="sm">
+      <ItemMedia variant="icon">
+        <IconMoon />
+      </ItemMedia>
       <ItemContent>
         <ItemTitle>Theme</ItemTitle>
         <ItemDescription>

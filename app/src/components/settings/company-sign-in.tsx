@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { LinkCompanyAccount } from "@/components/auth/link-company-account";
+import { IconBuilding } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
   Item,
@@ -7,6 +8,7 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import type { CompanySignIn } from "@/lib/api/generated/model";
@@ -48,6 +50,9 @@ export function CompanySignInSection() {
     <PageSection title="Company sign-in">
       <PageRows>
         <Item size="sm">
+          <ItemMedia variant="icon">
+            <IconBuilding />
+          </ItemMedia>
           <ItemContent>
             <ItemTitle>Company account</ItemTitle>
             <ItemDescription className="line-clamp-none">

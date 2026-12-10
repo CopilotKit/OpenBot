@@ -5,7 +5,7 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import { IconChevronRight } from "@/components/icons";
+import { IconChevronRight, IconPlus } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -23,6 +23,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -159,10 +160,12 @@ function forBot(name: string): string | null {
 }
 
 /**
- * A rule's behaviour on a phone: as wide as its words, and never wider than the row, where its words
- * give way before they run out of it.
+ * A rule's behaviour on a phone: as wide as its words, and never wider than the row. Inside a row's
+ * card the longest, "Take action if pre-approved (organization rule)", is wider than a phone leaves,
+ * so there its words take a second line rather than run out of the card or lose their end.
  */
-const PHONE_SELECT = "max-sm:min-w-0 max-sm:max-w-full";
+const PHONE_SELECT =
+  "max-sm:min-w-0 max-sm:max-w-full max-sm:data-[size=default]:h-auto max-sm:min-h-9 max-sm:whitespace-normal max-sm:[&_[data-slot=select-value]]:whitespace-normal";
 
 /** A rule saved from a folder's card is on the id OpenBot gave that folder (`host-access/broker.ts`). */
 const FOLDER_GRANT = "host-grant-";
@@ -345,6 +348,9 @@ export function RuleForm({
   return (
     <>
       <Item render={<button onClick={show} type="button" />} size="sm">
+        <ItemMedia variant="icon">
+          <IconPlus />
+        </ItemMedia>
         <ItemContent>
           <ItemTitle>{label}</ItemTitle>
           <ItemDescription>

@@ -20,7 +20,6 @@
     "cornerStep": 1
   },
   "components/audit/audit-table.tsx": {
-    "corner": 1,
     "cornerStep": 1
   },
   "components/bot-profile/attention.tsx": {
@@ -216,9 +215,6 @@
   },
   "routes/_authed/settings/components-gallery/$name.tsx": {
     "cornerStep": 1,
-    "card": 1
-  },
-  "routes/_authed/settings/components-gallery/index.tsx": {
     "card": 1
   }
 }

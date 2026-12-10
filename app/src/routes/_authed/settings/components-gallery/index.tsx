@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ComponentPreview } from "@/components/component-preview";
 import { PageShell } from "@/components/layout/page-shell";
 import { SettingsItemBackground } from "@/components/settings/background";
+import { Card } from "@/components/ui/card";
 import {
   Empty,
   EmptyDescription,
@@ -61,7 +62,11 @@ function RouteComponent() {
   const published = components.data?.filter((component) => component.published);
 
   return (
-    <PageShell description={words.intro} title="Components gallery">
+    <PageShell
+      description={words.intro}
+      title="Components gallery"
+      width="wide"
+    >
       {components.isPending ? null : components.error ? (
         <p className="mt-12 text-destructive text-sm" role="alert">
           {loadFailure(
@@ -79,41 +84,48 @@ function RouteComponent() {
           </EmptyHeader>
         </Empty>
       ) : (
-        <div className="mt-12 grid w-full grid-cols-1 gap-4 md:grid-cols-2">
-          {published?.map((component) => (
-            /*
-             * No status dot, unlike the Admin tiles. Everything listed here is published by
-             * definition, so a dot saying so would be the same mark on every tile.
-             */
-            <Link
-              className="flex aspect-square flex-col overflow-hidden rounded-lg border border-border bg-card text-left outline-none transition-colors hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-              data-testid={`gallery-${component.name}`}
-              key={component.name}
-              params={{ name: component.name }}
-              to="/settings/components-gallery/$name"
-            >
-              <div className="min-h-28 p-4">
-                <h4 className="line-clamp-1 font-medium text-sm">
-                  {component.title}
-                </h4>
-                <p className="mt-2 line-clamp-2 text-muted-foreground text-xs">
-                  {galleryComponent(component.name)?.summary ??
-                    component.publishedDescription}
-                </p>
-              </div>
-              <div className="relative flex-1">
-                <div className="absolute top-0 left-0 h-full w-full p-3">
-                  <SettingsItemBackground className="h-full w-full rounded-md" />
-                </div>
-                <div className="absolute top-0 left-0 z-10 h-full w-full p-3">
-                  <ComponentPreview
-                    kind={component.kind}
-                    name={component.name}
-                  />
-                </div>
-              </div>
-            </Link>
-          ))}
+        /*
+         * Three cards a row on a desktop window, as the design lays the gallery out on the page's
+         * `wide` width, two from a phone's width up, one on a phone. Each card is the design's
+         * component card: its name and what it shows over a preview of it, 8px from the next.
+         */
+        <div className="@container mt-12 w-full">
+          <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @3xl:grid-cols-3">
+            {published?.map((component) => (
+              /*
+               * No status dot, unlike the Admin tiles. Everything listed here is published by
+               * definition, so a dot saying so would be the same mark on every tile.
+               */
+              <Link
+                className="group/tile rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring"
+                data-testid={`gallery-${component.name}`}
+                key={component.name}
+                params={{ name: component.name }}
+                to="/settings/components-gallery/$name"
+              >
+                <Card className="flex h-full flex-col gap-6 p-5 text-left transition-colors group-hover/tile:bg-muted group-focus-visible/tile:border-ring">
+                  <div className="flex flex-col gap-2">
+                    <h4 className="line-clamp-1 font-semibold text-base">
+                      {component.title}
+                    </h4>
+                    <p className="line-clamp-2 text-muted-foreground text-xs">
+                      {galleryComponent(component.name)?.summary ??
+                        component.publishedDescription}
+                    </p>
+                  </div>
+                  <div className="relative mt-auto h-40 overflow-hidden rounded-md border border-border">
+                    <SettingsItemBackground className="absolute inset-0 h-full w-full" />
+                    <div className="absolute inset-0 z-10 p-3">
+                      <ComponentPreview
+                        kind={component.kind}
+                        name={component.name}
+                      />
+                    </div>
+                  </div>
+                </Card>
+              </Link>
+            ))}
+          </div>
         </div>
       )}
     </PageShell>

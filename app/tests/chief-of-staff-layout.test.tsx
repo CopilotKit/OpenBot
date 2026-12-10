@@ -99,13 +99,11 @@ const SCREENS: Record<string, Screen> = {
     check: async (page) => {
       const row = page.locator("[data-chief-of-staff-row]");
       expect(await row.getAttribute("href")).toBe("/settings/chief-of-staff");
-      // A row of the list: its words start where the section's title does, as every row's do.
+      // A row of the list: its card starts where the section's title does, as every row's does.
       const lefts = await page.evaluate(() =>
         [
           document.querySelector('[data-slot="page-section-title"]'),
-          document.querySelector(
-            '[data-chief-of-staff-row] [data-slot="item-title"]',
-          ),
+          document.querySelector("[data-chief-of-staff-row]"),
         ].map((element) =>
           element ? Math.round(element.getBoundingClientRect().left) : null,
         ),

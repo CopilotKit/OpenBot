@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { IconChartBars } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
@@ -36,6 +38,9 @@ export function UsageDataSection() {
     <PageSection title="Privacy">
       <PageRows>
         <Item size="sm">
+          <ItemMedia variant="icon">
+            <IconChartBars />
+          </ItemMedia>
           <ItemContent>
             <ItemTitle>Share usage data</ItemTitle>
             <ItemDescription className="line-clamp-none">

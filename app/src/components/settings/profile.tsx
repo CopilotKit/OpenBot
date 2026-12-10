@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import { IconChevronRight } from "@/components/icons";
+import { IconChevronRight, IconUserCircle } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -16,6 +16,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { updateProfileNameMutationOptions } from "@/lib/auth/mutations";
@@ -108,6 +109,9 @@ export function NameRow() {
         render={<button onClick={() => setOpen(true)} type="button" />}
         size="sm"
       >
+        <ItemMedia variant="icon">
+          <IconUserCircle />
+        </ItemMedia>
         <ItemContent>
           <ItemTitle>Name</ItemTitle>
           <ItemDescription>{name || "Not set yet."}</ItemDescription>

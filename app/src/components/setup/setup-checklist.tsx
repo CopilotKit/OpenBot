@@ -1,6 +1,18 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
+import {
+  type Icon,
+  IconAppsAdd,
+  IconCheck,
+  IconCodeSquare,
+  IconDeviceDesktop,
+  IconListCheck,
+  IconMessages,
+  IconRefresh,
+  IconSparkles,
+} from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -8,10 +20,10 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { statusInk } from "@/components/ui/status-tint";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import { loadFailure } from "@/lib/load-failure";
@@ -21,7 +33,6 @@ import {
   type SetupRow,
   setupChecklistQueryOptions,
 } from "@/lib/setup/queries";
-import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
 const PRODUCT = appConfig.brand.productName;
@@ -68,8 +79,9 @@ export function SetupChecklist({
    */
   const checking = checklist.isFetching || recheck.isPending;
   const checkAgain = (
+    // Under the checks at their left edge, on a phone as on a desktop window, as the design draws it.
     <Button
-      className="self-center lg:self-start"
+      className="self-start"
       disabled={checking}
       onClick={() => {
         if (checklist.error) void checklist.refetch();
@@ -79,6 +91,7 @@ export function SetupChecklist({
       variant="ghost"
     >
       {checking ? "Checking…" : "Check again"}
+      <IconRefresh data-icon="inline-end" />
     </Button>
   );
 
@@ -178,21 +191,37 @@ export function memberSummaryOf(rows: SetupRow[]): string {
 }
 
 /** The pill's words and colours: done in success, a gap that blocks in destructive, everything else in warning. */
-function pillFor(row: SetupRow) {
+/** A row's status as the design draws it: a badge in the status's color, "Ready" with its check. */
+function pillFor(row: SetupRow): {
+  label: string;
+  variant: "success" | "warning" | "destructive";
+  ready?: boolean;
+} {
   if (row.status === "ready")
-    return {
-      label: "Ready",
-      tone: "bg-success/10 text-success",
-    };
+    return { label: "Ready", variant: "success", ready: true };
   if (row.status === "not_checked")
-    return {
-      label: "Not checked",
-      tone: statusInk.warning,
-    };
+    return { label: "Not checked", variant: "warning" };
   return {
     label: "Needs setup",
-    tone: row.required ? statusInk.destructive : statusInk.warning,
+    variant: row.required ? "destructive" : "warning",
   };
+}
+
+/**
+ * Each check's mark on its row's tile, as the design gives every row of Settings one. A check this
+ * build doesn't know yet takes the checklist's own.
+ */
+const CHECK_ICON: Record<string, Icon> = {
+  intelligence: IconCodeSquare,
+  model: IconSparkles,
+  computer: IconDeviceDesktop,
+  apps: IconAppsAdd,
+  chat: IconMessages,
+};
+
+function CheckIcon({ id }: { id: string }) {
+  const Glyph = CHECK_ICON[id] ?? IconListCheck;
+  return <Glyph />;
 }
 
 function SetupItem({
@@ -208,6 +237,9 @@ function SetupItem({
   const pill = member && !row.ready ? null : pillFor(row);
   return (
     <Item size="sm">
+      <ItemMedia variant="icon">
+        <CheckIcon id={row.id} />
+      </ItemMedia>
       <ItemContent className="min-w-0">
         {/* `line-clamp-none` makes the title a block, so the tag keeps its own space. */}
         <ItemTitle className="line-clamp-none [overflow-wrap:anywhere]">
@@ -223,19 +255,16 @@ function SetupItem({
         </ItemDescription>
       </ItemContent>
       {pill ? (
-        <ItemActions className="shrink-0 self-start">
-          <span
-            className={cn(
-              "text-xs rounded-full px-2 py-0.5 font-medium",
-              pill.tone,
-            )}
-          >
+        <ItemActions className="shrink-0">
+          <Badge variant={pill.variant}>
+            {pill.ready ? <IconCheck data-icon="inline-start" /> : null}
             {pill.label}
-          </span>
+          </Badge>
         </ItemActions>
       ) : null}
       {!row.ready && row.fix ? (
-        <ItemFooter>
+        // Under the words, past the tile, so the fix reads as the row's own.
+        <ItemFooter className="pl-14">
           <Fix fix={row.fix} openPage={openPage} />
         </ItemFooter>
       ) : null}
