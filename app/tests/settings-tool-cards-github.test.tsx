@@ -409,7 +409,7 @@ test("a save asks in a person's words, and says so when it replaces a branch's h
   );
   expect(
     approvalPhrase({ toolRef: "tracker/github_issues_sync", scope: "tracker" }),
-  ).toBe("sync GitHub issues on Tracker");
+  ).toBe("sync GitHub issues on tracker");
   // A name with a capital inside keeps it at the start of a sentence's clause; a plain word doesn't.
   expect(lowerFirst("GitHub issues")).toBe("GitHub issues");
   expect(lowerFirst("GraphQL query")).toBe("GraphQL query");
