@@ -13,12 +13,21 @@
  * Each is read here by what it carries rather than by class, so a wrapped one reads the same.
  */
 
+import { MODEL_WINDOW_TOO_SMALL as MODEL_WINDOW_TOO_SMALL_CODE } from "../../shared/context-overflow.ts";
+
 export const MODEL_REFUSED = "OPENBOT_MODEL_REFUSED";
 export const MODEL_AUTH_REQUIRED = "OPENBOT_MODEL_AUTH_REQUIRED";
 export const MODEL_BILLING = "OPENBOT_MODEL_BILLING";
 export const MODEL_UNREACHABLE = "OPENBOT_MODEL_UNREACHABLE";
 /** The request was still too long after every way of making room: the latest message is. */
 export const MODEL_MESSAGE_TOO_LONG = "OPENBOT_MODEL_MESSAGE_TOO_LONG";
+
+/**
+ * The request can't fit the model however much room is made: what every request carries is past the
+ * limit the provider named (shared/context-overflow.ts). Carries the provider's own words, numbers
+ * and all; the server says the rest.
+ */
+export const MODEL_WINDOW_TOO_SMALL = MODEL_WINDOW_TOO_SMALL_CODE;
 
 /** What a person reads when a run fails for a reason that is not the provider's. */
 export const RUN_FAILED =
@@ -61,6 +70,20 @@ export class MessageTooLongError extends Error {
   constructor(words: string) {
     super(words || "The request is too long for the model.");
     this.name = "MessageTooLongError";
+  }
+}
+
+/**
+ * The provider refused the request as too big, and what every request carries (the instructions and
+ * the tools, or an account's per-minute cap below any request) is already past its limit, so no room
+ * made in the conversation can fit it. Ended at once rather than cleared harder three times, as
+ * Claude Code says "compacting cannot make it fit" instead of compacting. Carries the provider's own
+ * words.
+ */
+export class WindowTooSmallError extends Error {
+  constructor(words: string) {
+    super(words || "The request is too large for the model.");
+    this.name = "WindowTooSmallError";
   }
 }
 
@@ -401,6 +424,13 @@ export function runFailure(
       return {
         message: link.message,
         code: MODEL_MESSAGE_TOO_LONG,
+        category: "invalid_request",
+      };
+    }
+    if (link instanceof WindowTooSmallError) {
+      return {
+        message: link.message,
+        code: MODEL_WINDOW_TOO_SMALL_CODE,
         category: "invalid_request",
       };
     }

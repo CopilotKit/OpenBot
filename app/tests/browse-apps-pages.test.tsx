@@ -235,6 +235,8 @@ const popularReads = [
     new URLSearchParams({
       source: "directory",
       limit: "50",
+      // And the apps this OpenBot can't connect, listed last as Not available.
+      unavailable: "true",
       search: name,
     }).toString(),
 );
@@ -258,7 +260,10 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
             const shownAfter = Date.now() - started;
             // One request, one page, and the count of the whole directory.
             expect((await reads(page)).sort()).toEqual(
-              [...popularReads, "?source=directory&limit=50"].sort(),
+              [
+                ...popularReads,
+                "?source=directory&limit=50&unavailable=true",
+              ].sort(),
             );
             expect(shownAfter).toBeLessThan(FIRST_PAGE_MS);
             expect((await rows(page)).length).toBe(50);
@@ -288,7 +293,9 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
               (query) => !query.includes("search="),
             );
             expect(read.length).toBeGreaterThanOrEqual(2);
-            expect(read[1]).toMatch(/^\?source=directory&limit=50&cursor=/);
+            expect(read[1]).toMatch(
+              /^\?source=directory&limit=50&unavailable=true&cursor=/,
+            );
             const twoPages = await rows(page);
             expect(twoPages.slice(0, 50)).toEqual(firstPage);
             expect(new Set(twoPages).size).toBe(twoPages.length);
@@ -307,7 +314,7 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
             await page.getByRole("button", { name: "Meetings" }).click();
             await page.getByText("900 apps").waitFor();
             expect((await reads(page)).slice(before)).toEqual([
-              "?source=directory&limit=50&search=meeting",
+              "?source=directory&limit=50&unavailable=true&search=meeting",
             ]);
             expect((await rows(page)).length).toBe(50);
           } finally {
@@ -332,8 +339,8 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
             expect((await reads(page)).sort()).toEqual(
               [
                 ...popularReads,
-                "?source=directory&limit=50",
-                "?source=directory&limit=50&search=app+1",
+                "?source=directory&limit=50&unavailable=true",
+                "?source=directory&limit=50&unavailable=true&search=app+1",
               ].sort(),
             );
             expect((await rows(page)).length).toBe(50);

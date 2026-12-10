@@ -696,6 +696,7 @@ const GALLERY_APP: AppAccess = {
   connect: "consent",
   state: "not_connected",
   unavailable: null,
+  cannotConnect: null,
   accountHolder: "you",
   asksFirst: false,
   granted: false,

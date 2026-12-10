@@ -2,7 +2,7 @@
 
 Start with [How OpenBot works](how-openbot-works.md): what a Bot has, and where you set each part for one Bot, every Bot or everyone. Then the root [README](../README.md), and these references:
 
-- [Using OpenBot](using-openbot.md): Home, writing to a Bot while it works, signing a Bot in to a site and signing it out, Back and the keyboard shortcuts, reporting a bug, importing from another assistant, and deleting your account.
+- [Using OpenBot](using-openbot.md): Home, writing to a Bot while it works, signing a Bot in to a site and signing it out, Back and the keyboard shortcuts, reporting a bug, saving code changes to GitHub, importing from another assistant, and deleting your account.
 - [Proactivity and the Chief of Staff](proactivity.md): Bots that tell you when something needs you, and one Bot that hears from all of them and brings you what needs you, every hour or on the schedule you choose.
 
 - [Architecture](architecture.md): services, ports, browser governance, computers, components, plugins, knowledge, and security boundaries.
