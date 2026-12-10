@@ -12,16 +12,20 @@ export const OTHER_INSTALL = "0b6d1f3e-7a42-4c55-8e21-3d9a1c7b4e60";
 /**
  * A ManagementAgent over a Kubernetes that keeps ConfigMaps as the API server does: apply replaces
  * the object's data, a merge patch merges into it (RFC 7386). Every other patch (the HelmRelease a
- * pause suspends) is recorded, so a test counts the commands that ran.
+ * pause suspends) is recorded, so a test counts the commands that ran. `serviceKey`: the raw
+ * public key of a real service the agent trusts instead of the harness's own (whose `sign` then
+ * signs nothing the agent accepts).
  */
-export async function commandHarness(installId = INSTALL) {
+export async function commandHarness(installId = INSTALL, serviceKey?: string) {
   const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
     "sign",
     "verify",
   ])) as CryptoKeyPair;
-  const publicKey = toBase64(
-    new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)),
-  );
+  const publicKey =
+    serviceKey ??
+    toBase64(
+      new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)),
+    );
   const maps = new Map<string, Record<string, string>>();
   const patches: unknown[] = [];
   const kube = {
