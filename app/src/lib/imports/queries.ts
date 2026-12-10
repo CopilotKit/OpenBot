@@ -38,6 +38,10 @@ export function isRunning(one: Pick<AssistantImport, "status">): boolean {
 /** How often a screen with an import still going asks again, while the server brings it in. */
 export const RUNNING_POLL_MS = 2000;
 
+function moving(one: Pick<AssistantImport, "status">): boolean {
+  return isRunning(one) && one.status !== "ready";
+}
+
 /** The person's imports, newest first, every page of them. Asked again while one is running. */
 export function importListQueryOptions() {
   return queryOptions({
@@ -52,7 +56,7 @@ export function importListQueryOptions() {
         return { items: page.items, nextCursor: page.nextCursor ?? null };
       }),
     refetchInterval: (query) =>
-      query.state.data?.some(isRunning) ? RUNNING_POLL_MS : false,
+      query.state.data?.some(moving) ? RUNNING_POLL_MS : false,
   });
 }
 
@@ -66,7 +70,7 @@ export function importQueryOptions(importId: string) {
         fallback: "Couldn't load this import.",
       }),
     refetchInterval: (query) =>
-      query.state.data && isRunning(query.state.data) ? RUNNING_POLL_MS : false,
+      query.state.data && moving(query.state.data) ? RUNNING_POLL_MS : false,
   });
 }
 

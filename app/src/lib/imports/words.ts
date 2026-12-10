@@ -131,7 +131,7 @@ export function statusSaid(one: AssistantImport, uploading?: number): string {
         ? `Uploading, ${uploading}%`
         : `Stopped at ${receivedPercent(one)}%. Add the same file again to carry on.`;
     case "ready":
-      return "Starting";
+      return "Not started";
     case "imported":
       return one.summary ? importedLine(one.summary) : "Imported.";
     case "failed":

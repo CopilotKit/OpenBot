@@ -103,7 +103,7 @@ describe("an import's own words", () => {
     expect(
       statusSaid({ ...WAITING, status: "receiving", receivedParts: [1] }),
     ).toBe("Stopped at 33%. Add the same file again to carry on.");
-    expect(statusSaid({ ...WAITING, status: "ready" })).toBe("Starting");
+    expect(statusSaid({ ...WAITING, status: "ready" })).toBe("Not started");
     expect(
       statusSaid({ ...WAITING, status: "imported", summary: SUMMARY }),
     ).toBe("12 new conversations, 3 updated, your custom instructions.");
