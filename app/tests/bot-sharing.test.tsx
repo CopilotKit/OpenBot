@@ -465,8 +465,9 @@ test("in OpenBot Desktop connected to OpenBot Cloud, Copy link copies the link o
     const user = userEvent.setup({ document });
     await user.click(await view.findByRole("button", { name: "Copy link" }));
     expect(await view.findByRole("button", { name: "Copied" })).toBeTruthy();
+    // Naming the organization the Bot is in, so it opens there for somebody working in another.
     expect(await navigator.clipboard.readText()).toBe(
-      "https://my.open.bot/channel/new?agent=expenses",
+      "https://my.open.bot/channel/new?agent=expenses&organization=default",
     );
   } finally {
     removeDesktopShell();

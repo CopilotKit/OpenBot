@@ -42,6 +42,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { statusWash } from "@/components/ui/status-tint";
 import { noteArtifactPinned, noteArtifactRenamed } from "@/lib/artifacts/live";
 import {
   type ArtifactNoticeTone,
@@ -664,7 +665,7 @@ export function ArtifactBuildWarnings({
   return (
     <section
       aria-label={`Built with ${count}`}
-      className="border-warning/30 border-t bg-warning/5 px-4 py-3"
+      className={cn("border-warning/30 border-t px-4 py-3", statusWash.warning)}
       data-slot="artifact-build-warnings"
     >
       <p className="flex items-center gap-1.5 font-medium text-warning text-xs">

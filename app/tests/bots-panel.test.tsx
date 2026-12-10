@@ -562,7 +562,7 @@ test("a Bot's conversations that fail to load say so, with Retry, never as none"
 
 test("the search narrows Bots by name, and says when none match", async () => {
   const { view, user } = renderPanel();
-  const search = await view.findByRole("textbox", { name: "Search Bots" });
+  const search = await view.findByRole("searchbox", { name: "Search Bots" });
   await user.type(search, "fin");
   await waitFor(() => expect(botRows(view)).toEqual(["Finance Ops"]));
   await user.type(search, "zzz");
@@ -609,7 +609,7 @@ test("the search lists the conversations that match under the Bots, naming their
   const { view, router, user } = renderPanel([], "/bots", {
     conversationSearchWords: true,
   });
-  const search = await view.findByRole("textbox", { name: "Search Bots" });
+  const search = await view.findByRole("searchbox", { name: "Search Bots" });
   expect(search.getAttribute("placeholder")).toBe(
     "Search Bots and conversations…",
   );
@@ -664,7 +664,7 @@ test("a search no Bot matches still lists the conversations that do, and says on
   const { view, user } = renderPanel([], "/bots", {
     conversationSearchWords: true,
   });
-  const search = await view.findByRole("textbox", { name: "Search Bots" });
+  const search = await view.findByRole("searchbox", { name: "Search Bots" });
   await user.type(search, "acme");
   expect(
     await view.findByRole("link", { name: /Hardware budget/ }),
@@ -694,7 +694,7 @@ test("a conversation search that failed says so with Retry, never as no conversa
   const { view, user } = renderPanel([], "/bots", {
     conversationSearchWords: true,
   });
-  const search = await view.findByRole("textbox", { name: "Search Bots" });
+  const search = await view.findByRole("searchbox", { name: "Search Bots" });
   await user.type(search, "acme");
   const group = (
     await view.findByRole("heading", { name: "Conversations" })

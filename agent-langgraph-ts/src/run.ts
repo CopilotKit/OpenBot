@@ -166,6 +166,7 @@ import {
   RECONNECTED,
   RECONNECTING,
   Retries,
+  type RunMode,
 } from "./retry.ts";
 import {
   signatureOf,
@@ -241,6 +242,11 @@ export type RunContext = {
    * always, but for a run the server retries itself (`openbotSendOnce`).
    */
   retries: boolean;
+  /**
+   * Whether anybody watches the run: one nobody watches (a routine, a task) waits out a provider's
+   * longer wait (`forwardedProps.openbotUnattended`, `shared/model-retry.ts`).
+   */
+  mode: RunMode;
   /**
    * A try that broke while it was writing a call was asked again: the half-written call is in the
    * caller's thread, and the run ends with a MESSAGES_SNAPSHOT that holds only what the step made.
@@ -716,7 +722,7 @@ async function answer(state: StateType, config: RunnableConfig) {
       )
     : new Map<number, string>();
   // This step's tries, and what it has put on the person's screen across them (`retry.ts`).
-  const tries = new Retries();
+  const tries = new Retries(run.mode);
   const carry: Carry = {
     messageId: randomUUID(),
     textOpen: false,
@@ -821,7 +827,18 @@ async function answer(state: StateType, config: RunnableConfig) {
       if (run.signal?.aborted) throw error;
       // A passing failure (a dropped connection, a server error, an overload, a passing 429): the
       // step is asked again after a wait, and the person sees "Reconnecting…" meanwhile.
-      const passing = run.retries ? passingFailure(error) : undefined;
+      /*
+       * Not a try that broke while it was writing a call. Claude Code doesn't re-run a request once a
+       * tool call has started; it keeps what was completed and continues the turn
+       * (code.claude.com/docs/en/errors, "Automatic retries"), and so does the built-in Bot
+       * (server `model-retry.ts`). The run ends here and the server carries it on from where it was,
+       * once, with the call left out (`run-carry-on.ts`). Asked again here instead, a call that broke
+       * the same way every time took ten tries and two and a half minutes before that carry-on: found
+       * in the live provider-errors journey, 2026-12-10.
+       */
+      const writingCall = carry.unfinished.length > 0;
+      const passing =
+        run.retries && !writingCall ? passingFailure(error) : undefined;
       const next = passing ? tries.next(passing) : undefined;
       if (passing && next) {
         await reconnect(run, carry, passing.kind, next, error);
@@ -1285,6 +1302,7 @@ export async function runAgent(
       emit,
       signal: options.signal,
       retries: !choice.sendOnce,
+      mode: props.openbotUnattended === true ? "unattended" : "attended",
       brokeMidCall: false,
       usage,
       log,

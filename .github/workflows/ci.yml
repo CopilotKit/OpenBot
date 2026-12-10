@@ -567,6 +567,7 @@ jobs:
             app/tests/organization-menu-names.test.tsx
             app/tests/playground-component-in-chat.test.tsx
             app/tests/skins-window-buttons.test.tsx
+            app/tests/status-fill-paint.test.tsx
             app/tests/task-report-chip.test.tsx
             app/tests/team-grants-screens-layout.test.tsx
             app/tests/team-models-screens-layout.test.tsx
@@ -815,6 +816,7 @@ jobs:
             app/tests/boot-screen.test.ts
             app/tests/bot-browser-sign-ins-layout.test.tsx
             app/tests/bot-file-links-browser.test.tsx
+            app/tests/bot-link-organization-browser.test.tsx
             app/tests/bot-long-instructions-layout.test.tsx
             app/tests/bot-not-synced-browser.test.tsx
             app/tests/bot-owner-lists-layout.test.tsx
@@ -877,6 +879,7 @@ jobs:
             app/tests/import-grok-steps-layout.test.tsx
             app/tests/import-repeat-presses-browser.test.tsx
             app/tests/import-screens-browser.test.tsx
+            app/tests/live-turn-memory.test.tsx
             app/tests/long-conversation-browser.test.tsx
             app/tests/long-names-layout.test.tsx
             app/tests/long-turn-reopen.test.tsx
@@ -934,6 +937,7 @@ jobs:
             app/tests/routines-tool-cards.test.tsx
             app/tests/run-ended-unheard-layout.test.tsx
             app/tests/run-refused-browser.test.tsx
+            app/tests/search-clear-browser.test.tsx
             app/tests/section-strip-routines.test.tsx
             app/tests/select-long-names-layout.test.tsx
             app/tests/select-scrolls-layout.test.tsx
@@ -957,6 +961,7 @@ jobs:
             app/tests/settings-tool-cards-proactivity-layout.test.tsx
             app/tests/settings-tool-cards-skills-layout.test.tsx
             app/tests/settings-tool-cards-usage-layout.test.tsx
+            app/tests/shared-bot-whose-account-layout.test.tsx
             app/tests/sidebar-current-row.test.tsx
             app/tests/sidebar-long-roster.test.tsx
             app/tests/sidebar-window-buttons.test.tsx
@@ -976,6 +981,7 @@ jobs:
             app/tests/stopped-turn-dismiss-browser.test.tsx
             app/tests/stopped-turn-return-browser.test.tsx
             app/tests/strip-version-layout.test.tsx
+            app/tests/subtask-endings-layout.test.tsx
             app/tests/table-export-browser.test.tsx
             app/tests/team-connections-directory-layout.test.tsx
             app/tests/teams-presses-at-once-browser.test.tsx

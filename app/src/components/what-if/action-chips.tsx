@@ -27,16 +27,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+import { InputGroupAddon } from "@/components/ui/input-group";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { SearchInput } from "@/components/ui/search-input";
 import { organizationMemberPagesQueryOptions } from "@/lib/organizations/queries";
 import { byToolMatch, toolMatches, toolName } from "@/lib/plugins/tool-words";
 import { cn } from "@/lib/utils";
@@ -582,39 +579,39 @@ function ToolPicker({
   }, [current]);
   return (
     <div className="flex flex-col gap-2">
-      <InputGroup className="h-8">
+      <SearchInput
+        aria-activedescendant={
+          current >= 0 ? `${id}-option-${current}` : undefined
+        }
+        aria-autocomplete="list"
+        aria-controls={`${id}-list`}
+        aria-expanded
+        aria-label="Search tools"
+        className="h-8"
+        onChange={(event) => {
+          setTyped(event.target.value);
+          setActive(0);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            if (shown.length === 0) return;
+            const step = event.key === "ArrowDown" ? 1 : -1;
+            setActive((current + step + shown.length) % shown.length);
+          } else if (event.key === "Enter") {
+            event.preventDefault();
+            const tool = shown[current];
+            if (tool) onChoose(tool.name);
+          }
+        }}
+        placeholder="Search tools"
+        role="combobox"
+        value={typed}
+      >
         <InputGroupAddon>
           <IconSearch />
         </InputGroupAddon>
-        <InputGroupInput
-          aria-activedescendant={
-            current >= 0 ? `${id}-option-${current}` : undefined
-          }
-          aria-autocomplete="list"
-          aria-controls={`${id}-list`}
-          aria-expanded
-          aria-label="Search tools"
-          onChange={(event) => {
-            setTyped(event.target.value);
-            setActive(0);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-              event.preventDefault();
-              if (shown.length === 0) return;
-              const step = event.key === "ArrowDown" ? 1 : -1;
-              setActive((current + step + shown.length) % shown.length);
-            } else if (event.key === "Enter") {
-              event.preventDefault();
-              const tool = shown[current];
-              if (tool) onChoose(tool.name);
-            }
-          }}
-          placeholder="Search tools"
-          role="combobox"
-          value={typed}
-        />
-      </InputGroup>
+      </SearchInput>
       <div
         aria-label="Tools"
         className="max-h-64 overflow-y-auto"

@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useId, useState } from "react";
+import { OwnAccountsNotice } from "@/components/bot-profile/own-accounts-notice";
 import {
   IconChevronRight,
   IconShare,
@@ -123,6 +124,10 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
 
   return (
     <>
+      {/* Whose account its apps use for the people it reaches: its owner's and admins' to know. */}
+      {agent.mine || isOrganizationAdmin(me?.role) ? (
+        <OwnAccountsNotice botId={agent.id} className="mt-6" />
+      ) : null}
       <PageSection title="Published">
         {unpublish.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">

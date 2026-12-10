@@ -329,7 +329,7 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
               .getByTestId("directory-app0000")
               .waitFor({ timeout: 15_000 });
             await page
-              .getByRole("textbox", { name: "Search apps" })
+              .getByRole("searchbox", { name: "Search apps" })
               .fill("app 1");
             await page
               .getByTestId("directory-app1000")

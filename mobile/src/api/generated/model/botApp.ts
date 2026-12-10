@@ -50,6 +50,11 @@ export interface BotApp {
   ownerGrants: BotAppOwnerGrants;
   /** Everything the Bot has of the app was given by its owner, who may take it back. */
   givenByOwner: boolean;
+  /**
+   * On this Bot shared with teammates, whose account a teammate's use of the app goes out on. own: each teammate's own account, asked first, which is what servers from 1.2.15 answer for every app on a person's own account. owner: the Bot owner's own account, kept for older servers, which answered it where an administrator gave the Bot the app and its owner had connected it; current servers never answer it. Null where the app doesn't use a person's own account. Answered whether or not the Bot is shared yet, so its owner can see it before sharing. Absent from servers before this field: read absent as unknown and say nothing. A later OpenBot may add values; read one you don't know as unknown.
+   * @nullable
+   */
+  teammatesUse?: string | null;
   /** When state is owner_grantable, giving the app starts with connecting the person's own account. False otherwise. */
   needsConnect: boolean;
   /**

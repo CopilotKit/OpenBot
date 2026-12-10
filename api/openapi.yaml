@@ -35885,7 +35885,7 @@ components:
           description: True locks the organization's apps down, false opens them (AppsSetting).
         takeBackWhatOpenGave:
           type: boolean
-          description: 'Sent with lockedDown true: also take back what OpenBot gave Bots by itself while the organization was open, which is a person''s connected apps on their own Bots and the apps that need no sign-in on every Bot. What an administrator or a Bot''s owner gave by hand stays. Recorded on the audit trail. Ignored with lockedDown false: open apps would give it all again.'
+          description: 'Sent with lockedDown true: also take back what OpenBot gave Bots by itself while the organization was open, which is a person''s connected apps on their own Bots and the apps that need no sign-in on every Bot. What an administrator or a Bot''s owner gave by hand stays, and so does every action left on a Bot whose actions on an app they changed by hand, such as through batchUpdateBotGrants. Recorded on the audit trail. Ignored with lockedDown false: open apps would give it all again.'
     InactiveComputersStopped:
       type: object
       required:
@@ -40776,7 +40776,7 @@ components:
           description: Who the account is at the app, such as an email address. Null where the app didn't say.
         label:
           type: string
-          description: What the person and their Bots call it, the identity or "account 2" where there is none.
+          description: What the person and their Bots call it, never a number or an id. The identity, such as "jordan (Acme)" or an email address; where the app named nobody, the app and the day it was connected, such as "Slack account connected Dec 9, 2026". Unique among the person's accounts at the app.
         isDefault:
           type: boolean
           description: Whether this is the account their Bots use when they name none.
@@ -41489,6 +41489,14 @@ components:
         givenByOwner:
           type: boolean
           description: Everything the Bot has of the app was given by its owner, who may take it back.
+        teammatesUse:
+          type:
+            - string
+            - 'null'
+          x-extensible-enum:
+            - owner
+            - own
+          description: 'On this Bot shared with teammates, whose account a teammate''s use of the app goes out on. own: each teammate''s own account, asked first, which is what servers from 1.2.15 answer for every app on a person''s own account. owner: the Bot owner''s own account, kept for older servers, which answered it where an administrator gave the Bot the app and its owner had connected it; current servers never answer it. Null where the app doesn''t use a person''s own account. Answered whether or not the Bot is shared yet, so its owner can see it before sharing. Absent from servers before this field: read absent as unknown and say nothing. A later OpenBot may add values; read one you don''t know as unknown.'
         needsConnect:
           type: boolean
           description: When state is owner_grantable, giving the app starts with connecting the person's own account. False otherwise.

@@ -15,6 +15,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { statusFill } from "@/components/ui/status-tint";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { CardLabel, CardRows, ChangeRows } from "./admin-card-parts";
@@ -286,7 +287,10 @@ function Raised({
 function PausedNotice({ why }: { why: string | null }) {
   return (
     <div
-      className="flex items-start gap-2.5 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2.5"
+      className={cn(
+        "flex items-start gap-2.5 rounded-lg border border-warning/30 px-3 py-2.5",
+        statusFill.warning,
+      )}
       role="status"
     >
       <IconPlayerPause className="mt-0.5 size-4 shrink-0 text-warning" />

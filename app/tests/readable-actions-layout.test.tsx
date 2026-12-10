@@ -412,7 +412,7 @@ const SCREENS: Screen[] = [
         page.getByRole("heading", { name: "Reads", exact: true }).waitFor(),
       async (page) => {
         await page
-          .getByRole("textbox", { name: "Search GitHub actions" })
+          .getByRole("searchbox", { name: "Search GitHub actions" })
           .fill("workflow run logs");
         await page
           .getByRole("heading", { name: "Reads", exact: true })
