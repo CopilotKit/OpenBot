@@ -106,13 +106,35 @@ export function asText(value: unknown): string {
   const text = textOf(value);
   const trimmed = text.trim();
   if (!trimmed.startsWith('"')) return text;
+  const known = text.length >= DECODED_FROM ? decoded.get(text) : undefined;
+  if (known !== undefined) return known;
+  let answer = text;
   try {
     const parsed: unknown = JSON.parse(trimmed);
-    return typeof parsed === "string" ? parsed : text;
+    if (typeof parsed === "string") answer = parsed;
   } catch {
-    return text;
+    // Not a JSON string after all: what arrived is what it says.
   }
+  if (text.length >= DECODED_FROM) {
+    if (decoded.size >= DECODED_KEPT) decoded.clear();
+    decoded.set(text, answer);
+  }
+  return answer;
 }
+
+/**
+ * THE LONG RESULTS ALREADY DECODED, BY WHAT ARRIVED. Every draw of a conversation reads each step's
+ * result again, several times over (whether it failed, was cut off, asks the person, which app it
+ * came from), and the SDK hands the screen a new copy of the conversation at every event, so the
+ * same result arrives as a new string each time. Decoding a long one is a whole parse and a new
+ * string of its length: following a long turn, the page decoded gigabytes a minute of results it had
+ * decoded already (`live-turn-memory.test.tsx`). Kept here, a result is decoded once. Only results
+ * of {@link DECODED_FROM} characters or more, where decoding costs more than finding it, and at most
+ * {@link DECODED_KEPT} of them, about the newest page's (`live-window.ts`): dropped together when full.
+ */
+const decoded = new Map<string, string>();
+const DECODED_FROM = 1_000;
+const DECODED_KEPT = 256;
 
 /**
  * The content inside the untrusted-content envelope, without the notice in front of it.
