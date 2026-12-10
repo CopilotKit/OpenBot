@@ -11,9 +11,18 @@ setCurrentOrganization("default");
  * them. The provider at the other end is the test's.
  */
 const saved: SaveVoiceSessionInput[] = [];
+/** How many provider events the call has received, so the test waits for them rather than a time. */
+let heard = 0;
 const session = new VoiceSession({
   channelId: "conversation-1",
-  connect: connectWebRtc,
+  connect: (options) =>
+    connectWebRtc({
+      ...options,
+      onEvent: (event) => {
+        heard += 1;
+        options.onEvent(event);
+      },
+    }),
   askAgent: async () => "Done",
   context: () => "user: Plan the Lisbon trip",
   onEnd: (call) => saved.push(call),
@@ -28,6 +37,7 @@ Object.assign(window, {
       return { phase, seconds, error: error?.message, muted };
     },
     saved: () => saved,
+    heard: () => heard,
   },
 });
 document.body.dataset.ready = "true";

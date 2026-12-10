@@ -165,6 +165,7 @@ type Window = {
     end(): void;
     state(): { phase: string; seconds: number; error?: string };
     saved(): { id: string; transcript: { role: string; text: string }[] }[];
+    heard(): number;
   };
 };
 
@@ -250,7 +251,9 @@ describe.skipIf(!asked)("a long voice call", () => {
             ),
           ],
         );
-        await page.waitForTimeout(200);
+        const heard = () =>
+          page.evaluate(() => (window as unknown as Window).voice.heard());
+        await until(async () => (await heard()) >= 2);
 
         await page.clock.fastForward("16:00");
         expect(await state()).toMatchObject({ phase: "connected" });
@@ -270,13 +273,14 @@ describe.skipIf(!asked)("a long voice call", () => {
         expect(await state()).toMatchObject({ phase: "connected" });
         expect((await state()).seconds).toBeGreaterThanOrEqual(51 * 60);
 
+        const before = await heard();
         await far.evaluate(
           (line) => {
             (window as unknown as Window).say(1, line);
           },
           said("u2", "user", "And a window seat"),
         );
-        await page.waitForTimeout(200);
+        await until(async () => (await heard()) > before);
         await page.evaluate(() => (window as unknown as Window).voice.end());
         const saved = await page.evaluate(() =>
           (window as unknown as Window).voice.saved(),
