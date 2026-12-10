@@ -3209,16 +3209,25 @@ describe("the rules name the jobs the workflows run", () => {
     ) as { dependencies?: Record<string, string> };
     const version = root.dependencies?.["playwright-core"];
     expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+    const pinned = new RegExp(
+      `^mcr\\.microsoft\\.com/playwright:v${version?.replaceAll(".", "\\.")}-noble@sha256:[0-9a-f]{64}$`,
+    );
     for (const job of [
       "app-browser",
       "app-browser-webkit",
       "app-browser-desktop",
     ]) {
-      expect(parsed.jobs[job]?.env?.PLAYWRIGHT_IMAGE ?? "").toMatch(
-        new RegExp(
-          `^mcr\\.microsoft\\.com/playwright:v${version?.replaceAll(".", "\\.")}-noble@sha256:[0-9a-f]{64}$`,
+      expect(parsed.jobs[job]?.env?.PLAYWRIGHT_IMAGE ?? "").toMatch(pinned);
+    }
+    // And every other place a workflow names the image (the changed tests, the release's tests).
+    for (const file of ["ci.yml", "publish-release.yml"]) {
+      const named = [
+        ...readFileSync(join(ROOT, ".github/workflows", file), "utf8").matchAll(
+          /PLAYWRIGHT_IMAGE: (\S+)/g,
         ),
-      );
+      ].map((match) => match[1]);
+      expect(named.length).toBeGreaterThan(0);
+      for (const image of named) expect(image ?? "").toMatch(pinned);
     }
   });
 
