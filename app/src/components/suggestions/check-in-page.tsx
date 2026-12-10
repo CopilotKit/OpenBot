@@ -8,6 +8,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { sayLookAnswer } from "@/components/proactivity/look-answer";
 import { DeleteRow } from "@/components/routines/delete-row";
 import { routinesOf } from "@/components/routines/new-routine-page";
 import {
@@ -268,7 +269,24 @@ export function CheckInPage({
                 onClick={() => {
                   // Bots can't run until a card is added: the dialog says why, in place of a run.
                   if (stopIfNeedsCard()) return;
-                  change.mutate({ setting, change: { kind: "run" } });
+                  // What it answered is a toast, as every Look now's is: a look under way opens.
+                  change.mutate(
+                    { setting, change: { kind: "run" } },
+                    {
+                      onSuccess: (answer) => {
+                        if (answer)
+                          sayLookAnswer(answer, () => {
+                            if (answer.look)
+                              void navigate({
+                                to: "/channel/$channelId",
+                                params: {
+                                  channelId: answer.look.conversationId,
+                                },
+                              });
+                          });
+                      },
+                    },
+                  );
                 }}
                 type="button"
               />

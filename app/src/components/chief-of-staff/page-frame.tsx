@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import { NeedsYouCount } from "@/components/bot-profile/attention";
 import { IconEye, IconSettings } from "@/components/icons";
@@ -9,6 +9,10 @@ import {
   SidebarToggle,
   useSidebarToggleVisible,
 } from "@/components/layout/sidebar-toggle";
+import {
+  sayLookAnswer,
+  sayLookFailed,
+} from "@/components/proactivity/look-answer";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -154,50 +158,60 @@ export function useChiefOfStaff() {
 
 /** Look now and Settings, the header's two actions. */
 function HeaderActions({ chief }: { chief: Configured | null }) {
-  const look = useMutation(lookNowMutationOptions(queryClient));
+  const look = useLookNow();
   const running = chief?.lastRun?.outcome === "running";
+  /*
+   * Nothing is said under the buttons: what Look now answers is a toast (`sayLookAnswer`), so the
+   * header never moves. A look already running is the look the person wants: pressing opens it in
+   * Chat, here and when the server finds one this page didn't know of yet.
+   */
   return (
-    <div className="flex flex-col items-end gap-1">
-      <div className="flex items-center gap-2">
-        <Button
-          aria-label="Chief of Staff settings"
-          render={(props) => <Link to="/chief-of-staff/settings" {...props} />}
-          size="lg"
-          variant="outline"
-        >
-          <IconSettings />
-          <span className="max-sm:sr-only">Settings</span>
-        </Button>
-        <Button
-          data-look-now
-          disabled={!chief || look.isPending || running}
-          onClick={() => {
-            if (chief) look.mutate(chief.checkInId);
-          }}
-          size="lg"
-        >
-          <IconEye />
-          {look.isPending ? "Starting…" : running ? "Looking…" : "Look now"}
-        </Button>
-      </div>
-      {/* A look the server skipped says why, in its own sentence; a failure says what failed. */}
-      {look.error ? (
-        <p
-          className="max-w-64 text-right text-destructive text-xs"
-          role="alert"
-        >
-          {failureSaid(look.error)}
-        </p>
-      ) : look.data && !look.data.queued && look.data.why ? (
-        <p
-          className="max-w-64 text-right text-muted-foreground text-xs"
-          role="status"
-        >
-          {look.data.why}
-        </p>
-      ) : null}
+    <div className="flex items-center gap-2">
+      <Button
+        aria-label="Chief of Staff settings"
+        render={(props) => <Link to="/chief-of-staff/settings" {...props} />}
+        size="lg"
+        variant="outline"
+      >
+        <IconSettings />
+        <span className="max-sm:sr-only">Settings</span>
+      </Button>
+      <Button
+        data-look-now
+        disabled={!chief || look.isPending}
+        onClick={() => {
+          if (!chief) return;
+          if (running) look.open();
+          else look.press(chief.checkInId);
+        }}
+        size="lg"
+      >
+        <IconEye />
+        {look.isPending ? "Starting…" : running ? "Looking…" : "Look now"}
+      </Button>
     </div>
   );
+}
+
+/**
+ * Look now for the Chief of Staff, wherever it is pressed: its answer said in a toast, and a look
+ * already under way opened in Chat, its conversation.
+ */
+export function useLookNow() {
+  const navigate = useNavigate();
+  const look = useMutation(lookNowMutationOptions(queryClient));
+  const open = () => {
+    void navigate({ to: "/chief-of-staff" });
+  };
+  return {
+    isPending: look.isPending,
+    open,
+    press: (checkInId: string) =>
+      look.mutate(checkInId, {
+        onSuccess: (answer) => sayLookAnswer(answer, open),
+        onError: sayLookFailed,
+      }),
+  };
 }
 
 /** The sentence, and the status line under it once there is a Chief of Staff. */

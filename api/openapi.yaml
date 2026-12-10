@@ -12054,7 +12054,7 @@ paths:
         - Check-ins
       operationId: runCheckIn
       summary: Run a check-in now
-      description: Have the Bot check in now. The answer says whether it was queued, or skipped at once for the reason a scheduled check-in would have been skipped anyway. Refused when one is running already, or one ran in the last ten minutes.
+      description: Have the Bot check in now. The answer says whether it was queued, or skipped at once for the reason a scheduled check-in would have been skipped anyway. When one is running already, none more starts and the answer gives that one (`look`), to watch; when one ran in the last ten minutes, it gives that one, to read, and says when to look again.
       security:
         - webSession: []
         - appOAuth:
@@ -43917,7 +43917,7 @@ components:
           description: Its name, as a person reads it.
     NotificationSettings:
       type: object
-      description: 'Where a person''s updates go, for every one of their Bots at once. progress: replies and results from work they weren''t watching. decision: approvals a Bot needs before it acts. question: what a Bot asked and waits on. attention: what their Bots'' check-ins found, at most once an hour, every Bot in one message. appAccessRequest, for an admin: someone in the organization asked for access to an app.'
+      description: 'Where a person''s updates go, for every one of their Bots at once. progress: replies and results from work they weren''t watching. decision: approvals a Bot needs before it acts. question: what a Bot asked and waits on. attention: what their Bots'' check-ins found, every Bot in one message. appAccessRequest, for an admin: someone in the organization asked for access to an app.'
       required:
         - routing
         - appAccessRequestChannels
@@ -44700,6 +44700,28 @@ components:
         enabled:
           type: boolean
           description: False pauses it; true resumes it.
+    CheckInRunLook:
+      type: object
+      description: The look Run now gave the person instead of starting one, the one already running or the one that ran in the last ten minutes, to open in its conversation.
+      required:
+        - runId
+        - startedAt
+        - conversationId
+        - running
+      properties:
+        runId:
+          type: string
+          description: The look's run.
+        startedAt:
+          type: string
+          format: date-time
+          description: When it started.
+        conversationId:
+          type: string
+          description: The conversation it looks in, where it can be watched or read.
+        running:
+          type: boolean
+          description: Whether it is still running.
     CheckInRunAnswer:
       type: object
       description: 'What Run now did: queued, or skipped at once with the reason and its sentence.'
@@ -44713,7 +44735,9 @@ components:
           $ref: '#/components/schemas/CheckInSkipReason'
         why:
           type: string
-          description: Why it was skipped, in one sentence. Present when skipped.
+          description: Why none was queued, in one sentence for the person. Present when skipped, and with `look`.
+        look:
+          $ref: '#/components/schemas/CheckInRunLook'
     CheckInItemOriginBot:
       type: object
       description: A Bot an item came from.

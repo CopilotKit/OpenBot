@@ -64,7 +64,8 @@ A Bot's own Routines page keeps its rows, every one the same sentence in four pa
 
 - **What** it is: the routine's instruction, the goal's title, or what the Bot's proactive check watches.
 - **Starts**: a routine's schedule; for a goal, the routines that run it and the events that wake
-  it, or when you ask; for a proactive check, at most once an hour.
+  it, or when you ask; for a proactive check, its **How often**, or its Chief of Staff's schedule
+  when it reports to one.
 - **Does**: whether it acts, or only tells you.
 - **Until**: until you stop it, or, for a goal, the outcome that completes it.
 

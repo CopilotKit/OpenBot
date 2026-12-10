@@ -310,6 +310,7 @@ export * from "./checkInPause";
 export * from "./checkInPauseAnswer";
 export * from "./checkInResponse";
 export * from "./checkInRunAnswer";
+export * from "./checkInRunLook";
 export * from "./checkInSkipReason";
 export * from "./checkInUsage";
 export * from "./checkInUsageDays";

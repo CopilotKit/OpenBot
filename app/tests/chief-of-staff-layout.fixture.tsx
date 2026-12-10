@@ -22,6 +22,7 @@ import { CheckInRoutePage } from "@/components/suggestions/check-in-page";
 import { SuggestionRow } from "@/components/suggestions/suggestion-row";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { Toaster } from "@/components/ui/toast";
 import { authKeys } from "@/lib/auth/queries";
 import { NextStepCard } from "@/lib/copilot/next-step-tool";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -656,6 +657,21 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (path.endsWith("/people/me/proactivity/usage"))
     return Response.json(USAGE);
   if (path.endsWith("/people/me/morning-brief")) return Response.json(BRIEF);
+  // Look now: one already running (`look-running`), or one that ran minutes ago (`look-recent`).
+  if (path.endsWith("/check-ins/chk_cos/run"))
+    return Response.json({
+      queued: false,
+      why:
+        view === "look-running"
+          ? "Already looking, started 1 minute ago."
+          : "Looked 3 minutes ago. You can look again in 7 minutes.",
+      look: {
+        runId: "run_look",
+        startedAt: new Date().toISOString(),
+        conversationId: "ch_1",
+        running: view === "look-running",
+      },
+    });
   if (path.endsWith("/check-ins/chk_cos/event-wake-ups"))
     return Response.json({ eventWakeUps: WAKE_UPS, nextCursor: null });
   if (path === PREFERENCES_PATH)
@@ -828,6 +844,8 @@ const rootRoute = createRootRoute({ component: Outlet });
 const routes = [
   screen("/channel/$channelId", Column),
   screen("/chief-of-staff/tasks", TasksRoute.options.component),
+  // Chat, where a look already running is opened.
+  screen("/chief-of-staff", () => <p data-slot="cos-chat">Chat</p>),
   screen("/chief-of-staff/made", MadeRoute.options.component),
   screen("/chief-of-staff/settings", SettingsRoute.options.component),
   screen("/chief-of-staff/settings/schedule", ScheduleRoute.options.component),
@@ -865,6 +883,8 @@ const START: Record<string, string> = {
   column: "/channel/ch_1",
   tasks: "/chief-of-staff/tasks",
   "tasks-empty": "/chief-of-staff/tasks",
+  "look-recent": "/chief-of-staff/tasks",
+  "look-running": "/chief-of-staff/tasks",
   made: "/chief-of-staff/made",
   "made-empty": "/chief-of-staff/made",
   settings: "/chief-of-staff/settings",
@@ -891,5 +911,6 @@ if (root)
   createRoot(root).render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router as never} />
+      <Toaster />
     </QueryClientProvider>,
   );

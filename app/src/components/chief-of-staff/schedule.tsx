@@ -112,6 +112,6 @@ export function HowOftenSelect({
   );
 }
 
-/** "Looks every hour.", "Looks twice a day.": the settings row's words for a schedule. */
+/** The settings row's words for the person's schedule: "Looks every 4 hours." */
 export const looksLine = (minutes: number) =>
   `Looks ${intervalLabel(minutes).toLowerCase()}.`;

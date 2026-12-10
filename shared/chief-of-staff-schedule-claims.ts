@@ -16,11 +16,11 @@
  */
 import { CHIEF_OF_STAFF_DEFAULT } from "./chief-of-staff-schedule";
 
-const INTERVAL = String.raw`every hour|hourly|every \d+ hours|every four hours|twice a day|once a day|every \d+ minutes`;
+const INTERVAL = String.raw`every hour|hourly|every \d+ hours|every four hours|twice a day|once a day|every \d+ minutes|(?:at most )?once an hour`;
 
 /** An interval, then what ties it to the default. */
 const INTERVAL_THEN_MARK = new RegExp(
-  String.raw`\b(${INTERVAL})\s*(?:\((?:the )?default\)|by default\b|unless\b|when (?:none|nothing|nobody)\b|,?\s*or on (?:the|a) schedule (?:you|they) choose)`,
+  String.raw`\b(${INTERVAL})\s*(?:\((?:the )?default\)|,\s*the default\)|by default\b|unless\b|when (?:none|nothing|nobody)\b|,?\s*or on (?:the|a) schedule (?:you|they) choose)`,
   "gi",
 );
 
@@ -37,7 +37,13 @@ const BRIEF_TIME =
 /** An interval's words as minutes. */
 function minutesOf(words: string): number {
   const said = words.toLowerCase();
-  if (said === "every hour" || said === "hourly") return 60;
+  if (
+    said === "every hour" ||
+    said === "hourly" ||
+    said === "once an hour" ||
+    said === "at most once an hour"
+  )
+    return 60;
   if (said === "every four hours") return 240;
   if (said === "twice a day") return 720;
   if (said === "once a day") return 1440;
@@ -52,15 +58,33 @@ const DEFAULT_BRIEF = CHIEF_OF_STAFF_DEFAULT.briefTime.split(":").map(Number);
 
 /** Markdown, code quotes and line breaks out, so a sentence reads as a person reads it. */
 function plain(text: string): string {
-  return text
-    .replace(/\*\*|__|`/g, "")
-    .replace(/"\s*\+\s*"/g, "")
-    .replace(/\s+/g, " ");
+  return (
+    text
+      // A line break inside JSON (a tool's description, stringified) is the two characters \n.
+      .replace(/\\n/g, " ")
+      .replace(/\*\*|__|`/g, "")
+      .replace(/"\s*\+\s*"/g, "")
+      .replace(/\s+/g, " ")
+  );
 }
+
+/**
+ * How often it looks or tells the person, said outright: "Your Bots check what they can read and tell
+ * you when something needs you, at most once an hour", "brings them what needs them, every hour".
+ * Found on the test box (Proactivity 2, 10 Dec 2026): Settings said "at most once an hour" under
+ * Proactivity while the Chief of Staff's Schedule said every 4 hours, because the row wrote a cadence
+ * of its own. A sentence that names two or more intervals is a list of the choices, and claims none.
+ */
+const HOW_OFTEN = new RegExp(
+  String.raw`\b(?:looks?|looking|checks?|checking|tells?|brings?|found|reads?)\b[^.;:]{0,90}?\b(${INTERVAL})\b`,
+  "gi",
+);
+const ANY_INTERVAL = new RegExp(String.raw`\b(${INTERVAL})\b`, "gi");
 
 /** The sentences of `text`. */
 function sentences(text: string): string[] {
-  return plain(text).split(/(?<=[.!?])\s+/);
+  // A sentence ends in code too, inside its quotes: `"... waiting on.",` then the next string.
+  return plain(text).split(/(?<=[.!?]["'`]?[,;)]?)\s+/);
 }
 
 /**
@@ -71,7 +95,16 @@ export function wrongDefaultClaims(text: string): string[] {
   const wrong: string[] = [];
   for (const sentence of sentences(text)) {
     if (/\bbefore\b/i.test(sentence)) continue;
-    for (const pattern of [INTERVAL_THEN_MARK, MARK_THEN_INTERVAL])
+    const named = new Set(
+      [...sentence.matchAll(ANY_INTERVAL)].map((match) =>
+        minutesOf(match[1] as string),
+      ),
+    );
+    const patterns =
+      named.size > 1
+        ? [INTERVAL_THEN_MARK, MARK_THEN_INTERVAL]
+        : [INTERVAL_THEN_MARK, MARK_THEN_INTERVAL, HOW_OFTEN];
+    for (const pattern of patterns)
       for (const match of sentence.matchAll(pattern))
         if (
           minutesOf(match[1] as string) !==
