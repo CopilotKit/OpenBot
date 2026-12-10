@@ -186,7 +186,7 @@ test("a second sync with nothing new uploads nothing and does not invalidate", (
   expect(
     again.filter((call) => call.startsWith("gh release download")),
   ).toEqual([
-    "gh release download v0.3.0 -R CopilotKit/OpenBot --pattern latest.json --dir " +
+    "gh release download v0.3.0 --clobber -R CopilotKit/OpenBot --pattern latest.json --dir " +
       (again
         .find((call) => call.startsWith("gh release download"))
         ?.split(" --dir ")[1] ?? ""),
@@ -273,8 +273,12 @@ test("the mirrored feed names this address for each download it mirrors, and not
     "OpenBot_0.3.0_x64-setup.exe",
     "OpenBot-darwin-aarch64.app.tar.gz",
   ]) {
-    const checked = calls.indexOf(
-      `curl --silent --head --output /dev/null --write-out %{http_code} ${mirror}/${file}`,
+    // The mirror is asked for each download (a HEAD), with whatever retry flags curl carries.
+    const checked = calls.findIndex(
+      (call) =>
+        call.startsWith("curl ") &&
+        call.includes("--head") &&
+        call.endsWith(` ${mirror}/${file}`),
     );
     expect(checked).toBeGreaterThan(put(`releases/v0.3.0/${file}`));
     expect(checked).toBeLessThan(feedPut);
@@ -661,8 +665,11 @@ test("a rollout puts a stable release's signed installers and feed under rollout
   // The feed goes up last, after every download it names answered.
   expect(puts(fake).at(-1)).toBe("rollout/v0.4.0/latest.json");
   expect(
-    calls.indexOf(
-      `curl --silent --head --output /dev/null --write-out %{http_code} ${mirror}/OpenBot-darwin-aarch64.app.tar.gz`,
+    calls.findIndex(
+      (call) =>
+        call.startsWith("curl ") &&
+        call.includes("--head") &&
+        call.endsWith(` ${mirror}/OpenBot-darwin-aarch64.app.tar.gz`),
     ),
   ).toBeGreaterThan(-1);
   expect(fake.invalidations()).toEqual([

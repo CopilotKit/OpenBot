@@ -100,4 +100,4 @@ jobs:
           fi
           text="${LINE:-Model lifecycle check failed before it could say which model.} $RUN"
           jq -n --arg text "$text" '{text: $text}' |
-            curl --fail --silent --show-error --retry 3 -H 'content-type: application/json' --data-binary @- "$WEBHOOK"
+            curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 --fail --silent --show-error -H 'content-type: application/json' --data-binary @- "$WEBHOOK"

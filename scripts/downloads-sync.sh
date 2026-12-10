@@ -224,7 +224,7 @@ if [ -n "$served" ]; then
   # URL, so every signature stays as the signing run wrote it. The release's own latest.json is
   # left as it is. It is compared and uploaded by the SHA-256 of what this run wrote, and last.
   feed="$work/assets/latest.json"
-  gh release download "$tag" -R "$GITHUB_REPOSITORY" --pattern latest.json --dir "$work/assets"
+  bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$tag" --clobber -R "$GITHUB_REPOSITORY" --pattern latest.json --dir "$work/assets"
   if [ "$(openssl dgst -sha256 -binary "$feed" | od -An -v -tx1 | tr -d ' \n')" != "$(digest latest.json)" ]; then
     echo "::error::latest.json downloaded from $tag does not match the digest GitHub reports for it. Nothing was mirrored."
     exit 1
@@ -298,7 +298,7 @@ for key in "${uploads[@]}"; do
   asset="$(awk -F '\t' -v key="$key" '$1 == key { print $2 }' "$plan")"
   sha="$(awk -F '\t' -v key="$key" '$1 == key { print $3 }' "$plan")"
   if [ ! -f "$work/assets/$asset" ]; then
-    gh release download "$tag" -R "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$work/assets"
+    bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$tag" --clobber -R "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$work/assets"
   fi
   got="$(openssl dgst -sha256 -binary "$work/assets/$asset" | od -An -v -tx1 | tr -d ' \n')"
   if [ "$got" != "$sha" ]; then
@@ -314,7 +314,7 @@ check_feed() {
   local url code attempt
   for url in ${feed_urls[@]+"${feed_urls[@]}"}; do
     for attempt in 1 2 3; do
-      code="$(curl --silent --head --output /dev/null --write-out '%{http_code}' "$url" || true)"
+      code="$(curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 --silent --head --output /dev/null --write-out '%{http_code}' "$url" || true)"
       if [ "$code" = 200 ]; then break; fi
       if [ "$attempt" = 3 ]; then
         echo "::error::$url answers $code, so latest.json, which names it, was not uploaded."

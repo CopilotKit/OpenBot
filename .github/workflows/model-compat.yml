@@ -384,4 +384,4 @@ jobs:
           if [ "$LOCK" != "success" ]; then parts+=("refreshing the lock failed ($LOCK)."); fi
           text="Daily model check: ${parts[*]} $RUN"
           jq -n --arg text "$text" '{text: $text}' |
-            curl --fail --silent --show-error --retry 3 -H 'content-type: application/json' --data-binary @- "$WEBHOOK"
+            curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 --fail --silent --show-error -H 'content-type: application/json' --data-binary @- "$WEBHOOK"

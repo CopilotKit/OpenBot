@@ -284,7 +284,7 @@ jobs:
           archive="$RUNNER_TEMP/oasdiff.tar.gz"
           # Retried on any error: github.com's release downloads answered some runs HTTP 618, which
           # curl's plain --retry does not count as transient, and failed the job on 30 November.
-          curl -fsSL --retry 5 --retry-all-errors -o "$archive" "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 -o "$archive" "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
           echo "${OASDIFF_SHA256}  $archive" | sha256sum -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP" oasdiff
       # Held to the base branch as it is when this runs (fetched now, not the pull request's base
@@ -315,7 +315,7 @@ jobs:
       - name: The published releases
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
+        run: bash scripts/retry.sh gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
       # The spec of every release whose apps this tree's server still serves (scripts/support-window.ts
       # held-releases): each release of the last 12 months at or below this tree's version, and the
       # last release even once it has aged out, so a fix on a release branch is held to its own line.
@@ -1511,7 +1511,7 @@ jobs:
             *) echo "no pinned Compose v2.24.5 for $(uname -m)" >&2; exit 1 ;;
           esac
           compose="$RUNNER_TEMP/docker-compose-2.24.5"
-          curl -fsSL --retry 5 --retry-all-errors -o "$compose" "https://github.com/docker/compose/releases/download/v2.24.5/docker-compose-linux-$arch"
+          curl -fsSL --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 -o "$compose" "https://github.com/docker/compose/releases/download/v2.24.5/docker-compose-linux-$arch"
           echo "$sum  $compose" | sha256sum -c -
           chmod +x "$compose"
           "$compose" version

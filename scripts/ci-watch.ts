@@ -79,6 +79,7 @@ import {
   watchedBudgets,
   writeLedger,
 } from "./ci-budget";
+import { fetchWithRetry } from "./fetch-retry";
 
 export {
   type Budgets,
@@ -242,7 +243,7 @@ async function jobLog(repository: string, jobId: number): Promise<string> {
     Bun.spawnSync(["gh", "auth", "token"]).stdout.toString().trim();
   // GITHUB_API_URL is the Actions runner's own name for GitHub's API.
   const api = process.env.GITHUB_API_URL ?? "https://api.github.com";
-  const response = await fetch(
+  const response = await fetchWithRetry(
     `${api}/repos/${repository}/actions/jobs/${jobId}/logs`,
     {
       headers: {

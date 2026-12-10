@@ -86,7 +86,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           names="$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
           if grep -qxF security-floor.json <<<"$names"; then
-            gh release download "$tag" -R "$GITHUB_REPOSITORY" --pattern security-floor.json --dir "$RUNNER_TEMP/published"
+            bash scripts/retry.sh gh release download "$tag" --clobber -R "$GITHUB_REPOSITORY" --pattern security-floor.json --dir "$RUNNER_TEMP/published"
           fi
       - name: Sign
         env:
