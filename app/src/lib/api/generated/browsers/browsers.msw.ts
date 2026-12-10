@@ -6,6 +6,8 @@ import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 
 import type {
   BotBrowser,
+  BotBrowserSignIns,
+  BotBrowserSignOutRequest,
   BrowserNarrationRequest,
   BrowserNarrationTaken,
   BrowserNavigateRequest,
@@ -147,6 +149,21 @@ export const getClearBotBrowserResponseMock = (): BotBrowser => ({
   mine: true,
   recordingIsMine: true,
 });
+
+export const getListBotBrowserSignInsResponseMock = (): BotBrowserSignIns => ({
+  signIns: [
+    { site: "https://admin.example.com", signedInAt: "2026-12-08T17:02:53Z" },
+    { site: "https://app.hubspot.com", signedInAt: "2026-12-01T09:14:00Z" },
+  ],
+});
+
+export const getSignOutOfBotBrowserSiteResponseMock =
+  (): BotBrowserSignIns => ({
+    signIns: [
+      { site: "https://admin.example.com", signedInAt: "2026-12-08T17:02:53Z" },
+      { site: "https://app.hubspot.com", signedInAt: "2026-12-01T09:14:00Z" },
+    ],
+  });
 
 export const getGetPersonBrowserResponseMock = (): PersonBrowser => ({
   open: true,
@@ -505,6 +522,75 @@ export const getClearBotBrowserMockHandler = (
   );
 };
 
+export const getListBotBrowserSignInsMockHandler = (
+  overrideResponse?:
+    | BotBrowserSignIns
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<BotBrowserSignIns> | BotBrowserSignIns),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/computers/:botId/browser/sign-ins",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListBotBrowserSignInsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getSignOutOfBotBrowserSiteMockHandler = (
+  overrideResponse?:
+    | BotBrowserSignIns
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; botId: string },
+            BotBrowserSignOutRequest
+          >
+        >[0],
+      ) => Promise<BotBrowserSignIns> | BotBrowserSignIns),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; botId: string },
+    BotBrowserSignOutRequest
+  >(
+    "*/api/v2/organizations/:organizationId/computers/:botId/browser/sign-ins/sign-out",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; botId: string },
+          BotBrowserSignOutRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSignOutOfBotBrowserSiteResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGetPersonBrowserMockHandler = (
   overrideResponse?:
     | PersonBrowser
@@ -757,6 +843,8 @@ export const getBrowsersMock = () => [
   getRecordInBotBrowserMockHandler(),
   getNarrateInBotBrowserMockHandler(),
   getClearBotBrowserMockHandler(),
+  getListBotBrowserSignInsMockHandler(),
+  getSignOutOfBotBrowserSiteMockHandler(),
   getGetPersonBrowserMockHandler(),
   getOpenPersonBrowserMockHandler(),
   getChangePersonBrowserTabsMockHandler(),

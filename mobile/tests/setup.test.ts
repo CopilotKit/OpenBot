@@ -16,6 +16,7 @@ import type {
 import {
   aiConnectMode,
   askSetupFacts,
+  asksForModel,
   CONNECT_YOUR_AI_ROUTE,
   connectAiRouteFor,
   connectionInput,
@@ -282,13 +283,47 @@ test("a key form sends what the API asks for, and nothing while it is missing so
   });
 });
 
+/*
+ * Atai's report: adding Google asked for a model name above the key. The picker offers every model a named provider
+ * lists, so its key is all the form asks for, and the request carries the preset's model.
+ */
+test("a named provider's key asks for no model name; only an address of the person's own does", () => {
+  expect(PHONE_PROVIDERS.filter(asksForModel).map((one) => one.id)).toEqual([
+    "openai-compatible",
+  ]);
+  for (const named of PHONE_PROVIDERS.filter((one) => one.preset)) {
+    expect(
+      connectionInput(named, { apiKey: "typed", baseUrl: "", model: "" }),
+    ).toEqual({
+      provider: named.id,
+      login: "endpoint",
+      baseUrl: named.preset?.baseUrl ?? "",
+      model: named.preset?.model ?? "",
+      apiKey: "typed",
+    });
+  }
+});
+
+/*
+ * The web app and OpenBot Desktop gained OpenRouter and LiteLLM, and their six-first order with
+ * Show more, on 2026-12-09 (shared/ai-providers.ts). OpenBot Mobile takes them in a change of its
+ * own; until then the phone offers every other provider, in its own order. Once the phone lists
+ * one, take it off here: the test then holds the phone to it like the rest.
+ */
+const NOT_ON_THE_PHONE_YET = ["openrouter", "litellm"];
+
 test("the phone offers every provider the web app does, with its key way in and the same presets", () => {
   // Every one with a key or an address to give: a provider whose only way in is a sign-in OpenBot
   // Desktop runs (Cloudflare) has nothing a phone can offer.
-  expect(PHONE_PROVIDERS.map((one) => one.id)).toEqual(
+  const phone = PHONE_PROVIDERS.map((one) => one.id);
+  expect(phone.filter((id) => NOT_ON_THE_PHONE_YET.includes(id))).toEqual([]);
+  expect([...phone].sort()).toEqual(
     WEB_PROVIDERS.filter((one) =>
       one.logins.some((login) => login === "api-key" || login === "endpoint"),
-    ).map((one) => one.id),
+    )
+      .map((one) => one.id)
+      .filter((id) => !NOT_ON_THE_PHONE_YET.includes(id))
+      .sort(),
   );
   for (const phone of PHONE_PROVIDERS) {
     const web = WEB_PROVIDERS.find((one) => one.id === phone.id);

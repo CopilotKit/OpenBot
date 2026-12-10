@@ -210,11 +210,12 @@ export function LearningReview({
     : tooManyRequests(review.failureReason)
       ? staleSentence(review.failureReason)
       : null;
-  const { canReview, spaces: sources, autoApprove } = review.data;
-  // Shown at once while the save is on its way, as a switch is.
-  const autoApproveOn =
-    (saveAutoApprove.isPending ? saveAutoApprove.variables : undefined) ??
-    autoApprove;
+  // The pressed value is in the review from the press on (`optimistically`), dimmed while it saves.
+  const {
+    canReview,
+    spaces: sources,
+    autoApprove: autoApproveOn,
+  } = review.data;
   const unreadable = sources.some(
     (source) => source.proposals === null && !source.unavailable,
   );
@@ -303,7 +304,7 @@ export function LearningReview({
               <Fragment key={group.label}>
                 {index > 0 && <Separator />}
                 <Item
-                  className="cursor-pointer text-left hover:bg-muted focus-visible:bg-muted"
+                  className="cursor-pointer text-left focus-visible:bg-muted"
                   size="sm"
                   render={
                     <button

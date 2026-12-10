@@ -12,6 +12,10 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import {
+  SUMMARY_INSTRUCTIONS,
+  SUMMARY_NOTE_START,
+} from "../../shared/context-summary.ts";
 import { fakeProvider, type Recorded, type Turn } from "./fake-provider.ts";
 import {
   conversation,
@@ -38,32 +42,32 @@ const CONTEXT_EDITING = {
 };
 const cleared = (id: string) =>
   `[This result was cleared to make room in the conversation. Call recall_earlier_results with call_id "${id}" to read it again.]`;
-const CUT_NOTE =
-  "[The rest of this message was cut to make room in the conversation.]";
-
-// The providers' own refusals, word for word.
-const ANTHROPIC_TOO_LONG: Turn = {
+/**
+ * The providers' own refusals, word for word, with the numbers a real provider puts in them: its
+ * window, and what it counted the request at. The engine reads both (shared/context-overflow.ts).
+ */
+type Refusal = (window: number, tokens: number) => Turn;
+const ANTHROPIC_TOO_LONG: Refusal = (window, tokens) => ({
   status: 400,
   body: {
     type: "error",
     error: {
       type: "invalid_request_error",
-      message: "prompt is too long: 1008027 tokens > 1000000 maximum",
+      message: `prompt is too long: ${tokens} tokens > ${window} maximum`,
     },
   },
-};
-const OPENAI_TOO_LONG: Turn = {
+});
+const OPENAI_TOO_LONG: Refusal = (window, tokens) => ({
   status: 400,
   body: {
     error: {
-      message:
-        "This model's maximum context length is 128000 tokens. However, your messages resulted in 210345 tokens. Please reduce the length of the messages.",
+      message: `This model's maximum context length is ${window} tokens. However, your messages resulted in ${tokens} tokens. Please reduce the length of the messages.`,
       type: "invalid_request_error",
       param: "messages",
       code: "context_length_exceeded",
     },
   },
-};
+});
 /** A proxy in front of Claude that passes the Messages API but not context editing. */
 const PROXY_REFUSES_EDITING: Turn = {
   status: 400,
@@ -182,7 +186,7 @@ function afterAnthropicEditing(request: Recorded): Record<string, unknown> {
  */
 function behindWindow(
   window: number,
-  refusal: Turn,
+  refusal: Refusal,
   script: (request: Recorded, answered: number) => Turn,
   before?: (request: Recorded) => Turn | undefined,
 ) {
@@ -193,7 +197,8 @@ function behindWindow(
     const counted = request.path.endsWith("/messages")
       ? afterAnthropicEditing(request)
       : request.body;
-    if (fakeTokens(counted) > window) return refusal;
+    const tokens = fakeTokens(counted);
+    if (tokens > window) return refusal(window, tokens);
     return script(request, answered++);
   };
 }
@@ -337,11 +342,11 @@ test("OpenAI: a conversation past the model's window keeps going, old results cl
     assert.deepEqual(whole, [
       "call_0",
       "call_1",
-      ...Array.from({ length: 20 }, (_, i) => `call_${40 + i}`),
+      ...Array.from({ length: 19 }, (_, i) => `call_${41 + i}`),
     ]);
     assert.deepEqual(
       notes,
-      Array.from({ length: 38 }, (_, i) => `call_${2 + i}`),
+      Array.from({ length: 39 }, (_, i) => `call_${2 + i}`),
     );
     // Every call still has its result, so no provider sees an orphan.
     assert.deepEqual(
@@ -369,7 +374,7 @@ test("OpenAI: a conversation past the model's window keeps going, old results cl
     const second = shape(provider.requests[1]!.body);
     assert.ok(second.whole.includes("call_new"));
     assert.deepEqual(second.notes, notes);
-    assert.equal(second.whole.length, 23);
+    assert.equal(second.whole.length, 22);
 
     // Only what was sent was cut: the thread the caller holds after the run is whole.
     const stored = (
@@ -486,8 +491,8 @@ test("Claude behind a proxy that refuses context editing: cleared here instead, 
         ),
       );
       const { whole, notes } = shape(request.body);
-      assert.equal(whole.length, 22);
-      assert.equal(notes.length, 38);
+      assert.equal(whole.length, 21);
+      assert.equal(notes.length, 39);
     }
   } finally {
     await provider.close();
@@ -508,24 +513,22 @@ test("A smaller window: the refused call is retried cleared harder, and the run 
     // run after the hand-back starts there and is not refused first: a long task carried on step
     // after step is refused once, not once a step.
     assert.equal(provider.requests.length, 3);
-    assert.equal(shape(provider.requests[0]!.body).whole.length, 22);
+    assert.equal(shape(provider.requests[0]!.body).whole.length, 21);
     const retried = shape(provider.requests[1]!.body);
-    assert.deepEqual(retried.whole, [
-      "call_0",
-      "call_1",
-      "call_57",
-      "call_58",
-      "call_59",
-    ]);
+    // The latest three whole, the rest cleared past a quarter of what was refused.
+    assert.deepEqual(retried.whole.slice(0, 2), ["call_0", "call_1"]);
+    for (const id of ["call_57", "call_58", "call_59"])
+      assert.ok(retried.whole.includes(id), `${id} whole`);
+    /*
+     * The run that carries the turn on starts at that stage and trigger, so it is not refused, and
+     * is replayed like any other: what the retry cleared stays cleared, in the same words, and only
+     * a stretch past it is cleared once the lower trigger is passed again. This window holds about
+     * three of these results, so here that is on the next step; on a 200-step task it is rare (the
+     * test below).
+     */
     const next = shape(provider.requests[2]!.body);
-    assert.deepEqual(next.whole, [
-      "call_0",
-      "call_1",
-      "call_58",
-      "call_59",
-      "call_new",
-    ]);
-    assert.equal(next.notes.length, RESULTS - 2 - 2);
+    for (const id of retried.notes) assert.ok(next.notes.includes(id), id);
+    assert.ok(next.whole.includes("call_new"));
     assert.equal(
       second.events
         .filter((event) => event.type === "TEXT_MESSAGE_CONTENT")
@@ -538,9 +541,19 @@ test("A smaller window: the refused call is retried cleared harder, and the run 
   }
 });
 
+/** Whether a request is the engine asking its model for a summary of the earlier part. */
+const isSummaryRequest = (request: Recorded) =>
+  JSON.stringify(request.body.system ?? request.body.messages).includes(
+    SUMMARY_INSTRUCTIONS.slice(0, 60),
+  );
+
 test("A latest message too long even alone ends the run with OPENBOT_MODEL_MESSAGE_TOO_LONG and the provider's words", async () => {
   const provider = await fakeProvider(
-    behindWindow(20_000, ANTHROPIC_TOO_LONG, () => ({ text: "never" })),
+    behindWindow(20_000, ANTHROPIC_TOO_LONG, (request) =>
+      isSummaryRequest(request)
+        ? { text: "SUMMARY_MARKER the person started a long task." }
+        : { text: "never" },
+    ),
   );
   try {
     const env = anthropicEnv(provider.base);
@@ -552,30 +565,51 @@ test("A latest message too long even alone ends the run with OPENBOT_MODEL_MESSA
     const end = runEnd(result.events);
     assert.equal(end.type, "RUN_ERROR");
     assert.equal(end.code, "OPENBOT_MODEL_MESSAGE_TOO_LONG");
-    assert.equal(
-      end.message,
-      "prompt is too long: 1008027 tokens > 1000000 maximum",
+    assert.match(
+      String(end.message),
+      /^prompt is too long: \d+ tokens > 20000 maximum$/,
     );
     assert.ok(!types(result.events).includes("MESSAGES_SNAPSHOT"));
 
-    // The first try and three retries, each harder.
-    assert.equal(provider.requests.length, 4);
-    const [first, stage1, stage2, stage3] = provider.requests.map(
-      (request) => request.body,
+    /*
+     * The first try, then straight to the stages that summarize (clearing old results alone could
+     * not fit a request this size: `nextStage`), each harder; the summary asked for once, in pieces.
+     */
+    const steps = provider.requests.filter(
+      (request) => !isSummaryRequest(request),
     );
+    const summaries = provider.requests.filter(isSummaryRequest);
+    assert.equal(steps.length, 3);
+    assert.ok(summaries.length >= 1);
+    for (const request of summaries) {
+      const asked = JSON.stringify(request.body.messages);
+      assert.ok(
+        !asked.includes("HUGE_LATEST"),
+        "the latest message is not summarized",
+      );
+    }
+    assert.ok(
+      summaries.some((request) =>
+        JSON.stringify(request.body.messages).includes("EARLY_LONG"),
+      ),
+    );
+    const [first, stage2, stage3] = steps.map((request) => request.body);
     assert.equal(shape(first!).notes.length, 0, "Anthropic clears the first");
-    assert.equal(shape(stage1!).whole.length, 2 + 3);
-    assert.equal(shape(stage2!).whole.length, 2 + 1);
-    assert.equal(shape(stage3!).whole.length, 2, "only search_tools whole");
     const firstUser = (body: Record<string, unknown>) =>
       JSON.stringify((body.messages as Block[])[0]!.content);
-    assert.ok(firstUser(stage1!).length > 7_000, "not cut before stage 2");
+    // Stages 2 and 3 give up everything before the latest message for its summary, as Claude Code
+    // compacts: no earlier call or result is sent at all.
     for (const body of [stage2!, stage3!]) {
-      assert.ok(firstUser(body).includes(CUT_NOTE.slice(1, -1)));
-      assert.ok(firstUser(body).length < 2_300);
+      assert.ok(
+        firstUser(body).includes(SUMMARY_NOTE_START.slice(1, 40)),
+        firstUser(body).slice(0, 400),
+      );
+      assert.ok(firstUser(body).includes("SUMMARY_MARKER"));
+      assert.ok(!JSON.stringify(body).includes("EARLY_LONG"));
+      assert.equal(shape(body).results.size, 0);
     }
     // The latest message itself is never cut.
-    for (const body of [first!, stage1!, stage2!, stage3!])
+    for (const body of [first!, stage2!, stage3!])
       assert.ok(JSON.stringify(body).includes(latest));
   } finally {
     await provider.close();
@@ -760,6 +794,111 @@ test("A 200-step task: the cleared prefix changes only when the trigger is passe
     const last = shape(provider.requests.at(-1)!.body).results;
     for (let i = STEPS - 10; i < STEPS; i += 1)
       assert.equal(last.get(`call_${i}`), body(i));
+  } finally {
+    await provider.close();
+  }
+});
+
+/*
+ * AND AFTER A REFUSAL TOO. FOUND ON OPENBOT CLOUD, 8 Dec 2026: once a provider refused a step as too
+ * long, every later step of the turn cleared every result but the last three, one more each step, so
+ * a long task refused once rewrote the provider's cache on every call for the rest of the turn. Now
+ * the turn clears past the largest request the provider took, held between clearings like any other.
+ */
+test("A 200-step task refused once: the prefix still changes only when the lower trigger is passed again", async () => {
+  const STEPS = 200;
+  // About 210,000 characters: under where the run first clears, so the provider refuses once.
+  const provider = await fakeProvider(
+    behindWindow(70_000, OPENAI_TOO_LONG, () => ({ text: "ok" })),
+  );
+  const body = (i: number) =>
+    `PAGE_${i} ${"register row with an id, a status and a note; ".repeat(40 + ((i * 37) % 200))}`;
+  const base = conversation();
+  const thread: Record<string, unknown>[] = [
+    ...(base.messages as Record<string, unknown>[]).slice(0, 2),
+    { id: "u1", role: "user", content: "Read every page of the register." },
+  ];
+  try {
+    await withEngine({ env: openAIEnv(provider.base) }, async (engine) => {
+      for (let i = 0; i < STEPS; i += 1) {
+        thread.push(
+          {
+            id: `a${i}`,
+            role: "assistant",
+            content: "",
+            toolCalls: [
+              {
+                id: `call_${i}`,
+                type: "function",
+                function: {
+                  name: "lookup",
+                  arguments: JSON.stringify({ q: `page ${i}` }),
+                },
+              },
+            ],
+          },
+          {
+            id: `t${i}`,
+            role: "tool",
+            toolCallId: `call_${i}`,
+            content: body(i),
+          },
+        );
+        const result = await run(
+          engine,
+          conversation({
+            // A thread of its own: what a thread's turn learned is kept by thread.
+            threadId: "thread-refused-once",
+            runId: `run-${i}`,
+            messages: [...thread],
+            tools: [LOOKUP],
+            forwardedProps: { openbotModel: OPENAI_MODEL },
+          }),
+        );
+        assert.equal(runEnd(result.events).type, "RUN_FINISHED");
+      }
+    });
+    const refused = provider.requests.filter(
+      (request) => fakeTokens(request.body) > 70_000,
+    );
+    /*
+     * Refused once, or twice where what fitted before holds more calls and notes than the estimate
+     * counts by now; never once a step.
+     */
+    assert.ok(
+      refused.length >= 1 && refused.length <= 2,
+      `refused ${refused.length} times`,
+    );
+    const sent = provider.requests
+      .filter((request) => fakeTokens(request.body) <= 70_000)
+      .map((request) => request.body.messages as Block[]);
+    assert.equal(sent.length, STEPS);
+    let changed = 0;
+    const tokens = (messages: Block[]) => JSON.stringify(messages).length / 2.3;
+    for (let step = 1; step < STEPS; step += 1) {
+      const before = sent[step - 1]!;
+      const now = sent[step]!;
+      if (
+        before.every(
+          (message, index) =>
+            JSON.stringify(message) === JSON.stringify(now[index]),
+        )
+      )
+        continue;
+      changed += 1;
+      // A step that changes the prefix clears a stretch, never one result.
+      assert.ok(
+        tokens(now) < tokens(before) - 10_000,
+        `step ${step} cleared a stretch, not one result`,
+      );
+    }
+    /*
+     * The refusal named the window (70,000), so every later run of the turn starts inside it, as on a
+     * model whose window the catalogue lists (shared/learned-window.ts): it clears at 37,000, past
+     * the room an answer takes, and more often than on a larger window. Still a stretch at a time:
+     * the prefix changes on a small share of the steps.
+     */
+    assert.ok(changed <= STEPS / 6, `the prefix changed on ${changed} steps`);
   } finally {
     await provider.close();
   }

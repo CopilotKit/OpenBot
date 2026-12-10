@@ -63,6 +63,33 @@ function writes(): Write[] {
   return recorded;
 }
 
+const CHIEF_OF_STAFF_PATH =
+  "/api/v2/organizations/default/people/me/chief-of-staff";
+
+/** The person's Chief of Staff, as the API answers it once set up. */
+const CHIEF_OF_STAFF = {
+  botId: "cos",
+  name: "Chief of Staff",
+  conversationId: "conv_cos",
+  checkInId: "chk_cos",
+  createdAt: "2026-12-07T09:00:00Z",
+  lastRun: null,
+  nextSweepAt: "2026-12-09T15:00:00Z",
+  intervalMinutes: 60,
+  covered: 1,
+};
+
+/** Bot One as the Chief of Staff covers it: reporting to it, or reaching the person directly. */
+const covered = (route: "reports" | "direct") => ({
+  botId: "bot-1",
+  name: "Bot One",
+  owned: true,
+  lastUsedAt: "2026-12-08T10:00:00Z",
+  enabled: true,
+  route,
+  proactive: false,
+});
+
 /** What `GET /api/v2/organizations/default/check-ins` answers now; `serving()` sets it, a test may change it later. */
 let proactiveAnswer: unknown;
 
@@ -72,7 +99,13 @@ function serving({
   routines = () => Response.json({ routine: { id: "r1" } }, { status: 201 }),
   goalDeletes = true,
   edition = "team",
+  chiefOfStaff,
+  goalEventSources,
 }: {
+  /** The sources `deployment` says are matched to a goal's subscriptions; unsaid when left out. */
+  goalEventSources?: string[];
+  /** The person's Chief of Staff and the Bots it covers; none set up when left out. */
+  chiefOfStaff?: { coverage: unknown[] };
   /** What the API's `deployment` says this deployment is. */
   edition?: "team" | "personal";
   proactive?: unknown;
@@ -145,7 +178,18 @@ function serving({
     // The routines and goals the page's lists read: none.
     const schedules = answerScheduleLists(input, init);
     if (schedules) return schedules;
-    if (url === DEPLOYMENT_PATH) return Response.json({ edition });
+    if (url === DEPLOYMENT_PATH)
+      return Response.json({
+        edition,
+        ...(goalEventSources ? { goalEventSources } : {}),
+      });
+    if (chiefOfStaff && url === CHIEF_OF_STAFF_PATH)
+      return Response.json({ chiefOfStaff: CHIEF_OF_STAFF, off: null });
+    if (chiefOfStaff && url.split("?")[0] === `${CHIEF_OF_STAFF_PATH}/coverage`)
+      return Response.json({
+        coverage: chiefOfStaff.coverage,
+        nextCursor: null,
+      });
     return Response.json({});
   }) as unknown as typeof fetch;
 }
@@ -301,9 +345,30 @@ test("When something happens asks for a source and an event", async () => {
   expect(writes()).toEqual([]);
 });
 
-test("the personal edition, which has no Slack, offers no Slack event", async () => {
-  for (const edition of ["team", "personal"] as const) {
-    serving({ edition });
+/*
+ * FOUND 9 DECEMBER 2026: Slack and Connected app were offered in every team edition, and a goal saved
+ * with either never started: Slack's events reach a goal only through a Slack trigger, and nothing
+ * ever sent a connected app's. Only a source the server matches to subscriptions is offered.
+ */
+test("When something happens offers only the sources the server sends a goal events from", async () => {
+  const cases = [
+    // Today's server, in both editions: GitHub alone.
+    { edition: "team", goalEventSources: ["github"], offered: ["GitHub"] },
+    { edition: "personal", goalEventSources: ["github"], offered: ["GitHub"] },
+    // A server too old to say matches GitHub alone, as every server before it did.
+    { edition: "team", goalEventSources: undefined, offered: ["GitHub"] },
+    // A server that one day sends a connected app's events offers them.
+    {
+      edition: "team",
+      goalEventSources: ["github", "connector"],
+      offered: ["GitHub", "Connected app"],
+    },
+  ] as const;
+  for (const { edition, goalEventSources, offered } of cases) {
+    serving({
+      edition,
+      ...(goalEventSources ? { goalEventSources: [...goalEventSources] } : {}),
+    });
     const view = draw();
     const user = userEvent.setup({ document });
     await choose(view, user, "Starts", "When something happens");
@@ -314,10 +379,12 @@ test("the personal edition, which has no Slack, offers no Slack event", async ()
       ).toBe("success"),
     );
     await user.click(await view.findByLabelText("Source"));
-    expect(await view.findByRole("option", { name: "GitHub" })).toBeTruthy();
-    expect(view.queryByRole("option", { name: "Slack" }) !== null).toBe(
-      edition === "team",
-    );
+    await view.findByRole("option", { name: "GitHub" });
+    expect(
+      view.getAllByRole("option").map((option) => option.textContent),
+    ).toEqual([...offered]);
+    // Where the rest come from, on the page itself.
+    expect(view.getByText(/start a goal through a trigger/)).toBeTruthy();
     view.unmount();
     queryClient.clear();
   }
@@ -441,6 +508,47 @@ test("How often sets the interval", async () => {
   expect(writes()[0][2]).toMatchObject({ intervalMinutes: 240 });
 });
 
+/*
+ * "No dead control that does nothing" (David, 2026-12-09): a Bot that reports to the Chief of Staff
+ * looks on its schedule, so an Only tell you for it offers no how often of its own and sends none.
+ * The same Bot reaching the person directly keeps its own.
+ */
+test("Only tell you for a Bot that reports to the Chief of Staff looks on its schedule, and sends no how often", async () => {
+  serving({ chiefOfStaff: { coverage: [covered("reports")] } });
+  const view = draw();
+  const user = userEvent.setup({ document });
+  await user.type(await view.findByLabelText("What to do"), "Watch my inbox");
+  await choose(view, user, "It should", "Only tell you");
+  const change = await view.findByRole("button", { name: "Change" });
+  expect(change.getAttribute("href")).toBe("/settings/chief-of-staff");
+  expect(view.queryByRole("combobox", { name: "How often" })).toBeNull();
+  await user.click(view.getByRole("button", { name: "Create routine" }));
+  await waitFor(() => expect(writes()).not.toHaveLength(0));
+  await settleReactWork();
+  expect(writes()[0][1]).toBe(
+    "/api/v2/organizations/default/check-ins?refuseExisting=true",
+  );
+  expect(writes()[0][2]).toMatchObject({ botId: "bot-1" });
+  expect(writes()[0][2]).not.toHaveProperty("intervalMinutes");
+});
+
+test("Only tell you for a Bot that reaches the person directly keeps its own how often", async () => {
+  serving({ chiefOfStaff: { coverage: [covered("direct")] } });
+  const view = draw();
+  const user = userEvent.setup({ document });
+  await user.type(await view.findByLabelText("What to do"), "Watch my inbox");
+  await choose(view, user, "It should", "Only tell you");
+  await choose(view, user, "How often", "Every 4 hours");
+  expect(view.queryByRole("button", { name: "Change" })).toBeNull();
+  await user.click(await view.findByRole("button", { name: "Create routine" }));
+  await waitFor(() => expect(writes()).not.toHaveLength(0));
+  await settleReactWork();
+  expect(writes()[0][2]).toMatchObject({
+    botId: "bot-1",
+    intervalMinutes: 240,
+  });
+});
+
 test("a long instruction that only tells you is refused on What to do", async () => {
   serving();
   const view = draw();
@@ -483,7 +591,7 @@ test("Only tell you is absent when an admin turned check-ins off", async () => {
 
 /** What It should says when Only tell you was picked and an admin then turned check-ins off. */
 const TELL_OFF =
-  "An admin turned check-ins off, so it can't only tell you. Choose Act for you to go on.";
+  "An admin turned proactivity off, so it can't only tell you. Choose Act for you to go on.";
 
 /**
  * An admin turns check-ins off while the form is open; the next read says so. Only the served
@@ -606,7 +714,7 @@ test("an unnamed Only tell you is made beside the Bot's default check-in, named 
   await user.click(await view.findByRole("button", { name: "Create routine" }));
   await waitFor(() => expect(writes()).not.toHaveLength(0));
   await settleReactWork();
-  expect(view.queryByText(/This Bot already checks in on this/)).toBeNull();
+  expect(view.queryByText(/This Bot already watches this/)).toBeNull();
   expect(writes().map(([method, path]) => `${method} ${path}`)).toEqual([
     "POST /api/v2/organizations/default/check-ins?refuseExisting=true",
   ]);
@@ -625,7 +733,7 @@ test("Only tell you does not take over a check-in the Bot already has", async ()
   await user.click(await view.findByRole("button", { name: "Create routine" }));
   expect(
     await view.findByText(
-      "This Bot already checks in on this. Give this one a different name, or change that one on its row.",
+      "This Bot already watches this. Give this one a different name, or change that one on its row.",
     ),
   ).toBeTruthy();
   expect(
@@ -638,7 +746,7 @@ test("Only tell you does not take over a check-in the Bot already has", async ()
   await waitFor(() =>
     expect(
       view.queryByText(
-        "This Bot already checks in on this. Give this one a different name, or change that one on its row.",
+        "This Bot already watches this. Give this one a different name, or change that one on its row.",
       ),
     ).toBeNull(),
   );
@@ -667,10 +775,10 @@ test("acting instead lets that Name through", async () => {
   await user.type(await view.findByLabelText("What to do"), "Watch my inbox");
   await choose(view, user, "It should", "Only tell you");
   await user.click(await view.findByRole("button", { name: "Create routine" }));
-  await view.findByText(/This Bot already checks in on this/);
+  await view.findByText(/This Bot already watches this/);
   await choose(view, user, "It should", "Act for you");
   await waitFor(() =>
-    expect(view.queryByText(/This Bot already checks in on this/)).toBeNull(),
+    expect(view.queryByText(/This Bot already watches this/)).toBeNull(),
   );
   await user.click(await view.findByRole("button", { name: "Create routine" }));
   await waitFor(() => expect(writes()).not.toHaveLength(0));
@@ -687,11 +795,11 @@ test("a stale Name error goes once check-ins are off", async () => {
   await user.type(await view.findByLabelText("What to do"), "Watch my inbox");
   await choose(view, user, "It should", "Only tell you");
   await user.click(await view.findByRole("button", { name: "Create routine" }));
-  await view.findByText(/This Bot already checks in on this/);
+  await view.findByText(/This Bot already watches this/);
   await checkInsTurnOff([watchingInbox]);
   // No check-in can be made now, so Name has nothing to clash with.
   await waitFor(() =>
-    expect(view.queryByText(/This Bot already checks in on this/)).toBeNull(),
+    expect(view.queryByText(/This Bot already watches this/)).toBeNull(),
   );
   expect(view.getByLabelText("Name").getAttribute("aria-invalid")).not.toBe(
     "true",
@@ -1312,7 +1420,7 @@ test("Name follows Bot: another Bot has no such check-in", async () => {
 });
 
 const SAME_CHECK_IN_TEXT =
-  "This Bot already checks in on this. Give this one a different name, or change that one on its row.";
+  "This Bot already watches this. Give this one a different name, or change that one on its row.";
 
 /**
  * A field's message is what the answers say now, shown once the person worked on that field or

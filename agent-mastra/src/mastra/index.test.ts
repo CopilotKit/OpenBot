@@ -446,6 +446,32 @@ describe("OpenBot Mastra receiver instructions", () => {
     );
   });
 
+  test("in an imported conversation, tells the model its earlier replies are its own", () => {
+    // Without it a Bot asked "what did you suggest?" about an imported reply asked the person to share it.
+    const instructions = buildOpenBotInstructions({
+      requestContext: requestContextWith([
+        { description: "Components you can draw", value: "CALLER_MARKER" },
+        {
+          description: "OpenBot imported conversation",
+          value: "IMPORTED_MARKER",
+        },
+        {
+          description: "OpenBot person",
+          value: "You are working with Heidi Lund (heidi@example.test).",
+        },
+      ]),
+    });
+
+    expect(instructions).toBe(
+      [
+        openbotBaseInstructions,
+        "You are working with Heidi Lund (heidi@example.test).",
+        "IMPORTED_MARKER",
+        "Components you can draw: CALLER_MARKER",
+      ].join("\n\n"),
+    );
+  });
+
   test("keeps ordinary Mastra calls on the base receiver instruction", () => {
     expect(buildOpenBotInstructions()).toBe(openbotBaseInstructions);
     expect(
@@ -1214,9 +1240,21 @@ describe("OpenBot Mastra progress reminder", () => {
   }
 
   /** One Claude step, streamed: its words, if any, then a call; or the answer once the job is done. */
-  function claudeStep(model: string, step: number | undefined, line?: string) {
+  function claudeStep(
+    model: string,
+    step: number | undefined,
+    line?: string,
+    plan?: unknown,
+  ) {
     const blocks: Record<string, unknown>[] = [];
     if (line) blocks.push({ type: "text", text: line });
+    if (step !== undefined && plan !== undefined)
+      blocks.push({
+        type: "tool_use",
+        id: `plan_${step}`,
+        name: "update_plan",
+        input: plan,
+      });
     if (step !== undefined)
       blocks.push({
         type: "tool_use",
@@ -1318,6 +1356,9 @@ describe("OpenBot Mastra progress reminder", () => {
     // The shape @ag-ui/mastra gives a run's tools (`buildClientTools`).
     "const clientTools = { read_record: { id: 'read_record', description: 'Read one record of the ledger by its id.',",
     "  inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } } };",
+    "if (process.env.JOB_PLAN) clientTools.update_plan = { id: 'update_plan', description: 'Keep a short checklist of a long job.',",
+    "  inputSchema: { type: 'object', properties: { steps: { type: 'array', items: { type: 'object',",
+    "  properties: { step: { type: 'string' }, status: { type: 'string' } } } } }, required: ['steps'] } };",
     "let messages = [{ id: 'u1', role: 'user', content: (process.env.JOB_PREAMBLE ?? '') + 'Read the ledger from R1 to the end.' }];",
     "const chunks = [];",
     "const said = [];",
@@ -1358,10 +1399,13 @@ describe("OpenBot Mastra progress reminder", () => {
     refuseCache = false,
     live,
     preamble = "",
+    plan,
   }: {
     model: string;
     steps: number;
     lines?: number[];
+    /** A plan sent beside the first step's call, and never again. */
+    plan?: unknown;
     refuseSystem?: boolean;
     refuseCache?: boolean;
     /** Anthropic's own API with this key, each answer's usage recorded, instead of the script. */
@@ -1449,6 +1493,7 @@ describe("OpenBot Mastra progress reminder", () => {
           step <= steps ? step : undefined,
           // Each line its own words: Mastra keeps one of two identical text parts in a thread.
           lines.includes(step) ? `${LINE} (step ${step})` : undefined,
+          step === 1 ? plan : undefined,
         );
       },
     });
@@ -1468,6 +1513,7 @@ describe("OpenBot Mastra progress reminder", () => {
           OPENAI_BASE_URL: "",
           JOB_STEPS: String(steps),
           JOB_PREAMBLE: preamble,
+          JOB_PLAN: plan === undefined ? "" : "1",
         },
         live ? 120_000 : 60_000,
       );
@@ -1546,6 +1592,42 @@ describe("OpenBot Mastra progress reminder", () => {
     for (const request of sent) expect(remindersIn(request)).toEqual([]);
     expect(streamed).not.toContain("hasn't heard");
   }, 60_000);
+
+  test("a plan written and never ticked (OpenBot Cloud, 2026-12-08): reminded once, after the fifth step that leaves it as it was", async () => {
+    const PLAN_REMINDER =
+      "Your plan hasn't been updated in a while. If you've finished a step or moved on to the next, send the plan again with them marked, in the same step as your next call.";
+    const planRemindersIn = (request: Sent) =>
+      request.messages.flatMap((message, index) =>
+        textOf(message.content).includes(PLAN_REMINDER) ? [index] : [],
+      );
+    const steps = 12;
+    const { sent, streamed } = await runJob({
+      model: "claude-opus-5-5",
+      steps,
+      // A line on every step, so only the plan's reminder comes into it.
+      lines: Array.from({ length: steps }, (_, index) => index + 1),
+      plan: {
+        steps: [
+          { step: "Read the ledger", status: "in_progress" },
+          { step: "Total what is overdue", status: "pending" },
+          { step: "Write it up", status: "pending" },
+        ],
+      },
+    });
+    expect(sent).toHaveLength(steps + 1);
+    // Step 1 writes the plan, steps 2 to 6 leave it: requests 0 to 5 carry nothing.
+    for (const request of sent.slice(0, 6))
+      expect(planRemindersIn(request)).toEqual([]);
+    const first = sent[6]!.messages;
+    const [at] = planRemindersIn(sent[6]!);
+    expect(at).toBe(first.length - 1);
+    expect(first[at!]!.role).toBe("system");
+    expect(JSON.stringify(first[at! - 1])).toContain('"tool_use_id":"call_6"');
+    for (const request of sent.slice(7))
+      expect(planRemindersIn(request)).toEqual([at!]);
+    for (const request of sent) expect(remindersIn(request)).toEqual([]);
+    expect(streamed).not.toContain(PLAN_REMINDER);
+  });
 
   test("a line from the model starts the count again", async () => {
     // Steps 1-4 silent, 5 says a line, 6-10 silent, 11 silent, 12 says a line, 13-17 silent.

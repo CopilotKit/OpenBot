@@ -46,6 +46,7 @@ import { botKeyLink } from "@/lib/agents/key-link";
 import { updateAgentMutationOptions } from "@/lib/agents/mutations";
 import { publicVisibilityWords } from "@/lib/agents/public-words";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { useBotSharing } from "@/lib/agents/sharing";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
@@ -194,6 +195,16 @@ function VisibilityRow({
   const [error, setError] = useState<Failure | null>(null);
   // Public is everyone in this organization, by name where the app knows it.
   const everyone = publicVisibilityWords(useOrganizationAudience());
+  // A private Bot can still be published (`useBotSharing`): never "Only you" on one that isn't.
+  const sharing = useBotSharing(agent);
+  const privately =
+    sharing === "everyone"
+      ? "It's published to everyone in the organization."
+      : sharing === "people"
+        ? `Only ${agent.mine ? "you" : "its owner"} and the people and teams it's published to can use it.`
+        : sharing === undefined
+          ? ""
+          : "Only you can see it and start conversations with it.";
   return (
     <Item size="sm">
       <ItemContent>
@@ -202,8 +213,8 @@ function VisibilityRow({
           {failureSaid(error) ??
             (agent.visibility === "private"
               ? agent.isolationActive
-                ? `Only you can see it and start conversations with it. ${ISOLATED_MAKING_PUBLIC}`
-                : "Only you can see it and start conversations with it."
+                ? `${privately} ${ISOLATED_MAKING_PUBLIC}`
+                : privately
               : agent.isolationActive
                 ? `${everyone} ${ISOLATED_PUBLIC_SHARES_LOGINS}`
                 : everyone)}

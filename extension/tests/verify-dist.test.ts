@@ -30,6 +30,8 @@ const files = (version = "0.2.0"): Record<string, string> => ({
     '<script type="module" src="./assets/offscreen.js"></script>',
   "content.js": "(function(){console.log('content');})();",
   "page-network.js": "(function(){console.log('page');})();",
+  "bot-mark.js": "(function(){console.log('mark');})();",
+  "allow.html": '<script type="module" src="./assets/allow.js"></script>',
   "managed_schema.json": "{}",
   "icons/16.png": "x",
   "icons/128.png": "x",

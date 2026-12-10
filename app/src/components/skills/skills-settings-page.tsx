@@ -49,9 +49,22 @@ import {
 } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { removeSkillMutationOptions } from "@/lib/skills/mutations";
-import { type Skill, skillListQueryOptions } from "@/lib/skills/queries";
+import {
+  type Skill,
+  type SkillOrigin,
+  skillListQueryOptions,
+  skillOrigin,
+} from "@/lib/skills/queries";
 import { queryClient } from "@/query-client";
 import { NewSkill } from "./new-skill";
+import { useSkillUpload } from "./skill-upload";
+
+/** The mark beside a skill's title on the list: how it was made. */
+const ORIGIN_MARK: Record<SkillOrigin, string> = {
+  written: "Written",
+  uploaded: "Uploaded",
+  imported: "Imported",
+};
 
 /**
  * Skills: the one page, for every Bot, that answers "what does it know how to do?", in the main
@@ -86,6 +99,8 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
     onSuccess: () => setError(null),
   });
 
+  const upload = useSkillUpload();
+
   const loaded = !skillList.isPending && !me.isPending;
   /** Both reads answered, so `written` is the whole truth and an empty list means none. */
   const writtenKnown = skillList.data !== undefined && me.data !== undefined;
@@ -119,7 +134,7 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
         <ItemContent>
           <ItemTitle>
             {skill.title}
-            <SkillMark>Written</SkillMark>
+            <SkillMark>{ORIGIN_MARK[skillOrigin(skill)]}</SkillMark>
           </ItemTitle>
           {/* What it is for, not its command: the `/` menu finds a skill by its name. */}
           {skill.summary ? (
@@ -184,7 +199,7 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
         <ItemContent>
           <ItemTitle>
             {skill.title}
-            <SkillMark>Written</SkillMark>
+            <SkillMark>{ORIGIN_MARK[skillOrigin(skill)]}</SkillMark>
           </ItemTitle>
           {skill.summary ? (
             <ItemDescription>{skill.summary}</ItemDescription>
@@ -249,21 +264,29 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
     >
       <PageShell
         action={
-          <PageAddButton
-            link={
-              personal
-                ? paths.newSkill()
-                : { search: { new: true }, to: "/skills" }
-            }
-          >
-            New skill
-          </PageAddButton>
+          /*
+           * Two ways to add one. New skill stays the page's one filled button; Upload skill sits
+           * before it, outlined, as a second verb does beside a primary one (teach-steps.tsx).
+           */
+          <div className="flex flex-wrap justify-end gap-2">
+            {upload.action}
+            <PageAddButton
+              link={
+                personal
+                  ? paths.newSkill()
+                  : { search: { new: true }, to: "/skills" }
+              }
+            >
+              New skill
+            </PageAddButton>
+          </div>
         }
         className="@container"
         description="Write a skill, teach a Bot by showing it, or review what OpenBot proposes."
         learnMore="Skills are how your Bots do a task your way."
         title="Skills"
       >
+        {upload.notice}
         {error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {failureSaid(error)}

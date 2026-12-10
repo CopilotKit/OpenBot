@@ -4,11 +4,13 @@
 import * as zod from "zod";
 
 /**
- * Report something that went wrong. The person says what happened (whatHappened) and, if they like, what they expected, and may add up to 3 files: screenshots (PNG, JPEG, WebP or GIF), a PDF, or text (plain text, a log or JSON). A file may be up to 10 MB, and the files together up to 25 MB; a larger one is refused with 413 and PAYLOAD_TOO_LARGE, whose detail names the file. A file's type is read from its bytes, never from its name or the type it was sent as, and a file of any other type is refused with BUG_REPORT_ATTACHMENT_TYPE (415). A picture is stored without its metadata (EXIF, GPS and the like).
+ * Report something that went wrong to CopilotKit, the people who make OpenBot. The report goes to CopilotKit and nowhere else: not to the organization's admins, and not into this OpenBot's own records once it is sent. The answer says where it went (sentTo copilotkit) and its issue there (issue, such as FOR-123). When it can't be sent just now, it is refused with 503 and BUG_REPORTS_UNAVAILABLE, nothing is kept, and the person can send it again.
  *
- * The app sends the page the person was on (pageUrl, its path with no query) and what it knows of itself (client): its version, whether it is the web app or OpenBot Desktop, the browser, and the requests that failed in the last few minutes, by their X-Request-Id. The server adds the rest itself, at the moment the report is made: OpenBot's version, the person's runs in the last 30 minutes and how each ended, and the organization's admins. None of it is answered back, here or by getBugReport: it is for the people who look into the report. Nothing secret and nothing anybody wrote in a conversation is kept with it.
+ * The person says what happened (whatHappened) and, if they like, what they expected, and may add up to 3 files: screenshots (PNG, JPEG, WebP or GIF), a PDF, or text (plain text, a log or JSON). A file may be up to 10 MB, and the files together up to 25 MB; a larger one is refused with 413 and PAYLOAD_TOO_LARGE, whose detail names the file. A file's type is read from its bytes, never from its name or the type it was sent as, and a file of any other type is refused with BUG_REPORT_ATTACHMENT_TYPE (415). A picture is sent without its metadata (EXIF, GPS and the like).
  *
- * A person may report up to 10 bugs an hour; more is refused with 429 and RATE_LIMITED. The report starts as received.
+ * The app sends the page the person was on (pageUrl, its path with no query) and what it knows of itself (client): its version, whether it is the web app or OpenBot Desktop, the browser, and the requests that failed in the last few minutes, by their X-Request-Id. The server adds the rest itself, at the moment the report is made: OpenBot's version and the person's runs in the last 30 minutes and how each ended. None of it is answered back: it is for the people at CopilotKit who look into the report. Nothing secret, nobody's name or email address, and nothing anybody wrote in a conversation goes with it.
+ *
+ * Where whoever runs this OpenBot has switched bug reporting off (getDeployment's bugReports is false), a report is refused with 404 and BUG_REPORTS_OFF, and nothing is sent. A person may report up to 10 bugs an hour; more is refused with 429 and RATE_LIMITED.
  * @summary Report a bug
  */
 
@@ -162,6 +164,8 @@ export const createBugReportResponseAttachmentsItemNameMax = 255;
 
 export const createBugReportResponseAttachmentsItemBytesMin = 0;
 
+export const createBugReportResponseIssueMax = 64;
+
 export const CreateBugReportResponse = zod
   .object({
     id: zod.uuid(),
@@ -213,14 +217,31 @@ export const CreateBugReportResponse = zod
     updatedAt: zod.iso
       .datetime({ offset: true })
       .describe("When its status last changed, or when it was made."),
+    sentTo: zod
+      .string()
+      .optional()
+      .describe(
+        "Where the report went, in the answer to createBugReport: copilotkit, the people who make OpenBot. Absent from an OpenBot older than it, which kept the report for the organization's admins. Read a value you don't know as sent.",
+      ),
+    issue: zod
+      .string()
+      .min(1)
+      .max(createBugReportResponseIssueMax)
+      .optional()
+      .describe(
+        "The report's issue at OpenBot by CopilotKit, such as FOR-123, in the answer to createBugReport: the one to quote about it. Absent from an OpenBot older than it.",
+      ),
   })
   .describe(
     "A bug report as the person who made it, and the organization's admins, read it. What the server captured with it is never answered.",
   );
 
 /**
- * The caller's own reports, newest first, each with its status, so a person can see where each one stands. An admin may ask for every report in the organization with scope=organization; anybody else is refused that with 403. A missing cursor starts at the newest, and nextCursor null ends the list.
- * @summary List bug reports
+ * Deprecated: a report goes to CopilotKit and OpenBot doesn't keep it, so there is nothing to list. Kept for apps from before 1.2.14, which show Your bug reports and Admin, Bug reports. It answers an empty list (bugReports empty, nextCursor null). The answer to createBugReport says where a report went and its issue.
+ *
+ * Before 1.2.14: the caller's own reports, newest first, each with its status, so a person can see where each one stands. An admin may ask for every report in the organization with scope=organization; anybody else is refused that with 403. A missing cursor starts at the newest, and nextCursor null ends the list. With search, only the reports that match, newest first; a cursor is read only with the search it was given with.
+ * @deprecated
+ * @summary List bug reports (deprecated)
  */
 
 export const ListBugReportsParams = zod.object({
@@ -233,6 +254,9 @@ export const ListBugReportsParams = zod.object({
 });
 
 export const listBugReportsQueryScopeDefault = `mine`;
+export const listBugReportsQuerySearchMax = 200;
+
+export const listBugReportsQuerySearchRegExp = new RegExp("^[^\\x00]*$");
 export const listBugReportsQueryLimitDefault = 50;
 export const listBugReportsQueryLimitMax = 100;
 
@@ -246,6 +270,14 @@ export const ListBugReportsQueryParams = zod.object({
     .default(listBugReportsQueryScopeDefault)
     .describe(
       "mine (the default) for the caller's own reports; organization for everybody's, for an admin.",
+    ),
+  search: zod
+    .string()
+    .max(listBugReportsQuerySearchMax)
+    .regex(listBugReportsQuerySearchRegExp)
+    .optional()
+    .describe(
+      "Part of what happened, or of the reporter's name or address, matched without regard to case; or a report's number, where #12 is that report alone and 12 is that report beside any whose words hold 12. Leading and trailing spaces are ignored; empty lists every report.",
     ),
   limit: zod
     .int()
@@ -267,6 +299,8 @@ export const ListBugReportsQueryParams = zod.object({
 export const listBugReportsResponseBugReportsItemAttachmentsItemNameMax = 255;
 
 export const listBugReportsResponseBugReportsItemAttachmentsItemBytesMin = 0;
+
+export const listBugReportsResponseBugReportsItemIssueMax = 64;
 
 export const listBugReportsResponseNextCursorMax = 4096;
 
@@ -333,6 +367,20 @@ export const ListBugReportsResponse = zod.object({
         updatedAt: zod.iso
           .datetime({ offset: true })
           .describe("When its status last changed, or when it was made."),
+        sentTo: zod
+          .string()
+          .optional()
+          .describe(
+            "Where the report went, in the answer to createBugReport: copilotkit, the people who make OpenBot. Absent from an OpenBot older than it, which kept the report for the organization's admins. Read a value you don't know as sent.",
+          ),
+        issue: zod
+          .string()
+          .min(1)
+          .max(listBugReportsResponseBugReportsItemIssueMax)
+          .optional()
+          .describe(
+            "The report's issue at OpenBot by CopilotKit, such as FOR-123, in the answer to createBugReport: the one to quote about it. Absent from an OpenBot older than it.",
+          ),
       })
       .describe(
         "A bug report as the person who made it, and the organization's admins, read it. What the server captured with it is never answered.",
@@ -349,8 +397,11 @@ export const ListBugReportsResponse = zod.object({
 });
 
 /**
- * One report: what the person wrote, its status and its files. Only the person who made it and the organization's admins can read it; to anybody else it is not found, the same answer as a report that does not exist.
- * @summary Read a bug report
+ * Deprecated: a report goes to CopilotKit and OpenBot doesn't keep it, so there is nothing to read. Kept for apps from before 1.2.14. It answers 404 with BUG_REPORT_NOT_FOUND. The answer to createBugReport says where a report went and its issue.
+ *
+ * Before 1.2.14: one report, what the person wrote, its status and its files. Only the person who made it and the organization's admins can read it; to anybody else it is not found, the same answer as a report that does not exist.
+ * @deprecated
+ * @summary Read a bug report (deprecated)
  */
 
 export const GetBugReportParams = zod.object({
@@ -366,6 +417,8 @@ export const GetBugReportParams = zod.object({
 export const getBugReportResponseAttachmentsItemNameMax = 255;
 
 export const getBugReportResponseAttachmentsItemBytesMin = 0;
+
+export const getBugReportResponseIssueMax = 64;
 
 export const GetBugReportResponse = zod
   .object({
@@ -418,14 +471,31 @@ export const GetBugReportResponse = zod
     updatedAt: zod.iso
       .datetime({ offset: true })
       .describe("When its status last changed, or when it was made."),
+    sentTo: zod
+      .string()
+      .optional()
+      .describe(
+        "Where the report went, in the answer to createBugReport: copilotkit, the people who make OpenBot. Absent from an OpenBot older than it, which kept the report for the organization's admins. Read a value you don't know as sent.",
+      ),
+    issue: zod
+      .string()
+      .min(1)
+      .max(getBugReportResponseIssueMax)
+      .optional()
+      .describe(
+        "The report's issue at OpenBot by CopilotKit, such as FOR-123, in the answer to createBugReport: the one to quote about it. Absent from an OpenBot older than it.",
+      ),
   })
   .describe(
     "A bug report as the person who made it, and the organization's admins, read it. What the server captured with it is never answered.",
   );
 
 /**
- * The bytes of a file added to a report, as it was stored (a picture without its metadata), always as a download: Content-Disposition attachment, X-Content-Type-Options nosniff and a sandboxing Content-Security-Policy, so a browser never shows it as a page. Only the person who made the report and the organization's admins can download it; to anybody else it is not found.
- * @summary Download a file of a bug report
+ * Deprecated: a report and its files go to CopilotKit and OpenBot doesn't keep them, so there is nothing to download. Kept for apps from before 1.2.14. It answers 404 with BUG_REPORT_NOT_FOUND.
+ *
+ * Before 1.2.14: the bytes of a file added to a report, as it was stored (a picture without its metadata), always as a download: Content-Disposition attachment, X-Content-Type-Options nosniff and a sandboxing Content-Security-Policy, so a browser never shows it as a page. Only the person who made the report and the organization's admins can download it; to anybody else it is not found.
+ * @deprecated
+ * @summary Download a file of a bug report (deprecated)
  */
 
 export const DownloadBugReportAttachmentParams = zod.object({

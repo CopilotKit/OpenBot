@@ -12,7 +12,7 @@ import { build, type InlineConfig } from "vite";
 import { type BuildVariant, buildManifest } from "../src/manifest";
 import { verifyDist } from "./verify-dist";
 
-const PAGES = ["popup", "connect", "setup", "options"] as const;
+const PAGES = ["popup", "connect", "setup", "options", "allow"] as const;
 
 export function parseBuildVariant(
   value: string | undefined,
@@ -95,6 +95,7 @@ export function viteConfigs(input: {
       "OpenBotRecorderPageNetwork",
       "page-network.js",
     ),
+    script("content/bot-mark.ts", "OpenBotRecorderBotMark", "bot-mark.js"),
   ];
 }
 

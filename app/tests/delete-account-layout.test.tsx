@@ -10,8 +10,8 @@ import { test } from "./renderer-crash";
  * Deleting your account, in a real browser, in light and dark, wide and on a phone: General's
  * Delete account section with the organizations that stand in the way; the dialog empty, with only
  * the email address typed, and filled in (its Delete account disabled, disabled, then enabled); the
- * dialog asking to sign in again, and saying a deletion stopped partway; and the page an account
- * still being deleted shows. And such
+ * dialog asking to sign in again, and saying a deletion stopped partway; the page an account
+ * still being deleted shows; and the page that says it is deleted, with Done. And such
  * a member as others see them: "Deactivated" beside their name in the organization's members and
  * in the box that picks somebody from it. And, once the account is gone, what they said in a
  * conversation others are in, headed "Deleted user". Drawn from delete-account.fixture.tsx, styled by the
@@ -51,6 +51,7 @@ const STATES = [
   "members",
   "picker",
   "ghost",
+  "after-delete",
 ] as const;
 
 async function bundle(): Promise<string> {
@@ -235,7 +236,14 @@ async function open(
   await dialog.getByLabel("Type delete my account").fill("delete my account");
   if (state === "reauthenticate" || state === "incomplete") {
     await dialog.getByRole("button", { name: "Delete account" }).click();
-    await dialog.getByRole("alert").waitFor();
+    // A deletion that stops partway is sent again by itself 3 times before the dialog says so.
+    await dialog.getByRole("alert").waitFor({ timeout: 15_000 });
+  }
+  if (state === "after-delete") {
+    await dialog.getByRole("button", { name: "Delete account" }).click();
+    await page
+      .getByRole("heading", { level: 1, name: "Your account is deleted." })
+      .waitFor();
   }
   await style(page);
   return page;
@@ -323,6 +331,13 @@ describe.skipIf(!asked)("deleting your account, on screen", () => {
             if (state === "deleting")
               for (const name of ["Finish deleting", "Sign out"])
                 expect(await onScreen(page, name)).toBe(true);
+            // Once it is deleted: one sentence and Done, on screen, and no receipt.
+            if (state === "after-delete") {
+              expect(await onScreen(page, "Done")).toBe(true);
+              const text = await page.evaluate(() => document.body.innerText);
+              expect(text).toContain("Your account is deleted.");
+              expect(text.toLowerCase()).not.toContain("receipt");
+            }
             // A deleted person's line is headed Deleted user, and nothing else names them.
             if (state === "ghost") {
               const text = await page.evaluate(() => document.body.innerText);

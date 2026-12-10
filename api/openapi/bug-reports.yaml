@@ -1,8 +1,10 @@
-# Bug reports: a person telling OpenBot's people that something went wrong, from the app. They say
-# what happened and what they expected, and may add a screenshot or a file. The server adds what
-# support needs to find the problem by itself, as the report is made: versions, the organization's
-# admins, the person's recent runs and the app's recent failed requests. None of that is ever
-# answered here: a person reads back only what they wrote, its status and their files.
+# Bug reports: a person telling CopilotKit, the people who make OpenBot, that something went wrong,
+# from the app. They say what happened and what they expected, and may add a screenshot or a file.
+# The server adds what CopilotKit needs to find the problem, as the report is made: versions, the
+# person's recent runs and the app's recent failed requests. A report goes to CopilotKit and nowhere
+# else, and OpenBot doesn't keep it once it is sent. Whoever runs an OpenBot can switch bug
+# reporting off (getDeployment's bugReports). Reading reports back (listBugReports, getBugReport
+# and their files) is deprecated: there is nothing kept to read.
 #
 # One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
 # api/openapi.yaml, the file every client and check reads. See api/README.md.
@@ -15,16 +17,24 @@ paths:
       operationId: createBugReport
       summary: Report a bug
       description: >-
-        Report something that went wrong. The person says what happened
-        (whatHappened) and, if they like, what they expected, and may add up
-        to 3 files: screenshots (PNG, JPEG, WebP or GIF), a PDF, or text
-        (plain text, a log or JSON). A file may be up to 10 MB, and the files
-        together up to 25 MB; a larger one is refused with 413 and
-        PAYLOAD_TOO_LARGE, whose detail names the file. A file's type is
-        read from its bytes, never
-        from its name or the type it was sent as, and a file of any other
-        type is refused with BUG_REPORT_ATTACHMENT_TYPE (415). A picture is stored
-        without its metadata (EXIF, GPS and the like).
+        Report something that went wrong to CopilotKit, the people who make
+        OpenBot. The report goes to CopilotKit and nowhere else: not to the
+        organization's admins, and not into this OpenBot's own records once
+        it is sent. The answer says where it went (sentTo copilotkit) and
+        its issue there (issue, such as FOR-123). When it can't be sent just now, it is refused
+        with 503 and BUG_REPORTS_UNAVAILABLE, nothing is kept, and the
+        person can send it again.
+
+
+        The person says what happened (whatHappened) and, if they like, what
+        they expected, and may add up to 3 files: screenshots (PNG, JPEG,
+        WebP or GIF), a PDF, or text (plain text, a log or JSON). A file may
+        be up to 10 MB, and the files together up to 25 MB; a larger one is
+        refused with 413 and PAYLOAD_TOO_LARGE, whose detail names the file.
+        A file's type is read from its bytes, never from its name or the type
+        it was sent as, and a file of any other type is refused with
+        BUG_REPORT_ATTACHMENT_TYPE (415). A picture is sent without its
+        metadata (EXIF, GPS and the like).
 
 
         The app sends the page the person was on (pageUrl, its path with no
@@ -32,15 +42,17 @@ paths:
         is the web app or OpenBot Desktop, the browser, and the requests that
         failed in the last few minutes, by their X-Request-Id. The server
         adds the rest itself, at the moment the report is made: OpenBot's
-        version, the person's runs in the last 30 minutes and how each
-        ended, and the organization's admins. None of it is answered back,
-        here or by getBugReport: it is for the people who look into the
-        report. Nothing secret and nothing anybody wrote in a conversation
-        is kept with it.
+        version and the person's runs in the last 30 minutes and how each
+        ended. None of it is answered back: it is for the people at
+        CopilotKit who look into the report. Nothing secret, nobody's name or
+        email address, and nothing anybody wrote in a conversation goes with
+        it.
 
 
-        A person may report up to 10 bugs an hour; more is refused with 429
-        and RATE_LIMITED. The report starts as received.
+        Where whoever runs this OpenBot has switched bug reporting off
+        (getDeployment's bugReports is false), a report is refused with 404
+        and BUG_REPORTS_OFF, and nothing is sent. A person may report up to
+        10 bugs an hour; more is refused with 429 and RATE_LIMITED.
       security:
         - webSession: []
         - appOAuth: [bug-reports:write]
@@ -58,12 +70,18 @@ paths:
                 contentType: application/json
       responses:
         '201':
-          description: The report, received.
+          description: >-
+            The report, sent to CopilotKit (sentTo), with CopilotKit's
+            issue for it (issue). An OpenBot older than this answers
+            neither: it kept the report for the organization's admins.
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
             Location:
-              description: The report's address (getBugReport).
+              description: >-
+                The report's address (getBugReport). getBugReport is
+                deprecated and finds nothing, since OpenBot doesn't keep the
+                report; use issue instead.
               schema:
                 type: string
               example: /api/v2/organizations/default/bug-reports/0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f
@@ -74,8 +92,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/BugReport'
               examples:
-                received:
-                  $ref: '#/components/examples/BugReportReceived'
+                sent:
+                  $ref: '#/components/examples/BugReportSent'
         '400':
           $ref: '#/components/responses/InvalidBugReport'
         '401':
@@ -83,7 +101,7 @@ paths:
         '403':
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
-          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+          $ref: '#/components/responses/BugReportsOffOrOrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
         '413':
@@ -101,13 +119,25 @@ paths:
     get:
       tags: [Bug reports]
       operationId: listBugReports
-      summary: List bug reports
+      summary: List bug reports (deprecated)
+      deprecated: true
+      x-deprecation-date: 2026-12-08
+      x-sunset: 2027-12-12
       description: >-
-        The caller's own reports, newest first, each with its status, so a
-        person can see where each one stands. An admin may ask for every
+        Deprecated: a report goes to CopilotKit and OpenBot doesn't keep it,
+        so there is nothing to list. Kept for apps from before 1.2.14, which
+        show Your bug reports and Admin, Bug reports. It answers an empty
+        list (bugReports empty, nextCursor null). The answer to
+        createBugReport says where a report went and its issue.
+
+
+        Before 1.2.14: the caller's own reports, newest first, each with its
+        status, so a person can see where each one stands. An admin may ask for every
         report in the organization with scope=organization; anybody else is
         refused that with 403. A missing cursor starts at the newest, and
-        nextCursor null ends the list.
+        nextCursor null ends the list. With search, only the reports that
+        match, newest first; a cursor is read only with the search it was
+        given with.
       security:
         - webSession: []
         - appOAuth: [bug-reports:read]
@@ -122,6 +152,18 @@ paths:
             type: string
             enum: [mine, organization]
             default: mine
+        - name: search
+          in: query
+          description: >-
+            Part of what happened, or of the reporter's name or address,
+            matched without regard to case; or a report's number, where #12 is
+            that report alone and 12 is that report beside any whose words
+            hold 12. Leading and trailing spaces are ignored; empty lists every
+            report.
+          schema:
+            type: string
+            maxLength: 200
+            pattern: ^[^\x00]*$
         - $ref: './common.yaml#/components/parameters/Limit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
@@ -162,9 +204,18 @@ paths:
     get:
       tags: [Bug reports]
       operationId: getBugReport
-      summary: Read a bug report
+      summary: Read a bug report (deprecated)
+      deprecated: true
+      x-deprecation-date: 2026-12-08
+      x-sunset: 2027-12-12
       description: >-
-        One report: what the person wrote, its status and its files. Only
+        Deprecated: a report goes to CopilotKit and OpenBot doesn't keep it,
+        so there is nothing to read. Kept for apps from before 1.2.14. It
+        answers 404 with BUG_REPORT_NOT_FOUND. The answer to createBugReport
+        says where a report went and its issue.
+
+
+        Before 1.2.14: one report, what the person wrote, its status and its files. Only
         the person who made it and the organization's admins can read it;
         to anybody else it is not found, the same answer as a report that
         does not exist.
@@ -211,9 +262,17 @@ paths:
     get:
       tags: [Bug reports]
       operationId: downloadBugReportAttachment
-      summary: Download a file of a bug report
+      summary: Download a file of a bug report (deprecated)
+      deprecated: true
+      x-deprecation-date: 2026-12-08
+      x-sunset: 2027-12-12
       description: >-
-        The bytes of a file added to a report, as it was stored (a picture
+        Deprecated: a report and its files go to CopilotKit and OpenBot
+        doesn't keep them, so there is nothing to download. Kept for apps
+        from before 1.2.14. It answers 404 with BUG_REPORT_NOT_FOUND.
+
+
+        Before 1.2.14: the bytes of a file added to a report, as it was stored (a picture
         without its metadata), always as a download: Content-Disposition
         attachment, X-Content-Type-Options nosniff and a sandboxing
         Content-Security-Policy, so a browser never shows it as a page. Only
@@ -464,6 +523,22 @@ components:
           type: string
           format: date-time
           description: When its status last changed, or when it was made.
+        sentTo:
+          type: string
+          x-extensible-enum: [copilotkit]
+          description: >-
+            Where the report went, in the answer to createBugReport:
+            copilotkit, the people who make OpenBot. Absent from an OpenBot
+            older than it, which kept the report for the organization's
+            admins. Read a value you don't know as sent.
+        issue:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: >-
+            The report's issue at OpenBot by CopilotKit, such as FOR-123, in
+            the answer to createBugReport: the one to quote about it. Absent
+            from an OpenBot older than it.
     BugReportPage:
       type: object
       required: [bugReports, nextCursor]
@@ -560,8 +635,46 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    BugReportsOffOrOrganizationNotFound:
+      description: >-
+        Bug reporting is switched off for this OpenBot (BUG_REPORTS_OFF), and
+        nothing was sent; or the organization does not exist or is not
+        visible to the caller (ORGANIZATION_NOT_FOUND).
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            off:
+              value:
+                type: https://open.bot/errors/bug-reports-off
+                title: Bug reporting is off.
+                status: 404
+                detail: Bug reporting is turned off for this OpenBot.
+                code: BUG_REPORTS_OFF
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            missing:
+              value:
+                type: https://open.bot/errors/organization-not-found
+                title: Organization not found.
+                status: 404
+                detail: Couldn't find that organization.
+                code: ORGANIZATION_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     BugReportsUnavailable:
-      description: OpenBot can't keep or read bug reports just now, such as while its file storage is unreachable.
+      description: >-
+        OpenBot can't send or read bug reports just now, such as while
+        CopilotKit can't be reached. Nothing is kept; send the report again
+        later.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -582,6 +695,23 @@ components:
                 requestId: req_example
                 traceId: trace_example
   examples:
+    BugReportSent:
+      value:
+        id: 0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f
+        number: 42
+        status: received
+        whatHappened: The Bot stopped answering halfway through and the page showed a red error.
+        expected: The Bot finishes its answer.
+        pageUrl: /bots/b_123/conversations/c_456
+        reporter:
+          id: usr_8d2f
+          name: Travis Example
+          email: travis@example.com
+        attachments: []
+        createdAt: '2026-12-08T18:04:11.000Z'
+        updatedAt: '2026-12-08T18:04:11.000Z'
+        sentTo: copilotkit
+        issue: FOR-123
     BugReportReceived:
       value:
         id: 0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f

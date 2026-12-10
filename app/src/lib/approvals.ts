@@ -32,7 +32,9 @@ import {
 } from "@/lib/api/generated/approvals/approvals";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
+import { optimistically } from "@/lib/optimistic";
 import { taskKeys } from "@/lib/tasks/queries";
 
 /** The person asking: every approval, question, preference and rule here is their own. */
@@ -208,6 +210,9 @@ export const approvalKeys = {
   queue: ["approvals", "queue"] as const,
   settings: ["approvals", "settings"] as const,
   grants: ["approvals", "grants"] as const,
+  /** One conversation's answers, under `grants`, so what refreshes them refreshes these. */
+  conversationGrants: (threadId: string) =>
+    ["approvals", "grants", threadId] as const,
   conversations: ["approvals", "conversation"] as const,
   conversation: (threadId: string) =>
     ["approvals", "conversation", threadId] as const,
@@ -321,19 +326,24 @@ export const approvalSettingsOptions = () =>
   });
 
 /**
- * "Allow for this conversation" answers still in force, in every conversation. Made by a decision,
- * which the server announces as an `approvals` change, so read again on that hint, and by every
- * approval write here.
+ * "Allow for this conversation" answers still in force in one conversation, by its thread. Made by a
+ * decision, which the server announces as an `approvals` change, so read again on that hint, and by
+ * every approval write here.
+ *
+ * Only that conversation's, asked of the server (`conversationId`). It once read the person's answers
+ * in every conversation, up to the newest hundred, and kept this one's: an answer older than a
+ * hundred others was in force here with no line to see it by or turn it off. A server from before
+ * `conversationId` answers every conversation's, so the caller keeps its own check on the thread.
  */
-export const conversationGrantsOptions = () =>
+export const conversationGrantsOptions = (threadId: string) =>
   queryOptions({
-    queryKey: approvalKeys.grants,
+    queryKey: approvalKeys.conversationGrants(threadId),
     queryFn: ({ signal }): Promise<ConversationGrant[]> =>
       everyPage(async (cursor) => {
         const answer = await listConversationGrants(
           organizationId(),
           ME,
-          page(cursor),
+          { conversationId: threadId, ...page(cursor) },
           { signal, fallback: "Your approvals could not be loaded." },
         );
         return {
@@ -351,10 +361,10 @@ export type ApprovalRequest = ApprovalQueueData["requests"][number];
  * Every request the person was asked in one conversation, by its thread, however long ago: the ones
  * waiting and every one decided, newest first.
  *
- * The inbox keeps only the person's last hundred, across every conversation, so in an older
- * conversation it no longer holds the requests its answered lines are drawn from. This reads them
- * for the one conversation on screen. Under the inbox's key, so every decision that reads the inbox
- * again reads this again too.
+ * The inbox keeps what still waits and the person's last hundred, across every conversation, so in
+ * an older conversation it no longer holds the requests its answered lines are drawn from. This
+ * reads them for the one conversation on screen. Under the inbox's key, so every decision that reads
+ * the inbox again reads this again too.
  */
 export const conversationApprovalsQueryOptions = (threadId: string) =>
   queryOptions({
@@ -688,24 +698,122 @@ export const updateTeamApprovalRule = (
 
 /** The inbox's key, which every approval write invalidates: requests, rules and settings alike. */
 export const approvalsKey = approvalKeys.all;
-const settle = (queryClient: QueryClient) => () =>
-  queryClient.invalidateQueries({ queryKey: approvalsKey });
+/** Read the whole inbox again, behind the screen: the write is done when the server answers. */
+const refreshInbox = (queryClient: QueryClient) =>
+  inBackground(queryClient.invalidateQueries({ queryKey: approvalsKey }));
+
+/**
+ * The writes to the person's and the organization's approval settings, one key for all of them: a
+ * refetch waits for the last of them in flight (`optimistically`).
+ */
+export const approvalSettingsWriteKey = [
+  "approvals",
+  "settings-write",
+] as const;
+/** The writes that change one rule's behaviour, and those that remove one, read by each rule's row. */
+export const approvalRuleChangeKey = [
+  ...approvalSettingsWriteKey,
+  "rule-change",
+] as const;
+export const approvalRuleRemoveKey = ["approvals", "rule-remove"] as const;
+
+/** How far each command policy lets a Bot go, so the stricter of two is the smaller. */
+const HOST_REACH: Record<HostCommandPolicy, number> = {
+  never: 0,
+  ask: 1,
+  allow: 2,
+};
+const stricter = (a: HostCommandPolicy, b: HostCommandPolicy) =>
+  HOST_REACH[a] <= HOST_REACH[b] ? a : b;
+
+/** A settings switch or select, drawn in its new place from the frame it is pressed in. */
+const settingsWrite = <Variables>(
+  queryClient: QueryClient,
+  apply: (
+    data: ApprovalSettingsData,
+    variables: Variables,
+  ) => ApprovalSettingsData,
+  mutationKey: readonly unknown[] = approvalSettingsWriteKey,
+) =>
+  optimistically<Variables, ApprovalSettingsData>(queryClient, {
+    mutationKey,
+    among: approvalSettingsWriteKey,
+    queryKey: approvalKeys.settings,
+    apply,
+    refresh: [approvalsKey],
+  });
 
 export const approvalPreferencesMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
     mutationFn: setApprovalPreferences,
-    onSettled: settle(queryClient),
+    ...settingsWrite(
+      queryClient,
+      (data, input: Parameters<typeof setApprovalPreferences>[0]) => {
+        if (!data.preferences)
+          return input.enabled === undefined
+            ? data
+            : { ...data, enabled: input.enabled };
+        const preferences = { ...data.preferences, ...input };
+        // What the person's commands come to under the organization's cap, as the server works it out.
+        const cap = data.team?.hostCommandsCap;
+        const hostCommands =
+          input.hostCommands === undefined
+            ? data.hostCommands
+            : cap
+              ? stricter(input.hostCommands, cap)
+              : data.hostCommands === data.preferences.hostCommands
+                ? input.hostCommands
+                : data.hostCommands;
+        return {
+          ...data,
+          enabled: preferences.enabled,
+          preferences,
+          hostCommands,
+        };
+      },
+    ),
   });
+/** A new rule in its list, from the server's answer, so the dialog closes on it. */
+const addedRule =
+  (queryClient: QueryClient, list: "rules" | "teamRules") =>
+  (rule: unknown) => {
+    queryClient.setQueryData<ApprovalSettingsData>(
+      approvalKeys.settings,
+      (data) =>
+        data && {
+          ...data,
+          [list]: [
+            ...data[list].filter(
+              (row) => row.id !== (rule as ApprovalRuleRow).id,
+            ),
+            rule as ApprovalRuleRow,
+          ],
+        },
+    );
+    refreshInbox(queryClient);
+  };
 export const createApprovalRuleMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
     mutationFn: createApprovalRule,
-    onSettled: settle(queryClient),
+    onSuccess: addedRule(queryClient, "rules"),
   });
+/** A rule's new behaviour in its list, by its id. */
+const withBehaviour = (
+  rules: ApprovalRuleRow[],
+  { id, behaviour }: { id: string; behaviour: RuleBehaviour },
+) => rules.map((rule) => (rule.id === id ? { ...rule, behaviour } : rule));
 export const updateApprovalRuleMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
     mutationFn: ({ id, behaviour }: { id: string; behaviour: RuleBehaviour }) =>
       updateApprovalRule(id, { behaviour }),
-    onSettled: settle(queryClient),
+    ...settingsWrite(
+      queryClient,
+      (data, change: { id: string; behaviour: RuleBehaviour }) => ({
+        ...data,
+        rules: withBehaviour(data.rules, change),
+      }),
+      approvalRuleChangeKey,
+    ),
   });
 /** Turn off one "Allow for this conversation": the next such action there asks again. */
 export const revokeConversationGrantMutationOptions = (
@@ -713,24 +821,68 @@ export const revokeConversationGrantMutationOptions = (
 ) =>
   mutationOptions({
     mutationFn: revokeConversationGrant,
-    onSettled: settle(queryClient),
+    // Off once the server says so: until then the allowance still applies, and its row says so.
+    onSuccess: (_answer, id) => {
+      queryClient.setQueryData<ConversationGrant[]>(
+        approvalKeys.grants,
+        (grants) => grants?.filter((grant) => grant.id !== id),
+      );
+      refreshInbox(queryClient);
+    },
   });
+/**
+ * A removed rule leaves its list once the server has removed it: until then it still applies, so its
+ * row stays, and says it is being removed.
+ */
+const removedRule = (
+  queryClient: QueryClient,
+  list: "rules" | "teamRules",
+) => ({
+  mutationKey: approvalRuleRemoveKey,
+  onSuccess: (_answer: unknown, id: string) => {
+    queryClient.setQueryData<ApprovalSettingsData>(
+      approvalKeys.settings,
+      (data) =>
+        data && {
+          ...data,
+          [list]: data[list].filter((rule) => rule.id !== id),
+        },
+    );
+    refreshInbox(queryClient);
+  },
+});
 export const revokeApprovalRuleMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
     mutationFn: revokeApprovalRule,
-    onSettled: settle(queryClient),
+    ...removedRule(queryClient, "rules"),
   });
 export const teamApprovalSettingsMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
     mutationFn: setTeamApprovalSettings,
-    onSettled: settle(queryClient),
+    ...settingsWrite(
+      queryClient,
+      (data, input: Parameters<typeof setTeamApprovalSettings>[0]) =>
+        data.team
+          ? {
+              ...data,
+              team: {
+                ...data.team,
+                ...input,
+                actionKinds: {
+                  ...data.team.actionKinds,
+                  ...input.actionKinds,
+                },
+              },
+            }
+          : data,
+    ),
   });
 export const createTeamApprovalRuleMutationOptions = (
   queryClient: QueryClient,
 ) =>
   mutationOptions({
     mutationFn: createTeamApprovalRule,
-    onSettled: settle(queryClient),
+    onSuccess: addedRule(queryClient, "teamRules"),
   });
 export const updateTeamApprovalRuleMutationOptions = (
   queryClient: QueryClient,
@@ -738,31 +890,71 @@ export const updateTeamApprovalRuleMutationOptions = (
   mutationOptions({
     mutationFn: ({ id, behaviour }: { id: string; behaviour: RuleBehaviour }) =>
       updateTeamApprovalRule(id, { behaviour }),
-    onSettled: settle(queryClient),
+    ...settingsWrite(
+      queryClient,
+      (data, change: { id: string; behaviour: RuleBehaviour }) => ({
+        ...data,
+        teamRules: withBehaviour(data.teamRules, change),
+      }),
+      approvalRuleChangeKey,
+    ),
   });
 export const revokeTeamApprovalRuleMutationOptions = (
   queryClient: QueryClient,
 ) =>
   mutationOptions({
     mutationFn: revokeTeamApprovalRule,
-    onSettled: settle(queryClient),
+    ...removedRule(queryClient, "teamRules"),
   });
-/** Allow once, for this conversation or always, deny, or "I did it myself" on one waiting action. */
+
+/** The waiting request with the server's decision in it, wherever a list holds it. */
+function decided(
+  queryClient: QueryClient,
+  answer: { id: string } & Partial<ApprovalRequest>,
+) {
+  const merge = (request: ApprovalRequest): ApprovalRequest =>
+    request.id === answer.id ? { ...request, ...answer } : request;
+  queryClient.setQueryData<ApprovalQueueData>(
+    approvalKeys.queue,
+    (inbox) => inbox && { ...inbox, requests: inbox.requests.map(merge) },
+  );
+  queryClient.setQueriesData<ApprovalRequest[]>(
+    { queryKey: approvalKeys.conversations },
+    (requests) => requests?.map(merge),
+  );
+}
+
+/**
+ * Allow once, for this conversation or always, deny, or "I did it myself" on one waiting action.
+ *
+ * NEVER SHOWN DECIDED BEFORE THE SERVER SAYS SO. While the decision is out, the row's buttons wait,
+ * disabled. The server's answer is the decided request, and it goes into the lists at once, so the
+ * row leaves when the server has decided, not a second round trip later when every list of the
+ * inbox has been read again (that read still runs, behind the screen). A refusal leaves the row as it
+ * was, with the server's reason.
+ */
 export const decideApprovalMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
     mutationFn: ({ id, choice }: { id: string; choice: ApprovalDecision }) =>
       decideApproval(id, choice),
-    /*
-     * The badge that counted it is read again at once, as for an answered question: left to its
-     * poll, it kept the old count for seconds beside a board that already showed the new one.
-     */
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: botLifecycleKeys.attention,
-      });
-      return settle(queryClient)();
-    },
+    onSuccess: (answer, { id }) => markDecided(queryClient, id, answer),
   });
+
+/**
+ * The server's answer to a decision, in every list that holds the request, and the inbox and the
+ * badge that counted it read again behind the screen. For every place a decision is made.
+ */
+export function markDecided(
+  queryClient: QueryClient,
+  id: string,
+  answer: unknown,
+) {
+  decided(queryClient, { ...(answer as Partial<ApprovalRequest>), id });
+  inBackground(
+    queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
+    queryClient.invalidateQueries({ queryKey: approvalsKey }),
+  );
+}
 /** Answer a question a Bot asked mid-run; the run resumes with the answer. */
 export const answerPersonQuestionMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
@@ -780,41 +972,45 @@ export const answerPersonQuestionMutationOptions = (queryClient: QueryClient) =>
      * goes at once, and the badge that counted it is read again rather than on its next poll.
      */
     onSuccess: (_continueHere, { id }) => {
-      queryClient.setQueryData<ApprovalQueueData>(
-        approvalKeys.queue,
-        (inbox) =>
-          inbox
-            ? {
-                ...inbox,
-                questions: inbox.questions.filter(
-                  (question) => question.id !== id,
-                ),
-              }
-            : inbox,
+      withoutQuestion(queryClient, id);
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: botLifecycleKeys.attention,
+        }),
+        queryClient.invalidateQueries({ queryKey: approvalsKey }),
       );
-      void queryClient.invalidateQueries({
-        queryKey: botLifecycleKeys.attention,
-      });
-      return settle(queryClient)();
     },
   });
 
+/** The inbox without one question, once the server has answered or put it down. */
+const withoutQuestion = (queryClient: QueryClient, id: string) =>
+  queryClient.setQueryData<ApprovalQueueData>(
+    approvalKeys.queue,
+    (inbox) =>
+      inbox && {
+        ...inbox,
+        questions: inbox.questions.filter((question) => question.id !== id),
+      },
+  );
+
 /**
- * Put a question down unanswered. What it moves is read again: the inbox that held it, the badge
- * that counted it, and the tasks, since a task waiting on it moves on too. It used to read every
- * query on screen again, the Bots, the conversations and the routines among them.
+ * Put a question down unanswered. It leaves the inbox when the server has put it down, and what it
+ * moves is read again behind the screen: the inbox that held it, the badge that counted it, and the
+ * tasks, since a task waiting on it moves on too.
  */
 export const dismissPersonQuestionMutationOptions = (
   queryClient: QueryClient,
 ) =>
   mutationOptions({
     mutationFn: ({ id }: { id: string }) => dismissPersonQuestion(id),
-    onSuccess: () =>
-      Promise.all([
-        settle(queryClient)(),
+    onSuccess: (_answer, { id }) => {
+      withoutQuestion(queryClient, id);
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: approvalsKey }),
         queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
         queryClient.invalidateQueries({ queryKey: taskKeys.all }),
-      ]),
+      );
+    },
   });
 
 /**

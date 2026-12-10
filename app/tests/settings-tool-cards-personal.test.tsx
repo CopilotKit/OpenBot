@@ -310,7 +310,7 @@ describe.skipIf(!asked)("the personal settings cards", () => {
             );
             expect(sideways).toBe(false);
             const cards = await read(page);
-            expect(Object.keys(cards)).toHaveLength(12);
+            expect(Object.keys(cards)).toHaveLength(13);
             for (const card of Object.values(cards)) {
               expect(card.inside).toBe(true);
               expect(card.valuesInside).toBe(true);
@@ -331,7 +331,11 @@ describe.skipIf(!asked)("the personal settings cards", () => {
                 now: "Reply in British English. Keep answers short and lead with the decision.",
               },
               { label: "Skin", was: "OpenBot", now: "OpenDuet" },
-              { label: "Check-ins from all your Bots", was: "Off", now: "On" },
+              {
+                label: "Proactivity from all your Bots",
+                was: "Off",
+                now: "On",
+              },
               {
                 label: "Where updates go: Progress",
                 was: "Every way you can be reached",
@@ -349,6 +353,15 @@ describe.skipIf(!asked)("the personal settings cards", () => {
               state: "done",
               title: "Your approvals",
               link: { text: "Open Approvals", href: "/settings/approvals" },
+            });
+            // The import reminder alone opens Import, where its switch is.
+            expect(cards["reminder-done"]).toMatchObject({
+              state: "done",
+              title: "Your import reminder",
+              link: { text: "Open Import", href: "/settings/import" },
+              rows: [
+                { label: "Remind me to import again", was: "On", now: "Off" },
+              ],
             });
 
             const refused = cards["settings-refused"];
@@ -394,6 +407,7 @@ describe.skipIf(!asked)("the personal settings cards", () => {
             expect(links.map((link) => link.text)).toEqual([
               "Open Settings",
               "Open Approvals",
+              "Open Import",
               "Open Setup",
               "Open Apps",
               "Open Apps",
@@ -633,7 +647,9 @@ describe.skipIf(!asked)("each card beside the screen it changes", () => {
               "OpenDuet",
               "On",
             ]);
-            expect(general?.switches["Check-ins for all your Bots"]).toBe(true);
+            expect(general?.switches["Proactivity for all your Bots"]).toBe(
+              true,
+            );
 
             const notifications = drawn.notifications;
             expect(notifications?.rows).toEqual([

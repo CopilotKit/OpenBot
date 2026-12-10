@@ -17,9 +17,9 @@
  */
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { inWindow, WINDOW_DAYS } from "../../scripts/support-window-days";
 
-export const WINDOW_DAYS = 365;
-const DAY = 24 * 60 * 60 * 1000;
+export { WINDOW_DAYS };
 
 export type Release = {
   tagName: string;
@@ -69,10 +69,9 @@ export function windowLegs(
   firstOneApi: string | undefined,
   policy: { version: string; fromVersions: readonly string[] },
 ): string[] {
-  const since = now.getTime() - WINDOW_DAYS * DAY;
   const upgradesFrom = new Set([policy.version, ...policy.fromVersions]);
   return stable(releases)
-    .filter((release) => Date.parse(release.publishedAt) >= since)
+    .filter((release) => inWindow(release.publishedAt, now))
     .filter((release) => compareTags(release.tagName, `v${version}`) <= 0)
     .filter(
       (release) =>

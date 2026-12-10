@@ -3,7 +3,7 @@ import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
@@ -178,8 +178,10 @@ test("a send the admin set to ask every time offers Allow once and Deny only", a
   expect(card.queryByRole("radio", { name: "Always allow here" })).toBeNull();
 });
 
-test("with nothing waiting, the call is the line it always was", async () => {
+test("with nothing waiting, the call is its app's line, as any step on an app is", async () => {
   const view = draw();
+  // Not yet answered, in a turn no longer running: its app's line, which opens to "Create event".
+  fireEvent.click(await view.findByText(/Google ?Calendar/));
   expect(await view.findByText("Create event")).toBeTruthy();
   expect(
     view.queryByRole("region", { name: "Waiting for your approval" }),

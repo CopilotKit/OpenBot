@@ -1,5 +1,9 @@
-import { IconBolt, IconChevronRight, IconPlus } from "@/components/icons";
-import { useQuery } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  type UseInfiniteQueryResult,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
@@ -8,6 +12,13 @@ import {
   useStoppedTasks,
   waitingOnYou,
 } from "@/components/bot-profile/attention";
+import { ConversationMatches } from "@/components/bots/conversation-matches";
+import {
+  IconBolt,
+  IconChevronRight,
+  IconPlus,
+  IconSearch,
+} from "@/components/icons";
 import { LoadingRows } from "@/components/layout/loading-rows";
 import {
   PageEmpty,
@@ -25,17 +36,49 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
-import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
-import { groupRoster } from "@/lib/agents/roster";
+import {
+  type AgentProfile,
+  type BotPage,
+  type BotPagesFilter,
+  botPagesQueryOptions,
+} from "@/lib/agents/queries";
+import { BOT_SEARCH_MAX, useBotSearch } from "@/lib/agents/search";
 import { shownSubtitle } from "@/lib/agents/subtitle";
 import { SHARED_BOT_LINE } from "@/lib/app-access/restriction";
 import {
   type BotAttention,
   botAttentionQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  type BotsConversationSearch,
+  useBotsConversationSearch,
+} from "@/lib/bots/conversation-search";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useConversationSearchWords,
+} from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
+
+/*
+ * A SECTION AT A TIME, A PAGE AT A TIME. Each section is its own read of the server (`group`), so
+ * the page draws once the first page of each is in, however many Bots the organization shares, and
+ * each section says when it has more. It read every Bot the person reaches first, a hundred at a
+ * time, and drew nothing until the last had come.
+ *
+ * NEWEST FIRST in the sections of Bots people made, Yours and Shared with you, as Gemini's Gems,
+ * Claude's Projects and ChatGPT's GPTs put the newest first: a Bot somebody just made heads its
+ * section (found in dogfooding). Oldest first, it landed at the foot of Yours, past the first page
+ * once Yours was long. Pinned keeps the person's own set as it was, and Included keeps the order
+ * OpenBot gives its Bots in.
+ */
+export const ROSTER_SECTIONS = {
+  pinned: { group: "pinned" },
+  yours: { group: "mine", orderBy: "newest" },
+  shared: { group: "shared", orderBy: "newest" },
+  included: { group: "included" },
+} as const satisfies Record<string, BotPagesFilter>;
 
 /**
  * Every Bot the person can reach, in the one place they are listed: what needs the person first,
@@ -51,45 +94,70 @@ import { loadFailure } from "@/lib/load-failure";
 export function BotRoster() {
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
-  const agents = useQuery(agentListQueryOptions());
-  const hidden = useQuery(agentListQueryOptions(true));
+  const sections = {
+    pinned: useInfiniteQuery(botPagesQueryOptions(ROSTER_SECTIONS.pinned)),
+    yours: useInfiniteQuery(botPagesQueryOptions(ROSTER_SECTIONS.yours)),
+    shared: useInfiniteQuery(botPagesQueryOptions(ROSTER_SECTIONS.shared)),
+    included: useInfiniteQuery(botPagesQueryOptions(ROSTER_SECTIONS.included)),
+  };
+  const hidden = useInfiniteQuery(botPagesQueryOptions({ hidden: true }));
+  // The server's search, so a Bot past the first page of any section is found.
+  const search = useBotSearch();
+  const searching = search.query !== "";
+  const found = useInfiniteQuery({
+    ...botPagesQueryOptions({ search: search.query }),
+    enabled: searching,
+  });
+  const foundHidden = useInfiniteQuery({
+    ...botPagesQueryOptions({ hidden: true, search: search.query }),
+    enabled: searching,
+  });
+  // And the conversations it finds by their own words, where OpenBot offers it.
+  const conversations = useBotsConversationSearch(search.typed);
+  const searchesConversations = useConversationSearchWords();
   const attention = useQuery(botAttentionQueryOptions());
   const list = useNeedsYou();
   const byId = new Map((attention.data ?? []).map((bot) => [bot.botId, bot]));
+  const all = Object.values(sections);
 
-  if (agents.isPending)
+  if (all.some((section) => section.isPending))
     return (
       <PageSection>
         <LoadingRows label="Loading your Bots" media="avatar" />
       </PageSection>
     );
   // Only when nothing ever loaded: a failed background refetch keeps the roster it had.
-  if (agents.data === undefined) {
+  const failed = all.find((section) => section.data === undefined);
+  if (failed) {
     return (
       <p className="mt-6 text-destructive text-sm" role="alert">
         {loadFailure(
-          agents.error,
+          failed.error,
           "Couldn't load your Bots. Try again in a moment.",
         )}
       </p>
     );
   }
   // Every Bot stays in its own section; what it waits on is on the board above, by name.
-  const roster = groupRoster(agents.data);
-  const { pinned, yours } = roster;
+  const pinned = botsOf(sections.pinned);
+  const yours = botsOf(sections.yours);
   /*
    * A Bot OpenBot provides is included with OpenBot, never "shared with you": nobody shared it, and
    * on OpenBot Cloud, where each person has an organization of their own, "shared" read as their
    * conversations being out in the open. The personal edition has nobody to share with, so every
    * Bot that isn't the person's comes with OpenBot.
    */
-  const shared = personal ? [] : roster.shared;
+  const shared = personal ? [] : botsOf(sections.shared);
   const included = personal
-    ? [...roster.shared, ...roster.included]
-    : roster.included;
+    ? [...botsOf(sections.included), ...botsOf(sections.shared)]
+    : botsOf(sections.included);
+  const includedPages = personal
+    ? [sections.included, sections.shared]
+    : [sections.included];
   const available =
     pinned.length + yours.length + shared.length + included.length;
-  const hiddenCount = hidden.data?.length ?? 0;
+  const hiddenBots = botsOf(hidden);
+  const hiddenCount = hiddenBots.length;
   const newBot = (
     <Button
       render={(props) => <Link {...props} search={{ new: true }} to="/bots" />}
@@ -101,6 +169,37 @@ export function BotRoster() {
     </Button>
   );
 
+  // Shown once there is a Bot to search, or something typed, as on Teams.
+  const searchBox =
+    search.typed || available > 0 || hiddenCount > 0 ? (
+      <SearchInput
+        aria-label="Search Bots"
+        className="mt-6"
+        maxLength={BOT_SEARCH_MAX}
+        onChange={(event) => search.setTyped(event.target.value)}
+        placeholder={
+          searchesConversations
+            ? "Search Bots and conversations"
+            : "Search by name"
+        }
+        value={search.typed}
+      />
+    ) : null;
+
+  if (searching)
+    return (
+      <>
+        {searchBox}
+        <SearchResults
+          byId={byId}
+          conversations={conversations}
+          found={found}
+          foundHidden={foundHidden}
+          query={search.query}
+        />
+      </>
+    );
+
   return (
     <>
       {/*
@@ -108,6 +207,7 @@ export function BotRoster() {
        * A Bot waiting on them stays in its own section below too, with its badge.
        */}
       <NeedsYouBoard />
+      {searchBox}
       {/*
        * AVAILABLE BOTS FIRST, AND ONLY SECTIONS WITH BOTS IN THEM. An empty Yours used to sit above
        * the assistant OpenBot includes, so the first thing a new person read was "No Bots yet" over
@@ -117,21 +217,28 @@ export function BotRoster() {
       {pinned.length ? (
         <PageSection title="Pinned">
           <RosterRows agents={pinned} byId={byId} />
+          <ShowMore pages={[sections.pinned]} section="pinned Bots" />
         </PageSection>
       ) : null}
       {yours.length ? (
         <PageSection title="Yours">
           <RosterRows agents={yours} byId={byId} />
+          <ShowMore pages={[sections.yours]} section="your Bots" />
         </PageSection>
       ) : null}
       {shared.length ? (
         <PageSection title="Shared with you">
           <RosterRows agents={shared} byId={byId} />
+          <ShowMore pages={[sections.shared]} section="Bots shared with you" />
         </PageSection>
       ) : null}
       {included.length ? (
         <PageSection title="Included with OpenBot">
           <RosterRows agents={included} byId={byId} />
+          <ShowMore
+            pages={includedPages}
+            section="Bots included with OpenBot"
+          />
         </PageSection>
       ) : null}
       {available === 0 ? (
@@ -162,9 +269,127 @@ export function BotRoster() {
         </p>
       ) : null}
       <DoneTasks done={list.done} />
-      {hidden.data?.length ? (
-        <HiddenSection agents={hidden.data} byId={byId} personal={personal} />
+      {hiddenCount ? (
+        <HiddenSection
+          agents={hiddenBots}
+          byId={byId}
+          pages={hidden}
+          personal={personal}
+        />
       ) : null}
+    </>
+  );
+}
+
+type BotPages = UseInfiniteQueryResult<InfiniteData<BotPage>>;
+
+/** Every Bot the pages read so far, in the server's order. */
+function botsOf(pages: BotPages): AgentProfile[] {
+  return pages.data?.pages.flatMap((page) => page.bots) ?? [];
+}
+
+/**
+ * The next page of a section, offered only when the server says there is one, as on Teams. A
+ * section drawn from two lists (the personal edition's Included) reads the first until it ends.
+ */
+function ShowMore({ pages, section }: { pages: BotPages[]; section: string }) {
+  const next = pages.find((one) => one.hasNextPage);
+  if (!next) return null;
+  const busy = pages.some((one) => one.isFetchingNextPage);
+  return (
+    <Button
+      // To a screen reader it says which list it adds to; each section has one.
+      aria-label={`Show more ${section}`}
+      // Its own width, as under a section's rows: the page's column would stretch it.
+      className="mt-4 self-start"
+      disabled={busy}
+      onClick={() => void next.fetchNextPage()}
+      size="sm"
+      variant="outline"
+    >
+      {busy ? "Loading…" : "Show more"}
+    </Button>
+  );
+}
+
+/**
+ * What a search found, the server's answer across every section: one list in the roster's own
+ * order, and the hidden Bots it found under it, where a person who hid one looks for it. Where
+ * OpenBot offers it, the conversations the search found by their own words follow in a section of
+ * their own (`ConversationMatches`), and "No matches" is said only when neither found anything.
+ */
+function SearchResults({
+  found,
+  foundHidden,
+  byId,
+  query,
+  conversations,
+}: {
+  found: BotPages;
+  foundHidden: BotPages;
+  byId: Map<string, BotAttention>;
+  query: string;
+  conversations: BotsConversationSearch;
+}) {
+  if (found.isPending || foundHidden.isPending) return null;
+  const conversationMatches = conversations.searching ? (
+    <ConversationMatches search={conversations} />
+  ) : null;
+  if (found.error && found.data === undefined)
+    return (
+      <>
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {loadFailure(found.error, "Couldn't search your Bots. Try again.")}
+        </p>
+        {conversationMatches}
+      </>
+    );
+  const shown = botsOf(found);
+  const hiddenOnes = botsOf(foundHidden);
+  if (shown.length === 0 && hiddenOnes.length === 0) {
+    const noBots = (
+      <PageEmpty icon={IconSearch} title="No matches">
+        {`No Bot matches "${query}". Clear the search to see them all.`}
+      </PageEmpty>
+    );
+    if (!conversations.searching) return noBots;
+    const { results, settled } = conversations;
+    // Neither found anything: one empty state for both.
+    if (settled && results.data?.length === 0)
+      return (
+        <PageEmpty icon={IconSearch} title="No matches">
+          {`No Bot or conversation matches "${query}". Clear the search to see all your Bots.`}
+        </PageEmpty>
+      );
+    // A conversation search that failed says so itself; the Bots' answer is still no.
+    return (
+      <>
+        {settled && results.data === undefined && !results.isPending
+          ? noBots
+          : null}
+        {conversationMatches}
+      </>
+    );
+  }
+  return (
+    <>
+      {/*
+       * Straight under the search box, as Teams' results are: a section with no heading only left
+       * its gap, an empty band between the box and the first match.
+       */}
+      {shown.length ? (
+        <>
+          <RosterRows agents={shown} byId={byId} />
+          <ShowMore pages={[found]} section="Bots that match" />
+        </>
+      ) : null}
+      {hiddenOnes.length ? (
+        <PageSection title="Hidden">
+          <RosterRows agents={hiddenOnes} byId={byId} />
+          <ShowMore pages={[foundHidden]} section="hidden Bots that match" />
+        </PageSection>
+      ) : null}
+      {conversationMatches}
     </>
   );
 }
@@ -177,13 +402,19 @@ export function BotRoster() {
 function HiddenSection({
   agents,
   byId,
+  pages,
   personal,
 }: {
   agents: AgentProfile[];
   byId: Map<string, BotAttention>;
+  pages: BotPages;
   personal: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  // How many is known once the last page is in; until then it says at least how many.
+  const count = pages.hasNextPage
+    ? `More than ${agents.length} Bots`
+    : `${agents.length} ${agents.length === 1 ? "Bot" : "Bots"}`;
   return (
     <PageSection
       action={
@@ -198,10 +429,15 @@ function HiddenSection({
           {open ? "Hide" : "Show"}
         </Button>
       }
-      description={`${agents.length} ${agents.length === 1 ? "Bot" : "Bots"} you hid.${personal ? "" : " Only your list changes."}`}
+      description={`${count} you hid.${personal ? "" : " Only your list changes."}`}
       title="Hidden"
     >
-      {open ? <RosterRows agents={agents} byId={byId} /> : null}
+      {open ? (
+        <>
+          <RosterRows agents={agents} byId={byId} />
+          <ShowMore pages={[pages]} section="hidden Bots" />
+        </>
+      ) : null}
     </PageSection>
   );
 }

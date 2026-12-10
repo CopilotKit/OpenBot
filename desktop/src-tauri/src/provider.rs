@@ -1,15 +1,18 @@
 //! The model provider screen's list, as data.
 //!
 //! OpenAI and Anthropic offer plan sign-in alongside API keys. Google and xAI use named endpoint
-//! presets with API keys; their official addresses are supplied by the frontend. xAI also offers
-//! sign-in. TrustedRouter and Privatemode are named endpoint presets with an API key and no
-//! sign-in. Cloudflare has one way in, its own sign-in: the session sends model calls
-//! through the account's AI Gateway, which bills them to the account's credits, and an API token
-//! for the same gateway is a compatible endpoint like any other.
+//! presets with API keys; their official addresses are supplied by the frontend
+//! (shared/ai-providers.ts). xAI also offers sign-in. OpenRouter, TrustedRouter and Privatemode AI
+//! are named endpoint presets with an API key and no sign-in. LiteLLM is a proxy at an address of
+//! the person's own, so its row asks for that address, as the compatible endpoint's does, starting
+//! from LiteLLM's own default. Cloudflare has one way in, its own sign-in: the session sends model
+//! calls through the account's AI Gateway, which bills them to the account's credits, and an API
+//! token for the same gateway is a compatible endpoint like any other.
 //!
-//! The row that asks for a URL is the last one, and it is the only one that asks. Keeping it there
-//! is what keeps a base URL off the main path, which the audience rule at the top of the build doc
-//! requires: somebody who has never opened a terminal finishes this screen by signing in.
+//! The order is the screen's: the six rows it shows first (`PROVIDERS_SHOWN_FIRST` in
+//! shared/ai-providers.ts), then the rows behind "Show more". The compatible endpoint is the last of
+//! the six, so the rows above it, which ask for no URL, are the main path: somebody who has never
+//! opened a terminal finishes this screen by signing in or pasting a key.
 //!
 //! Independent of the harness picker, always. No harness on that list is tied to a vendor's models,
 //! so nothing chosen there may narrow what is offered here.
@@ -132,6 +135,49 @@ pub fn catalogue() -> Vec<Provider> {
             caution: None,
         },
         Provider {
+            id: "openrouter".into(),
+            name: "OpenRouter".into(),
+            summary: "Use an OpenRouter API key for models from many providers.".into(),
+            logins: vec![Login::Endpoint],
+            mark: Some("openrouter".into()),
+            caution: None,
+        },
+        Provider {
+            id: "openai-compatible".into(),
+            name: "Any OpenAI-compatible endpoint".into(),
+            summary: "Azure, Bedrock, Mistral, DeepSeek, Ollama, vLLM or your own.".into(),
+            logins: vec![Login::Endpoint],
+            // Deliberately unmarked: it stands for every provider rather than one, so any single
+            // vendor's logo here would be a lie about what the row does. The window draws a plain
+            // cloud in its tile instead (EndpointMark.tsx), as the web app does for this source.
+            mark: None,
+            caution: None,
+        },
+        Provider {
+            id: "litellm".into(),
+            name: "LiteLLM".into(),
+            summary: "Use your own LiteLLM proxy for models from many providers.".into(),
+            logins: vec![Login::Endpoint],
+            mark: Some("litellm".into()),
+            caution: None,
+        },
+        Provider {
+            id: "trustedrouter".into(),
+            name: "TrustedRouter".into(),
+            summary: "Use a TrustedRouter API key for models from many providers.".into(),
+            logins: vec![Login::Endpoint],
+            mark: Some("trustedrouter".into()),
+            caution: None,
+        },
+        Provider {
+            id: "privatemode".into(),
+            name: "Privatemode AI".into(),
+            summary: "Use a Privatemode AI API key for models run in confidential computing.".into(),
+            logins: vec![Login::Endpoint],
+            mark: Some("privatemode".into()),
+            caution: None,
+        },
+        Provider {
             id: "cloudflare".into(),
             name: "Cloudflare".into(),
             summary: "Sign in with Cloudflare to use AI Gateway models on your credits.".into(),
@@ -154,33 +200,6 @@ pub fn catalogue() -> Vec<Provider> {
                     "https://developers.cloudflare.com/ai-gateway/features/unified-billing/"
                         .into(),
             }),
-        },
-        Provider {
-            id: "trustedrouter".into(),
-            name: "TrustedRouter".into(),
-            summary: "Use a TrustedRouter API key for models from many providers.".into(),
-            logins: vec![Login::Endpoint],
-            mark: Some("trustedrouter".into()),
-            caution: None,
-        },
-        Provider {
-            id: "privatemode".into(),
-            name: "Privatemode".into(),
-            summary: "Use a Privatemode API key for models run in confidential computing.".into(),
-            logins: vec![Login::Endpoint],
-            mark: Some("privatemode".into()),
-            caution: None,
-        },
-        Provider {
-            id: "openai-compatible".into(),
-            name: "Any OpenAI-compatible endpoint".into(),
-            summary: "Azure, Bedrock, Mistral, DeepSeek, Ollama, vLLM or your own.".into(),
-            logins: vec![Login::Endpoint],
-            // Deliberately unmarked: it stands for every provider rather than one, so any single
-            // vendor's logo here would be a lie about what the row does. The window draws a plain
-            // cloud in its tile instead (EndpointMark.tsx), as the web app does for this source.
-            mark: None,
-            caution: None,
         },
     ]
 }
@@ -229,9 +248,11 @@ mod tests {
             vec![
                 "google",
                 "xai",
+                "openrouter",
+                "openai-compatible",
+                "litellm",
                 "trustedrouter",
                 "privatemode",
-                "openai-compatible"
             ]
         );
         for provider in catalogue()
@@ -258,9 +279,11 @@ mod tests {
         }
     }
 
-    /// Named providers stay ahead of the custom endpoint escape hatch.
+    /// The screen's order: the four big providers, OpenRouter and the custom endpoint first, then
+    /// the rows behind Show more (shared/ai-providers.ts `PROVIDERS_SHOWN_FIRST`). Reordering these
+    /// is a product change and has to look like one.
     #[test]
-    fn six_named_providers_and_one_custom_endpoint() {
+    fn the_screens_order_six_first_then_the_rest() {
         let rows = catalogue();
         let ids: Vec<&str> = rows.iter().map(|provider| provider.id.as_str()).collect();
         assert_eq!(
@@ -270,12 +293,29 @@ mod tests {
                 "anthropic",
                 "google",
                 "xai",
-                "cloudflare",
+                "openrouter",
+                "openai-compatible",
+                "litellm",
                 "trustedrouter",
                 "privatemode",
-                "openai-compatible"
+                "cloudflare",
             ]
         );
+    }
+
+    /// OpenRouter and LiteLLM have no sign-in: each row asks for an address's key, and LiteLLM's
+    /// for its address too (shared/ai-providers.ts).
+    #[test]
+    fn openrouter_and_litellm_ask_for_an_endpoint() {
+        for (id, name) in [("openrouter", "OpenRouter"), ("litellm", "LiteLLM")] {
+            let row = catalogue()
+                .into_iter()
+                .find(|p| p.id == id)
+                .unwrap_or_else(|| panic!("{id} is not offered"));
+            assert_eq!(row.logins, vec![Login::Endpoint]);
+            assert_eq!(row.name, name);
+            assert_eq!(row.mark.as_deref(), Some(id));
+        }
     }
 
     /// Gemini takes an API key only: its row offers no sign-in.
@@ -303,7 +343,7 @@ mod tests {
         assert_eq!(trustedrouter.name, "TrustedRouter");
     }
 
-    /// Privatemode has no sign-in, so its row asks for an API key and nothing else.
+    /// Privatemode AI has no sign-in, so its row asks for an API key and nothing else.
     #[test]
     fn privatemode_asks_only_for_a_key() {
         let privatemode = catalogue()
@@ -311,7 +351,7 @@ mod tests {
             .find(|p| p.id == "privatemode")
             .expect("privatemode is not offered");
         assert_eq!(privatemode.logins, vec![Login::Endpoint]);
-        assert_eq!(privatemode.name, "Privatemode");
+        assert_eq!(privatemode.name, "Privatemode AI");
     }
 
     /// Every row is readable without recognising a logo.

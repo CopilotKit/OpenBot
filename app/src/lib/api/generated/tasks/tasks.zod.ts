@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return one page of the caller's tasks: the open ones, and the ones marked done in the last 7 days, newest first. Each says where it stands and what it needs from the person. With status, only the tasks that stand at one of those, so a screen of what waits on the person reads those and not every task. A server from before status reads every task, so a client keeps its own check on each task's status. A missing cursor starts at the first page and nextCursor null ends the list. How many tasks of each Bot's wait on the person, with no list, is listBotAttention.
+ * Return one page of the caller's tasks: the open ones, and the ones marked done in the last 7 days, newest first, every one a page at a time however many there are. Each says where it stands and what it needs from the person. With status, only the tasks that stand at one of those, so a screen of what waits on the person reads those and not every task. A server from before status reads every task, so a client keeps its own check on each task's status. A missing cursor starts at the first page and nextCursor null ends the list. How many tasks of each Bot's wait on the person, with no list, is listBotAttention.
  * @summary List tasks
  */
 
@@ -36,6 +36,7 @@ export const ListTasksQueryParams = zod.object({
           "resolved",
           "failed",
           "ready_for_review",
+          "stopped",
         ])
         .describe(
           "A status listTasks is asked for, one of the values TaskStatus answers.",
@@ -124,12 +125,27 @@ export const ListTasksResponse = zod.object({
         status: zod
           .string()
           .describe(
-            "Where a task stands: waiting on the person, being worked on, marked done, failed, or finished and ready to read.",
+            "Where a task stands: waiting on the person, being worked on, marked done, failed, finished and ready to read, or stopped by OpenBot before its Bot finished (`stopReason` says why; a reply in its conversation carries it on). An app reads a value it doesn't know as nothing to say.",
+          ),
+        stopReason: zod
+          .union([
+            zod
+              .string()
+              .describe(
+                "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+              ),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            "Why OpenBot stopped its turn, while its status is stopped. Null otherwise, and absent from a server that predates it.",
           ),
         failure: zod
           .string()
           .nullable()
-          .describe("Why its turn could not finish, while it is failed."),
+          .describe(
+            "Why its turn could not finish, while it is failed, or why OpenBot stopped it, in one sentence for the person, while it is stopped.",
+          ),
         failedAt: zod.iso
           .datetime({ offset: true })
           .nullable()
@@ -291,12 +307,27 @@ export const GetTaskResponse = zod.object({
       status: zod
         .string()
         .describe(
-          "Where a task stands: waiting on the person, being worked on, marked done, failed, or finished and ready to read.",
+          "Where a task stands: waiting on the person, being worked on, marked done, failed, finished and ready to read, or stopped by OpenBot before its Bot finished (`stopReason` says why; a reply in its conversation carries it on). An app reads a value it doesn't know as nothing to say.",
+        ),
+      stopReason: zod
+        .union([
+          zod
+            .string()
+            .describe(
+              "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "Why OpenBot stopped its turn, while its status is stopped. Null otherwise, and absent from a server that predates it.",
         ),
       failure: zod
         .string()
         .nullable()
-        .describe("Why its turn could not finish, while it is failed."),
+        .describe(
+          "Why its turn could not finish, while it is failed, or why OpenBot stopped it, in one sentence for the person, while it is stopped.",
+        ),
       failedAt: zod.iso
         .datetime({ offset: true })
         .nullable()
@@ -566,12 +597,27 @@ export const ResolveTaskResponse = zod.object({
       status: zod
         .string()
         .describe(
-          "Where a task stands: waiting on the person, being worked on, marked done, failed, or finished and ready to read.",
+          "Where a task stands: waiting on the person, being worked on, marked done, failed, finished and ready to read, or stopped by OpenBot before its Bot finished (`stopReason` says why; a reply in its conversation carries it on). An app reads a value it doesn't know as nothing to say.",
+        ),
+      stopReason: zod
+        .union([
+          zod
+            .string()
+            .describe(
+              "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "Why OpenBot stopped its turn, while its status is stopped. Null otherwise, and absent from a server that predates it.",
         ),
       failure: zod
         .string()
         .nullable()
-        .describe("Why its turn could not finish, while it is failed."),
+        .describe(
+          "Why its turn could not finish, while it is failed, or why OpenBot stopped it, in one sentence for the person, while it is stopped.",
+        ),
       failedAt: zod.iso
         .datetime({ offset: true })
         .nullable()
@@ -736,12 +782,27 @@ export const ReopenTaskResponse = zod.object({
       status: zod
         .string()
         .describe(
-          "Where a task stands: waiting on the person, being worked on, marked done, failed, or finished and ready to read.",
+          "Where a task stands: waiting on the person, being worked on, marked done, failed, finished and ready to read, or stopped by OpenBot before its Bot finished (`stopReason` says why; a reply in its conversation carries it on). An app reads a value it doesn't know as nothing to say.",
+        ),
+      stopReason: zod
+        .union([
+          zod
+            .string()
+            .describe(
+              "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "Why OpenBot stopped its turn, while its status is stopped. Null otherwise, and absent from a server that predates it.",
         ),
       failure: zod
         .string()
         .nullable()
-        .describe("Why its turn could not finish, while it is failed."),
+        .describe(
+          "Why its turn could not finish, while it is failed, or why OpenBot stopped it, in one sentence for the person, while it is stopped.",
+        ),
       failedAt: zod.iso
         .datetime({ offset: true })
         .nullable()
@@ -906,12 +967,27 @@ export const RetryTaskResponse = zod.object({
       status: zod
         .string()
         .describe(
-          "Where a task stands: waiting on the person, being worked on, marked done, failed, or finished and ready to read.",
+          "Where a task stands: waiting on the person, being worked on, marked done, failed, finished and ready to read, or stopped by OpenBot before its Bot finished (`stopReason` says why; a reply in its conversation carries it on). An app reads a value it doesn't know as nothing to say.",
+        ),
+      stopReason: zod
+        .union([
+          zod
+            .string()
+            .describe(
+              "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "Why OpenBot stopped its turn, while its status is stopped. Null otherwise, and absent from a server that predates it.",
         ),
       failure: zod
         .string()
         .nullable()
-        .describe("Why its turn could not finish, while it is failed."),
+        .describe(
+          "Why its turn could not finish, while it is failed, or why OpenBot stopped it, in one sentence for the person, while it is stopped.",
+        ),
       failedAt: zod.iso
         .datetime({ offset: true })
         .nullable()
@@ -1076,12 +1152,27 @@ export const StopTaskResponse = zod.object({
       status: zod
         .string()
         .describe(
-          "Where a task stands: waiting on the person, being worked on, marked done, failed, or finished and ready to read.",
+          "Where a task stands: waiting on the person, being worked on, marked done, failed, finished and ready to read, or stopped by OpenBot before its Bot finished (`stopReason` says why; a reply in its conversation carries it on). An app reads a value it doesn't know as nothing to say.",
+        ),
+      stopReason: zod
+        .union([
+          zod
+            .string()
+            .describe(
+              "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "Why OpenBot stopped its turn, while its status is stopped. Null otherwise, and absent from a server that predates it.",
         ),
       failure: zod
         .string()
         .nullable()
-        .describe("Why its turn could not finish, while it is failed."),
+        .describe(
+          "Why its turn could not finish, while it is failed, or why OpenBot stopped it, in one sentence for the person, while it is stopped.",
+        ),
       failedAt: zod.iso
         .datetime({ offset: true })
         .nullable()

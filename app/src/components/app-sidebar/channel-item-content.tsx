@@ -1,5 +1,6 @@
 import { ChannelAvatar, useOneOrb } from "@/components/channels/avatar";
 import { IconPinFilled } from "@/components/icons";
+import { ImportedFromMark } from "@/components/imports/imported-from";
 import { useTouchTyping } from "@/hooks/use-touch-typing";
 import type { ConversationView } from "@/lib/settings/conversation-view";
 import type { MessageListEmphasis } from "@/lib/settings/message-list";
@@ -12,20 +13,22 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
  * the title, then the pin and the unread dot at the right. It draws no Bot name, and says it to a
  * screen reader.
  *
- * A conversation with something new in it, unread, has its title in bold, and its Bot's orb wears
- * the waiting arcs (`BotOrb`'s state), as a Bot waiting on the person does in the Bots panel. Where
- * there is no lone orb to wear them (a group's avatar, a face, a row under its Bot with no avatar),
+ * A conversation with something new in it, unread, has its title in bold, and its Bot's orb is
+ * bolded too (`BotOrb`'s state `waiting`), as a Bot waiting on the person is in the Bots panel. Where
+ * there is no lone orb to bold (a group's avatar, a face, a row under its Bot with no avatar),
  * the row ends in the unread dot instead. The dot has a place of its own at the row's end, kept
  * empty on such a row with nothing unread, so every row's dot is in one column, and the pin and the
  * age line up before it. The pin used to come after the dot, and on a pinned row pushed it out of
  * the column. A row whose orb says it keeps no place for a dot. A row under its Bot in the Bots
- * panel, which has no orb, says it with the same arcs in the dot's color instead, coming out of its
- * title at the first letter's upper-left corner (`.waiting-arcs-left` in styles.css), and keeps no
- * place for a dot either.
+ * panel, which has no orb, says it with its bold title alone, as its Bot's bold name says it above
+ * it, and keeps no place for a dot either.
  *
  * A conversation a routine spoke in last, with nothing written since (`routine`), has a small clock
  * drawn inside its Bot's orb (`BotOrb`'s `startedBy`), so a routine's conversations read apart from
- * the person's own at a glance. Like the arcs it needs a lone orb, and draws nothing elsewhere.
+ * the person's own at a glance. Like the bold rim it needs a lone orb, and draws nothing elsewhere.
+ *
+ * A conversation imported from another assistant has a small import mark before the pin, saying
+ * where it came from on hover and to a screen reader ("Imported from ChatGPT").
  *
  * While its Bot works, the row says what the Bot is doing at the right, in place of the age and in
  * the age's muted style: `status`, or "Working" while `busy`. No line is added, so a row keeps its
@@ -46,10 +49,12 @@ export function ChannelItemContent({
   status,
   unread = false,
   routine = false,
+  importedFrom,
   pinned = false,
   revealing = false,
   view = "detailed",
   avatar = true,
+  detail,
 }: {
   participantIds: string[];
   name: string;
@@ -63,18 +68,22 @@ export function ChannelItemContent({
   unread?: boolean;
   /** Whether a routine spoke last and nobody has written since: a clock in the orb. */
   routine?: boolean;
+  /** The assistant an imported conversation came from ("ChatGPT"): a small import mark before the pin. */
+  importedFrom?: string;
   pinned?: boolean;
   revealing?: boolean;
   view?: ConversationView;
   /** False where the row sits under its Bot already (the Bots panel), so the orb is not said twice. */
   avatar?: boolean;
+  /** Compact only: a second, muted line under the title, for a search result (the Bots search). */
+  detail?: string;
 }) {
   // Whether the row's orb says it is unread: one Bot's orb, drawn (a compact row under its Bot has none).
   const oneOrb = useOneOrb(participantIds);
   // A finger is the only pointer: the one-line row is taller there, and its orb a size up with it.
   const touch = useTouchTyping();
   const onOrb = oneOrb && (view !== "compact" || avatar);
-  // Under its Bot (a compact row with no avatar), the arcs at the title's corner say it.
+  // Under its Bot (a compact row with no avatar), the bold title alone says it.
   const underItsBot = view === "compact" && !avatar;
   const unreadDot =
     onOrb || underItsBot ? null : unread ? (
@@ -90,6 +99,9 @@ export function ChannelItemContent({
       className="size-3 shrink-0 text-muted-foreground"
       data-slot="pinned"
     />
+  ) : null;
+  const imported = importedFrom ? (
+    <ImportedFromMark importedFrom={{ sourceName: importedFrom }} />
   ) : null;
   /*
    * The age is for the row a person is looking at, so with a mouse it waits for the pointer or the
@@ -129,7 +141,10 @@ export function ChannelItemContent({
 
   if (view === "compact") {
     return (
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+      // A search result's avatar sits beside its title, at the top of its lines.
+      <div
+        className={`flex min-w-0 flex-1 gap-2 ${detail ? "items-start" : "items-center"}`}
+      >
         {avatar ? (
           <div className="shrink-0">
             <ChannelAvatar
@@ -143,36 +158,57 @@ export function ChannelItemContent({
         ) : null}
         {/*
          * Not drawn, but read out: the orb is hidden from a screen reader, so without this every row
-         * is a title and a time with no Bot. Under its Bot (no avatar) the Bot is said already.
+         * is a title and a time with no Bot. Under its Bot (no avatar) the Bot is said already, and
+         * a search result's second line says it too.
          */}
-        {avatar ? (
+        {avatar && !detail ? (
           <span className="sr-only" data-slot="bot-name">{`${name}, `}</span>
         ) : null}
-        {/*
-         * Under its Bot, something new: the waiting arcs, at the title's upper-left corner, hung
-         * from a place of no width (its `-mr-2` gives back the row's gap), so the title keeps its
-         * column.
-         */}
-        {underItsBot && unread ? (
-          <span
-            aria-hidden="true"
-            className="relative -mr-2 w-0 self-stretch"
-            data-slot="unread-arcs"
-          >
-            <span className="waiting-arcs-left" />
+        {detail ? (
+          /*
+           * A search result's lines under its title, the full width of the row: its Bot and where
+           * the search was found in it, on up to two lines so the words found are in sight in a
+           * narrow panel. The age and the marks stay on the title's line. Only a search result has
+           * them; every other compact row stays one line.
+           */
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="flex min-w-0 items-center gap-2">
+              <span
+                className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-normal"}`}
+                title={title}
+              >
+                {displayedTitle}
+                {caret}
+              </span>
+              {time}
+              {imported}
+              {pin}
+              {unreadDot}
+            </span>
+            <span
+              className="line-clamp-2 min-w-0 break-words text-xs text-muted-foreground"
+              data-slot="conversation-detail"
+              title={detail}
+            >
+              {detail}
+            </span>
           </span>
-        ) : null}
-        {/* A size up where a finger is the pointer, as the row is taller there (channel.tsx). */}
-        <span
-          className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] pointer-coarse:text-base pointer-coarse:leading-6 ${unread ? "font-semibold" : "font-normal"}`}
-          title={title}
-        >
-          {displayedTitle}
-          {caret}
-        </span>
-        {time}
-        {pin}
-        {unreadDot}
+        ) : (
+          <>
+            {/* A size up where a finger is the pointer, as the row is taller there (channel.tsx). */}
+            <span
+              className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] pointer-coarse:text-base pointer-coarse:leading-6 ${unread ? "font-semibold" : "font-normal"}`}
+              title={title}
+            >
+              {displayedTitle}
+              {caret}
+            </span>
+            {time}
+            {imported}
+            {pin}
+            {unreadDot}
+          </>
+        )}
       </div>
     );
   }
@@ -200,6 +236,7 @@ export function ChannelItemContent({
             {name}
           </span>
           {time}
+          {imported}
           {pin}
           {unreadDot}
         </div>

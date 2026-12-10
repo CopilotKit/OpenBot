@@ -14,6 +14,7 @@ import {
   listTeams,
 } from "@/lib/api/generated/teams/teams";
 import { organizationId } from "@/lib/api/request";
+import { ClientError } from "@/lib/client";
 
 /**
  * One team of the organization the person is working in: the API's `Team`. `role` is their own role
@@ -58,7 +59,12 @@ export const teamKeys = {
   list: () => ["teams", "list"] as const,
   /** One search of the teams, a page at a time: under `list`, so what refreshes it refreshes this. */
   listPages: (search = "") => ["teams", "list", { search }] as const,
+  /** One search of the teams in a picker, a short page at a time, under `list` too. */
+  pickerPages: (search = "") =>
+    ["teams", "list", { search, limit: TEAMS_OFFERED }] as const,
   detail: (teamId: string) => ["teams", "detail", teamId] as const,
+  /** One team read to name it, or null once it is gone (`teamNamedQueryOptions`). */
+  named: (teamId: string) => ["teams", "named", teamId] as const,
   members: (teamId: string) => ["teams", "members", teamId] as const,
   models: (teamId: string) => ["teams", "models", teamId] as const,
   /** One search of a team's people, a page at a time, under `members`. */
@@ -86,7 +92,13 @@ export function teamOfValue(value: string): string | null {
   return value.startsWith(TEAM_VALUE) ? value.slice(TEAM_VALUE.length) : null;
 }
 
-/** Every team of the organization, page by page to the end. */
+/**
+ * Every team of the organization, page by page to the end. Only for a screen that must see them all
+ * (a Bot's sharing, which is P4a's to move, and the teams with a list of models of their own). A
+ * picker never reads this: it searches the server as the person types (`teamPickerPagesQueryOptions`)
+ * and names the teams already chosen one by one (`teamNamedQueryOptions`), so an organization with
+ * thousands of teams opens a picker as fast as one with three.
+ */
 export function teamListQueryOptions() {
   return queryOptions({
     queryKey: teamKeys.list(),
@@ -111,8 +123,8 @@ export type TeamListPage = TeamList & { nextCursor: string | null };
 
 /**
  * The organization's teams, a page at a time, for the Teams list. With a search, only the teams
- * whose name holds it: the server's search, so a team past the first page is found. Pickers that
- * choose a team keep reading every team (teamListQueryOptions).
+ * whose name holds it: the server's search, so a team past the first page is found. A picker reads
+ * shorter pages of the same search (`teamPickerPagesQueryOptions`).
  */
 export function teamListPagesQueryOptions(search = "") {
   return infiniteQueryOptions({
@@ -134,6 +146,75 @@ export function teamListPagesQueryOptions(search = "") {
       };
     },
     getNextPageParam: (page: TeamListPage) => page.nextCursor ?? undefined,
+  });
+}
+
+/**
+ * How many teams a picker offers at once: enough to choose from at a glance, few enough to read.
+ * More come on "Show more", or as the list is scrolled to its end.
+ */
+export const TEAMS_OFFERED = 20;
+
+/**
+ * The teams a picker offers, a short page at a time: every team, in the order they were created, or
+ * with a search, only those whose name holds it. The server searches and pages (listTeams), so a team
+ * past the first page is found by typing part of its name, and nothing reads the whole organization
+ * to open a picker. Each page also carries the server's verdict on whether this person may create a
+ * team (`canCreate`).
+ */
+export function teamPickerPagesQueryOptions(search = "") {
+  return infiniteQueryOptions({
+    queryKey: teamKeys.pickerPages(search),
+    initialPageParam: "",
+    queryFn: async ({ pageParam, signal }): Promise<TeamListPage> => {
+      const page = await listTeams(
+        organizationId(),
+        {
+          limit: TEAMS_OFFERED,
+          ...(search ? { search } : {}),
+          ...(pageParam ? { cursor: pageParam as string } : {}),
+        },
+        { signal, fallback: FALLBACK },
+      );
+      return {
+        teams: page.teams,
+        canCreate: page.canCreate,
+        nextCursor: page.nextCursor,
+      };
+    },
+    getNextPageParam: (page: TeamListPage) => page.nextCursor ?? undefined,
+    // A name typed again a moment later is answered from what was found.
+    staleTime: 30_000,
+  });
+}
+
+/**
+ * One team, read to say its name where something keeps only its id (a grant, a rule, a policy, a
+ * chosen parent). Null when the organization has no such team any more: a team deleted since, which
+ * every screen calls `MISSING_TEAM` and still lets be taken off. Any other refusal is an error.
+ */
+export function teamNamedQueryOptions(teamId: string) {
+  return queryOptions({
+    queryKey: teamKeys.named(teamId),
+    queryFn: async ({ signal }): Promise<TeamSummary | null> => {
+      try {
+        return (
+          await getTeam(organizationId(), teamId, {
+            signal,
+            fallback: FALLBACK,
+          })
+        ).team;
+      } catch (error) {
+        if (
+          error instanceof ClientError &&
+          error.status === 404 &&
+          error.code !== "ORGANIZATION_NOT_FOUND"
+        )
+          return null;
+        throw error;
+      }
+    },
+    staleTime: 30_000,
   });
 }
 
@@ -282,6 +363,34 @@ export function peopleSearchQueryOptions(search: string) {
     // What somebody types again a moment later is answered from what was found.
     staleTime: 30_000,
   });
+}
+
+/**
+ * Whether a team a picker found may be offered as the parent of `teamId` (a new team when undefined),
+ * by the rules of `possibleParents`, without the whole organization in hand: never a directory team,
+ * never the team itself, and never a team under it at any depth. "Under it" is found by walking up
+ * from the candidate through the teams in `known` (the team, or null for one that is gone). Answers
+ * the id of the next team up when it isn't known yet, so the picker reads it and asks again.
+ */
+export function parentVerdict(
+  candidate: TeamSummary,
+  teamId: string | undefined,
+  known: ReadonlyMap<string, TeamSummary | null>,
+): boolean | string {
+  if (candidate.source === "directory") return false;
+  if (teamId === undefined) return true;
+  if (candidate.id === teamId) return false;
+  const seen = new Set<string>([candidate.id]);
+  for (let up = candidate.parentTeamId; up !== null; ) {
+    if (up === teamId) return false;
+    if (seen.has(up)) return true;
+    seen.add(up);
+    const next = known.get(up);
+    if (next === undefined) return up;
+    if (next === null) return true;
+    up = next.parentTeamId;
+  }
+  return true;
 }
 
 /**

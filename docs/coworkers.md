@@ -13,12 +13,29 @@ In the code and the database a Bot is often a "coworker" or an "agent", and a co
 | -------------------- | ------------------------------- | ---------------------------------------------------------------------------------------- |
 | Runtime agent        | `agents`                        | Name, type (built-in, remote AG-UI or remote Mastra), endpoint or prompt, optional key reference. |
 | Profile              | `agent_profiles`                | Title, role, avatar seed, owner, visibility, isolation, and soft deletion.               |
-| Personal roster      | `agent_preferences`             | Per-user hidden and pinned state.                                                        |
+| Personal roster      | `agent_preferences`             | Per-user hidden, pinned and paused state, and how loudly the Bot may notify that person. |
 | Team publication     | `team_bot_publications`         | A Bot its owner has published to the whole team or to named people and groups.          |
-| Channel              | `channels`                      | Conversation membership and coworker binding.                                            |
+| Agents it may use    | `bot_agents`, `bot_agent_choices` | The agents a Bot works on or hands work to, in order; the first is its default (`/api/v2/organizations/{organizationId}/bots/{botId}/delegation`). |
+| Channel              | `channels`, `channel_memberships`, `channel_agents` | The conversation, who is in it, and which Bots answer there.              |
 | Intelligence mapping | `intelligence_channel_mappings` | Channel-to-thread mapping.                                                               |
 
 Package-provided Bots are public and ownerless. A Bot a person makes is owned by that person.
+
+## Start from a template
+
+The Bots page's **Templates** tab lists templates a new Bot can start from (`shared/bot-templates.ts`):
+each with what it does, what it still needs from you (such as your calendar and email apps), what to
+ask it, and the skills it brings. **Use template** opens New Bot filled in from it, and **Create Bot**
+makes an ordinary Bot: private to you, with the template's instructions as its role, and the
+template's skills saved as your own and offered on it. Nothing remembers which template a Bot came
+from.
+
+You can also ask a Bot for one ("make me a Bot from the Plan my day template"). It lists the templates
+for you, and a card shows the template and the Bot it will make, its name, instructions and skills,
+before anything is made. The Bot is made exactly as Create Bot makes it. A skill under the template's
+name that is somebody else's stays as it is, and the template's goes under the next free name, such
+as `/week-ahead-2`; a second Bot from the same template shares the skills the first one saved. Give
+the new Bot the apps it needs on its page afterwards.
 
 ## Standing role
 
@@ -39,12 +56,14 @@ Your role applies in every conversation, and each message sets the task within i
 When OpenBot knows the framework behind the endpoint, the identity block also names it.
 
 The deployment, not the package, then appends the working rules every Bot gets, each in a tag of
-its own (`workingGuidance` in `shared/bot-prompt.ts`): how to work, when to ask, where answers come
-from, how to format an answer, when to use subagents, and how to read the untrusted-content envelope
-its tool results carry. The sources block tells the Bot to say where each answer came from and to
+its own (`workingGuidance` in `shared/bot-prompt.ts`): how to work, when to ask, grounding, where
+answers come from, how to format an answer, how to deliver substantial work (on a run that holds the
+artifact tools), how to read dates against now, how long a reply is, what a document or spreadsheet
+looks like, when to use subagents, and how to read the untrusted-content envelope its tool results
+carry. The sources block tells the Bot to say where each answer came from and to
 mark plainly anything it answers from its own knowledge rather than from a source. The asking block
 tells it that, for the apps and tools OpenBot gives it, OpenBot asks the person before a delete,
-send, share, post or payment unless they already allowed that kind of action, and that it should
+archive, send, share, post or payment unless they already allowed that kind of action, and that it should
 ask itself before a tool of its own does something that cannot be undone. Being deployment-wide,
 none of these can be forgotten from the next Bot somebody adds.
 
@@ -64,13 +83,22 @@ An owner can also publish a Bot as a Team Bot, to everybody signed in or to name
 visibility is unchanged by it. A published Bot stays invisible to teammates until it has a role
 description and a name other than a placeholder such as "New Bot".
 
-A Team Bot reaches a Personal app through its **owner's own account** when the owner has connected
-it — for everyone it is published to, triggers included — and otherwise through the asker's own
-account, with their consent. That holds for an app an administrator granted the Bot. An app the
-owner gave the Bot themselves always uses the asker's own account, so publishing a Bot never hands
-teammates the owner's account. A Shared app is the governed alternative: one account that belongs to
-the deployment, with an administrator approving who may use it through each Bot. See
+A Team Bot uses **each person's own account** at a Personal app, whoever gave it the app: its owner
+or an administrator. It never reaches its owner's account for anybody else, triggers included. The
+first time a person's turn needs their account, the Bot asks them on a card in the conversation
+(**Allow once**, **Always allow for this Bot**, **Always allow for all shared Bots**, **Skip**), and a
+person who hasn't connected the app is asked to connect it. They can also allow it ahead of time with
+**Allow** on that app's row on the Bot's **Apps** page, which is the same standing answer as
+**Always allow for this Bot**; Settings → Approvals → Shared Bots forgets every such answer. A Bot on
+a framework engine (LangGraph and the rest) and an AG-UI Bot somebody connected follow the same rule
+and show the same card. A Shared app still uses the organization's one shared account, with an
+administrator approving who may use it through each Bot. See
 [Composio → Shared apps](plugins/composio.md#shared-apps).
+
+The server says this per app on each Bot (`teammatesUse` on the Bot's apps: `own`), whether or not
+the Bot is published yet, and the Bot's **Sharing** page names those apps to its owner and to an
+administrator, in the web app, OpenBot Desktop and OpenBot Mobile. Older servers answered `owner` for
+an app an administrator gave the Bot that its owner had connected; the screens say nothing for it.
 
 ## Conversations
 
@@ -86,22 +114,28 @@ Deleting is soft. The Bot stops running, but its existing conversations remain r
 
 Hiding and pinning are personal roster state. Hiding removes the Bot from one person's list without disabling it for anyone else; pinning moves it into the **Pinned** section at the top of `/bots` for that person only. A Team Bot an administrator assigned to a group is always pinned for its members.
 
-## Default endpoint
+## Default engine
 
-Bots made in the product use:
+A Bot made in the product with no endpoint of its own runs on OpenBot's LangGraph engine in
+TypeScript, `agent-langgraph-ts`:
 
 ```dotenv
-MANAGED_AGENT_AG_UI_URL=http://127.0.0.1:4201/
+LANGGRAPH_TS_AG_UI_URL=http://127.0.0.1:4215/
 ```
 
-That is the LangGraph harness, `agent-langgraph-agui`, which runs a real framework and its own tool
-loop.
+Set it with `MANAGED_AGENT_TOKEN`. `scripts/start.sh` and `docker-compose.yml` already point the
+server at their own engine, so set it only for an engine somewhere else. A server that runs no
+engine refuses those Bots' runs, in a sentence that says so, rather than run them on the built-in
+agent. `OPENBOT_DEFAULT_BOT_ENGINE=built-in` puts every Bot back on the built-in agent. Bots made
+before keep what they were made with.
 
-The URL is optional. Set it with `MANAGED_AGENT_TOKEN`, or leave it unset: a Bot made in the
-product with no endpoint of its own then runs inside the server as a built-in Bot on its role
-description, and a package Bot whose endpoint expands to nothing is omitted rather than registered
-against a missing host. A leftover token with no URL is ignored. Package-provided Bots otherwise use
-their own `agents.yaml` configuration.
+With `OPENBOT_DEFAULT_BOT_ENGINE=built-in`, a new Bot uses `MANAGED_AGENT_AG_UI_URL` when it is
+set (`scripts/start.sh` points it at the LangGraph harness, `agent-langgraph-agui`, on 4201 in the
+team edition), and
+otherwise runs inside the server as a built-in Bot on its role description. A package Bot whose
+endpoint expands to nothing is omitted rather than registered against a missing host. A leftover
+token with no URL is ignored. Package-provided Bots otherwise use their own `agents.yaml`
+configuration.
 
 ## Register an external AG-UI agent
 

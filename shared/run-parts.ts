@@ -32,6 +32,17 @@
  * `null` where each one sits. The server keeps the state every run ends on, so the browser names
  * those pieces by hash from the very next run on, and the server puts each one back where it was,
  * so the Bot is sent the state it would have been sent whole, byte for byte.
+ *
+ * THE HISTORY, TOO. A run carries every message of its conversation, and the browser holds only the
+ * newest of a long one (the newest page of its stored messages, and the older pages the person
+ * scrolled back to): reading and sending the rest is what made a long conversation slow to open and
+ * every message in it a large upload. Where the server also says `runHistoryByReference`, a run
+ * whose messages start part way through the conversation says so: `openbotRunParts.history` is
+ * `{ before: <its first message's id> }`. The server puts every stored message before that one back
+ * in front of the run's messages, read from the conversation's stored history as the browser would
+ * have read it ({@link readableStoredTurns}), so every Bot is sent the whole conversation, as before.
+ * A message the stored history doesn't hold is refused like a part the server doesn't hold, and the
+ * browser reads the whole history and sends the run again with every message.
  */
 
 /** The key, in `context`, that holds a run's parts sent by reference. */
@@ -62,9 +73,15 @@ export type StatePartReference = {
   value?: unknown;
 };
 
+/** The older part of a run's conversation, left out: the stored messages before `before`. */
+export type HistoryReference = { before: string };
+
 export type RunPartReferences = Partial<
   Record<RunPartName, RunPartReference>
-> & { state?: StatePartReference[] };
+> & { state?: StatePartReference[]; history?: HistoryReference };
+
+/** The longest message id a history reference may name: the store's own limit on an anchor. */
+export const HISTORY_ANCHOR_MAX = 256;
 
 /** A large piece of a state: where it sits, the piece, and its JSON. */
 export type StatePart = { path: string[]; value: unknown; json: string };
@@ -279,6 +296,11 @@ function stateReferencesOf(
  * state's large pieces go by hash alone besides those `held` names: the server keeps the state
  * every run ends on, so a page may name the pieces of a state the server's own runs left it with.
  * Without it the state goes as it is.
+ *
+ * `historyBefore`, given only where the server takes the history by reference too, says the run's
+ * messages start part way through its conversation, at the message with that id: the server puts
+ * the stored messages before it back. It is named whatever `whole` says, since `whole` is about the
+ * parts the server holds by hash, and a run sent again with every message leaves it out.
  */
 export async function byReference(
   input: Json,
@@ -286,6 +308,7 @@ export async function byReference(
   options: {
     whole?: boolean;
     stateHeld?: (hash: string) => boolean;
+    historyBefore?: string;
   } = {},
 ): Promise<{ body: Json; carried: string[] }> {
   const parts = partsOf(input);
@@ -322,6 +345,8 @@ export async function byReference(
       pieces.map((piece) => piece.path),
     );
   }
+  if (options.historyBefore !== undefined)
+    references.history = { before: options.historyBefore };
   if ("tools" in parts) body.tools = [];
   body.context = { [RUN_PARTS]: references };
   if ("catalog" in parts)
@@ -336,7 +361,29 @@ export type FilledRun =
   /** Made whole again, with the parts it carried that are worth keeping, as JSON, by hash. */
   | { outcome: "filled"; body: Json; keep: { hash: string; json: string }[] }
   /** It names parts that `held` doesn't have. Nothing may run: it goes again whole. */
-  | { outcome: "needed"; parts: (RunPartName | "state")[] };
+  | { outcome: "needed"; parts: (RunPartName | "state" | "history")[] };
+
+/**
+ * The stored messages of a run's conversation before the message `before`, in order and in the form
+ * a run carries them ({@link readableStoredTurns}), or undefined when the stored history doesn't hold
+ * that message.
+ */
+export type StoredHistoryBefore = (
+  threadId: string,
+  before: string,
+) => Promise<unknown[] | undefined>;
+
+/** A history reference as a run sent it, when it is well formed. */
+function historyReferenceOf(reference: unknown): HistoryReference | undefined {
+  if (!isObject(reference) || Object.keys(reference).length !== 1)
+    return undefined;
+  const { before } = reference;
+  return typeof before === "string" &&
+    before.length > 0 &&
+    before.length <= HISTORY_ANCHOR_MAX
+    ? { before }
+    : undefined;
+}
 
 /**
  * A run in the by-reference form, made whole again: every part put back where the run had it, so
@@ -346,10 +393,17 @@ export type FilledRun =
  * used as it came, and is offered for keeping only when its hash is the hash of what came: a part
  * sent under another part's hash is never kept under it. A body this can't read as the form is
  * `as-sent`, which the runtime then refuses as it refuses any run whose context is not a list.
+ *
+ * `history` reads the stored messages a run's history reference left out. Without it, a run that
+ * names its history is `as-sent`, and so refused, as a server from before history went by reference
+ * refuses it: such a run carries only the newest of its conversation, and must never run as though
+ * that were all of it. The reference names the run's own first message, which is where the stored
+ * messages go back in.
  */
 export async function fillRunParts(
   body: unknown,
   held: (hash: string) => Promise<string | undefined>,
+  options: { history?: StoredHistoryBefore } = {},
 ): Promise<FilledRun> {
   if (!isObject(body) || !sentByReference(body)) return { outcome: "as-sent" };
   const context = body.context as Json;
@@ -358,9 +412,9 @@ export async function fillRunParts(
     return { outcome: "as-sent" };
   const filled: Json = { ...body, context: [] };
   const keep: { hash: string; json: string }[] = [];
-  const needed: (RunPartName | "state")[] = [];
+  const needed: (RunPartName | "state" | "history")[] = [];
   for (const [name, reference] of Object.entries(references)) {
-    if (name === "state") continue;
+    if (name === "state" || name === "history") continue;
     if (!PART_NAMES.includes(name as RunPartName))
       return { outcome: "as-sent" };
     if (!isObject(reference) || typeof reference.hash !== "string")
@@ -416,6 +470,38 @@ export async function fillRunParts(
       const state = stateWithParts(body.state, pieces);
       if (!state) return { outcome: "as-sent" };
       filled.state = state.state;
+    }
+  }
+  if (owns(references, "history")) {
+    const reference = historyReferenceOf(references.history);
+    const messages = body.messages;
+    const first = Array.isArray(messages) ? messages[0] : undefined;
+    if (
+      !reference ||
+      !options.history ||
+      typeof body.threadId !== "string" ||
+      !isObject(first) ||
+      first.id !== reference.before
+    )
+      return { outcome: "as-sent" };
+    // Only once nothing else is missing: a run that goes again whole is not worth reading for.
+    if (needed.length === 0) {
+      const older = await options.history(body.threadId, reference.before);
+      if (older === undefined) needed.push("history");
+      else {
+        // A message the run carries is never sent twice: the store can list one out of its place.
+        const sent = new Set(
+          (messages as unknown[]).map((message) =>
+            isObject(message) ? message.id : undefined,
+          ),
+        );
+        filled.messages = [
+          ...older.filter(
+            (message) => !isObject(message) || !sent.has(message.id),
+          ),
+          ...(messages as unknown[]),
+        ];
+      }
     }
   }
   if (needed.length > 0) return { outcome: "needed", parts: needed };

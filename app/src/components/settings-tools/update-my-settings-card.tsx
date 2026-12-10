@@ -1,13 +1,17 @@
+import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
 import {
+  type Icon,
   IconBell,
+  IconDownload,
   IconListCheck,
   IconSettings,
-  type Icon,
 } from "@/components/icons";
-import { useQuery } from "@tanstack/react-query";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { importReminderQueryOptions } from "@/lib/imports/queries";
+import { queryClient } from "@/query-client";
 import type { SettingsToolCardProps } from "./registry";
-import type { SettingsScreenLink } from "./screen-link";
+import { ScreenLinks, type SettingsScreenLink } from "./screen-link";
 import { SettingsChangeCard, settingsChangeOf } from "./settings-change-card";
 
 /**
@@ -24,8 +28,19 @@ type Snapshot = {
   name?: unknown;
   instructions?: unknown;
   preferences?: Record<string, unknown>;
-  notifications?: { routing?: unknown; bots?: unknown };
+  notifications?: {
+    routing?: unknown;
+    bots?: unknown;
+    /** Phones removed from Your devices. */
+    devices?: unknown;
+    /** Slack, Teams or text disconnected from Reaching you. */
+    destinations?: unknown;
+    removeDevices?: unknown;
+    disconnectDestinations?: unknown;
+  };
   approvals?: unknown;
+  /** Settings, Import's Reminder: Remind me to import again, and how often. */
+  importReminder?: unknown;
 };
 
 /** The screen the change lives on, with its title and icon, from what the call named. */
@@ -45,11 +60,29 @@ export function settingsScreenOf(after: unknown): {
     named.approvals !== undefined &&
     named.notifications === undefined &&
     named.preferences === undefined;
+  // Where updates go, a phone removed or a Bot stopped reaching you: all the person's notifications.
+  const notifications = named.notifications;
   const onlyNotifications =
     !general &&
-    named.notifications?.routing !== undefined &&
+    (notifications?.routing !== undefined ||
+      notifications?.devices !== undefined ||
+      notifications?.destinations !== undefined ||
+      notifications?.removeDevices !== undefined ||
+      notifications?.disconnectDestinations !== undefined) &&
     named.approvals === undefined &&
     named.preferences === undefined;
+  const onlyImportReminder =
+    named.importReminder !== undefined &&
+    !general &&
+    named.approvals === undefined &&
+    named.notifications === undefined &&
+    named.preferences === undefined;
+  if (onlyImportReminder)
+    return {
+      title: "Your import reminder",
+      icon: IconDownload,
+      link: { to: "/settings/import", label: "Open Import" },
+    };
   if (onlyApprovals)
     return {
       title: "Your approvals",
@@ -79,7 +112,7 @@ const KIND_TITLE: Record<string, string> = {
 const PREFERENCE_TITLE: Record<string, string> = {
   skin: "Skin",
   messageListEmphasis: "Message list emphasis",
-  proactive: "Check-ins from all your Bots",
+  proactive: "Proactivity from all your Bots",
   narration: "Narration",
 };
 
@@ -112,6 +145,15 @@ export function settingsAsked(
         titles.push(`Notifications from ${botName(bot.botId)}`);
   for (const key of keysOf(named.approvals))
     if (APPROVAL_TITLE[key]) titles.push(APPROVAL_TITLE[key]);
+  if (keysOf(named.importReminder).length > 0)
+    titles.push("Remind me to import again");
+  // What is being cut off, by the section of its screen: Your devices, Connected destinations.
+  const removing = named.notifications?.removeDevices;
+  if (Array.isArray(removing) && removing.length > 0)
+    titles.push("Your devices");
+  const disconnecting = named.notifications?.disconnectDestinations;
+  if (Array.isArray(disconnecting) && disconnecting.length > 0)
+    titles.push("Connected destinations");
   return titles;
 }
 
@@ -124,6 +166,18 @@ export function UpdateMySettingsCard({
   const roster = useQuery(agentListQueryOptions());
   const change = settingsChangeOf(output);
   const screen = settingsScreenOf(change?.after ?? args);
+  /*
+   * The reminder bar over every page reads the reminder once and keeps it: turned off from here, it
+   * is read again, so the bar goes at once, as it does when Import's own switch is pressed.
+   */
+  const remindsAgain = state === "done" && args.importReminder !== undefined;
+  useEffect(() => {
+    if (remindsAgain)
+      void queryClient.invalidateQueries({
+        queryKey: importReminderQueryOptions().queryKey,
+      });
+  }, [remindsAgain]);
+  const reach = reachingYouOf(change?.before, change?.after);
   const asked = settingsAsked(
     args,
     (botId) => roster.data?.find((bot) => bot.id === botId)?.name ?? "a Bot",
@@ -135,13 +189,44 @@ export function UpdateMySettingsCard({
       state={state}
       title={screen.title}
       {...(reason ? { reason } : {})}
-      {...(state === "done" ? { link: screen.link } : {})}
+      {...(state === "done" && !reach ? { link: screen.link } : {})}
     >
       {state === "running" && asked.length > 0 ? (
         <AskedList titles={asked} />
       ) : null}
+      {/* A destination disconnected: its Bot's Reaching you, beside the screen the rest is on. */}
+      {state === "done" && reach ? (
+        <ScreenLinks links={[screen.link, reach]} />
+      ) : null}
     </SettingsChangeCard>
   );
+}
+
+/**
+ * The Bot's Reaching you, where a change disconnected destinations of one Bot: that page is where
+ * Slack, Teams or a phone is connected again. Null for any other change, for destinations of several
+ * Bots, and from an older server that names no Bot.
+ */
+export function reachingYouOf(
+  before: unknown,
+  after: unknown,
+): SettingsScreenLink | null {
+  const destinations = (value: unknown) => {
+    const listed = (value as Snapshot | undefined)?.notifications?.destinations;
+    return Array.isArray(listed)
+      ? (listed as { id?: unknown; botId?: unknown }[])
+      : [];
+  };
+  const still = new Set(destinations(after).map((one) => one.id));
+  const gone = destinations(before).filter((one) => !still.has(one.id));
+  const bots = new Set(gone.map((one) => one.botId));
+  const [botId] = [...bots];
+  return gone.length > 0 && bots.size === 1 && typeof botId === "string"
+    ? {
+        to: `/bots/${encodeURIComponent(botId)}/reach`,
+        label: "Open Reaching you",
+      }
+    : null;
 }
 
 /** What a call is still changing: the settings it named, before it has an answer. */

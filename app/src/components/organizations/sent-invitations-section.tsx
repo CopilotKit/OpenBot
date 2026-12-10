@@ -31,6 +31,7 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   Select,
   SelectContent,
@@ -67,6 +68,7 @@ import {
   sentInvitationLine,
 } from "@/lib/organizations/words";
 import { SEARCH_MAX } from "@/lib/people/queries";
+import { usePublicAppAddress } from "@/lib/public-address";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
@@ -169,7 +171,7 @@ export function SentInvitationsSection({
         the first page. Shown once there is an invitation to search, or something typed.
       */}
       {search || query || rows.length > 0 ? (
-        <Input
+        <SearchInput
           aria-label="Search invitations"
           className="mt-4"
           maxLength={SEARCH_MAX}
@@ -245,7 +247,7 @@ function SentInvitationRow({
 }) {
   const cancel = useMutation(cancelSentInvitationMutationOptions(queryClient));
   const [copyFailed, setCopyFailed] = useState(false);
-  const link = invitationLink(invitation.id);
+  const link = invitationLink(invitation.id, usePublicAppAddress());
   return (
     <>
       <Item size="sm">
@@ -484,7 +486,7 @@ function InvitationSent({
 }) {
   const [copyFailed, setCopyFailed] = useState(false);
   const { email, id } = sent.invitation;
-  const link = invitationLink(id);
+  const link = invitationLink(id, usePublicAppAddress());
   return (
     <>
       <DialogHeader>

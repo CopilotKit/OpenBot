@@ -86,9 +86,11 @@ function serving(state: Map<string, AppAccess["state"]>) {
 /** The transcript's gate: every card is the latest thing until something is asked after it. */
 function Conversation({
   asked,
+  server,
   children,
 }: {
   asked: string[];
+  server: Server | null;
   children: (latest: boolean) => ReactNode;
 }) {
   const [movedOn, setMovedOn] = useState(false);
@@ -99,13 +101,38 @@ function Conversation({
     },
     [asked],
   );
+  // The server carrying the Bot on: its turn begins, and the cards are no longer the latest thing.
+  const resume = useCallback(
+    async (apps: string[], toolCallIds: string[]) => {
+      if (!server) return false;
+      server.carryOns.push({ apps, toolCallIds });
+      if (server.released === "before") throw new Error("Not found");
+      setMovedOn(true);
+      return true;
+    },
+    [server],
+  );
   return (
-    <ConversationProvider ask={ask}>{children(!movedOn)}</ConversationProvider>
+    <ConversationProvider ask={ask} resume={server ? resume : null}>
+      {children(!movedOn)}
+    </ConversationProvider>
   );
 }
 
+/**
+ * The server the conversation is on, where it carries the Bot on itself (carryOnConversation): what it
+ * was asked, and whether it was released before that operation, when it answers not found.
+ */
+type Server = {
+  released: "with" | "before";
+  carryOns: { apps: string[]; toolCallIds: string[] }[];
+};
+
 /** The Bot's reply with a card per app; drawn again with the same `reply`, it is the same cards. */
-function mountReply(reply = Math.random().toString(36).slice(2)) {
+function mountReply(
+  reply = Math.random().toString(36).slice(2),
+  server: Server | null = null,
+) {
   const asked: string[] = [];
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -115,7 +142,7 @@ function mountReply(reply = Math.random().toString(36).slice(2)) {
     getParentRoute: () => root,
     path: "/",
     component: () => (
-      <Conversation asked={asked}>
+      <Conversation asked={asked} server={server}>
         {(latest) =>
           APPS.map((app) => (
             <AppAccessCard
@@ -204,6 +231,56 @@ test("connecting every card of one reply tells the Bot about all of them, once",
     );
   expect(view.container.textContent).not.toContain("Ask again");
   expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
+});
+
+/*
+ * NOTHING IN THE PERSON'S NAME THEY DIDN'T TYPE. Found in dogfooding, 8 Dec (Jerel): connecting
+ * Slack from the Bot's card put "Slack is ready now. Please carry on." in the conversation as his
+ * message, and he had typed nothing. A server that carries the Bot on itself is asked to, once, for
+ * every card, and nothing is sent as the person; one released before it answers not found, and the
+ * cards carry on with the message as they always did.
+ */
+test("on a server that carries the Bot on, connecting every card sends nothing in the person's name", async () => {
+  const state = new Map<string, AppAccess["state"]>();
+  serving(state);
+  const server: Server = { released: "with", carryOns: [] };
+  const view = mountReply(undefined, server);
+  await allDrawn(view, "not_connected");
+
+  for (const app of APPS) await connect(view, state, app.key);
+
+  await waitFor(() => expect(server.carryOns).toHaveLength(1));
+  expect(server.carryOns[0]).toEqual({
+    apps: ["Notion", "Slack", "Fireflies", "Granola"],
+    toolCallIds: APPS.map((app) => `${view.reply}_${app.key}`),
+  });
+  await settleReactWork();
+  expect(view.asked).toEqual([]);
+  expect(server.carryOns).toHaveLength(1);
+  for (const app of APPS)
+    expect(cardOf(view, app.key).textContent).toContain(
+      `${app.displayName} is ready now.`,
+    );
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
+});
+
+test("on a server released before it, the cards carry on with the message, as before", async () => {
+  const state = new Map<string, AppAccess["state"]>();
+  serving(state);
+  const server: Server = { released: "before", carryOns: [] };
+  const view = mountReply(undefined, server);
+  await allDrawn(view, "not_connected");
+
+  for (const app of APPS) await connect(view, state, app.key);
+
+  await waitFor(() =>
+    expect(view.asked).toEqual([
+      carryOnMessage("Notion", "Slack", "Fireflies", "Granola"),
+    ]),
+  );
+  expect(server.carryOns).toHaveLength(1);
+  await settleReactWork();
+  expect(view.asked).toHaveLength(1);
 });
 
 test("a card ready while others wait offers Continue, which carries on with what is ready", async () => {

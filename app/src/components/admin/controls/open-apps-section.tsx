@@ -54,8 +54,11 @@ export function OpenAppsSection() {
       description="While apps are open, OpenBot gives each Bot its owner's connected apps and the apps that need no sign-in. What an admin sets on one app or one Bot holds either way."
       title="Giving apps"
     >
-      {({ saving }) => {
+      {() => {
+        // What is in force, as the server last said: the row's words never claim it before.
         const open = setting.data?.lockedDown !== true;
+        // The switch shows the pressed value at once, dimmed until the server has changed it.
+        const pressed = lock.isPending ? !lock.variables.lockedDown : open;
         const failure = lock.error ?? setting.error;
         return (
           <>
@@ -82,8 +85,8 @@ export function OpenAppsSection() {
                 <ItemActions>
                   <Switch
                     aria-label="Open apps"
-                    checked={open}
-                    disabled={saving || lock.isPending || !setting.data}
+                    checked={pressed}
+                    disabled={lock.isPending || !setting.data}
                     onCheckedChange={(checked) => {
                       if (checked) lock.mutate({ lockedDown: false });
                       else setConfirming(true);
@@ -127,7 +130,7 @@ export function OpenAppsSection() {
                       <span className="mt-1 block text-muted-foreground">
                         That's each person's connected apps on their own Bots,
                         and the apps that need no sign-in on every Bot. What
-                        anybody gave by hand stays.
+                        anybody gave or changed by hand stays.
                       </span>
                     </span>
                   </label>

@@ -1,5 +1,5 @@
-import { IconAlertTriangle, IconX } from "@/components/icons";
 import { useEffect, useState } from "react";
+import { IconAlertTriangle, IconX } from "@/components/icons";
 import {
   Dialog,
   DialogClose,
@@ -7,6 +7,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { whenFree } from "@/lib/client";
 
 /**
  * What an absent file is called, in one place, because two surfaces now say it.
@@ -112,6 +113,7 @@ export function AttachmentLightbox({
   url,
   trigger,
   rounded,
+  fill = false,
 }: {
   children: React.ReactNode;
   filename?: string;
@@ -127,6 +129,12 @@ export function AttachmentLightbox({
    * takes the card's corners, so it is square where it meets the caption under it.
    */
   rounded?: string;
+  /**
+   * The thumbnail covers the frame it sits in (a positioned box of the picture's shape), rather than
+   * sizing itself. A button is as wide as what is in it even when it is `block`, so a picture
+   * smaller than its frame drew at its own pixels in the frame's corner.
+   */
+  fill?: boolean;
 }) {
   const label = filename ?? "Attachment";
   /*
@@ -145,7 +153,7 @@ export function AttachmentLightbox({
         className={
           trigger
             ? undefined
-            : `block cursor-zoom-in overflow-hidden ${rounded ?? "rounded-xl"}`
+            : `${fill ? "absolute inset-0 size-full " : ""}block cursor-zoom-in overflow-hidden ${rounded ?? "rounded-xl"}`
         }
         render={
           trigger ?? <button aria-label={`Open ${label}`} type="button" />
@@ -232,7 +240,10 @@ function probeDocument(url: string): Promise<boolean> {
   const existing = probesInFlight.get(url);
   if (existing) return existing;
 
-  const probe = fetch(url, { method: "HEAD", credentials: "include" })
+  // A transcript with many documents asks for each in turn, with the page's other requests.
+  const probe = whenFree(() =>
+    fetch(url, { method: "HEAD", credentials: "include" }),
+  )
     .then((response) => response.status === 404)
     .finally(() => {
       // Cleared however it settled, so the next mount asks again rather than inheriting an answer
@@ -313,11 +324,13 @@ function probeFile(url: string): Promise<FileFacts> {
    * `no-store`, so the browser does not answer from the picture it just failed to draw: a
    * revalidation of that comes back 304 with no length and no type, and the tile lost its size.
    */
-  const probe = fetch(url, {
-    method: "HEAD",
-    credentials: "include",
-    cache: "no-store",
-  })
+  const probe = whenFree(() =>
+    fetch(url, {
+      method: "HEAD",
+      credentials: "include",
+      cache: "no-store",
+    }),
+  )
     .then((response): FileFacts => {
       if (response.status === 404) return { missing: true };
       if (!response.ok) return { missing: false };

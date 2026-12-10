@@ -16,7 +16,7 @@ export function SkillSharingSection() {
       description="Each person's recordings teach skills in their own Learning space, and those skills reach the Bots that person uses. A shared skill puts its person's recorded and narrated text in front of everybody's Bots."
       title="Sharing"
     >
-      {({ data, setSetting, saving }) => (
+      {({ data, setSetting, savingSetting }) => (
         <PageRows>
           <Item size="sm">
             <ItemContent>
@@ -31,7 +31,7 @@ export function SkillSharingSection() {
               <Switch
                 aria-label="Skill sharing"
                 checked={data.settings.skillSharing}
-                disabled={saving}
+                disabled={savingSetting("skillSharing")}
                 onCheckedChange={(checked) =>
                   setSetting("skillSharing", checked)
                 }

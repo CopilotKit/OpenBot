@@ -632,6 +632,21 @@
 }
 
 /*
+ * A Card a Bot draws is a card: it stands on the card surface, as the gallery's charts and every card
+ * in the app do. CopilotKit's Card fills itself only when the Bot names a background, so a Card in
+ * the conversation was transparent, a border round the panel's colour, and in the side panel it
+ * looked like a hole. A background the Bot names is an inline style and still wins; a Card drawn as
+ * a section or a transparent one, and a Card inside another, stay unfilled.
+ */
+.a2ui-surface
+[data-a2ui-card="top"]:not(
+  [data-a2ui-card-variant="section"],
+  [data-a2ui-card-variant="transparent"]
+) {
+  background-color: var(--card);
+}
+
+/*
  * Markdown and code in an interface a Bot generates are drawn by a reply's renderer (see
  * lib/copilot/a2ui-markdown.tsx), inside a surface that also carries CopilotKit's own stylesheet.
  * That stylesheet is in no layer, so its heading sizes, and the `color: inherit` it gives every
@@ -651,10 +666,13 @@
 
 /*
  * The frame CopilotKit draws around an interface in the conversation has a fixed light grey border,
- * which in the dark theme was a bright ring around the card. It takes the app's border colour.
+ * which in the dark theme was a bright ring around the card. It takes the app's border colour, and
+ * stands on the card surface as the gallery's charts and cards beside it do, rather than showing the
+ * panel through.
  */
 [data-generative-ui-chat-surface] {
   border-color: var(--border);
+  background-color: var(--card);
 }
 
 /*
@@ -743,133 +761,64 @@
 }
 
 /*
- * A Bot waiting on the person (`BotOrb`'s state `waiting`): two short arcs at its orb's upper
- * left, like a phone ringing, the Bot calling for them. They are the orb's own color
- * (`--bot-orb-color`, set on the orb), drawn a little toward the text color so they hold against
- * the surface: deeper in light, brighter in dark. The near arc sits 2px clear of the orb's edge and
- * the far one 3px past it, reaching 6px out; the far one is a shade fainter, as a sound dies away.
- * Each sweeps 60°, centred at about twenty past ten, and fades out at both ends, so neither ends in
- * a hard stop. They face the way the arcs coming out of an unread conversation's title do
- * (`.waiting-arcs-left` below), so the two read as one sign; they were at half past one. Between
- * them, and between arc and orb, is whatever is behind, a row's hover included. They scale with the
- * orb; these sizes are at the sidebar's 24px.
+ * A Bot with something new for the person (`BotOrb`'s state `waiting`: a reply, a question, an
+ * approval): its orb looks bolded, the way bold type is the same letter drawn heavier. The orb's own
+ * edge is inked in a deeper shade of its color, a closed ring inside the orb's circle that thickens
+ * toward the lower right like the tail of a Q: about 0.8 of the orb's 24 units at the lit upper left,
+ * 2.4 at the lower right. In light its ink is the orb's color (`--bot-orb-color`, set on the orb) at
+ * 70% of its lightness with its chroma kept (crimson on red, gold on yellow, plum on lilac), never a
+ * grey outline. On the dark sidebar a ring that deep reads as the orb's edge sinking into the dark,
+ * and goes muddy on the warm orbs, so in dark it is the orb's own hue, less deep and richer: 80% of its lightness and
+ * a third more chroma, a bright colored edge. Where relative colors are not supported, the color
+ * mixed toward black, less in dark. It replaced two short arcs outside the orb.
  *
- * They come in once, as the state comes: they fade in and settle out from the orb, over the app's
- * entrance (200ms, lib/motion.ts), and go the same way back. Nothing pulses. Under reduced motion
- * they only fade.
+ * It is drawn inside the orb's own circle (an inset shadow on `::before`, `inset: 0`), so nothing
+ * reaches past the orb and the row never grows, and the routine's clock (`::after`) and the working
+ * sign keep the middle. It scales with the orb.
  *
- * Every orb has the layer they are drawn on, but at rest it is only the orb's own box, so nothing of
- * it reaches past the orb, where even unseen it would give a scroller more to scroll (a big orb at
- * a page's edge, onboarding's). It reaches out the moment the state comes, and back in only once
- * they have faded.
+ * It comes in once, fading over the app's entrance (200ms, lib/motion.ts); under reduced motion it is
+ * simply there. Nothing pulses.
  */
 .bot-orb {
   --bot-orb-unit: calc(var(--bot-orb-size, 24px) / 24);
-  --bot-orb-call: color-mix(
-    in oklab,
-    var(--bot-orb-color) 84%,
-    var(--foreground)
-  );
   position: relative;
 }
-.bot-orb::before {
+.bot-orb[data-state="waiting"] {
+  --bot-orb-bold: color-mix(in oklab, var(--bot-orb-color) 70%, black);
+}
+.dark .bot-orb[data-state="waiting"] {
+  --bot-orb-bold: color-mix(in oklab, var(--bot-orb-color) 88%, black);
+}
+@supports (color: oklch(from red l c h)) {
+  .bot-orb[data-state="waiting"] {
+    --bot-orb-bold: oklch(from var(--bot-orb-color) calc(l * 0.7) c h);
+  }
+  .dark .bot-orb[data-state="waiting"] {
+    --bot-orb-bold: oklch(
+      from var(--bot-orb-color) calc(l * 0.8) calc(c * 1.35) h
+    );
+  }
+}
+.bot-orb[data-state="waiting"]::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: 50%;
   pointer-events: none;
-  background: radial-gradient(
-    circle,
-    transparent calc(var(--bot-orb-unit) * 13.75),
-    var(--bot-orb-call) calc(var(--bot-orb-unit) * 14.25)
-      calc(var(--bot-orb-unit) * 15.25),
-    transparent calc(var(--bot-orb-unit) * 15.75)
-      calc(var(--bot-orb-unit) * 16.75),
-    color-mix(in oklab, var(--bot-orb-call) 75%, transparent)
-      calc(var(--bot-orb-unit) * 17.25) calc(var(--bot-orb-unit) * 17.75),
-    transparent calc(var(--bot-orb-unit) * 18.25)
-  );
-  -webkit-mask-image: conic-gradient(
-    from 280deg,
-    transparent 0deg,
-    #000 9deg 51deg,
-    transparent 60deg
-  );
-  mask-image: conic-gradient(
-    from 280deg,
-    transparent 0deg,
-    #000 9deg 51deg,
-    transparent 60deg
-  );
-  opacity: 0;
-  transform: scale(0.9);
-  transition:
-    opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
-    inset 0s linear 200ms;
-}
-.bot-orb[data-state="waiting"]::before {
-  inset: calc(var(--bot-orb-unit) * -6);
-  opacity: 1;
-  transform: none;
-  transition: opacity 200ms cubic-bezier(0.23, 1, 0.32, 1);
+  /* A 1.6-unit ring, shifted 0.6 up and left: thinner at the upper left, heavy at the lower right. */
+  box-shadow: inset calc(var(--bot-orb-unit) * -0.6)
+    calc(var(--bot-orb-unit) * -0.6) 0 calc(var(--bot-orb-unit) * 1.6)
+    var(--bot-orb-bold);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .bot-orb::before {
-    transition:
-      opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
-      transform 200ms cubic-bezier(0.23, 1, 0.32, 1),
-      inset 0s linear 200ms;
-  }
   .bot-orb[data-state="waiting"]::before {
-    transition:
-      opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
-      transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+    transition: opacity 200ms cubic-bezier(0.23, 1, 0.32, 1);
   }
-}
-
-/*
- * A conversation under its Bot in the Bots panel with something new in it (`ChannelItemContent`, a
- * row with no orb of its own): the waiting arcs a Bot's orb wears, facing the same way, coming out
- * of the title as the orb's come out of the orb. They are drawn round a point in the title's first
- * letter (4.5px in, at the line's middle) and sit at that letter's upper-left corner, as the orb's
- * sit at the orb's: the same 60° about twenty past ten. Their shape is the orb's, scaled to the letter:
- * the near arc 2.25px clear of the letter's corner (6.6px out), as the orb's is of the orb's edge,
- * the far one 3px past it, so the pair reads as short as it does round an orb. Drawn at the orb's
- * radii, with no orb inside, they read long and flat, and from below the title's start, not out of
- * it. In the dot's color (`--primary`: near black in light, near white in dark), the far arc a
- * shade fainter and half the weight, both fading out at their ends as the orb's do. They reach
- * 1-2px above the line, into the row's own padding, and about 8px before the title, clear of the
- * Bot's guide line. The box hangs off a place of no width before the title.
- */
-.waiting-arcs-left {
-  /* How far the far arc reaches from the centre, which is the box's right foot. */
-  --arcs-reach: 12.85px;
-  position: absolute;
-  right: -4.5px;
-  top: calc(50% - var(--arcs-reach));
-  width: var(--arcs-reach);
-  height: var(--arcs-reach);
-  pointer-events: none;
-  background: radial-gradient(
-    circle at var(--arcs-reach) var(--arcs-reach),
-    transparent 8.35px,
-    var(--primary) 8.85px 9.85px,
-    transparent 10.35px 11.35px,
-    color-mix(in oklab, var(--primary) 75%, transparent) 11.85px 12.35px,
-    transparent var(--arcs-reach)
-  );
-  -webkit-mask-image: conic-gradient(
-    from 280deg at var(--arcs-reach) var(--arcs-reach),
-    transparent 0deg,
-    #000 9deg 51deg,
-    transparent 60deg
-  );
-  mask-image: conic-gradient(
-    from 280deg at var(--arcs-reach) var(--arcs-reach),
-    transparent 0deg,
-    #000 9deg 51deg,
-    transparent 60deg
-  );
+  @starting-style {
+    .bot-orb[data-state="waiting"]::before {
+      opacity: 0;
+    }
+  }
 }
 
 /*
@@ -885,8 +834,8 @@
  * `black` there is only the mixing partner for that depth, and in the masks only alpha; the white
  * in the paint is literal because a data URI can't read a variable.
  *
- * All of it is on `::after`, `inset: 0`, inside the circle, so it never meets the waiting arcs
- * (`::before`, outside at the upper left). The hand is drawn in the orb's 24 units and the face in
+ * All of it is on `::after`, `inset: 0`, well inside the circle, so it never covers the bold rim a
+ * waiting orb wears at its edge (`::before`). The hand is drawn in the orb's 24 units and the face in
  * fractions of its radius, so it is the same mark at 20, 24 and 32px. The orb's own drawing is
  * untouched.
  *

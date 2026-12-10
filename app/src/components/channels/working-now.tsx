@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ChannelAvatar } from "@/components/channels/avatar";
+import { buttonVariants } from "@/components/ui/button";
 import { untitledLine } from "@/lib/channels/label";
 import type { ChannelSummary } from "@/lib/channels/queries";
 
@@ -40,7 +41,8 @@ export function WorkingNow({
             {title}
           </span>
         </span>
-        <span className="shrink-0 rounded-full border bg-background px-3 py-1 font-medium text-xs">
+        {/* Drawn as an outlined button: the whole note is the link, so this is only its label. */}
+        <span className={buttonVariants({ variant: "outline", size: "xs" })}>
           Open
         </span>
       </Link>

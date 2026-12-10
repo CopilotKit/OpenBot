@@ -5,7 +5,10 @@ import { PageShell } from "@/components/layout/page-shell";
 import { BotGroupSection } from "@/components/routines/bot-group";
 import { RoutineBox } from "@/components/routines/routine-box";
 import { Unfold } from "@/components/routines/unfold";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import {
+  agentListQueryOptions,
+  botsByIdQueryOptions,
+} from "@/lib/agents/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
@@ -46,6 +49,15 @@ export function RoutinesHome() {
     shownBots.data ?? [],
     hiddenBots.data ?? [],
   );
+  // The Bots no list has, read together for their names, never one request each.
+  const unknown = useQuery({
+    ...botsByIdQueryOptions(
+      groups.filter((group) => !group.known).map((group) => group.botId),
+    ),
+    retry: false,
+  });
+  const readName = (botId: string) =>
+    unknown.data?.find((bot) => bot.id === botId)?.name;
   // The Bots are waited for too: a row whose Bot is not read yet would be drawn under "A Bot".
   const pending =
     routines.isPending ||
@@ -56,7 +68,7 @@ export function RoutinesHome() {
   const failed = [
     routines.error ? "routines" : null,
     goals.error ? "goals" : null,
-    checkIns.error ? "check-ins" : null,
+    checkIns.error ? "proactive checks" : null,
     shownBots.error || hiddenBots.error ? "Bots" : null,
   ].filter((name): name is string => name !== null);
   const empty = !pending && failed.length === 0 && rows.length === 0;
@@ -100,7 +112,10 @@ export function RoutinesHome() {
           <AnimatePresence initial={false}>
             {groups.map((group) => (
               <Unfold key={group.botId}>
-                <BotGroupSection group={group} />
+                <BotGroupSection
+                  group={group}
+                  readName={readName(group.botId)}
+                />
               </Unfold>
             ))}
           </AnimatePresence>

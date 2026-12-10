@@ -58,6 +58,82 @@ function settingsAsk(
         typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
       return name ? `change ${name}'s settings` : "change a Bot's settings";
     }
+    case "create_bot": {
+      // The Bot by the name its preview gives (`change.after.bot`), or the one asked for.
+      const change =
+        target && typeof target === "object"
+          ? (target as { change?: { after?: { bot?: { name?: unknown } } } })
+              .change
+          : undefined;
+      const previewed = change?.after?.bot?.name;
+      const named =
+        args && typeof args === "object"
+          ? (args as { name?: unknown }).name
+          : undefined;
+      const name =
+        typeof previewed === "string" && previewed.trim()
+          ? previewed.trim()
+          : typeof named === "string"
+            ? named.trim()
+            : "";
+      return name ? `make a new Bot, ${name}` : "make a new Bot";
+    }
+    case "write_skill": {
+      // A new skill or one of the person's own, by what its preview says it was (`change.before`).
+      const change =
+        target && typeof target === "object"
+          ? (
+              target as {
+                change?: {
+                  before?: { skill?: unknown };
+                  after?: { skill?: { slug?: unknown } };
+                };
+              }
+            ).change
+          : undefined;
+      const slug =
+        typeof change?.after?.skill?.slug === "string"
+          ? change.after.skill.slug.trim().replace(/^\//, "")
+          : "";
+      if (!slug || !change?.before || !("skill" in change.before))
+        return "write a skill";
+      return change.before.skill
+        ? `change your skill /${slug}`
+        : `write a new skill, /${slug}`;
+    }
+    case "save_code_to_github": {
+      // The branch its plan names (`change.after.branch`) or the one asked for, and whether it
+      // replaces the branch's history (the plan's `replaces`, or `replaceHistory` before a plan).
+      const plan =
+        target && typeof target === "object"
+          ? (
+              target as {
+                change?: { after?: { branch?: unknown; replaces?: unknown } };
+              }
+            ).change?.after
+          : undefined;
+      const asked =
+        args && typeof args === "object"
+          ? (args as { branch?: unknown; replaceHistory?: unknown })
+          : {};
+      const branch =
+        typeof plan?.branch === "string" && plan.branch.trim()
+          ? plan.branch.trim()
+          : typeof asked.branch === "string"
+            ? asked.branch.trim()
+            : "";
+      const replaces = plan
+        ? Boolean(plan.replaces)
+        : asked.replaceHistory === true;
+      const where = branch
+        ? `save code to ${branch} on GitHub`
+        : "save code to GitHub";
+      return replaces
+        ? `${where}, replacing ${branch ? "its" : "a branch's"} history`
+        : where;
+    }
+    case "get_code_from_github":
+      return "get code from GitHub";
     case "update_organization_settings":
       return "change your organization's settings";
     case "manage_people":
@@ -66,6 +142,7 @@ function settingsAsk(
           invite: "invite someone to your organization",
           change_role: "change someone's role in your organization",
           remove: "remove someone from your organization",
+          cancel_invitation: "cancel an invitation to your organization",
         }[String(asked)] ?? "change people in your organization"
       );
     case "manage_teams":
@@ -76,8 +153,123 @@ function settingsAsk(
           move: "move a team",
           add_member: "add someone to a team",
           remove_member: "take someone out of a team",
+          leave: "leave a team",
+          delete: "delete a team",
         }[String(asked)] ?? "change your organization's teams"
       );
+    case "manage_skills": {
+      const change =
+        target && typeof target === "object"
+          ? (target as { change?: { bot?: { name?: unknown } } }).change
+          : undefined;
+      const bot =
+        typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      return (
+        {
+          give_to_bot: `give ${bot || "a Bot"} a skill`,
+          take_from_bot: `take a skill from ${bot || "a Bot"}`,
+          set_bots: "choose which Bots offer a skill",
+          set_teams: "choose which teams can use a skill",
+          delete: "delete a skill",
+          save_for_everyone: "write a skill for everyone",
+        }[String(asked)] ?? "change skills"
+      );
+    }
+    case "review_learned_skills":
+      return (
+        {
+          approve: "approve and publish a learned skill",
+          reject: "reject a proposed skill",
+          set_sharing: "change who else's Bots use your skills",
+          open_skill: "open a skill to everyone's Bots",
+          close_skill: "keep a skill to your own Bots",
+          ask_to_share: "ask an admin to share a skill",
+          auto_approve: "change how new skills are approved",
+          turn_on_learning: "turn on automatic learning",
+          turn_off_learning: "turn off automatic learning",
+          set_who_approves: "change who approves learned skills",
+          approve_sharing: "share a skill with every Bot",
+          decline_sharing: "decline sharing a skill",
+          learn_now: "look for new skills now",
+        }[String(asked)] ?? "change learned skills"
+      );
+    case "manage_memory": {
+      const change =
+        target && typeof target === "object"
+          ? (target as { change?: { bot?: { name?: unknown } } }).change
+          : undefined;
+      const bot =
+        typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      return (
+        {
+          update: "change a memory",
+          turn_off: "turn off a memory",
+          turn_on: "turn on a memory",
+          add_source: `let ${bot || "a Bot"} learn from an app`,
+          sync_source: "read a memory source now",
+          remove_source: "remove a memory source",
+        }[String(asked)] ?? "change your memory"
+      );
+    }
+    case "manage_app_for_org":
+      return (
+        {
+          approve_request: "approve a request for an app",
+          dismiss_request: "dismiss a request for an app",
+          withdraw_request: "withdraw your request for an app",
+          owner_grants: "change who can give an app to a Bot",
+          every_bot: "change whether every Bot gets an app",
+          account_mode: "change whose account an app uses",
+          turn_off: "turn an app off for everyone",
+          component_bots: "change which Bots can display a component",
+          save_component: "save a draft of a component",
+          publish_component: "publish or unpublish a component",
+          team_grants: "change which teams get an app",
+        }[String(asked)] ?? "change your organization's apps"
+      );
+    case "manage_organization":
+      return (
+        {
+          rename: "rename your organization",
+          default_ai: "change your organization's default AI",
+          revoke_key: "revoke one of your organization's keys",
+          reset_computer: "reset a computer",
+          update_computer: "update a computer",
+          stop_person_computers: "stop someone's computers",
+        }[String(asked)] ?? "change your organization"
+      );
+    default:
+      return undefined;
+  }
+}
+
+/** The Routines app (`routines/<tool>`), whose screen tools are named by what they act on. */
+const ROUTINES_APP = "routines";
+
+/**
+ * What a Routines tool that does what a Routines screen does asks to do, by what it acts on: "run
+ * “Morning brief” now", "delete the goal “Ship 1.3”". Undefined for the other Routines tools. A copy of
+ * `routinesAsk` in shared/tool-name.ts: the phone read "run routine on routines".
+ */
+function routinesAsk(tool: string, target: unknown): string | undefined {
+  const subject =
+    target && typeof target === "object"
+      ? (target as { change?: { subject?: { name?: unknown } } }).change
+          ?.subject
+      : undefined;
+  const name =
+    typeof subject?.name === "string" && subject.name.trim()
+      ? `“${subject.name.trim()}”`
+      : null;
+  switch (tool) {
+    case "run_routine":
+      return name ? `run ${name} now` : "run a routine now";
+    case "delete_goal":
+      return name ? `delete the goal ${name}` : "delete a goal";
+    case "update_check_in":
+      return name ? `change the check-in ${name}` : "change a check-in";
+    case "delete_check_in":
+      return name ? `remove the check-in ${name}` : "remove a check-in";
     default:
       return undefined;
   }
@@ -92,9 +284,48 @@ function words(name: string): string {
     .toLowerCase();
 }
 
+/** The brokers whose apps a deployment keys `<broker>-<app>`. A copy of shared/tool-name.ts. */
+const BROKER_PREFIXES = ["composio-", "arcade-"] as const;
+
+/** A name's words, lower case: `GMAIL_SEND_EMAIL` and `sendEmail` alike. */
+function wordsIn(name: string): string[] {
+  return words(name).split(" ").filter(Boolean);
+}
+
+/**
+ * An app by its key, as a person says it: "composio-google-drive" as "Google Drive", "notes" as
+ * "Notes". A copy of `connectorName` in shared/tool-name.ts.
+ */
+export function appName(server: string): string {
+  if (server === SETTINGS_APP) return "OpenBot settings";
+  const prefix = BROKER_PREFIXES.find(
+    (each) => server.startsWith(each) && server.length > each.length,
+  );
+  return wordsIn(prefix ? server.slice(prefix.length) : server)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+/**
+ * An app's action in words, without the app's name it starts with: `GMAIL_SEND_EMAIL` on
+ * composio-gmail as "send email", `notion-fetch` on notion as "fetch". The phone read "gmail send
+ * email on composio-gmail" (dogfooding, 9 Dec 2026). The web's `appToolName` does this and more.
+ */
+function appActionWords(server: string, tool: string): string {
+  const prefix = BROKER_PREFIXES.find(
+    (each) => server.startsWith(each) && server.length > each.length,
+  );
+  const app = wordsIn(prefix ? server.slice(prefix.length) : server);
+  const said = wordsIn(tool);
+  const leads =
+    said.length > app.length && app.every((word, at) => said[at] === word);
+  return (leads ? said.slice(app.length) : said).join(" ");
+}
+
 /**
  * What the Bot asks to do: "change your organization's settings" for a settings change, as the web
- * card says it; otherwise the action in words on where it acts, "send email on gmail".
+ * card says it; an app's action in words on the app by its name, "send email on Gmail"; otherwise
+ * the action in words on where it acts.
  */
 export function approvalAsk(action: ApprovalActionWords): string {
   if (action.toolRef.startsWith(`${SETTINGS_APP}/`)) {
@@ -105,11 +336,61 @@ export function approvalAsk(action: ApprovalActionWords): string {
     );
     if (ask) return ask;
   }
+  if (action.toolRef.startsWith(`${ROUTINES_APP}/`)) {
+    const ask = routinesAsk(
+      action.toolRef.slice(ROUTINES_APP.length + 1),
+      action.target,
+    );
+    if (ask) return ask;
+  }
   const slash = action.toolRef.indexOf("/");
   const tool = slash > 0 ? action.toolRef.slice(slash + 1) : action.toolRef;
-  const said = words(tool.replace(/^computer_|^host_/, "")) || action.toolRef;
   const from = action.account ? ` from ${action.account}` : "";
+  // An app's own tool, asked about on the app itself (`<app>/<tool>` on `<app>`).
+  const app = slash > 0 ? action.toolRef.slice(0, slash) : "";
+  if (app && app === action.scope) {
+    const said = appActionWords(app, tool) || words(tool);
+    if (said) return `${said}${from} on ${appName(app)}`;
+  }
+  const said = words(tool.replace(/^computer_|^host_/, "")) || action.toolRef;
   return action.scope ? `${said}${from} on ${action.scope}` : `${said}${from}`;
+}
+
+/**
+ * A saved rule's title, in the words its approval card used for the action it covers: "Send email
+ * on Gmail", "Any action on Gmail". The list titled each rule by its stored ref
+ * (`composio-gmail/GMAIL_SEND_EMAIL`). `place` says the title already names where the rule applies.
+ * A pattern a person typed that matches several actions some other way is kept as they wrote it. A
+ * copy of `ruleTitle` in shared/tool-name.ts, for the app's own tools.
+ */
+export function ruleTitle(rule: { toolRef: string; scope: string }): {
+  title: string;
+  place: boolean;
+} {
+  const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+  if (rule.toolRef === "*") return { title: "Any action", place: false };
+  if (rule.toolRef === "host/*")
+    return { title: "Any action in your folders", place: false };
+  const ref = rule.toolRef.replace(/^mcp\//, "");
+  const slash = ref.indexOf("/");
+  if (slash > 0 && !ref.startsWith("host/")) {
+    const app = ref.slice(0, slash);
+    const tool = ref.slice(slash + 1);
+    if (app.includes("*") || (tool !== "*" && tool.includes("*")))
+      return { title: rule.toolRef, place: false };
+    const named = rule.scope === "*" || rule.scope === app;
+    if (tool === "*")
+      return { title: `Any action on ${appName(app)}`, place: named };
+    if (app === SETTINGS_APP) {
+      const ask = settingsAsk(tool, undefined, undefined);
+      if (ask) return { title: upper(ask), place: named };
+    }
+    return {
+      title: upper(approvalAsk({ botId: "*", toolRef: ref, scope: app })),
+      place: named,
+    };
+  }
+  return { title: rule.toolRef, place: false };
 }
 
 /** The card's title: "General Assistant wants to change your organization's settings". */
@@ -229,6 +510,12 @@ export type ChangeRow = {
 export type ApprovalChange = {
   summary: string;
   rows: ChangeRow[];
+  /**
+   * The rows are values, each with nothing before it: running a routine now changes nothing about
+   * the routine, so what the run does and where it posts are drawn as they are, as the web card's
+   * `RunRoutineApproval` draws them, never as "Not set" over the value.
+   */
+  values?: true;
   /** Who it reaches: the sentence, up to 12 people by name, and how many more. */
   affected?: { summary: string; people: string[]; more: number };
 };
@@ -250,8 +537,17 @@ function inWords(value: unknown): string | null {
   return JSON.stringify(value);
 }
 
-/** The change a settings approval would make, or null when it isn't one. */
-export function approvalChange(target: unknown): ApprovalChange | null {
+/** Running a routine now, by the ref its approval names it by. */
+const RUN_ROUTINE_REF = `${ROUTINES_APP}/run_routine`;
+
+/**
+ * The change a settings approval would make, or null when it isn't one. `toolRef` names the tool:
+ * a routine's Run now carries values, not a change.
+ */
+export function approvalChange(
+  target: unknown,
+  toolRef?: string,
+): ApprovalChange | null {
   const value =
     target && typeof target === "object"
       ? (target as { change?: unknown }).change
@@ -273,6 +569,13 @@ export function approvalChange(target: unknown): ApprovalChange | null {
         ];
       })
     : [];
+  if (toolRef === RUN_ROUTINE_REF)
+    return {
+      summary: change.summary,
+      rows: given.filter((row) => row.after?.trim()),
+      values: true,
+      ...affectedOf(change.affected),
+    };
   const rows =
     given.length > 0 ? given : differing(change.before, change.after);
   return {
@@ -606,4 +909,33 @@ export function approvalDetails(
     const label = said ? upperFirst(said) : key;
     return [{ label, value: text }];
   });
+}
+
+/**
+ * What the decision card in a chat shows under the request's title. `caption` is why it asks, or
+ * the change's summary when nothing says why. `lead` is the summary when the caption is taken: a
+ * routine's Run now never drops "…now, for real", which Needs you shows too. `lines` are what the
+ * run does and where it posts for a Run now, labelled values for an action that carries no change,
+ * none for a settings change. `stacked` puts each label over its value, as Needs you does: a Run
+ * now's labels ("Where it posts") don't fit beside the value in the narrow card.
+ */
+export function approvalCard(action: ApprovalActionWords): {
+  caption?: string;
+  lead?: string;
+  lines: { label: string; value: string }[];
+  stacked?: true;
+} {
+  const caption = approvalCaption(action);
+  const change = approvalChange(action.target, action.toolRef);
+  if (!change) return { caption, lines: approvalDetails(action.args) };
+  if (!change.values) return { caption: caption ?? change.summary, lines: [] };
+  return {
+    caption: caption ?? change.summary,
+    ...(caption ? { lead: change.summary } : {}),
+    stacked: true,
+    lines: change.rows.map((row) => ({
+      label: row.label,
+      value: row.after ?? "",
+    })),
+  };
 }

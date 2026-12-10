@@ -50,6 +50,7 @@ import {
 import { decideApproval } from "../src/api/generated/approvals/approvals";
 import { callComponentFunction } from "../src/api/generated/components/components";
 import {
+  carryOnConversation,
   listConversationMembers,
   listConversationMessages,
   listRefusedTurns,
@@ -60,10 +61,8 @@ import {
 import type { Approval } from "../src/api/generated/model";
 import { appPromptOf } from "../src/app-access";
 import {
-  approvalCaption,
-  approvalChange,
+  approvalCard,
   approvalChoices,
-  approvalDetails,
   approvalTitle,
   DECISION_WORDS,
   decisionLabel,
@@ -72,6 +71,7 @@ import {
 import { authClient } from "../src/auth";
 import { CarryOnGroup } from "../src/carry-on";
 import { useChatFiles, useChatModel } from "../src/chat-extras";
+import { NextStepCard } from "../src/check-ins";
 import {
   BotOrb,
   Composer,
@@ -82,6 +82,7 @@ import {
   Message,
   MessageDay,
   MessageEvent,
+  MessageItemOrigin,
   MessageWorking,
   Notice,
   RefusalNotice,
@@ -102,6 +103,7 @@ import {
   type DrawnSetting,
   drawable,
 } from "../src/gallery";
+import { attachingOffered, sendWaitsOn } from "../src/held-files";
 import {
   HidingHeader,
   useHeaderHeight,
@@ -109,9 +111,14 @@ import {
 } from "../src/hiding-header";
 import {
   IconAlertCircle,
+  IconArrowsExchange,
   IconChevronRight,
   IconClock,
+  IconCornerDownRight,
+  IconPlug,
+  IconRadar,
   IconTool,
+  IconWorld,
 } from "../src/icons";
 import {
   ahead,
@@ -133,6 +140,7 @@ import { joined, moved, type Seam } from "../src/message-pages";
 import { readNewestPage } from "../src/newest-messages";
 import { conversationOf, showConversation } from "../src/on-screen";
 import { measure, useOrbFlight, type ViewHandle } from "../src/orb-flight";
+import { suggestedItemOf } from "../src/proactivity";
 import { KINDS, queries } from "../src/queries";
 import { queryClient, readAgain } from "../src/query-client";
 import { withRefusedTurns } from "../src/refused-turns";
@@ -144,11 +152,63 @@ import {
 } from "../src/run-steps";
 import { connectAiRouteFor } from "../src/setup";
 import { useShareDetails } from "../src/share-details";
+import { readLiveCheckIn } from "../src/shared-copy/tool-name";
 import { shownMessages } from "../src/shown-messages";
+import { originLine, sentFrom } from "../src/turn-origin-line";
 import { useLoad } from "../src/use-load";
 import { watchConversationLive } from "../src/watch-conversation";
 import { dayAndTime } from "../src/when";
 import { READING, sideRoom } from "../src/wide";
+
+/** The icon each origin's chip carries, as the web app's (`TurnOriginLine`). */
+const ORIGIN_ICONS = {
+  radar: IconRadar,
+  task: IconCornerDownRight,
+  handoff: IconArrowsExchange,
+} as const;
+
+/** The icon each origin's event line carries, as the web app's. */
+const EVENT_ICONS = {
+  clock: IconClock,
+  plug: IconPlug,
+  browser: IconWorld,
+} as const;
+
+/**
+ * "Sent from" the Bot that sent a task, leading back to the conversation that asked for it, and the agent it went to
+ * when it went to one, as the web app's line (`TaskSentFrom` in app/src/components/tasks/task-thread.tsx).
+ */
+function TaskSentFrom({ taskId }: { taskId: string }) {
+  const task = useLoad(queries.task(taskId)).data;
+  const bots = useLoad(queries.bots()).data;
+  const { label, to, conversationId } = sentFrom(task, bots);
+  return (
+    <>
+      {conversationId ? (
+        <Text
+          variant="caption"
+          tone="muted"
+          className="font-medium underline"
+          accessibilityRole="link"
+          onPress={() =>
+            router.push({
+              pathname: "/conversation",
+              params: {
+                channelId: conversationId,
+                ...(task?.botId ? { agentId: task.botId } : {}),
+              },
+            })
+          }
+        >
+          {label}
+        </Text>
+      ) : (
+        label
+      )}
+      {to}
+    </>
+  );
+}
 
 /**
  * The conversation clear of the bars at the display's sides (iPhone Duo: the tab bar's rail and the status bar).
@@ -225,18 +285,22 @@ function messageItem(message: ConversationMessage, live: boolean): MessageItem {
   return item;
 }
 const liveItem = (message: ConversationMessage) => messageItem(message, true);
+
+/** Whether a step's answer is drawn as a card of its own: an app the Bot couldn't use, or an item it raised. */
+const cardOf = (text: string) =>
+  Boolean(appPromptOf(text) || suggestedItemOf(text));
 const keyOf = (item: Item) => item.key;
 
 /**
  * A step a Bot took rather than something it said: a tool's own line, or a finished reply that only
  * called tools. A run of them folds into one line, as the web app's transcript folds them, and is
  * said in its words when it is drawn (`stepLines`). A reply that drew cards is not a step: its cards
- * are drawn. Nor is a step whose answer names an app the Bot couldn't use: it is drawn as that app's card.
+ * are drawn. Nor is a step whose answer names an app the Bot couldn't use: it is drawn as that app's card. Nor is an
+ * item the Bot raised (`suggest_next_step`): it is drawn as the item's card.
  */
 function stepsOf(message: ConversationMessage): ConversationMessage[] | null {
   // An app the step couldn't use is drawn as its card, on a row of its own (../src/app-access.ts).
-  if (message.role === "tool")
-    return appPromptOf(message.text) ? null : [message];
+  if (message.role === "tool") return cardOf(message.text) ? null : [message];
   if (drawable(message).length > 0) return null;
   if (
     message.role === "bot" &&
@@ -278,7 +342,7 @@ function rowsOf(read: readonly ConversationMessage[]): Item[] {
       if (
         message.role === "tool" &&
         last?.kind === "steps" &&
-        appPromptOf(message.text)
+        cardOf(message.text)
       ) {
         while (last.steps.at(-1)?.role === "bot") last.steps.pop();
         if (last.steps.length === 0) out.pop();
@@ -568,6 +632,24 @@ export function Conversation({
     carryOn.setAsk((said) => sendAsPerson.current(said));
     return () => carryOn.setAsk(null);
   }, [carryOn]);
+  // The server carries the Bot on once the cards' apps are ready, with nothing sent as the person (../src/carry-on.ts).
+  useEffect(() => {
+    if (!channelId || !agentId) return;
+    carryOn.setResume(async (apps, stepIds) => {
+      const { started } = await carryOnConversation(
+        ORGANIZATION_ID,
+        channelId,
+        {
+          botId: agentId,
+          apps,
+          toolCallIds: stepIds,
+        },
+      );
+      readAgain(KINDS.conversations);
+      return started;
+    });
+    return () => carryOn.setResume(null);
+  }, [carryOn, channelId, agentId]);
   // Whether the socket has gone quiet on a live run: true until it carries an event, and QUIET_MS after its last.
   const [quiet, setQuiet] = useState(true);
   // When the last run's end was heard (nextInOrder): a read numbered after it was made after the run ended.
@@ -732,9 +814,11 @@ export function Conversation({
       };
     }, [channelId, history.refresh]),
   );
+  const deployment = useLoad(queries.deployment(), Boolean(person)).data;
   // Whether this OpenBot lets a person stop a Bot's run (runStop): Stop is offered only then.
-  const runStop =
-    useLoad(queries.deployment(), Boolean(person)).data?.runStop === true;
+  const runStop = deployment?.runStop === true;
+  // Whether a file held for the next message goes with it (held-files.ts): attaching is offered only then.
+  const attaching = attachingOffered(deployment);
   const newestId = newest?.[0]?.id;
   useEffect(() => {
     if (inFront && channelId && newestId)
@@ -1129,6 +1213,12 @@ export function Conversation({
   async function send(given?: string) {
     const pendingText = given ?? text;
     if (!pendingText.trim() || (!agentId && !isGroup) || sending) return;
+    // A file still uploading would miss this message and ride on the next one: it waits, and says so.
+    const waiting = sendWaitsOn(chatFiles.files);
+    if (waiting) {
+      setError(waiting);
+      return;
+    }
     // The first message: the Bot's orb leaves the middle of the page and settles into the header.
     if (empty && current && !revealed) {
       const [from, to] = await Promise.all([
@@ -1329,7 +1419,9 @@ export function Conversation({
                 disabled={!conversation?.active || (!agentId && !isGroup)}
                 sending={Boolean(sending)}
                 autoFocus={Boolean(draft)}
-                onAttach={(from) => void chatFiles.attach(from)}
+                onAttach={
+                  attaching ? (from) => void chatFiles.attach(from) : undefined
+                }
                 files={chatFiles.files}
                 onRemoveFile={chatFiles.remove}
                 models={chatModel}
@@ -1589,6 +1681,36 @@ const MessageLine = memo(function MessageLine({
   /** Opens what the Bot is waiting on: the approval inbox, where its request or question is. */
   onReview: () => void;
 }) {
+  // The conversation this is, so Work on it on an item raised here sends here.
+  const { channelId: here } = useLocalSearchParams<{ channelId?: string }>();
+  // What started a turn nobody typed (Work on it, a routine, a task handed off, another Bot's ask, a follow-up, a
+  // goal): the app's own line, as on the web app. The Bot was sent its instruction; nothing here is in the person's
+  // name (David, 2026-12-08).
+  const origin = originLine(message.origin);
+  if (origin?.kind === "chip")
+    return (
+      <MessageItemOrigin
+        icon={ORIGIN_ICONS[origin.icon]}
+        // Which Bot sent a task, or passed something on to it, and the way back to where it was asked.
+        label={
+          origin.taskId ? <TaskSentFrom taskId={origin.taskId} /> : origin.label
+        }
+        title={origin.text}
+      />
+    );
+  if (origin?.kind === "event")
+    return <MessageEvent icon={EVENT_ICONS[origin.icon]} text={origin.text} />;
+  // An origin this app does not know draws nothing, as a client should.
+  if (message.origin) return null;
+  // A check-in the person watches (a Chief of Staff's first look) starts with the server's words to its Bot, which
+  // nobody here wrote: drawn as the event it is, as on the web app.
+  if (message.role === "person" && readLiveCheckIn(message.text) !== null)
+    return (
+      <MessageEvent
+        icon={IconRadar}
+        text="Looking across your apps and Bots for what needs you."
+      />
+    );
   if (message.role === "person")
     return named ? (
       <PersonHere message={message} />
@@ -1715,6 +1837,8 @@ const MessageLine = memo(function MessageLine({
   if (message.role === "tool") {
     const card = appPromptOf(message.text);
     if (card) return <AppAccessCard card={card} stepId={message.id} />;
+    const raised = suggestedItemOf(message.text);
+    if (raised) return <NextStepCard itemId={raised} here={here} />;
     return message.text ? (
       <MessageEvent icon={IconTool} text={message.text} />
     ) : (
@@ -1799,12 +1923,11 @@ const ApprovalHere = memo(function ApprovalHere({
   /** Decides the request with the given id. */
   onDecide: (id: string, decision: PhoneDecision) => Promise<void>;
 }) {
-  const change = approvalChange(request.action.target);
-  const details = change ? [] : approvalDetails(request.action.args);
+  const card = approvalCard(request.action);
   return (
     <DecisionCard
       title={approvalTitle(request.action, botName)}
-      caption={approvalCaption(request.action) ?? change?.summary}
+      caption={card.caption}
       busy={busy}
       error={error}
       options={approvalChoices(request.action).map((choice) => ({
@@ -1814,9 +1937,25 @@ const ApprovalHere = memo(function ApprovalHere({
       }))}
       onSubmit={(choice) => void onDecide(request.id, choice as PhoneDecision)}
     >
-      {details.length ? (
+      {card.stacked ? (
+        // A routine's Run now, as the web card and Needs you show it: what happens, then what the
+        // run does and where it posts, each label over its value.
+        <View className="gap-2">
+          {card.lead ? (
+            <Text className="text-sm leading-5">{card.lead}</Text>
+          ) : null}
+          {card.lines.map((line) => (
+            <View key={line.label} className="gap-0.5">
+              <Text variant="caption" tone="muted">
+                {line.label}
+              </Text>
+              <Text className="text-sm leading-5">{line.value}</Text>
+            </View>
+          ))}
+        </View>
+      ) : card.lines.length ? (
         <View className="gap-1">
-          {details.map((line) => (
+          {card.lines.map((line) => (
             <View key={line.label} className="flex-row gap-3">
               <Text tone="muted" className="w-20 text-sm leading-5">
                 {line.label}

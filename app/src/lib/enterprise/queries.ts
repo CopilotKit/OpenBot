@@ -83,7 +83,10 @@ export type EnterpriseSettings = {
   skillSharing: boolean;
   /** How many check-ins each Bot may run for one person in a day. 24 by default. */
   proactiveDailyRuns: number;
-  /** People may pick the model a built-in Bot answers on, per conversation. Off by default. */
+  /**
+   * Deprecated, and nothing reads it: people can always pick the model a built-in Bot answers on.
+   * The model allowlist (and a team's models) is what narrows the choice.
+   */
   modelSelection: boolean;
 };
 
@@ -387,7 +390,7 @@ export function checkInMetricsQueryOptions(days: 7 | 30) {
       getCheckInUsage(
         organizationId(),
         { days },
-        { signal, fallback: "Couldn't load check-ins" },
+        { signal, fallback: "Couldn't load how proactivity went" },
       ),
   });
 }

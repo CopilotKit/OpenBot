@@ -3,6 +3,13 @@ import type {
   LinkedThread,
 } from "@openbot/shared/orchestration";
 import {
+  QueryClientContext,
+  useMutation,
+  useQuery,
+} from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { type ReactNode, useContext, useState } from "react";
+import {
   IconAlertTriangle,
   IconArrowUpRight,
   IconCircleCheck,
@@ -11,13 +18,11 @@ import {
   IconProgress,
 } from "@/components/icons";
 import {
-  QueryClientContext,
-  useMutation,
-  useQuery,
-} from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { type ReactNode, useContext, useState } from "react";
+  STOPPED_BY_OPENBOT_ICON,
+  STOPPED_BY_YOU_ICON,
+} from "@/components/tasks/stop-icons";
 import { Button } from "@/components/ui/button";
+import { statusWash } from "@/components/ui/status-tint";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { elapsed, useNow } from "@/lib/elapsed";
 import { type Failure, failureSaid } from "@/lib/load-failure";
@@ -28,6 +33,7 @@ import {
   failureSentence,
   type Reaction,
   reactionsQueryOptions,
+  stoppedByOpenBot,
   stoppedByYou,
   TASK_DONE_LABEL,
   TASK_FAILED_LABEL,
@@ -36,6 +42,7 @@ import {
   type TaskStatus,
   taskListQueryOptions,
   taskQueryOptions,
+  taskStateLabel,
 } from "@/lib/tasks/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -54,11 +61,18 @@ import { queryClient } from "@/query-client";
  * Where a task stands, in the words its card uses. The states A2A gives a task (working,
  * input-required, completed, failed), in the person's words.
  */
-type CardState = "working" | "needs" | "done" | "failed" | "stopped";
+type CardState =
+  | "working"
+  | "needs"
+  | "done"
+  | "failed"
+  | "stopped"
+  | "stopped_short";
 
 /**
  * A task the person stopped is told apart from one that couldn't finish by when it was stopped: its
- * status is `failed` either way, and only a stop sets `stoppedAt`.
+ * status is `failed` either way, and only a stop sets `stoppedAt`. One OpenBot stopped before its Bot
+ * finished (`stopped`: the step limit, or a Bot that kept repeating) is neither: it waits on a reply.
  */
 function cardState(
   task: { status?: TaskStatus; stoppedAt?: string | null } | undefined,
@@ -67,6 +81,7 @@ function cardState(
   if (status === "needs_input") return "needs";
   if (status === "failed") return stoppedByYou(task) ? "stopped" : "failed";
   if (status === "ready_for_review" || status === "resolved") return "done";
+  if (task && stoppedByOpenBot(task)) return "stopped_short";
   return "working";
 }
 
@@ -98,11 +113,22 @@ const STATE: Record<
     dot: "bg-destructive",
     text: "text-destructive",
   },
+  // Never the plain stop square, which read as an empty checkbox in the tile (`stop-icons.ts`).
   stopped: {
     label: TASK_STOPPED_LABEL,
-    icon: IconPlayerStop,
+    icon: STOPPED_BY_YOU_ICON,
     dot: "bg-muted-foreground",
     text: "text-muted-foreground",
+  },
+  /*
+   * Said with why where the task is read (`taskStateLabel`); this is the word for one not yet read.
+   * Paused, not ended: a reply in its thread carries it on, which the person's own stop never does.
+   */
+  stopped_short: {
+    label: TASK_STOPPED_LABEL,
+    icon: STOPPED_BY_OPENBOT_ICON,
+    dot: "bg-warning",
+    text: "text-warning",
   },
 };
 
@@ -335,7 +361,9 @@ export function TaskCard({
    * What it waits for is said once, on the needs-you line the task posts, not here as well: the
    * card says only that it needs the person, and leads into the thread. Why it couldn't finish is
    * said once too, on the line it reports under the card, which also says what to do about it: the
-   * card said the same reason a second time just above it.
+   * card said the same reason a second time just above it. A task OpenBot stopped is the same: its
+   * card says it stopped and why in a few words, and the server's sentence (why, and how to carry it
+   * on) is said once, on the line it reports under the card.
    */
   const next =
     state === "stopped"
@@ -362,11 +390,19 @@ export function TaskCard({
             {taskId && (state === "working" || state === "needs") ? (
               <StopTask onError={setStopError} taskId={taskId} />
             ) : null}
-            <OpenThread channelId={channelId} primary={state === "needs"}>
+            <OpenThread
+              channelId={channelId}
+              primary={state === "needs" || state === "stopped_short"}
+            >
               {state === "needs" ? "Go to thread" : "Open thread"}
             </OpenThread>
           </>
         ) : null
+      }
+      label={
+        state === "stopped_short" && task.data
+          ? (taskStateLabel(task.data) ?? undefined)
+          : undefined
       }
       state={state}
       title={task.data?.title ?? title}
@@ -401,6 +437,7 @@ export function TaskCard({
 /** The frame every task card shares: icon and title, its state, what it says, and the way in. */
 function TaskFrame({
   state,
+  label: said,
   title,
   action,
   times,
@@ -409,6 +446,8 @@ function TaskFrame({
   children,
 }: {
   state: CardState;
+  /** Its state in words, where they say more than the state's own word (why OpenBot stopped it). */
+  label?: string | undefined;
   title: string;
   action?: ReactNode;
   /** Set while a working task waits to try again, so the card can be found as waiting. */
@@ -419,7 +458,8 @@ function TaskFrame({
   below?: ReactNode;
   children?: ReactNode;
 }) {
-  const { label, text } = STATE[state];
+  const { label: word, text } = STATE[state];
+  const label = said ?? word;
   return (
     <div className="my-2 w-full max-w-md space-y-1.5" data-slot="task">
       <section
@@ -472,7 +512,7 @@ export function TaskReport({
   /** What the report said, as text, to tell a request still waiting from one answered since. */
   words?: string;
   /**
-   * A result drawn directly under its own task's card (`reportsUnderTheirCards`), which already
+   * A report drawn directly under its own task's card (`reportsUnderTheirCards`), which already
    * says which task it is and leads into its thread.
    */
   underCard?: boolean;
@@ -501,17 +541,22 @@ export function TaskReport({
     const failedSince = live === "failed";
     // A task the person stopped since: its link reads stopped, as its card does, not done.
     const stoppedSince = live === "stopped";
+    // One OpenBot stopped since: its link reads stopped, in the tone of what needs the person.
+    const cutShort = live === "stopped_short";
     const reason =
-      failedSince && task.data?.failure
+      (failedSince || cutShort) && task.data?.failure
         ? failureSentence(task.data.failure)
         : null;
+    // The icon its card draws for where it stands now.
     const ResultIcon = waiting
-      ? IconHandStop
+      ? STATE.needs.icon
       : failedSince
-        ? IconAlertTriangle
+        ? STATE.failed.icon
         : stoppedSince
-          ? IconPlayerStop
-          : IconCircleCheck;
+          ? STATE.stopped.icon
+          : cutShort
+            ? STATE.stopped_short.icon
+            : STATE.done.icon;
     return (
       <div
         className="w-full space-y-2"
@@ -533,7 +578,9 @@ export function TaskReport({
                   ? "failed"
                   : stoppedSince
                     ? "stopped"
-                    : "done"
+                    : cutShort
+                      ? "stopped_short"
+                      : "done"
             }
             params={{ channelId }}
             to="/channel/$channelId"
@@ -547,7 +594,9 @@ export function TaskReport({
                     ? STATE.failed.text
                     : stoppedSince
                       ? STATE.stopped.text
-                      : "text-success",
+                      : cutShort
+                        ? STATE.stopped_short.text
+                        : "text-success",
               )}
             />
             <span className="truncate">{title ?? "Task"}</span>
@@ -556,8 +605,15 @@ export function TaskReport({
         ) : null}
         {reason ? (
           <p className="text-sm">
-            <span className={cn("font-medium text-xs", STATE.failed.text)}>
-              {TASK_FAILED_LABEL}
+            <span
+              className={cn(
+                "font-medium text-xs",
+                cutShort ? STATE.stopped_short.text : STATE.failed.text,
+              )}
+            >
+              {cutShort && task.data
+                ? (taskStateLabel(task.data) ?? TASK_STOPPED_LABEL)
+                : TASK_FAILED_LABEL}
             </span>
             <span className="text-muted-foreground"> · {reason}</span>
           </p>
@@ -568,8 +624,16 @@ export function TaskReport({
   }
   // A task the person stopped says so here too: it did not fail, and its line is not an alarm.
   const stopped = kind === "failed" && live === "stopped";
+  // A report of a task OpenBot stopped: not a failure, and not an alarm either.
+  const cutShort = kind === "failed" && live === "stopped_short";
   const state: CardState =
-    kind === "needs" ? "needs" : stopped ? "stopped" : "failed";
+    kind === "needs"
+      ? "needs"
+      : stopped
+        ? "stopped"
+        : cutShort
+          ? "stopped_short"
+          : "failed";
   /*
    * A request answered since changes in place: it says it was answered and where the task is now,
    * and no longer asks. The task waiting on something else now is this one answered too.
@@ -587,21 +651,27 @@ export function TaskReport({
       aria-label={
         kind === "needs"
           ? "This needs you"
-          : stopped
+          : stopped || cutShort
             ? "A task was stopped"
             : "A task couldn't finish"
       }
+      /*
+       * A stop is not a failure, whoever stopped it: OpenBot's reads as its own note in the thread
+       * does, a plain card, with its warning tone on its words and its icon's dot. In light the
+       * warning color sits close to the failure red, and on a tinted fill it read as couldn't finish.
+       */
       className={cn(
         "w-full max-w-md rounded-xl border p-3",
         kind === "needs"
-          ? "border-warning/30 bg-warning/5"
-          : stopped
+          ? cn("border-warning/30", statusWash.warning)
+          : stopped || cutShort
             ? "border-border bg-card"
-            : "border-destructive/30 bg-destructive/5",
+            : cn("border-destructive/30", statusWash.destructive),
         answered && "border-border bg-card opacity-80",
       )}
       data-kind={kind}
       data-slot="task-report"
+      data-state={answered ? live : state}
     >
       <div className="flex items-start gap-3">
         <StateIcon state={answered ? live : state} />
@@ -611,7 +681,9 @@ export function TaskReport({
               ? answered
                 ? "Needed you"
                 : "Needs you"
-              : STATE[state].label}
+              : cutShort && task.data
+                ? (taskStateLabel(task.data) ?? STATE[state].label)
+                : STATE[state].label}
             {title ? (
               <span className="text-muted-foreground"> · {title}</span>
             ) : null}
@@ -625,7 +697,11 @@ export function TaskReport({
           </div>
         </div>
       </div>
-      {channelId ? (
+      {/*
+       * Directly under its own card the card leads into the thread: a second Open thread under it
+       * read as the task shown twice.
+       */}
+      {channelId && !underCard ? (
         <div className="mt-3 flex justify-end">
           <OpenThread
             channelId={channelId}
@@ -651,6 +727,8 @@ const ANSWERED: Record<CardState, string> = {
   done: "You answered this, and it's done.",
   failed: "You answered this, but it couldn't finish.",
   stopped: "You stopped this task, so it no longer needs this.",
+  stopped_short:
+    "You answered this. OpenBot stopped it later. Reply in its thread to carry it on.",
 };
 
 /**
@@ -691,7 +769,9 @@ function ThreadLink({ thread }: { thread: LinkedThread }) {
             {thread.title}
           </span>
           <span className={cn("block text-xs", STATE[state].text)}>
-            {STATE[state].label}
+            {state === "stopped_short" && task.data
+              ? (taskStateLabel(task.data) ?? STATE[state].label)
+              : STATE[state].label}
           </span>
         </span>
         <IconArrowUpRight className="size-4 shrink-0 text-muted-foreground" />
@@ -712,37 +792,58 @@ export function SentFromBot({
   threadId: string | undefined;
   brief: string;
 }) {
-  const { data: bots } = useQuery(agentListQueryOptions());
   const { data: tasks } = useQuery(taskListQueryOptions());
   const task = tasks?.find((task) => task.threadId === threadId);
-  const name = bots?.find((bot) => bot.id === task?.agentId)?.name;
-  const label = `Sent from ${name ?? "your Bot"}`;
-  // The agent the Bot handed it to, when it handed it to one: said after the link, as plain words.
-  const to = task?.agent?.name ? ` to ${task.agent.name}` : "";
   return (
     <div
       className="flex w-full flex-col items-end gap-1"
       data-slot="task-brief"
     >
       <p className="text-muted-foreground text-xs">
-        {/* The way back to the conversation that asked for the task. A check-in's task has none. */}
-        {task?.originChannelId ? (
-          <Link
-            className="rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-            params={{ channelId: task.originChannelId }}
-            to="/channel/$channelId"
-          >
-            {label}
-          </Link>
-        ) : (
-          label
-        )}
-        {to ? <span data-slot="task-agent">{to}</span> : null}
+        <SentFromLabel task={task} />
       </p>
       <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-muted px-4 py-2.5 text-sm">
         {brief}
       </div>
     </div>
+  );
+}
+
+/**
+ * Which Bot sent a task, on the line that opens its thread: "Sent from" the Bot, the way back to the
+ * conversation that asked for it, and the agent it went to when it went to one.
+ *
+ * A task's thread now opens with the app's own line for it (`shared/turn-origin.ts`), not the brief
+ * in the person's name (David, 2026-12-08). The line keeps what the brief's label said and where it
+ * led, so the thread still reads as the Bot's and still leads back.
+ */
+export function TaskSentFrom({ taskId }: { taskId: string }) {
+  const { data: task } = useQuery(taskQueryOptions(taskId));
+  return <SentFromLabel task={task ?? undefined} />;
+}
+
+function SentFromLabel({ task }: { task: BotTask | undefined }) {
+  const { data: bots } = useQuery(agentListQueryOptions());
+  const name = bots?.find((bot) => bot.id === task?.agentId)?.name;
+  const label = `Sent from ${name ?? "your Bot"}`;
+  // The agent the Bot handed it to, when it handed it to one: said after the link, as plain words.
+  const to = task?.agent?.name ? ` to ${task.agent.name}` : "";
+  return (
+    <>
+      {/* The way back to the conversation that asked for the task. A check-in's task has none. */}
+      {task?.originChannelId ? (
+        <Link
+          className="rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          params={{ channelId: task.originChannelId }}
+          to="/channel/$channelId"
+        >
+          {label}
+        </Link>
+      ) : (
+        label
+      )}
+      {to ? <span data-slot="task-agent">{to}</span> : null}
+    </>
   );
 }
 

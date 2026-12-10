@@ -10,6 +10,7 @@
   "agent-claude-sdk",
   "agent-openai-agents",
   "agent-strands",
+  "agent-strands-harness",
   "agent-ag2",
   "agent-langroid",
   "agent-mastra",

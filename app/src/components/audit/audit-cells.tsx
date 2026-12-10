@@ -11,7 +11,6 @@ import {
   type ConnectPrompt,
   readConnectPrompt,
 } from "@openbot/shared/connect-prompt";
-import { isOpenBotActor } from "@openbot/shared/openbot-actor";
 import { connectorName, humanise, inFolder } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -22,10 +21,12 @@ import {
   useRef,
   useState,
 } from "react";
+import { statusWash, statusWashHover } from "@/components/ui/status-tint";
 import {
   type AuditOutcome,
   changeOutcomeOf,
   outcomeOf,
+  startedByKindOf,
 } from "@/lib/audit/outcome";
 import { silenceOf } from "@/lib/audit/silence";
 import { turnedAwayLine } from "@/lib/audit/turned-away";
@@ -385,6 +386,12 @@ export function subjectText(event: AuditEvent, storedNames = true): string {
       ? `${where} · ${payload.count} times`
       : where;
   }
+  // Which site the Bot's browser was signed out of.
+  if (
+    event.eventType === "computer.browser_signed_out" &&
+    typeof payload.host === "string"
+  )
+    return payload.host;
   // How much the retention policy deleted.
   if (
     event.eventType === "audit.retention_swept" &&
@@ -514,24 +521,6 @@ export function botText(event: AuditEvent, nameFor: NameFor): string {
 }
 
 /**
- * What started a row. Two kinds of row are OpenBot's own change: a configuration row that names
- * OpenBot as its actor (`openbot:always-on`), and a component a build brought, published on arrival
- * (the only publish row with a `note`). Rows written before the server recorded that say a person
- * started them, and the trail cannot be rewritten, so they are read that way here. A row the server
- * says something other than a person started keeps what it says.
- */
-function initiatorKindOf(event: AuditEvent): string | undefined {
-  if ((event.initiatorKind ?? "person") !== "person")
-    return event.initiatorKind;
-  const ownChange =
-    (event.eventType === "configuration.changed" &&
-      isOpenBotActor(event.payload?.actor)) ||
-    (event.eventType === "component.published" &&
-      typeof event.payload?.note === "string");
-  return ownChange ? "deployment" : event.initiatorKind;
-}
-
-/**
  * The person a row says started it, by the email the server records in `payload.by`, else the
  * address the page found for the person whose authority it ran on (`startedBy`). The row carries no
  * name, so the email is what every row can name. Undefined when the row names nobody.
@@ -605,16 +594,46 @@ export function startedByText(
   deployment = "this deployment",
   viewer?: string | null,
 ): string {
-  switch (initiatorKindOf(event)) {
-    case "routine":
-      return "A routine";
+  const kind = startedByKindOf(event);
+  switch (kind) {
     case "handoff": {
       const by = event.initiatorId
         ? `Handed on by ${nameFor(event.initiatorId)}`
-        : "Handed on";
+        : startedByKindText(kind, deployment);
       const began = chainBeganWith(event.payload?.origin);
       return began ? `${by}, started by ${began}` : by;
     }
+    case "routine":
+    case "memory":
+    case "responsibility":
+    case "directory":
+    case "unknown":
+    case "deployment":
+      return startedByKindText(kind, deployment);
+    default: {
+      const person = personOf(event);
+      if (!person) return "A person";
+      return viewer && person.toLowerCase() === viewer.trim().toLowerCase()
+        ? "You"
+        : person;
+    }
+  }
+}
+
+/**
+ * What Started by says for a kind of start (`startedByKindOf`), without what one row adds: who handed
+ * it on, which person. The personal edition's Activity offers these in its Started by filter where
+ * the server filters by them (`startedBy`), and a person there is the one person whose OpenBot it is.
+ */
+export function startedByKindText(
+  kind: string,
+  deployment = "this deployment",
+): string {
+  switch (kind) {
+    case "routine":
+      return "A routine";
+    case "handoff":
+      return "Handed on";
     case "memory":
       return "A memory source";
     case "responsibility":
@@ -626,13 +645,8 @@ export function startedByText(
       return NOT_RECORDED;
     case "deployment":
       return atStart(deployment);
-    default: {
-      const person = personOf(event);
-      if (!person) return "A person";
-      return viewer && person.toLowerCase() === viewer.trim().toLowerCase()
-        ? "You"
-        : person;
-    }
+    default:
+      return "You";
   }
 }
 
@@ -729,6 +743,10 @@ export function decisionText(event: AuditEvent, storedNames = true): string {
     notConnectedText(event) ??
     (heldForReview(event) ? "Waiting for a person" : undefined) ??
     CHANGE_OUTCOME_WORDS[changeOutcomeOf(payload) ?? ""] ??
+    // A subtask its turn's stop ended is stopped, as its row in the conversation says: not a failure.
+    (event.eventType === "agent.subagent_failed" && payload.reason === "stopped"
+      ? "Stopped"
+      : undefined) ??
     (legacy ? undefined : DECISIONS[event.eventType]) ??
     (outcome === "refused"
       ? "Blocked"
@@ -747,7 +765,8 @@ const NOT_CARRIED_OUT_WORDS: Readonly<Record<string, string>> = {
 /** The checks just before an allowed action ran, in a person's words. The server's are the Bot's. */
 const RECHECK_WORDS: readonly (readonly [RegExp, string])[] = [
   [
-    /has not been given the tool/i,
+    // The tool by its stored name ("the tool notes/create_note"), or in words since Dec 2026 ("“Create note” on Notes").
+    /has not been given (?:the tool |“)/i,
     "The Bot no longer had this action when it came to run.",
   ],
   [
@@ -1676,8 +1695,8 @@ export const OUTCOME_MARK: Record<AuditOutcome, string> = {
 
 /** The faint tint on rows worth stopping at. Allowed rows stay plain. */
 export const OUTCOME_ROW: Record<AuditOutcome, string> = {
-  refused: "bg-destructive/5 hover:bg-destructive/10",
-  "did-not-happen": "bg-warning/5 hover:bg-warning/10",
+  refused: `${statusWash.destructive} ${statusWashHover.destructive}`,
+  "did-not-happen": `${statusWash.warning} ${statusWashHover.warning}`,
   allowed: "",
 };
 
@@ -1730,6 +1749,7 @@ const DECISIONS: Record<string, string> = {
   "computer.secret_supplied": "A person supplied a secret",
   "computer.reset": "The computer was reset",
   "computer.browser_cleared": "A person cleared the browser",
+  "computer.browser_signed_out": "A person signed the browser out of a site",
   "computer.updated": "The computer was updated",
   "computer.stopped": "A person pressed stop",
   // Not "Allowed": nobody asked. The computer was idle, and its files and sign-ins are kept.
@@ -1737,6 +1757,9 @@ const DECISIONS: Record<string, string> = {
   "computer.resumed": "Started again",
   // Not "Allowed": nobody asked. OpenBot replaced it, and its files and sign-ins are kept.
   "computer.replaced": "Replaced by OpenBot",
+  // Not "Allowed": nobody asked. No Bot had used it for the set number of days, so OpenBot removed
+  // its files and sign-ins; the next Bot that needs it starts on a fresh one.
+  "computer.removed_unused": "Removed after going unused",
   "computer.network_refused": "Blocked by the network rules",
   "computer.terminal_command": "Typed by a person in control",
   "computer.reports_dropped": "Some of the record was lost",

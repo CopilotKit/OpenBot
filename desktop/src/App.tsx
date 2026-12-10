@@ -65,6 +65,7 @@ import {
 } from "./SetupProgress";
 import { ShuttingDown, useQuitStatus } from "./ShuttingDown";
 import { StartFresh } from "./StartFresh";
+import { tellStatusWindowStartIsOver } from "./statusWindowTold";
 import {
   harnessChoiceEvent,
   modelChoiceEvent,
@@ -1499,12 +1500,29 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     !local.running &&
     local.at === null &&
     modelCanStart();
+  // A Start the Status window asked for, until OpenBot's own start takes over or it stops first.
+  const startedForStatus = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per ask, whatever the window shows by then.
   useEffect(() => {
     if (!startAsked) return;
     setStartAsked(false);
-    if (startOnOffer) local.start();
+    if (startOnOffer) {
+      startedForStatus.current = true;
+      local.start();
+    } else {
+      // Spent: the Status window, saying Starting OpenBot…, is told no start is coming.
+      tellStatusWindowStartIsOver();
+    }
   }, [startAsked]);
+  useEffect(() => {
+    if (!startedForStatus.current) return;
+    if (local.stopped) {
+      startedForStatus.current = false;
+      tellStatusWindowStartIsOver();
+    } else if (running) {
+      startedForStatus.current = false;
+    }
+  }, [local.stopped, running]);
 
   // The person closed macOS's password prompt: whichever screen they are on says so, with Try
   // again, and Install waits for it. See `install::GoAhead`.

@@ -1,5 +1,5 @@
 import type { Attachment } from "@copilotkit/react-core/v2";
-import type { Segment } from "prompt-area/helpers";
+import { type Segment, segmentsToPlainText } from "prompt-area/helpers";
 import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -39,6 +39,11 @@ export type SavedStagedFile = {
   size?: number;
   /** When it was uploaded, to tell whether the server can still be holding it. */
   stagedAt: number;
+  /**
+   * A long paste's words (`pasted-text.ts`), so its tile can still put them back in the box. The same
+   * words a box holding the paste as typed text would have kept here.
+   */
+  pastedText?: string;
 };
 
 export type SavedDraft = {
@@ -59,7 +64,7 @@ export function savedDraftKey(draftKey: string): string | undefined {
 }
 
 /** `name` under `prefix`, for this person in this organization; undefined until both are known. */
-function personalKey(prefix: string, name: string): string | undefined {
+export function personalKey(prefix: string, name: string): string | undefined {
   const organization = currentOrganizationId();
   const person = queryClient.getQueryData<AuthenticatedUser>(
     authKeys.currentUser(),
@@ -177,6 +182,9 @@ export function toSavedStagedFile(
 ): SavedStagedFile | undefined {
   const attachmentId = stagedRowId(attachment);
   const { source } = attachment;
+  const pastedText = (
+    attachment.metadata as { pastedText?: unknown } | undefined
+  )?.pastedText;
   if (
     attachmentId === undefined ||
     attachment.status !== "ready" ||
@@ -190,6 +198,7 @@ export function toSavedStagedFile(
     ...(attachment.filename ? { filename: attachment.filename } : {}),
     ...(attachment.size !== undefined ? { size: attachment.size } : {}),
     stagedAt,
+    ...(typeof pastedText === "string" ? { pastedText } : {}),
   };
 }
 
@@ -380,4 +389,104 @@ function isStoredFile(value: unknown): value is StoredFile {
 /** For a test: forget this visit's memory, as a reload would. */
 export function forgetHeldFilesInMemory() {
   heldInMemory.clear();
+}
+
+/*
+ * WHAT WAS TYPED WHILE A CONVERSATION WAS BEING MADE, HANDED ON TO THAT CONVERSATION'S BOX.
+ *
+ * A message sent from home opens the "Picking a Bot" placeholder, and a message sent from a new
+ * conversation keeps that screen up, while OpenBot picks the Bot and makes the conversation. Both
+ * boxes used to drop what was typed in that moment: the placeholder's was switched off, and the new
+ * conversation's kept its words only in the box, which went with the screen. ChatGPT and Claude Code
+ * keep the box live while the answer comes, and a message typed there waits in the box until the
+ * person sends it. So a box with no conversation yet keeps what is typed after its send under a name
+ * of its own (`followUpDraftKey`, or the placeholder's `start:` name), and once the conversation is
+ * made that draft is handed on to it: the conversation's box takes it as it opens, words and files,
+ * and nothing is sent until the person presses Send there.
+ *
+ * In memory, for this tab: a reload goes home or reopens the conversation, and either reads what is
+ * kept under its own name.
+ */
+
+/** Where a keyless box keeps what is typed after its Send, while that Send is making the conversation. */
+export function followUpDraftKey(draftKey: string): string {
+  return `${draftKey}:then`;
+}
+
+/** The drafts handed on to each box, by the box's own name, waiting for that box to open. */
+const handedOn = new Map<string, Set<string>>();
+
+/**
+ * Hand what is kept under `from` (a box's own name, as `draftKey`) on to the box named `to`, which
+ * takes it the next time it opens (`takeHandedDrafts`), however long that is in this tab: somebody
+ * who went elsewhere while the conversation was made finds it there when they open it.
+ */
+export function handDraftOn(from: string, to: string): void {
+  const into = handedOn.get(to) ?? new Set<string>();
+  into.add(from);
+  handedOn.set(to, into);
+}
+
+/** Whether the draft `from` is waiting to be taken by the box it was handed on to. */
+export function wasHandedOn(from: string): boolean {
+  for (const froms of handedOn.values()) if (froms.has(from)) return true;
+  return false;
+}
+
+/**
+ * Move every draft handed on to the box `to` into its own, words after any it already holds and files
+ * beside its own. Called as the box opens, before it reads its draft.
+ */
+export function takeHandedDrafts(to: string): void {
+  const froms = handedOn.get(to);
+  if (!froms) return;
+  handedOn.delete(to);
+  const toKey = savedDraftKey(to);
+  if (!toKey) return;
+  for (const from of froms) {
+    const fromKey = savedDraftKey(from);
+    if (fromKey) carryDraft(fromKey, toKey);
+  }
+}
+
+/**
+ * Take what a box keeps under `draftKey`, as plain words and the files held for it, and forget it:
+ * for a screen that puts it back in another box as words handed in (`initialValue`).
+ */
+export async function takeDraft(
+  draftKey: string,
+): Promise<{ text: string; files: File[] }> {
+  const key = savedDraftKey(draftKey);
+  if (!key) return { text: "", files: [] };
+  const draft = readSavedDraft(key);
+  const files = draft && draft.heldFiles > 0 ? await loadHeldFiles(key) : [];
+  forgetSavedDraft(draftKey);
+  return {
+    text: draft ? segmentsToPlainText(draft.segments).trim() : "",
+    files,
+  };
+}
+
+function carryDraft(fromKey: string, toKey: string) {
+  const moving = readSavedDraft(fromKey);
+  const files = heldInMemory.get(fromKey) ?? [];
+  writeSavedDraft(fromKey, undefined);
+  saveHeldFiles(fromKey, []);
+  if (!moving) return;
+  const there = readSavedDraft(toKey);
+  const words = there?.segments.some((segment) =>
+    segment.type === "chip" ? true : segment.text.trim().length > 0,
+  );
+  writeSavedDraft(toKey, {
+    segments:
+      there && words
+        ? [...there.segments, { type: "text", text: " " }, ...moving.segments]
+        : moving.segments,
+    ...(there?.uploadGroup ? { uploadGroup: there.uploadGroup } : {}),
+    staged: [...(there?.staged ?? []), ...moving.staged],
+    heldFiles: (there?.heldFiles ?? 0) + files.length,
+    savedAt: Date.now(),
+  });
+  if (files.length > 0)
+    saveHeldFiles(toKey, [...(heldInMemory.get(toKey) ?? []), ...files]);
 }

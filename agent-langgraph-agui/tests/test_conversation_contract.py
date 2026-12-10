@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from harness_contract import (
+    check_prompt_cache_key,
     BOT,
     EARLIER_ANSWER,
     EARLIER_QUESTION,
@@ -50,7 +51,7 @@ def _no_pooled_provider_connections():
     from langchain_openai.chat_models import _client_utils
 
     def clear():
-        _client_utils._cached_async_httpx_client.cache_clear()
+        # The sync client only: each model builds its own async one since langchain-openai 1.8.2.
         _client_utils._cached_sync_httpx_client.cache_clear()
 
     clear()
@@ -109,6 +110,9 @@ def test_a_run_calls_the_gateway_with_its_own_key(monkeypatch, wire):
     check_gateway_keys(app_for, wire, token=TOKEN)
     # A pass that runs out part way is renewed once and the call sent again.
     check_pass_refresh(app_for, wire, token=TOKEN)
+    if wire == "openai":
+        # Every OpenAI call keyed by its thread, for OpenAI's prompt cache.
+        check_prompt_cache_key(app_for, token=TOKEN)
 
 
 @pytest.mark.parametrize("environment", [openai_environment, anthropic_environment])

@@ -9,6 +9,7 @@ import {
   ARTIFACT_EXPORT_TOOL,
   ARTIFACT_LIST_TOOL,
   ARTIFACT_PATCH_TOOL,
+  ARTIFACT_PIN_TOOL,
   ARTIFACT_READ_TOOL,
   ARTIFACT_RENAME_TOOL,
   ARTIFACT_RESTORE_TOOL,
@@ -18,6 +19,7 @@ import {
   ARTIFACT_VERSIONS_TOOL,
   artifactShareAsk,
 } from "./artifacts/tools";
+import { READ_BOT_FINDINGS_TOOL } from "./bot-findings";
 import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
 import { CURRENT_TIME_TOOL } from "./clock";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
@@ -107,14 +109,68 @@ export function readToolName(given: string, running = false): ToolName {
    * "routines".
    */
   if (rawServer === ROUTINES_APP) {
-    const goal = ownToolLabel(rest.join("__"), running);
+    const tool = rest.join("__");
+    const goal = ownToolLabel(tool, running);
     if (goal) return { label: goal };
+    // The Routines tools that do what its screens do, in the same words: "Started a routine".
+    const words = Object.hasOwn(ROUTINES_SCREEN_TOOLS, tool)
+      ? ROUTINES_SCREEN_TOOLS[tool]
+      : undefined;
+    if (words) return { label: running ? words.running : words.done };
+  }
+  // OpenBot settings' tools that act on another service, named for what they do there.
+  if (rawServer === SETTINGS_APP) {
+    const tool = rest.join("__");
+    const words = Object.hasOwn(SETTINGS_ELSEWHERE_TOOLS, tool)
+      ? SETTINGS_ELSEWHERE_TOOLS[tool]
+      : undefined;
+    if (words) return { label: running ? words.running : words.done };
   }
   return appToolName(rawServer ?? "", rest.join("__"));
 }
 
+/**
+ * OpenBot settings' tools that work on another service through the person's own connection to it,
+ * named for the moment and for afterwards: "Saving code to GitHub", "Saved code to GitHub". Read as
+ * any app's tool they said "Save code to github" beside "OpenBot settings", which names neither
+ * GitHub nor the settings they don't change.
+ */
+const SETTINGS_ELSEWHERE_TOOLS: Readonly<
+  Record<string, { running: string; done: string }>
+> = {
+  get_code_from_github: {
+    running: "Getting code from GitHub",
+    done: "Got code from GitHub",
+  },
+  save_code_to_github: {
+    running: "Saving code to GitHub",
+    done: "Saved code to GitHub",
+  },
+};
+
 /** The key of OpenBot's own Routines app (`ALWAYS_ON_APP` on the server). */
 const ROUTINES_APP = "routines";
+
+/**
+ * The Routines app's tools that do what a Routines screen does (Run now, Delete goal, a check-in's
+ * page), named for the moment and for afterwards. Only ever under the app (`mcp__routines__…`), so
+ * they are not OpenBot's own bare tool names.
+ */
+const ROUTINES_SCREEN_TOOLS: Readonly<
+  Record<string, { running: string; done: string }>
+> = {
+  run_routine: { running: "Starting a routine", done: "Started a routine" },
+  delete_goal: { running: "Deleting a goal", done: "Deleted a goal" },
+  list_check_ins: { running: "Checking check-ins", done: "Checked check-ins" },
+  update_check_in: {
+    running: "Changing a check-in",
+    done: "Changed a check-in",
+  },
+  delete_check_in: {
+    running: "Removing a check-in",
+    done: "Removed a check-in",
+  },
+};
 
 /**
  * OpenBot's own apps whose names are not their keys in words: `openbot-settings` would read
@@ -322,6 +378,20 @@ function settingsAsk(
         typeof change?.app?.name === "string" ? change.app.name.trim() : "";
       return app ? `add ${app} as an app` : "add an MCP server as an app";
     }
+    case "create_bot":
+      return createBotAsk(args, target);
+    case "write_skill":
+      return writeSkillAsk(target);
+    case "save_code_to_github":
+      return saveCodeAsk(args, target);
+    case "get_code_from_github":
+      return "get code from GitHub";
+    case "manage_bot":
+      return manageBotAsk(asked, botNamed(target), templateNamed(target));
+    case "report_a_bug":
+      return "send a bug report to OpenBot by CopilotKit";
+    case "share_bot":
+      return shareBotAsk(asked, botNamed(target));
     case "update_organization_settings":
       return "change your organization's settings";
     case "manage_people":
@@ -330,6 +400,7 @@ function settingsAsk(
           invite: "invite someone to your organization",
           change_role: "change someone's role in your organization",
           remove: "remove someone from your organization",
+          cancel_invitation: "cancel an invitation to your organization",
         }[String(asked)] ?? "change people in your organization"
       );
     case "manage_teams":
@@ -340,10 +411,396 @@ function settingsAsk(
           move: "move a team",
           add_member: "add someone to a team",
           remove_member: "take someone out of a team",
+          leave: "leave a team",
+          delete: "delete a team",
         }[String(asked)] ?? "change your organization's teams"
+      );
+    case "manage_skills": {
+      // The Bot a skill goes on or comes off, by the name its preview gives (`change.bot`).
+      const change =
+        target && typeof target === "object"
+          ? (target as { change?: { bot?: { name?: unknown } } }).change
+          : undefined;
+      const bot =
+        typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      return (
+        {
+          give_to_bot: `give ${bot || "a Bot"} a skill`,
+          take_from_bot: `take a skill from ${bot || "a Bot"}`,
+          set_bots: "choose which Bots offer a skill",
+          set_teams: "choose which teams can use a skill",
+          delete: "delete a skill",
+          save_for_everyone: "write a skill for everyone",
+        }[String(asked)] ?? "change skills"
+      );
+    }
+    case "review_learned_skills":
+      return (
+        {
+          approve: "approve and publish a learned skill",
+          reject: "reject a proposed skill",
+          set_sharing: "change who else's Bots use your skills",
+          open_skill: "open a skill to everyone's Bots",
+          close_skill: "keep a skill to your own Bots",
+          ask_to_share: "ask an admin to share a skill",
+          auto_approve: "change how new skills are approved",
+          turn_on_learning: "turn on automatic learning",
+          turn_off_learning: "turn off automatic learning",
+          set_who_approves: "change who approves learned skills",
+          approve_sharing: "share a skill with every Bot",
+          decline_sharing: "decline sharing a skill",
+          learn_now: "look for new skills now",
+        }[String(asked)] ?? "change learned skills"
+      );
+    case "manage_memory": {
+      const change =
+        target && typeof target === "object"
+          ? (target as { change?: { bot?: { name?: unknown } } }).change
+          : undefined;
+      const bot =
+        typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      return (
+        {
+          update: "change a memory",
+          turn_off: "turn off a memory",
+          turn_on: "turn on a memory",
+          add_source: `let ${bot || "a Bot"} learn from an app`,
+          sync_source: "read a memory source now",
+          remove_source: "remove a memory source",
+          bring_over: "bring your memory over from another assistant",
+        }[String(asked)] ?? "change your memory"
+      );
+    }
+    case "manage_approval_rules": {
+      const organization =
+        args && typeof args === "object"
+          ? (args as { scope?: unknown }).scope === "organization"
+          : false;
+      return (
+        {
+          add: organization
+            ? "add organization approval rules"
+            : "add an approval rule",
+          remove: organization
+            ? "remove an organization approval rule"
+            : "remove an approval rule",
+          settings: "change your organization's approval settings",
+          guidance: "change the guidance for auto-review",
+          reset_shared_bot_answers: "make shared Bots ask again",
+        }[String(asked)] ?? "change approval rules"
+      );
+    }
+    case "manage_boundaries": {
+      const mode =
+        args && typeof args === "object"
+          ? (args as { mode?: unknown }).mode
+          : undefined;
+      return (
+        {
+          add: "add a boundary",
+          remove: "remove a boundary",
+          trial_mode:
+            mode === "trial"
+              ? "turn on trial mode for boundaries"
+              : "turn off trial mode for boundaries",
+          network_policy: "change where Bot computers can connect",
+        }[String(asked)] ?? "change your organization's boundaries"
+      );
+    }
+    case "manage_my_connections": {
+      // A Bot's browser by the name its preview gives (`change.bot`).
+      if (asked === "reset_bot_browser" || asked === "sign_out_of_site") {
+        const change =
+          target && typeof target === "object"
+            ? (target as { change?: { bot?: { name?: unknown } } }).change
+            : undefined;
+        const name =
+          typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+        if (asked === "sign_out_of_site")
+          return name
+            ? `sign ${name} out of a site`
+            : "sign a Bot out of a site";
+        return name ? `reset ${name}'s browser` : "reset a Bot's browser";
+      }
+      return (
+        {
+          disconnect_app: "disconnect one of your apps",
+          disconnect_account: "disconnect one of your accounts",
+          default_account: "change which account your Bots use",
+          remove_ai: "remove your own AI",
+          default_ai: "change your default AI",
+          revoke_api_key: "revoke an API key",
+          revoke_vault_key: "remove a key from your Vault",
+          delete_saved_login: "delete a saved login",
+          disconnect_browser: "disconnect a browser from the Recorder",
+          revoke_folder: "take a folder back from a Bot",
+          stop_folders: "stop every Bot reading your folders",
+          clear_my_browser: "clear your OpenBot browser",
+        }[String(asked)] ?? "change what you've connected"
+      );
+    }
+    case "manage_my_membership":
+      return (
+        {
+          accept_invitation: "join an organization",
+          decline_invitation: "decline an invitation",
+          leave_organization: "leave this organization",
+          create_organization: "make a new organization",
+        }[String(asked)] ?? "change which organizations you're in"
+      );
+    case "manage_chief_of_staff":
+      return (
+        {
+          set_up: "set up your Chief of Staff",
+          change_coverage: "change which Bots your Chief of Staff hears from",
+          change_instructions: "change your Chief of Staff's instructions",
+          reset_instructions: "reset your Chief of Staff's instructions",
+        }[String(asked)] ?? "change your Chief of Staff"
+      );
+    case "manage_enterprise_history":
+      return (
+        {
+          sync_now: "sync enterprise history now",
+          pause: "pause the hourly enterprise history sync",
+          resume: "resume the hourly enterprise history sync",
+          disconnect: "disconnect enterprise history",
+        }[String(asked)] ?? "change your organization's enterprise history"
+      );
+    case "manage_app_for_org":
+      return (
+        {
+          approve_request: "approve a request for an app",
+          dismiss_request: "dismiss a request for an app",
+          withdraw_request: "withdraw your request for an app",
+          owner_grants: "change who can give an app to a Bot",
+          every_bot: "change whether every Bot gets an app",
+          account_mode: "change whose account an app uses",
+          turn_off: "turn an app off for everyone",
+          component_bots: "change which Bots can display a component",
+          save_component: "save a draft of a component",
+          publish_component: "publish or unpublish a component",
+          team_grants: "change which teams get an app",
+        }[String(asked)] ?? "change your organization's apps"
+      );
+    case "manage_organization":
+      return (
+        {
+          rename: "rename your organization",
+          default_ai: "change your organization's default AI",
+          revoke_key: "revoke one of your organization's keys",
+          reset_computer: "reset a computer",
+          update_computer: "update a computer",
+          stop_person_computers: "stop someone's computers",
+        }[String(asked)] ?? "change your organization"
       );
     default:
       return undefined;
+  }
+}
+
+/**
+ * What a Routines tool that acts through a Routines screen asks to do, by what it acts on, named as
+ * its preview names it (`change.subject`): "run “Morning brief” now", "delete the goal “Ship 1.3”",
+ * "remove the check-in “Vendor renewal”". Undefined for the other Routines tools, which are named as
+ * any app's tool is.
+ */
+function routinesAsk(tool: string, target: unknown): string | undefined {
+  const subject =
+    target && typeof target === "object"
+      ? (target as { change?: { subject?: { name?: unknown } } }).change
+          ?.subject
+      : undefined;
+  const name =
+    typeof subject?.name === "string" && subject.name.trim()
+      ? `“${subject.name.trim()}”`
+      : null;
+  switch (tool) {
+    case "run_routine":
+      return name ? `run ${name} now` : "run a routine now";
+    case "delete_goal":
+      return name ? `delete the goal ${name}` : "delete a goal";
+    case "update_check_in":
+      return name ? `change the check-in ${name}` : "change a check-in";
+    case "delete_check_in":
+      return name ? `remove the check-in ${name}` : "remove a check-in";
+    default:
+      return undefined;
+  }
+}
+
+/** The Bot a settings change is to, by the name its preview gives (`change.bot`), or "" for none. */
+function botNamed(target: unknown): string {
+  const change =
+    target && typeof target === "object"
+      ? (target as { change?: { bot?: { name?: unknown } } }).change
+      : undefined;
+  return typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+}
+
+/**
+ * The template a new Bot is made from, by the name its preview gives (`change.after.template`), or
+ * "" for none.
+ */
+function templateNamed(target: unknown): string {
+  const change =
+    target && typeof target === "object"
+      ? (target as { change?: { after?: { template?: { name?: unknown } } } })
+          .change
+      : undefined;
+  const name = change?.after?.template?.name;
+  return typeof name === "string" ? name.trim() : "";
+}
+
+/**
+ * What `manage_bot` asks to do, as the Bot page's Manage section says it: "delete Scout", "pin
+ * Scout to your list". A preview with no Bot's name says "a Bot". A new Bot from a template, as the
+ * Templates tab says it: "make a new Bot from the Plan my day template".
+ */
+function manageBotAsk(action: unknown, name: string, template = ""): string {
+  const bot = name || "a Bot";
+  switch (action) {
+    case "from_template":
+      return template
+        ? `make a new Bot from the ${template} template`
+        : "make a new Bot from a template";
+    case "pause":
+      return `pause ${bot} for you`;
+    case "resume":
+      return `start ${bot} again for you`;
+    case "pin":
+      return `pin ${bot} to your Bots list`;
+    case "unpin":
+      return `unpin ${bot} from your Bots list`;
+    case "hide":
+      return `hide ${bot} from your Bots list`;
+    case "unhide":
+      return `put ${bot} back on your Bots list`;
+    case "duplicate":
+      return `make your own copy of ${bot}`;
+    case "reset":
+      return `reset ${bot}`;
+    case "delete":
+      return `delete ${bot}`;
+    case "allow_handoff":
+      return `let ${bot} hand work to another Bot`;
+    case "stop_handoff":
+      return `stop ${bot} handing work to another Bot`;
+    // A Bot's Proactivity page, as it says it: what it has learned, Useful and Not useful, Turn back on.
+    case "read_proactivity":
+      return `read ${name ? `${name}'s` : "a Bot's"} proactivity`;
+    case "teach_proactivity":
+      return `teach ${bot} what's worth raising`;
+    case "rate_raised":
+      return `tell ${bot} whether what it raised was useful`;
+    case "turn_proactivity_back_on":
+      return `turn ${name ? `${name}'s` : "a Bot's"} proactivity back on`;
+    default:
+      return `change ${bot}`;
+  }
+}
+
+/**
+ * What `create_bot` asks to do, as the New Bot sheet does it: "make a new Bot, CEO talks", by the
+ * name its preview gives (`change.after.bot`), or the one asked for. A saved rule names none.
+ */
+function createBotAsk(args: unknown, target: unknown): string {
+  const change =
+    target && typeof target === "object"
+      ? (target as { change?: { after?: { bot?: { name?: unknown } } } }).change
+      : undefined;
+  const previewed = change?.after?.bot?.name;
+  const asked =
+    args && typeof args === "object"
+      ? (args as { name?: unknown }).name
+      : undefined;
+  const name =
+    typeof previewed === "string" && previewed.trim()
+      ? previewed.trim()
+      : typeof asked === "string"
+        ? asked.trim()
+        : "";
+  return name ? `make a new Bot, ${name}` : "make a new Bot";
+}
+
+/**
+ * What `write_skill` asks to do, as its preview says it: "write a new skill, /weekly-report" when
+ * there is no skill of the person's by that command (`change.before.skill` is null), "change your
+ * skill /weekly-report" when there is. A saved rule, or a preview with no skill, says "write a skill".
+ */
+function writeSkillAsk(target: unknown): string {
+  const change =
+    target && typeof target === "object"
+      ? (
+          target as {
+            change?: {
+              before?: { skill?: unknown };
+              after?: { skill?: { slug?: unknown } };
+            };
+          }
+        ).change
+      : undefined;
+  const slug =
+    typeof change?.after?.skill?.slug === "string"
+      ? change.after.skill.slug.trim().replace(/^\//, "")
+      : "";
+  if (!slug || !change?.before || !("skill" in change.before))
+    return "write a skill";
+  return change.before.skill
+    ? `change your skill /${slug}`
+    : `write a new skill, /${slug}`;
+}
+
+/**
+ * What `save_code_to_github` asks to do: "save code to fix/login on GitHub", by the branch its plan
+ * names (`change.after.branch`) or the one asked for. A save that moves the branch off commits on
+ * GitHub says so in the title too, since those commits leave the branch: "…, replacing its history".
+ * The plan says it (`change.after.replaces`); before there is one, asking for it (`replaceHistory`)
+ * does. A saved rule names no branch: "save code to GitHub".
+ */
+function saveCodeAsk(args: unknown, target: unknown): string {
+  const plan =
+    target && typeof target === "object"
+      ? (
+          target as {
+            change?: { after?: { branch?: unknown; replaces?: unknown } };
+          }
+        ).change?.after
+      : undefined;
+  const asked =
+    args && typeof args === "object"
+      ? (args as { branch?: unknown; replaceHistory?: unknown })
+      : {};
+  const branch =
+    typeof plan?.branch === "string" && plan.branch.trim()
+      ? plan.branch.trim()
+      : typeof asked.branch === "string"
+        ? asked.branch.trim()
+        : "";
+  const replaces = plan
+    ? Boolean(plan.replaces)
+    : asked.replaceHistory === true;
+  const where = branch
+    ? `save code to ${branch} on GitHub`
+    : "save code to GitHub";
+  return replaces
+    ? `${where}, replacing ${branch ? "its" : "a branch's"} history`
+    : where;
+}
+
+/** What `share_bot` asks to do, as the Bot's Sharing page says it: "publish Scout". */
+function shareBotAsk(action: unknown, name: string): string {
+  const bot = name || "a Bot";
+  switch (action) {
+    case "publish":
+      return `publish ${bot}`;
+    case "unpublish":
+      return `stop sharing ${bot}`;
+    case "assign":
+      return `pin ${bot} on a team's Bots lists`;
+    case "unassign":
+      return `stop pinning ${bot} on a team's Bots lists`;
+    default:
+      return `change who can use ${bot}`;
   }
 }
 
@@ -368,6 +825,14 @@ function approvalParts(action: {
     );
     if (ask)
       return { action: ask, place: connectorName(SETTINGS_APP), joiner: null };
+  }
+  // A Routines tool that does what a Routines screen does, by what it acts on: "delete the goal …".
+  if (action.toolRef.startsWith(`${ROUTINES_APP}/`)) {
+    const ask = routinesAsk(
+      action.toolRef.slice(ROUTINES_APP.length + 1),
+      action.target,
+    );
+    if (ask) return { action: ask, place: "", joiner: null };
   }
   /*
    * Sharing something private with other people, by who it goes to: "share private information with
@@ -458,6 +923,14 @@ function approvalParts(action: {
   // A file on the Bot's own computer by its path, as its step names it, not the folder it is in.
   const path = computerFile(action.target);
   if (path) return { action: words, place: path, joiner: "" };
+  /*
+   * A command on the Bot's own computer, whose scope is its `workspace` (`approvalScopeOf` on the
+   * server), by whose computer it is. FOUND IN DOGFOODING (8 Dec 2026): on OpenBot Cloud the card
+   * read "Run a command on workspace" above a reason about the home folder and ~/.ssh, and the
+   * person took it for a folder on their own computer, which no Bot there can reach.
+   */
+  if (action.toolRef.startsWith("computer_") && action.scope === "workspace")
+    return { action: words, place: "its computer", joiner: "on" };
   return { action: words, place: action.scope, joiner: "on" };
 }
 
@@ -977,6 +1450,8 @@ const CONTROL_WORDS: Record<string, string> = {
  * (`target.element`), never the ref and snapshot the model cited. Undefined for any other action.
  */
 function browserAction(toolRef: string, target: unknown): string | undefined {
+  const own = ownBrowserAction(toolRef, target);
+  if (own) return own;
   const base = BROWSER_ACTIONS[toolRef];
   if (!base) return undefined;
   const element =
@@ -995,6 +1470,39 @@ function browserAction(toolRef: string, target: unknown): string | undefined {
   }
   if (toolRef === "computer_type" && name) return `fill in “${clipName(name)}”`;
   return base;
+}
+
+/**
+ * A Bot's step in the person's own signed-in browser (`own-browser/<action>`), on the site it acts
+ * on: "use your browser on copilotkit.ai", "click the button “Send” in your browser on
+ * copilotkit.ai". It always says "your browser", so the card never reads as the Bot's own.
+ */
+function ownBrowserAction(
+  toolRef: string,
+  target: unknown,
+): string | undefined {
+  if (!toolRef.startsWith("own-browser/")) return undefined;
+  const action = toolRef.slice("own-browser/".length);
+  const element =
+    target && typeof target === "object"
+      ? (target as { element?: { role?: unknown; name?: unknown } }).element
+      : undefined;
+  const name =
+    typeof element?.name === "string"
+      ? element.name.replace(/\s+/g, " ").trim()
+      : "";
+  const role =
+    typeof element?.role === "string" ? CONTROL_WORDS[element.role] : undefined;
+  if (action === "click") {
+    if (name)
+      return `click ${role ? `the ${role} ` : ""}“${clipName(name)}” in your browser`;
+    return "click in your browser";
+  }
+  if (action === "type")
+    return name
+      ? `fill in “${clipName(name)}” in your browser`
+      : "type in your browser";
+  return "use your browser";
 }
 
 /** A control's label, short enough for a title. */
@@ -1161,6 +1669,11 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   ask_person: { running: "Asking you", done: "Asked you" },
   message_bot: { running: "Asking another Bot", done: "Asked another Bot" },
   [SUBAGENT_TOOL]: { running: "Working on a subtask", done: "Ran a subtask" },
+  // What the person's other Bots found: their open items, last proactive run and routine results.
+  [READ_BOT_FINDINGS_TOOL]: {
+    running: "Reading what your Bots found",
+    done: "Read what your Bots found",
+  },
   [DELEGATE_TOOL]: { running: "Starting a task", done: "Started a task" },
   [FOLLOW_UP_TOOL]: {
     running: "Telling a task more",
@@ -1235,6 +1748,16 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Shared an artifact",
     attempted: "Share an artifact",
     failed: "Didn't share the artifact",
+  },
+  /*
+   * Pin and unpin are one tool; the step reads the same either way, and the card says which it was
+   * ("Pinned for you", "Unpinned").
+   */
+  [ARTIFACT_PIN_TOOL]: {
+    running: "Pinning an artifact",
+    done: "Pinned an artifact",
+    attempted: "Pin an artifact",
+    failed: "Didn't pin the artifact",
   },
   // The comments people leave on an artifact.
   [ARTIFACT_COMMENTS_READ_TOOL]: {
@@ -1389,6 +1912,34 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   computer_screenshot: {
     running: "Taking a screenshot",
     done: "Took a screenshot",
+  },
+
+  // The person's own signed-in browser, through OpenBot Recorder. Every step says whose browser it is.
+  // Deprecated (8 Dec 2026): no Bot is offered these any more; kept so a call already in a
+  // conversation still reads in words.
+  openbot_own_browser_open: {
+    running: "Opening a page in your browser",
+    done: "Opened a page in your browser",
+    attempted: "Open a page in your browser",
+    failed: "Didn't open a page in your browser",
+  },
+  openbot_own_browser_read: {
+    running: "Reading a page in your browser",
+    done: "Read a page in your browser",
+    attempted: "Read a page in your browser",
+    failed: "Didn't read a page in your browser",
+  },
+  openbot_own_browser_click: {
+    running: "Clicking in your browser",
+    done: "Clicked in your browser",
+    attempted: "Click in your browser",
+    failed: "Didn't click in your browser",
+  },
+  openbot_own_browser_type: {
+    running: "Typing in your browser",
+    done: "Typed in your browser",
+    attempted: "Type in your browser",
+    failed: "Didn't type in your browser",
   },
 
   // A person's Windows computer, which they and their Bot take turns on. Its programs are "programs":

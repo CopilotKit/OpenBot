@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return what an action can name in this organization: its Bots and their owners, its people, its directory groups, and its apps with their tools. These are the only values an action may hold. Only an administrator may read it.
+ * Return what an action can name in this organization: its Bots and their owners, its people, its directory groups, and its apps with their tools. These are the only values an action may hold. Only an administrator may read it. With omit, the lists it names come back empty without being read: an organization with tens of thousands of Bots and people pages and searches those with listWhatIfVocabularyBots and listOrganizationMembers instead. Without it, the answer is what it has always been: every Bot, and people up to 1,000.
  * @summary Read what an action can name
  */
 
@@ -14,6 +14,21 @@ export const GetWhatIfVocabularyParams = zod.object({
     .min(1)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const getWhatIfVocabularyQueryOmitMax = 256;
+
+export const getWhatIfVocabularyQueryOmitRegExp = new RegExp("^[^\\x00]*$");
+
+export const GetWhatIfVocabularyQueryParams = zod.object({
+  omit: zod
+    .string()
+    .max(getWhatIfVocabularyQueryOmitMax)
+    .regex(getWhatIfVocabularyQueryOmitRegExp)
+    .optional()
+    .describe(
+      "Lists to leave out, separated by commas: bots, people. Each comes back as an empty list and is not read. A value outside those is ignored. Leaving it out lists both, as before.",
     ),
 });
 
@@ -69,6 +84,121 @@ export const GetWhatIfVocabularyResponse = zod
     ),
   })
   .describe("What an action can name in this organization.");
+
+/**
+ * Return one page of the Bots an action can name: the same Bots the what-if vocabulary lists, each with whose it is, ordered by name and then id. Every person has their own copy of the Bots OpenBot starts with, under one name, so the owner tells them apart, and an action runs on its Bot's owner's account unless somebody says otherwise. search narrows them to the Bots whose name, or whose owner's name or address, holds what was typed, ignoring case; what is typed is matched as itself. A missing cursor starts at the first Bot and nextCursor null ends the list. A cursor belongs to the search that made it. Only an administrator may read it.
+ * @summary List the Bots an action can name
+ */
+
+export const ListWhatIfVocabularyBotsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const listWhatIfVocabularyBotsQuerySearchMax = 200;
+
+export const listWhatIfVocabularyBotsQuerySearchRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
+export const listWhatIfVocabularyBotsQueryIdMax = 200;
+
+export const listWhatIfVocabularyBotsQueryIdRegExp = new RegExp("\\S");
+export const listWhatIfVocabularyBotsQueryLimitDefault = 50;
+export const listWhatIfVocabularyBotsQueryLimitMax = 100;
+
+export const listWhatIfVocabularyBotsQueryCursorMax = 4096;
+
+export const listWhatIfVocabularyBotsQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListWhatIfVocabularyBotsQueryParams = zod.object({
+  search: zod
+    .string()
+    .max(listWhatIfVocabularyBotsQuerySearchMax)
+    .regex(listWhatIfVocabularyBotsQuerySearchRegExp)
+    .optional()
+    .describe(
+      "Part of a Bot's name, or of its owner's name or address, matched without regard to case. Leading and trailing spaces are ignored; empty lists every Bot.",
+    ),
+  id: zod
+    .string()
+    .min(1)
+    .max(listWhatIfVocabularyBotsQueryIdMax)
+    .regex(listWhatIfVocabularyBotsQueryIdRegExp)
+    .optional()
+    .describe(
+      "Only the Bot with this id: how a page names a Bot it hasn't met, that an action, a filter or a link already holds. With search, both must hold. A Bot the list doesn't have answers an empty page.",
+    ),
+  limit: zod
+    .int()
+    .min(1)
+    .max(listWhatIfVocabularyBotsQueryLimitMax)
+    .default(listWhatIfVocabularyBotsQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(1)
+    .max(listWhatIfVocabularyBotsQueryCursorMax)
+    .regex(listWhatIfVocabularyBotsQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const listWhatIfVocabularyBotsResponseNextCursorMax = 4096;
+
+export const listWhatIfVocabularyBotsResponseNextCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListWhatIfVocabularyBotsResponse = zod.object({
+  bots: zod
+    .array(
+      zod
+        .object({
+          id: zod
+            .string()
+            .describe("The Bot's id, as an action's bot names it."),
+          name: zod.string(),
+          owner: zod
+            .union([
+              zod
+                .object({
+                  id: zod
+                    .string()
+                    .describe(
+                      "Their user id, as an action's person names them.",
+                    ),
+                  name: zod.string().nullable(),
+                  email: zod.string(),
+                })
+                .describe(
+                  "The person a Bot belongs to, whose account it runs on unless somebody says otherwise.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "Whose it is. Null when nobody owns it, or when its owner's account is gone.",
+            ),
+        })
+        .describe("One Bot an action can name, with whose it is."),
+    )
+    .describe("By name, then by id."),
+  nextCursor: zod
+    .string()
+    .max(listWhatIfVocabularyBotsResponseNextCursorMax)
+    .regex(listWhatIfVocabularyBotsResponseNextCursorRegExp)
+    .nullable()
+    .describe(
+      "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+    ),
+});
 
 /**
  * Turn a question in English into the one action it asks about. The deployment's model only names the action and never answers the question: checkWhatIf does that. The action is checked against what the organization has (getWhatIfVocabulary), and one that still fails on the model's second try is refused, never guessed at. The audit trail records each question with the action it became. Only an administrator may ask. A repeated request with the same Idempotency-Key and body returns the first answer without asking the model again.

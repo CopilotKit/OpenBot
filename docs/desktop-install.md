@@ -37,7 +37,10 @@ The access token and the organisation the person picked are added only to reques
 API (`/api/...` and `/.well-known/...`); the app's pages and files, and anything else the same host
 name serves, such as another service's socket, are passed on without them. The relay answers only its own `127.0.0.1:<port>`, only to the
 window (a secret made for each run, carried in a cookie the relay sets), and never follows a
-redirect to another host.
+redirect to another host. It listens at the port it had last time, kept in `relay.json` beside
+`connection.json`, so the window's origin, and the settings the app keeps in the browser's storage
+there, stay the same through a quit and an update; only when another program has that port does it
+take a new one, which it keeps from then on.
 
 What is about OpenBot on this computer is not there while the app is connected:
 
@@ -106,8 +109,11 @@ sequenceDiagram
    (`desktop/src/SetupProgress.tsx`, `src-tauri/src/pull_metrics.rs`). Intelligence setup starts
    as soon as the engine answers, not after the whole install, because Intelligence runs on the
    same engine.
-4. **AI.** The person chooses a provider and gives a key or signs in with that provider. If Start
-   is later refused because of the model, the person comes back here and changes it.
+4. **AI.** The person chooses a provider and gives a key or signs in with that provider. OpenAI,
+   Anthropic, Google Gemini, xAI, OpenRouter and Any OpenAI-compatible endpoint are listed first;
+   LiteLLM, TrustedRouter, Privatemode AI and Cloudflare are under **Show more**
+   (`shared/ai-providers.ts`). If Start is later refused because of the model, the person comes
+   back here and changes it.
 5. **Start.** Continue starts everything in order: connect OpenBot to the local Intelligence, start
    Intelligence, then start OpenBot. This screen, Finishing setup, holds the usage-data choice.
    Once the stack answers, it says OpenBot is ready and stays until the person selects **Open

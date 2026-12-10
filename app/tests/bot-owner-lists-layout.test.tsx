@@ -18,7 +18,7 @@ import {
   APP_ACCESS_REQUESTS_PATH,
   appAccessRequestsResponse,
 } from "./bot-grants-api";
-import { answerBotsList } from "./bots-api";
+import { answerBotsList, BOTS_PATH } from "./bots-api";
 import { COMPONENTS_PATH, componentBody } from "./components-api";
 import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
 import { still } from "./page-still";
@@ -202,8 +202,19 @@ const CHECK_INS: BotCheckInMetrics[] = BOTS.map((one, index) => ({
 const json = (body: unknown) => Response.json(body);
 
 /** What the API answers for one request, or undefined for an address these screens never ask. */
-function answer(method: string, url: URL): Response | undefined {
+function answer(
+  method: string,
+  url: URL,
+  body: string | null = null,
+): Response | undefined {
   const path = url.pathname;
+  // readBots, a POST that writes nothing: the Bots a screen names by id.
+  if (method === "POST" && path === `${BOTS_PATH}/read`)
+    return answerBotsList(
+      url.href,
+      { method, body: body ?? "{}" },
+      { visible: BOTS, hidden: [] },
+    );
   if (method !== "GET") return undefined;
   if (path === DEPLOYMENT_PATH)
     return deploymentResponse({
@@ -279,7 +290,7 @@ function answer(method: string, url: URL): Response | undefined {
     capabilities: [
       {
         capability: "proactive",
-        title: "Check-ins",
+        title: "Proactivity",
         description:
           "Bots check people's apps in the background and tell them when something needs them.",
         default: true,
@@ -444,6 +455,28 @@ const SCREENS: Screen[] = [
     path: "/admin/proactive",
     steps: [...openCopies, (page) => copiesRow(page).scrollIntoViewIfNeeded()],
   },
+  {
+    /*
+     * Regression (dogfooding, Dec 8): Admin's entry and this page both read "Routines" and held
+     * only proactivity. The page is titled Proactivity, and so is the entry Admin's rail marks as
+     * the open page, under Routines.
+     */
+    name: "proactivity-top",
+    path: "/admin/proactive",
+    steps: [
+      (page) =>
+        page
+          .getByRole("heading", { level: 1, name: "Proactivity", exact: true })
+          .waitFor({ timeout: 15_000 }),
+      async (page) => {
+        if ((page.viewportSize()?.width ?? 0) < 768) return;
+        const current = page.locator(
+          '[data-sidebar="sidebar"] a[data-sidebar="menu-button"][aria-current="page"]',
+        );
+        expect(await current.allTextContents()).toEqual(["Proactivity"]);
+      },
+    ],
+  },
 ];
 
 /** Each stylesheet built so far, by the classes it was built for. */
@@ -498,7 +531,7 @@ async function open(
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
-      const response = answer(request.method(), url);
+      const response = answer(request.method(), url, request.postData());
       if (!response) unanswered.push(`${request.method()} ${path}`);
       return response
         ? route.fulfill({

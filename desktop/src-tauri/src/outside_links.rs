@@ -14,8 +14,22 @@
 //! the window's guard is asked about every frame's navigation, not only the page's, so it would
 //! have sent the calendar and its parts to the browser and left an empty frame. Those hosts load
 //! in their frames (`loads_in_a_frame`); OpenBot never sends the window itself to any of them.
+//! The same goes for an artifact's page, which OpenBot frames from the artifacts host of the
+//! OpenBot the window shows (`an_artifacts_page`).
 //! Links in the calendar open new windows, and a new window from this one opens in the browser
 //! (`new_window`).
+
+//!
+//! A FRAME THAT MOVES ITSELF IS NOT A LINK TO OPEN. A page artifact's own script can send its
+//! frame elsewhere (`location = "https://…"`, a `<meta refresh>`). On macOS and Linux the guard is
+//! asked about that too, with nothing to tell it from the window's own navigation (wry passes the
+//! address alone), so it handed the address to the person's browser. Windows never asks it about a
+//! frame. So the shim gives OpenBot's page a `frame-src` policy (`frame_sources`): the frames the
+//! guard keeps, and nothing else. The web view refuses any other address for a frame of the page
+//! before the guard is asked, and the frame's element fires `load` as if it had left, which is how
+//! the artifact viewer, here as on the web, knows to stop the page and say so. The window's own
+//! navigation is not a frame's, so the policy never touches it: a link the person follows, or one
+//! OpenBot opens, still goes to the browser.
 
 /// Injected into OpenBot's pages in the desktop window. See the module documentation.
 pub const PAGE: &str = include_str!("outside-links.js");
@@ -26,10 +40,52 @@ The shim as a page gets it: `connected` when the page is the relay's, an OpenBot
 for a new tab to any other address, one on this computer included, is handed over as a navigation
 for the window's guard to open in the browser. Left to the webview as a new window, Settings' API
 keys "Open in browser" to an OpenBot at `http://127.0.0.1:20001` opened nothing on Windows.
+
+`artifacts` is where that OpenBot serves its artifacts' pages (`connected::address::artifacts_origin`),
+which the page's frames may load (`frame_sources`).
 */
-pub fn page_for(connected: bool) -> String {
-    format!("window.__openbotConnected = {connected};\n{PAGE}")
+pub fn page_for(connected: bool, artifacts: Option<&str>) -> String {
+    let frames = serde_json::Value::String(frame_sources(connected, artifacts));
+    format!(
+        "window.__openbotConnected = {connected};\nwindow.__openbotFrameSources = {frames};\n{PAGE}"
+    )
 }
+
+/**
+The sources of the `frame-src` policy the shim gives OpenBot's page: what a frame of the page may
+load, the same frames the window's guard keeps (`desktop_connected::leaves_for_browser` connected,
+`leaves` and `loads_in_a_frame` on this computer's OpenBot).
+
+The page's own origin, addresses that are not the web (`blob:`, `data:`), the booking calendar and
+the frames it embeds, and the artifacts host of the OpenBot the window shows. On this computer's
+OpenBot, anything on this computer too, where its artifacts host is. Connected, an address on this
+computer is the browser's like any other site, so it is not a frame's either.
+*/
+pub fn frame_sources(connected: bool, artifacts: Option<&str>) -> String {
+    let mut sources = vec!["'self'", "blob:", "data:"];
+    if !connected {
+        sources.extend([
+            "http://127.0.0.1:*",
+            "http://localhost:*",
+            "http://*.localhost:*",
+        ]);
+    }
+    sources.extend(FRAMED_SITES);
+    if let Some(artifacts) = artifacts {
+        sources.push(artifacts);
+    }
+    sources.join(" ")
+}
+
+/// `loads_in_a_frame`'s sites, as policy sources.
+const FRAMED_SITES: [&str; 6] = [
+    "https://calendly.com",
+    "https://*.calendly.com",
+    "https://recaptcha.net",
+    "https://*.recaptcha.net",
+    "https://js.stripe.com",
+    "https://m.stripe.network",
+];
 
 /**
 How the log names an address handed to the browser: its origin, and its path too when it is the
@@ -83,6 +139,48 @@ pub fn loads_in_a_frame(destination: &tauri::Url) -> bool {
                 || within(host, "recaptcha.net")
                 || matches!(host, "js.stripe.com" | "m.stripe.network")
         })
+}
+
+/**
+Whether `destination` is an artifact's page on `artifacts`, the origin the OpenBot the window shows
+serves them from (`connected::address::artifacts_origin`): `/<id>/content` or `/<id>/v/<n>/content`,
+what the artifact viewer and the Artifacts list frame with `sandbox="allow-scripts"`.
+
+It loads in its frame. Before, connected to OpenBot Cloud, every page artifact was taken for the
+window leaving (macOS asks the guard about each frame's navigation, with no word of which frame):
+it opened in the person's browser with its ticket, and the viewer stayed empty. Only the page
+itself: the host's other addresses (an artifact's link, `/<id>`, its sign-in) are for the browser.
+The page can't move the window from its frame (the sandbox has no `allow-top-navigation`), and the
+host frames it only into OpenBot's own pages (`frame-ancestors`).
+*/
+pub fn an_artifacts_page(destination: &tauri::Url, artifacts: Option<&str>) -> bool {
+    let Some(artifacts) = artifacts else {
+        return false;
+    };
+    if destination.origin().ascii_serialization() != artifacts {
+        return false;
+    }
+    let id = |part: &str| {
+        (16..=64).contains(&part.len())
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+    };
+    let parts: Vec<&str> = destination
+        .path()
+        .trim_start_matches('/')
+        .split('/')
+        .collect();
+    match parts.as_slice() {
+        [artifact, "content"] => id(artifact),
+        [artifact, "v", version, "content"] => {
+            id(artifact)
+                && !version.is_empty()
+                && version.len() <= 9
+                && version.bytes().all(|byte| byte.is_ascii_digit())
+        }
+        _ => false,
+    }
 }
 
 /// A new window asked for from the desktop window (a link meant for a new tab, or `window.open`,
@@ -215,12 +313,82 @@ mod tests {
         // The relay's pages get the shim told they are connected, every other page of OpenBot's
         // gets it told they are not.
         assert!(main.contains(
-            "window.eval(outside_links::page_for(desktop_connected::is_relay_page(\n                    window.app_handle(),\n                    payload.url(),\n                )))"
+            "let connected =\n                    desktop_connected::is_relay_page(window.app_handle(), payload.url());"
         ));
-        assert!(page_for(true).starts_with("window.__openbotConnected = true;\n"));
-        assert!(page_for(false).starts_with("window.__openbotConnected = false;\n"));
-        assert!(page_for(true).ends_with(PAGE));
+        assert!(main.contains(
+            "window.eval(outside_links::page_for(\n                    connected,\n                    desktop_connected::artifacts_origin(window.app_handle())\n                        .filter(|_| connected)\n                        .as_deref(),\n                ))"
+        ));
+        assert!(page_for(true, None).starts_with("window.__openbotConnected = true;\n"));
+        assert!(page_for(false, None).starts_with("window.__openbotConnected = false;\n"));
+        assert!(page_for(true, None).ends_with(PAGE));
         assert!(PAGE.contains("window.__openbotConnected === true"));
+        // And the frames the page may load, which the shim makes its policy.
+        assert!(page_for(true, Some("https://artifacts.open.bot")).contains(
+            "\nwindow.__openbotFrameSources = \"'self' blob: data: https://calendly.com https://*.calendly.com https://recaptcha.net https://*.recaptcha.net https://js.stripe.com https://m.stripe.network https://artifacts.open.bot\";\n"
+        ));
+        assert!(PAGE.contains("window.__openbotFrameSources"));
+        assert!(PAGE.contains("frame-src "));
+    }
+
+    /**
+    A page artifact whose own script sends its frame to another site (`location = …`) never reaches
+    the person's browser: the page's `frame-src` policy refuses the address before the guard is
+    asked (app/tests/artifact-page-stays-in-frame-browser.test.ts proves that in WebKit and
+    Chromium). The policy is the guard's own list of frames, no more: every frame the guard keeps
+    loads, and a site it hands to the browser is not a frame's.
+    */
+    #[test]
+    fn the_pages_frames_are_the_frames_the_guard_keeps_and_nothing_else() {
+        let connected = frame_sources(true, Some("https://artifacts.open.bot"));
+        let sources: Vec<&str> = connected.split(' ').collect();
+        assert_eq!(&sources[..3], ["'self'", "blob:", "data:"]);
+        assert_eq!(sources.last(), Some(&"https://artifacts.open.bot"));
+        // Each of the booking calendar's sites, a host and the hosts under it, as the guard keeps them.
+        for source in FRAMED_SITES {
+            let host = source.trim_start_matches("https://").replace("*.", "x.");
+            assert!(
+                loads_in_a_frame(&url(&format!("https://{host}/"))),
+                "{source}"
+            );
+            assert!(
+                !loads_in_a_frame(&url(&format!("http://{host}/"))),
+                "{source}"
+            );
+            assert!(sources.contains(&source), "{source}");
+        }
+        for frame in [
+            "https://calendly.com/d/x",
+            "https://assets.calendly.com/a.css",
+            "https://www.recaptcha.net/recaptcha/enterprise/anchor",
+            "https://js.stripe.com/v3/m-outer.html",
+            "https://m.stripe.network/inner.html",
+        ] {
+            assert!(loads_in_a_frame(&url(frame)), "{frame}");
+        }
+        // Connected, this computer is the browser's like any other site; nor is a host named nowhere.
+        assert!(!connected.contains("127.0.0.1"));
+        assert!(!connected.contains("localhost"));
+        assert_eq!(
+            frame_sources(true, None),
+            connected.trim_end_matches(" https://artifacts.open.bot")
+        );
+        // This computer's OpenBot serves its artifacts on this computer, which the guard keeps.
+        let local = frame_sources(false, None);
+        for here in [
+            "http://127.0.0.1:*",
+            "http://localhost:*",
+            "http://*.localhost:*",
+        ] {
+            assert!(local.split(' ').any(|source| source == here), "{here}");
+        }
+        assert!(!leaves(&url("http://127.0.0.1:3011/a/content")));
+        // No source can end the directive or start another.
+        for sources in [connected.as_str(), local.as_str()] {
+            assert!(
+                !sources.contains(';') && !sources.contains(','),
+                "{sources}"
+            );
+        }
     }
 
     /// The log names the connected OpenBot's page it opened, address and path, and of any other

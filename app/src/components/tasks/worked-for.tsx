@@ -15,10 +15,14 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
+  onlyApp,
   stepsUnderWay,
   type TranscriptItem,
+  useAppName,
+  useReportsDesktopActivity,
   WorkAppIcons,
   WorkingNow,
+  WorkStepIcons,
 } from "@/components/channels/tool-activity";
 import { ToolLine } from "@/components/channels/tool-line";
 import { type ApprovalQueueData, approvalQueueOptions } from "@/lib/approvals";
@@ -124,12 +128,24 @@ export function WorkedFor({
   threadId,
   work,
   last,
+  conversation = false,
+  waiting,
   children,
 }: {
   threadId: string | undefined;
   work: TurnWork;
   /** This is the thread's newest turn, the one a task that reads Working is working on. */
   last: boolean;
+  /**
+   * A conversation's turn, not a task's: while it runs, its line reads the Bot's latest thought, or
+   * what its steps are doing, not how long it has been working.
+   */
+  conversation?: boolean;
+  /**
+   * A conversation's running turn whose Bot is waiting to ask its model again: the line says the
+   * retry countdown ("Retrying in 8s · attempt 2/10", `retryingLine`) in place of its thought.
+   */
+  waiting?: string;
   /** The folded rows, drawn as they would be on their own. */
   children: ReactNode;
 }) {
@@ -140,13 +156,39 @@ export function WorkedFor({
     </TimedWork>
   ) : (
     <WorkLine
+      conversation={conversation}
       text={label(work, work.running, undefined, undefined)}
       work={work}
       running={work.running}
+      {...(waiting !== undefined ? { waiting } : {})}
     >
       {children}
     </WorkLine>
   );
+}
+
+/**
+ * What the Bot said last in a turn's work, said on its line while the turn runs: its newest
+ * paragraph, in plain words (the marks markdown writes them with left out).
+ */
+export function latestThought(work: TurnWork): string | undefined {
+  for (let at = work.rows.length - 1; at >= 0; at -= 1) {
+    const item = work.rows[at]?.item;
+    if (item?.kind !== "text" || item.role !== "assistant") continue;
+    const paragraph = item.text
+      .split(/\n\s*\n/)
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .at(-1);
+    if (!paragraph) continue;
+    return paragraph
+      .replace(/^#+\s+|^\s*[-*+]\s+|^\s*\d+\.\s+/gm, "")
+      .replace(/\*\*|__|`/g, "")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  return undefined;
 }
 
 function TimedWork({
@@ -210,11 +252,16 @@ function WorkLine({
   text,
   work,
   running,
+  conversation = false,
+  waiting,
   children,
 }: {
   text: string;
   work: TurnWork;
   running: boolean;
+  conversation?: boolean;
+  /** The retry countdown, said on the line while the Bot waits to ask its model again. */
+  waiting?: string;
   children: ReactNode;
 }) {
   /*
@@ -225,12 +272,43 @@ function WorkLine({
    * the step it is on and how many it has taken. Opened, the rows inside say the same and more.
    */
   const folders = useContext(FolderNamesContext);
-  const underWay = running
-    ? stepsUnderWay(
-        work.rows.map((row) => row.item),
-        folders,
-      )
-    : [];
+  const appName = useAppName();
+  /*
+   * In a conversation, nothing is drawn under the line: it says what the Bot is thinking or doing,
+   * and a subtask is one of its rows, opened to see the steps it is taking. A line of a subtask's
+   * progress under it read as one more thing to look at and could not be opened.
+   */
+  const underWay =
+    running && !conversation
+      ? stepsUnderWay(
+          work.rows.map((row) => row.item),
+          folders,
+          appName,
+        )
+      : [];
+  /*
+   * WHILE A CONVERSATION'S TURN RUNS, ITS LINE READS WHAT THE BOT IS THINKING. Its latest words, as
+   * it says them, shimmering, over as many lines as they take (up to three), beside the logos of the
+   * apps it has used; before it has said anything, what its steps are doing ("Using Gmail…"), or
+   * "Thinking" between them. Once it has answered, the line says what it did.
+   */
+  /*
+   * WHILE THE BOT WAITS TO ASK ITS MODEL AGAIN, THE LINE COUNTS THE WAIT DOWN. Its thought was the
+   * last thing it said before the call failed, and read as if it were still saying it.
+   */
+  const retrying = conversation && running ? waiting : undefined;
+  const thought =
+    conversation && running && !retrying ? latestThought(work) : undefined;
+  const doing =
+    conversation && running && !retrying && !thought
+      ? stepsDoing(
+          stepsUnderWay(
+            work.rows.map((row) => row.item),
+            folders,
+            appName,
+          ),
+        )
+      : undefined;
   const apps = work.rows.flatMap(({ item }) => {
     const tools =
       item.kind === "tools" ? item.steps : item.kind === "tool" ? [item] : [];
@@ -242,18 +320,64 @@ function WorkLine({
         : [];
     });
   });
+  // The one app the line's logo shows, if it shows one: named on the line, not again on its rows.
+  const app = onlyApp(work.rows.map((row) => row.item));
+  /*
+   * A WINDOWS COMPUTER'S STEP UNDER WAY OPENS THE COMPUTER PANEL FROM HERE, the line, as its row did
+   * when the rows were drawn while the turn ran. They are drawn once the line is opened now, so the
+   * line says it for them, folded or not (`useReportsDesktopActivity`).
+   */
+  useReportsDesktopActivity(
+    running
+      ? work.rows.flatMap(({ item }) =>
+          item.kind === "tools"
+            ? item.steps
+            : item.kind === "tool"
+              ? [item]
+              : [],
+        )
+      : [],
+    running,
+  );
   return (
     <div data-slot="worked-for" data-running={running || undefined}>
       <ToolLine
         bare
         /*
-         * A finished turn's rows are drawn once it is opened: a long turn's run to thousands of
-         * steps (`useDrawnOnceOpened`). Not while it runs: a step under way reports to the computer
-         * panel from its row (`useReportsDesktopActivity`), folded or not.
+         * A TURN'S ROWS ARE DRAWN ONCE ITS LINE IS OPENED, RUNNING OR DONE: a long turn runs to
+         * thousands of steps (`useDrawnOnceOpened`). SEEN IN THE NIGHTLY SOAK, 6 to 9 December: drawn
+         * beneath the folded line while the turn ran, every step it had taken was on the page out of
+         * sight and drawn again at each of its events, 11,000 elements 18 minutes into a turn of
+         * 1,700 steps, and the tab following it crashed. Folded, the line itself says what the Bot is
+         * doing, and a step on the person's Windows computer is reported from it (above).
          */
-        drawnWhenOpened={!running}
-        icon={apps.length ? <WorkAppIcons names={apps} /> : undefined}
-        label={text}
+        drawnWhenOpened
+        icon={
+          apps.length ? (
+            <WorkAppIcons names={apps} />
+          ) : (
+            <WorkStepIcons items={work.rows.map((row) => row.item)} />
+          )
+        }
+        /*
+         * THE ONE APP, NAMED. "Worked through 2 steps" beside Google Calendar's logo said which app
+         * only to someone who knew the logo, and its rows don't name it in words (`AppMark`). Where
+         * the line's logo is one app's, the line names it beside the logo, before what was done, and
+         * what was done carries on from the name, in lower case: "Google Calendar  worked through 2
+         * steps". Every word the line can start with ("Worked", "Working") is an ordinary word.
+         */
+        label={
+          retrying ??
+          thought ??
+          doing ??
+          (app ? text.charAt(0).toLowerCase() + text.slice(1) : text)
+        }
+        {...(app && !retrying && !thought && !doing
+          ? { lead: appName(app) }
+          : {})}
+        {...(thought ? { wraps: true } : {})}
+        // Its thoughts and "Thinking" are said to a screen reader as they change.
+        announce={conversation && running}
         running={running}
         openKey={work.id}
         live={underWay.length ? <WorkingNow steps={underWay} /> : undefined}
@@ -262,4 +386,27 @@ function WorkLine({
       </ToolLine>
     </div>
   );
+}
+
+/**
+ * What a running turn's steps are doing, said on its line before the Bot has said anything: its app's
+ * name ("Using Gmail…"), how many apps ("Using 3 apps…"), or the step itself; "Thinking" when none is
+ * under way.
+ */
+function stepsDoing(
+  underWay: readonly ReturnType<typeof stepsUnderWay>[number][],
+): string {
+  const [first] = underWay;
+  if (!first) return "Thinking";
+  const subtasks = underWay.filter((step) => step.kind === "subtask").length;
+  if (subtasks)
+    return subtasks === 1
+      ? "Working on a subtask…"
+      : `Working on ${subtasks} subtasks…`;
+  const apps = [...new Set(underWay.map((step) => step.connector))];
+  if (underWay.every((step) => step.kind === "connector"))
+    return apps.length === 1
+      ? `Using ${apps[0]}…`
+      : `Using ${apps.length} apps…`;
+  return `${first.label}…`;
 }

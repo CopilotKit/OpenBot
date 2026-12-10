@@ -82,26 +82,49 @@ const trustedRouter = {
 /** A hosted endpoint with an API key and no sign-in. */
 const privatemode = {
   id: "privatemode",
-  name: "Privatemode",
+  name: "Privatemode AI",
   baseUrl: "https://proxyless-api.privatemode.ai/v1",
   model: "glm-latest",
   keyUrl: "https://portal.privatemode.ai",
-  keyLink: "Get a Privatemode API key",
+  keyLink: "Get a Privatemode AI API key",
 };
 
+/** A router with an address of its own: its key alone, like TrustedRouter. Shown first. */
+const openRouter = {
+  id: "openrouter",
+  name: "OpenRouter",
+  baseUrl: "https://openrouter.ai/api/v1",
+  model: "anthropic/claude-sonnet-5.5",
+  keyUrl: "https://openrouter.ai/keys",
+  keyLink: "Get an OpenRouter API key",
+};
+
+/** A proxy at an address of the person's own: the address, a model, and a key if it needs one. */
+const liteLlm: Provider = {
+  id: "litellm",
+  name: "LiteLLM",
+  summary: "Use your own LiteLLM proxy for models from many providers.",
+  logins: ["endpoint"],
+  mark: null,
+  caution: null,
+};
+
+const keyOnly = (provider: { id: string; name: string }): Provider => ({
+  id: provider.id,
+  name: provider.name,
+  summary: "Use an API key.",
+  logins: ["endpoint"],
+  mark: null,
+  caution: null,
+});
+
+/** In `provider::catalogue`'s order: the six shown first, then the rest. */
 const allProviders: Provider[] = [
   ...providers,
-  ...[...cloudProviders, trustedRouter, privatemode].map(
-    (provider): Provider => ({
-      id: provider.id,
-      name: provider.name,
-      summary: "Use an API key.",
-      logins: ["endpoint"],
-      mark: null,
-      caution: null,
-    }),
-  ),
+  ...[...cloudProviders, openRouter].map(keyOnly),
   ...endpointProviders,
+  liteLlm,
+  ...[trustedRouter, privatemode].map(keyOnly),
 ];
 
 type Invoke = (command: string, args?: unknown) => Promise<unknown>;
@@ -203,13 +226,26 @@ async function renderPickerWithHeld(
   return view;
 }
 
+/**
+ * A provider's row, as a person finds it: in the list, or behind Show more, which is pressed for it
+ * as a person would.
+ */
+async function findRow(view: ReturnType<typeof render>, name: RegExp) {
+  await view.findAllByRole("radio");
+  const shown = view.queryByRole("radio", { name });
+  if (shown) return shown;
+  const more = view.getByRole("button", { name: "Show more" });
+  await userEvent.click(more);
+  return view.getByRole("radio", { name });
+}
+
 /** Chooses a provider row, going back to the whole list first when one is already chosen. */
 async function pick(view: ReturnType<typeof render>, name: RegExp) {
   const change = view.queryByRole("button", {
     name: "Choose a different provider",
   });
   if (change) await userEvent.click(change);
-  await userEvent.click(await view.findByRole("radio", { name }));
+  await userEvent.click(await findRow(view, name));
 }
 
 test("provider catalogue scrolls separately from the anchored selection and actions", async () => {
@@ -1497,10 +1533,8 @@ test("a saved Google sign-in says it ended and its button opens Gemini's API key
   );
   expect(view.queryByRole("alert")).toBeNull();
   expect(view.queryByRole("tab", { name: "Sign in" })).toBeNull();
-  expect(view.getByLabelText("Model name")).toHaveProperty(
-    "value",
-    "gemini-3.8-flash",
-  );
+  // The key alone: the picker offers every Gemini model once it's connected.
+  expect(view.queryByLabelText("Model name")).toBeNull();
   await user.type(
     view.getByLabelText("Google Gemini API key"),
     "synthetic-gemini-key",
@@ -1519,7 +1553,12 @@ test("a saved Google sign-in says it ended and its button opens Gemini's API key
   expect(invokeCalls.map((call) => call.command)).toEqual(["providers"]);
 });
 
-for (const provider of [...cloudProviders, trustedRouter, privatemode]) {
+for (const provider of [
+  ...cloudProviders,
+  openRouter,
+  trustedRouter,
+  privatemode,
+]) {
   test(`${provider.name} opens its API key page externally without sending entered credentials`, async () => {
     invokeHandler = async (command) => {
       if (command === "providers") return allProviders;
@@ -1528,9 +1567,7 @@ for (const provider of [...cloudProviders, trustedRouter, privatemode]) {
     };
     const view = await renderPicker();
     const user = userEvent.setup({ document: view.container.ownerDocument });
-    await user.click(
-      await view.findByRole("radio", { name: new RegExp(provider.name) }),
-    );
+    await user.click(await findRow(view, new RegExp(provider.name)));
     await user.type(
       view.getByLabelText(`${provider.name} API key`),
       "synthetic-private-api-key",
@@ -1544,7 +1581,7 @@ for (const provider of [...cloudProviders, trustedRouter, privatemode]) {
     ]);
   });
 
-  test(`${provider.name} uses its official endpoint and editable model with an API key`, async () => {
+  test(`${provider.name} asks for its API key alone, and saves its official endpoint and default model`, async () => {
     invokeHandler = async (command) => {
       if (command === "providers") return allProviders;
       throw new Error(`unexpected protected command ${command}`);
@@ -1552,14 +1589,10 @@ for (const provider of [...cloudProviders, trustedRouter, privatemode]) {
     const user = userEvent.setup({ document });
     const choices: unknown[] = [];
     const view = await renderPicker((choice) => choices.push(choice));
-    await user.click(
-      await view.findByRole("radio", { name: new RegExp(provider.name) }),
-    );
+    await user.click(await findRow(view, new RegExp(provider.name)));
 
-    expect(view.getByLabelText("Model name")).toHaveProperty(
-      "value",
-      provider.model,
-    );
+    // No model to type: the picker offers every model the provider lists once it's connected.
+    expect(view.queryByLabelText("Model name")).toBeNull();
     expect(view.queryByLabelText("Base URL")).toBeNull();
     expect(
       view.queryByRole("tab", { name: "Sign in with my plan" }),
@@ -1578,19 +1611,6 @@ for (const provider of [...cloudProviders, trustedRouter, privatemode]) {
       login: "endpoint",
       baseUrl: provider.baseUrl,
       model: provider.model,
-      apiKey: "synthetic-provider-key",
-    });
-    await user.clear(view.getByLabelText("Model name"));
-    await user.type(
-      view.getByLabelText("Model name"),
-      "another-compatible-model",
-    );
-    await user.click(view.getByRole("button", { name: "Continue" }));
-    expect(choices[1]).toEqual({
-      provider: "openai-compatible",
-      login: "endpoint",
-      baseUrl: provider.baseUrl,
-      model: "another-compatible-model",
       apiKey: "synthetic-provider-key",
     });
   });
@@ -1627,10 +1647,8 @@ for (const provider of [...cloudProviders, trustedRouter, privatemode]) {
       "value",
       "synthetic-returning-key",
     );
-    expect(view.getByLabelText("Model name")).toHaveProperty(
-      "value",
-      "chosen-model",
-    );
+    // The model chosen before is kept, with no field to show it in.
+    expect(view.queryByLabelText("Model name")).toBeNull();
     await userEvent.click(view.getByRole("button", { name: "Continue" }));
     expect(choices).toEqual([chosen]);
   });
@@ -1704,6 +1722,207 @@ for (const provider of [...cloudProviders, trustedRouter, privatemode]) {
     });
   });
 }
+
+/** The provider each shown row is, in order, by the radio's value. */
+const shownRows = (view: ReturnType<typeof render>) =>
+  (view.getAllByRole("radio") as HTMLInputElement[]).map(
+    (radio) => radio.value,
+  );
+
+/*
+ * David's decision of 2026-12-09: the four big providers, OpenRouter and any OpenAI-compatible
+ * endpoint first, in that order, whatever order the catalogue gives; every other row behind Show
+ * more, in the catalogue's own order. Nothing is gone: Show more reaches each of them.
+ */
+test("the list shows six providers first, and Show more reveals the rest in the catalogue's order", async () => {
+  invokeHandler = async (command) => {
+    if (command === "providers") return [...allProviders, cloudflare];
+    throw new Error(`unexpected command ${command}`);
+  };
+  const view = await renderPicker();
+  await view.findAllByRole("radio");
+  expect(shownRows(view)).toEqual([
+    "openai",
+    "anthropic",
+    "google",
+    "xai",
+    "openrouter",
+    "openai-compatible",
+  ]);
+  const more = view.getByRole("button", { name: "Show more" });
+  expect(more.getAttribute("aria-expanded")).toBe("false");
+  const controlled = view.container.ownerDocument.getElementById(
+    more.getAttribute("aria-controls") ?? "",
+  );
+  expect(controlled?.hidden).toBe(true);
+
+  await userEvent.click(more);
+  expect(more.getAttribute("aria-expanded")).toBe("true");
+  expect(more.textContent).toBe("Show less");
+  expect(controlled?.hidden).toBe(false);
+  expect(shownRows(view)).toEqual([
+    "openai",
+    "anthropic",
+    "google",
+    "xai",
+    "openrouter",
+    "openai-compatible",
+    "litellm",
+    "trustedrouter",
+    "privatemode",
+    "cloudflare",
+  ]);
+  // The rows Show more revealed are the ones it names as controlling.
+  expect(
+    [...(controlled?.querySelectorAll<HTMLInputElement>("input") ?? [])].map(
+      (radio) => radio.value,
+    ),
+  ).toEqual(["litellm", "trustedrouter", "privatemode", "cloudflare"]);
+
+  await userEvent.click(view.getByRole("button", { name: "Show less" }));
+  expect(shownRows(view)).toHaveLength(6);
+  expect(
+    view
+      .getByRole("button", { name: "Show more" })
+      .getAttribute("aria-expanded"),
+  ).toBe("false");
+});
+
+/*
+ * A row behind Show more that the person chose before is never hidden from them: the list starts
+ * open, and Change goes back to it with the row in view and focused.
+ */
+test("a chosen provider behind Show more comes back in view, focused, on Change", async () => {
+  invokeHandler = async (command) => {
+    if (command === "providers") return allProviders;
+    throw new Error(`unexpected command ${command}`);
+  };
+  let view!: ReturnType<typeof render>;
+  await act(async () => {
+    view = render(
+      <ProviderPicker
+        chosen={{
+          provider: "openai-compatible",
+          login: "endpoint",
+          baseUrl: trustedRouter.baseUrl,
+          model: trustedRouter.model,
+          apiKey: "synthetic-returning-key",
+        }}
+        held={{}}
+        root="/tmp/provider-return"
+        onBack={() => {}}
+        onChoose={() => {}}
+      />,
+    );
+  });
+  await view.findAllByRole("radio");
+  expect(shownRows(view)).toEqual(["trustedrouter"]);
+  await userEvent.click(
+    view.getByRole("button", { name: "Choose a different provider" }),
+  );
+  expect(shownRows(view)).toContain("trustedrouter");
+  expect(
+    view
+      .getByRole("button", { name: "Show less" })
+      .getAttribute("aria-expanded"),
+  ).toBe("true");
+  expect(
+    (view.container.ownerDocument.activeElement as HTMLInputElement | null)
+      ?.value,
+  ).toBe("trustedrouter");
+});
+
+/*
+ * LiteLLM is a proxy the person runs: its row starts from the address a LiteLLM proxy listens on,
+ * which they can change, and asks for the model their proxy serves. A proxy with no master key
+ * takes none, so the key is optional, with a link to how LiteLLM makes one.
+ */
+test("LiteLLM asks for its proxy's address, which starts filled in, and a model, with the key optional", async () => {
+  invokeHandler = async (command) => {
+    if (command === "providers") return allProviders;
+    if (command === "plugin:opener|open_url") return null;
+    throw new Error(`unexpected command ${command}`);
+  };
+  const choices: unknown[] = [];
+  const view = await renderPicker((choice) => choices.push(choice));
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.click(await findRow(view, /LiteLLM/));
+
+  const address = view.getByLabelText("Base URL") as HTMLInputElement;
+  expect(address.value).toBe("http://localhost:4000/v1");
+  expect(view.getByText("Advanced compatible endpoint options")).toBeTruthy();
+  const model = view.getByLabelText("Model name") as HTMLInputElement;
+  expect(model.value).toBe("");
+  const key = view.getByLabelText("LiteLLM API key, if it needs one");
+  const continueButton = view.getByRole("button", { name: "Continue" });
+  // No model named yet.
+  expect(continueButton).toHaveProperty("disabled", true);
+
+  await user.click(
+    view.getByRole("link", { name: "Make a LiteLLM virtual key" }),
+  );
+  expect(invokeCalls).toContainEqual({
+    command: "plugin:opener|open_url",
+    args: { url: "https://docs.litellm.ai/docs/proxy/virtual_keys" },
+  });
+
+  // A model named and no key: a proxy without a master key takes none.
+  await user.type(model, "claude-proxy");
+  expect(continueButton).toHaveProperty("disabled", false);
+  await user.click(continueButton);
+  expect(choices[0]).toEqual({
+    provider: "openai-compatible",
+    login: "endpoint",
+    baseUrl: "http://localhost:4000/v1",
+    model: "claude-proxy",
+  });
+
+  // The address is theirs to change, and it must be one.
+  await user.clear(address);
+  await user.type(address, "not an address");
+  expect(continueButton).toHaveProperty("disabled", true);
+  await user.clear(address);
+  await user.type(address, "https://litellm.example.com/v1");
+  await user.type(key, "sk-synthetic-virtual-key");
+  await user.click(continueButton);
+  expect(choices[1]).toEqual({
+    provider: "openai-compatible",
+    login: "endpoint",
+    baseUrl: "https://litellm.example.com/v1",
+    model: "claude-proxy",
+    apiKey: "sk-synthetic-virtual-key",
+  });
+});
+
+/*
+ * A LiteLLM proxy's address is the person's own, so a connection saved at it comes back as what it
+ * is to Desktop: an OpenAI-compatible endpoint, on that row, with its model. Never on a named row
+ * that would hide the address behind a key field.
+ */
+test("a saved connection at a LiteLLM proxy's address comes back on the OpenAI-compatible row", async () => {
+  invokeHandler = async (command) => {
+    if (command === "providers") return allProviders;
+    throw new Error(`unexpected command ${command}`);
+  };
+  const view = await renderPickerWithHeld({
+    OPENAI_BASE_URL: "http://localhost:4000/v1",
+    BOT_MODEL: "claude-proxy",
+    saved: {
+      model: "compatible-endpoint",
+      modelApiKeys: { compatible: false },
+    },
+  });
+  await view.findAllByRole("radio");
+  expect(shownRows(view)).toEqual(["openai-compatible"]);
+  expect(view.getByLabelText("Base URL")).toHaveProperty(
+    "value",
+    "http://localhost:4000/v1",
+  );
+  expect(view.getByLabelText("Model name")).toHaveProperty(
+    "value",
+    "claude-proxy",
+  );
+});
 
 test("a chosen provider stands alone, and Change or Escape shows them all again", async () => {
   invokeHandler = async (command) => {
@@ -1892,7 +2111,7 @@ test("a Cloudflare sign-in is the row's only way in and carries the gateway's mo
   const choices: unknown[] = [];
   const view = await renderPicker((choice) => choices.push(choice));
   const user = userEvent.setup({ document: view.container.ownerDocument });
-  await user.click(await view.findByRole("radio", { name: /^Cloudflare/ }));
+  await user.click(await findRow(view, /^Cloudflare/));
 
   expect(view.queryByRole("tablist")).toBeNull();
   expect(view.getByText(/billed to your Cloudflare account/)).toBeTruthy();

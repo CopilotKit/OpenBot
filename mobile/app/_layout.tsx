@@ -281,6 +281,27 @@ function Layout() {
               options={{ title: "Reaching you" }}
             />
             <Stack.Screen
+              name="bot-proactivity"
+              options={{ title: "Proactivity" }}
+            />
+            <Stack.Screen
+              name="chief-of-staff"
+              options={{ title: "Chief of Staff" }}
+            />
+            <Stack.Screen
+              name="chief-of-staff-instructions"
+              options={{ title: "Instructions" }}
+            />
+            <Stack.Screen name="check-in-item" options={{ title: "" }} />
+            <Stack.Screen
+              name="item-feedback"
+              options={{
+                title: "Not useful",
+                ...SHEET,
+                sheetAllowedDetents: [0.7, SHEET_FULL],
+              }}
+            />
+            <Stack.Screen
               name="setup/ai"
               options={{ title: "Connect your AI" }}
             />
@@ -293,6 +314,11 @@ function Layout() {
           {/* Only the way back to Home after signing in, for a code that arrived outside the browser's session. */}
           <Stack.Screen
             name="oauth/callback"
+            options={{ headerShown: false, animation: "none" }}
+          />
+          {/* Only the way back to Home after a sign-out ended the browser's session there (Android). */}
+          <Stack.Screen
+            name="signed-out"
             options={{ headerShown: false, animation: "none" }}
           />
           {/* The component gallery, in development builds only (app/gallery.tsx). */}

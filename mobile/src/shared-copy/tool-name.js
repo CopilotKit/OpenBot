@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/research.ts and shared/connect-prompt.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts and shared/openbot-notes.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -810,6 +810,7 @@ var string = (params) => {
 };
 var integer = /^-?\d+$/;
 var number = /^-?\d+(?:\.\d+)?$/;
+var boolean = /^(?:true|false)$/i;
 var lowercase = /^[^A-Z]*$/;
 var uppercase = /^[^a-z]*$/;
 
@@ -1690,6 +1691,26 @@ var $ZodNumber = /* @__PURE__ */ $constructor("$ZodNumber", (inst, def) => {
 var $ZodNumberFormat = /* @__PURE__ */ $constructor("$ZodNumberFormat", (inst, def) => {
   $ZodCheckNumberFormat.init(inst, def);
   $ZodNumber.init(inst, def);
+});
+var $ZodBoolean = /* @__PURE__ */ $constructor("$ZodBoolean", (inst, def) => {
+  $ZodType.init(inst, def);
+  inst._zod.pattern = boolean;
+  inst._zod.parse = (payload, _ctx) => {
+    if (def.coerce)
+      try {
+        payload.value = Boolean(payload.value);
+      } catch (_) {}
+    const input = payload.value;
+    if (typeof input === "boolean")
+      return payload;
+    payload.issues.push({
+      expected: "boolean",
+      code: "invalid_type",
+      input,
+      inst
+    });
+    return payload;
+  };
 });
 var $ZodUnknown = /* @__PURE__ */ $constructor("$ZodUnknown", (inst, def) => {
   $ZodType.init(inst, def);
@@ -3033,6 +3054,12 @@ function _int(Class, params) {
     ...normalizeParams(params)
   });
 }
+function _boolean(Class, params) {
+  return new Class({
+    type: "boolean",
+    ...normalizeParams(params)
+  });
+}
 function _unknown(Class) {
   return new Class({
     type: "unknown"
@@ -3640,6 +3667,9 @@ var numberProcessor = (schema, ctx, _json, _params) => {
   }
   if (typeof multipleOf === "number")
     json.multipleOf = multipleOf;
+};
+var booleanProcessor = (_schema, _ctx, json, _params) => {
+  json.type = "boolean";
 };
 var neverProcessor = (_schema, _ctx, json, _params) => {
   json.not = {};
@@ -4367,6 +4397,14 @@ var ZodNumberFormat = /* @__PURE__ */ $constructor("ZodNumberFormat", (inst, def
 function int(params) {
   return _int(ZodNumberFormat, params);
 }
+var ZodBoolean = /* @__PURE__ */ $constructor("ZodBoolean", (inst, def) => {
+  $ZodBoolean.init(inst, def);
+  ZodType.init(inst, def);
+  inst._zod.processJSONSchema = (ctx, json, params) => booleanProcessor(inst, ctx, json, params);
+});
+function boolean2(params) {
+  return _boolean(ZodBoolean, params);
+}
 var ZodUnknown = /* @__PURE__ */ $constructor("ZodUnknown", (inst, def) => {
   $ZodUnknown.init(inst, def);
   ZodType.init(inst, def);
@@ -4777,6 +4815,7 @@ var ARTIFACT_VERSIONS_TOOL = "artifact_versions";
 var ARTIFACT_RESTORE_TOOL = "artifact_restore";
 var ARTIFACT_EXPORT_TOOL = "artifact_export";
 var ARTIFACT_SHARE_TOOL = "artifact_share";
+var ARTIFACT_PIN_TOOL = "openbot_artifact_pin";
 var ARTIFACT_TOOLS = [
   ARTIFACT_CREATE_TOOL,
   ARTIFACT_EDIT_TOOL,
@@ -4788,7 +4827,8 @@ var ARTIFACT_TOOLS = [
   ARTIFACT_VERSIONS_TOOL,
   ARTIFACT_RESTORE_TOOL,
   ARTIFACT_EXPORT_TOOL,
-  ARTIFACT_SHARE_TOOL
+  ARTIFACT_SHARE_TOOL,
+  ARTIFACT_PIN_TOOL
 ];
 var ARTIFACT_TOOL_NAMES = new Set(ARTIFACT_TOOLS);
 var ARTIFACT_WRITE_TOOLS = new Set([
@@ -4861,6 +4901,10 @@ var artifactRenameParameters = object({
   id: artifactId,
   title: string2().min(1).max(200).describe("Its new name, as the person will see it.")
 });
+var artifactPinParameters = object({
+  id: artifactId,
+  pinned: boolean2().describe("true pins it for the person; false unpins it. Either way only their own Pinned list changes.")
+});
 var artifactReadParameters = object({
   id: artifactId,
   version: number2().int().min(1).optional().describe("An earlier version to read. The current one when absent.")
@@ -4903,7 +4947,8 @@ var ARTIFACT_TOOL_DESCRIPTIONS = {
   [ARTIFACT_VERSIONS_TOOL]: "List an artifact's versions, newest first, with who made each one (the person, a Bot for them, or a connected Bot), what changed and when.",
   [ARTIFACT_RESTORE_TOOL]: "Bring back an earlier version of an artifact. It becomes a new version on top, and nothing is lost: restoring version 2 of an artifact at version 5 makes version 6, a copy of 2. Answers with the new version and the link.",
   [ARTIFACT_EXPORT_TOOL]: "Turn an artifact into a real file the person can download, such as a .pptx, .docx, .xlsx or .pdf, and put it in this conversation. Use it only when the person asks for a file; otherwise the artifact itself is the result. Answers with the file.",
-  [ARTIFACT_SHARE_TOOL]: "Change who can open an artifact: make it visible to the organization or to anyone with its link, or back to private, and share it with people or teams as viewers or editors, or take them off. OpenBot asks the person before anything changes, so don't ask them first. Answers with who can open it now."
+  [ARTIFACT_SHARE_TOOL]: "Change who can open an artifact: make it visible to the organization or to anyone with its link, or back to private, and share it with people or teams as viewers or editors, or take them off. OpenBot asks the person before anything changes, so don't ask them first. Answers with who can open it now.",
+  [ARTIFACT_PIN_TOOL]: "Pin an artifact for the person you work for, or unpin it with pinned false. A pin is theirs alone: the artifact goes on their Pinned list on the Artifacts page, nobody else sees it pinned, and its content, versions and who can open it stay as they are. Use it only when the person asks to pin or unpin something, never on your own. Answers with the artifact and whether it is pinned now."
 };
 var ARTIFACT_TOOL_PARAMETERS = {
   [ARTIFACT_CREATE_TOOL]: artifactCreateParameters,
@@ -4916,8 +4961,11 @@ var ARTIFACT_TOOL_PARAMETERS = {
   [ARTIFACT_VERSIONS_TOOL]: artifactVersionsParameters,
   [ARTIFACT_RESTORE_TOOL]: artifactRestoreParameters,
   [ARTIFACT_EXPORT_TOOL]: artifactExportParameters,
-  [ARTIFACT_SHARE_TOOL]: artifactShareParameters
+  [ARTIFACT_SHARE_TOOL]: artifactShareParameters,
+  [ARTIFACT_PIN_TOOL]: artifactPinParameters
 };
+
+var READ_BOT_FINDINGS_TOOL = "openbot_read_bot_findings";
 
 var OFFER_CHECK_IN_TOOL = "offer_check_in";
 
@@ -5057,7 +5105,7 @@ var ACCEPTED_FILE_TYPES = [
     mimeType: "text/plain",
     kind: "text",
     name: "text",
-    extensions: ["txt", "text", "log"]
+    extensions: ["txt", "text", "log", "ini", "cfg", "conf"]
   },
   {
     mimeType: "text/markdown",
@@ -5077,10 +5125,86 @@ var ACCEPTED_FILE_TYPES = [
     kind: "text",
     name: "HTML",
     extensions: ["html", "htm"]
-  }
+  },
+  {
+    mimeType: "text/x-diff",
+    kind: "text",
+    name: "diff",
+    extensions: ["diff", "patch"]
+  },
+  {
+    mimeType: "text/tab-separated-values",
+    kind: "text",
+    name: "TSV",
+    extensions: ["tsv"]
+  },
+  {
+    mimeType: "text/yaml",
+    kind: "text",
+    name: "YAML",
+    extensions: ["yaml", "yml"]
+  },
+  {
+    mimeType: "application/toml",
+    kind: "text",
+    name: "TOML",
+    extensions: ["toml"]
+  },
+  { mimeType: "text/plain", kind: "text", name: "XML", extensions: ["xml"] },
+  {
+    mimeType: "application/x-sql",
+    kind: "text",
+    name: "SQL",
+    extensions: ["sql"]
+  },
+  {
+    mimeType: "text/x-python",
+    kind: "text",
+    name: "Python",
+    extensions: ["py", "pyi"]
+  },
+  {
+    mimeType: "text/plain",
+    kind: "text",
+    name: "JavaScript",
+    extensions: ["js", "jsx", "mjs", "cjs"]
+  },
+  {
+    mimeType: "application/typescript",
+    kind: "text",
+    name: "TypeScript",
+    extensions: ["ts", "tsx", "mts", "cts"]
+  },
+  { mimeType: "text/x-golang", kind: "text", name: "Go", extensions: ["go"] },
+  { mimeType: "text/x-rust", kind: "text", name: "Rust", extensions: ["rs"] },
+  {
+    mimeType: "text/x-java-source",
+    kind: "text",
+    name: "Java",
+    extensions: ["java"]
+  },
+  { mimeType: "text/x-ruby", kind: "text", name: "Ruby", extensions: ["rb"] },
+  { mimeType: "text/x-c", kind: "text", name: "C", extensions: ["c", "h"] },
+  {
+    mimeType: "text/x-c++",
+    kind: "text",
+    name: "C++",
+    extensions: ["cpp", "cc", "cxx", "hpp", "hh"]
+  },
+  { mimeType: "text/x-csharp", kind: "text", name: "C#", extensions: ["cs"] },
+  { mimeType: "text/x-php", kind: "text", name: "PHP", extensions: ["php"] },
+  {
+    mimeType: "application/x-sh",
+    kind: "text",
+    name: "shell script",
+    extensions: ["sh", "bash", "zsh"]
+  },
+  { mimeType: "text/plain", kind: "text", name: "CSS", extensions: ["css"] }
 ];
 function mimeTypesOf(kind) {
-  return ACCEPTED_FILE_TYPES.filter((type) => type.kind === kind).map((type) => type.mimeType);
+  return [
+    ...new Set(ACCEPTED_FILE_TYPES.filter((type) => type.kind === kind).map((type) => type.mimeType))
+  ];
 }
 var ACCEPTED_IMAGE_MIME = mimeTypesOf("image");
 var ACCEPTED_TEXT_MIME = mimeTypesOf("text");
@@ -5207,6 +5331,7 @@ var BRIEF_PREFIXES = [
 `));
 
 var UPDATE_PLAN_TOOL = "update_plan";
+
 var PLAN_STEP_STATUSES = [
   "pending",
   "in_progress",
@@ -5224,7 +5349,7 @@ var UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Keep a short checklist of a long job, which the person sees fill in while you work.",
   "Use it only for a job of three or more distinct steps, such as reading several things and then writing from them. Never for a question you can answer in one or two steps.",
   "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time; each finished step completed; and a step you could not do failed, then say why in your answer.",
-  "Write the plan before the first step. Then update it in the same step as your next call, not as a step of its own.",
+  "Write the plan before the first step. Then keep it current as you go: the moment a step is done, mark it completed and the next one in_progress, in the same step as your next call, not as a step of its own. Never save the ticks for the end.",
   "Mark the last step completed only once it is really done, checked where it can be.",
   "Do not repeat the list in your words: the person can see it."
 ].join(" ");
@@ -5309,6 +5434,8 @@ var NAMES = {
   dnd: "DND",
   dns: "DNS",
   gdpr: "GDPR",
+  github: "GitHub",
+  gitlab: "GitLab",
   gpg: "GPG",
   graphql: "GraphQL",
   html: "HTML",
@@ -5496,13 +5623,46 @@ function readToolName(given, running = false) {
     };
   const [, rawServer, ...rest] = parts;
   if (rawServer === ROUTINES_APP) {
-    const goal = ownToolLabel(rest.join("__"), running);
+    const tool = rest.join("__");
+    const goal = ownToolLabel(tool, running);
     if (goal)
       return { label: goal };
+    const words = Object.hasOwn(ROUTINES_SCREEN_TOOLS, tool) ? ROUTINES_SCREEN_TOOLS[tool] : undefined;
+    if (words)
+      return { label: running ? words.running : words.done };
+  }
+  if (rawServer === SETTINGS_APP) {
+    const tool = rest.join("__");
+    const words = Object.hasOwn(SETTINGS_ELSEWHERE_TOOLS, tool) ? SETTINGS_ELSEWHERE_TOOLS[tool] : undefined;
+    if (words)
+      return { label: running ? words.running : words.done };
   }
   return appToolName(rawServer ?? "", rest.join("__"));
 }
+var SETTINGS_ELSEWHERE_TOOLS = {
+  get_code_from_github: {
+    running: "Getting code from GitHub",
+    done: "Got code from GitHub"
+  },
+  save_code_to_github: {
+    running: "Saving code to GitHub",
+    done: "Saved code to GitHub"
+  }
+};
 var ROUTINES_APP = "routines";
+var ROUTINES_SCREEN_TOOLS = {
+  run_routine: { running: "Starting a routine", done: "Started a routine" },
+  delete_goal: { running: "Deleting a goal", done: "Deleted a goal" },
+  list_check_ins: { running: "Checking check-ins", done: "Checked check-ins" },
+  update_check_in: {
+    running: "Changing a check-in",
+    done: "Changed a check-in"
+  },
+  delete_check_in: {
+    running: "Removing a check-in",
+    done: "Removed a check-in"
+  }
+};
 var OWN_APP_NAMES = {
   "openbot-settings": "OpenBot settings"
 };
@@ -5542,6 +5702,7 @@ function connectorName(server) {
     return own;
   return wordsOf(brokeredApp(server) ?? server).map((word) => word[0]?.toUpperCase() + word.slice(1)).join(" ");
 }
+var SETTINGS_APP = "openbot-settings";
 var INTERNAL_ARGS = new Set([
   "ref",
   "snapshotId",
@@ -5663,6 +5824,10 @@ var OWN_TOOLS = {
   ask_person: { running: "Asking you", done: "Asked you" },
   message_bot: { running: "Asking another Bot", done: "Asked another Bot" },
   [SUBAGENT_TOOL]: { running: "Working on a subtask", done: "Ran a subtask" },
+  [READ_BOT_FINDINGS_TOOL]: {
+    running: "Reading what your Bots found",
+    done: "Read what your Bots found"
+  },
   [DELEGATE_TOOL]: { running: "Starting a task", done: "Started a task" },
   [FOLLOW_UP_TOOL]: {
     running: "Telling a task more",
@@ -5734,6 +5899,12 @@ var OWN_TOOLS = {
     done: "Shared an artifact",
     attempted: "Share an artifact",
     failed: "Didn't share the artifact"
+  },
+  [ARTIFACT_PIN_TOOL]: {
+    running: "Pinning an artifact",
+    done: "Pinned an artifact",
+    attempted: "Pin an artifact",
+    failed: "Didn't pin the artifact"
   },
   [ARTIFACT_COMMENTS_READ_TOOL]: {
     running: "Reading comments",
@@ -5864,6 +6035,30 @@ var OWN_TOOLS = {
   computer_screenshot: {
     running: "Taking a screenshot",
     done: "Took a screenshot"
+  },
+  openbot_own_browser_open: {
+    running: "Opening a page in your browser",
+    done: "Opened a page in your browser",
+    attempted: "Open a page in your browser",
+    failed: "Didn't open a page in your browser"
+  },
+  openbot_own_browser_read: {
+    running: "Reading a page in your browser",
+    done: "Read a page in your browser",
+    attempted: "Read a page in your browser",
+    failed: "Didn't read a page in your browser"
+  },
+  openbot_own_browser_click: {
+    running: "Clicking in your browser",
+    done: "Clicked in your browser",
+    attempted: "Click in your browser",
+    failed: "Didn't click in your browser"
+  },
+  openbot_own_browser_type: {
+    running: "Typing in your browser",
+    done: "Typed in your browser",
+    attempted: "Type in your browser",
+    failed: "Didn't type in your browser"
   },
   desktop_list_windows: { running: "Listing windows", done: "Listed windows" },
   desktop_snapshot: { running: "Inspecting window", done: "Inspected window" },
@@ -6007,10 +6202,56 @@ function containsPhrase(haystack, needle) {
   }
   return false;
 }
+var LIVE_CHECK_IN_FRAME = [
+  "This is a check-in your person just asked for, and they are watching this conversation now.",
+  "Do the check-in in this turn. What you raise with suggest_next_step appears here as cards they can start with one press."
+];
+var PREFIX = [...LIVE_CHECK_IN_FRAME, "", ""].join(`
+`);
+function readLiveCheckIn(text) {
+  if (!text.startsWith(PREFIX))
+    return null;
+  return text.slice(PREFIX.length);
+}
+var ALREADY_FETCHED_OPENING = "Already fetched earlier in this run";
+var STEER_MARK = "[OpenBot: you are repeating yourself]";
+var ALREADY_FETCHED = /^\s*Already fetched earlier in this run\b[^\n]*\n*/;
+var STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
+function withoutNotes(text) {
+  return text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "");
+}
+function encodedString(text) {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('"'))
+    return;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return typeof parsed === "string" ? parsed : undefined;
+  } catch {
+    return;
+  }
+}
+function withoutOpenBotNotes(text) {
+  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK))
+    return text;
+  const whole = encodedString(text);
+  if (whole !== undefined) {
+    const inner = withoutNotes(whole);
+    return inner === whole ? text : JSON.stringify(inner);
+  }
+  const outer = withoutNotes(text);
+  const after = encodedString(outer);
+  if (after === undefined)
+    return outer;
+  const inner = withoutNotes(after);
+  return inner === after ? outer : JSON.stringify(inner);
+}
 export {
   SHOW_APP_ACCESS_TOOL,
   readAnotherAccountPrompt,
   readConnectPrompt,
+  readLiveCheckIn,
   readToolName,
-  researchRoleOfToolName
+  researchRoleOfToolName,
+  withoutOpenBotNotes
 };

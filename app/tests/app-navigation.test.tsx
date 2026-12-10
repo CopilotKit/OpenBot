@@ -202,8 +202,8 @@ test.each(["user", "admin"] as const)(
   async (role) => {
     const { view, user } = renderSidebar(role);
     const footer = await view.findByRole("navigation", { name: "Sections" });
-    // Every destination in the shared list's order, after Conversations: a section with a panel
-    // (Bots) as a button that switches the panel, any other as a link to its page.
+    // Every destination in the shared list's order, after Conversations, the one button (it switches
+    // its panel): each a link to its page, Bots too, which also shows its panel beside the page.
     const names = [
       ...footer.querySelectorAll<HTMLElement>("a[href], button"),
     ].map(
@@ -216,6 +216,7 @@ test.each(["user", "admin"] as const)(
     ]);
     expect(names).toContain("Apps");
     expect(links(footer).map(({ to }) => to)).toEqual([
+      "/bots",
       "/routines",
       "/memory",
       "/skills",
@@ -226,7 +227,7 @@ test.each(["user", "admin"] as const)(
     const badge = within(footer).getByRole("img", {
       name: "1 thing needs you",
     });
-    expect(badge.closest("button")?.textContent).toContain("Bots");
+    expect(badge.closest("a")?.textContent).toContain("Bots");
 
     await user.click(view.getByRole("button", { name: /Maya Chen/ }));
     const menu = await view.findByRole("menu");
@@ -234,13 +235,17 @@ test.each(["user", "admin"] as const)(
       .getAllByRole("menuitem")
       .map((item) => item.textContent?.trim());
     // The account's pages, then Help (which opens Get troubleshooting logs and the version), then
-    // Sign out.
+    // Sign out. Admin is not one of them for an admin either: Settings' switch opens it.
+    const accountPages = expected(role, "account").filter(
+      (item) => item.to !== "/admin",
+    );
     expect(items).toEqual([
-      ...expected(role, "account").map((item) => item.label),
+      ...accountPages.map((item) => item.label),
       "Help",
       "Sign out",
     ]);
-    expect(links(menu)).toEqual(expected(role, "account"));
+    expect(items).toEqual(["Settings", "Help", "Sign out"]);
+    expect(links(menu)).toEqual(accountPages);
   },
 );
 
@@ -422,13 +427,16 @@ test("the personal edition has Admin, and the feature list beside it", () => {
   expect(navigationFor("admin").map((item) => item.id)).toContain("admin");
 });
 
-test("in the personal edition the menu opens Admin, and OpenBot for Business beside it", async () => {
+test("in the personal edition the menu opens Settings, which holds Admin, and OpenBot for Business beside it", async () => {
   const { view, user } = renderSidebar("admin", "personal");
   await user.click(await view.findByRole("button", { name: /Maya Chen/ }));
   const menu = await view.findByRole("menu");
   expect(
-    within(menu).getByRole("menuitem", { name: "Admin" }).getAttribute("href"),
-  ).toBe("/admin");
+    within(menu)
+      .getByRole("menuitem", { name: /^Settings/ })
+      .getAttribute("href"),
+  ).toBe("/settings");
+  expect(within(menu).queryByRole("menuitem", { name: "Admin" })).toBeNull();
   const entry = within(menu).getByRole("menuitem", {
     name: "OpenBot for Business",
   });

@@ -2,6 +2,7 @@ import {
   EMPTY_WHAT_IF_ACTION,
   missingFrom,
   type WhatIfAction,
+  type WhatIfLabels,
 } from "@openbot/shared/what-if";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
@@ -20,7 +21,15 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group";
-import { ActionChips } from "@/components/what-if/action-chips";
+import { useBotPickerKind } from "@/components/filters/choices";
+import {
+  ActionChips,
+  type WhatIfPickers,
+} from "@/components/what-if/action-chips";
+import { useBotNames } from "@/lib/agents/bot-names";
+import { useCurrentOrganizationId } from "@/lib/organizations/current";
+import { organizationMembersNamedQueryOptions } from "@/lib/organizations/queries";
+import { type Known, knownFrom, merged, withKnown } from "@/lib/what-if/known";
 import { WhatIfResultView } from "@/components/what-if/what-if-result";
 import { isComposing } from "@/lib/composing";
 import {
@@ -35,8 +44,12 @@ import {
   checkWhatIf,
   type WhatIfChecked,
 } from "@/lib/what-if/check";
-import { handedOver } from "@/lib/what-if/handover";
-import { whatIfVocabularyQueryOptions } from "@/lib/what-if/queries";
+import { handedOver, handedOverLabels } from "@/lib/what-if/handover";
+import {
+  whatIfVocabularyBotPagesQueryOptions,
+  whatIfVocabularyBotQueryOptions,
+  whatIfVocabularyQueryOptions,
+} from "@/lib/what-if/queries";
 
 /**
  * `from` names an action to start from: what "Try a change" on an Audit row's "Why did this happen?"
@@ -83,6 +96,38 @@ function actionFrom(raw: string | undefined): WhatIfAction | null {
 function WhatIfPage() {
   const search = Route.useSearch();
   const vocabulary = useQuery(whatIfVocabularyQueryOptions());
+  /*
+   * The Bot and Runs as chips search the server a page at a time where this OpenBot pages them, and
+   * the vocabulary then lists no Bots or people. The page keeps the ones it has met (picked, read from
+   * a question, handed over from Audit, or named by a check), so it can name them and know the action
+   * names something; the server's check still decides whether it does. An older OpenBot lists every
+   * Bot and person in the vocabulary, as before.
+   */
+  const pickerKind = useBotPickerKind(
+    true,
+    whatIfVocabularyBotPagesQueryOptions,
+  );
+  const organization = useCurrentOrganizationId();
+  const nameFor = useBotNames();
+  const [known, setKnown] = useState<Known>(() =>
+    knownFrom(
+      actionFrom(handedOver(search.from) ?? search.action),
+      handedOverLabels(search.from),
+    ),
+  );
+  const learn = (action: WhatIfAction, labels: WhatIfLabels) =>
+    setKnown((now) => merged(now, knownFrom(action, labels)));
+  const pickers: WhatIfPickers = {
+    kind: pickerKind,
+    organizationId: organization,
+    onPickedBot: (bot) =>
+      setKnown((now) => ({ ...now, bots: { ...now.bots, [bot.id]: bot } })),
+    onPickedPerson: (person) =>
+      setKnown((now) => ({
+        ...now,
+        people: { ...now.people, [person.id]: person },
+      })),
+  };
   const [text, setText] = useState("");
   const [asking, setAsking] = useState(false);
   const [askProblem, setAskProblem] = useState<Failure | null>(null);
@@ -116,6 +161,7 @@ function WhatIfPage() {
       if (reading.understood === "no") setUnclear(reading.unclear);
       else {
         setAsked(question);
+        learn(reading.action, reading.labels);
         setAction(reading.action);
       }
     } catch (thrown) {
@@ -125,8 +171,61 @@ function WhatIfPage() {
     }
   };
 
-  const missing = vocabulary.data
-    ? missingFrom(action, vocabulary.data)
+  /*
+   * The person an action names that the page hasn't met (handed over in a link without their name,
+   * say), read by their id (readOrganizationMembers), so Runs as names them rather than "Someone".
+   */
+  const unmet =
+    pickerKind === "paged" &&
+    action.person &&
+    !known.people[action.person]?.email
+      ? action.person
+      : undefined;
+  const unmetRead = useQuery({
+    ...organizationMembersNamedQueryOptions(
+      organization ?? "",
+      unmet ? [unmet] : [],
+    ),
+    enabled: unmet !== undefined && organization !== undefined,
+  });
+  // And the Bot, by its id, with whose it is.
+  const unmetBot =
+    pickerKind === "paged" && action.bot && !known.bots[action.bot]
+      ? action.bot
+      : undefined;
+  const unmetBotRead = useQuery({
+    ...whatIfVocabularyBotQueryOptions(unmetBot ?? ""),
+    enabled: unmetBot !== undefined,
+  });
+  const metBot = unmetBotRead.data;
+  const knownNow: Known = merged(known, {
+    bots: metBot
+      ? {
+          [metBot.id]: {
+            id: metBot.id,
+            name: metBot.name,
+            owner: metBot.owner?.id ?? null,
+          },
+        }
+      : {},
+    people: Object.fromEntries(
+      [...(unmetRead.data ?? []), ...(metBot?.owner ? [metBot.owner] : [])].map(
+        (person) => [
+          person.id,
+          { id: person.id, name: person.name, email: person.email },
+        ],
+      ),
+    ),
+  });
+  const names = withKnown(
+    vocabulary.data,
+    action,
+    knownNow,
+    pickerKind,
+    nameFor,
+  );
+  const missing = names
+    ? missingFrom(action, names)
     : "Loading this OpenBot's Bots and apps.";
 
   const check = async () => {
@@ -134,7 +233,9 @@ function WhatIfPage() {
     setCheckProblem(null);
     setChecking(true);
     try {
-      setChecked(await checkWhatIf(action, asked ?? undefined));
+      const answer = await checkWhatIf(action, asked ?? undefined);
+      learn(answer.action, answer.labels);
+      setChecked(answer);
     } catch (thrown) {
       setCheckProblem(failureOf(thrown, String(thrown)));
     } finally {
@@ -228,10 +329,11 @@ function WhatIfPage() {
             <ActionChips
               action={action}
               onChange={setAction}
-              vocabulary={vocabulary.data}
+              pickers={pickers}
+              vocabulary={names}
             />
           )}
-          {missing && vocabulary.data ? (
+          {missing && names ? (
             <p
               className="mt-3 text-muted-foreground text-sm"
               data-what-if-missing

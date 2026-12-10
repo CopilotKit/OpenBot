@@ -8,7 +8,6 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { ForATeam, useEdition } from "@/components/edition/for-a-team";
-import { BotRows } from "@/components/manage/bot-switch-rows";
 import { IconChevronRight, IconRadar } from "@/components/icons";
 import {
   PageEmpty,
@@ -16,6 +15,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { BotRows } from "@/components/manage/bot-switch-rows";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -48,7 +48,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { useBotListScope } from "@/lib/agents/list-scope";
 import { type OwnedBot, whoseSentence } from "@/lib/agents/owners";
-import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
+import { type AgentProfile, botsByIdQueryOptions } from "@/lib/agents/queries";
 import {
   setCapabilityMutationOptions,
   setEnterpriseSettingMutationOptions,
@@ -94,6 +94,29 @@ const plural = (count: number, one: string, many: string) =>
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 
+/**
+ * Whether a Bot is proactive for anybody now, last on its row, after what it did in the window:
+ * "Off now" when nobody has proactivity on with it (the admin's switch off reads so for every Bot),
+ * "On now" for one person's own Bot that is on, and how many people otherwise. A count of people
+ * under one person's name ("Marcus Bell · 0 people") read as nonsense.
+ */
+function onNow(peopleOn: number, onePersons: boolean): string {
+  if (peopleOn === 0) return "Off now";
+  if (onePersons && peopleOn === 1) return "On now";
+  return `On for ${plural(peopleOn, "person", "people")}`;
+}
+
+/** The same, as the sentence a Bot's breakdown opens with. */
+function onNowSentence(peopleOn: number, onePersons: boolean): string {
+  if (peopleOn === 0) return "Proactivity is off for it now.";
+  if (onePersons && peopleOn === 1) return "Proactivity is on for it now.";
+  return `${peopleOn === 1 ? "1 person has" : `${number(peopleOn)} people have`} proactivity on for it now.`;
+}
+
+/** One person's own Bot: not made for everyone, and somebody's by name. */
+const onePersons = (bot: CheckInBot) =>
+  !bot.systemOwned && bot.ownerless !== true && (bot.mine || !!bot.owner);
+
 /** Check-ins that reached the model, whatever they found. */
 const ran = (bot: BotCheckInMetrics) =>
   bot.runs.quiet + bot.runs.raised + bot.runs.failed;
@@ -102,9 +125,10 @@ const skipped = (bot: BotCheckInMetrics) =>
   Object.values(bot.runs.skipped).reduce((sum, count) => sum + count, 0);
 
 /**
- * Admin, Routines: the check-ins switch and the daily limit, then how each Bot's check-ins went.
- * Routines and goals are each person's own and have nothing to set here; check-ins are the part an
- * admin sets for everybody, so they are this page's sections.
+ * Admin, Proactivity (under Routines in Admin's rail): the switch and the daily limit, then how each
+ * Bot's proactivity went. Routines and goals are each person's own and have nothing to set here, so
+ * the page is titled for what it holds; it was titled Routines and read as a page with no routines.
+ * The address stays /admin/proactive.
  *
  * The switch is the same "Check-ins" capability Permissions lists, at the organization's
  * scope; roles and groups are set there. The numbers are counts only: the server sends no titles
@@ -132,18 +156,18 @@ export function CheckInsPage() {
 
   return (
     <PageShell
-      description="People set their own Bots' routines and goals. Check-ins are set here, for everybody: Bots check the apps people connected and say when something needs them, at most once an hour, and never act without asking."
-      title="Routines"
+      description="Bots check the apps people connected and say when something needs them, without acting on their own."
+      title="Proactivity"
     >
       {edition === "personal" ? (
-        <PageSection title="Check-ins">
+        <PageSection title="For everybody">
           <ForATeam />
         </PageSection>
       ) : overview.isPending ? null : overview.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {loadFailure(
             overview.error,
-            "Couldn't load check-in settings. Try again in a moment.",
+            "Couldn't load proactivity settings. Try again in a moment.",
           )}
         </p>
       ) : (
@@ -186,24 +210,23 @@ function CheckInSettings({ data }: { data: EnterpriseOverview }) {
     <PageSection
       description={
         <>
-          These apply to everybody. To change who gets check-ins by role or
-          group, use{" "}
+          To change who gets proactivity by role or group, use{" "}
           <Link className="underline" to="/admin/permissions">
             Permissions
           </Link>
           .
         </>
       }
-      title="Check-ins"
+      title="For everybody"
     >
       <PageRows>
         <Item size="sm">
           <ItemContent>
-            <ItemTitle>Check-ins for everybody</ItemTitle>
+            <ItemTitle>Proactivity for everybody</ItemTitle>
             <ItemDescription>
               {on
-                ? "Bots check in for everybody."
-                : "Off. No Bot checks in for anybody."}
+                ? "Bots are proactive for everybody."
+                : "Off. No Bot is proactive for anybody."}
               {overrides > 0
                 ? ` ${plural(overrides, "role or group override", "role or group overrides")} change that for some people.`
                 : ""}
@@ -211,7 +234,7 @@ function CheckInSettings({ data }: { data: EnterpriseOverview }) {
           </ItemContent>
           <ItemActions>
             <Switch
-              aria-label="Check-ins for everybody"
+              aria-label="Proactivity for everybody"
               checked={on}
               disabled={saving}
               onCheckedChange={(checked) =>
@@ -233,7 +256,7 @@ function CheckInSettings({ data }: { data: EnterpriseOverview }) {
           <ItemContent>
             <ItemTitle>Daily limit</ItemTitle>
             <ItemDescription>
-              {`Up to ${plural(data.settings.proactiveDailyRuns, "check-in", "check-ins")} a day per Bot for each person`}
+              {`Up to ${plural(data.settings.proactiveDailyRuns, "check", "checks")} a day per Bot for each person`}
             </ItemDescription>
           </ItemContent>
           <ItemActions>
@@ -279,14 +302,19 @@ function Activity({
 }) {
   const [openBot, setOpenBot] = useState<string | undefined>();
   const bot = metrics.data?.bots.find((row) => row.botId === openBot);
-  // Every Bot in the organization with its owner, hidden ones too, to say whose each is.
+  /*
+   * Whose each counted Bot is: those Bots alone, read by id with their owners, hidden ones too. It
+   * read every Bot in the organization for this, which under Admin is tens of thousands.
+   */
   const scope = useBotListScope();
-  const shown = useQuery(agentListQueryOptions(false, scope));
-  const hidden = useQuery(agentListQueryOptions(true, scope));
-  const roster = {
-    isPending: shown.isPending,
-    data: shown.data ? [...shown.data, ...(hidden.data ?? [])] : undefined,
-  };
+  const counted = useQuery({
+    ...botsByIdQueryOptions(
+      (metrics.data?.bots ?? []).map((row) => row.botId),
+      scope,
+    ),
+    enabled: (metrics.data?.bots.length ?? 0) > 0,
+  });
+  const roster = { isPending: counted.isPending, data: counted.data };
 
   return (
     <PageSection
@@ -306,15 +334,15 @@ function Activity({
           </SelectContent>
         </Select>
       }
-      description="Acceptance is how many items people started, out of the ones they started or hid."
-      title="How check-ins went"
+      description="Acceptance is how many items people started or said were useful, out of all they answered."
+      title="How proactivity went"
     >
       {metrics.isPending ? null : metrics.error ? (
         heldAbove && isHeld(metrics.error) ? null : (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {loadFailure(
               metrics.error,
-              "Couldn't load check-in activity. Try again in a moment.",
+              "Couldn't load how proactivity went. Try again in a moment.",
             )}
           </p>
         )
@@ -338,8 +366,8 @@ function Activity({
             </Item>
           </PageRows>
           {metrics.data.bots.length === 0 ? (
-            <PageEmpty icon={IconRadar} title="No check-ins yet">
-              A Bot starts checking in once somebody talks to it.
+            <PageEmpty icon={IconRadar} title="No proactive checks yet">
+              A Bot starts checking once somebody talks to it.
             </PageEmpty>
           ) : roster.isPending ? null : roster.data ? (
             /*
@@ -358,13 +386,13 @@ function Activity({
                   (sum, one) => sum + ran(one.metrics),
                   0,
                 );
-                return `${plural(checkIns, "check-in", "check-ins")}, ${plural(items, "item", "items")}.`;
+                return `${plural(checkIns, "check", "checks")}, ${plural(items, "item", "items")}.`;
               }}
               row={(one) => ({
                 note: [
-                  plural(one.metrics.peopleOn, "person", "people"),
-                  plural(ran(one.metrics), "check-in", "check-ins"),
+                  plural(ran(one.metrics), "check", "checks"),
                   plural(one.metrics.items.raised, "item", "items"),
+                  onNow(one.metrics.peopleOn, onePersons(one)),
                 ].join(" · "),
                 render: (
                   <button onClick={() => setOpenBot(one.id)} type="button" />
@@ -390,9 +418,9 @@ function Activity({
           bot={bot}
           days={days}
           onClose={() => setOpenBot(undefined)}
-          whose={
+          owned={
             roster.data
-              ? whoseSentence(withOwners([bot], roster.data)[0] as CheckInBot)
+              ? (withOwners([bot], roster.data)[0] as CheckInBot)
               : null
           }
         />
@@ -417,9 +445,9 @@ function BotRow({
         <ItemTitle>{bot.name}</ItemTitle>
         <ItemDescription>
           {[
-            plural(bot.peopleOn, "person", "people"),
-            plural(ran(bot), "check-in", "check-ins"),
+            plural(ran(bot), "check", "checks"),
             plural(bot.items.raised, "item", "items"),
+            onNow(bot.peopleOn, false),
           ].join(" · ")}
         </ItemDescription>
       </ItemContent>
@@ -430,7 +458,10 @@ function BotRow({
   );
 }
 
-/** How many items were started, and the chevron that opens the Bot's breakdown. */
+/**
+ * How many answered items were taken up (started, or said to be useful), and the chevron that opens
+ * the Bot's breakdown.
+ */
 function Acceptance({ bot }: { bot: BotCheckInMetrics }) {
   return (
     <>
@@ -438,7 +469,7 @@ function Acceptance({ bot }: { bot: BotCheckInMetrics }) {
         <span className="text-muted-foreground text-sm">No answers yet</span>
       ) : (
         <span className="text-sm tabular-nums">
-          {percent(bot.acceptance)} started
+          {percent(bot.acceptance)} accepted
         </span>
       )}
       <IconChevronRight className="size-4 text-muted-foreground" />
@@ -477,14 +508,18 @@ function BotDialog({
   bot,
   days,
   onClose,
-  whose,
+  owned,
 }: {
   bot: BotCheckInMetrics;
   days: Days;
   onClose: () => void;
-  /** Whose the Bot is, since each person's copy has the same name: "General Assistant is Sam Lee's". */
-  whose: string | null;
+  /**
+   * The Bot with whose it is, since each person's copy has the same name ("General Assistant is Sam
+   * Lee's"), or null when that couldn't be read.
+   */
+  owned: CheckInBot | null;
 }) {
+  const whose = owned ? whoseSentence(owned) : null;
   const reasons = (Object.keys(SKIPPED_BECAUSE) as CheckInSkipReason[]).filter(
     (reason) => bot.runs.skipped[reason] > 0,
   );
@@ -497,7 +532,7 @@ function BotDialog({
             <div className="flex min-w-0 flex-col gap-0.5">
               <DialogTitle>{bot.name}</DialogTitle>
               <DialogDescription>
-                {`${whose ? `${whose} ` : ""}${PERIODS[days]}. ${bot.peopleOn === 1 ? "1 person has" : `${bot.peopleOn} people have`} check-ins on now.`}
+                {`${whose ? `${whose} ` : ""}${PERIODS[days]}. ${onNowSentence(bot.peopleOn, owned ? onePersons(owned) : false)}`}
               </DialogDescription>
             </div>
           </div>
@@ -528,7 +563,7 @@ function BotDialog({
                   ],
               ),
             ]}
-            title="Check-ins"
+            title="Checks"
           />
           <Breakdown
             rows={[
@@ -538,6 +573,13 @@ function BotDialog({
               ["Still open", bot.items.open],
             ]}
             title="Items"
+          />
+          <Breakdown
+            rows={[
+              ["Useful", bot.items.useful ?? 0],
+              ["Not useful", bot.items.notUseful ?? 0],
+            ]}
+            title="What people said"
           />
         </DialogBody>
         <DialogFooter className="mt-4">
@@ -621,7 +663,7 @@ function DailyLimitDialog({
         </DialogHeader>
         <DialogBody className="mt-4 gap-2">
           <Label htmlFor="check-in-daily-limit">
-            Check-ins a day per Bot, for each person
+            Checks a day per Bot, for each person
           </Label>
           <Input
             id="check-in-daily-limit"
@@ -630,7 +672,7 @@ function DailyLimitDialog({
             value={value}
           />
           <p className="text-muted-foreground text-xs">
-            24 is once an hour. Skipped check-ins don't count.
+            24 is once an hour. Skipped checks don't count.
           </p>
         </DialogBody>
         <DialogFooter className="mt-4">

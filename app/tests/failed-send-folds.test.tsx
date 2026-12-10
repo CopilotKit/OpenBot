@@ -115,15 +115,16 @@ test("two sends that sent nothing fold into the Bot's one line of work as issues
     expect(view.queryByText("Blocked: Send a file")).toBeNull();
     expect(view.queryByText(MISSING)).toBeNull();
     expect(view.queryByText(OUTSIDE)).toBeNull();
-    // One line holds all of the work, and counts the misses with the failed command.
+    // One line holds all of the work. The Bot got past every miss (it wrote the file and sent it),
+    // so none of them is counted against it (`recoveredSteps`).
     const line = view.getByText(
       "Read 1 file, ran 3 commands and tried to send 2 files",
     );
-    expect(view.getByText("3 issues")).toBeTruthy();
+    expect(view.queryByText(/^\d+ issues?$/)).toBeNull();
     expect(view.queryAllByText(/^Ran (a|\d) command/)).toHaveLength(0);
     // Between the Bot's first words and the file, that line and nothing else.
     expect(view.container.textContent).toContain(
-      "I'll draw this myself as an illustration.Read 1 file, ran 3 commands and tried to send 2 files3 issuespurple_kite.png",
+      "I'll draw this myself as an illustration.Read 1 file, ran 3 commands and tried to send 2 filespurple_kite.png",
     );
 
     // Opened, each miss is a row saying what was tried and why nothing arrived.
@@ -161,10 +162,11 @@ test("a send that sent nothing on its own, made good by the file a moment later,
     expect(view.queryByText("Didn't send a file")).toBeNull();
     expect(view.queryByText(DECK_MISSING)).toBeNull();
     // The miss is one quiet folded line, after the Bot's words and before the deck.
+    // The deck arrived, so the miss is not counted as an issue (`recoveredSteps`).
     const line = view.getByText("Tried to send a file");
-    expect(view.getByText("1 issue")).toBeTruthy();
+    expect(view.queryByText(/^\d+ issues?$/)).toBeNull();
     expect(view.container.textContent).toContain(
-      "as a Google Slides deck.Tried to send a file1 issueBoard update U18.pptx",
+      "as a Google Slides deck.Tried to send a fileBoard update U18.pptx",
     );
     // Opened, it says what was tried and why nothing arrived.
     fireEvent.click(line);
@@ -190,11 +192,11 @@ test("a file sent with its contents that was refused is a row of the same work, 
     }),
   ).toBeTruthy();
   expect(view.queryByText("Blocked: Send a file")).toBeNull();
-  // The same one line of work as a send from the computer, its misses counted with the command.
+  // The same one line of work as a send from the computer; the file arrived, so no miss is counted.
   fireEvent.click(
     view.getByText("Read 1 file, ran 3 commands and tried to send 2 files"),
   );
-  expect(view.getByText("3 issues")).toBeTruthy();
+  expect(view.queryByText(/^\d+ issues?$/)).toBeNull();
   const steps = within(await view.findByRole("list", { name: "Tool steps" }));
   expect(steps.getAllByText("Send a file")).toHaveLength(2);
   expect(

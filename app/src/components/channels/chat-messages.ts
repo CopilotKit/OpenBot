@@ -1,6 +1,11 @@
 import type { ActivityMessage, Message, ToolCall } from "@ag-ui/core";
 import { answeredBy } from "@openbot/shared/handoff-markers";
 import {
+  isImportedMessageId,
+  type NotInExport,
+  readNotInExportLines,
+} from "@openbot/shared/imported-files";
+import {
   DELEGATE_TOOL,
   LINK_TOOL,
   REACT_TOOL,
@@ -9,7 +14,9 @@ import {
 } from "@openbot/shared/orchestration";
 import { leftOutOfTranscript } from "@openbot/shared/tool-steps";
 import { classifyAttachment } from "@/lib/channels/attachments";
-import { toolResultText } from "@/lib/plugins/tool-result";
+import { readBack } from "@/lib/copilot/live-window";
+import { toolResultFailed, toolResultText } from "@/lib/plugins/tool-result";
+import { isEmptyCanvasSurface } from "./drawn-answers";
 
 /**
  * Transcript projection that pairs assistant tool calls with later tool-result messages.
@@ -28,6 +35,11 @@ export type VisibleChatItem =
        * cards are drawn inside that Bot's block, under its words.
        */
       speaker?: string;
+      /**
+       * The Bot's message the call came in. Calls made side by side share one: none of them was
+       * made after seeing how another went (`recoveredSteps`).
+       */
+      messageId?: string;
     }
   /**
    * Something a Bot is drawing rather than saying.
@@ -54,6 +66,17 @@ export type VisibleChatItem =
       kind: "attachments";
       id: string;
       attachments: readonly SentAttachment[];
+    }
+  /**
+   * The files a Bot's message carries, as one row under its words: a picture ChatGPT drew, in a
+   * conversation brought from there. Drawn with the same tiles as a person's files, on the Bot's
+   * side. A kind of its own rather than `attachments`, which the scroller, the turn machinery and
+   * the queue all read as the start of a person's turn.
+   */
+  | {
+      kind: "files";
+      id: string;
+      attachments: readonly SentAttachment[];
     };
 
 /** One file on a sent turn. `id` is unique across the transcript, so it is also the render key. */
@@ -67,6 +90,12 @@ export type SentAttachment = {
   sizeBytes?: number;
   /** The type the server found in the bytes, when the message carries it. */
   mimeType?: string;
+  /**
+   * The product whose export named this file without carrying it ("Claude"), on a conversation
+   * brought from elsewhere. Such a file has no address: `url` and `attachmentId` are empty, and the
+   * tile says the file wasn't in the export (shared/imported-files.ts).
+   */
+  notInExport?: string;
 };
 
 /**
@@ -76,6 +105,13 @@ export type SentAttachment = {
  * not the tool name; it is the string the runtime middleware matches on to emit the activity.
  */
 const GENERATE_SANDBOXED_UI = "generateSandboxedUi";
+
+/**
+ * The SDK's tool for drawing native A2UI, whose output is a `generative-ui-surface` activity. Its
+ * renderer draws an empty fragment ("the surface activity owns the UX"), so its row was an empty
+ * child of the transcript's `gap-6` column.
+ */
+export const RENDER_UI_TOOL = "render_ui";
 
 /**
  * A content part this projection is willing to read, checked rather than trusted.
@@ -294,6 +330,35 @@ export function attachmentModality(
 }
 
 /**
+ * A message's text with each line standing for a file its export didn't carry taken out, and those
+ * files. Only on a message the import brought: the same line typed later in OpenBot is the
+ * person's own words and stays as they typed it (shared/imported-files.ts).
+ */
+function notInExportOf(
+  messageId: string,
+  text: string,
+): { text: string; files: NotInExport[] } {
+  return isImportedMessageId(messageId)
+    ? readNotInExportLines(text)
+    : { text, files: [] };
+}
+
+/** The tiles for files an export named and didn't carry, after the turn's other files. */
+function notInExportTiles(
+  messageId: string,
+  files: readonly NotInExport[],
+): SentAttachment[] {
+  return files.map((file, index) => ({
+    id: `${messageId}:not-in-export:${index}`,
+    attachmentId: "",
+    url: "",
+    filename: file.name,
+    modality: "document",
+    notInExport: file.product,
+  }));
+}
+
+/**
  * A tool call with the three fields the transcript reads off it, checked rather than trusted.
  *
  * The same caution as `isReadablePart`, on the branch beside it: `toolCall.function.name` is read
@@ -387,6 +452,23 @@ function isReadableMessage(message: unknown): message is Readonly<Message> {
  * `attachmentId`: it is a string, so a bare `typeof` admits it, and it names nothing. Two turns
  * carrying it collide on `":attachments"` exactly as two holes collide on `"undefined:attachments"`.
  */
+/**
+ * The id OpenBot's server gives a note it sends a Bot for its next run only: "Please continue." after
+ * an answer that came back empty, a turn carried on after it was cut off, work the Bot still owes.
+ * The server takes them out of what it stores and sends on (`SEND_BACK_ID_PREFIX` in the backend's
+ * `toolkit/src/send-back.ts`, the same string); the transcript never draws one that got through, so
+ * the person never reads words they didn't write as theirs.
+ */
+export const SEND_BACK_ID_PREFIX = "openbot-send-back:";
+
+/** Whether a message is OpenBot's note to the Bot, not something said in the conversation. */
+export function isSendBack(message: Readonly<Message>): boolean {
+  const { id } = message as { id?: unknown };
+  return message.role === "user" && typeof id === "string"
+    ? id.startsWith(SEND_BACK_ID_PREFIX)
+    : false;
+}
+
 function isDrawableMessage(message: Readonly<Message>): boolean {
   const { id } = message as { id?: unknown };
   return typeof id === "string" && id !== "";
@@ -413,7 +495,11 @@ export function toVisibleChatItems(
     // move the throw into the flatMap below rather than remove it.
     if (!isReadableMessage(message)) continue;
     if (isToolResult(message))
-      results.set(message.toolCallId, toolResultText(message.content));
+      results.set(
+        message.toolCallId,
+        // A result cut short here and read back whole as its step was opened (`live-window.ts`).
+        readBack(message.toolCallId) ?? toolResultText(message.content),
+      );
   }
 
   const visible = messages.flatMap((message): VisibleChatItem[] => {
@@ -439,6 +525,8 @@ export function toVisibleChatItems(
     // interpolation. See `isDrawableMessage` for why an unkeyable row is dropped rather than given
     // an id of our own.
     if (!isDrawableMessage(message)) return [];
+    // OpenBot's own note to the Bot for its next run, never the person's words (`isSendBack`).
+    if (isSendBack(message)) return [];
 
     if (message.role === "assistant") {
       const items: VisibleChatItem[] = [];
@@ -452,13 +540,29 @@ export function toVisibleChatItems(
        * away from the throw the user branch was already defended against, and with the same cost:
        * the transcript renders this, so the exception unmounts the channel.
        */
-      if (typeof message.content === "string" && message.content) {
-        items.push({
-          kind: "text",
-          id: message.id,
-          role: "assistant",
-          text: message.content,
-        });
+      /*
+       * A BOT'S MESSAGE CAN CARRY FILES, AND THEN ITS CONTENT IS PARTS. A picture ChatGPT drew, in
+       * a conversation brought from there, comes as the Bot's words and the picture in one message,
+       * and only a message whose content was a string used to be drawn: the picture and the words
+       * with it vanished. Its words are drawn as any reply's, and its files as one row under them,
+       * with the tiles a person's files get.
+       */
+      if (
+        (typeof message.content === "string" && message.content) ||
+        Array.isArray(message.content)
+      ) {
+        const { text, attachments } = filesAndWordsOf(
+          message.id,
+          message.content,
+        );
+        if (text)
+          items.push({ kind: "text", id: message.id, role: "assistant", text });
+        if (attachments.length > 0)
+          items.push({
+            kind: "files",
+            id: `${message.id}:files`,
+            attachments,
+          });
       }
       // A `toolCalls` that is not a list is not iterable, and `for...of` reports that by throwing.
       const calls = Array.isArray(message.toolCalls)
@@ -492,6 +596,16 @@ export function toVisibleChatItems(
          * beside it already shows its own progress while it is being written.
          */
         if (toolCall.function.name === GENERATE_SANDBOXED_UI) continue;
+        /*
+         * The same for a native drawing (`render_ui`): the surface is the answer, and the call's
+         * renderer draws nothing, so its row was an empty gap above the reply every time a Bot drew.
+         * Kept only when the runtime said nothing was drawn, so that failure still has its step.
+         */
+        if (
+          toolCall.function.name === RENDER_UI_TOOL &&
+          !toolResultFailed(results.get(toolCall.id))
+        )
+          continue;
         items.push({
           kind: "tool",
           // One assistant message can carry multiple tool calls.
@@ -506,6 +620,7 @@ export function toVisibleChatItems(
             ? { result: results.get(toolCall.id) }
             : {}),
           ...(speaker ? { speaker } : {}),
+          messageId: message.id,
         });
       }
       return items;
@@ -520,6 +635,8 @@ export function toVisibleChatItems(
      * bail below meant the turn rendered as silence.
      */
     if (message.role === "activity") {
+      // A canvas surface with nothing in it yet (no root): no card that would open an empty canvas.
+      if (isEmptyCanvasSurface(message)) return [];
       return [{ kind: "activity", id: message.id, message }];
     }
 
@@ -532,15 +649,7 @@ export function toVisibleChatItems(
       return [];
     }
 
-    if (typeof message.content === "string") {
-      const text = message.content;
-      return text ? [{ kind: "text", id: message.id, role: "user", text }] : [];
-    }
-
-    const text = message.content
-      .map((part) => (isReadablePart(part) ? readText(part) : null))
-      .filter((part) => part !== null)
-      .join("\n");
+    const { text, attachments } = filesAndWordsOf(message.id, message.content);
 
     /*
      * ATTACHMENTS FIRST, THEN THE CAPTION, which is the order they are read in and the order every
@@ -552,89 +661,6 @@ export function toVisibleChatItems(
      * the picture.
      */
     const items: VisibleChatItem[] = [];
-
-    /*
-     * One row for all of them, with the caption appended after it (and absent rather than empty
-     * when there is none). Only a `url` source ever reaches the browser this way —
-     * `copilot.ts` swaps in the `data` source later, building the run — but a part is skipped
-     * rather than thrown on if one ever did arrive here, and so is a part that is not a part at
-     * all: see `isReadablePart`, and the whole-message caution above it that it extends.
-     */
-    const attachments: SentAttachment[] = [];
-    message.content.forEach((part, index) => {
-      if (!isReadablePart(part)) return;
-      /*
-       * THE SOURCE IS THE GATE AND `part.type` IS NOT, WHICH IS THE RULE THE SERVER ALREADY
-       * APPLIES TO THE SAME PART.
-       *
-       * This used to require `part.type` to be `image` or `document`, and
-       * `attachmentIdFor` in `server/src/channels/attachment-parts.ts` deliberately does the
-       * opposite — its comment names gating on those two as "the alternative and is worse". AG-UI's
-       * part union is `text | image | audio | video | document | binary`, and a client writing its
-       * own message content can send any of the six naming one of our urls. The server therefore
-       * RESOLVES such a part: it inlines the bytes into the run and stamps `attachedAt`, so the
-       * sweeper spares the row. This file dropped it. The file went to the model, stayed on the
-       * shelf for ever, and was drawn to the person who sent it nowhere at all — the one shape of
-       * bug where the two sides disagreeing is invisible from either side alone.
-       *
-       * `readUrlSource` below is now the whole gate, and it is the same question the server asks:
-       * is there a `url` source with something in it. A `text` part is unaffected, and that is not
-       * luck — a well-formed one carries no `source` key, including all three the server
-       * substitutes for an attachment it could not send (`unavailableNote`, `notIncludedNote` and
-       * `unreadableNote` each write `{ type: "text", text }` and nothing else), so they all still
-       * fall to `readText` and become the caption.
-       *
-       * WHAT THE PART TYPE IS STILL GOOD FOR IS THE MODALITY, AND ONLY AS A FALLBACK. It is handed
-       * to `attachmentModality` below, which prefers the type the SERVER sniffed off the bytes
-       * whenever the part carries one. So an `audio` part gets the file card rather than an `<img>`
-       * that cannot decode — the honest tile for a kind this app has no viewer for — and a declared
-       * type is never given the chance to claim a picture the bytes do not support.
-       */
-      const source = readUrlSource(part);
-      if (source === null) return;
-      const { url } = source;
-
-      const metadata = readAttachmentMetadata(part);
-      const attachmentId = metadata.attachmentId ?? attachmentIdFromUrl(url);
-
-      attachments.push({
-        // The PART's index, not the attachment's, so the id survives a caption being added or
-        // removed above it and stays unique when one turn carries the same file twice. Counted
-        // over the whole array, malformed parts included: skipping them in the count would
-        // renumber every file after one and change the render key of a row already on screen.
-        id: `${message.id}:${index}`,
-        attachmentId,
-        url,
-        // Already narrowed to a non-empty string, or absent: see `readAttachmentMetadata`.
-        ...(metadata.filename ? { filename: metadata.filename } : {}),
-        ...(metadata.sizeBytes !== undefined
-          ? { sizeBytes: metadata.sizeBytes }
-          : {}),
-        ...(source.mimeType ? { mimeType: source.mimeType } : {}),
-        /*
-         * `source.mimeType` WAS ABSENT HERE ON EVERY MESSAGE SENT BEFORE PICTURES COULD BE 100MB.
-         *
-         * A sent message's part is built by `toAttachmentPart` in `channel-chat.tsx`, which used to
-         * write `source: { type: "url", value }` with no `mimeType`, so this call fell through to
-         * `part.type`; it now writes the type the server found, so a newer message carries both. What changed is what `part.type` MEANS: that function now derives
-         * it with this same `attachmentModality`, off the `mimeType` the server sniffed from the
-         * bytes, instead of casting the browser's claim. The stored `type` is the corroborated
-         * answer, so falling back to it is right rather than merely tolerable.
-         *
-         * The call keeps both arguments anyway. It costs nothing, it is the same rule the parked
-         * tiles apply, and if a stored part ever does carry a `mimeType` — see the paragraph below,
-         * which is the obvious way to fix history — this reads it without another change here.
-         *
-         * WHAT IS STILL WRONG IS HISTORY, AND ONLY HISTORY. A thread stored before that change kept
-         * whatever the browser claimed, and no amount of client work will correct a row that is
-         * already written. Putting it right means whoever serves a stored thread to the browser
-         * supplying the type the attachment row already holds — a server change, written down here
-         * rather than quietly half-done.
-         */
-        modality: attachmentModality(part.type, source.mimeType),
-      });
-    });
-
     if (attachments.length > 0) {
       items.push({
         kind: "attachments",
@@ -644,11 +670,121 @@ export function toVisibleChatItems(
         attachments,
       });
     }
-
     if (text) items.push({ kind: "text", id: message.id, role: "user", text });
-
     return items;
   }
+}
+
+/**
+ * A message's words and the files it carries, read off its content: a person's turn, or a Bot's
+ * message that carries files (a picture ChatGPT drew, brought from there).
+ *
+ * A FILE AN EXPORT NAMED AND DIDN'T CARRY IS A TILE, NOT A LINE OF THE WORDS. A conversation brought
+ * from ChatGPT, Claude or Grok holds one plain line for each such file, which the Bot reads as it
+ * is (shared/imported-files.ts). Drawn as words, the person read a bracketed note among them; it is
+ * a file of the message, so it joins the row of files, after the files that came.
+ */
+function filesAndWordsOf(
+  messageId: string,
+  content: string | readonly unknown[],
+): { text: string; attachments: SentAttachment[] } {
+  if (typeof content === "string") {
+    const { text, files } = notInExportOf(messageId, content);
+    return { text, attachments: notInExportTiles(messageId, files) };
+  }
+
+  const { text, files: notInExport } = notInExportOf(
+    messageId,
+    content
+      .map((part) => (isReadablePart(part) ? readText(part) : null))
+      .filter((part) => part !== null)
+      .join("\n"),
+  );
+
+  /*
+   * One row for all of them, with the words after it (and absent rather than empty when there are
+   * none). Only a `url` source ever reaches the browser this way — `copilot.ts` swaps in the `data`
+   * source later, building the run — but a part is skipped rather than thrown on if one ever did
+   * arrive here, and so is a part that is not a part at all: see `isReadablePart`, and the
+   * whole-message caution above it that it extends.
+   */
+  const attachments: SentAttachment[] = [];
+  content.forEach((part, index) => {
+    if (!isReadablePart(part)) return;
+    /*
+     * THE SOURCE IS THE GATE AND `part.type` IS NOT, WHICH IS THE RULE THE SERVER ALREADY
+     * APPLIES TO THE SAME PART.
+     *
+     * This used to require `part.type` to be `image` or `document`, and
+     * `attachmentIdFor` in `server/src/channels/attachment-parts.ts` deliberately does the
+     * opposite — its comment names gating on those two as "the alternative and is worse". AG-UI's
+     * part union is `text | image | audio | video | document | binary`, and a client writing its
+     * own message content can send any of the six naming one of our urls. The server therefore
+     * RESOLVES such a part: it inlines the bytes into the run and stamps `attachedAt`, so the
+     * sweeper spares the row. This file dropped it. The file went to the model, stayed on the
+     * shelf for ever, and was drawn to the person who sent it nowhere at all — the one shape of
+     * bug where the two sides disagreeing is invisible from either side alone.
+     *
+     * `readUrlSource` below is now the whole gate, and it is the same question the server asks:
+     * is there a `url` source with something in it. A `text` part is unaffected, and that is not
+     * luck — a well-formed one carries no `source` key, including all three the server
+     * substitutes for an attachment it could not send (`unavailableNote`, `notIncludedNote` and
+     * `unreadableNote` each write `{ type: "text", text }` and nothing else), so they all still
+     * fall to `readText` and become the caption.
+     *
+     * WHAT THE PART TYPE IS STILL GOOD FOR IS THE MODALITY, AND ONLY AS A FALLBACK. It is handed
+     * to `attachmentModality` below, which prefers the type the SERVER sniffed off the bytes
+     * whenever the part carries one. So an `audio` part gets the file card rather than an `<img>`
+     * that cannot decode — the honest tile for a kind this app has no viewer for — and a declared
+     * type is never given the chance to claim a picture the bytes do not support.
+     */
+    const source = readUrlSource(part);
+    if (source === null) return;
+    const { url } = source;
+
+    const metadata = readAttachmentMetadata(part);
+    const attachmentId = metadata.attachmentId ?? attachmentIdFromUrl(url);
+
+    attachments.push({
+      // The PART's index, not the attachment's, so the id survives a caption being added or
+      // removed above it and stays unique when one turn carries the same file twice. Counted
+      // over the whole array, malformed parts included: skipping them in the count would
+      // renumber every file after one and change the render key of a row already on screen.
+      id: `${messageId}:${index}`,
+      attachmentId,
+      url,
+      // Already narrowed to a non-empty string, or absent: see `readAttachmentMetadata`.
+      ...(metadata.filename ? { filename: metadata.filename } : {}),
+      ...(metadata.sizeBytes !== undefined
+        ? { sizeBytes: metadata.sizeBytes }
+        : {}),
+      ...(source.mimeType ? { mimeType: source.mimeType } : {}),
+      /*
+       * `source.mimeType` WAS ABSENT HERE ON EVERY MESSAGE SENT BEFORE PICTURES COULD BE 100MB.
+       *
+       * A sent message's part is built by `toAttachmentPart` in `channel-chat.tsx`, which used to
+       * write `source: { type: "url", value }` with no `mimeType`, so this call fell through to
+       * `part.type`; it now writes the type the server found, so a newer message carries both. What changed is what `part.type` MEANS: that function now derives
+       * it with this same `attachmentModality`, off the `mimeType` the server sniffed from the
+       * bytes, instead of casting the browser's claim. The stored `type` is the corroborated
+       * answer, so falling back to it is right rather than merely tolerable.
+       *
+       * The call keeps both arguments anyway. It costs nothing, it is the same rule the parked
+       * tiles apply, and if a stored part ever does carry a `mimeType` — see the paragraph below,
+       * which is the obvious way to fix history — this reads it without another change here.
+       *
+       * WHAT IS STILL WRONG IS HISTORY, AND ONLY HISTORY. A thread stored before that change kept
+       * whatever the browser claimed, and no amount of client work will correct a row that is
+       * already written. Putting it right means whoever serves a stored thread to the browser
+       * supplying the type the attachment row already holds — a server change, written down here
+       * rather than quietly half-done.
+       */
+      modality: attachmentModality(part.type, source.mimeType),
+    });
+  });
+
+  attachments.push(...notInExportTiles(messageId, notInExport));
+  return { text, attachments };
 }
 
 /** A run of nothing but the reactions a Bot may leave, as a reply's whole text. */

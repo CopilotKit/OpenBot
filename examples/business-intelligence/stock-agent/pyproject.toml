@@ -1,0 +1,15 @@
+[project]
+name = "openbot-example-bi-stock-agent"
+version = "0.0.0"
+description = "A stock Pydantic AI agent served over AG-UI, for the Business Intelligence Bot eval."
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic-ai-slim[ag-ui,anthropic,openai]>=2.70",
+    "starlette>=1.0",
+    "uvicorn>=0.54",
+]
+
+[tool.uv]
+package = false
+# Every dependency resolves to a release published at least two weeks before the lock was made.
+exclude-newer = "2026-11-23T00:00:00Z"

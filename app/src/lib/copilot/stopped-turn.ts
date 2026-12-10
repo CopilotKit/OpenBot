@@ -42,6 +42,7 @@ export function stoppedReason(reported: unknown): string {
         ? reported
         : "";
   notePlanRefusal(reported, said);
+  if (threadBusy(reported)) return THREAD_BUSY;
   const busy = tooManyRuns(reported);
   if (busy) return busy.message;
   const refused = refusalForPerson(said);
@@ -62,8 +63,56 @@ export function stoppedReason(reported: unknown): string {
     console.warn("A Bot's connection was cut part way through a turn.", said);
     return CONNECTION_CUT_OFF;
   }
+  /*
+   * AN ID IS NEVER SAID TO A PERSON. Words from upstream that name a thread, a run or a request by
+   * its id were written for whoever debugs it ("Thread <its id> is locked", found on OpenBot
+   * Cloud). They go to the console, and the person reads a sentence in plain words.
+   */
+  if (NAMES_AN_ID.test(said)) {
+    console.warn("A turn ended in words written for debugging.", said);
+    return STOPPED_UNNAMED;
+  }
   return said.trim() || "The Bot stopped without saying why.";
 }
+
+/** A UUID anywhere in the words: something named by its id, which is no person's to read. */
+const NAMES_AN_ID =
+  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
+
+/** Said in place of upstream words that named something by its id. */
+export const STOPPED_UNNAMED =
+  "Something went wrong and the Bot stopped. Try again, or ask an admin if it keeps happening.";
+
+/**
+ * Whether a run was refused because the conversation still had a run going: nothing ran, and the
+ * same message sent once that run lets go is taken.
+ *
+ * Two shapes, one fact. Through the backend's event store, CopilotKit's client turns the runtime's
+ * 409 into `AgentThreadLockedError`, "Thread <id> is locked" (`@copilotkit/core` 1.88). Over the
+ * runtime's own event stream, the run ends in a RUN_ERROR with code `THREAD_ALREADY_RUNNING`,
+ * "Thread already running". Built-in Bots and connected AG-UI Bots reach both the same way.
+ */
+export function threadBusy(reported: unknown): boolean {
+  if (!reported) return false;
+  if (typeof reported === "object") {
+    const { code, name, message } = reported as Record<string, unknown>;
+    if (code === "THREAD_ALREADY_RUNNING" || name === "AgentThreadLockedError")
+      return true;
+    return typeof message === "string" && THREAD_BUSY_WORDS.test(message);
+  }
+  return typeof reported === "string" && THREAD_BUSY_WORDS.test(reported);
+}
+
+const THREAD_BUSY_WORDS =
+  /^Thread (?:\S+ )?is locked$|^Thread already running$/;
+
+/**
+ * Said where a run the conversation was still busy for can't be sent again from here: a later run
+ * of a turn, or a page that only watches. The first run of a turn is not said at all; its message
+ * waits as queued and goes once the conversation is free (`channel-chat.tsx`).
+ */
+export const THREAD_BUSY =
+  "The Bot was still finishing its last turn, so this step didn't start. Ask it to carry on.";
 
 /**
  * A fetch's own words for a connection that was cut part way: Bun's ("ECONNRESET: The socket

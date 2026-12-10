@@ -20,6 +20,11 @@ Every run starts `messages` with two system messages:
 1. the Bot's role, id `standing-role:<bot id>`;
 2. the guidance on the apps and tools it may use, id `granted-tools:<bot id>`, when it has any.
 
+When [Automatic Learning](automatic-learning.md) has Skills for the Bot, a third system message
+follows, id `openbot:learned-skills`, with their catalog, also sent as the context entry
+`OpenBot learned skills`. The run then carries two more tools, `copilotkit_load_skill` and
+`copilotkit_read_skill_file`, which OpenBot answers itself.
+
 The conversation follows. OpenBot's tools arrive in `tools`. When your agent calls one, it ends its
 run with the call unanswered, OpenBot runs it, and the next run carries the result. Editing the role
 changes what the next run sends.
@@ -298,6 +303,43 @@ app.include_router(router)
 
 Your flow then reads the role and the guidance in `self.state.messages`. Choose **CrewAI** in New Bot.
 
+### A conversational CrewAI Agent
+
+An `Agent(conversational=True)` served with `add_crewai_flow_fastapi_endpoint(..., conversational=True)`
+needs more than the route above. That path drops every system message of a run, not only the first.
+CrewAI also runs an Agent's tools itself, while the tools OpenBot gives a Bot are run by the server.
+The Bot asks for one and the run ends. Finally, the adapter gives each earlier message of the thread a
+new id in its snapshots, so the app shows the conversation twice.
+
+OpenBot's own CrewAI Bot is built this way, and
+[`agent-crewai/src/main.py`](../agent-crewai/src/main.py) handles all three. It keeps the run's system
+messages for the Agent, each where it was in the thread, and turns OpenBot's tools into tools that
+hand the call back. It also keeps each message's id. Read it as a reference rather than copying it
+whole: it imports modules from OpenBot's `shared/` folder (the model settings, the run's model key,
+Gemini's signatures and the progress reminder) that your server does not have. It also relies on
+parts of CrewAI and ag-ui-crewai that neither publishes, so pin both to exact versions, as
+`agent-crewai/requirements.txt` does. Tools you add to your Agent run in your process as usual.
+
+Handing a call back needs a few more things that the file also does:
+
+- **The tool's name.** CrewAI shows the model `sanitize_tool_name(name)`, so `showBarChart` reaches
+  it as `show_bar_chart`, and the model calls it by that. The call goes back under the server's name.
+- **Its schema.** CrewAI offers tools in strict mode, which closes every object, so an open-ended one
+  (an artifact's `content`, a patch's `value`) could only ever be sent `{}`. Offer OpenBot's tools
+  with their own schema and `strict` off, as the Bot did before. Don't build a Pydantic model from
+  the schema either: CrewAI's `create_model_from_schema` fails the run on a `format: email` field
+  unless `email-validator` is installed, and on tuple-style `items`.
+- **Its arguments.** A model may still send `null` for an optional property it means to leave out.
+  The `null`s the tool's own schema did not allow are taken out of the handed-back call.
+- **The words with it.** CrewAI keeps a step that called tools with no content. The words the model
+  streamed in that step are the reply's content, so a line on a long job reaches the person.
+- **The client.** Name the provider (`LLM(model=..., provider="openai")`). Given `openai/<model>`,
+  CrewAI sends a model it has not heard of (a Gemini model on a gateway, `qwen/qwen3-8b` on a local
+  server) to LiteLLM, which offers it no tools at all.
+
+A `developer` message is an instruction too: ag-ui-crewai seeds it into the session, whose messages
+have no such role, so the state's validator leaves it out there.
+
 ## Claude Agent SDK
 
 `ag-ui-claude-sdk` sends Claude only the last message of a run, so the system messages never reach
@@ -453,6 +495,20 @@ agent_app = create_strands_app(
 
 `strands_agent` is your Strands `Agent`, and the other arguments are your own. Choose **AWS Strands**
 in New Bot.
+
+### AWS Strands Harness
+
+OpenBot also publishes Amazon's Strands agent harness as a Bot, the image
+`ghcr.io/copilotkit/openbot-agent-strands-harness`. It is the Strands agent with Amazon's harness
+assembled on it, which keeps a long conversation inside the model's context by itself. It already
+hands OpenBot's role and tool guidance to the model, so it needs no snippet. Run it, and choose
+**AWS Strands Harness** in New Bot with its address (it listens on port 4217).
+
+The harness's own tools (shell, file edits, web fetch and search, subagents) are off, and so are its
+own memory, skills and sessions: a Bot acts only through the tools OpenBot grants it, under OpenBot's
+approvals and audit, and its memory and skills come from OpenBot. Its model is OpenBot's, through
+the server, unless `STRANDS_HARNESS_MODEL` names one it reaches itself, as `provider/name` or an
+Amazon Bedrock model id, with the credentials of the process it runs in.
 
 ## A2A agents through the AG-UI A2A middleware
 

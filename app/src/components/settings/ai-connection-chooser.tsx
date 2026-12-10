@@ -12,6 +12,7 @@ import { HarnessMark } from "@/components/agents/harness-mark";
 import { CopyButton } from "@/components/copy-button";
 import {
   IconAlertTriangleFilled,
+  IconChevronDown,
   IconChevronRight,
   IconCircleCheckFilled,
   IconCloud,
@@ -28,6 +29,11 @@ import {
 } from "@/components/settings/chatgpt-browser-sign-in";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
   DialogBody,
   DialogDescription,
@@ -82,6 +88,7 @@ import {
   AI_PROVIDERS,
   type AiProvider,
   ENDPOINT_PRESETS,
+  fixedPreset,
   GOOGLE_SIGN_IN_ENDED,
   hostOf,
   isEndpointAddress,
@@ -89,6 +96,7 @@ import {
   loginsHere,
   personalLogins,
   providerById,
+  providersShownFirst,
   SIGN_IN_MODELS,
   sharedLogins,
   signInRetired,
@@ -443,6 +451,37 @@ export function ChooseConnection({
   // The sign-ins Desktop runs that this OpenBot serves: one it doesn't name is not offered.
   const served = useQuery(desktopSignInsQueryOptions()).data ?? NO_SIGN_INS;
   const logins = provider ? loginsFor(provider, mode, served) : [];
+  /*
+   * The list: the six every picker shows first, then the rest behind Show more
+   * (shared/ai-providers.ts). A row with no way in this page can offer (Cloudflare signs in through
+   * Desktop) would open onto nothing, so it is listed only once it is connected.
+   */
+  const listed = providersShownFirst(
+    AI_PROVIDERS.filter(
+      (row) =>
+        loginsFor(row, mode, served).length > 0 ||
+        adding?.connected.some((one) => one.provider === row.id),
+    ),
+  );
+  /*
+   * Open from the start where the row to come back to is behind it (the one just connected, whose
+   * focus is restored), so nothing the person had in hand is hidden.
+   */
+  const [showingMore, setShowingMore] = useState(() =>
+    listed.more.some((row) => row.id === initialFocusProvider),
+  );
+  /*
+   * Show more opens the rows below the list's end, which in a dialog is often below its fold: the
+   * press brings them into view, the button under them last, so it is plain something opened.
+   */
+  const showMoreButton = useRef<HTMLButtonElement>(null);
+  function showMore(open: boolean) {
+    setShowingMore(open);
+    if (open)
+      requestAnimationFrame(() =>
+        showMoreButton.current?.scrollIntoView({ block: "nearest" }),
+      );
+  }
   const [login, setLogin] = useState<AiConnectionLogin | null>(null);
   const kept = keptSignIn(mode, provider, login);
   // The admin's own sign-in, offered first in the list when it can be shared as it is.
@@ -456,6 +495,12 @@ export function ChooseConnection({
       ? keptSignIn(mode, mineProvider, share.mine.login)
       : null;
   const preset = provider ? ENDPOINT_PRESETS[provider.id] : undefined;
+  /*
+   * A preset whose address is the provider's own asks for the key alone. One whose address is the
+   * person's own (a LiteLLM proxy) only starts the address, and asks for it and the model as an
+   * OpenAI-compatible endpoint does.
+   */
+  const fixed = provider ? fixedPreset(provider.id) : undefined;
   const [apiKey, setApiKey] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("");
@@ -567,7 +612,7 @@ export function ChooseConnection({
     setLogin(next);
   }
 
-  const address = preset ? preset.baseUrl : baseUrl;
+  const address = fixed ? fixed.baseUrl : baseUrl;
   const host = hostOf(address);
   const savedKey =
     provider &&
@@ -588,13 +633,25 @@ export function ChooseConnection({
    * signed in again, so an upgrade changes nothing, and otherwise the provider's usual one.
    */
   const signInModel = (
-    (provider && login === "oauth" ? ownModel(provider.id) : null) ??
+    (provider && login === "oauth" ? ownModel(provider.id, "oauth") : null) ??
     kept?.model ??
     preset?.model ??
     // No address of its own to take one from: the model new Bots run on, as AI Gateway names it.
     (provider ? SIGN_IN_MODELS[provider.id] : undefined) ??
     ""
   ).trim();
+  /*
+   * A named provider's key asks for no model either (Google Gemini, xAI, TrustedRouter,
+   * Privatemode AI): the server reads the provider's listing at its address, and the picker offers
+   * every model in it. The connection names the model a run uses when nobody picked: the one this
+   * provider's key already names where it is being replaced, so an upgrade changes nothing, and
+   * otherwise the preset's. Only an address of the person's own asks for a model by name.
+   */
+  const endpointModel = fixed
+    ? (
+        (provider ? ownModel(provider.id, "endpoint") : null) ?? fixed.model
+      ).trim()
+    : typedModel;
 
   const ready =
     !!provider &&
@@ -603,21 +660,25 @@ export function ChooseConnection({
       ? usingSaved || typedKey.length > 0
       : login === "endpoint"
         ? isEndpointAddress(address) &&
-          typedModel.length > 0 &&
-          (!preset || usingSaved || typedKey.length > 0)
+          endpointModel.length > 0 &&
+          (!fixed || usingSaved || typedKey.length > 0)
         : login === "oauth"
           ? signedIn && signInModel.length > 0
           : signedIn);
 
   /**
-   * The model this provider's sign-in already names, in the list or as the connection in use.
+   * The model this provider's sign-in or key already names, in the list or as the connection in
+   * use.
    */
-  function ownModel(id: AiProvider["id"]): string | null {
+  function ownModel(
+    id: AiProvider["id"],
+    way: "oauth" | "endpoint",
+  ): string | null {
     const listed = adding?.connected.find(
-      (entry) => entry.provider === id && entry.login === "oauth",
+      (entry) => entry.provider === id && entry.login === way,
     );
     if (listed) return listed.model;
-    return connection?.provider === id && connection.login === "oauth"
+    return connection?.provider === id && connection.login === way
       ? connection.model
       : null;
   }
@@ -633,7 +694,7 @@ export function ChooseConnection({
         provider: provider.id,
         login,
         baseUrl: address.trim(),
-        model: typedModel,
+        model: endpointModel,
         ...(usingSaved
           ? { useSavedKey: true }
           : typedKey
@@ -923,6 +984,87 @@ export function ChooseConnection({
   const back =
     serverOwned && provider && !adding?.provider ? () => choose(null) : onBack;
 
+  /** One provider's row: in the list, or alone once it is chosen. */
+  function renderRow(row: AiProvider) {
+    // In the list, one already connected reads as connected (adding several).
+    const entry = provider
+      ? undefined
+      : adding?.connected.find((one) => one.provider === row.id);
+    return (
+      <Item
+        key={row.id}
+        render={
+          /*
+           * Changing one connection keeps to its provider: picking another here would connect
+           * that one beside it instead of changing this one.
+           */
+          provider && adding?.provider ? (
+            <div />
+          ) : (
+            <button
+              disabled={busy}
+              onClick={() => choose(provider ? null : row)}
+              ref={
+                row.id === initialFocusProvider ? initialFocusRow : undefined
+              }
+              type="button"
+            />
+          )
+        }
+        // A button centres its text; a row reads from the left like every other.
+        className="text-left"
+        size="sm"
+        variant="muted"
+      >
+        <ProviderTile provider={row} />
+        <ItemContent>
+          <ItemTitle>
+            {row.name}
+            {entry?.isDefault && adding && adding.connected.length > 1 ? (
+              <span className="font-normal text-muted-foreground text-xs">
+                Default
+              </span>
+            ) : null}
+          </ItemTitle>
+          <ItemDescription>
+            {!entry ? (
+              providerSummary(row, mode, served)
+            ) : entry.ready ? (
+              describeConnection(entry, adding?.owner)?.summary
+            ) : (
+              <span className="text-destructive">{entry.problem?.detail}</span>
+            )}
+          </ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          {provider && adding?.provider ? null : provider ? (
+            <span className="text-muted-foreground text-xs">Change</span>
+          ) : entry && !entry.ready ? (
+            <>
+              <IconAlertTriangleFilled
+                aria-hidden
+                className="size-4 text-destructive"
+              />
+              <span className="text-muted-foreground text-xs">
+                {signInRetired(entry)
+                  ? GOOGLE_SIGN_IN_ENDED.action
+                  : "Reconnect"}
+              </span>
+            </>
+          ) : entry ? (
+            <IconCircleCheckFilled
+              aria-label="Connected"
+              className="size-5 text-success"
+              role="img"
+            />
+          ) : (
+            <IconChevronRight className="size-4 text-muted-foreground" />
+          )}
+        </ItemActions>
+      </Item>
+    );
+  }
+
   return (
     <form
       className="contents"
@@ -972,102 +1114,34 @@ export function ChooseConnection({
           aria-label="AI provider"
           className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
         >
-          {(provider
-            ? [provider]
-            : // A row with no way in this page can offer (Cloudflare signs in through Desktop)
-              // would open onto nothing, so it is listed only once it is connected.
-              AI_PROVIDERS.filter(
-                (row) =>
-                  loginsFor(row, mode, served).length > 0 ||
-                  adding?.connected.some((one) => one.provider === row.id),
-              )
-          ).map((row) => {
-            // In the list, one already connected reads as connected (adding several).
-            const entry = provider
-              ? undefined
-              : adding?.connected.find((one) => one.provider === row.id);
-            return (
-              <Item
-                key={row.id}
+          {(provider ? [provider] : listed.first).map(renderRow)}
+          {provider || listed.more.length === 0 ? null : (
+            <Collapsible
+              className="flex flex-col gap-2"
+              onOpenChange={showMore}
+              open={showingMore}
+            >
+              <CollapsibleContent className="flex flex-col gap-2">
+                {listed.more.map(renderRow)}
+              </CollapsibleContent>
+              <CollapsibleTrigger
                 render={
-                  /*
-                   * Changing one connection keeps to its provider: picking another here would connect
-                   * that one beside it instead of changing this one.
-                   */
-                  provider && adding?.provider ? (
-                    <div />
-                  ) : (
-                    <button
-                      disabled={busy}
-                      onClick={() => choose(provider ? null : row)}
-                      ref={
-                        row.id === initialFocusProvider
-                          ? initialFocusRow
-                          : undefined
-                      }
-                      type="button"
-                    />
-                  )
+                  <Button
+                    className="self-start"
+                    ref={showMoreButton}
+                    size="sm"
+                    variant="ghost"
+                  />
                 }
-                // A button centres its text; a row reads from the left like every other.
-                className="text-left"
-                size="sm"
-                variant="muted"
               >
-                <ProviderTile provider={row} />
-                <ItemContent>
-                  <ItemTitle>
-                    {row.name}
-                    {entry?.isDefault &&
-                    adding &&
-                    adding.connected.length > 1 ? (
-                      <span className="font-normal text-muted-foreground text-xs">
-                        Default
-                      </span>
-                    ) : null}
-                  </ItemTitle>
-                  <ItemDescription>
-                    {!entry ? (
-                      providerSummary(row, mode, served)
-                    ) : entry.ready ? (
-                      describeConnection(entry, adding?.owner)?.summary
-                    ) : (
-                      <span className="text-destructive">
-                        {entry.problem?.detail}
-                      </span>
-                    )}
-                  </ItemDescription>
-                </ItemContent>
-                <ItemActions>
-                  {provider && adding?.provider ? null : provider ? (
-                    <span className="text-muted-foreground text-xs">
-                      Change
-                    </span>
-                  ) : entry && !entry.ready ? (
-                    <>
-                      <IconAlertTriangleFilled
-                        aria-hidden
-                        className="size-4 text-destructive"
-                      />
-                      <span className="text-muted-foreground text-xs">
-                        {signInRetired(entry)
-                          ? GOOGLE_SIGN_IN_ENDED.action
-                          : "Reconnect"}
-                      </span>
-                    </>
-                  ) : entry ? (
-                    <IconCircleCheckFilled
-                      aria-label="Connected"
-                      className="size-5 text-success"
-                      role="img"
-                    />
-                  ) : (
-                    <IconChevronRight className="size-4 text-muted-foreground" />
-                  )}
-                </ItemActions>
-              </Item>
-            );
-          })}
+                {showingMore ? "Show less" : "Show more"}
+                <IconChevronDown
+                  className="transition-transform in-data-[panel-open]:rotate-180"
+                  data-icon="inline-end"
+                />
+              </CollapsibleTrigger>
+            </Collapsible>
+          )}
         </fieldset>
 
         {provider && login ? (
@@ -1143,7 +1217,7 @@ export function ChooseConnection({
               </p>
             ) : null}
 
-            {login === "endpoint" && !preset ? (
+            {login === "endpoint" && !fixed ? (
               <Field>
                 <FieldLabel htmlFor="ai-connection-address">Address</FieldLabel>
                 <Input
@@ -1162,12 +1236,14 @@ export function ChooseConnection({
                   value={baseUrl}
                 />
                 <FieldDescription>
-                  The address of a server that speaks OpenAI's API.
+                  {preset
+                    ? `Your ${provider.name} proxy's address.`
+                    : "The address of a server that speaks OpenAI's API."}
                 </FieldDescription>
               </Field>
             ) : null}
 
-            {login === "endpoint" ? (
+            {login === "endpoint" && !fixed ? (
               <Field>
                 <FieldLabel htmlFor="ai-connection-model">
                   Model name
@@ -1180,9 +1256,7 @@ export function ChooseConnection({
                     resetFailure();
                     setModel(event.target.value);
                   }}
-                  placeholder={
-                    preset?.model ?? "The name the server knows it by"
-                  }
+                  placeholder="The name the server knows it by"
                   spellCheck={false}
                   value={model}
                 />
@@ -1195,8 +1269,10 @@ export function ChooseConnection({
                 busy={busy}
                 keyLink={login === "endpoint" ? preset : undefined}
                 label={
-                  login === "endpoint" && !preset
-                    ? "API key, if it needs one"
+                  login === "endpoint" && !fixed
+                    ? preset
+                      ? `${provider.name} API key, if it needs one`
+                      : "API key, if it needs one"
                     : `${provider.name} API key`
                 }
                 onApiKey={(value) => {

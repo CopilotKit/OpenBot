@@ -21,6 +21,7 @@ const tooMany = () =>
     headers: { "content-type": "text/html", "retry-after": "60" },
   });
 const server = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(request) {
     if (limited) return tooMany();
@@ -65,6 +66,8 @@ mock.module("expo-crypto", () => ({
 mock.module("expo-web-browser", () => ({
   openAuthSessionAsync: async () => ({ type: "cancel" }),
 }));
+// The phone's platform: iOS, whose sign-in session is private (sign-out-browser.check.ts covers Android's).
+mock.module("react-native", () => ({ Platform: { OS: "ios" } }));
 mock.module("expo-constants", () => ({
   default: { expoConfig: appConfig },
 }));

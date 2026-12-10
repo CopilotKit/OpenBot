@@ -42,12 +42,6 @@ def _jwt(exp: float) -> str:
     return f"{part({'alg': 'none'})}.{part({'exp': int(exp)})}.sig"
 
 
-def _free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
 class Stand:
     """The plan route and the token endpoint, on 127.0.0.1."""
 
@@ -94,9 +88,14 @@ class Stand:
                 "scope": "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
             }
 
-        self.port = _free_port()
-        self.server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=self.port, log_level="warning"))
-        self.thread = threading.Thread(target=self.server.run, daemon=True)
+        # Bound here and handed to the server, so the port is never free for another process.
+        self.listener = socket.socket()
+        self.listener.bind(("127.0.0.1", 0))
+        self.port = self.listener.getsockname()[1]
+        self.server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+        self.thread = threading.Thread(
+            target=self.server.run, kwargs={"sockets": [self.listener]}, daemon=True
+        )
         self.thread.start()
         while not self.server.started:
             time.sleep(0.02)
@@ -108,6 +107,7 @@ class Stand:
     def stop(self) -> None:
         self.server.should_exit = True
         self.thread.join(5)
+        self.listener.close()
 
 
 @pytest.fixture

@@ -1,5 +1,8 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import type { Message } from "@ag-ui/core";
+import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { TURN_ORIGIN_ACTIVITY } from "@openbot/shared/turn-origin";
 import {
   environmentManager,
   focusManager,
@@ -25,6 +28,7 @@ import { delay, HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import type { ReactNode } from "react";
 import { Streamdown } from "streamdown";
+import { ChatTranscript } from "@/components/channels/chat-transcript";
 import {
   MessageReactions,
   SentFromBot,
@@ -435,6 +439,110 @@ test("a task's brief links back to the conversation that asked for it, and a che
   );
   await checkIn.findByText("Sent from General Assistant");
   expect(checkIn.queryByRole("link")).toBeNull();
+});
+
+/*
+ * A task's thread now opens with the app's own line for it, not the brief in the person's name
+ * (David, 2026-12-08). That line still says which Bot sent the task and leads back to where it was
+ * asked for, as the brief's label did; the end-to-end journeys follow it into a task's thread.
+ */
+test("a task's thread opens with the app's own line, which still says which Bot sent it and leads back", async () => {
+  task = { ...task, origin: "delegated", originConversationId: "channel_main" };
+  const messages = [
+    {
+      id: "turn-origin:task",
+      role: "activity",
+      activityType: TURN_ORIGIN_ACTIVITY,
+      content: {
+        kind: "task",
+        title: "Order heirloom tomato seeds",
+        taskId: "task-1",
+      },
+    },
+    { id: "reply-1", role: "assistant", content: "Ordering them now." },
+  ] as Message[];
+  const view = draw(
+    <CopilotKitProvider runtimeUrl="http://openbot.invalid/api/copilotkit">
+      <ChatTranscript messages={messages} />
+    </CopilotKitProvider>,
+  );
+  const link = await view.findByRole("link", {
+    name: "Sent from General Assistant",
+  });
+  expect(link.getAttribute("href")).toBe("/channel/channel_main");
+  const line = view.container.querySelector(
+    '[data-slot="turn-origin"][data-kind="task"]',
+  );
+  expect(line?.textContent).toContain("Order heirloom tomato seeds");
+  // Nothing in the person's name.
+  expect(view.container.querySelector('[data-role="user"]')).toBeNull();
+  link.click();
+  await view.findByText("the thread");
+});
+
+/*
+ * NOTHING IN A PERSON'S NAME THEY DIDN'T TYPE (David, 2026-12-08). What a Bot passed on to its task
+ * from the conversation that asked, and the task carrying on once the person gave its app or was done
+ * at its browser, each sat in the task's thread as the person's own message. Each is the app's own
+ * line now: what was passed on says which Bot sent it and leads back, as the task's opening does.
+ */
+test("what a Bot passed on to its task, and the task carrying on once the person acted, are the app's own lines, never the person's", async () => {
+  task = { ...task, origin: "delegated", originConversationId: "channel_main" };
+  const origin = (id: string, content: Record<string, unknown>) => ({
+    id: `turn-origin:${id}`,
+    role: "activity",
+    activityType: TURN_ORIGIN_ACTIVITY,
+    content,
+  });
+  const messages = [
+    origin("passed", {
+      kind: "passed-on",
+      message: "Also buy the lavender seeds.",
+      taskId: "task-1",
+    }),
+    { id: "reply-1", role: "assistant", content: "Adding the lavender." },
+    origin("app", { kind: "carried-on", why: "app-ready", app: "Slack" }),
+    { id: "reply-2", role: "assistant", content: "Posted in #support." },
+    origin("browser", { kind: "carried-on", why: "handed-back" }),
+    { id: "reply-3", role: "assistant", content: "Carrying on from there." },
+    origin("declined", { kind: "carried-on", why: "declined" }),
+    { id: "reply-4", role: "assistant", content: "Doing it without." },
+    origin("secret", { kind: "carried-on", why: "typed-secret" }),
+    { id: "reply-5", role: "assistant", content: "Signed in." },
+  ] as Message[];
+  const view = draw(
+    <CopilotKitProvider runtimeUrl="http://openbot.invalid/api/copilotkit">
+      <ChatTranscript messages={messages} />
+    </CopilotKitProvider>,
+  );
+  const link = await view.findByRole("link", {
+    name: "Sent from General Assistant",
+  });
+  expect(link.getAttribute("href")).toBe("/channel/channel_main");
+  const lines = [
+    ...view.container.querySelectorAll('[data-slot="turn-origin"]'),
+  ].map((line) => [line.getAttribute("data-kind"), line.textContent]);
+  expect(lines).toEqual([
+    ["passed-on", "Sent from General AssistantAlso buy the lavender seeds."],
+    [
+      "carried-on",
+      "Slack is ready for this Bot.The task carries on from the step that needed it.",
+    ],
+    [
+      "carried-on",
+      "You handed the Bot's browser back.The task carries on from the page as it is now.",
+    ],
+    [
+      "carried-on",
+      "You chose not to take over the Bot's browser.The task carries on without it.",
+    ],
+    [
+      "carried-on",
+      "You typed what it asked for into the page.The task carries on from the page as it is now.",
+    ],
+  ]);
+  // Nothing in the person's name.
+  expect(view.container.querySelector('[data-role="user"]')).toBeNull();
 });
 
 /** An ISO time this many seconds before now, as the server stamps a task. */
@@ -890,6 +998,82 @@ test("a task that couldn't finish says why once, on the line it reports, not on 
     ).toHaveLength(1);
     cleanup();
   }
+});
+
+/*
+ * FOUND IN THE PRODUCT (2026-12-09): a task OpenBot stopped (the run guard: the step limit, or a Bot
+ * that kept repeating itself) said the server's sentence on its card and again on the line it
+ * reports under the card, that line was tinted as a failure, each had an Open thread, and its icon,
+ * a stop square, read as an empty checkbox. As a task that couldn't finish does, it says why once,
+ * on the line; a stop is no failure; under its own card the card alone leads into the thread.
+ */
+test("a task OpenBot stopped says why once, under its card, as no failure, with one way into its thread", async () => {
+  const sentence =
+    "OpenBot stopped this run because the Bot's last steps kept turning up nothing new. Open its conversation and reply with what to try differently.";
+  task = {
+    ...task,
+    status: "stopped",
+    stopReason: "no_progress",
+    next: null,
+    failure: sentence,
+    failedAt: ago(1),
+    stoppedAt: null,
+    workingSince: null,
+  } as typeof task;
+  // As the conversation that asked draws them: the card, and the line it reports under it.
+  const view = draw(
+    <>
+      <TaskCard channelId="channel_task" taskId="task-1" title="Door round" />
+      <TaskReport kind="failed" taskId="task-1" underCard>
+        <p>{sentence}</p>
+      </TaskReport>
+    </>,
+  );
+  const card = await view.findByRole("region", { name: /^Task: / });
+  await waitFor(() =>
+    expect(card.getAttribute("data-state")).toBe("stopped_short"),
+  );
+  const line = view.getByRole("region", { name: "A task was stopped" });
+  await waitFor(() =>
+    expect(line.getAttribute("data-state")).toBe("stopped_short"),
+  );
+  // Said once: on the line, never on the card as well.
+  expect(card.textContent).not.toContain("turning up nothing new");
+  expect(view.getAllByText(sentence)).toHaveLength(1);
+  expect(line.textContent).toContain(sentence);
+  // A stop, not a failure: no failure tint on the line.
+  expect(line.className).not.toContain("destructive");
+  // One way into its thread: the card's.
+  const ways = view.getAllByRole("button", { name: /thread/i });
+  expect(ways).toHaveLength(1);
+  expect(card.contains(ways[0] as Node)).toBe(true);
+  // Never the stop square, which reads as an empty checkbox: OpenBot paused it until a reply.
+  for (const tile of [card, line]) {
+    expect(tile.querySelector(".icon-player-stop")).toBeNull();
+    expect(tile.querySelector(".icon-player-pause-circle")).not.toBeNull();
+  }
+});
+
+test("away from its card, a task OpenBot stopped still leads into its thread from the line it reports", async () => {
+  task = {
+    ...task,
+    status: "stopped",
+    stopReason: "step_limit",
+    next: null,
+    failure: "OpenBot stopped this run after 100 steps.",
+    failedAt: ago(1),
+    stoppedAt: null,
+    workingSince: null,
+  } as typeof task;
+  const view = draw(
+    <TaskReport kind="failed" taskId="task-1">
+      <p>OpenBot stopped this run after 100 steps.</p>
+    </TaskReport>,
+  );
+  await view.findByRole("region", { name: "A task was stopped" });
+  await waitFor(() =>
+    expect(view.getAllByRole("button", { name: /thread/i })).toHaveLength(1),
+  );
 });
 
 /*

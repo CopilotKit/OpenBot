@@ -140,3 +140,30 @@ test("asks the search endpoint with the query, the page size, the cursor and the
   expect(queryClient.getQueryData(channelKeys.list())).toBeUndefined();
   queryClient.clear();
 });
+
+test("the Bots search asks for the conversations' own words, under a key of its own", async () => {
+  const seen = serve(conversationPage([channel({ id: "found" })]));
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const words = channelSearchInfiniteQueryOptions("invoice", 20, {
+    match: "words",
+  });
+  // Not the same answer as the same words matched against everything, so not the same entry.
+  expect([...words.queryKey]).toEqual([
+    "channels",
+    "search",
+    { query: "invoice", limit: 20, match: "words" },
+  ]);
+  expect([...words.queryKey]).not.toEqual([
+    ...channelSearchInfiniteQueryOptions("invoice").queryKey,
+  ]);
+  // Still under the searches' prefix, so a change to any conversation refreshes it too.
+  expect(words.queryKey.slice(0, 2)).toEqual([...channelKeys.searches()]);
+
+  await queryClient.fetchInfiniteQuery(words);
+  expect(seen[0]?.url).toBe(
+    "/api/v2/organizations/default/conversations?q=invoice&match=words&limit=20",
+  );
+  queryClient.clear();
+});

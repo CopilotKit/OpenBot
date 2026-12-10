@@ -154,6 +154,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "computer.stopped": "Stop the computer",
   "computer.reset": "Reset the computer",
   "computer.browser_cleared": "Clear the browser",
+  "computer.browser_signed_out": "Sign the browser out of a site",
   "computer.updated": "Update the computer",
   "computer.restore_requested": "Restore the computer from a saved copy",
   "computer.restore_finished": "Finish restoring the computer",
@@ -171,6 +172,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "computer.isolation_loaded": "Start the computer",
   "computer.terminated": "Shut down a computer",
   "computer.terminated_inactive": "Shut down an idle computer",
+  "computer.removed_unused": "Remove an unused computer",
   "password.saved": "Save a login",
   "password.deleted": "Delete a login",
   "bot.declined": "Decline a request",
@@ -310,6 +312,12 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "move.import_started": "Bring in Bots from a move",
   "move.imported": "Finish bringing in Bots",
   "move.import_failed": "Bring in Bots from a move",
+  // An organization's Claude Enterprise or ChatGPT Enterprise history, kept in step every hour.
+  "import_sync.connected": "Connect an enterprise history sync",
+  "import_sync.paused": "Pause an enterprise history sync",
+  "import_sync.resumed": "Resume an enterprise history sync",
+  "import_sync.disconnected": "Disconnect an enterprise history sync",
+  "import_sync.run_requested": "Sync enterprise history now",
   "team_bot.published": "Publish a Team Bot",
   "team_bot.unpublished": "Unpublish a Team Bot",
   "team_bot.assigned": "Assign a Team Bot",
@@ -321,6 +329,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "conversation.member_added": "Add a person to a conversation",
   "conversation.member_removed": "Remove a person from a conversation",
   "conversation.model_changed": "Choose a conversation's model",
+  "conversation.bot_changed": "Choose which Bot carries a conversation on",
   "attachment.deleted": "Remove a file from a message",
   // A person at the wheel of a Bot's browser: Activity says they drove it, never what they typed.
   "computer.browser_steered": "Use a Bot's browser",
@@ -516,6 +525,52 @@ export function auditEventWords(eventType: string): string {
           .replace(/^agent\./, "bot.")
           .replace(/\./g, " "),
       );
+}
+
+/**
+ * The stored names whose words, as a row's What says them, hold what somebody typed: what the
+ * server's search of the trail (`search` on listAuditEvents) matches beside the stored text, so
+ * "save a file" finds `computer_write_file` and `host/write_file` over the whole trail, as the search
+ * box found them in the rows it had loaded. Ignoring case; blank names nothing.
+ *
+ * - `eventTypes`: types whose words hold it (`auditEventWords`).
+ * - `actions`: action names as a row stores them in `action`, an approval's `tool` or an app call's
+ *   target: `computer_write_file`, the bare `write_file` an older row records, `host/write_file`.
+ * - `changes`: a `configuration.changed` row's `change` whose words hold it (`auditChangeWords`).
+ */
+export function storedNamesWorded(typed: string): {
+  eventTypes: string[];
+  actions: string[];
+  changes: string[];
+} {
+  const wanted = typed.trim().toLowerCase();
+  if (wanted === "") return { eventTypes: [], actions: [], changes: [] };
+  const holds = (words: string | undefined) =>
+    words?.toLowerCase().includes(wanted) === true;
+  const eventTypes = Object.keys(AUDIT_EVENT_WORDS).filter((type) =>
+    holds(auditEventWords(type)),
+  );
+  const actions = Object.keys(ACTIONS)
+    .filter((name) => holds(ACTIONS[name]))
+    .flatMap((name) =>
+      name.startsWith("host_")
+        ? [name, `host/${name.slice("host_".length)}`]
+        : name.startsWith("computer_")
+          ? [name, name.slice("computer_".length)]
+          : [name],
+    );
+  // Every way a plugin change is said, by what it gave or took; the rest by their own words.
+  const changes = ["plugin_granted", "plugin_revoked", ...Object.keys(CHANGES)]
+    .filter((change) =>
+      [
+        { change },
+        { change, kind: "skill" },
+        { change, kind: "bot" },
+        { change, refs: ["a/b", "a/c"] },
+      ].some((payload) => holds(auditChangeWords(payload))),
+    )
+    .filter((change, index, all) => all.indexOf(change) === index);
+  return { eventTypes, actions, changes };
 }
 
 /**

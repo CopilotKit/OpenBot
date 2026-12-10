@@ -10,7 +10,7 @@ export type RuleMessages = Partial<Record<RuleField, string>>;
 
 /** What Name says when an Only tell you would land on a check-in the Bot already has. */
 export const SAME_CHECK_IN =
-  "This Bot already checks in on this. Give this one a different name, or change that one on its row.";
+  "This Bot already watches this. Give this one a different name, or change that one on its row.";
 
 /**
  * Whether an Only tell you called `title` (`checkInSubject`: its Name, else its instruction) is a
@@ -34,7 +34,7 @@ function sameCheckIn(
 
 /** What It should says when Only tell you was picked and an admin then turned check-ins off. */
 export const TELL_OFF =
-  "An admin turned check-ins off, so it can't only tell you. Choose Act for you to go on.";
+  "An admin turned proactivity off, so it can't only tell you. Choose Act for you to go on.";
 
 /**
  * What the answers break now, field by field. The schema holds every rule about the answers alone,

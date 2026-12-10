@@ -17,8 +17,10 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -80,23 +82,58 @@ import {
   toDraft,
 } from "./draft";
 import { MESSAGE_BOX_FRAME } from "./frame";
+import {
+  attachesPaste,
+  isPastedText,
+  keepPastedText,
+  pastedTextFile,
+  pastesOn,
+  readPastedText,
+} from "./pasted-text";
 import { screenPickedFiles } from "./picked-files";
 import { usePlaceholderFiles } from "./placeholder-files";
 import { type RejectedFile, RejectedFiles } from "./rejected-files";
 import {
+  followUpDraftKey,
+  forgetSavedDraft,
   loadHeldFiles,
   readSavedDraft,
   type SavedStagedFile,
   savedDraftKey,
   saveHeldFiles,
   stillHeld,
+  takeHandedDrafts,
   toSavedStagedFile,
+  wasHandedOn,
   writeSavedDraft,
 } from "./saved-draft";
 import { type AgentOption, buildTriggers } from "./triggers";
 import { useDictation } from "./use-dictation";
 
-/** One shared empty list, so a box with no commands does not rebuild its triggers per render. */
+/**
+ * When a box that had the caret went, for the box that takes its place to take the caret too. A
+ * screen whose box opens later than this (a slow conversation) leaves the caret where it is.
+ */
+let caretHandedAt: number | undefined;
+const CARET_HANDED_FOR_MS = 10_000;
+
+function handCaretOn() {
+  caretHandedAt = Date.now();
+}
+
+/** For a test: no box had the caret, as in a page just opened. */
+export function forgetHandedCaret() {
+  caretHandedAt = undefined;
+}
+
+/** Whether a box that had the caret went just now; asked once, by the next box to open. */
+function takeHandedCaret(): boolean {
+  const at = caretHandedAt;
+  caretHandedAt = undefined;
+  return at !== undefined && Date.now() - at < CARET_HANDED_FOR_MS;
+}
+
+/** One shared empty list for a box with no commands. */
 const NO_COMMANDS: readonly CommandOption[] = [];
 
 /** Send was pressed while live dictation listened, it heard nothing, and the box had nothing else. */
@@ -279,6 +316,17 @@ export type ComposerProps = {
    */
   holdsFilesUntilSent?: boolean;
   /**
+   * The box's Send makes its conversation, as `holdsFilesUntilSent` says, for a screen whose
+   * messages carry no files (a new conversation with two Bots). What is typed while that Send is
+   * out is kept for the conversation's box (`followUpDraftKey`). Implied by `holdsFilesUntilSent`.
+   */
+  startsConversation?: boolean;
+  /**
+   * The page this box belongs to, where a file let go anywhere is taken as if let go on the box:
+   * a conversation, or Home. A file is attached, or named with the reason it can't be.
+   */
+  dropArea?: RefObject<HTMLElement | null>;
+  /**
    * How large a picked file may be, as the server says (`useAttachmentLimits`), and how to ask it
    * again. The screen refuses with these numbers, and asks again after any refusal, because a
    * refusal may be the first sign the server's limits changed. Absent is the defaults in
@@ -432,7 +480,7 @@ const DROPPED_REASON: Record<DroppedAttachmentCause, string> = {
  * that start with the quoted name, and `RejectedFiles` drops that start (`refusalAfterName`), so
  * every line names its file once.
  */
-const UNACCEPTED_DROP_REASON = {
+const UNACCEPTED_FILE_REASON = {
   "cannot-send": "not attached. This conversation can no longer take messages.",
   "no-conversation":
     "not attached. There is no conversation here yet. Send your message " +
@@ -450,6 +498,17 @@ const UNREADABLE_DROP_REASON =
 const LAPSED_REASON =
   "was removed after a day without being sent. Attach it again.";
 
+/** A long paste became an attachment (`pasted-text.ts`), told to a screen reader. */
+const PASTE_ATTACHED_NOTICE =
+  "Your paste was attached as Pasted text. Press it to edit it in the message box.";
+
+/** A paste went back in the box from its tile, told to a screen reader. */
+const PASTE_IN_BOX_NOTICE = "Your paste is back in the message box.";
+
+/** A paste's tile was pressed and its words could not be read back. */
+const PASTE_UNREADABLE_REASON =
+  "couldn't be put back in the message box. Try again.";
+
 export function Composer({
   placeholder: emptyPlaceholder = "Ask anything",
   label = "Message",
@@ -462,7 +521,7 @@ export function Composer({
   voiceCall,
   modelPicker,
   agents = [],
-  lockedAgent,
+  lockedAgent: givenLockedAgent,
   commands = NO_COMMANDS,
   onSubmit,
   onQueue,
@@ -473,6 +532,8 @@ export function Composer({
   autoFocus = false,
   channelId,
   holdsFilesUntilSent = false,
+  startsConversation: startsConversationAsked = false,
+  dropArea,
   attachmentLimits,
   initialFiles,
   stoppable,
@@ -482,6 +543,20 @@ export function Composer({
   queuedAttachmentCount = 0,
   draftKey,
 }: ComposerProps) {
+  const startsConversation =
+    !channelId && (holdsFilesUntilSent || startsConversationAsked);
+  /*
+   * THE BOT THE BOX IS LOCKED TO, KEPT THE SAME OBJECT WHILE IT SAYS THE SAME THING.
+   *
+   * Home builds it afresh on every render (`toAgentOptions(...)[0]`), and the box's words are drawn
+   * from it (`shownValue`), so each new one was a new `value` for PromptArea, which then draws the
+   * box again from that `value` after the render that brought it: the race `triggers` below
+   * describes, for the keys typed into Home's box. Kept the same, it changes only when the Bot does.
+   */
+  const lockedAgent = useKeptWhileSame(
+    givenLockedAgent,
+    givenLockedAgent ? JSON.stringify(agentKey(givenLockedAgent)) : "",
+  );
   /*
    * Where this composer keeps its unsent message, and what it had kept, read once as it mounts.
    * Words handed in by the caller (`initialValue`, `initialFiles`) are a message being put back on
@@ -490,11 +565,14 @@ export function Composer({
   const [savedKey] = useState(() =>
     draftKey ? savedDraftKey(draftKey) : undefined,
   );
-  const [saved] = useState(() =>
-    savedKey && !initialValue && !initialFiles?.length
+  const [saved] = useState(() => {
+    // What was typed while this conversation was being made comes in first (`handDraftOn`).
+    if (draftKey && !initialValue && !initialFiles?.length)
+      takeHandedDrafts(draftKey);
+    return savedKey && !initialValue && !initialFiles?.length
       ? readSavedDraft(savedKey)
-      : undefined,
-  );
+      : undefined;
+  });
   const [value, setValue] = useState<Segment[]>(() =>
     initialValue
       ? [{ type: "text", text: initialValue }]
@@ -611,6 +689,11 @@ export function Composer({
    * pre-check adds to the same list, so the two sources of "no" read as one list of reasons.
    */
   const [rejected, setRejected] = useState<RejectedFile[]>([]);
+  /**
+   * What a screen reader is told when a paste becomes an attachment, or goes back in the box: the
+   * words it pasted are not where it would look for them otherwise.
+   */
+  const [pasteNotice, setPasteNotice] = useState("");
 
   const dismissRejections = useCallback(() => setRejected([]), []);
 
@@ -642,6 +725,9 @@ export function Composer({
   const waitingTurns = useRef(0);
   // Whether the Bot can read a large text file to its end: then nothing on the tile warns it is cut.
   const readsWhole = attachmentLimits?.readsWhole === true;
+  // For the paste listener, which is installed once and reads it when a paste lands.
+  const readsWholeRef = useRef(readsWhole);
+  readsWholeRef.current = readsWhole;
   /*
    * A ref, so the callbacks below that report a refusal keep their identity (the SDK config is
    * rebuilt from them) while still reaching the latest way to ask again.
@@ -812,6 +898,9 @@ export function Composer({
     handleDragLeave,
     removeAttachment,
   } = useAttachments({ config: attachmentsConfig });
+  /** The strip as it is now, for the paste listener to number a paste after those on it. */
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
 
   /*
    * Which `File` each uploading tile is, so a file sent in parts shows how far it has got and stops
@@ -1137,6 +1226,38 @@ export function Composer({
     [disabled, processNoted, queuedAttachmentCount],
   );
 
+  /**
+   * THE ONE DOOR FOR A FILE ADDED BY HAND: a paste, a drop on the box, a drop anywhere on the page
+   * the box belongs to (`dropArea`), and the image PromptArea hands over. Where the box takes files
+   * they go to `stageFiles`, the `+` button's own path, so they are screened, capped and refused in
+   * the same words. Where it can't, each is named with the reason, as a drop on it always was: a
+   * file that vanishes without a word reads as the app being broken.
+   */
+  const takeFiles = useCallback(
+    (files: readonly File[]) => {
+      if (files.length === 0) return;
+      if (canAttach) {
+        void stageFiles(files);
+        return;
+      }
+      /*
+       * CHOSEN BY WHAT IS DEAD, NOT BY WHAT IS MISSING. `disabled` is the question the sentence
+       * answers: can this person do what it tells them to? A composer both `disabled` and
+       * channel-less told to "send your message first" would be sent to a Send that is shut.
+       *
+       * `setRejected` directly, not `recordRejection`, which would mean fabricating an upload
+       * failure for a file no upload was tried for. One line per file, as every other refusal here.
+       */
+      const reason =
+        UNACCEPTED_FILE_REASON[disabled ? "cannot-send" : "no-conversation"];
+      setRejected((current) => [
+        ...current,
+        ...files.map((file) => ({ id: newId(), name: file.name, reason })),
+      ]);
+    },
+    [canAttach, disabled, stageFiles],
+  );
+
   /** `initialFiles` has been put back once, and is not owed again for the life of this composer. */
   const restoredFiles = useRef(false);
   useEffect(() => {
@@ -1181,7 +1302,14 @@ export function Composer({
         })),
       ]);
     }
-    const heldWanted = pendingHeld.current && !channelId && holdsFilesUntilSent;
+    /*
+     * Files held in this browser come back on a box that holds files, and on a conversation's box,
+     * which uploads them as it would a pick: they were attached while the conversation was being
+     * made, and handed on to it with the words (`handDraftOn`). Uploaded, they are the
+     * conversation's staged files from then on, and the bytes kept for them are let go.
+     */
+    const heldWanted =
+      pendingHeld.current && (channelId !== undefined || holdsFilesUntilSent);
     void (async () => {
       try {
         if (restorable.length > 0) {
@@ -1196,6 +1324,7 @@ export function Composer({
         }
         if (heldWanted) {
           const files = await loadHeldFiles(savedKey);
+          if (channelId !== undefined) saveHeldFiles(savedKey, []);
           if (files.length > 0) await stageFiles(files);
         }
       } finally {
@@ -1221,6 +1350,9 @@ export function Composer({
    */
   // Undefined until the first save, which so forgets any files a draft no longer lists.
   const savedHeld = useRef<readonly File[] | undefined>(undefined);
+  /** Where what was typed during a Send that makes a conversation was kept, until that Send is over. */
+  const wroteFollowUp = useRef<string | undefined>(undefined);
+  const followUpHeld = useRef(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `draftRestored` is the trigger to save once the saved files are back.
   useEffect(() => {
     if (!savedKey) {
@@ -1232,8 +1364,40 @@ export function Composer({
      * So the draft stays as it was sent until the start keeps the message with its conversation and
      * forgets this one (`useStartChannel`), or a failed send puts the words back.
      */
-    if (holdsFilesUntilSent && !channelId && isSubmitting) {
+    if (startsConversation && isSubmitting) {
+      /*
+       * What is typed or attached while that Send makes the conversation is the conversation's next
+       * message, kept under a name of its own and handed on to the conversation's box once it is
+       * made (`handDraftOn`). Kept in the box alone, it went with the screen.
+       */
+      const followUpName = draftKey ? followUpDraftKey(draftKey) : undefined;
+      const followUp = followUpName ? savedDraftKey(followUpName) : undefined;
+      if (!followUpName || !followUp) return;
+      const held = staged
+        .filter((attachment) => attachment.status === "ready")
+        .map(heldFileOf)
+        .filter((file): file is File => file !== undefined);
+      writeSavedDraft(followUp, {
+        segments: value,
+        staged: [],
+        heldFiles: held.length,
+        savedAt: Date.now(),
+      });
+      if (held.length > 0 || followUpHeld.current > 0)
+        saveHeldFiles(followUp, held);
+      followUpHeld.current = held.length;
+      wroteFollowUp.current = followUpName;
       return;
+    }
+    /*
+     * The Send is over. A failed one put the words back in the box, which keeps them from here on;
+     * a Send that made its conversation handed them on to it, and they are its box's now.
+     */
+    if (wroteFollowUp.current) {
+      if (!wasHandedOn(wroteFollowUp.current))
+        forgetSavedDraft(wroteFollowUp.current);
+      followUpHeld.current = 0;
+      wroteFollowUp.current = undefined;
     }
     const current = staged.flatMap((attachment) => {
       const rowId = stagedRowId(attachment);
@@ -1282,6 +1446,7 @@ export function Composer({
     uploadGroup,
     draftRestored,
     holdsFilesUntilSent,
+    startsConversation,
     channelId,
     isSubmitting,
   ]);
@@ -1313,9 +1478,9 @@ export function Composer({
    */
   const stagePastedImage = useCallback(
     (file: File) => {
-      void stageFiles([file]);
+      takeFiles([file]);
     },
-    [stageFiles],
+    [takeFiles],
   );
 
   /**
@@ -1344,11 +1509,11 @@ export function Composer({
    * So Word and Excel are handled; Google Sheets and Numbers are not — their image is attached
    * through `stagePastedImage` below and their text is lost. That is a known defect being kept for
    * now, and it is written out in full on `shouldClaimPaste` in `shared/attachments.ts`.
+   *
+   * INSTALLED IN A BOX THAT CAN'T TAKE FILES TOO, so a file pasted there is named with the reason
+   * (`takeFiles`), as a file dropped there is, instead of going nowhere.
    */
   useEffect(() => {
-    if (!canAttach) {
-      return;
-    }
     const handlePaste = (event: ClipboardEvent) => {
       // The hook's own containment gate, kept exactly: several composers can be mounted at once,
       // and a paste into a search box is nobody's attachment.
@@ -1360,24 +1525,134 @@ export function Composer({
       if (!clipboard) {
         return;
       }
-      const files = Array.from(clipboard.items)
-        .filter((item) => item.kind === "file")
-        .map((item) => item.getAsFile())
-        .filter((file): file is File => file !== null);
+      /*
+       * A LONG PASTE IS ATTACHED, NOT TYPED: see `pasted-text.ts`. Asked first, because text wins
+       * whenever the clipboard carries any (`shouldClaimPaste`), and a long text is still text.
+       */
+      const plainText = clipboard.getData("text/plain");
+      if (
+        attachesPaste({
+          text: plainText,
+          canAttach,
+          alreadyStaged: stagedCount.current + queuedAttachmentCount,
+          limits: screeningLimits.current,
+          readsWhole: readsWholeRef.current,
+        })
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        const index = pastesOn(attachmentsRef.current) + 1;
+        void stageFiles([pastedTextFile(plainText, index)]);
+        setPasteNotice(PASTE_ATTACHED_NOTICE);
+        return;
+      }
+      const files = filesOf(clipboard);
       const claimed = shouldClaimPaste({
         kinds: files.map((file) => classifyAttachment(file.type)),
-        plainText: clipboard.getData("text/plain"),
+        plainText,
+        names: files.map((file) => file.name),
       });
       if (!claimed) {
         return;
       }
       event.preventDefault();
       event.stopPropagation();
-      void stageFiles(files);
+      takeFiles(files);
     };
     document.addEventListener("paste", handlePaste, true);
     return () => document.removeEventListener("paste", handlePaste, true);
-  }, [canAttach, stageFiles]);
+  }, [canAttach, stageFiles, takeFiles, queuedAttachmentCount]);
+
+  /** A paste was just put back in the box, and the caret is owed after it (the effect below). */
+  const pasteCaretOwed = useRef(false);
+
+  /**
+   * PUT A PASTE BACK IN THE BOX, TO EDIT IT: ChatGPT's "Show in text field". The tile goes and its
+   * words are added after whatever the box holds, on a line of their own, with the caret after them.
+   */
+  const editPastedText = useCallback(
+    async (id: string) => {
+      const attachment = attachments.find((one) => one.id === id);
+      if (!attachment) return;
+      const words = await readPastedText(attachment).catch(() => undefined);
+      if (words === undefined) {
+        setRejected((current) => [
+          ...current,
+          {
+            id: newId(),
+            name: attachment.filename ?? "Pasted text",
+            reason: PASTE_UNREADABLE_REASON,
+          },
+        ]);
+        return;
+      }
+      discardAttachment(id);
+      setValue((current) =>
+        mergeAdjacentTextSegments(
+          isSegmentsEmpty(current)
+            ? [text(words)]
+            : [...current, text("\n"), text(words)],
+        ),
+      );
+      setPasteNotice(PASTE_IN_BOX_NOTICE);
+      pasteCaretOwed.current = true;
+    },
+    [attachments, discardAttachment],
+  );
+
+  /*
+   * The caret goes after a paste put back in the box, once the box shows it. An effect on `value`,
+   * which runs after PromptArea's own redraw of the box from it (a child's effects run first).
+   */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `value` is the trigger: the box now shows the paste.
+  useEffect(() => {
+    if (!pasteCaretOwed.current) return;
+    pasteCaretOwed.current = false;
+    const editor = promptAreaRef.current;
+    if (!editor) return;
+    editor.focus();
+    editor.setCursorToEnd();
+  }, [value]);
+
+  /**
+   * What a drop hands over, attached or refused (`takeFiles`): the box's own drop and a drop
+   * anywhere on the page it belongs to (`dropArea`) both come here.
+   */
+  const takeDrop = useCallback(
+    (data: DataTransfer | null) => {
+      const files = data ? filesOf(data) : [];
+      if (files.length === 0) {
+        /*
+         * A DROP THAT SAID IT CARRIED FILES AND HANDED OVER NONE IS ANSWERED, NOT SWALLOWED.
+         *
+         * `types` carrying "Files" is the drag announcing files; an empty `files` is the webview
+         * failing to produce them (a file from another app it could not read, say). Staging an
+         * empty list does nothing, so the person let go of a screenshot over the box that takes
+         * screenshots and saw nothing at all, which is the report this exists for. A drag carrying
+         * no file (a link, a selection of text) is still nobody's business here, and neither is a
+         * box that takes no files, whose `+` the reason would send them to.
+         */
+        if (canAttach && data?.types.includes("Files")) {
+          setRejected((current) => [
+            ...current,
+            {
+              id: newId(),
+              name: "Dropped file",
+              reason: UNREADABLE_DROP_REASON,
+            },
+          ]);
+        }
+        return;
+      }
+      takeFiles(files);
+    },
+    [canAttach, takeFiles],
+  );
+  // For the page's listeners, installed once and read when a file is dragged over or let go.
+  const takeDropRef = useRef(takeDrop);
+  takeDropRef.current = takeDrop;
+  const canAttachRef = useRef(canAttach);
+  canAttachRef.current = canAttach;
 
   const handleDrop = useCallback(
     (event: DragEvent<HTMLDivElement>) => {
@@ -1397,33 +1672,48 @@ export function Composer({
        * to suspect the drop path. It costs one function call per drop.
        */
       handleDragLeave(event);
-      const files = Array.from(event.dataTransfer?.files ?? []);
-      if (files.length === 0) {
-        /*
-         * A DROP THAT SAID IT CARRIED FILES AND HANDED OVER NONE IS ANSWERED, NOT SWALLOWED.
-         *
-         * `types` carrying "Files" is the drag announcing files; an empty `files` is the webview
-         * failing to produce them (a file from another app it could not read, say). Staging an
-         * empty list does nothing, so the person let go of a screenshot over the box that takes
-         * screenshots and saw nothing at all, which is the report this exists for. A drag carrying
-         * no file (a link, a selection of text) is still nobody's business here.
-         */
-        if (event.dataTransfer?.types.includes("Files")) {
-          setRejected((current) => [
-            ...current,
-            {
-              id: newId(),
-              name: "Dropped file",
-              reason: UNREADABLE_DROP_REASON,
-            },
-          ]);
-        }
-        return;
-      }
-      void stageFiles(files);
+      takeDrop(event.dataTransfer);
     },
-    [handleDragLeave, stageFiles],
+    [handleDragLeave, takeDrop],
   );
+
+  /**
+   * A FILE LET GO ANYWHERE ON THE PAGE THIS BOX BELONGS TO IS ATTACHED, as Claude's is: "drag and
+   * drop the files directly into the chat window". Before, only the box itself took a drop, and the
+   * same file let go over the conversation above it was refused without a word by the app-wide
+   * guard (`useUnclaimedDropGuard`), which stands down for a drop claimed here.
+   *
+   * Native listeners on the area, because the area is the caller's element. A drop on the box
+   * itself is left to the box's own handlers below, which this listener reaches first (React's
+   * run when the event gets to the app's root), so a file is never taken twice. A dialog is drawn
+   * outside the area, so a file let go over one is not taken for the conversation behind it.
+   */
+  useEffect(() => {
+    const area = dropArea?.current;
+    if (!area) return;
+    const ours = (event: globalThis.DragEvent) => {
+      if (!event.dataTransfer?.types.includes("Files")) return false;
+      const target = event.target as Node | null;
+      return !(target && containerRef.current?.contains(target));
+    };
+    const over = (event: globalThis.DragEvent) => {
+      if (!ours(event) || !event.dataTransfer) return;
+      event.preventDefault();
+      // The cursor says before the person lets go, as the box's own `refuseDragOver` does.
+      event.dataTransfer.dropEffect = canAttachRef.current ? "copy" : "none";
+    };
+    const drop = (event: globalThis.DragEvent) => {
+      if (!ours(event)) return;
+      event.preventDefault();
+      takeDropRef.current(event.dataTransfer);
+    };
+    area.addEventListener("dragover", over);
+    area.addEventListener("drop", drop);
+    return () => {
+      area.removeEventListener("dragover", over);
+      area.removeEventListener("drop", drop);
+    };
+  }, [dropArea]);
 
   /**
    * THE DROP THIS COMPOSER CANNOT ACCEPT, CAUGHT ANYWAY — BECAUSE "NOT A DROP TARGET" IS NOT THE
@@ -1477,53 +1767,12 @@ export function Composer({
       // FIRST, AND UNCONDITIONALLY. Everything below this line is the explanation; this line is
       // the fix, and no branch of the explanation may be able to skip it.
       event.preventDefault();
-      // `?.` and `??` because a drag event can reach a handler with no `dataTransfer` — happy-dom
-      // builds one only when a test supplies it — and a throw here would be a page saved and a
-      // refusal never written down.
-      const files = Array.from(event.dataTransfer?.files ?? []);
-      if (files.length === 0) {
-        /*
-         * A dragged link, or a selection of text, or a drag from another app carrying no file.
-         * The default is still refused above — a dropped URL navigates just as a dropped file does
-         * — but there is nothing to name and nothing was attempted, so a refusal written here
-         * would be one invented for a gesture nobody made.
-         */
-        return;
-      }
-      /*
-       * CHOSEN BY WHAT IS DEAD, NOT BY WHAT IS MISSING.
-       *
-       * This asked `attachmentsEnabled` — is there a channel — and got one of the four states
-       * wrong. A composer that is BOTH `disabled` and channel-less was told "there is no
-       * conversation here yet. Send this message first, then attach to the one it opens", while
-       * the Send button beside the sentence is shut and pressing it does nothing. Advice that
-       * cannot be followed is worse than none: it sends somebody to a control that is already
-       * refusing them, and they conclude the app is broken rather than that this conversation is
-       * over.
-       *
-       * `disabled` is the question actually being answered — CAN THIS PERSON DO THE THING THE
-       * SENTENCE WILL TELL THEM TO DO. It is also the only one of the two that can be true while
-       * the other is: `canAttach` is `attachmentsEnabled && !disabled`, so reaching here means at
-       * least one is against us, and `disabled` is the one that makes the next step impossible.
-       * The three states that were already right are unchanged: a live channel-less composer still
-       * gets the "not yet" sentence, and a disabled channel still gets "can no longer take
-       * messages".
-       */
-      const reason =
-        UNACCEPTED_DROP_REASON[disabled ? "cannot-send" : "no-conversation"];
-      /*
-       * `setRejected` directly rather than through `recordRejection`, which takes the SDK's
-       * `UploadFailure` shape — a `file` plus a `message` — and would mean fabricating an upload
-       * failure for a file no upload was ever attempted for. One line per file, matching every
-       * other refusal on this composer: dropping two files on a dead channel is two files that did
-       * not arrive, and folding them into one line loses which.
-       */
-      setRejected((current) => [
-        ...current,
-        ...files.map((file) => ({ id: newId(), name: file.name, reason })),
-      ]);
+      // A dragged link, a selection of text, a drag carrying no file: refused above (a dropped
+      // URL navigates just as a dropped file does) and named nowhere, since there is no file to
+      // name. `takeDrop` says nothing for those in a box that takes no files.
+      takeDrop(event.dataTransfer ?? null);
     },
-    [disabled],
+    [takeDrop],
   );
 
   const handlePickedFiles = useCallback(
@@ -1623,6 +1872,8 @@ export function Composer({
           mimeType: stagedMimeType(attachment),
           loading: attachment.status === "uploading",
           uploadingFile: uploadingFiles.get(attachment.id),
+          // A long paste: pressing its tile puts it back in the box to edit (`editPastedText`).
+          pasted: isPastedText(attachment),
           /*
            * Warned, never refused. The server accepts the whole file and the
            * model reads its first MAX_EXTRACTED_CHARACTERS; mayBeTruncatedForModel
@@ -1659,9 +1910,32 @@ export function Composer({
   );
 
   const isBusy = pending || isSubmitting;
-  const triggers = useMemo(
-    () => buildTriggers({ agents, commands }),
-    [agents, commands],
+  /*
+   * THE TRIGGERS ARE BUILT ONCE, AND READ THE ROSTER AND THE SKILLS AS THEY ARE WHEN SOMEBODY
+   * SEARCHES.
+   *
+   * PromptArea writes `value` back into the box from an effect whose dependencies include the
+   * triggers and `onChange`, and it compares `value` with the last words it saw typed, not with the
+   * last `value`. So a new triggers array re-runs that effect with the `value` of the render that
+   * made it. Callers pass `agents` as a new array on every render (`toAgentOptions(...)` inline),
+   * and a group's box and a routine's pass `commands={[]}`, and a conversation renders again for
+   * every word of a Bot's answer as it streams in. A render that is not urgent runs its effects
+   * later. A key pressed in that gap is not in that render's `value`: the effect draws the box
+   * again with the words from before the key, and the key's own render draws the letter back with
+   * the caret in front of it. So the next letters went in front of it ("sectin … directo"), and in
+   * an empty box the whole message went before its first letter ("o with the ledger direction, but
+   * warmerG"). Triggers that do not change never re-run that effect, so only a new `value` writes
+   * the box.
+   */
+  const agentsRef = useRef(agents);
+  agentsRef.current = agents;
+  const commandsRef = useRef(commands);
+  commandsRef.current = commands;
+  const [triggers] = useState(() =>
+    buildTriggers({
+      agents: () => agentsRef.current,
+      commands: () => commandsRef.current,
+    }),
   );
   const draft = useMemo(
     () =>
@@ -1705,7 +1979,7 @@ export function Composer({
       dictation.live.session.release();
       const { segments, actions } = applyCommandChips(
         enforceSingleAgent(next),
-        commands,
+        commandsRef.current,
       );
       setValue(segments);
       // Run after the commit so an action that navigates or opens a panel is not fighting the
@@ -1714,7 +1988,9 @@ export function Composer({
         action();
       }
     },
-    [commands, dictation.live.session],
+    // Not `commands`: this is PromptArea's `onChange`, and a new one re-runs the same effect the
+    // triggers above are kept still for.
+    [dictation.live.session],
   );
 
   /**
@@ -2030,6 +2306,37 @@ export function Composer({
     payDictationCaret,
   ]);
 
+  /*
+   * THE CARET GOES ON TO THE BOX THAT TAKES THIS ONE'S PLACE. A message sent from home opens the
+   * "Picking a Bot" placeholder and then the conversation, each with a box of its own, and the
+   * caret was left behind with the box it was in: somebody who kept typing typed into nothing until
+   * they clicked the new box. ChatGPT keeps the caret in its box from the first message on, and
+   * moves typing done outside it into it. So a box that goes while it has the caret hands it on, and
+   * the next box to open takes it, busy or not, unless the person has put it somewhere else since.
+   */
+  useLayoutEffect(
+    () => () => {
+      const active = document.activeElement;
+      if (active && containerRef.current?.contains(active)) handCaretOn();
+    },
+    [],
+  );
+  /*
+   * Asked once the commit is done, not as the box is drawn: the box it replaces is drawn away in
+   * that same commit, after this one was drawn, and only then says it had the caret.
+   */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as the box opens.
+  useEffect(() => {
+    if (!takeHandedCaret() || disabled) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const editor = promptAreaRef.current;
+    if (!editor) return;
+    claimedAutoFocus.current = true;
+    editor.focus();
+    editor.setCursorToEnd();
+  }, []);
+
   /**
    * Live dictation's words land while the box has the caret: each one leaves it after the last word.
    * A box the person has left keeps its words and does not take the caret back.
@@ -2272,6 +2579,16 @@ export function Composer({
    * something refusable — and interrupting a screen reader mid-sentence to describe a button's
    * state is not what an alert is for.
    */
+  /**
+   * Where a screen reader hears what happened to a long paste: in a box that takes files, the only
+   * kind a paste becomes an attachment in. There before anything is said in it, so it is heard.
+   */
+  const pasteStatus = canAttach ? (
+    <p className="sr-only" role="status">
+      {pasteNotice}
+    </p>
+  ) : null;
+
   const tooManyStagedNotice = tooManyStaged ? (
     <p className="pb-2 text-sm text-muted-foreground" role="status">
       {tooManyStagedReason(draft.attachments.length)}
@@ -2328,9 +2645,11 @@ export function Composer({
         >
           <DictationSurface dictation={dictation} canSend={canSendRecording}>
             {filePicker}
+            {pasteStatus}
             <AttachmentStrip
               files={files}
               images={images}
+              onEdit={editPastedText}
               onRemove={discardAttachment}
             />
             {/*
@@ -2350,7 +2669,7 @@ export function Composer({
                     : COMPACT_MIN_HEIGHT_PX
                 }
                 onChange={handleChange}
-                onImagePaste={canAttach ? stagePastedImage : undefined}
+                onImagePaste={stagePastedImage}
                 onKeyDown={handleEditorKeyDown}
                 onSubmit={submitDraft}
                 placeholder={placeholder}
@@ -2437,6 +2756,7 @@ export function Composer({
           className="p-3"
         >
           {filePicker}
+          {pasteStatus}
 
           {/* One row for a one-line box: the words grow to the left of the controls. Otherwise
               this wrapper draws nothing, and the controls sit in their own row under the words. */}
@@ -2445,6 +2765,7 @@ export function Composer({
               <AttachmentStrip
                 files={files}
                 images={images}
+                onEdit={editPastedText}
                 onRemove={discardAttachment}
               />
               <div data-slot="composer-input">
@@ -2456,7 +2777,7 @@ export function Composer({
                   maxHeight={MAX_HEIGHT_PX}
                   minHeight={oneLine ? ONE_LINE_HEIGHT_PX : undefined}
                   onChange={handleChange}
-                  onImagePaste={canAttach ? stagePastedImage : undefined}
+                  onImagePaste={stagePastedImage}
                   onKeyDown={handleEditorKeyDown}
                   onSubmit={submitDraft}
                   placeholder={placeholder}
@@ -2535,6 +2856,18 @@ function isLockedChip(segment: Segment | undefined, agent: AgentOption) {
   );
 }
 
+/** What a Bot shows in the box: its chip and its line in the `@` menu. */
+function agentKey(agent: AgentOption) {
+  return [agent.id, agent.name, agent.description ?? null, agent.avatarSeed];
+}
+
+/** `value`, or the one kept before it while `key` is the same: a new object only once it says something new. */
+function useKeptWhileSame<T>(value: T, key: string): T {
+  const kept = useRef({ key, value });
+  if (kept.current.key !== key) kept.current = { key, value };
+  return kept.current.value;
+}
+
 /**
  * The words started by the locked Bot's chip: put back first wherever it went, a Backspace past the
  * start included, with a space after it for the words to follow.
@@ -2586,8 +2919,23 @@ function withMediaTypeOnly(file: File): File {
   if (mediaType === file.type) {
     return file;
   }
-  return new File([file], file.name, {
-    lastModified: file.lastModified,
-    type: mediaType,
-  });
+  return keepPastedText(
+    file,
+    new File([file], file.name, {
+      lastModified: file.lastModified,
+      type: mediaType,
+    }),
+  );
+}
+
+/**
+ * The files a paste or a drop carries (MDN, DataTransfer): its file items, or its `files` list when
+ * a browser offers a file there and not as an item. Every way of adding files reads them here.
+ */
+function filesOf(data: DataTransfer): File[] {
+  const items = Array.from(data.items ?? [])
+    .filter((item) => item.kind === "file")
+    .map((item) => item.getAsFile())
+    .filter((file): file is File => file !== null);
+  return items.length > 0 ? items : Array.from(data.files ?? []);
 }

@@ -9,6 +9,7 @@ import type {
   AuditEventPage,
   AuditQuestion,
   AuditVocabulary,
+  AuditVocabularyBotPage,
 } from "../model";
 
 export const getListAuditEventsResponseMock = (): AuditEventPage => ({
@@ -47,6 +48,28 @@ export const getGetAuditEventVocabularyResponseMock = (): AuditVocabulary => ({
     },
   ],
 });
+
+export const getListAuditVocabularyBotsResponseMock =
+  (): AuditVocabularyBotPage => ({
+    bots: [
+      {
+        id: "general-assistant-2b7c",
+        name: "General Assistant",
+        owner: {
+          id: "user_2b7c",
+          name: "Dana Reyes",
+          email: "dana@example.com",
+        },
+      },
+      {
+        id: "general-assistant-9f1e",
+        name: "General Assistant",
+        owner: { id: "user_9f1e", name: "Sam Lee", email: "sam@example.com" },
+      },
+      { id: "research-assistant", name: "Research Assistant", owner: null },
+    ],
+    nextCursor: "eyJ2IjoxLCJvIjoiZGVmYXVsdCJ9",
+  });
 
 export const getAskAuditEventsResponseMock = (): AuditAnswer => ({
   answerable: "yes",
@@ -170,6 +193,32 @@ export const getGetAuditEventVocabularyMockHandler = (
   );
 };
 
+export const getListAuditVocabularyBotsMockHandler = (
+  overrideResponse?:
+    | AuditVocabularyBotPage
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<AuditVocabularyBotPage> | AuditVocabularyBotPage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/audit-events/vocabulary/bots",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListAuditVocabularyBotsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getAskAuditEventsMockHandler = (
   overrideResponse?:
     | AuditAnswer
@@ -229,6 +278,7 @@ export const getAuditEventsMock = () => [
   getListAuditEventsMockHandler(),
   getExportAuditEventsMockHandler(),
   getGetAuditEventVocabularyMockHandler(),
+  getListAuditVocabularyBotsMockHandler(),
   getAskAuditEventsMockHandler(),
   getListDeploymentAuditEventsMockHandler(),
 ];

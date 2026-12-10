@@ -1,5 +1,5 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { reconnectPath } from "@/components/channels/stopped-connection-notice";
 import {
   IconAlertTriangle,
@@ -24,9 +24,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useCanConnectProviders } from "@/lib/ai-connection/can-connect";
+import { useConnectProviderAddress } from "@/lib/ai-connection/can-connect";
 import { connectionName } from "@/lib/ai-connection/describe";
-import { PROVIDERS_ADDRESS } from "@/lib/ai-connection/paths";
 import { providerRetired } from "@/lib/ai-connection/providers";
 import {
   canChoose,
@@ -53,6 +52,7 @@ import type {
 import { cn } from "@/lib/utils";
 import {
   AutoRow,
+  CONNECT_MORE,
   ConnectionMark,
   composerAlign,
   ManualModeChoice,
@@ -60,9 +60,6 @@ import {
   messageBox,
 } from "./model-picker-parts";
 import { SimplePicker } from "./model-picker-simple";
-
-/** The plus beside the search, and its tooltip. */
-const CONNECT_MORE = "Connect more providers";
 
 /**
  * One row of the popup: a model (on a connection, where several are connected), a thinking effort
@@ -105,13 +102,15 @@ function DefaultTag() {
 /**
  * The model a conversation's Bot answers on, and how hard it thinks, picked in the composer.
  *
- * AUTO, OR TWO WAYS TO CHOOSE, remembered by this browser (lib/models/picker-mode.ts). An Auto
+ * AUTO, OR TWO WAYS TO CHOOSE, remembered on the person's account (lib/models/picker-mode.ts). An Auto
  * switch tops either popup. On, OpenBot picks: the conversation follows the default model, the popup
  * is the switch alone, and the trigger says "Auto". Off, the choice of All models or Simplified
- * unfolds under it. Simplified is a slider of five sizes on one provider (model-picker-simple.tsx,
- * with Auto), and its trigger says the maker's mark and the size ("Large"). All models, below, is
- * every model and its efforts, and its trigger says the model and effort ("GPT-6.1 Terra · High"),
- * cut short in the composer so the send and dictation controls keep their room.
+ * unfolds under it. Simplified is a slider of five sizes on one provider, with the providers to switch
+ * between over it (model-picker-simple.tsx, with Auto), and its trigger says the maker's mark and the
+ * size ("Large"). All models, below, is every model and its efforts, and its trigger says the model
+ * and effort ("GPT-6.1 Terra · High"), cut short in the composer so the send and dictation controls
+ * keep their room. Either way the pick is the conversation's own: another conversation keeps its own,
+ * and a new one starts on the default.
  *
  * In All models the popup is searchable, because a provider's own list runs to dozens,
  * newest first as the server sends it, with OpenBot's own model marked.
@@ -306,6 +305,7 @@ export function ModelPicker({
         withAuto={offerAuto}
         catalogue={catalogue}
         className={className}
+        connectMore={connectMore}
         connections={connections}
         defaultConnection={grouped ? fallback?.id : undefined}
         disabled={disabled || saving}
@@ -356,21 +356,27 @@ export function ModelPicker({
 
 /**
  * The search over the models and, at its right end for whoever can connect another AI, a plus to
- * Settings → AI providers. Drawn inside the open popup only, so who may connect is asked when the
- * person opens the picker, not by every composer on every page. Two of the popup's grid cells
- * rather than a wrapper, since the popup styles its search as its own direct child.
+ * Settings → AI providers → Connect another AI. Drawn inside the open popup only, so who may connect
+ * is asked when the person opens the picker, not by every composer on every page. Two of the popup's
+ * grid cells rather than a wrapper, since the popup styles its search as its own direct child.
  */
 function SearchRow({
   effortsOnly,
   modelsColumn,
   offerConnect,
+  listed,
 }: {
   effortsOnly: boolean;
   modelsColumn: string;
   offerConnect: boolean;
+  /** The catalogue lists its connections: a server that keeps several. */
+  listed: boolean;
 }) {
-  const canConnect = useCanConnectProviders(offerConnect && !effortsOnly);
-  const plus = offerConnect && !effortsOnly && canConnect;
+  const address = useConnectProviderAddress(
+    offerConnect && !effortsOnly,
+    listed,
+  );
+  const plus = offerConnect && !effortsOnly && address !== null;
   return (
     <>
       <ComboboxInput
@@ -383,6 +389,7 @@ function SearchRow({
             : cn(modelsColumn, "row-start-2", plus && "mr-11!")
         }
         placeholder="Search models"
+        search
         showTrigger={false}
       />
       {plus ? (
@@ -403,7 +410,7 @@ function SearchRow({
                   modelsColumn,
                   "row-start-2 mt-2 mr-2 justify-self-end text-muted-foreground",
                 )}
-                href={PROVIDERS_ADDRESS}
+                href={address ?? undefined}
                 onMouseDown={(event) => event.preventDefault()}
               />
             }
@@ -415,6 +422,25 @@ function SearchRow({
       ) : null}
     </>
   );
+}
+
+/**
+ * On a phone, where the "Thinking" levels sit under the models, what the two share the popup's
+ * height by: how tall the models are whole (`--models-height`, however many a search or the rail
+ * leaves), and how far down the popup they start (`--above-models`, under Auto, the tabs and the
+ * search). Set on the list, which both groups are in. CSS alone can't give each up to what it holds
+ * and the rest to the other: the grid sizes a row to its content without regard to the room.
+ *
+ * Measured as the group mounts and on every render of the picker after (a search, the rail, a
+ * pick), in the commit, before the frame is drawn, so it never shows unshared. Not by a
+ * ResizeObserver: the popup it resizes is watched by the popup's own positioning, and resizing it
+ * from one observer's callback reports "ResizeObserver loop completed" as a page error.
+ */
+function shareOnPhone(group: HTMLElement | null) {
+  const list = group?.closest<HTMLElement>("[role=listbox]");
+  if (!group || !list) return;
+  list.style.setProperty("--models-height", `${group.scrollHeight}px`);
+  list.style.setProperty("--above-models", `${group.offsetTop}px`);
 }
 
 /** What the trigger says while several connections have no default and nothing is picked. */
@@ -484,6 +510,14 @@ function Picker({
   useLayoutEffect(() => {
     if (open) setAlign(showValue ? "start" : composerAlign(trigger.current));
   }, [open, showValue]);
+  /** The models' group, measured for a phone's share of the height with the levels (`shareOnPhone`). */
+  const models = useRef<HTMLDivElement | null>(null);
+  const modelsGroup = useCallback((group: HTMLDivElement | null) => {
+    models.current = group;
+    shareOnPhone(group);
+  }, []);
+  // Every render: a search, the rail or a pick changes what the group holds.
+  useLayoutEffect(() => shareOnPhone(models.current));
   /** A choice was just picked: the close it asks for puts focus in the message box. */
   const picked = useRef(false);
   /*
@@ -809,6 +843,7 @@ function Picker({
         ) : null}
         <SearchRow
           effortsOnly={effortsOnly}
+          listed={catalogue.connections !== undefined}
           modelsColumn={modelsColumn}
           offerConnect={connectMore}
         />
@@ -833,6 +868,7 @@ function Picker({
                 )}
                 items={group.items}
                 key="models"
+                ref={modelsGroup}
               >
                 <ComboboxCollection>
                   {(choice: Choice) =>
@@ -911,6 +947,16 @@ function Picker({
                         rail ? "col-start-3" : "col-start-2",
                         "row-span-2 row-start-2 border-l",
                         "max-sm:col-span-full max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-4 max-sm:border-t max-sm:border-l-0",
+                        /*
+                         * Under the models, the two share the room left under the search (S). The
+                         * models keep what they hold, up to half of it (and their own 20rem); the
+                         * levels take the rest, and scroll in it, never under their heading and
+                         * two and a half levels. Drawn whole, a model that thinks at five levels
+                         * took that room and left the models one row, in what Safari leaves a
+                         * phone over the composer. Where all of it fits, nothing scrolls.
+                         * `--above-models` and `--models-height` are measured (`shareOnPhone`).
+                         */
+                        "max-sm:max-h-[max(8.5rem,calc(var(--available-height)-var(--above-models,0px)-min(var(--models-height,0px),20rem,calc((var(--available-height)-var(--above-models,0px))/2))))] max-sm:overscroll-contain",
                       ),
                 )}
                 items={group.items}

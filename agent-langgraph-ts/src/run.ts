@@ -20,7 +20,9 @@
  *  - Gemini's thought signature on a handed-back call travels the AG-UI way: a
  *    REASONING_ENCRYPTED_VALUE on the call, and `encryptedValue` on it in the snapshot, which the
  *    caller returns unchanged with the call (https://docs.ag-ui.com/spec/draft/events/reasoning).
- *  - Every run ends with RUN_FINISHED or one RUN_ERROR (`errors.ts`).
+ *  - Every run ends with RUN_FINISHED or one RUN_ERROR (`errors.ts`), which says what the run's
+ *    model calls used as AG-UI's `usage` (one entry per provider and model, `runUsage`), where the
+ *    provider counted any.
  *  - No closing MESSAGES_SNAPSHOT. Every message a step adds is already in the caller's thread from
  *    its events (TEXT_MESSAGE_*, TOOL_CALL_*, TOOL_CALL_RESULT, REASONING_ENCRYPTED_VALUE), and a
  *    snapshot is the whole thread: each step of a long task sent the whole conversation back, N²/2
@@ -51,13 +53,22 @@
  *    only in what the model is sent, never in the thread, the events or the snapshot.
  */
 import { randomUUID } from "node:crypto";
-import type { BaseEvent, Message, RunAgentInput, Tool } from "@ag-ui/core";
+import {
+  aggregateTokenUsage,
+  type BaseEvent,
+  type Message,
+  type RunAgentInput,
+  type TokenUsage,
+  type Tool,
+  tokenUsageFromLangChainMetadata,
+} from "@ag-ui/core";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import {
   AIMessage,
   type AIMessageChunk,
   type BaseMessage,
   HumanMessage,
+  SystemMessage,
   ToolMessage,
 } from "@langchain/core/messages";
 import type { RunnableConfig } from "@langchain/core/runnables";
@@ -69,25 +80,45 @@ import {
   START,
   StateGraph,
 } from "@langchain/langgraph";
+import {
+  roomAfter,
+  smallerOutputBudget,
+  UNDER_LIMIT_SHARE,
+} from "../../shared/context-overflow.ts";
+import { cachedSummary, transcriptOf } from "../../shared/context-summary.ts";
 import { clearTriggerFor } from "../../shared/context-window.ts";
 import {
+  learnFrom,
+  type ModelAt,
+  startingFor,
+} from "../../shared/learned-window.ts";
+import {
+  CHARS_PER_TOKEN,
   clearsOnServer,
+  conversationTokens,
+  earlierSaid,
+  estimateTokens,
+  harderTrigger,
   LAST_STAGE,
+  needsEarlierMade,
+  nextStage,
   RECALL,
   recall,
   refusesContextEditing,
   roomFor,
   runContextWindow,
   stopContextEditing,
-  tooLong,
+  tooBig,
   withRecall,
 } from "./context-room.ts";
 import {
+  declinedByGateway,
   droppedConnection,
   MessageTooLongError,
   MODEL_REFUSED,
   ModelDeclinedError,
   runFailure,
+  WindowTooSmallError,
 } from "./errors.ts";
 import { forGemini, modelMessages, STANDING_ROLE_PREFIX } from "./history.ts";
 import {
@@ -104,7 +135,7 @@ import {
   type ReminderForm,
   refusesSystemReminder,
   reminderForm,
-  reminderPlaces,
+  remindersFor,
   stopSystemReminders,
   withReminders,
 } from "./progress-reminder.ts";
@@ -124,6 +155,11 @@ import {
   withCachedInstructions,
 } from "./prompt-cache.ts";
 import {
+  keysPromptCache,
+  promptCacheKey,
+  refusesPromptCacheKey,
+} from "./prompt-cache-key.ts";
+import {
   CONTINUE,
   type FailureKind,
   passingFailure,
@@ -131,6 +167,7 @@ import {
   RECONNECTED,
   RECONNECTING,
   Retries,
+  type RunMode,
 } from "./retry.ts";
 import {
   signatureOf,
@@ -173,9 +210,19 @@ export type RunContext = {
    */
   room: {
     stage: number;
-    /** Where stage 0 clears: late on the run's model's window, where the server said it. */
+    /**
+     * Where every stage clears: late on the run's model's window, where the server said it, and
+     * lowered by a refusal (`harderTrigger`).
+     */
     trigger: number;
+    /** The largest request of the turn the provider took, in tokens of conversation. */
+    accepted: number;
   };
+  /**
+   * The run's model, where it is served and on whose account, for what a provider's refusal teaches
+   * about it (shared/learned-window.ts): its window, and the answer budget it takes.
+   */
+  at: ModelAt;
   /**
    * The run asked Claude for its progress updates, so a thinking block with text is a line for the
    * person (progress-updates.ts). Otherwise thinking is never shown.
@@ -187,15 +234,30 @@ export type RunContext = {
    */
   reminder: ReminderForm | undefined;
   /**
+   * The thread's key for OpenAI's prompt cache, sent on every call of the run (prompt-cache-key.ts),
+   * or undefined where the model's address does not take it or refused it.
+   */
+  cacheKey?: string | undefined;
+  /**
    * Whether a step whose model call failed for a passing reason is asked again here (`retry.ts`):
    * always, but for a run the server retries itself (`openbotSendOnce`).
    */
   retries: boolean;
   /**
+   * Whether anybody watches the run: one nobody watches (a routine, a task) waits out a provider's
+   * longer wait (`forwardedProps.openbotUnattended`, `shared/model-retry.ts`).
+   */
+  mode: RunMode;
+  /**
    * A try that broke while it was writing a call was asked again: the half-written call is in the
    * caller's thread, and the run ends with a MESSAGES_SNAPSHOT that holds only what the step made.
    */
   brokeMidCall: boolean;
+  /**
+   * What each of this run's model calls used, as the provider counted it (`usage_metadata`), for the
+   * run's own RUN_FINISHED or RUN_ERROR (`runUsage`).
+   */
+  usage: TokenUsage[];
   log: Pick<Console, "warn" | "error">;
 };
 
@@ -206,19 +268,30 @@ export type RunContext = {
  * the first request of 293 of them. A new message from the person starts the thread at 0 again.
  * Held for the most recent threads only; a thread forgotten starts at 0, as every run once did.
  */
-const stages = new Map<string, number>();
+const stages = new Map<string, RunContext["room"]>();
 const MOST_THREADS = 1_000;
 
-function startingStage(input: RunAgentInput): number {
+/**
+ * Where a run starts: the stage its thread's turn last needed, and the trigger that stage lowered
+ * (`harderTrigger`), never above the run's own.
+ */
+function startingRoom(
+  input: RunAgentInput,
+  trigger: number,
+): RunContext["room"] {
   const latest = input.messages?.at(-1);
-  if (!input.threadId || !latest || latest.role === "user") return 0;
-  return stages.get(input.threadId) ?? 0;
+  if (!input.threadId || !latest || latest.role === "user")
+    return { stage: 0, trigger, accepted: 0 };
+  const kept = stages.get(input.threadId);
+  return kept
+    ? { ...kept, trigger: Math.min(kept.trigger, trigger) }
+    : { stage: 0, trigger, accepted: 0 };
 }
 
-function keepStage(threadId: string, stage: number): void {
+function keepStage(threadId: string, room: RunContext["room"]): void {
   if (!threadId) return;
   stages.delete(threadId);
-  if (stage > 0) stages.set(threadId, stage);
+  if (room.stage > 0 || room.accepted > 0) stages.set(threadId, { ...room });
   if (stages.size > MOST_THREADS) {
     const oldest = stages.keys().next().value;
     if (oldest !== undefined) stages.delete(oldest);
@@ -268,25 +341,73 @@ type Slot = {
   signature?: string;
 };
 
-/** Whether the model declined to answer, in its provider's way of saying so. */
-function declined(message: AIMessageChunk): string | undefined {
+/**
+ * Whether the model declined to answer, in its provider's way of saying so, with what it said about
+ * why. Undefined for an answer it gave.
+ *
+ * - Anthropic: `stop_reason: "refusal"` with `stop_details` (`category`, `explanation`), on the
+ *   response on a whole answer and on the `message_delta` on a streamed one, which LangChain keeps
+ *   in `additional_kwargs` (https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/handle-streaming-refusals).
+ *   A refusal can come after part of an answer, which Anthropic says to discard: the words are
+ *   never the message, the decline is.
+ * - OpenAI: `finish_reason: "content_filter"` (Chat Completions) or an answer left incomplete for
+ *   `content_filter` (Responses), its filter stopping the answer; or `refusal` content, the model's
+ *   own words declining.
+ * - Gemini: a safety stop (`SAFETY`, `PROHIBITED_CONTENT`, `BLOCKLIST`, `SPII`).
+ */
+function declined(
+  message: AIMessageChunk,
+  model: string | undefined,
+): ModelDeclinedError | undefined {
   const metadata = (message.response_metadata ?? {}) as Record<string, unknown>;
   const kwargs = (message.additional_kwargs ?? {}) as Record<string, unknown>;
-  const said = message.text;
-  // Anthropic's stop reason: in the response metadata on a whole answer, in additional_kwargs on a
-  // streamed one.
-  if (metadata.stop_reason === "refusal" || kwargs.stop_reason === "refusal")
-    return said || "Claude declined to answer this request.";
+  const named = (metadata.model ?? metadata.model_name ?? model) as unknown;
+  const which = typeof named === "string" && named ? { model: named } : {};
+  if (metadata.stop_reason === "refusal" || kwargs.stop_reason === "refusal") {
+    const details = (kwargs.stop_details ?? metadata.stop_details) as
+      | { category?: unknown; explanation?: unknown }
+      | null
+      | undefined;
+    const category =
+      typeof details?.category === "string" ? details.category : undefined;
+    const explanation =
+      typeof details?.explanation === "string"
+        ? details.explanation
+        : undefined;
+    return new ModelDeclinedError(
+      explanation
+        ? `Claude declined to answer this request. ${explanation}`
+        : "Claude declined to answer this request.",
+      { ...which, category, explanation },
+    );
+  }
+  const finish = metadata.finishReason ?? metadata.finish_reason;
+  // Chat Completions' finish reason, or the Responses API's answer left incomplete by the filter.
+  const incomplete = (
+    metadata.incomplete_details as { reason?: unknown } | null | undefined
+  )?.reason;
+  if (finish === "content_filter" || incomplete === "content_filter")
+    return new ModelDeclinedError(
+      "The model's content filter stopped this answer.",
+      { ...which, category: "content_filter" },
+    );
   const refusal = (
     message.additional_kwargs as { refusal?: unknown } | undefined
   )?.refusal;
-  if (typeof refusal === "string" && refusal.trim()) return refusal.trim();
-  const finish = metadata.finishReason ?? metadata.finish_reason;
+  if (typeof refusal === "string" && refusal.trim())
+    return new ModelDeclinedError(refusal.trim(), {
+      ...which,
+      category: "refusal",
+      explanation: refusal.trim(),
+    });
   if (
     typeof finish === "string" &&
     /^(SAFETY|PROHIBITED_CONTENT|BLOCKLIST|SPII)$/.test(finish)
   )
-    return said || "Gemini declined to answer this request.";
+    return new ModelDeclinedError("Gemini declined to answer this request.", {
+      ...which,
+      category: "safety",
+    });
   return undefined;
 }
 
@@ -362,7 +483,11 @@ async function streamStep(
   // it was written: before the call it introduces.
   const words = run.progressUpdates ? new ProgressWords() : undefined;
   try {
-    const stream = await model.stream(messages, { signal: run.signal });
+    const stream = await model.stream(messages, {
+      signal: run.signal,
+      // LangChain's OpenAI clients send it as `prompt_cache_key`, on Responses and Chat Completions.
+      ...(run.cacheKey ? ({ promptCacheKey: run.cacheKey } as object) : {}),
+    });
     for await (const chunk of stream as AsyncIterable<AIMessageChunk>) {
       answering();
       whole = whole ? whole.concat(chunk) : chunk;
@@ -373,9 +498,11 @@ async function streamStep(
     carry.unfinished = [...slots.values()]
       .filter((slot) => slot.started && slot.id)
       .map((slot) => slot.id as string);
-    throw error;
+    // OpenBot's model gateway saying the model declined: a refusal, never a failure to ask again.
+    throw declinedByGateway(error) ?? error;
   }
   answering();
+  if (whole) counted(run, whole);
   if (carry.textOpen)
     run.emit({ type: "TEXT_MESSAGE_END", messageId } as BaseEvent);
   if (!whole) return new AIMessage({ id: messageId, content: before });
@@ -426,8 +553,8 @@ async function streamStep(
 
   /** The step as the thread keeps it, once its answer is whole. */
   function answered(whole: AIMessageChunk): AIMessage {
-    const refusal = declined(whole);
-    if (refusal) throw new ModelDeclinedError(refusal);
+    const refusal = declined(whole, modelName(run.model));
+    if (refusal) throw refusal;
 
     const ordered = [...slots.values()].sort((a, b) => a.index - b.index);
     const parsed = whole.tool_calls ?? [];
@@ -503,6 +630,52 @@ async function streamStep(
       ...(whole.usage_metadata ? { usage_metadata: whole.usage_metadata } : {}),
     });
   }
+}
+
+/** The model a chat model was built for, by its provider's name, where it has one. */
+function modelName(model: BaseChatModel): string | undefined {
+  const named =
+    (model as { model?: unknown }).model ??
+    (model as { modelName?: unknown }).modelName;
+  return typeof named === "string" && named ? named : undefined;
+}
+
+/**
+ * One model call's usage, kept for the run's end: the provider's own counts as LangChain gives them
+ * (`usage_metadata`, which counts cache reads and writes inside the input, as AG-UI does), with the
+ * provider and the model the answer named. A call whose provider said nothing adds nothing.
+ */
+function counted(run: RunContext, whole: AIMessageChunk): void {
+  const metadata = (whole.response_metadata ?? {}) as {
+    model?: unknown;
+    model_name?: unknown;
+  };
+  // The model the answer named, else the one this run's model was asked for (Claude's stream names
+  // it only on `message_start`, which LangChain does not keep on the answer).
+  const named =
+    metadata.model ??
+    metadata.model_name ??
+    (run.model as { model?: unknown }).model;
+  let provider: string | undefined;
+  try {
+    provider = run.model._llmType();
+  } catch {
+    // No name: the entry goes without one.
+  }
+  const entry = tokenUsageFromLangChainMetadata(whole.usage_metadata, {
+    ...(provider ? { provider } : {}),
+    ...(typeof named === "string" && named ? { model: named } : {}),
+  });
+  if (entry) run.usage.push(entry);
+}
+
+/**
+ * A run's `usage` for its RUN_FINISHED or RUN_ERROR, as AG-UI 1.0 defines it: one entry per provider
+ * and model, summed over the run's calls (https://docs.ag-ui.com/spec/draft/events/lifecycle). None
+ * where no call reported any, never zeros.
+ */
+function runUsage(usage: readonly TokenUsage[]): { usage?: TokenUsage[] } {
+  return usage.length > 0 ? { usage: aggregateTokenUsage([...usage]) } : {};
 }
 
 /** Blocks a provider puts first in an answer, which a carried-on step's earlier words go after. */
@@ -599,14 +772,15 @@ async function answer(state: StateType, config: RunnableConfig) {
   const offered = boundTools(run.tools);
   const toolChars = JSON.stringify(offered).length;
   // Read from the run's own thread, before anything is cleared for room: where a silent stretch
-  // ends, the model is reminded to say a line (progress-reminder.ts).
+  // ends, the model is reminded to say a line, and where its plan has gone stale, to tick it
+  // (progress-reminder.ts).
   const places = run.reminder
-    ? reminderPlaces(state.messages, (message) =>
+    ? remindersFor(state.messages, (message) =>
         saidLine(message, run.progressUpdates),
       )
-    : [];
+    : new Map<number, string>();
   // This step's tries, and what it has put on the person's screen across them (`retry.ts`).
-  const tries = new Retries();
+  const tries = new Retries(run.mode);
   const carry: Carry = {
     messageId: randomUUID(),
     textOpen: false,
@@ -614,7 +788,44 @@ async function answer(state: StateType, config: RunnableConfig) {
     unfinished: [],
     reconnecting: false,
   };
+  /*
+   * On a model whose window a refusal named, a request that its stage's clearing leaves past that
+   * window goes straight to a harder stage, summarized if need be, as Claude Code compacts at a
+   * window it knows, rather than refused first. FOUND IN THE END-TO-END RUN: each run of a long
+   * turn on a 62,000-token model was refused once before it was made to fit.
+   */
+  const knownWindow = startingFor(run.at, undefined).window;
+  if (
+    knownWindow !== undefined &&
+    run.room.stage < LAST_STAGE &&
+    !(run.room.stage === 0 && clearsOnServer(run.model)) &&
+    conversationTokens(
+      roomFor(state.messages, {
+        stage: run.room.stage,
+        clearsOnServer: false,
+        extraChars: toolChars,
+        trigger: run.room.trigger,
+      }),
+      toolChars,
+    ) > knownWindow
+  )
+    run.room.stage = nextStage(
+      state.messages,
+      run.room.stage,
+      run.room.trigger,
+      toolChars,
+      knownWindow,
+    );
   for (;;) {
+    // A hard stage gives up what was said before the person's latest message for its summary, made
+    // by the run's own model once and then the same words on every later step (context-summary.ts).
+    const summary = needsEarlierMade(state.messages, {
+      stage: run.room.stage,
+      trigger: run.room.trigger,
+      extraChars: toolChars,
+    })
+      ? await summaryFor(state.messages, run)
+      : undefined;
     // Only what this call sends is cleared: the run's own thread stays whole, for recall and for
     // the snapshot it hands back.
     const room = roomFor(state.messages, {
@@ -622,6 +833,7 @@ async function answer(state: StateType, config: RunnableConfig) {
       clearsOnServer: clearsOnServer(run.model),
       extraChars: toolChars,
       trigger: run.room.trigger,
+      ...(summary ? { summary } : {}),
     });
     const sent = run.reminder
       ? withReminders(room, places, run.reminder)
@@ -654,6 +866,13 @@ async function answer(state: StateType, config: RunnableConfig) {
       : messages;
     try {
       const message = await streamStep(model, asked, run, carry);
+      // The provider took this request: its window is at least this big. Not on Anthropic's own
+      // clearing, whose request goes whole and is cleared on Anthropic's side.
+      if (!(run.room.stage === 0 && clearsOnServer(run.model)))
+        run.room.accepted = Math.max(
+          run.room.accepted,
+          conversationTokens(room, toolChars),
+        );
       if (tries.count > 0)
         run.log.warn(
           JSON.stringify({
@@ -666,7 +885,18 @@ async function answer(state: StateType, config: RunnableConfig) {
       if (run.signal?.aborted) throw error;
       // A passing failure (a dropped connection, a server error, an overload, a passing 429): the
       // step is asked again after a wait, and the person sees "Reconnecting…" meanwhile.
-      const passing = run.retries ? passingFailure(error) : undefined;
+      /*
+       * Not a try that broke while it was writing a call. Claude Code doesn't re-run a request once a
+       * tool call has started; it keeps what was completed and continues the turn
+       * (code.claude.com/docs/en/errors, "Automatic retries"), and so does the built-in Bot
+       * (server `model-retry.ts`). The run ends here and the server carries it on from where it was,
+       * once, with the call left out (`run-carry-on.ts`). Asked again here instead, a call that broke
+       * the same way every time took ten tries and two and a half minutes before that carry-on: found
+       * in the live provider-errors journey, 2026-12-10.
+       */
+      const writingCall = carry.unfinished.length > 0;
+      const passing =
+        run.retries && !writingCall ? passingFailure(error) : undefined;
       const next = passing ? tries.next(passing) : undefined;
       if (passing && next) {
         await reconnect(run, carry, passing.kind, next, error);
@@ -690,6 +920,12 @@ async function answer(state: StateType, config: RunnableConfig) {
         stopPromptCache(run.model);
         continue;
       }
+      // One that does not take OpenAI's prompt cache key: asked as before, with no key.
+      if (run.cacheKey && refusesPromptCacheKey(error)) {
+        run.log.warn(JSON.stringify({ type: "prompt-cache-key-refused" }));
+        run.cacheKey = undefined;
+        continue;
+      }
       // One that does not take Claude's progress updates: asked as before, with no lines.
       if (run.progressUpdates && refusesProgressUpdates(error)) {
         stopProgressUpdates(run.model);
@@ -699,19 +935,169 @@ async function answer(state: StateType, config: RunnableConfig) {
       // One that does not take a system message mid-thread: reminded in the person's turn instead.
       if (
         run.reminder === "system" &&
-        places.length > 0 &&
+        places.size > 0 &&
         refusesSystemReminder(error)
       ) {
         stopSystemReminders(run.model);
         run.reminder = "turn";
         continue;
       }
-      const words = tooLong(error);
-      if (words === undefined) throw error;
-      // Everything earlier is already cleared and cut: what is too long is the latest message.
+      const found = tooBig(error);
+      if (found === undefined) throw error;
+      const { words, overflow } = found;
+      // The limit it named is this model's, for every later run on it too (learned-window.ts).
+      learnFrom(run.at, overflow);
+      // The answer's budget is what is over: asked again at once with a smaller one, as Claude
+      // Code retries "with a reduced max_tokens" (context-overflow.ts).
+      const budget = smallerOutputBudget(overflow, outputBudgetOf(run.model));
+      if (budget !== undefined) {
+        setOutputBudget(run.model, budget);
+        run.log.warn(JSON.stringify({ type: "output-budget-lowered", budget }));
+        continue;
+      }
+      // What every request carries, as the provider counted it against our count: past the limit,
+      // no room made can fit it, and the run says so now instead of clearing harder three times.
+      const sentCount = conversationTokens(room, toolChars);
+      // Our count of the whole request, to read the provider's against; not where Anthropic
+      // cleared the request on its side before it counted.
+      const clearedThere = run.room.stage === 0 && clearsOnServer(run.model);
+      const after = roomAfter(
+        overflow,
+        sentCount,
+        toolChars / CHARS_PER_TOKEN,
+        clearedThere ? undefined : estimateTokens(room, toolChars),
+      );
+      if (after && !after.fits) {
+        run.log.warn(
+          JSON.stringify({
+            type: "context-cannot-fit",
+            limit: after.window,
+            fixed: after.fixed,
+            perMinute: overflow.perMinute === true,
+          }),
+        );
+        throw new WindowTooSmallError(words);
+      }
+      // Everything earlier is already cleared and summarized: what is too long is the latest message.
       if (run.room.stage >= LAST_STAGE) throw new MessageTooLongError(words);
-      run.room.stage += 1;
+      // Past the largest request taken (or a quarter of this one), held from here on
+      // (context-room.ts); with the provider's numbers, under the room they leave, but never below
+      // a request this turn has already had taken.
+      const harder = harderTrigger(
+        run.room.trigger,
+        sentCount,
+        run.room.accepted,
+      );
+      run.room.trigger =
+        after?.conversation !== undefined
+          ? Math.min(
+              run.room.trigger,
+              Math.max(
+                Math.floor(after.conversation),
+                run.room.accepted > 0 ? harder : 0,
+              ),
+            )
+          : harder;
+      // Straight to summarizing where clearing old tool results can't make it fit.
+      run.room.stage = nextStage(
+        state.messages,
+        run.room.stage,
+        run.room.trigger,
+        toolChars,
+        after?.conversation !== undefined
+          ? after.conversation / UNDER_LIMIT_SHARE
+          : undefined,
+      );
+      run.log.warn(
+        JSON.stringify({
+          type: "context-cleared-harder",
+          stage: run.room.stage,
+          trigger: run.room.trigger,
+          ...(after ? { limit: after.window } : {}),
+        }),
+      );
     }
+  }
+}
+
+/** The answer budget the model is asked with, where one is set. */
+function outputBudgetOf(model: BaseChatModel): number | undefined {
+  const fields = model as {
+    maxTokens?: unknown;
+    params?: { maxOutputTokens?: unknown };
+  };
+  const value =
+    model instanceof ChatGoogle
+      ? fields.params?.maxOutputTokens
+      : fields.maxTokens;
+  return typeof value === "number" && value > 0 ? value : undefined;
+}
+
+/** Ask the model for at most `budget` tokens of answer from here on. */
+function setOutputBudget(model: BaseChatModel, budget: number): void {
+  if (model instanceof ChatGoogle) {
+    const fields = model as unknown as { params?: Record<string, unknown> };
+    if (fields.params) fields.params.maxOutputTokens = budget;
+    return;
+  }
+  (model as { maxTokens?: number }).maxTokens = budget;
+}
+
+/**
+ * The summary of what was said before the person's latest message, made by the run's own model, or
+ * undefined where it couldn't be made: the stage then cuts each earlier message to its start, as
+ * before. Its usage is the run's, like any of its calls.
+ */
+async function summaryFor(
+  messages: readonly BaseMessage[],
+  run: RunContext,
+): Promise<string | undefined> {
+  const transcript = transcriptOf(earlierSaid(messages));
+  if (!transcript.trim()) return undefined;
+  try {
+    return await cachedSummary(
+      transcript,
+      async (instructions, text) => {
+        // Streamed, as every step is: the way every provider and OpenBot's gateway answer this engine.
+        let reply: AIMessageChunk | undefined;
+        for await (const chunk of await run.model.stream(
+          [
+            new SystemMessage({ content: instructions }),
+            new HumanMessage({ content: text }),
+          ],
+          { signal: run.signal },
+        ))
+          reply = reply ? reply.concat(chunk) : chunk;
+        if (!reply) return "";
+        counted(run, reply);
+        const content = reply.content as unknown;
+        return typeof content === "string"
+          ? content
+          : Array.isArray(content)
+            ? content
+                .map((part) =>
+                  part && typeof part === "object" && "text" in part
+                    ? String((part as { text?: unknown }).text ?? "")
+                    : "",
+                )
+                .join("")
+            : "";
+      },
+      // The summarizer is sent its instructions and the earlier part alone: the model's window is
+      // its room, where a refusal or the server said it.
+      startingFor(run.at, undefined).window ??
+        Math.max(run.room.trigger, 25_000),
+    );
+  } catch (error) {
+    if (run.signal?.aborted) throw error;
+    const link = error as { name?: unknown };
+    run.log.warn(
+      JSON.stringify({
+        type: "context-summary-failed",
+        error: typeof link?.name === "string" ? link.name : typeof error,
+      }),
+    );
+    return undefined;
   }
 }
 
@@ -940,26 +1326,52 @@ export async function runAgent(
     threadId: input.threadId,
     runId: input.runId,
   } as BaseEvent);
+  // Every call's usage, said on the run's own end however it ends.
+  const usage: TokenUsage[] = [];
 
   try {
     const model = (options.makeModel ?? chatModel)(choice, env);
     const offered = input.tools ?? [];
+    // What earlier refusals taught about this model: its window and the answer budget it takes.
+    const served = failureContext(env, choice);
+    const named = (model as { model?: unknown }).model;
+    const at: ModelAt = {
+      where: served.baseUrl ?? served.provider,
+      model:
+        choice.model || (typeof named === "string" ? named : "") || "default",
+      // The account a per-minute cap belongs to: the organization behind OpenBot's gateway (whose
+      // run token is new every run), else the key this engine calls with.
+      credential:
+        choice.organization ??
+        (env.OPENAI_API_KEY?.trim() || env.ANTHROPIC_API_KEY?.trim()),
+    };
+    const starting = startingFor(at, choice.contextWindow);
+    const asked = outputBudgetOf(model);
+    if (
+      starting.outputBudget !== undefined &&
+      (asked === undefined || starting.outputBudget < asked)
+    )
+      setOutputBudget(model, starting.outputBudget);
     const run: RunContext = {
+      at,
       // A Bot with tools can read back a result cleared to make room (context-room.ts).
       tools: withRecall(offered),
       model,
       emit,
       signal: options.signal,
       retries: !choice.sendOnce,
+      mode: props.openbotUnattended === true ? "unattended" : "attended",
       brokeMidCall: false,
+      usage,
       log,
       answersRecall: !offered.some((tool) => tool.name === RECALL),
-      room: {
-        stage: startingStage(input),
-        trigger: clearTriggerFor(choice.contextWindow),
-      },
+      room: startingRoom(input, clearTriggerFor(starting.window)),
       progressUpdates: showsProgressUpdates(model),
       reminder: reminderForm(model),
+      // Every step and turn of the thread under one key, where the address takes it.
+      ...(input.threadId && keysPromptCache(model, choice.route, env)
+        ? { cacheKey: promptCacheKey(input.threadId) }
+        : {}),
     };
     const thread = modelMessages(input.messages ?? [], input.context ?? []);
     const final = await graph.invoke(
@@ -973,7 +1385,7 @@ export async function runAgent(
         signal: options.signal,
       },
     );
-    keepStage(input.threadId, run.room.stage);
+    keepStage(input.threadId, run.room);
     // No MESSAGES_SNAPSHOT: the step's events already built every message it added, in the
     // caller's thread (see the module comment). But for a step asked again after a try that broke
     // while it was writing a call: that call is in the caller's thread, half written, and only a
@@ -998,6 +1410,7 @@ export async function runAgent(
       ...(pending.length
         ? { outcome: { type: "success", pendingToolCallIds: pending } }
         : {}),
+      ...runUsage(usage),
     } as BaseEvent);
   } catch (error) {
     if (options.signal?.aborted) return;
@@ -1012,9 +1425,16 @@ export async function runAgent(
       type: "RUN_ERROR",
       message: failure.message,
       ...(failure.code ? { code: failure.code } : {}),
-      ...(failure.category
-        ? { metadata: { errorCategory: failure.category } }
+      ...(failure.category || failure.metadata
+        ? {
+            metadata: {
+              ...(failure.category ? { errorCategory: failure.category } : {}),
+              ...failure.metadata,
+            },
+          }
         : {}),
+      // What the calls before the failure used, counted the same way.
+      ...runUsage(usage),
     } as BaseEvent);
   }
 }

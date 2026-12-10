@@ -347,31 +347,32 @@ function orb(page: Page, name: string): Locator {
 
 type Rgb = [number, number, number];
 
-/** CSS pixels of the surface round an orb that are screenshotted with it: past the far arc. */
+/** CSS pixels of the surface round an orb that are screenshotted with it. */
 const MARGIN = 7;
 
 /**
  * Where on a 24px orb to look, as an angle clockwise from twelve o'clock and a distance from the
- * orb's middle, in CSS pixels. The orb's edge is 12 out; the near arc's line runs from 14.25 to
- * 15.25 and the far one's from 17.25 to 17.75, each over a sweep centred at about twenty past ten
- * (310°). Where they were, at half past one (45°), and the orb's other sides are bare.
+ * orb's middle, in CSS pixels. The orb's edge is 12 out. The bold rim is a ring inside it, about 2.4
+ * deep at the lower right (135°) and 0.8 at the upper left (315°), so at 10.6 out it is the rim at the
+ * lower right and still the orb's own paint at the upper left. Past the edge, all round, the surface.
  */
 const POINTS = {
-  near: [310, 14.75],
-  far: [310, 17.5],
-  gap: [310, 13.1],
-  between: [310, 16.25],
-  upperRight: [45, 14.75],
-  right: [90, 14.75],
-  below: [180, 14.75],
-  lowerRight: [135, 14.75],
+  heavy: [135, 10.6],
+  light: [315, 10.6],
+  inner: [135, 7],
+  out0: [0, 13.6],
+  out90: [90, 13.6],
+  out135: [135, 13.6],
+  out180: [180, 13.6],
+  out270: [270, 13.6],
+  out315: [315, 13.6],
   surface: [270, 18.5],
 } as const;
 
 /**
  * What is drawn on and around one Bot's orb, at `POINTS`, in the screenshot's own pixels, decoded
- * by the browser itself; and the color its arcs are drawn in (`--bot-orb-call`), as the browser
- * paints it.
+ * by the browser itself; and the color a waiting orb's rim is drawn in (`--bot-orb-bold`), as the
+ * browser paints it (transparent on an orb that has none).
  */
 async function around(page: Page, target: Locator) {
   const box = await target.boundingBox();
@@ -384,11 +385,11 @@ async function around(page: Page, target: Locator) {
       height: box.height + 2 * MARGIN,
     },
   });
-  // The arcs' color with every variable in it filled in, then as a color the canvas takes.
-  const call = await target.evaluate((element) => {
+  // The rim's color with every variable in it filled in, then as a color the canvas takes.
+  const ink = await target.evaluate((element) => {
     const probe = document.createElement("span");
     probe.style.color = getComputedStyle(element)
-      .getPropertyValue("--bot-orb-call")
+      .getPropertyValue("--bot-orb-bold")
       .trim();
     document.body.append(probe);
     const color = getComputedStyle(probe).color;
@@ -396,7 +397,7 @@ async function around(page: Page, target: Locator) {
     return color;
   });
   return page.evaluate(
-    async ({ base64, margin, size, call, points }) => {
+    async ({ base64, margin, size, ink, points }) => {
       const image = new Image();
       image.src = `data:image/png;base64,${base64}`;
       await image.decode();
@@ -420,11 +421,11 @@ async function around(page: Page, target: Locator) {
         ).data;
         return [data[0], data[1], data[2]] as [number, number, number];
       };
-      context.fillStyle = call;
+      context.fillStyle = ink;
       context.fillRect(0, 0, 1, 1);
       const painted = context.getImageData(0, 0, 1, 1).data;
       return {
-        call: [painted[0], painted[1], painted[2]] as [number, number, number],
+        ink: [painted[0], painted[1], painted[2]] as [number, number, number],
         ...(Object.fromEntries(
           Object.entries(points).map(([key, point]) => [key, at(point)]),
         ) as Record<keyof typeof points, [number, number, number]>),
@@ -434,7 +435,7 @@ async function around(page: Page, target: Locator) {
       base64: png.toString("base64"),
       margin: MARGIN,
       size: box.width,
-      call,
+      ink,
       points: POINTS,
     },
   );
@@ -443,26 +444,19 @@ async function around(page: Page, target: Locator) {
 const distance = (a: Rgb, b: Rgb) =>
   Math.max(...a.map((value, index) => Math.abs(value - (b[index] ?? 0))));
 
-/** WCAG's contrast ratio between two colors. */
-function contrast(a: Rgb, b: Rgb): number {
-  const luminance = ([r, g, b]: Rgb) => {
-    const [lr, lg, lb] = [r, g, b].map((value) => {
-      const c = value / 255;
-      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * (lr ?? 0) + 0.7152 * (lg ?? 0) + 0.0722 * (lb ?? 0);
-  };
-  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
-}
-
 /** Whether a pixel is the surface the row is drawn on, nothing over it. */
 const bareAt = (seen: Rgb, surface: Rgb) => distance(seen, surface) <= 12;
 
+/** Nothing past the orb's edge, all the way round. */
+const insideOnly = (seen: Awaited<ReturnType<typeof around>>) =>
+  (["out0", "out90", "out135", "out180", "out270", "out315"] as const).every(
+    (point) => bareAt(seen[point], seen.surface),
+  );
+
 /**
- * How a waiting Bot's orb reads: the near arc in its own color, standing out from the surface; the
- * far one drawn too, a shade fainter; the surface between them, between arc and orb, and all round
- * the rest of the orb.
+ * How a waiting Bot's orb reads: bolded, its edge inked in the rim's color at the lower right, where
+ * the rim is heaviest, but not as deep in at the upper left, where it is thin; standing out from the
+ * orb's own paint inside it; and nothing past the orb.
  */
 async function calling(
   page: Page,
@@ -470,43 +464,35 @@ async function calling(
   target: Locator = orb(page, name),
 ) {
   const seen = await around(page, target);
-  if (process.env.ORB_ARCS_DEBUG)
-    console.log(name, JSON.stringify(seen), contrast(seen.near, seen.surface));
   return {
     name,
-    near: distance(seen.near, seen.call) <= 24,
-    far:
-      !bareAt(seen.far, seen.surface) &&
-      contrast(seen.far, seen.surface) < contrast(seen.near, seen.surface),
-    clear: bareAt(seen.gap, seen.surface) && bareAt(seen.between, seen.surface),
-    upperLeft:
-      bareAt(seen.upperRight, seen.surface) &&
-      bareAt(seen.right, seen.surface) &&
-      bareAt(seen.below, seen.surface) &&
-      bareAt(seen.lowerRight, seen.surface),
-    standsOut: contrast(seen.near, seen.surface) >= STANDS_OUT,
+    rim: distance(seen.heavy, seen.ink) <= 28,
+    heavier: distance(seen.light, seen.ink) > 28,
+    inside: insideOnly(seen),
+    standsOut: distance(seen.heavy, seen.inner) >= STANDS_OUT,
   };
 }
 
 /**
- * The contrast the near arc keeps with the surface, on an orb of every color, in either theme. In
- * dark every color clears 7; in light the pale ones are lowest, yellow at 1.8 and orange at 2.1,
- * under the 3 that WCAG asks of a graphic. What waits on the person is said in words too, to a screen
- * reader, in the Bots panel.
+ * How far the rim's color is from the orb's own paint just inside it, on an orb of every color, in
+ * either theme, as the largest difference in one channel. In light the rim is darker, 58 or more;
+ * in dark it is the orb's hue, less deep and richer, 48 or more, but for the sky orb in WebKit, 33:
+ * WebKit paints that orb's lower right a deep blue already, and the rim still reads there as an edge
+ * next to Docs, the same orb with nothing new.
  */
-const STANDS_OUT = 1.75;
+const STANDS_OUT = 30;
 
-/** How a Bot's orb reads with nothing waiting: the surface all round it, no arcs. */
+/** How a Bot's orb reads with nothing waiting: no rim drawn, and nothing past the orb. */
 async function bare(
   page: Page,
   name: string,
   target: Locator = orb(page, name),
 ) {
   const seen = await around(page, target);
-  return {
-    name,
-    arcs: bareAt(seen.near, seen.surface) && bareAt(seen.far, seen.surface),
-  };
+  const layer = await target.evaluate(
+    (element) => getComputedStyle(element, "::before").content,
+  );
+  return { name, rimless: layer === "none" && insideOnly(seen) };
 }
 
 const THEMES = ["light", "dark"] as const;
@@ -538,10 +524,9 @@ describe.skipIf(!asked)(
                 engine,
                 theme,
                 name: bot.name,
-                near: true,
-                far: true,
-                clear: true,
-                upperLeft: true,
+                rim: true,
+                heavier: true,
+                inside: true,
                 standsOut: true,
               });
             }
@@ -549,7 +534,7 @@ describe.skipIf(!asked)(
               engine,
               theme,
               name: "Docs",
-              arcs: true,
+              rimless: true,
             });
             // The orb is the sign now: no row has a dot of warning.
             const dots = await panel(page)
@@ -575,13 +560,12 @@ describe.skipIf(!asked)(
     }, 120_000);
 
     /*
-     * Opening a Bot answers nothing that waits on the person, so its arcs stay while it is open. Its
-     * conversations under it have no orb of their own, so the unread one says it with the same arcs,
-     * coming out of its title at the first letter's upper-left corner, in the dot's color:
-     * clear of the letter (a W, square at its top-left, the closest a letter comes), of the Bot's
-     * guide line and of the row above, and standing out from the surface.
+     * Opening a Bot answers nothing that waits on the person, so its bold rim stays while it is open.
+     * Its conversations under it have no orb of their own, so the unread one says it with its bold
+     * title alone, as the Bot's bold name does above it: no dot at the row's end, and nothing drawn
+     * before the title, between it and the Bot's guide line.
      */
-    test("the arcs stay while the Bot is open and after it closes; its unread conversation under it has the arcs at its title's corner", async () => {
+    test("the bold rim stays while the Bot is open and after it closes; its unread conversation under it has a bold title and nothing else", async () => {
       for (const [engine, browser] of engines) {
         for (const theme of THEMES) {
           const page = await open(browser, { theme });
@@ -604,133 +588,78 @@ describe.skipIf(!asked)(
               engine,
               theme,
               name: "Research",
-              near: true,
-              far: true,
-              clear: true,
-              upperLeft: true,
+              rim: true,
+              heavier: true,
+              inside: true,
               standsOut: true,
             });
             const rows = panel(page).locator(
               '[data-slot="bot-conversation-row"]',
             );
             const row = rows.filter({ hasText: "Which vendors to shortlist" });
-            // From the guide line to past the title's first letters, and from a little above the row
-            // to the title's foot, in CSS pixels.
             const where = await row.evaluate((row) => {
-              const title = row.querySelector("[data-slot=unread-arcs] + span");
+              const title = row.querySelector<HTMLElement>("span[title]");
               const guide = row.closest(".border-l");
               if (!title || !guide) return null;
               const t = title.getBoundingClientRect();
               return {
+                weight: Number(getComputedStyle(title).fontWeight),
                 titleLeft: t.left,
                 guideLeft: guide.getBoundingClientRect().left,
-                rowTop: row.getBoundingClientRect().top,
+                top: row.getBoundingClientRect().top,
                 bottom: t.bottom,
               };
             });
             if (!where) throw new Error("no row");
-            const ABOVE = 4;
-            const clip = {
-              x: where.guideLeft + 1,
-              y: where.rowTop - ABOVE,
-              width: where.titleLeft + 16 - (where.guideLeft + 1),
-              height: where.bottom - (where.rowTop - ABOVE),
-            };
-            // The arcs' ink is what changes when they are hidden; the title's is what is left.
-            const arcs = row.locator(".waiting-arcs-left");
-            const drawn = await page.screenshot({ clip });
-            await arcs.evaluate((each) => {
-              (each as HTMLElement).style.visibility = "hidden";
-            });
-            const bare = await page.screenshot({ clip });
-            await arcs.evaluate((each) => {
-              (each as HTMLElement).style.visibility = "";
-            });
-            const ink = await page.evaluate(
-              async ({ shots, theme, width }) => {
-                const pixels = async (base64: string) => {
-                  const image = new Image();
-                  image.src = `data:image/png;base64,${base64}`;
-                  await image.decode();
-                  const canvas = document.createElement("canvas");
-                  canvas.width = image.naturalWidth;
-                  canvas.height = image.naturalHeight;
-                  const context = canvas.getContext("2d");
-                  if (!context) throw new Error("no 2d context");
-                  context.drawImage(image, 0, 0);
-                  return context.getImageData(
-                    0,
-                    0,
-                    canvas.width,
-                    canvas.height,
-                  );
-                };
-                const [drawn, bare] = await Promise.all(shots.map(pixels));
-                if (!drawn || !bare) throw new Error("no shots");
-                const scale = drawn.width / width;
-                const level = (data: Uint8ClampedArray, at: number) =>
-                  ((data[at] ?? 0) +
-                    (data[at + 1] ?? 0) +
-                    (data[at + 2] ?? 0)) /
-                  3;
-                const surface = level(bare.data, 0);
-                const arcs: [number, number][] = [];
-                const text: [number, number][] = [];
-                let best = surface;
-                for (let y = 0; y < drawn.height; y++)
-                  for (let x = 0; x < drawn.width; x++) {
-                    const at = (y * drawn.width + x) * 4;
-                    const with_ = level(drawn.data, at);
-                    const without = level(bare.data, at);
-                    if (Math.abs(with_ - without) >= 40) {
-                      arcs.push([x, y]);
-                      best =
-                        theme === "light"
-                          ? Math.min(best, with_)
-                          : Math.max(best, with_);
-                    }
-                    if (Math.abs(without - surface) >= 40) text.push([x, y]);
-                  }
-                let first = Infinity;
-                let top = Infinity;
-                let nearest = Infinity;
-                for (const [x, y] of arcs) {
-                  first = Math.min(first, x / scale);
-                  top = Math.min(top, y / scale);
-                  for (const [u, v] of text)
-                    nearest = Math.min(
-                      nearest,
-                      Math.hypot(x - u, y - v) / scale,
-                    );
-                }
-                return { count: arcs.length, first, top, nearest, best };
+            // Between the Bot's guide line and the title, from the row's top to the title's foot.
+            const gutter = await page.screenshot({
+              clip: {
+                x: where.guideLeft + 1,
+                y: where.top,
+                width: where.titleLeft - (where.guideLeft + 1),
+                height: where.bottom - where.top,
               },
-              {
-                shots: [drawn, bare].map((shot) => shot.toString("base64")),
-                theme,
-                width: clip.width,
-              },
-            );
+            });
+            const drawn = await page.evaluate(async (base64) => {
+              const image = new Image();
+              image.src = `data:image/png;base64,${base64}`;
+              await image.decode();
+              const canvas = document.createElement("canvas");
+              canvas.width = image.naturalWidth;
+              canvas.height = image.naturalHeight;
+              const context = canvas.getContext("2d");
+              if (!context) throw new Error("no 2d context");
+              context.drawImage(image, 0, 0);
+              const { data } = context.getImageData(
+                0,
+                0,
+                canvas.width,
+                canvas.height,
+              );
+              let count = 0;
+              for (let at = 0; at < data.length; at += 4)
+                if (
+                  Math.max(
+                    Math.abs((data[at] ?? 0) - (data[0] ?? 0)),
+                    Math.abs((data[at + 1] ?? 0) - (data[1] ?? 0)),
+                    Math.abs((data[at + 2] ?? 0) - (data[2] ?? 0)),
+                  ) >= 40
+                )
+                  count++;
+              return count;
+            }, gutter.toString("base64"));
             expect({
               engine,
               theme,
               dots: await rows.locator('[data-slot="unread-dot"]').count(),
-              arcs: await rows.locator('[data-slot="unread-arcs"]').count(),
-              drawn: ink.count > 0,
-              clearOfGuide: ink.first >= 1,
-              inItsRow: ink.top >= ABOVE,
-              clearOfTitle: ink.nearest >= 1,
-              inked: theme === "light" ? ink.best < 90 : ink.best > 165,
+              bold: where.weight >= 600,
+              beforeTheTitle: drawn,
             }).toEqual({
               engine,
               theme,
               dots: 0,
-              arcs: 1,
-              drawn: true,
-              clearOfGuide: true,
-              inItsRow: true,
-              clearOfTitle: true,
-              inked: true,
+              bold: true,
+              beforeTheTitle: 0,
             });
 
             await research.getByRole("button", { name: /^Research/ }).click();
@@ -747,10 +676,9 @@ describe.skipIf(!asked)(
               engine,
               theme,
               name: "Research",
-              near: true,
-              far: true,
-              clear: true,
-              upperLeft: true,
+              rim: true,
+              heavier: true,
+              inside: true,
               standsOut: true,
             });
           } finally {
@@ -802,10 +730,9 @@ describe.skipIf(!asked)(
               engine,
               theme,
               name: "Research",
-              near: true,
-              far: true,
-              clear: true,
-              upperLeft: true,
+              rim: true,
+              heavier: true,
+              inside: true,
               standsOut: true,
             });
             expect({
@@ -816,7 +743,7 @@ describe.skipIf(!asked)(
                 "Docs",
                 row("Where the style guide lives").locator(".bot-orb"),
               )),
-            }).toEqual({ engine, theme, name: "Docs", arcs: true });
+            }).toEqual({ engine, theme, name: "Docs", rimless: true });
             const dots = await conversations
               .locator('[data-slot="unread-dot"]')
               .count();
@@ -957,8 +884,8 @@ describe.skipIf(!asked)(
       }
     }, 120_000);
 
-    /* The arcs come in once, as the state comes, and nothing about them repeats. */
-    test("the arcs arrive once, fading in and settling out from the orb; under reduced motion they only fade; nothing about them loops", async () => {
+    /* The rim comes in once, as the state comes, and nothing about it repeats. */
+    test("the bold rim fades in once; under reduced motion it is simply there; nothing about it loops", async () => {
       for (const [engine, browser] of engines) {
         for (const reducedMotion of ["no-preference", "reduce"] as const) {
           const page = await open(browser, { reducedMotion });
@@ -978,22 +905,23 @@ describe.skipIf(!asked)(
             expect({ engine, reducedMotion, ...moves }).toEqual({
               engine,
               reducedMotion,
-              transitions:
-                reducedMotion === "reduce"
-                  ? ["opacity"]
-                  : ["opacity", "transform"],
+              transitions: reducedMotion === "reduce" ? ["all"] : ["opacity"],
               looping: 0,
             });
-            // At rest the layer the arcs are drawn on is the orb's own box: nothing of it reaches
-            // past the orb, where a scroller would scroll to it.
-            const rest = await orb(page, "Docs").evaluate((element) => {
-              const layer = getComputedStyle(element, "::before");
-              return [layer.top, layer.right, layer.bottom, layer.left];
+            // Its layer is the orb's own box: nothing of it reaches past the orb, where a scroller
+            // would scroll to it. An orb with nothing waiting has no layer at all.
+            const layer = await orb(page, "Research").evaluate((element) => {
+              const style = getComputedStyle(element, "::before");
+              return [style.top, style.right, style.bottom, style.left];
             });
-            expect({ engine, reducedMotion, rest }).toEqual({
+            const docs = await orb(page, "Docs").evaluate(
+              (element) => getComputedStyle(element, "::before").content,
+            );
+            expect({ engine, reducedMotion, layer, docs }).toEqual({
               engine,
               reducedMotion,
-              rest: ["0px", "0px", "0px", "0px"],
+              layer: ["0px", "0px", "0px", "0px"],
+              docs: "none",
             });
           } finally {
             await page.close();

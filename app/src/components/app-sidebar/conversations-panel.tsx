@@ -1,4 +1,8 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
@@ -10,11 +14,8 @@ import {
 } from "react";
 import { IconMessagePlus, IconSearch } from "@/components/icons";
 import { SectionPanel } from "@/components/layout/section-panel";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   SidebarContent,
   SidebarGroup,
@@ -25,10 +26,13 @@ import {
 import { untitledLine } from "@/lib/channels/label";
 import {
   type ChannelSummary,
+  CONVERSATION_MAX_PAGES,
+  channelKeys,
   channelListQueryOptions,
   channelSearchInfiniteQueryOptions,
   isChannelSearchable,
   normalizeChannelSearch,
+  rosterWindow,
   routineSpokeLast,
 } from "@/lib/channels/queries";
 import { loadFailure } from "@/lib/load-failure";
@@ -47,11 +51,16 @@ import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { Channel } from "./channel";
 import { ChannelPagination } from "./channel-pagination";
+import { rosterItems, VirtualRoster } from "./virtual-roster";
 
 /**
- * Cap layout animation because `layout` measures every animated row on each reorder.
+ * Cap layout animation because `layout` measures every animated row on each reorder. Past it the
+ * roster is virtualized too (`VirtualRoster`).
  */
 const MAX_ANIMATED_ROWS = 60;
+
+/** No conversations loaded yet, as one array so a render with none hands nothing new on. */
+const NO_CHANNELS: ChannelSummary[] = [];
 
 /**
  * The loaded roster, narrowed to what the person typed.
@@ -195,12 +204,19 @@ function ChannelRow({
   emphasis,
   view,
   delegating,
+  enter = true,
 }: {
   channel: ChannelSummary;
   animateOrder: boolean;
   emphasis: MessageListEmphasis;
   view: ConversationView;
   delegating: readonly string[];
+  /**
+   * Whether the row fades in as it mounts. In the drawn-in-full roster `AnimatePresence` decides
+   * (rows there from the start don't); in the virtualized one a row mounts each time it is scrolled
+   * to, so only a conversation that just arrived does.
+   */
+  enter?: boolean;
 }) {
   const shouldReduceMotion = useReducedMotion();
   // Whether this row is unread, as a boolean, for the same reason `Channel` computes `isOpen`
@@ -213,10 +229,14 @@ function ChannelRow({
   return (
     <motion.div
       animate={{ opacity: 1, transform: "translateY(0px)" }}
-      initial={{
-        opacity: 0,
-        transform: shouldReduceMotion ? "none" : "translateY(-8px)",
-      }}
+      initial={
+        enter
+          ? {
+              opacity: 0,
+              transform: shouldReduceMotion ? "none" : "translateY(-8px)",
+            }
+          : false
+      }
       exit={{ opacity: 0 }}
       layout={animateOrder && !shouldReduceMotion ? "position" : false}
       transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
@@ -236,8 +256,10 @@ function ChannelRow({
         }
         pinned={channel.pinned}
         canRename={channel.canRename ?? false}
+        task={channel.task === true}
         unread={unread}
         routine={routineSpokeLast(channel)}
+        importedFrom={channel.importedFrom?.sourceName}
         // A turn running, work the conversation waits on (a hop, a routine), or a task it handed out.
         busy={isWorking(channel, delegating)}
         status={workStatus(channel, delegating) ?? undefined}
@@ -407,7 +429,35 @@ function RosterGroup({
 export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
   const emphasis = useMessageListEmphasis();
   const [view] = useConversationView();
-  const channels = useInfiniteQuery(channelListQueryOptions());
+  /*
+   * The one place that keeps a bounded number of pages (`maxPages`): this roster draws a place for
+   * every page it lets go of and reads it again when scrolled back to (virtual-roster.tsx). Every
+   * other reader of the list asks without it, and so never lets go of the top.
+   */
+  const channels = useInfiniteQuery({
+    ...channelListQueryOptions(),
+    maxPages: CONVERSATION_MAX_PAGES,
+    select: rosterWindow,
+  });
+  const roster = channels.data;
+  const queryClient = useQueryClient();
+  /*
+   * Let go of the top and then closed (another skin, or a frame without this panel): the list is put
+   * back to its first page, so nothing that reads it as "newest first" (the command menu's Recent,
+   * a skin's own roster) finds it starting a thousand conversations down.
+   */
+  const heldTop = useRef(true);
+  heldTop.current = roster?.top ?? true;
+  useEffect(
+    () => () => {
+      if (!heldTop.current)
+        void queryClient.resetQueries({
+          queryKey: channelKeys.list(),
+          exact: true,
+        });
+    },
+    [queryClient],
+  );
   const delegating =
     useQuery(delegatingConversationsQueryOptions()).data ?? NONE_DELEGATING;
   const [search, setSearch] = useState("");
@@ -436,10 +486,29 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
     scrollRoot.current.scrollTop = rosterScroll.current;
     rosterScroll.current = null;
   }, [searching]);
-  const visibleChannels = pinnedFirst(channels.data ?? []);
+  const loaded = roster?.channels ?? NO_CHANNELS;
+  const visibleChannels = pinnedFirst(loaded);
   const pinned = visibleChannels.filter((channel) => channel.pinned);
   const recents = visibleChannels.filter((channel) => !channel.pinned);
-  const animateOrder = (channels.data?.length ?? 0) <= MAX_ANIMATED_ROWS;
+  const animateOrder = loaded.length <= MAX_ANIMATED_ROWS;
+  /*
+   * DRAWN IN FULL WHILE SHORT, VIRTUALIZED ONCE LONG. Up to MAX_ANIMATED_ROWS rows the roster is
+   * drawn as it always was, so a conversation spoken in still glides to the top. Past that (a second
+   * page loaded), or with the top let go of, only the rows in sight are drawn (`VirtualRoster`).
+   */
+  const virtualized = roster !== undefined && (!roster.top || !animateOrder);
+  // How many were pinned when the top was last held, so their places stay when it is let go of.
+  const pinnedAtTop = useRef(0);
+  if (roster?.top) pinnedAtTop.current = pinned.length;
+  /*
+   * Which conversations were loaded when the roster last drew, so a row the virtualizer mounts as it
+   * scrolls into sight doesn't fade in as if it were new: only one that just arrived does.
+   */
+  const drawn = useRef<Set<string> | null>(null);
+  const before = drawn.current;
+  useEffect(() => {
+    drawn.current = new Set(loaded.map((channel) => channel.id));
+  }, [loaded]);
 
   const rows = { animateOrder, emphasis, view, delegating };
   return (
@@ -475,20 +544,20 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
         <SidebarMenu>
           <SidebarGroup className="gap-px pt-0">
             <SidebarMenuItem>
-              <InputGroup className="bg-background text-sm rounded-lg h-9">
-                <InputGroupInput
-                  aria-label="Search conversations"
-                  aria-describedby={
-                    searching ? "conversation-search-scope" : undefined
-                  }
-                  onChange={(event) => changeSearch(event.target.value)}
-                  placeholder="Search…"
-                  value={search}
-                />
+              <SearchInput
+                aria-label="Search conversations"
+                aria-describedby={
+                  searching ? "conversation-search-scope" : undefined
+                }
+                className="bg-background text-sm rounded-lg h-9"
+                onChange={(event) => changeSearch(event.target.value)}
+                placeholder="Search…"
+                value={search}
+              >
                 <InputGroupAddon>
                   <IconSearch />
                 </InputGroupAddon>
-              </InputGroup>
+              </SearchInput>
             </SidebarMenuItem>
             {/*
              * What is searched, said while somebody types: names and the recent lines the rows
@@ -523,7 +592,7 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
              * and quotes it back (see SearchResults). Told "you don't have channels yet" while
              * holding a typo, a person reads their conversations as gone.
              */}
-            {channels.data?.length === 0 ? (
+            {roster?.top && loaded.length === 0 ? (
               <div className="py-4">
                 {/*
                  * Narrow at the sides (`px-2`, where `Empty` has 24px), so the panel at its
@@ -539,18 +608,49 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
                 </Empty>
               </div>
             ) : null}
-            {pinned.length > 0 ? (
-              <RosterGroup label="Pinned" channels={pinned} {...rows} />
-            ) : null}
-            {recents.length > 0 || channels.hasNextPage ? (
-              <RosterGroup label="Recents" channels={recents} {...rows}>
-                <ChannelPagination
-                  query={channels}
-                  scrollRoot={scrollRoot}
-                  searching={false}
-                />
-              </RosterGroup>
-            ) : null}
+            {virtualized && roster ? (
+              <VirtualRoster
+                items={rosterItems(
+                  roster,
+                  pinnedAtTop.current,
+                  channels.hasNextPage,
+                  pinnedFirst,
+                )}
+                paging={channels}
+                renderMore={() => (
+                  <ChannelPagination
+                    query={channels}
+                    scrollRoot={scrollRoot}
+                    searching={false}
+                  />
+                )}
+                renderRow={(channel) => (
+                  <ChannelRow
+                    channel={channel}
+                    {...rows}
+                    animateOrder={false}
+                    enter={before !== null && !before.has(channel.id)}
+                  />
+                )}
+                scrollRoot={scrollRoot}
+                view={view}
+              />
+            ) : (
+              <>
+                {pinned.length > 0 ? (
+                  <RosterGroup label="Pinned" channels={pinned} {...rows} />
+                ) : null}
+                {recents.length > 0 || channels.hasNextPage ? (
+                  <RosterGroup label="Recents" channels={recents} {...rows}>
+                    <ChannelPagination
+                      query={channels}
+                      scrollRoot={scrollRoot}
+                      searching={false}
+                    />
+                  </RosterGroup>
+                ) : null}
+              </>
+            )}
           </>
         )}
       </SidebarContent>

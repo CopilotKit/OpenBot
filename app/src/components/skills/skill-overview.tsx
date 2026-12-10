@@ -1,7 +1,8 @@
 import { appKey } from "@openbot/shared/audit-filters";
 import { RESEARCH_ROLES } from "@openbot/shared/research";
 import { useQuery } from "@tanstack/react-query";
-import { IconTool } from "@/components/icons";
+import { IconFile, IconFileText, IconTool } from "@/components/icons";
+import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
   appVendorLogo,
   appVendorMark,
@@ -10,27 +11,81 @@ import {
 } from "@/components/plugins/plugin-logo";
 import { toolTitle } from "@/components/skills/skill-tools";
 import { Card, CardTitle } from "@/components/ui/card";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
+import { Separator } from "@/components/ui/separator";
 import { appsQueryOptions } from "@/lib/apps/queries";
-import type { Skill } from "@/lib/skills/queries";
+import { fileSize } from "@/lib/computers/sent-file";
+import { toolName } from "@/lib/plugins/tool-words";
+import { type Skill, skillFiles, skillOrigin } from "@/lib/skills/queries";
 
 /**
  * The grey line under a skill's name: who made it, and the command that runs it. Only what the API
  * gives: a skill has an owner and a slug, and no date it was last changed.
  */
 export function skillByline(
-  skill: Pick<Skill, "ownerUserId" | "slug">,
+  skill: Pick<Skill, "ownerUserId" | "slug" | "importedFrom">,
   me: string | undefined,
   edition: "team" | "personal",
 ): string {
+  // Said as the row's mark says it on the Skills page: Written, Uploaded or Imported.
+  const made = {
+    written: "Written",
+    uploaded: "Uploaded",
+    imported: "Imported",
+  }[skillOrigin(skill)];
   const who =
     skill.ownerUserId === null
       ? edition === "personal"
-        ? "Written for every Bot"
-        : "Written by an admin for everyone"
+        ? `${made} for every Bot`
+        : `${made} by an admin for everyone`
       : skill.ownerUserId === me
-        ? "Written by you"
-        : "Written by someone in your organization";
+        ? `${made} by you`
+        : `${made} by someone in your organization`;
   return `${who} · /${skill.slug}`;
+}
+
+/**
+ * The files an uploaded or imported skill came with, SKILL.md first, each with its size. Read-only
+ * rows: the files are changed by uploading the skill again. Nothing for a skill written here.
+ */
+export function SkillFiles({ skill }: { skill: Skill }) {
+  const files = skillFiles(skill);
+  if (files.length === 0) return null;
+  return (
+    <PageSection
+      description={`Bots that use this skill find these files on their computer in skills/${skill.slug}/.`}
+      title="Files"
+    >
+      <PageRows>
+        {files.map((file, index) => (
+          <div key={file.path}>
+            {index > 0 ? <Separator /> : null}
+            <Item size="sm">
+              <ItemMedia variant="icon">
+                {file.path === "SKILL.md" ? <IconFileText /> : <IconFile />}
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle className="line-clamp-none break-all">
+                  {file.path}
+                </ItemTitle>
+              </ItemContent>
+              <ItemActions>
+                <span className="text-muted-foreground text-sm tabular-nums">
+                  {fileSize(file.bytes)}
+                </span>
+              </ItemActions>
+            </Item>
+          </div>
+        ))}
+      </PageRows>
+    </PageSection>
+  );
 }
 
 type ToolGroup = { title: string; tools: string[] };
@@ -58,15 +113,17 @@ function toolGroups(
       each.tools.some((tool) => tool.ref === ref),
     );
     const tool = app?.tools.find((each) => each.ref === ref);
+    const split = ref.indexOf("/");
+    const key = split === -1 ? ref : ref.slice(0, split);
+    // In the words every list of an app's tools uses: "Send email", not "GMAIL SEND EMAIL".
     if (app && tool) {
-      add(connected, app.title, toolTitle(tool.name));
+      add(connected, app.title, toolName(key, tool.name));
       continue;
     }
-    const split = ref.indexOf("/");
     add(
       missing,
-      toolTitle(split === -1 ? ref : ref.slice(0, split)),
-      split === -1 ? "" : toolTitle(ref.slice(split + 1)),
+      toolTitle(key),
+      split === -1 ? "" : toolName(key, ref.slice(split + 1)),
     );
   }
   const list = (groups: Map<string, string[]>) =>

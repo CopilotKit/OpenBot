@@ -1,3 +1,4 @@
+import { botLinkPath } from "@openbot/shared/bot-link";
 import {
   mutationOptions,
   type QueryClient,
@@ -19,6 +20,9 @@ import {
   unpublishTeamBot,
 } from "@/lib/api/generated/team-bots/team-bots";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { appAccessKeys } from "@/lib/app-access/queries";
+import { inBackground } from "@/lib/in-background";
+import { currentOrganizationId } from "@/lib/organizations/current";
 import { sharedUseKeys } from "@/lib/plugins/shared-use";
 
 /**
@@ -60,17 +64,39 @@ export function teamBotsQueryOptions() {
   });
 }
 
-/** Where a teammate starts a private chat with a Team Bot; what "Copy link" copies. */
-export function teamBotLink(botId: string, origin = window.location.origin) {
-  return `${origin}/channel/new?agent=${encodeURIComponent(botId)}`;
+/**
+ * Where a teammate starts a private chat with a Team Bot; what "Copy link" copies. On this OpenBot's
+ * own web address (`usePublicAppAddress`), or a path where it has none. It names the organization the
+ * Bot is in, the one being worked in (@openbot/shared/bot-link), so it opens there for somebody
+ * working in another of theirs.
+ */
+export function teamBotLink(botId: string, origin: string | null) {
+  return `${origin ?? ""}${botLinkPath(botId, currentOrganizationId())}`;
 }
 
-/** Any change to who can see a Bot changes the roster too. */
+/**
+ * Any change to who can see a Bot changes the roster too. Read again behind the screen: the write is
+ * done when the server answers, and its answer is already in the list ({@link withTeamBot}).
+ */
 const refresh = (queryClient: QueryClient) =>
-  Promise.all([
+  inBackground(
     queryClient.invalidateQueries({ queryKey: teamBotKeys.all }),
     queryClient.invalidateQueries({ queryKey: agentKeys.all }),
-  ]);
+  );
+
+/**
+ * The published Bot as the server answered it, in its place in the list or added to it, so the
+ * Sharing screen says who it reaches when the dialog closes. Never before: who can use a Bot is
+ * drawn once the server has changed it.
+ */
+const withTeamBot = (queryClient: QueryClient, teamBot: TeamBot) =>
+  queryClient.setQueryData<TeamBot[]>(teamBotKeys.all, (teamBots) =>
+    teamBots?.some((entry) => entry.botId === teamBot.botId)
+      ? teamBots.map((entry) =>
+          entry.botId === teamBot.botId ? teamBot : entry,
+        )
+      : teamBots && [...teamBots, teamBot],
+  );
 
 export function publishTeamBotMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -84,17 +110,21 @@ export function publishTeamBotMutationOptions(queryClient: QueryClient) {
       teams: string[];
     }) => {
       const { botId, ...publication } = input;
-      await publishTeamBot(organizationId(), botId, publication, once(), {
-        fallback: "The Bot could not be published.",
-      });
+      return (
+        await publishTeamBot(organizationId(), botId, publication, once(), {
+          fallback: "The Bot could not be published.",
+        })
+      ).teamBot;
     },
+    onSuccess: (teamBot) => withTeamBot(queryClient, teamBot),
     /* Publishing can widen who reaches a shared app, so the request inbox may now hold a
      * fresh one (or SharedAppNotice's own query may need to drop a request it just resolved). */
-    onSettled: () =>
-      Promise.all([
-        refresh(queryClient),
+    onSettled: () => {
+      refresh(queryClient);
+      inBackground(
         queryClient.invalidateQueries({ queryKey: sharedUseKeys.requests() }),
-      ]),
+      );
+    },
   });
 }
 
@@ -105,6 +135,11 @@ export function unpublishTeamBotMutationOptions(queryClient: QueryClient) {
         fallback: "The Bot could not be unpublished.",
       });
     },
+    // Unpublished once the server says so: until then people can still reach it, and its row says so.
+    onSuccess: (_answer, botId) =>
+      queryClient.setQueryData<TeamBot[]>(teamBotKeys.all, (teamBots) =>
+        teamBots?.filter((teamBot) => teamBot.botId !== botId),
+      ),
     onSettled: () => refresh(queryClient),
   });
 }
@@ -116,10 +151,46 @@ export function assignTeamBotMutationOptions(queryClient: QueryClient) {
       group: string;
       remove?: boolean;
     }) => {
-      const write = input.remove ? unassignTeamBot : assignTeamBot;
-      await write(organizationId(), input.botId, input.group, once(), {
-        fallback: "The assignment could not be saved.",
-      });
+      const options = { fallback: "The assignment could not be saved." };
+      if (input.remove) {
+        await unassignTeamBot(
+          organizationId(),
+          input.botId,
+          input.group,
+          once(),
+          options,
+        );
+        return undefined;
+      }
+      return (
+        await assignTeamBot(
+          organizationId(),
+          input.botId,
+          input.group,
+          once(),
+          options,
+        )
+      ).teamBot;
+    },
+    /*
+     * An assignment is drawn from the server's answer; a removed one leaves its list once the server
+     * has removed it.
+     */
+    onSuccess: (teamBot, input) => {
+      if (teamBot) withTeamBot(queryClient, teamBot);
+      else
+        queryClient.setQueryData<TeamBot[]>(teamBotKeys.all, (teamBots) =>
+          teamBots?.map((entry) =>
+            entry.botId === input.botId && entry.assignedGroups
+              ? {
+                  ...entry,
+                  assignedGroups: entry.assignedGroups.filter(
+                    (group) => group !== input.group,
+                  ),
+                }
+              : entry,
+          ),
+        );
     },
     onSettled: () => refresh(queryClient),
   });
@@ -127,8 +198,17 @@ export function assignTeamBotMutationOptions(queryClient: QueryClient) {
 
 export type TeamBotConsentDecision = TeamBotConsentAnswerDecision;
 
-export function teamBotConsentMutationOptions() {
+/**
+ * A yes or a no, or forgetting them, changes whether a shared Bot's app asks first (`asksFirst` on
+ * every app read), on the Bot's page and on any card. Read again behind the screen, whichever of
+ * the three places the answer was given in.
+ */
+const refreshAppAccess = (queryClient: QueryClient) =>
+  inBackground(queryClient.invalidateQueries({ queryKey: appAccessKeys.all }));
+
+export function teamBotConsentMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
+    onSettled: () => refreshAppAccess(queryClient),
     mutationFn: async (input: {
       botId: string;
       serverId: string;
@@ -145,8 +225,9 @@ export function teamBotConsentMutationOptions() {
   });
 }
 
-export function clearTeamBotConsentsMutationOptions() {
+export function clearTeamBotConsentsMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
+    onSettled: () => refreshAppAccess(queryClient),
     mutationFn: async () => {
       await clearTeamBotConsents(organizationId(), "me", once(), {
         fallback: "Your connector preferences could not be cleared.",
