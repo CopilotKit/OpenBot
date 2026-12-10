@@ -39,6 +39,8 @@ import {
 import { queryClient } from "@/query-client";
 import { CALLS as ADMIN_CALLS } from "./settings-tool-cards-admin.calls";
 import { CALLS as AUTHORING_CALLS } from "./settings-tool-cards-authoring.calls";
+import { CHIEF_OF_STAFF_CALLS } from "./settings-tool-cards-chief-of-staff.calls";
+import { HISTORY_CALLS } from "./settings-tool-cards-history-sync.calls";
 import { CALLS as BOTS_CALLS } from "./settings-tool-cards-bots.calls";
 import DOCS_ANSWERS from "./settings-tool-cards-docs.answers.json";
 import { CALLS as GOVERNANCE_CALLS } from "./settings-tool-cards-governance.calls";
@@ -227,6 +229,75 @@ const GOAL_DELETED = {
  * shapes those use.
  */
 const MORE_ANSWERS: { tool: string; result: string }[] = [
+  // Usage: the shape settings-tool-cards-usage.fixture.tsx draws (a page that renders on import).
+  {
+    tool: "get_usage",
+    result: read(
+      {
+        kind: "usage",
+        action: "mine",
+        range: "30d",
+        from: "2026-11-10",
+        to: "2026-12-09",
+        interval: "day",
+        groupBy: "bot",
+        people: 1,
+        totals: {
+          requests: 80,
+          unreportedRequests: 0,
+          inputTokens: 1_000,
+          cacheReadTokens: 2_000,
+          cacheWriteTokens: 300,
+          outputTokens: 400,
+          reasoningTokens: 50,
+          totalTokens: 3_700,
+        },
+        periods: [
+          {
+            start: "2026-12-09",
+            totalTokens: 3_700,
+            groups: [{ key: "bot-scout", totalTokens: 3_700 }],
+            otherTokens: 0,
+          },
+        ],
+        groups: [
+          {
+            key: "bot-scout",
+            name: "Scout",
+            email: null,
+            provider: null,
+            people: 1,
+            requests: 80,
+            unreportedRequests: 0,
+            inputTokens: 3_300,
+            outputTokens: 400,
+            totalTokens: 3_700,
+          },
+        ],
+        next: null,
+        notes: ["Days are UTC."],
+        screens: [
+          { label: "Usage", path: "/settings/usage?range=30d&groupBy=bot" },
+        ],
+      },
+      "connector result",
+    ),
+  },
+  // Moving a conversation: the offer offer-conversation-move-card.test.tsx draws.
+  {
+    tool: "offer_conversation_move",
+    result: read({
+      note: "Nothing has moved.",
+      conversationId: "c-move",
+      from: { id: "inbox", name: "Inbox" },
+      suggested: { id: "sales", name: "Sales Bot" },
+      bots: [
+        { id: "sales", name: "Sales Bot", title: null },
+        { id: "research", name: "Research Desk", title: null },
+      ],
+      total: 2,
+    }),
+  },
   {
     tool: "get_my_settings",
     result: read({
@@ -438,6 +509,11 @@ const CARD_ANSWERS: { name: string; result: string }[] = [
     ...ORG_CALLS,
     ...MINE_CALLS,
     ...AUTHORING_CALLS,
+    ...HISTORY_CALLS,
+    ...CHIEF_OF_STAFF_CALLS.map((call) => ({
+      ...call,
+      tool: "manage_chief_of_staff",
+    })),
   ].flatMap((call) =>
     call.state === "done" && call.result
       ? [{ tool: call.tool as string, result: call.result }]
@@ -628,7 +704,9 @@ async function drawnCard(name: string, result: string | undefined) {
       node.getAttribute("data-state"),
     ),
     alerts: view.container.querySelectorAll('[role="alert"]').length,
-    text: view.container.textContent,
+    // React's own ids (`useId`, as a chart's style names its container) differ from one render
+    // to the next; nothing a note changes.
+    text: (view.container.textContent ?? "").replace(/_r_[a-z0-9]+_/g, "_r_"),
   };
   view.unmount();
   queryClient.clear();
