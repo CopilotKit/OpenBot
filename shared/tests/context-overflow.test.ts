@@ -107,6 +107,12 @@ describe("a provider saying the request is too big", () => {
         "Prompt contains 40000 tokens and 0 draft tokens, too large for model with 32768 maximum context length",
       ),
     ).toMatchObject({ part: "input", limit: 32768 });
+    // Claude Code, passed on by a Claude plan's harness.
+    expect(
+      readOverflow(
+        "Prompt is too long · the request is ~210345 tokens (limit 200000) but this conversation is only ~1203 tokens",
+      ),
+    ).toMatchObject({ part: "input", limit: 200000, requested: 210345 });
   });
 
   test("the answer's budget, where that is what is over", () => {

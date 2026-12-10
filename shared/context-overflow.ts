@@ -179,6 +179,17 @@ const READERS: readonly Reader[] = [
       input: num(found[2]),
     }),
   },
+  // Claude Code, which a Claude plan's harness passes on: "Prompt is too long · the request is
+  // ~210345 tokens (limit 200000) but this conversation is only ~1203 tokens".
+  {
+    test: /the request is ~([\d,]+) tokens \(limit ([\d,]+)\)/i,
+    read: (found) => ({
+      part: "input",
+      requested: num(found[1]),
+      input: num(found[1]),
+      limit: num(found[2]),
+    }),
+  },
   // Anthropic: "prompt is too long: 1008027 tokens > 1000000 maximum". Cloud's logs.
   {
     test: /prompt is too long: ([\d,]+) tokens > ([\d,]+) maximum/i,
