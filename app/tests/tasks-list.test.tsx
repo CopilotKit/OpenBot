@@ -24,6 +24,7 @@ import type {
   TaskListEntry,
   TaskListPage,
 } from "@/lib/api/generated/model";
+import { groupTasksList } from "@/lib/tasks-list/groups";
 import { queryClient } from "@/query-client";
 import { problemResponse, type SentRequest, sentRequest } from "./bots-api";
 import { ORGANIZATION_PATH } from "./schedules-api";
@@ -172,9 +173,9 @@ test("the Bots page's strip says how many things need you, the first by name, an
   expect(strip.getAttribute("href")).toBe("/chief-of-staff/tasks");
   // The Now count says what can't wait, in the scheme's color for what needs the person.
   expect(within(strip).getByText("1 now").className).toContain("bg-warning/10");
-  // The first two by name, ranked as the list ranks them, then how many more.
+  // The first by name, as the list ranks them, then how many more: one plus two is the three above.
   expect(strip.querySelector("[data-slot=item-description]")?.textContent).toBe(
-    "Send the Acme renewal · Pick a venue · and 1 more",
+    "Send the Acme renewal · and 2 more",
   );
 });
 
@@ -246,6 +247,20 @@ const BRIEF: MorningBrief = {
       speed: "today",
       bots: [SUPPORT],
       firstStep: null,
+      current: entry({
+        id: "task:3",
+        title: "Refund the three duplicate charges",
+        state: "being_handled",
+        bots: [SUPPORT],
+      }),
+    },
+    {
+      entryId: "task:5",
+      title: "Chase the late invoice",
+      speed: "today",
+      bots: [SUPPORT],
+      firstStep: null,
+      // No longer on the list: it doesn't wait on anyone, so it is Done.
       current: null,
     },
   ],
@@ -272,18 +287,117 @@ test("the morning brief's card says the day, what needs you with the step drafte
   expect(
     within(acme).getByRole("button", { name: "Open" }).getAttribute("href"),
   ).toBe("/channel/conv_sales");
-  // Done since: it says so, offers nothing, and its draft is put away.
-  const venue = card.querySelector("[data-entry='item:2']") as HTMLElement;
+  // Done since: it is under Done, not Needs you, says so, offers nothing, and its draft is put away.
+  const done = parts.getByRole("region", { name: "Done" });
+  const venue = done.querySelector("[data-entry='item:2']") as HTMLElement;
   expect(venue.getAttribute("data-state")).toBe("done");
   expect(within(venue).getByRole("status").textContent).toBe("Done");
   expect(within(venue).queryByRole("button")).toBeNull();
-  expect(needsYou.queryByText(BRIEF.needsYou[1]?.firstStep ?? "")).toBeNull();
+  expect(card.textContent).not.toContain(BRIEF.needsYou[1]?.firstStep ?? "");
+  expect(needsYou.queryByText("Pick a venue")).toBeNull();
+  // One gone from the list is Done too.
+  const gone = done.querySelector("[data-entry='task:5']") as HTMLElement;
+  expect(gone.getAttribute("data-state")).toBe("cleared");
   // Being handled, by which Bot; and the way to the whole list.
   const handled = within(parts.getByRole("region", { name: "Being handled" }));
   expect(handled.getByText("Refund the three duplicate charges")).toBeTruthy();
   expect(
     parts.getByRole("button", { name: "Open Tasks" }).getAttribute("href"),
   ).toBe("/chief-of-staff/tasks");
+});
+
+test("the strip, the brief's card and the Tasks list count the same things as needing you, never a done one", async () => {
+  // One list: three that need the person (one can't wait, one with a title too long for a line),
+  // one a Bot is on, and one the person finished, which waits on nobody. More than the strip names.
+  const LONG =
+    "Send the Acme renewal to Dana before her Friday board meeting, with the revised seat count";
+  const list = [
+    entry({ id: "approval:1", title: LONG, speed: "now", rank: 1 }),
+    entry({ id: "item:2", title: "Pick a venue", rank: 2 }),
+    entry({ id: "question:3", title: "Which plan for Fernhill?", rank: 3 }),
+    entry({ id: "task:4", title: "Refunds", state: "being_handled", rank: 4 }),
+    entry({
+      id: "item:5",
+      title: "Read the Q4 numbers",
+      state: "done",
+      doneAt: "2026-12-09T09:00:00Z",
+      rank: 5,
+    }),
+  ];
+  const named = (id: string) => {
+    const one = list.find((each) => each.id === id) as TaskListEntry;
+    return {
+      entryId: id,
+      title: one.title,
+      speed: one.speed,
+      bots: one.bots,
+      firstStep: null,
+      current: one,
+    };
+  };
+  serving({
+    list: {
+      entries: list,
+      counts: { needsYou: 3, beingHandled: 1, done: 1, now: 1 },
+      nextCursor: null,
+    },
+    // The brief named the Q4 numbers under Needs you this morning; the person has read them since.
+    brief: {
+      ...BRIEF,
+      needsYou: ["approval:1", "item:2", "question:3", "item:5"].map(named),
+      beingHandled: [named("task:4")],
+    },
+  });
+
+  const tasks = groupTasksList(list);
+  expect(tasks.needsYou.map((one) => one.id)).toEqual([
+    "approval:1",
+    "item:2",
+    "question:3",
+  ]);
+  expect(tasks.now).toBe(1);
+
+  const view = await draw(
+    <>
+      <NeedsYouStrip />
+      <MorningBriefCard briefId="brief_1" />
+    </>,
+  );
+
+  // The strip: its headline is the Tasks list's count, and the name it shows plus "and N more" is too.
+  const strip = await view.findByRole("link", {
+    name: `${tasks.needsYou.length} things need you. Open Tasks`,
+  });
+  expect(within(strip).getByText(`${tasks.now} now`)).toBeTruthy();
+  expect(strip.querySelector("[data-slot=item-description]")?.textContent).toBe(
+    `${LONG} · and ${tasks.needsYou.length - 1} more`,
+  );
+
+  // The card: Needs you counts and lists the same three; the finished one is under Done.
+  const card = (await view.findByText(BRIEF.summary)).closest(
+    "[data-slot=morning-brief-card]",
+  ) as HTMLElement;
+  const part = (name: string) => {
+    const region = within(card).getByRole("region", { name });
+    return {
+      count: Number(region.querySelector("h3 span")?.textContent),
+      ids: [...region.querySelectorAll("[data-entry]")].map((one) =>
+        one.getAttribute("data-entry"),
+      ),
+    };
+  };
+  expect(part("Needs you")).toEqual({
+    count: tasks.needsYou.length,
+    ids: tasks.needsYou.map((one) => one.id),
+  });
+  expect(part("Being handled")).toEqual({
+    count: tasks.beingHandled.length,
+    ids: tasks.beingHandled.map((one) => one.id),
+  });
+  expect(part("Done")).toEqual({
+    count: tasks.done.length,
+    ids: tasks.done.map((one) => one.id),
+  });
 });
 
 test("a brief this OpenBot doesn't have draws nothing, and is asked for once", async () => {

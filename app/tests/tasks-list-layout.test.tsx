@@ -120,16 +120,23 @@ const LIST: TaskListPage = {
       ],
     }),
     entry({ id: "item:2", title: VENUE, rank: 2 }),
-    entry({ id: "item:3", title: "Read the Q4 numbers", rank: 3 }),
     entry({
       id: "task:4",
       title: REFUNDS,
       state: "being_handled",
-      rank: 4,
+      rank: 3,
       bots: [SUPPORT],
     }),
+    // Read since the brief named it: it waits on nobody, on the list as in the brief's card.
+    entry({
+      id: "item:3",
+      title: "Read the Q4 numbers",
+      state: "done",
+      doneAt: NOW,
+      rank: 4,
+    }),
   ],
-  counts: { needsYou: 3, beingHandled: 1, done: 0, now: 1 },
+  counts: { needsYou: 2, beingHandled: 1, done: 1, now: 1 },
   nextCursor: null,
 };
 
@@ -362,12 +369,12 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
       for (const theme of themes) {
         const page = await open("/bots", theme, width, (page) =>
           page
-            .getByRole("link", { name: "3 things need you. Open Tasks" })
+            .getByRole("link", { name: "2 things need you. Open Tasks" })
             .waitFor(),
         );
         try {
           const strip = page.getByRole("link", {
-            name: "3 things need you. Open Tasks",
+            name: "2 things need you. Open Tasks",
           });
           expect(await strip.getAttribute("href")).toBe(
             "/chief-of-staff/tasks",
@@ -388,7 +395,14 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
           /*
            * FOUND IN THIS TEST'S SCREENSHOTS at 1440: the names ran to two clamped lines and cut
            * "and 1 more" to "and 1…". How many more is said whole, on the strip, at every width.
+           * And then: two names shared the line, a long first one cut the second away, and the
+           * line read one name and "and 1 more" under "3 things need you". It names one now, so
+           * the name you see and "and N more" add up to the headline.
            */
+          const names = await strip
+            .locator("[data-slot=item-description] .truncate")
+            .count();
+          expect(names).toBe(1);
           const rest = strip.getByText("· and 1 more");
           expect(await rest.isVisible()).toBe(true);
           expect(
@@ -506,8 +520,16 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
               .getByRole("button", { name: "Open Tasks" })
               .getAttribute("href"),
           ).toBe("/chief-of-staff/tasks");
-          // Done since the brief: it says so and offers nothing.
-          const done = card.locator("[data-entry='item:3']");
+          // Done since the brief: under Done, out of the Needs you count, saying so, offering nothing.
+          expect(
+            await card
+              .getByRole("region", { name: "Needs you" })
+              .locator("h3 span")
+              .textContent(),
+          ).toBe("2");
+          const done = card
+            .getByRole("region", { name: "Done" })
+            .locator("[data-entry='item:3']");
           expect(await done.getAttribute("data-state")).toBe("done");
           expect(await done.getByRole("button").count()).toBe(0);
           expect(await measured(page)).toEqual({

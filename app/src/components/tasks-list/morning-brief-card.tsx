@@ -1,12 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
-import {
-  IconCheck,
-  IconLoader2,
-  IconPencil,
-  IconSun,
-} from "@/components/icons";
+import { IconCheck, IconPencil, IconSun } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -14,6 +9,7 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { MorningBriefEntry } from "@/lib/api/generated/model";
 import { failureSaid } from "@/lib/load-failure";
+import { groupBrief } from "@/lib/tasks-list/groups";
 import { morningBriefQueryOptions } from "@/lib/tasks-list/queries";
 import { EntryBots, OpenTasksButton } from "./parts";
 
@@ -24,8 +20,9 @@ import { EntryBots, OpenTasksButton } from "./parts";
  *
  * READ BY ITS ID, AS IT STANDS NOW. The card is the `morning_brief` call the server recorded in the
  * conversation, which names the brief; the brief is read from the server (`getMorningBrief`) with each
- * entry as it is now. So a reload, or another device, shows what was done since: an entry finished
- * reads Done, one no longer listed reads Cleared, and nothing is drawn twice.
+ * entry as it is now. So a reload, or another device, shows what was done since, grouped as the Tasks
+ * list groups it (`groupBrief`): an entry finished since moves under Done and out of the Needs you
+ * count, one a Bot took on moves under Being handled, and one no longer listed is Done too.
  */
 export function MorningBriefCard({ briefId }: { briefId: string }) {
   const brief = useQuery(morningBriefQueryOptions(briefId));
@@ -65,7 +62,10 @@ export function MorningBriefCard({ briefId }: { briefId: string }) {
       </Frame>
     );
 
-  const { summary, needsYou, beingHandled, localDate } = brief.data;
+  const { summary, localDate } = brief.data;
+  // Grouped as the Tasks list groups them now, by the one rule every surface counts with: what the
+  // person finished since the brief is Done, not still counted under Needs you.
+  const { needsYou, beingHandled, done } = groupBrief(brief.data);
   return (
     <Frame briefId={briefId} state="posted">
       <Header day={dayOf(localDate)} />
@@ -82,13 +82,22 @@ export function MorningBriefCard({ briefId }: { briefId: string }) {
         </Part>
       ) : (
         <p className="px-4 pb-3.5 text-muted-foreground text-sm">
-          Nothing needs you this morning.
+          {brief.data.needsYou.length
+            ? "Nothing from this brief needs you now."
+            : "Nothing needs you this morning."}
         </p>
       )}
       {beingHandled.length ? (
         <Part count={beingHandled.length} title="Being handled">
           {beingHandled.map((entry) => (
             <HandledEntry entry={entry} key={entry.entryId} />
+          ))}
+        </Part>
+      ) : null}
+      {done.length ? (
+        <Part count={done.length} title="Done">
+          {done.map((entry) => (
+            <DoneEntry entry={entry} key={entry.entryId} />
           ))}
         </Part>
       ) : null}
@@ -187,35 +196,25 @@ function Outcome({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   );
 }
 
+/** One that still needs the person: Now first, the step drafted for review, and Open. */
 function NeedsYouEntry({ entry }: { entry: MorningBriefEntry }) {
   const now = entry.current;
-  const title = now?.title ?? entry.title;
-  const done = now?.state === "done";
-  const gone = now === null;
-  const handled = now?.state === "being_handled";
-  const open = now?.state === "needs_you" ? now.conversationId : null;
   return (
     <div
       className="flex flex-col gap-1.5 px-4 py-3"
       data-entry={entry.entryId}
-      data-state={now?.state ?? "cleared"}
+      data-state="needs_you"
     >
       <div className="flex min-w-0 items-start gap-2">
-        <p
-          className={
-            done || gone
-              ? "min-w-0 flex-1 text-muted-foreground text-sm [overflow-wrap:anywhere]"
-              : "min-w-0 flex-1 font-medium text-sm [overflow-wrap:anywhere]"
-          }
-        >
-          {title}
+        <p className="min-w-0 flex-1 font-medium text-sm [overflow-wrap:anywhere]">
+          {now?.title ?? entry.title}
         </p>
-        {entry.speed === "now" && !done && !gone ? (
+        {(now?.speed ?? entry.speed) === "now" ? (
           <Badge variant="warning">Now</Badge>
         ) : null}
       </div>
       <EntryBots bots={now?.bots ?? entry.bots} />
-      {entry.firstStep && !done && !gone ? (
+      {entry.firstStep ? (
         <div className="flex flex-col gap-1 rounded-md bg-muted px-3 py-2">
           <p className="flex items-center gap-1.5 text-muted-foreground text-xs [&_svg]:size-3.5">
             <IconPencil aria-hidden />
@@ -226,22 +225,12 @@ function NeedsYouEntry({ entry }: { entry: MorningBriefEntry }) {
           </p>
         </div>
       ) : null}
-      {done ? (
-        <Outcome icon={<IconCheck className="text-success" />}>Done</Outcome>
-      ) : gone ? (
-        <Outcome icon={<IconCheck />}>
-          Cleared. This no longer needs you.
-        </Outcome>
-      ) : handled ? (
-        <Outcome icon={<IconLoader2 className="text-in-progress" />}>
-          Being handled
-        </Outcome>
-      ) : open ? (
+      {now?.conversationId ? (
         <div className="flex flex-wrap gap-2 pt-0.5">
           <Button
             render={(props) => (
               <Link
-                params={{ channelId: open }}
+                params={{ channelId: now.conversationId as string }}
                 to="/channel/$channelId"
                 {...props}
               />
@@ -257,29 +246,42 @@ function NeedsYouEntry({ entry }: { entry: MorningBriefEntry }) {
   );
 }
 
+/** One a Bot is on now, by which Bot. */
 function HandledEntry({ entry }: { entry: MorningBriefEntry }) {
   const now = entry.current;
-  const done = now?.state === "done";
   return (
     <div
       className="flex flex-col gap-1 px-4 py-2.5"
       data-entry={entry.entryId}
-      data-state={now?.state ?? "cleared"}
+      data-state="being_handled"
     >
-      <p
-        className={
-          done
-            ? "text-muted-foreground text-sm [overflow-wrap:anywhere]"
-            : "text-sm [overflow-wrap:anywhere]"
-        }
-      >
+      <p className="text-sm [overflow-wrap:anywhere]">
+        {now?.title ?? entry.title}
+      </p>
+      <EntryBots bots={now?.bots ?? entry.bots} />
+    </div>
+  );
+}
+
+/** One finished since the brief, or no longer on the list: it says which, and offers nothing. */
+function DoneEntry({ entry }: { entry: MorningBriefEntry }) {
+  const now = entry.current;
+  return (
+    <div
+      className="flex flex-col gap-1 px-4 py-2.5"
+      data-entry={entry.entryId}
+      data-state={now ? "done" : "cleared"}
+    >
+      <p className="text-muted-foreground text-sm [overflow-wrap:anywhere]">
         {now?.title ?? entry.title}
       </p>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <EntryBots bots={now?.bots ?? entry.bots} />
-        {done ? (
+        {now ? (
           <Outcome icon={<IconCheck className="text-success" />}>Done</Outcome>
-        ) : null}
+        ) : (
+          <Outcome icon={<IconCheck />}>No longer on your list</Outcome>
+        )}
       </div>
     </div>
   );

@@ -15,10 +15,8 @@ import {
 } from "@/components/ui/item";
 import type { TaskListBot } from "@/lib/api/generated/model";
 import { failureSaid } from "@/lib/load-failure";
+import { groupTasksList, needsYouSaid } from "@/lib/tasks-list/groups";
 import { tasksListQueryOptions } from "@/lib/tasks-list/queries";
-
-/** How many of the first entries' titles the strip names before "and N more". */
-const TITLES_SHOWN = 2;
 
 /**
  * NEEDS YOU, SHORT. The Bots page kept the whole board of what waits on the person, every Bot's
@@ -27,8 +25,11 @@ const TITLES_SHOWN = 2;
  * page keeps one row in its place, so nobody loses the place they know: how many things need them,
  * how many can't wait, the first of them by name, and the Bots they came from, opening the Tasks tab.
  *
- * Its count is the Tasks list's own (`counts.needsYou`), the number the Tasks tab shows. Nothing is
- * drawn while nothing needs the person.
+ * ONE COUNT. The headline, the name under it and "and N more" all come from the Tasks list's one
+ * group of what needs the person (`groupTasksList`), the group the Tasks tab and the brief's card
+ * count too, so they always add up. The line names only the first: a second name shared the line and
+ * was cut away by a long first one, leaving "and 1 more" beside one name under "3 things need you".
+ * Nothing is drawn while nothing needs the person.
  */
 export function NeedsYouStrip() {
   const list = useQuery(tasksListQueryOptions());
@@ -43,12 +44,11 @@ export function NeedsYouStrip() {
         title="Needs you"
       />
     );
-  const data = list.data;
-  if (!data || data.counts.needsYou === 0) return null;
+  if (!list.data) return null;
+  const { needsYou: waiting, now } = groupTasksList(list.data.entries);
+  const first = waiting[0];
+  if (!first) return null;
 
-  const waiting = data.entries.filter((entry) => entry.state === "needs_you");
-  const titles = waiting.slice(0, TITLES_SHOWN).map((entry) => entry.title);
-  const more = data.counts.needsYou - titles.length;
   const bots = new Map<string, TaskListBot>();
   for (const entry of waiting)
     for (const bot of entry.bots) if (!bots.has(bot.id)) bots.set(bot.id, bot);
@@ -56,14 +56,10 @@ export function NeedsYouStrip() {
   return (
     <StripRow
       bots={[...bots.values()]}
-      description={titles.join(" · ")}
-      more={more}
-      now={data.counts.now}
-      title={
-        data.counts.needsYou === 1
-          ? "1 thing needs you"
-          : `${data.counts.needsYou} things need you`
-      }
+      description={first.title}
+      more={waiting.length - 1}
+      now={now}
+      title={needsYouSaid(waiting.length)}
     />
   );
 }
