@@ -273,23 +273,23 @@ function useMenu() {
 }
 
 /*
- * Streamdown's class strings and icons, unchanged, so the table looks exactly as it did. The icons
- * are drawn at 16px except Copy's, as Streamdown draws them (it passes the others a `size` its
- * icons ignore).
+ * Streamdown's buttons, menus and icons, with our focus ring (a 2px `ring` outline, on the buttons
+ * and the menu items alike) and a 28px target. The icons are drawn at 16px except Copy's, as
+ * Streamdown draws them (it passes the others a `size` its icons ignore).
  */
 const BUTTON =
   "inline-grid min-h-7 min-w-7 cursor-pointer place-items-center rounded-md p-1 text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50";
 const MENU =
   "absolute top-full right-0 z-20 mt-1 min-w-[120px] overflow-hidden rounded-md border border-border bg-background shadow-lg";
 const MENU_ITEM =
-  "w-full px-3 py-2 text-left text-sm outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40";
+  "w-full px-3 py-2 text-left text-sm outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
 /*
- * The one change from Streamdown's look: a body cell sits at the top of its row. Streamdown leaves a
- * cell at the browser's default, the middle, so beside a cell that wraps to many lines a short one
- * floated halfway down and the top of the row read as empty (seen on a phone on 2026-11-26). Every
- * other table in the app already sets its cells at the top. The header row keeps the middle: its
- * cells never wrap, as Streamdown draws them, and the app's other tables centre theirs too.
+ * A body cell sits at the top of its row. Streamdown leaves a cell at the browser's default, the
+ * middle, so beside a cell that wraps to many lines a short one floated halfway down and the top of
+ * the row read as empty (seen on a phone on 2026-11-26). Every other table in the app already sets
+ * its cells at the top. Heading cells sit at the bottom instead (`HEADINGS_WRAP`), on the line
+ * nearest the rows they name.
  */
 const CELLS_AT_TOP = "[&_td]:align-top";
 
@@ -596,7 +596,8 @@ function Fullscreen({
                   </button>
                 </div>
                 {/* `relative` for the same reason as the table's own scroller: see `MarkdownTable`. */}
-                <div className="relative flex-1 overflow-auto p-4 pt-0 [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10">
+                {/* The heading stays in view on the view's own ground, so the rows pass under it, not through it. */}
+                <div className="relative flex-1 overflow-auto p-4 pt-0 [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 [&_thead]:bg-background">
                   <table
                     className={cn(
                       "w-full divide-y divide-border tabular-nums",

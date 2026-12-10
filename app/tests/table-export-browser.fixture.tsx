@@ -82,14 +82,14 @@ const { table: _ours, thead: _oursHead, ...withoutTable } = markdownComponents;
  * OpenBot's look, laid over Streamdown's table as a conversation's reply used to lay it (styles.css,
  * `[data-reply-prose]`, before the look moved into lib/markdown-table.tsx): no box, no fill, flush
  * edges, figures in even widths, headings that wrap, cells at the top of their row, and full screen a
- * line under the heading row as the table has inline. Inline and full screen, so the comparison finds
- * any other difference.
+ * line under the heading row as the table has inline, on the view's own ground so the rows scroll
+ * under it. Inline and full screen, so the comparison finds any other difference.
  */
 const OPENBOT_LOOK = `
   [data-streamdown="table-wrapper"] { min-width: 0; gap: 0; border: 0; background: transparent; padding: 0; }
   [data-streamdown="table-wrapper"] > div:has(> table) { border: 0; border-radius: 0; background: transparent; }
   [data-streamdown="table-header"] { background: transparent; }
-  [data-streamdown="table-fullscreen"] [data-streamdown="table-header"] { border-bottom: 1px solid var(--color-border); }
+  [data-streamdown="table-fullscreen"] [data-streamdown="table-header"] { border-bottom: 1px solid var(--color-border); background: var(--color-background); }
   [data-streamdown="table"] { font-variant-numeric: tabular-nums; border: 0; }
   [data-streamdown="table"] :is(th, td):first-child { padding-inline-start: 0; }
   [data-streamdown="table"] :is(th, td):last-child { padding-inline-end: 0; }
