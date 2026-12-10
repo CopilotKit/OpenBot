@@ -33,7 +33,7 @@
         "0082_routine_goal",
         "0077_channel_opening"
       ],
-      "to": "0254_ai_connections_bedrock",
+      "to": "0262_chief_of_staff_why",
       "rollbackCompatible": false
     },
     "intelligenceCapabilities": []
