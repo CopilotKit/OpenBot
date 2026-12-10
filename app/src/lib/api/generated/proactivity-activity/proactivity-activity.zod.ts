@@ -370,6 +370,12 @@ export const GetProactivityUsageParams = zod.object({
     ),
 });
 
+export const getProactivityUsageResponseTimeZoneRegExp = new RegExp(
+  "^[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*$",
+);
+
+export const getProactivityUsageResponseTimeZoneMax = 64;
+
 export const getProactivityUsageResponseTodayLooksMin = 0;
 
 export const getProactivityUsageResponseTodayCheckedNotWokenMin = 0;
@@ -413,7 +419,11 @@ export const GetProactivityUsageResponse = zod.object({
     .describe(
       "The administrator's daily limit: how many looks each Chief of Staff round and each Bot on its own schedule may use over any 24 hours, and Run now beside it.",
     ),
-  timeZone: zod.string().describe("The time zone today was counted in."),
+  timeZone: zod
+    .stringFormat("iana-time-zone", getProactivityUsageResponseTimeZoneRegExp)
+    .min(1)
+    .max(getProactivityUsageResponseTimeZoneMax)
+    .describe("The time zone today was counted in."),
   today: zod.object({
     from: zod.iso
       .datetime({ offset: true })

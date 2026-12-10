@@ -566,7 +566,7 @@ components:
           pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
           description: The local time it briefs at, 24-hour HH:MM. 08:00 unless the person chose otherwise.
         timeZone:
-          type: string
+          $ref: './common.yaml#/components/schemas/TimeZoneName'
           description: >-
             The IANA time zone the time is read in: the person's own, or UTC
             when OpenBot doesn't know theirs.
@@ -609,9 +609,7 @@ components:
           pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
           description: The local time to brief at, 24-hour HH:MM.
         timeZone:
-          type: string
-          minLength: 1
-          maxLength: 64
+          $ref: './common.yaml#/components/schemas/TimeZoneName'
           description: >-
             The person's own IANA time zone (America/Los_Angeles), the one the brief and every run
             no app starts are read in. OpenBot keeps the zone of the first device a person uses and

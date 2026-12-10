@@ -15,14 +15,19 @@
 /** The `forwardedProps` key a browser run carries the person's IANA time zone under. */
 export const PERSON_TIME_ZONE_PROP = "openbotTimeZone";
 
-/** Longer than any zone the IANA database names; anything past it is not one. */
-const MAX_TIME_ZONE_LENGTH = 64;
+/**
+ * Longer than any zone the IANA database names; anything past it is not one. The API's
+ * `TimeZoneName` schema holds the same limit (api/openapi-time-zones.test.ts keeps them one rule).
+ */
+export const MAX_TIME_ZONE_LENGTH = 64;
 
 /**
  * Area/Location names and the bare ones (`UTC`), never an offset such as `+05:00`, which Intl
- * accepts on newer engines but which follows no daylight saving rule and is not a place.
+ * accepts on newer engines but which follows no daylight saving rule and is not a place. The API's
+ * `TimeZoneName` schema holds the same pattern.
  */
-const IANA_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/;
+export const IANA_TIME_ZONE_NAME =
+  /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/;
 
 /**
  * The value as a time zone this runtime knows, canonicalised, or undefined for anything else.
@@ -37,7 +42,7 @@ export function personTimeZone(value: unknown): string | undefined {
   if (
     zone.length === 0 ||
     zone.length > MAX_TIME_ZONE_LENGTH ||
-    !IANA_NAME.test(zone)
+    !IANA_TIME_ZONE_NAME.test(zone)
   )
     return undefined;
   try {

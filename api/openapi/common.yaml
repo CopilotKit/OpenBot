@@ -1224,6 +1224,20 @@ components:
         A notice OpenBot shows a person once, such as a nudge, by its id:
         star-on-github is the ask to star OpenBot on GitHub.
       example: star-on-github
+    TimeZoneName:
+      type: string
+      format: iana-time-zone
+      minLength: 1
+      maxLength: 64
+      pattern: ^[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*$
+      description: >-
+        A time zone by its name in the IANA time zone database
+        (America/Los_Angeles, Europe/London, UTC), never an offset such as
+        +05:00. The pattern holds a name's shape: ASCII letters, digits, _, +
+        and -, parts joined by /, starting with a letter. A request
+        naming a zone of that shape the database doesn't hold is still
+        refused with 400. Every new time zone field uses this schema.
+      example: America/Los_Angeles
     AssignableRole: { $ref: './accounts.yaml#/components/schemas/AssignableRole' }
     OnboardingStatus: { $ref: './accounts.yaml#/components/schemas/OnboardingStatus' }
     Person: { $ref: './accounts.yaml#/components/schemas/Person' }
