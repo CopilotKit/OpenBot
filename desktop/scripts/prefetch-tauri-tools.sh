@@ -50,11 +50,14 @@ source "$(dirname "${BASH_SOURCE[0]}")/download.sh"
 auth=()
 if [ -n "${GH_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer $GH_TOKEN"); fi
 
+# The file on stdin, never by name: sha256sum and shasum print a `\` before the hash of a file whose
+# name holds a backslash, and a Windows path does (`D:\a\_temp/...` from $RUNNER_TEMP). The
+# runner image smoke run passed one, and every pinned file then "mismatched" its own hash.
 sha256() {
   if command -v sha256sum > /dev/null; then
-    sha256sum "$1" | cut -d' ' -f1
+    sha256sum < "$1" | cut -d' ' -f1
   else
-    shasum -a 256 "$1" | cut -d' ' -f1 # not on Windows: macOS, which has no sha256sum
+    shasum -a 256 < "$1" | cut -d' ' -f1 # not on Windows: macOS, which has no sha256sum
   fi
 }
 

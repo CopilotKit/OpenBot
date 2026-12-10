@@ -49,7 +49,15 @@ const THEMES = ["light", "dark"] as const;
 const SURFACES = ["transcript", "ours", "streamdown"] as const;
 /** Every surface that draws a Bot's markdown with the reply's renderer. */
 const RENDERERS = ["transcript", "gallery", "a2ui"] as const;
-type Surface = (typeof SURFACES)[number] | (typeof RENDERERS)[number];
+/**
+ * What a table can sit in besides those: a conversation drawn read-only (its stored copy, while the
+ * join replays it), and a document in the details sheet a narrow window opens it in.
+ */
+const HOLDERS = ["readonly", "sheet"] as const;
+type Surface =
+  | (typeof SURFACES)[number]
+  | (typeof RENDERERS)[number]
+  | (typeof HOLDERS)[number];
 type Reply = "links" | "wrapping" | "app-links";
 /** The words of each reply's last cell, there once the whole reply is drawn. */
 const LAST: Record<Reply, string> = {
@@ -250,7 +258,9 @@ async function show(page: Page, state: (typeof STATES)[number]) {
     await page.getByTitle("Copy table").first().click();
   if (state === "fullscreen") {
     await page.getByTitle("View fullscreen").first().click();
-    await page.locator('[data-streamdown="table-fullscreen"]').waitFor();
+    await page
+      .locator('[data-streamdown="table-fullscreen"]')
+      .waitFor({ timeout: 5_000 });
   }
   // Moves the pointer off the button it pressed, so no hover colour is left on either page.
   await page.mouse.move(0, 0);
@@ -263,6 +273,7 @@ beforeAll(async () => {
   const classes = new Set<string>();
   const pages = [
     ...SURFACES.map((surface) => ({ surface, reply: "links" as const })),
+    ...HOLDERS.map((surface) => ({ surface, reply: "links" as const })),
     ...RENDERERS.map((surface) => ({ surface, reply: "wrapping" as const })),
   ];
   for (const { surface, reply } of pages)
@@ -272,7 +283,9 @@ beforeAll(async () => {
         reply,
       });
       try {
-        await show(page, state);
+        // A holder adds only its own classes: the table's states are read on the surfaces above.
+        if (!(HOLDERS as readonly string[]).includes(surface))
+          await show(page, state);
         for (const name of await page.evaluate(() =>
           [...document.querySelectorAll("[class]")].flatMap((element) => [
             ...element.classList,
@@ -589,4 +602,52 @@ describe.skipIf(!asked)("a table whose one cell wraps to many lines", () => {
             }
           }
         }, 120_000);
+});
+
+/**
+ * Full screen opens wherever a table is drawn, and Escape and its close button each close it again,
+ * leaving whatever the table sits in as it was.
+ *
+ * Reported on 2026-12-10 (OpenBot Cloud, from OpenBot Desktop): "view table fullscreen does not
+ * work [button does nothing]".
+ */
+describe.skipIf(!asked)("a table's full screen", () => {
+  for (const engine of engines)
+    for (const surface of [...RENDERERS, ...HOLDERS])
+      test(`${engine}, ${surface}: opens, and Escape and Close each close it`, async () => {
+        const page = await open(engine, "light", surface);
+        const view = page.getByRole("dialog", { name: "View fullscreen" });
+        const opener = page
+          .getByRole("button", { name: "View fullscreen" })
+          .first();
+        try {
+          await pointAtTable(page);
+          await opener.click();
+          await view.waitFor({ timeout: 3_000 });
+          await shoot(page, `fullscreen-${engine}-${surface}-open`);
+          expect(await view.getByRole("table").isVisible()).toBe(true);
+          // In front: the middle of the screen is the view, not what it opened from.
+          expect(
+            await page.evaluate(() =>
+              Boolean(
+                document
+                  .elementFromPoint(innerWidth / 2, innerHeight / 2)
+                  ?.closest('[data-streamdown="table-fullscreen"]'),
+              ),
+            ),
+          ).toBe(true);
+          await page.keyboard.press("Escape");
+          await view.waitFor({ state: "detached", timeout: 3_000 });
+
+          await pointAtTable(page);
+          await opener.click();
+          await view.waitFor({ timeout: 3_000 });
+          await view.getByRole("button", { name: "Exit fullscreen" }).click();
+          await view.waitFor({ state: "detached", timeout: 3_000 });
+          // What it opened from is still there, the details sheet included.
+          expect(await opener.isVisible()).toBe(true);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 });

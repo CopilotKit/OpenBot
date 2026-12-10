@@ -172,6 +172,8 @@ const REQUIRED: Record<string, string> = {
     "the signed floor it publishes",
   ".github/workflows/upstream-upgrade.yml | publish | actions/download-artifact upstream-bundle-${{ github.run_id }}":
     "the integration it proposes",
+  ".github/workflows/ci.yml | budget | bun scripts/ci-budget.ts":
+    "the CI budget's gate: a pull request that costs more than its budget fails here",
   ".github/workflows/ci-watch.yml | watch | Flakes and budgets":
     "the CI watch's own job, in a workflow_run of its own: it never fails a test run",
   ".github/workflows/flaky-tests.yml | watch | $/.github/actions/flaky-tests-watch":

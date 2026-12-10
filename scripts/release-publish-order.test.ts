@@ -281,12 +281,12 @@ test("the PR that runs main's images writes `main`, never a line copied from an 
     step.uses?.startsWith("actions/checkout@"),
   );
   expect(checkout?.with?.["sparse-checkout"]).toBe(
-    "scripts/release-main-images.sh",
+    "scripts/release-main-images.sh\nscripts/release-refs.ts\n",
   );
 });
 
 test("the merge-back keeps main's own image tag and CLI", () => {
-  const run = job("merge-back").steps?.[0]?.run ?? "";
+  const run = job("merge-back").steps?.find((step) => step.run)?.run ?? "";
   expect(run).toContain(
     "MAIN_KEEPS=(desktop/intelligence-cli.json backend-images.env)",
   );

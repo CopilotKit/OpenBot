@@ -47,6 +47,14 @@ const DRAFT_FAST_SET: Record<string, string[]> = {
 const CALL_INPUTS: Record<string, Record<string, unknown>> = {
   "desktop-build.yml": { platforms: '["macos","windows","linux"]' },
 };
+/**
+ * Jobs that name their runner on purpose and so keep it on a priority run, each with the reason.
+ * Every other job on the 16-core pool moves to the reserved runner.
+ */
+const NAMES_ITS_RUNNER: Record<string, string> = {
+  "runner-image-smoke.yml:smoke":
+    "it checks each runner image by its own label, the shared pool's included: moved to the reserved runner it would stop checking the shared one",
+};
 /** The most legs of one matrix a pull request may hold on the 16-core pool at once. */
 const PULL_REQUEST_CAP = 16;
 
@@ -404,8 +412,17 @@ describe("the jobs on the 16-core pool are found", () => {
 });
 
 describe("release and blocking runs take the reserved runner", () => {
+  test("a job that keeps the runner it names is still one on the pool", () => {
+    const onPool = new Set(poolJobs.map(([file, id]) => `${file}:${id}`));
+    expect(
+      Object.keys(NAMES_ITS_RUNNER).filter((key) => !onPool.has(key)),
+    ).toEqual([]);
+  });
+
   test.each(
-    poolJobs.map(([file, id, job]) => [`${file}: ${id}`, file, job] as const),
+    poolJobs
+      .filter(([file, id]) => !(`${file}:${id}` in NAMES_ITS_RUNNER))
+      .map(([file, id, job]) => [`${file}: ${id}`, file, job] as const),
   )("%s", (_, file, job) => {
     for (const run of PRIORITY_RUNS) {
       const shared = runners(file, job, run, {});
