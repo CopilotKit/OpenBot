@@ -143,17 +143,15 @@ async function style(page: Page) {
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
   // The transcript fades in once it is styled: wait for it, but not for a shimmer that never ends.
-  await page.evaluate(() =>
-    Promise.race([
-      // A motion cancelled on the way (WebKit rejects its `finished`) is finished too.
-      Promise.all(
-        document
-          .getAnimations()
-          .map((motion) => motion.finished.catch(() => undefined)),
-      ),
-      new Promise((done) => setTimeout(done, 1_500)),
-    ]),
-  );
+  await page.evaluate(() => {
+    // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that
+    // ends is finished, an endless one (a spinner, a scroll-driven fade) cancelled to its start.
+    for (const motion of document.getAnimations()) {
+      if (Number.isFinite(Number(motion.effect?.getComputedTiming().endTime)))
+        motion.finish();
+      else motion.cancel();
+    }
+  });
 }
 
 /** The fixture at `path`, in a window the width of a desktop app. */

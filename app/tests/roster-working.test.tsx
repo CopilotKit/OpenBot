@@ -273,12 +273,9 @@ async function open(
       .click();
   await page.getByText(FOLLOW_UPS).first().waitFor();
   await page.evaluate(() => document.fonts.ready);
-  const opened = await Promise.race([
-    server.socket.then(() => true),
-    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5_000)),
-  ]);
-  if (!opened)
-    throw new Error("The app never opened its conversations socket.");
+  // The app opens its conversations socket: settled only by the socket opening, so an app that
+  // never opens it meets the test's own timeout. No timer of ours races it.
+  await server.socket;
   return { page, server };
 }
 

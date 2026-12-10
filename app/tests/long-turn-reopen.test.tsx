@@ -1197,11 +1197,18 @@ async function measuredOpening(
   /** The name the opening is photographed under once it has settled (`OPENBOT_APP_SHOTS`). */
   shot: string,
 ): Promise<Opening> {
+  /** Set when the page crashes, so a plain pause can be followed by a look at whether it did. */
+  let crash: Error | null = null;
   const crashed = new Promise<never>((_, reject) =>
-    page.once("crash", () =>
-      reject(new Error("The page crashed opening the conversation.")),
-    ),
+    page.once("crash", () => {
+      crash = new Error("The page crashed opening the conversation.");
+      reject(crash);
+    }),
   );
+  /** A crash during a pause, said once the pause is over (no timer is raced against it). */
+  const unlessCrashed = () => {
+    if (crash) throw crash;
+  };
   const memory = watchMemory(engine);
   const started = Date.now();
   const of = replaysOf(LONG_THREAD);
@@ -1211,9 +1218,16 @@ async function measuredOpening(
     const answerMs = Date.now() - started;
     // Until this opening's replay is over, or for SETTLE_MS after the answer showed if it never ends.
     const deadline = Date.now() + SETTLE_MS;
-    while ((of.lastStarted < started || of.going > 0) && Date.now() < deadline)
-      await Promise.race([Bun.sleep(100), crashed]);
-    await Promise.race([Bun.sleep(2_000), crashed]);
+    while (
+      (of.lastStarted < started || of.going > 0) &&
+      Date.now() < deadline
+    ) {
+      unlessCrashed();
+      await Bun.sleep(100);
+    }
+    unlessCrashed();
+    await Bun.sleep(2_000);
+    unlessCrashed();
     // The answer still there once the replay is over.
     await Promise.race([answerShown(page, LONG_NEWEST, 5_000), crashed]);
     const size = await pageSize(page);

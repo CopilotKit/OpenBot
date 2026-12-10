@@ -1597,6 +1597,9 @@ test("on hosted OpenBot the page narrates a recording, and Stop sends the phrase
   const view = draw(<BrowserPage />);
   const user = userEvent.setup({ document });
   await user.type(await taskField(view, user), "Submit an expense report");
+  // Read before anything is narrated, and again once the recording has stopped: each stamp lies
+  // between them on the clock that made it, however slow the machine (tests/real-clock-bounds.test.ts).
+  const beforeNarrating = Date.now();
   await pressRecord(view, user);
   // Listening starts with the recording, in the language the recording was started in.
   await waitFor(() => expect(recognitions.at(-1)?.heard).toBe(true));
@@ -1616,6 +1619,7 @@ test("on hosted OpenBot the page narrates a recording, and Stop sends the phrase
       body: { action: "stop" },
     }),
   );
+  const afterStopped = Date.now();
   const narration = writes.filter(
     (write) => write.path === browserApiPaths.narration,
   );
@@ -1645,7 +1649,8 @@ test("on hosted OpenBot the page narrates a recording, and Stop sends the phrase
   expect(phrase?.startedAt ?? 0).toBeLessThanOrEqual(phrase?.endedAt ?? 0);
   for (const write of narration) {
     const sentAt = (write.body as { sentAt: number }).sentAt;
-    expect(Math.abs(Date.now() - sentAt)).toBeLessThan(10_000);
+    expect(sentAt).toBeGreaterThanOrEqual(beforeNarrating);
+    expect(sentAt).toBeLessThanOrEqual(afterStopped);
   }
   expect(began?.sentAt ?? 0).toBeLessThanOrEqual(phrase?.sentAt ?? 0);
   // Everything reached the server before the recording was stopped.

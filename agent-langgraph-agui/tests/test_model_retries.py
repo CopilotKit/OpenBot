@@ -649,14 +649,16 @@ async def test_a_refusal_asking_again_cannot_change_is_asked_once(
 
 
 @pytest.mark.asyncio
-async def test_a_wait_longer_than_a_minute_is_told_not_waited_out(provider, monkeypatch):
+async def test_a_wait_longer_than_a_minute_is_told_not_waited_out(provider, monkeypatch, waits):
     choice = use_openai_chat(monkeypatch, provider.base)
     provider.script = [refuse(OPENAI_RATE_LIMIT, retry_after=120), answer("never reached")]
-    started = time.monotonic()
 
     events = await run(run_body(model=choice))
 
-    assert time.monotonic() - started < 10
+    # Not waited out: the retry loop kept no wait at all (read off its own sleep, not the wall
+    # clock, which a slow runner stretches), and asked once.
+    assert waits == []
+    assert not custom(events, "openbot.reconnecting")
     assert len(provider.requests) == 1
     assert run_types(events) == ["RUN_STARTED", "RUN_ERROR"]
     # The provider's own words reach the person.

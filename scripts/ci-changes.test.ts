@@ -141,6 +141,14 @@ const isBrowserFile = (file: string) =>
 /** This checkout, as the merge group's `changes` job reads it. */
 const REAL = { mentions: realMentions, read: readTracked };
 
+/**
+ * How long a run of the real CLI may take before the test kills it. A run that waited out a stall
+ * is killed here, with no exit code, and fails on that rather than on how long it took.
+ */
+const CLI_OUTER_BOUND_MS = 60_000;
+/** A remote call that never answers in the life of a test: far past `CLI_OUTER_BOUND_MS`. */
+const STALL_MS = 10 * 60_000;
+
 /** Runs the real Actions entry point with a local repository and recorded GitHub responses. */
 function actionsDecision(options: {
   event: "pull_request" | "merge_group" | "push";
@@ -326,6 +334,7 @@ process.exit(result.exitCode);
           GITHUB_STEP_SUMMARY: "",
           CI_HISTORY_BUDGET_MS: String(options.historyBudgetMs ?? 45_000),
         },
+        timeout: CLI_OUTER_BOUND_MS,
       },
     );
     if (options.expectFailure) {
@@ -2009,64 +2018,75 @@ describe("a merge group", () => {
   });
 
   for (const stall of ["api", "fetch", "presence"] as const) {
-    test(`the real merge-group CLI drops stalled queued-PR ${stall} within its shared budget`, () => {
-      const started = performance.now();
+    // The stall outlasts the test: a CLI that waited for it is killed at its outer bound and fails
+    // on its exit code. One that dropped it decides, with the calls it made and the reason it gave.
+    test(
+      `the real merge-group CLI drops stalled queued-PR ${stall} within its shared budget`,
+      () => {
+        const result = actionsDecision({
+          event: "merge_group",
+          historyBudgetMs: 600,
+          commits: [{ "server/src/main.ts": "changed" }],
+          queue: {
+            delays: { [stall]: STALL_MS },
+            calls:
+              stall === "api"
+                ? ["api"]
+                : stall === "fetch"
+                  ? ["api", "fetch"]
+                  : ["api", "fetch", "presence"],
+            reason:
+              stall === "api"
+                ? "pull request could not be read"
+                : stall === "fetch"
+                  ? "passed on main."
+                  : "labelled full-ci",
+          },
+          responses: (sha, commits) => ({
+            [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
+              files: [{ filename: "server/src/main.ts" }],
+            },
+            "repos/CopilotKit/OpenBot/pulls/7": {
+              labels: stall === "presence" ? [{ name: "full-ci" }] : [],
+              head: { sha, repo: { full_name: "CopilotKit/OpenBot" } },
+            },
+          }),
+        });
+        expect(result.suite).toBe("true");
+      },
+      CLI_OUTER_BOUND_MS * 2,
+    );
+  }
+
+  // The API call leaves 2 s of a 4 s budget and the fetch takes 2.5 s, so only a deadline of the
+  // fetch's own lets it finish. Load can only make the API call leave less, so a fetch on what it
+  // left fails either way, and each call keeps seconds in hand, not a few hundred milliseconds.
+  test(
+    "the queued head's fetch has its own deadline, not what the API call left",
+    () => {
       const result = actionsDecision({
         event: "merge_group",
-        historyBudgetMs: 600,
+        historyBudgetMs: 4_000,
         commits: [{ "server/src/main.ts": "changed" }],
         queue: {
-          delays: { [stall]: 1_800 },
-          calls:
-            stall === "api"
-              ? ["api"]
-              : stall === "fetch"
-                ? ["api", "fetch"]
-                : ["api", "fetch", "presence"],
-          reason:
-            stall === "api"
-              ? "pull request could not be read"
-              : stall === "fetch"
-                ? "passed on main."
-                : "labelled full-ci",
+          delays: { api: 2_000, fetch: 2_500 },
+          calls: ["api", "fetch", "presence"],
+          reason: "passed on main or on the pull request",
         },
         responses: (sha, commits) => ({
           [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
             files: [{ filename: "server/src/main.ts" }],
           },
           "repos/CopilotKit/OpenBot/pulls/7": {
-            labels: stall === "presence" ? [{ name: "full-ci" }] : [],
+            labels: [],
             head: { sha, repo: { full_name: "CopilotKit/OpenBot" } },
           },
         }),
       });
-      expect(performance.now() - started).toBeLessThan(1_500);
       expect(result.suite).toBe("true");
-    });
-  }
-
-  test("the queued head's fetch has its own deadline, not what the API call left", () => {
-    const result = actionsDecision({
-      event: "merge_group",
-      historyBudgetMs: 600,
-      commits: [{ "server/src/main.ts": "changed" }],
-      queue: {
-        delays: { api: 350, fetch: 350 },
-        calls: ["api", "fetch", "presence"],
-        reason: "passed on main or on the pull request",
-      },
-      responses: (sha, commits) => ({
-        [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
-          files: [{ filename: "server/src/main.ts" }],
-        },
-        "repos/CopilotKit/OpenBot/pulls/7": {
-          labels: [],
-          head: { sha, repo: { full_name: "CopilotKit/OpenBot" } },
-        },
-      }),
-    });
-    expect(result.suite).toBe("true");
-  });
+    },
+    CLI_OUTER_BOUND_MS * 2,
+  );
 
   test("a fetch that runs out of its own deadline falls back to main and says so", () => {
     const result = actionsDecision({
@@ -2181,35 +2201,39 @@ describe("a merge group", () => {
 });
 
 describe("the checkout a passing run proves", () => {
-  test("a potentially lazy-fetching Git presence probe stays inside the history deadline", () => {
-    const started = performance.now();
-    const file = "app/tests/artifact-print-browser.test.ts";
-    const result = actionsDecision({
-      event: "pull_request",
-      historyBudgetMs: 1_000,
-      probeDelayMs: 3_000,
-      proof: true,
-      commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
-      responses: (sha) => ({
-        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
-          {
-            workflow_runs: [
-              {
-                id: 1,
-                event: "pull_request",
-                path: ".github/workflows/ci.yml",
-                head_repository: { full_name: "CopilotKit/OpenBot" },
-              },
-            ],
-          },
-        "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
-          { jobs: API_BASELINE_JOBS },
-      }),
-    });
-    expect(performance.now() - started).toBeLessThan(2_500);
-    expect(result.suite).toBe("true");
-    expect(JSON.parse(result.browser_tests)).toEqual([file]);
-  });
+  // The probe outlasts the test: a CLI that waited for it is killed at its outer bound and fails on
+  // its exit code. One that kept to its deadline decides, having started the probe.
+  test(
+    "a potentially lazy-fetching Git presence probe stays inside the history deadline",
+    () => {
+      const file = "app/tests/artifact-print-browser.test.ts";
+      const result = actionsDecision({
+        event: "pull_request",
+        historyBudgetMs: 1_000,
+        probeDelayMs: STALL_MS,
+        proof: true,
+        commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
+        responses: (sha) => ({
+          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+            {
+              workflow_runs: [
+                {
+                  id: 1,
+                  event: "pull_request",
+                  path: ".github/workflows/ci.yml",
+                  head_repository: { full_name: "CopilotKit/OpenBot" },
+                },
+              ],
+            },
+          "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+            { jobs: API_BASELINE_JOBS },
+        }),
+      });
+      expect(result.suite).toBe("true");
+      expect(JSON.parse(result.browser_tests)).toEqual([file]);
+    },
+    CLI_OUTER_BOUND_MS * 2,
+  );
 
   test("CLI CI script edits run unit fixtures in the full suite without browser partial work", () => {
     const result = actionsDecision({

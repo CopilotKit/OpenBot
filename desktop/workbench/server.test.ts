@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -389,7 +395,8 @@ describe("takeStartLockSync", () => {
   // hook waits for it, so it does not leave a server running with no lease.
   test("takes the lock once its holder lets it go", async () => {
     const dir = tempDir();
-    // A live process holds the lock for 300 ms, as a stopper does for its lease scan.
+    // A live process holds the lock for 300 ms, as a stopper does for its lease scan, then stays
+    // alive until the test kills it: the lock is let go, never left behind by a dead holder.
     const holder = Bun.spawn(
       [
         process.execPath,
@@ -400,7 +407,7 @@ if (!takeStartLock(${JSON.stringify(dir)})) process.exit(2);
 console.log("held");
 await Bun.sleep(300);
 rmSync(${JSON.stringify(join(dir, "start.lock"))});
-await Bun.sleep(5_000);`,
+await new Promise(() => {});`,
       ],
       { stdout: "pipe" },
     );
@@ -410,13 +417,16 @@ await Bun.sleep(5_000);`,
         "held",
       );
       expect(takeStartLock(dir)).toBe(false);
-      const from = Date.now();
-      expect(takeStartLockSync(dir, 3_000)).toBe(true);
-      expect(Date.now() - from).toBeLessThan(3_000);
+      // A wait longer than the test's own timeout: true can only come from the holder letting go
+      // while the wait retried, and a wait that never retries returns false at once.
+      expect(takeStartLockSync(dir, 120_000)).toBe(true);
+      expect(readFileSync(join(dir, "start.lock"), "utf8").trim()).toBe(
+        String(process.pid),
+      );
     } finally {
       holder.kill("SIGKILL");
     }
-  });
+  }, 60_000);
 
   test("gives up after its wait while a live process holds the lock", () => {
     const dir = tempDir();

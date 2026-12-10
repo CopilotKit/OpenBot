@@ -358,7 +358,20 @@ test("A run that hands a call back to the surface keeps its Claude query for the
   }
 });
 
-test("Stopping a run cancels its Claude query at /model/cancel", async () => {
+// node:test has no timeout of its own, so this one is set: a model call that never comes, or a
+// cancel that is never sent, meets it. The waits below end on the test's own signal when it does,
+// so the engine is closed and the run does not hang after the failure.
+test("Stopping a run cancels its Claude query at /model/cancel", {
+  timeout: 30_000,
+}, async (t) => {
+  const timedOut = new Promise<never>((_resolve, reject) =>
+    t.signal.addEventListener(
+      "abort",
+      () => reject(new Error("the test's timeout ended the wait")),
+      { once: true },
+    ),
+  );
+  timedOut.catch(() => {});
   const claude = await claudeEngine(() => "hang");
   try {
     await withEngine({ env: env(claude.url) }, async (base) => {
@@ -377,22 +390,16 @@ test("Stopping a run cancels its Claude query at /model/cancel", async () => {
       });
       assert.equal(response.status, 200);
       // Wait until the model call is under way, then Stop.
-      const until = Date.now() + 5000;
-      while (
-        !claude.requests.some((request) => request.path === "/model") &&
-        Date.now() < until
-      )
+      while (!claude.requests.some((request) => request.path === "/model")) {
+        assert.ok(
+          !t.signal.aborted,
+          "the model call reached the Claude engine",
+        );
         await new Promise((resolve) => setTimeout(resolve, 10));
-      assert.ok(
-        claude.requests.some((request) => request.path === "/model"),
-        "the model call reached the Claude engine",
-      );
+      }
       stop.abort();
-      const cancel = await Promise.race([
-        claude.cancelled,
-        new Promise<undefined>((resolve) => setTimeout(resolve, 5000)),
-      ]);
-      assert.ok(cancel, "the Claude engine was told to cancel");
+      // Settles when the Claude engine is told to cancel, and on nothing else but the test's end.
+      const cancel = await Promise.race([claude.cancelled, timedOut]);
       assert.equal(cancel.headers["x-openbot-agent-token"], TOKEN);
       assert.deepEqual(cancel.body, {
         threadId: threadOf("test-bot", "thread-1"),

@@ -194,22 +194,25 @@ test("two decisions waiting at once are each answered from their own card", asyn
       <Render args={{}} status="executing" toolCallId="call-b" />
     </>,
   );
-  const settled = (waiting: Promise<unknown>) =>
-    Promise.race([
-      waiting,
-      new Promise((resolve) => setTimeout(() => resolve("still waiting"), 100)),
-    ]);
+  // Whether the second call has heard back, read after the first card's answer has gone through
+  // (its promise and everything it queued), rather than after a stretch of real time.
+  let secondHeard = false;
+  void second.then(() => {
+    secondHeard = true;
+  });
+  const drained = () => new Promise((resolve) => setImmediate(resolve));
 
   await act(async () => {
     await keyedAnswers.get("call-a")?.("approved");
   });
-  expect(await settled(first)).toBe("approved");
-  expect(await settled(second)).toBe("still waiting");
+  expect(await first).toBe("approved");
+  await drained();
+  expect(secondHeard).toBe(false);
 
   await act(async () => {
     await keyedAnswers.get("call-b")?.("declined");
   });
-  expect(await settled(second)).toBe("declined");
+  expect(await second).toBe("declined");
 });
 
 /*

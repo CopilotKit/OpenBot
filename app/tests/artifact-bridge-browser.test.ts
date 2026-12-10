@@ -121,6 +121,19 @@ document.getElementById("find").addEventListener("submit", function (event) {
 });
 </script>`;
 
+/**
+ * A page that keeps every message its window is posted, what kind and with how many ports, from
+ * before it loads: what a page that navigated itself is sent, and a marker the test posts after.
+ */
+BODIES.listener = `<p>Somewhere else</p>
+<script>
+window.heard = [];
+window.addEventListener("message", function (event) {
+  var data = event.data;
+  window.heard.push({ type: data && typeof data === "object" ? data.type || (data.marker ? "marker" : "other") : "other", ports: event.ports.length });
+});
+</script>`;
+
 /** A page whose load is held back while the attacker posts, so its runtime hears them first. */
 const SLOW = new Set(["victim"]);
 BODIES.victim = BODIES.basic;
@@ -668,7 +681,7 @@ describe.skipIf(!asked)("the artifact bridge in Chromium", () => {
           .catch(() => undefined);
       });
       await frame.evaluate(() => {
-        location.href = "/content/plain";
+        location.href = "/content/listener";
       });
       const left = await waitForEvent(
         page,
@@ -683,22 +696,53 @@ describe.skipIf(!asked)("the artifact bridge in Chromium", () => {
           () => (window as unknown as { __aborted: number }).__aborted,
         ),
       ).toBe(1);
-      // The page it went to has a runtime of its own, and nobody to connect it.
+      // The page it went to has a runtime of its own, and nobody to connect it. Its call can only
+      // be answered over a port a `connect` brings, and the host's load handler, which posts one,
+      // has run (it said the page left). A marker the host page posts the frame after it is heard
+      // after anything the host posted before it, so the page's own record of what reached it is
+      // complete once the marker is in: no timer stands in for "long enough".
       const after = page.frame({ name: "art" });
       if (!after) throw new Error("no frame");
-      const answer = await after.evaluate(() =>
-        Promise.race([
-          (
-            window as unknown as {
-              openbot: {
-                call(c: string, m: string, a: unknown): Promise<unknown>;
-              };
-            }
-          ).openbot.call("echo", "say", { text: "anyone?" }),
-          new Promise((resolve) => setTimeout(() => resolve("no answer"), 500)),
-        ]),
+      await after.evaluate(() => {
+        const page = window as unknown as {
+          openbot: {
+            call(c: string, m: string, a: unknown): Promise<unknown>;
+          };
+          answered: boolean;
+        };
+        page.answered = false;
+        void page.openbot.call("echo", "say", { text: "anyone?" }).then(
+          () => {
+            page.answered = true;
+          },
+          () => {
+            page.answered = true;
+          },
+        );
+      });
+      await page.evaluate(() =>
+        document
+          .querySelector<HTMLIFrameElement>('iframe[name="art"]')
+          ?.contentWindow?.postMessage({ marker: true }, "*"),
       );
-      expect(answer).toBe("no answer");
+      const reached = await after.evaluate(async () => {
+        const page = window as unknown as {
+          heard: { type: string; ports: number }[];
+          answered: boolean;
+        };
+        const marked = () => page.heard.some((one) => one.type === "marker");
+        if (!marked())
+          await new Promise<void>((resolve) =>
+            window.addEventListener("message", () => {
+              if (marked()) resolve();
+            }),
+          );
+        return {
+          heard: page.heard.filter((one) => one.type !== "marker"),
+          answered: page.answered,
+        };
+      });
+      expect(reached).toEqual({ heard: [], answered: false });
       expect(
         (await events(page, "art")).filter((event) => event.type === "ready"),
       ).toHaveLength(1);
@@ -712,35 +756,54 @@ describe.skipIf(!asked)("the artifact bridge in Chromium", () => {
     try {
       const frame = await mount(page, "art", "basic");
       await frame.evaluate(() => {
-        (window as unknown as { held: Promise<unknown> }).held = (
-          window as unknown as {
-            openbot: {
-              call(c: string, m: string, a: unknown): Promise<unknown>;
-            };
-          }
-        ).openbot.call("echo", "hold", null);
+        const page = window as unknown as {
+          openbot: {
+            call(c: string, m: string, a: unknown): Promise<unknown>;
+          };
+          answered: boolean;
+        };
+        page.answered = false;
+        void page.openbot.call("echo", "hold", null).then(
+          () => {
+            page.answered = true;
+          },
+          () => {
+            page.answered = true;
+          },
+        );
       });
       await Bun.sleep(100);
-      await page.evaluate(() =>
-        (window as unknown as { __destroy: (n: string) => void }).__destroy(
-          "art",
-        ),
-      );
+      // What the host posts to its page from here, as it posts it: the only way an answer reaches
+      // the page is a `result` on the bridge's port.
+      const posted = await page.evaluate(async () => {
+        const host = window as unknown as {
+          __destroy: (n: string) => void;
+          __aborted: number;
+        };
+        const sent: unknown[] = [];
+        const post = MessagePort.prototype.postMessage;
+        MessagePort.prototype.postMessage = function (
+          this: MessagePort,
+          ...args: Parameters<MessagePort["postMessage"]>
+        ) {
+          sent.push(args[0]);
+          return post.apply(this, args);
+        } as MessagePort["postMessage"];
+        try {
+          host.__destroy("art");
+          // The abort and everything it set off in the host has run: a plain turn of the loop.
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        } finally {
+          MessagePort.prototype.postMessage = post;
+        }
+        return { aborted: host.__aborted, sent };
+      });
+      expect(posted).toEqual({ aborted: 1, sent: [] });
       expect(
-        await page.evaluate(
-          () => (window as unknown as { __aborted: number }).__aborted,
+        await frame.evaluate(
+          () => (window as unknown as { answered: boolean }).answered,
         ),
-      ).toBe(1);
-      expect(
-        await frame.evaluate(() =>
-          Promise.race([
-            (window as unknown as { held: Promise<unknown> }).held,
-            new Promise((resolve) =>
-              setTimeout(() => resolve("no answer"), 300),
-            ),
-          ]),
-        ),
-      ).toBe("no answer");
+      ).toBe(false);
     } finally {
       await page.close();
     }
