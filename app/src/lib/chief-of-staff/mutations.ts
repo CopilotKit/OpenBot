@@ -1,12 +1,18 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import {
+  chooseChiefOfStaffBot,
   resetChiefOfStaffInstructions,
   setUpChiefOfStaff,
+  updateChiefOfStaff,
+  updateChiefOfStaffApps,
   updateChiefOfStaffCoverage,
   updateChiefOfStaffInstructions,
   updateChiefOfStaffSchedule,
 } from "@/lib/api/generated/chief-of-staff/chief-of-staff";
-import type { ChiefOfStaffCoverageChange } from "@/lib/api/generated/model";
+import type {
+  ChiefOfStaffAppChange,
+  ChiefOfStaffCoverageChange,
+} from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { channelKeys } from "@/lib/channels/queries";
 import { inBackground } from "@/lib/in-background";
@@ -17,7 +23,11 @@ import {
   chiefOfStaffKeys,
   type Instructions,
   ME,
+  type ReadApp,
 } from "./queries";
+
+/** One app switched on or off for the Chief of Staff. */
+export type AppChange = ChiefOfStaffAppChange;
 
 /**
  * One Bot's change to what the Chief of Staff covers: switched on or off (`enabled`), and where what
@@ -124,6 +134,99 @@ export const updateChiefOfStaffCoverageMutationOptions = (
       ).coverage,
     onSuccess: (coverage) => {
       queryClient.setQueryData(chiefOfStaffKeys.coverage, coverage);
+      refresh(queryClient);
+    },
+  });
+
+/**
+ * Run the first look of a Chief of Staff the person has but that has never looked (one a read made):
+ * the same set-up call, with nothing to change, which runs that look now, live, in its conversation.
+ * The page calls this once when it opens, so nobody has to press Set up for a Chief of Staff they
+ * already have.
+ */
+export const firstLookMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationFn: (): Promise<ChiefOfStaffAnswer> =>
+      setUpChiefOfStaff(
+        organizationId(),
+        ME,
+        once(),
+        {},
+        {
+          fallback: "Couldn't start its first look. Try again in a moment.",
+        },
+      ),
+    onSuccess: (state) => {
+      queryClient.setQueryData(chiefOfStaffKeys.state, state);
+      refresh(queryClient);
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: channelKeys.list() }),
+      );
+    },
+  });
+
+/**
+ * Pause the Chief of Staff, or start it again. Paused, it doesn't look and the Bots that report to it
+ * look on their own schedules, so their check-ins are read again too. The answer is the Chief of
+ * Staff as saved.
+ */
+export const pauseChiefOfStaffMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationFn: (paused: boolean): Promise<ChiefOfStaffAnswer> =>
+      updateChiefOfStaff(organizationId(), ME, { paused }, once(), {
+        fallback: paused
+          ? "Couldn't pause it. Try again."
+          : "Couldn't start it again. Try again.",
+      }),
+    onSuccess: (state) => {
+      queryClient.setQueryData(chiefOfStaffKeys.state, state);
+      refresh(queryClient);
+    },
+  });
+
+/**
+ * Make one of the person's own Bots their Chief of Staff, or, with null, the one OpenBot makes for
+ * the role. Everything it was set to carries over; its conversation may be another, so the sidebar's
+ * list is read again too.
+ */
+export const chooseChiefOfStaffBotMutationOptions = (
+  queryClient: QueryClient,
+) =>
+  mutationOptions({
+    mutationFn: (botId: string | null): Promise<ChiefOfStaffAnswer> =>
+      chooseChiefOfStaffBot(organizationId(), ME, { botId }, once(), {
+        fallback:
+          "Couldn't change which Bot is your Chief of Staff. Try again.",
+      }),
+    onSuccess: (state) => {
+      queryClient.setQueryData(chiefOfStaffKeys.state, state);
+      refresh(queryClient);
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: channelKeys.list() }),
+      );
+    },
+  });
+
+/**
+ * Switch one app on or off for the Chief of Staff. The answer is every app the person connected, as
+ * saved, which is the list itself; the Chief of Staff's count of apps is read again behind it.
+ */
+export const updateChiefOfStaffAppsMutationOptions = (
+  queryClient: QueryClient,
+) =>
+  mutationOptions({
+    mutationFn: async (change: AppChange): Promise<ReadApp[]> =>
+      (
+        await updateChiefOfStaffApps(
+          organizationId(),
+          ME,
+          { apps: [change] },
+          once(),
+          { fallback: "Couldn't change which apps it reads. Try again." },
+        )
+      ).apps,
+    onSuccess: (apps) => {
+      queryClient.setQueryData(chiefOfStaffKeys.apps, apps);
       refresh(queryClient);
     },
   });

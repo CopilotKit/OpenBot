@@ -37,9 +37,12 @@ import {
   type ChiefOfStaffAnswer,
   type ClosedItem,
   type CoveredBot,
+  canChooseBot,
+  canPause,
   chiefOfStaffClosedQueryOptions,
   chiefOfStaffCoverageQueryOptions,
   chiefOfStaffInstructionsQueryOptions,
+  seesApps,
 } from "@/lib/chief-of-staff/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
@@ -53,6 +56,12 @@ import {
 } from "./coverage-rows";
 import { ProactivityOffNotice } from "./off-notice";
 import { HowOftenSelect, SCHEDULE_REACHES } from "./schedule";
+import {
+  AppsSection,
+  ChooseBotSection,
+  PauseRow,
+  useFirstLook,
+} from "./sees-more";
 import { WHAT_IT_DOES, WHAT_IT_IS } from "./setup";
 
 type Configured = NonNullable<ChiefOfStaffAnswer["chiefOfStaff"]>;
@@ -79,9 +88,10 @@ export function lookWhen(iso: string, now: Date = new Date()): string {
 }
 
 /**
- * The Chief of Staff's page, once it is set up: its conversation, when it last looked and when it
- * looks next, its instructions, the Bots it covers (each changed at once, as a switch is), and what it
- * closed of what they reported, raised to the person or held back.
+ * The Chief of Staff's page, once there is one: its conversation, when it last looked and when it
+ * looks next (and Pause), which Bot does the job, its instructions, the Bots it covers and the apps
+ * it reads (each changed at once, as a switch is), and what it closed of what they reported, raised
+ * to the person or held back. One that has never looked runs its first look as the page opens.
  */
 export function ChiefOfStaffOverview({
   chiefOfStaff,
@@ -90,6 +100,7 @@ export function ChiefOfStaffOverview({
   chiefOfStaff: Configured;
   off: string | null;
 }) {
+  const firstLook = useFirstLook(chiefOfStaff, off);
   return (
     <PageShell
       action={
@@ -112,9 +123,18 @@ export function ChiefOfStaffOverview({
       title={chiefOfStaff.name || "Chief of Staff"}
     >
       <ProactivityOffNotice off={off} />
+      {firstLook.error ? (
+        <p className="mt-8 text-destructive text-sm" role="alert">
+          {failureSaid(firstLook.error)}
+        </p>
+      ) : null}
       <ScheduleSection chiefOfStaff={chiefOfStaff} off={off} />
+      {canChooseBot(chiefOfStaff) ? (
+        <ChooseBotSection chiefOfStaff={chiefOfStaff} off={off} />
+      ) : null}
       <InstructionsSection />
       <CoverageSection off={off} />
+      {seesApps(chiefOfStaff) ? <AppsSection off={off} /> : null}
       <ClosedSection />
     </PageShell>
   );
@@ -154,6 +174,9 @@ function ScheduleSection({
   return (
     <PageSection title="Schedule">
       <PageRows>
+        {canPause(chiefOfStaff) ? (
+          <PauseRow chiefOfStaff={chiefOfStaff} off={off} />
+        ) : null}
         {shown === undefined ? null : (
           <>
             <Item size="sm">
@@ -186,9 +209,11 @@ function ScheduleSection({
         <Fact
           title="Next look"
           value={
-            chiefOfStaff.nextSweepAt
-              ? lookWhen(chiefOfStaff.nextSweepAt)
-              : "None while proactivity is off."
+            chiefOfStaff.paused
+              ? "None while it's paused."
+              : chiefOfStaff.nextSweepAt
+                ? lookWhen(chiefOfStaff.nextSweepAt)
+                : "None while proactivity is off."
           }
         />
       </PageRows>

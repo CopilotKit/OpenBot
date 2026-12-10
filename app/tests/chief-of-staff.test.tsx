@@ -12,6 +12,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { forgetFirstLooks } from "@/components/chief-of-staff/sees-more";
 import { ChiefOfStaffSection } from "@/components/chief-of-staff/settings-row";
 import { queryClient } from "@/query-client";
 import { Route as ChiefOfStaffRoute } from "@/routes/_authed/settings/chief-of-staff";
@@ -31,6 +32,7 @@ beforeAll(() => GlobalRegistrator.register());
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  forgetFirstLooks();
 });
 afterAll(async () => {
   await settleReactWork();
@@ -93,9 +95,30 @@ const INSTRUCTIONS_V2 = {
 const DEFAULT_TEXT =
   "Start every detail with Decision, Action, or For information.";
 
+/**
+ * The Chief of Staff as a server that reads the person's apps answers it: every person allowed
+ * proactivity has one (a read made it), not paused, OpenBot's own, and it has looked.
+ */
+const SEES_MORE = {
+  ...SET_UP,
+  apps: 2,
+  paused: false,
+  hasLooked: true,
+  builtIn: true,
+};
+
+const APPS = [
+  { appId: "gmail", name: "Gmail", enabled: true, needsReconnect: false },
+  { appId: "slack", name: "Slack", enabled: true, needsReconnect: true },
+];
+
 type Server = {
   state: {
-    chiefOfStaff: typeof SET_UP | typeof BEFORE_SCHEDULES | null;
+    chiefOfStaff:
+      | typeof SET_UP
+      | typeof BEFORE_SCHEDULES
+      | (typeof SEES_MORE & { builtIn: boolean })
+      | null;
     off: string | null;
   };
   setUp?: () => Response;
@@ -105,7 +128,9 @@ type Server = {
 /** The server, as the API answers, and every write the app sent to it. */
 function serving(server: Server) {
   const writes: ReturnType<typeof sentRequest>[] = [];
+  const reads: string[] = [];
   let coverage = COVERAGE.map((bot) => ({ ...bot }));
+  let apps = APPS.map((app) => ({ ...app }));
   let instructions = { ...INSTRUCTIONS_V2 };
   const versions = [
     { ...INSTRUCTIONS_V2 },
@@ -120,18 +145,74 @@ function serving(server: Server) {
     const sent = sentRequest(input, init);
     const path = pathOf(input);
     if (sent.method !== "GET") writes.push(sent);
+    else reads.push(path);
     const bots = answerBotsList(input, init, {
-      visible: COVERAGE.map((bot) => ({
-        id: bot.botId,
-        name: bot.name,
-        avatarSeed: `${bot.botId}-seed`,
-      })),
+      visible: [
+        ...COVERAGE.map((bot) => ({
+          id: bot.botId,
+          name: bot.name,
+          avatarSeed: `${bot.botId}-seed`,
+          mine: bot.owned,
+          systemOwned: false,
+        })),
+        // OpenBot's own Chief of Staff, which the chooser offers as "OpenBot's own".
+        {
+          id: "cos",
+          name: "Chief of Staff",
+          avatarSeed: "cos-seed",
+          mine: true,
+          systemOwned: false,
+        },
+      ],
     });
     if (bots) return bots;
+    if (path === BASE && sent.method === "PATCH") {
+      const { paused } = sent.body as { paused: boolean };
+      server.state = {
+        ...server.state,
+        chiefOfStaff: server.state.chiefOfStaff && {
+          ...(server.state.chiefOfStaff as typeof SEES_MORE),
+          paused,
+          nextSweepAt: paused ? null : SET_UP.nextSweepAt,
+        },
+      };
+      return Response.json(server.state);
+    }
     if (path === BASE) return Response.json(server.state);
+    if (path === `${BASE}/bot` && sent.method === "PUT") {
+      const { botId } = sent.body as { botId: string | null };
+      const chosen = COVERAGE.find((bot) => bot.botId === botId);
+      server.state = {
+        ...server.state,
+        chiefOfStaff: server.state.chiefOfStaff && {
+          ...(server.state.chiefOfStaff as typeof SEES_MORE),
+          botId: chosen?.botId ?? "cos",
+          name: chosen?.name ?? "Chief of Staff",
+          builtIn: !chosen,
+        },
+      };
+      return Response.json(server.state);
+    }
+    if (path === `${BASE}/apps` && sent.method === "GET")
+      return Response.json({ apps, nextCursor: null });
+    if (path === `${BASE}/apps` && sent.method === "PATCH") {
+      const [change] = (sent.body as { apps: { appId: string }[] }).apps;
+      apps = apps.map((app) =>
+        app.appId === change?.appId ? { ...app, ...change } : app,
+      );
+      return Response.json({ apps });
+    }
     if (path === `${BASE}/set-up`)
       return (
-        server.setUp?.() ?? Response.json({ chiefOfStaff: SET_UP, off: null })
+        server.setUp?.() ??
+        Response.json({
+          chiefOfStaff:
+            server.state.chiefOfStaff &&
+            "hasLooked" in server.state.chiefOfStaff
+              ? server.state.chiefOfStaff
+              : SET_UP,
+          off: null,
+        })
       );
     if (path === `${BASE}/schedule` && sent.method === "PATCH") {
       // As the server does: the Chief of Staff on its new schedule, its next look brought forward.
@@ -182,7 +263,8 @@ function serving(server: Server) {
       return Response.json({ items: server.closed ?? [], nextCursor: null });
     return Response.json({}, { status: 404 });
   }) as unknown as typeof fetch;
-  return writes;
+  // Every write, and the paths it read.
+  return Object.assign(writes, { reads });
 }
 
 function Conversation() {
@@ -571,4 +653,150 @@ test("instructions: edit and Save adds a version, a past version goes back in th
         .hasAttribute("disabled"),
     ).toBe(true),
   );
+});
+
+/*
+ * Everyone allowed proactivity simply has a Chief of Staff: a read makes it, and its first look runs
+ * live the first time they open its page. Nobody presses Set up for one they already have.
+ */
+const setUps = (writes: ReturnType<typeof serving>) =>
+  writes.filter((write) => write.path === `${BASE}/set-up`);
+
+test("a Chief of Staff that has never looked runs its first look once, as its page opens", async () => {
+  const writes = serving({
+    state: { chiefOfStaff: { ...SEES_MORE, hasLooked: false }, off: null },
+  });
+  const first = drawn("/settings/chief-of-staff");
+  // Its page, not setup: there is no Set up to press.
+  await first.view.findByRole("button", { name: /Open conversation/ });
+  expect(first.view.queryByRole("button", { name: "Set up" })).toBeNull();
+  await waitFor(() => expect(setUps(writes)).toHaveLength(1));
+  expect(setUps(writes)[0]).toMatchObject({ method: "POST", body: {} });
+  expect(setUps(writes)[0]?.key).toBeTruthy();
+  // It stays on its page: the person watches from here, or opens the conversation.
+  expect(first.router.state.location.pathname).toBe("/settings/chief-of-staff");
+
+  // Read again behind the page, and opened again while that look runs: no second look.
+  await queryClient.invalidateQueries();
+  cleanup();
+  const again = drawn("/settings/chief-of-staff");
+  await again.view.findByRole("button", { name: /Open conversation/ });
+  await settleReactWork();
+  expect(setUps(writes)).toHaveLength(1);
+});
+
+test("no first look while it is paused, proactivity is off, or it has looked already", async () => {
+  for (const [chiefOfStaff, off] of [
+    [{ ...SEES_MORE, hasLooked: false, paused: true }, null],
+    [{ ...SEES_MORE, hasLooked: false }, "person"],
+    [{ ...SEES_MORE, hasLooked: true }, null],
+  ] as const) {
+    const writes = serving({ state: { chiefOfStaff, off } });
+    const { view } = drawn("/settings/chief-of-staff");
+    await view.findByRole("button", { name: /Open conversation/ });
+    await settleReactWork();
+    expect(setUps(writes)).toHaveLength(0);
+    cleanup();
+    queryClient.clear();
+  }
+});
+
+test("each app's switch sends that app alone, and a cut-off connection says where to reconnect", async () => {
+  const writes = serving({ state: { chiefOfStaff: SEES_MORE, off: null } });
+  const { view } = drawn("/settings/chief-of-staff");
+  const gmail = await view.findByRole("switch", { name: "Read Gmail" });
+  expect(gmail.getAttribute("aria-checked")).toBe("true");
+  // Slack's connection was cut off: the row says so and links to Apps.
+  const slack = view.container.querySelector('[data-app-id="slack"]');
+  const reconnect = slack?.querySelector("a");
+  expect(reconnect?.getAttribute("href")).toBe("/connections");
+
+  fireEvent.click(gmail);
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]).toMatchObject({
+    method: "PATCH",
+    path: `${BASE}/apps`,
+    body: { apps: [{ appId: "gmail", enabled: false }] },
+  });
+  expect(writes[0]?.key).toBeTruthy();
+  await waitFor(() =>
+    expect(
+      view
+        .getByRole("switch", { name: "Read Gmail" })
+        .getAttribute("aria-checked"),
+    ).toBe("false"),
+  );
+});
+
+test("Pause sends paused, and the page says it won't look until it is started again", async () => {
+  const writes = serving({ state: { chiefOfStaff: SEES_MORE, off: null } });
+  const { view } = drawn("/settings/chief-of-staff");
+  const pause = await view.findByRole("switch", {
+    name: "Pause your Chief of Staff",
+  });
+  expect(pause.getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(pause);
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]).toMatchObject({
+    method: "PATCH",
+    path: BASE,
+    body: { paused: true },
+  });
+  expect(await view.findByText("None while it's paused.")).toBeTruthy();
+  fireEvent.click(
+    view.getByRole("switch", { name: "Pause your Chief of Staff" }),
+  );
+  await waitFor(() => expect(writes).toHaveLength(2));
+  expect(writes[1]?.body).toEqual({ paused: false });
+});
+
+test("any of the person's own Bots can be the Chief of Staff, and OpenBot's own again", async () => {
+  const writes = serving({ state: { chiefOfStaff: SEES_MORE, off: null } });
+  const { view } = drawn("/settings/chief-of-staff");
+  const chooser = await view.findByRole("combobox", {
+    name: "Which Bot is your Chief of Staff",
+  });
+  expect(chooser.textContent).toBe("OpenBot's own");
+  const user = userEvent.setup({ document });
+  await user.click(chooser);
+  // Their own Bots only: Support is shared with them, and OpenBot's own is offered once.
+  expect(await view.findByRole("option", { name: "Sales" })).toBeTruthy();
+  expect(view.queryByRole("option", { name: "Support" })).toBeNull();
+  expect(view.queryByRole("option", { name: "Chief of Staff" })).toBeNull();
+  await user.click(view.getByRole("option", { name: "Sales" }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]).toMatchObject({
+    method: "PUT",
+    path: `${BASE}/bot`,
+    body: { botId: "sales" },
+  });
+  await waitFor(() =>
+    expect(
+      view.getByRole("combobox", { name: "Which Bot is your Chief of Staff" })
+        .textContent,
+    ).toBe("Sales"),
+  );
+
+  await user.click(
+    view.getByRole("combobox", { name: "Which Bot is your Chief of Staff" }),
+  );
+  await user.click(await view.findByRole("option", { name: "OpenBot's own" }));
+  await waitFor(() => expect(writes).toHaveLength(2));
+  expect(writes[1]?.body).toEqual({ botId: null });
+});
+
+test("a server from before the Chief of Staff read apps shows no apps, Pause or Bot chooser, and asks for none", async () => {
+  const writes = serving({ state: { chiefOfStaff: SET_UP, off: null } });
+  const { view } = drawn("/settings/chief-of-staff");
+  await view.findByText("Bots it covers");
+  await settleReactWork();
+  expect(view.queryByText("Apps it reads")).toBeNull();
+  expect(
+    view.queryByRole("switch", { name: "Pause your Chief of Staff" }),
+  ).toBeNull();
+  expect(
+    view.queryByRole("combobox", { name: "Which Bot is your Chief of Staff" }),
+  ).toBeNull();
+  expect(writes.reads).not.toContain(`${BASE}/apps`);
+  expect(setUps(writes)).toHaveLength(0);
 });

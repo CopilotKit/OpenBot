@@ -84,6 +84,35 @@ const SCREENS: Record<string, Screen> = {
       expect(await page.getByText("Next look", { exact: true }).count()).toBe(
         1,
       );
+      // Pause, its Bot, and a switch for each app it reads, each there by name.
+      await visible(page, "combobox", "Which Bot is your Chief of Staff");
+      for (const name of [
+        "Pause your Chief of Staff",
+        "Read Gmail",
+        "Read Google Drive",
+        "Read Notion",
+        "Read Slack",
+      ])
+        expect(
+          await page.getByRole("switch", { name, exact: true }).isVisible(),
+        ).toBe(true);
+      /*
+       * Each new row is one of the list's rows: its words start where How often it looks does. Pause
+       * and the Bot chooser once took a data-slot of their own and sat indented under the others.
+       */
+      const left = (text: string) =>
+        page.evaluate((said) => {
+          const title = [
+            ...document.querySelectorAll<HTMLElement>(
+              '[data-slot="item-title"]',
+            ),
+          ].find((element) => element.textContent?.trim() === said);
+          return title ? Math.round(title.getBoundingClientRect().left) : null;
+        }, text);
+      const edge = await left("How often it looks");
+      expect(edge).not.toBeNull();
+      for (const title of ["Pause", "Which Bot is your Chief of Staff"])
+        expect(await left(title)).toBe(edge);
     },
   },
   instructions: {
