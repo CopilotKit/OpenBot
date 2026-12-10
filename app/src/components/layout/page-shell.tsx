@@ -236,4 +236,5 @@ export {
   PageIntro,
   PageRows,
   PageSection,
+  WHOLE_ROWS,
 } from "./page-parts";

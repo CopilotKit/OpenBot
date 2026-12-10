@@ -7,6 +7,7 @@ import {
   PageRows,
   PageSection,
   PageShell,
+  WHOLE_ROWS,
 } from "@/components/layout/page-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -144,6 +145,7 @@ export function ChiefOfStaffActivityScreen() {
   );
   return (
     <PageShell
+      className={WHOLE_ROWS}
       action={
         choices.length > 1 ? (
           <Select

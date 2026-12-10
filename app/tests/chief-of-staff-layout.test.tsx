@@ -10,6 +10,7 @@ import { compile } from "tailwindcss";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { cutRowWords } from "./row-words";
 
 /**
  * The Chief of Staff's screens and the card `suggest_next_step` draws, laid out in a real browser:
@@ -103,6 +104,20 @@ const rowsOffTheColumn = (page: Page) =>
     }
     return off;
   });
+
+/** The Chief of Staff's own screens, whose rows are its settings and what it reports: said whole. */
+const WHOLE = new Set([
+  "tasks",
+  "tasks-empty",
+  "made",
+  "made-empty",
+  "settings",
+  "apps",
+  "settings-off",
+  "schedule",
+  "activity",
+  "instructions",
+]);
 
 /** The page's header: its three tabs, Look now, and Settings, there by role and name. */
 const header = async (page: Page) => {
@@ -576,6 +591,11 @@ for (const engine of engines)
               });
               await screen.check(page);
               expect(await rowsOffTheColumn(page)).toEqual([]);
+              if (WHOLE.has(name))
+                expect({ width, cut: await cutRowWords(page) }).toEqual({
+                  width,
+                  cut: [],
+                });
               const path = shot(engine, theme, width, name);
               if (path) {
                 mkdirSync(dirname(path), { recursive: true });

@@ -1,5 +1,6 @@
 import type * as React from "react";
 import { useBot } from "@/components/bot-profile/use-bot-reads";
+import { WHOLE_ROWS } from "@/components/layout/page-parts";
 import { PageShell } from "@/components/layout/page-shell";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { loadFailure } from "@/lib/load-failure";
@@ -23,6 +24,7 @@ export function ProactivityScreen({
   const agent = useBot(agentId);
   return (
     <PageShell
+      className={WHOLE_ROWS}
       backButton={{
         label: "Proactivity",
         linkProps: { params: { agentId }, to: "/bots/$agentId/proactivity" },

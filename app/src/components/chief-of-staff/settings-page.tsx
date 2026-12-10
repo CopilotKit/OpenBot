@@ -8,6 +8,7 @@ import {
   PageRows,
   PageSection,
   PageShell,
+  WHOLE_ROWS,
 } from "@/components/layout/page-shell";
 import { CheckInsSection } from "@/components/settings/check-ins";
 import {
@@ -126,6 +127,7 @@ export function ChiefOfStaffSettingsPage() {
   const off = state.data?.off ?? null;
   return (
     <PageShell
+      className={WHOLE_ROWS}
       backButton={BACK_TO_PAGE}
       description="How your Chief of Staff looks, which Bots it covers and how it reaches you."
       learnMore={WHAT_IT_DOES}

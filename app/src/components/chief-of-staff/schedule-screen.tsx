@@ -5,6 +5,7 @@ import {
   PageRows,
   PageSection,
   PageShell,
+  WHOLE_ROWS,
 } from "@/components/layout/page-shell";
 import { lastCheckInLine } from "@/components/suggestions/proactive-panel";
 import {
@@ -53,6 +54,7 @@ export function ChiefOfStaffScheduleScreen() {
   const shown = update.isPending ? update.variables : saved;
   return (
     <PageShell
+      className={WHOLE_ROWS}
       backButton={BACK_TO_SETTINGS}
       description={`Unless you choose another: ${CHIEF_OF_STAFF_DEFAULT_WORDS}. ${SCHEDULE_REACHES}`}
       title="Schedule"
