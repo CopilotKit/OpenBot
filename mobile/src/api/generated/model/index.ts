@@ -850,6 +850,7 @@ export * from "./proactivityWake";
 export * from "./proactivityWakeEvent";
 export * from "./proactivityWakeInFlight";
 export * from "./proactivityWakeSource";
+export * from "./proactivityWakeSourceFilter";
 export * from "./problem";
 export * from "./problemCategory";
 export * from "./problemProblemsItem";
