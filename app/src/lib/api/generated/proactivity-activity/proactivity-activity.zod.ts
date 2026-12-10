@@ -148,7 +148,13 @@ export const ListProactivityActivityResponse = zod.object({
                         .string()
                         .nullish()
                         .describe(
-                          'One line on the event itself, as the check saw it ("From Dana Reyes: Renewal terms"), or null. Never the whole message.',
+                          "One line on the event itself, as the check saw it (\"From Dana Reyes: Renewal terms\"), or null. Never the whole message. A comment's line leads with the comment's words, not the title of what it is on.",
+                        ),
+                      link: zod
+                        .string()
+                        .nullish()
+                        .describe(
+                          "The event's own web page (the comment, the message), to open it; null when it has none. Absent from a look a server recorded before it kept links.",
                         ),
                     })
                     .describe(
@@ -312,6 +318,12 @@ export const ListProactivityActivityResponse = zod.object({
                   raisedAnyway: zod
                     .boolean()
                     .describe("Whether the person raised it anyway since."),
+                  why: zod
+                    .string()
+                    .optional()
+                    .describe(
+                      'Why the Chief of Staff held it back, in its own words: the reason it gave for this item, or else what it said at the end of the look. "No reason given" when it said nothing; never blank. Absent from an older server.',
+                    ),
                 })
                 .describe(
                   "Something a Bot raised that the Chief of Staff weighed in this look and kept from the person.",

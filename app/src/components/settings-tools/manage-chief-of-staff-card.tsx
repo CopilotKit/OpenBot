@@ -2,6 +2,7 @@ import { diffLines } from "diff";
 import type { ReactNode } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { useBotSeeds } from "@/components/chief-of-staff/coverage-rows";
+import { HeldWhy } from "@/components/chief-of-staff/held-why";
 import { lookWhen } from "@/components/chief-of-staff/page-frame";
 import {
   APPS_TITLE,
@@ -86,6 +87,8 @@ type ClosedItem = {
   detail?: string;
   sourceApp?: string | null;
   outcome: "raised" | "held" | string;
+  /** Why it was held back; null for one raised, absent from an older server. */
+  why?: string | null;
   closedAt: string;
 };
 
@@ -281,12 +284,15 @@ function CosRow({
   badge,
   description,
   status,
+  children,
 }: {
   id: string;
   media?: ReactNode;
   title: string;
   badge?: ReactNode;
   description: string;
+  /** More under the line: a held-back item's reason. */
+  children?: ReactNode;
   /**
    * Where the page puts a badge at the row's end (Raised, Held back): here it leads the line under
    * the title, so a long title keeps the column's width at a phone's.
@@ -311,6 +317,7 @@ function CosRow({
             {description}
           </ItemDescription>
         )}
+        {children}
       </ItemContent>
     </Item>
   );
@@ -568,7 +575,9 @@ function ClosedCard({
                 />
               }
               title={item.title}
-            />
+            >
+              {raised ? null : <HeldWhy why={item.why} />}
+            </CosRow>
           );
         })}
       </OwnSection>

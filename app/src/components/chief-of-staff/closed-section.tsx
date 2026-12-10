@@ -32,6 +32,7 @@ import {
 import { loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
 import { useBotNames, useBotSeeds } from "./coverage-rows";
+import { HeldWhy } from "./held-why";
 
 const EVERY_BOT = "every";
 
@@ -139,6 +140,7 @@ function ClosedRow({
         <ItemDescription>
           {name} · {relativeTime(entry.closedAt)}
         </ItemDescription>
+        {raised ? null : <HeldWhy why={entry.why} />}
       </ItemContent>
       <ItemActions>
         <Badge variant={raised ? "success" : "muted"}>

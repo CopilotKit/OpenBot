@@ -58119,6 +58119,11 @@ components:
             - string
             - 'null'
           description: The Chief of Staff's own item it became, when it was raised; null when held.
+        why:
+          type:
+            - string
+            - 'null'
+          description: 'Why the Chief of Staff held it back, in its own words: the reason it gave for this item, or else what it said at the end of the look. "No reason given" when it said nothing; never blank. Null when it was raised. Absent from an older server.'
         closedAt:
           type: string
           format: date-time
@@ -58205,7 +58210,12 @@ components:
           type:
             - string
             - 'null'
-          description: 'One line on the event itself, as the check saw it ("From Dana Reyes: Renewal terms"), or null. Never the whole message.'
+          description: 'One line on the event itself, as the check saw it ("From Dana Reyes: Renewal terms"), or null. Never the whole message. A comment''s line leads with the comment''s words, not the title of what it is on.'
+        link:
+          type:
+            - string
+            - 'null'
+          description: The event's own web page (the comment, the message), to open it; null when it has none. Absent from a look a server recorded before it kept links.
     ProactivityWakeInFlight:
       type: object
       description: Something already under way that changed and woke the Chief of Staff.
@@ -58366,6 +58376,9 @@ components:
         raisedAnyway:
           type: boolean
           description: Whether the person raised it anyway since.
+        why:
+          type: string
+          description: 'Why the Chief of Staff held it back, in its own words: the reason it gave for this item, or else what it said at the end of the look. "No reason given" when it said nothing; never blank. Absent from an older server.'
     ProactivityLook:
       type: object
       description: One look, or one event checked and not woken for.
@@ -75988,6 +76001,7 @@ components:
               createdAt: '2026-12-08T07:10:00Z'
             outcome: held
             raisedAsItemId: null
+            why: Rosa already has the signed renewal; you sent it yesterday.
             closedAt: '2026-12-08T08:01:40Z'
         nextCursor: null
     ProactivityActivityPageExample:
@@ -76027,6 +76041,7 @@ components:
                   name: Inbox
                   avatarSeed: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
                 raisedAnyway: false
+                why: A newsletter, and nothing in it needs you.
           - id: run_7d3f0a21-4b8c-4e9f-a032-1c7d5e3f9b24
             kind: look
             bot:

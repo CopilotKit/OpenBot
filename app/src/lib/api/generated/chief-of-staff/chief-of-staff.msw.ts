@@ -244,6 +244,7 @@ export const getListChiefOfStaffClosedItemsResponseMock =
         },
         outcome: "held",
         raisedAsItemId: null,
+        why: "Rosa already has the signed renewal; you sent it yesterday.",
         closedAt: "2026-12-08T08:01:40Z",
       },
     ],

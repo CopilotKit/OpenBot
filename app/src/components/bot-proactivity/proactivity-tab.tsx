@@ -20,6 +20,7 @@ import {
   type ProactivityOff,
   useProactivityOff,
 } from "@/components/suggestions/proactive-panel";
+import { HeldWhy } from "@/components/chief-of-staff/held-why";
 import { PausedNotice } from "@/components/suggestions/proactivity-page";
 import { SuggestionRow } from "@/components/suggestions/suggestion-row";
 import {
@@ -523,6 +524,7 @@ function RaisedSection({
                     Held back by your Chief of Staff ·{" "}
                     {relativeTime(one.closedAt)}
                   </ItemDescription>
+                  <HeldWhy why={one.why} />
                 </ItemContent>
               </Item>
             </Fragment>
