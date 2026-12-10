@@ -2,11 +2,13 @@ import { queryOptions } from "@tanstack/react-query";
 import {
   getChiefOfStaff,
   getChiefOfStaffInstructions,
+  listChiefOfStaffApps,
   listChiefOfStaffClosedItems,
   listChiefOfStaffCoverage,
   listChiefOfStaffInstructionVersions,
 } from "@/lib/api/generated/chief-of-staff/chief-of-staff";
 import type {
+  ChiefOfStaffApp,
   ChiefOfStaffClosedItem,
   ChiefOfStaffCoveredBot,
   ChiefOfStaffInstructions,
@@ -43,6 +45,24 @@ export type InstructionVersion = ChiefOfStaffInstructionVersion;
 export type ClosedItem = ChiefOfStaffClosedItem;
 
 /**
+ * An app the person connected, and whether the Chief of Staff reads it (`enabled`): only through its
+ * actions that read, with their own account. `needsReconnect` when their connection was cut off.
+ */
+export type ReadApp = ChiefOfStaffApp;
+
+/**
+ * Whether this server reads the person's apps for the Chief of Staff, can pause it, and lets them
+ * choose its Bot. A server from before them sends none of `apps`, `paused` or `builtIn`, and has no
+ * route to ask, so the page shows none of those rows.
+ */
+export const seesApps = (chiefOfStaff: { apps?: number }) =>
+  chiefOfStaff.apps !== undefined;
+export const canPause = (chiefOfStaff: { paused?: boolean }) =>
+  chiefOfStaff.paused !== undefined;
+export const canChooseBot = (chiefOfStaff: { builtIn?: boolean }) =>
+  chiefOfStaff.builtIn !== undefined;
+
+/**
  * Whether a Bot reports to the person's Chief of Staff, so a check-in made for it now looks on the
  * Chief of Staff's schedule and a how often of its own would do nothing. It does when the person has
  * a Chief of Staff and the Bot is covered and reports to it; a Bot the coverage list doesn't hold yet
@@ -66,6 +86,7 @@ export const chiefOfStaffKeys = {
   all: ["chief-of-staff"] as const,
   state: ["chief-of-staff", "state"] as const,
   coverage: ["chief-of-staff", "coverage"] as const,
+  apps: ["chief-of-staff", "apps"] as const,
   instructions: ["chief-of-staff", "instructions"] as const,
   versions: ["chief-of-staff", "instructions", "versions"] as const,
   /** Every Bot's and each Bot's list of what it closed: what each `closed` key starts with. */
@@ -110,6 +131,23 @@ export const chiefOfStaffCoverageQueryOptions = () =>
         return { items: page.coverage, nextCursor: page.nextCursor };
       }),
     ...hinted("bots"),
+  });
+
+/**
+ * Every app the person connected, by name, each with whether the Chief of Staff reads it. One they
+ * connect later is read too, switched on.
+ */
+export const chiefOfStaffAppsQueryOptions = () =>
+  queryOptions({
+    queryKey: chiefOfStaffKeys.apps,
+    queryFn: ({ signal }): Promise<ReadApp[]> =>
+      everyPage(async (params) => {
+        const page = await listChiefOfStaffApps(organizationId(), ME, params, {
+          signal,
+          fallback: "Couldn't load your apps.",
+        });
+        return { items: page.apps, nextCursor: page.nextCursor };
+      }),
   });
 
 export const chiefOfStaffInstructionsQueryOptions = () =>

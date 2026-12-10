@@ -85,7 +85,24 @@ const SET_UP = {
   nextSweepAt: new Date(new Date().setMinutes(60, 0, 0)).toISOString(),
   intervalMinutes: 60,
   covered: 3,
+  apps: 3,
+  paused: false,
+  hasLooked: true,
+  builtIn: true,
 };
+
+/** The apps the person connected: one it doesn't read, one whose connection was cut off. */
+const APPS = [
+  { appId: "gmail", name: "Gmail", enabled: true, needsReconnect: false },
+  {
+    appId: "googledrive",
+    name: "Google Drive",
+    enabled: true,
+    needsReconnect: false,
+  },
+  { appId: "notion", name: "Notion", enabled: false, needsReconnect: false },
+  { appId: "slack", name: "Slack", enabled: true, needsReconnect: true },
+];
 
 /**
  * Sales's proactive check: on `check-in-follows` Sales reports to the Chief of Staff and looks on its
@@ -233,8 +250,16 @@ const BOTS = [
     id: bot.botId,
     name: bot.name,
     avatarSeed: `${bot.botId}-seed`,
+    mine: bot.owned,
+    systemOwned: false,
   })),
-  { id: "cos", name: "Chief of Staff", avatarSeed: "cos-seed" },
+  {
+    id: "cos",
+    name: "Chief of Staff",
+    avatarSeed: "cos-seed",
+    mine: true,
+    systemOwned: false,
+  },
 ];
 
 window.fetch = (async (input: RequestInfo | URL) => {
@@ -250,6 +275,8 @@ window.fetch = (async (input: RequestInfo | URL) => {
   if (path.endsWith("/people/me/chief-of-staff")) return Response.json(state);
   if (path.endsWith("/chief-of-staff/coverage"))
     return Response.json({ coverage: COVERAGE, nextCursor: null });
+  if (path.endsWith("/chief-of-staff/apps"))
+    return Response.json({ apps: APPS, nextCursor: null });
   if (path.endsWith("/chief-of-staff/instructions"))
     return Response.json(INSTRUCTIONS);
   if (path.endsWith("/chief-of-staff/instructions/versions"))

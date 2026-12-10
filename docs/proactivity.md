@@ -4,8 +4,9 @@ A proactive Bot looks at the apps it can read on its own, and tells you when som
 It only reads. It never acts for you without asking. Each thing one Bot watches is a proactive check,
 listed on Routines and marked **Proactive** ([Routines](routines.md) says how they run).
 
-A Chief of Staff is one Bot of yours that hears from all your other Bots and brings you what needs
-you, every hour or on the schedule you choose, in one place.
+A Chief of Staff is one Bot of yours that hears from all your other Bots, reads your apps and keeps
+an eye on what is in flight in OpenBot, and brings you what needs you, on the schedule you choose,
+in one place.
 
 ## Turn proactivity on or off
 
@@ -71,7 +72,16 @@ it would change before it changes it. Teaching a Bot what's worth raising follow
 before making changes**. Turning its proactivity back on asks you every time, and never happens from
 a routine, a goal or another Bot, because it lets the Bot look and raise things without being asked.
 
+## Your Chief of Staff is already there
+
+If you're allowed proactivity, you have a Chief of Staff. There is nothing to set up: it covers every
+Bot you use and reads every app you connected. The first time you open its page (Settings →
+Notifications, then its row), its first look starts in its own conversation, live. You can pause it
+whenever you like, but not remove it. It doesn't run while proactivity is off.
+
 ## Set up a Chief of Staff
+
+Where your Chief of Staff's page still offers **Set up**:
 
 1. Open Settings → Notifications, and turn on **Proactivity from all your Bots**. A Chief of Staff
    can't be set up, or run, while proactivity is off.
@@ -101,6 +111,12 @@ Any of your Bots can read and change your Chief of Staff for you, built in or co
   Bots it covers.
 - "Tell my Chief of Staff to keep back newsletters" saves new instructions as a new version, and
   "put back version 2" or "reset its instructions" brings an older one back.
+- "Stop my Chief of Staff reading Slack" switches an app off for it, or back on.
+- "Make Sales my Chief of Staff" gives the job to one of your own Bots, and "go back to OpenBot's
+  own" gives it back.
+- "Pause my Chief of Staff" stops it looking, and "start my Chief of Staff again" starts it.
+
+A Bot does each of these with its `manage_chief_of_staff` tool.
 
 Reading answers at once. Every change asks you on a card first, every time, showing what changes,
 and never happens in a routine, goal, check-in or hand-off: only when you ask for it in a
@@ -118,19 +134,34 @@ in its place, with **Change**, which opens the Chief of Staff's page. Changing t
 schedule changes it for all of them at once. A Bot that reaches you directly, a Bot it doesn't
 cover, and every Bot while you have no Chief of Staff keep their own schedule.
 
+It also reads your own apps, the ones you connected with your own account, so it can catch what no
+single Bot owns. It only reads them, never changes anything in them, and you can switch each app off
+for it. That gives it no access you hadn't already given OpenBot.
+
+It watches what is in flight in OpenBot itself: open tasks, approvals waiting on you, hand-offs
+between Bots that stalled, routines and checks that failed, and apps whose connection broke. A task
+that finishes or stalls, and the rest of these, wake it between looks, at most once an hour, and it
+decides what reaches you.
+
 It never acts for you. Anything it suggests asks you first. It is an ordinary Bot, private to you,
-and you can talk to it in its conversation like any other.
+and you can talk to it in its conversation like any other. By default it is the Bot OpenBot makes for
+the job, but any of your own Bots can be your Chief of Staff, including a Bot you connected yourself.
+Its schedule, the Bots it covers, its apps and its instructions carry over to the Bot you choose.
 
 ## Change your Chief of Staff
 
 Open Settings → Notifications and press your Chief of Staff's row. Its page has:
 
 - **Open conversation**, to talk to it.
-- **Schedule**: **How often it looks**, saved as soon as you pick it, its **Last look**, and its
-  **Next look**.
+- **Schedule**: **Pause**, a switch that stops it looking until you switch it off again (the Bots
+  that report to it then look on their own schedules), **How often it looks**, saved as soon as you
+  pick it, its **Last look**, and its **Next look**.
+- **Its Bot**: **Which Bot is your Chief of Staff**, **OpenBot's own** or one of your own Bots.
 - **Instructions**: how it decides what needs you and how it tells you. Open the row to change them
   and press **Save**. Every save is kept under **History**, where **Use this** puts an older version
   back in the box. **Reset to default** puts back OpenBot's own instructions, as a new version.
 - **Bots it covers**: each Bot's switch, and where it reports. Each change saves at once.
+- **Apps it reads**: each app you connected, with a switch. Each change saves at once. An app whose
+  connection was cut off says so; reconnect it in Apps for it to be read again.
 - **What it closed**: everything your Bots reported in the last 30 days, each marked **Raised** or
   **Held back**, for every Bot or one.
