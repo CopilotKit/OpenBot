@@ -291,6 +291,20 @@ const answers: Record<string, unknown> = {
       {
         item: {
           ...item(
+            "i4",
+            "Two pull requests wait on your review as code owner",
+            "Action: both are blocked until you approve them.",
+          ),
+          status: "superseded",
+        },
+        outcome: "raised",
+        raisedAsItemId: "cos-i1",
+        why: null,
+        closedAt: ago(45),
+      },
+      {
+        item: {
+          ...item(
             "i3",
             "A newsletter changed its sending day",
             "For information: Weekly Digest now arrives on Mondays.",
