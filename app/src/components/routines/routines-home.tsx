@@ -73,8 +73,12 @@ export function RoutinesHome() {
     shownBots.error || hiddenBots.error ? "Bots" : null,
   ].filter((name): name is string => name !== null);
   const proactive = (checkIns.data?.length ?? 0) > 0;
-  const empty =
-    !pending && failed.length === 0 && rows.length === 0 && !proactive;
+  /*
+   * Empty means no routines, whatever the Bots watch: proactive checks aren't routines any more, and
+   * since every person who uses a Bot has a Chief of Staff with checks (decision 1), counting them
+   * here meant nobody saw the welcome and its examples. The Proactivity section still shows below.
+   */
+  const empty = !pending && failed.length === 0 && rows.length === 0;
 
   return (
     <PageShell
