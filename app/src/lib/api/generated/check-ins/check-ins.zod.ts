@@ -802,6 +802,12 @@ export const ListCheckInItemsResponse = zod.object({
             .describe(
               "What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.",
             ),
+          speed: zod
+            .string()
+            .optional()
+            .describe(
+              "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today waits for the next ping and the morning brief. A server from before speeds leaves it out; read that as today.",
+            ),
         })
         .describe(
           "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -925,6 +931,12 @@ export const GetCheckInItemResponse = zod.object({
         .optional()
         .describe(
           "What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.",
+        ),
+      speed: zod
+        .string()
+        .optional()
+        .describe(
+          "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today waits for the next ping and the morning brief. A server from before speeds leaves it out; read that as today.",
         ),
     })
     .describe(
@@ -1051,6 +1063,12 @@ export const StartCheckInItemResponse = zod.object({
         .optional()
         .describe(
           "What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.",
+        ),
+      speed: zod
+        .string()
+        .optional()
+        .describe(
+          "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today waits for the next ping and the morning brief. A server from before speeds leaves it out; read that as today.",
         ),
     })
     .describe(
@@ -1197,6 +1215,12 @@ export const WorkOnCheckInItemResponse = zod
           .optional()
           .describe(
             "What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.",
+          ),
+        speed: zod
+          .string()
+          .optional()
+          .describe(
+            "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today waits for the next ping and the morning brief. A server from before speeds leaves it out; read that as today.",
           ),
       })
       .describe(
@@ -1359,6 +1383,12 @@ export const DismissCheckInItemResponse = zod.object({
         .describe(
           "What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.",
         ),
+      speed: zod
+        .string()
+        .optional()
+        .describe(
+          "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today waits for the next ping and the morning brief. A server from before speeds leaves it out; read that as today.",
+        ),
     })
     .describe(
       "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -1508,6 +1538,12 @@ export const GiveCheckInItemFeedbackResponse = zod.object({
         .optional()
         .describe(
           "What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.",
+        ),
+      speed: zod
+        .string()
+        .optional()
+        .describe(
+          "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today waits for the next ping and the morning brief. A server from before speeds leaves it out; read that as today.",
         ),
     })
     .describe(
