@@ -13,6 +13,7 @@ import { AddEventScreen } from "@/components/bot-proactivity/add-event-screen";
 import { ProactivityScreen } from "@/components/bot-proactivity/proactivity-screen";
 import { ProactivityTab } from "@/components/bot-proactivity/proactivity-tab";
 import { BotPage } from "@/components/bot-profile/bot-tabs";
+import { BotSettingsRoutePage } from "@/components/bot-profile/page";
 import { LearnedNote } from "@/components/suggestions/proactivity-page";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -31,6 +32,7 @@ import { queryClient } from "@/query-client";
  * - `off`: the same Bot with no proactive check: the switch off and what turning it on does.
  * - `learned`: What it has learned, on its own screen.
  * - `add-event`: Add event, for the test to pick Gmail, write a condition and press Test.
+ * - `settings`: the Bot's Settings tab, its rows without Proactivity, which is a tab of its own.
  */
 const view = new URLSearchParams(location.search).get("view") ?? "tab";
 const now = Date.now();
@@ -349,6 +351,8 @@ const answers: Record<string, unknown> = {
     nextCursor: null,
   },
   [`${ORG}/people/me/preferences`]: { proactive: "on", skin: "openbot" },
+  [`${ORG}/routines`]: { routines: [], nextCursor: null },
+  [`${ORG}/goals`]: { goals: [], nextCursor: null },
 };
 
 /** The server's check of the person's words against the last few real emails. */
@@ -444,6 +448,11 @@ const routes = [
       </ProactivityScreen>
     </Page>
   )),
+  page("/bots/$agentId/settings", () => (
+    <Page>
+      <BotSettingsRoutePage agentId={BOT} />
+    </Page>
+  )),
   page("/bots/$agentId/proactivity/events/new", () => (
     <Page>
       <ProactivityScreen
@@ -461,7 +470,9 @@ const start =
     ? `/bots/${BOT}/proactivity/learned`
     : view === "add-event"
       ? `/bots/${BOT}/proactivity/events/new`
-      : `/bots/${BOT}/proactivity`;
+      : view === "settings"
+        ? `/bots/${BOT}/settings`
+        : `/bots/${BOT}/proactivity`;
 const router = createRouter({
   routeTree: rootRoute.addChildren(routes),
   history: createMemoryHistory({ initialEntries: [start] }),

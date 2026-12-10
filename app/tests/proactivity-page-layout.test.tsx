@@ -31,6 +31,7 @@ const VIEWS = {
   off: "Proactivity is off for this Bot",
   learned: "characters",
   "add-event": "Only if (optional)",
+  settings: "Routines",
 } as const;
 type View = keyof typeof VIEWS;
 
