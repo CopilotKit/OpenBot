@@ -342,7 +342,7 @@ test("an action it handed back is said plainly, and nothing asks for an approval
   expect(
     notice.getByText(/the Bot asks you in this conversation/),
   ).toBeTruthy();
-  expect(notice.getByText("List open tickets on accounts")).toBeTruthy();
+  expect(notice.getByText("List open tickets on Accounts")).toBeTruthy();
   expect(notice.getByText("Acme Robotics")).toBeTruthy();
 });
 
