@@ -76,10 +76,19 @@ export type TeamsResult = Common & {
   };
 };
 
+/** `set_managed_updates`: Intelligence's update switch, turned on or off (platform mode). */
+export type ManagedUpdatesResult = Common & {
+  kind: "managed_updates";
+  upgrades: "on" | "off";
+  /** Off stops security fixes too. */
+  securityFixesBlocked: boolean;
+};
+
 export type AdminToolResult =
   | OrganizationSettingsResult
   | PeopleResult
-  | TeamsResult;
+  | TeamsResult
+  | ManagedUpdatesResult;
 
 /** A member as the Members list on Organization settings shows them. */
 export type ListedMember = {
@@ -185,7 +194,12 @@ export function adminResultOf(
   const parsed = objectOf(value);
   if (!parsed) return undefined;
   const kind = parsed.kind;
-  if (kind !== "organization_settings" && kind !== "people" && kind !== "teams")
+  if (
+    kind !== "organization_settings" &&
+    kind !== "people" &&
+    kind !== "teams" &&
+    kind !== "managed_updates"
+  )
     return undefined;
   if (kind === "people") {
     const list = peopleListOf(parsed);

@@ -26706,6 +26706,66 @@ paths:
           $ref: '#/components/responses/ManagementServiceFailed'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/management/updates:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    put:
+      tags:
+        - CopilotKit management
+      operationId: setManagementUpdates
+      summary: Turn managed updates on or off, where CopilotKit Intelligence owns them
+      description: Where OpenBot runs on CopilotKit Intelligence as its platform (the bundle, with `global.platformManagement.enabled`), managed updates belong to Intelligence, for the whole install. This turns them on or off there, and answers where managed updates now stand, with `platform` saying who changed them and when. Off stops every upgrade, security fixes included, so it needs a reason, which Intelligence keeps in its audit trail with the administrator who changed it. Turning them off without a reason answers 409 with the code MANAGEMENT_REFUSED, and nothing changes. Intelligence out of reach answers 502, and nothing changes. Where Intelligence does not own managed updates (`platform` absent from getManagementEnrollment), it answers 404 with the code MANAGEMENT_UNAVAILABLE. Only an administrator of the organization `default` may change it.
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManagementUpdatesChange'
+            examples:
+              'off':
+                value:
+                  upgrades: 'off'
+                  reason: Change freeze until the quarter closes.
+      responses:
+        '200':
+          description: Where managed updates stand now.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagementEnrollment'
+              examples:
+                'off':
+                  $ref: '#/components/examples/ManagementPlatformOffExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/ManagementUnavailable'
+        '409':
+          $ref: '#/components/responses/ManagementConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '502':
+          $ref: '#/components/responses/ManagementServiceFailed'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/export-estimate:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -53620,6 +53680,41 @@ components:
           minimum: 4
           maximum: 168
           description: How many hours it lasts.
+    ManagementPlatform:
+      type: object
+      description: Present where OpenBot runs on CopilotKit Intelligence as its platform, which owns managed updates for the whole install. Absent otherwise.
+      required:
+        - securityFixesBlocked
+      properties:
+        upgrades:
+          type: string
+          x-extensible-enum:
+            - 'on'
+            - 'off'
+          description: Intelligence's update switch. Absent before its first value (the agent's first report). A later OpenBot may add a value; read one you don't know as absent.
+        changedBy:
+          type: string
+          minLength: 1
+          description: Who last changed the switch.
+        changedAt:
+          type: string
+          format: date-time
+          description: When the switch last changed.
+        reason:
+          type: string
+          minLength: 1
+          description: The reason given for the last change.
+        securityFixesBlocked:
+          type: boolean
+          description: True while the switch is off, so security fixes will not install.
+        handoff:
+          type: string
+          x-extensible-enum:
+            - pending
+            - completed
+            - declined
+            - not-awaited
+          description: Where OpenBot's one-time handoff of its own management record to Intelligence stands. pending is shown as "Waiting for OpenBot's handoff". A later OpenBot may add a value; read one you don't know as absent.
     ManagementEnrollment:
       type: object
       description: Where connecting this OpenBot to managed updates stands. Which fields are present depends on state.
@@ -53635,7 +53730,8 @@ components:
             - connected
             - connecting
             - opted-out
-          description: 'not-connected: nothing is under way. waiting-for-approval: the code is waiting for somebody to approve it at verificationUri. waiting-for-agent: approved, and waiting for the management agent to be installed with helmCommand and to report in. connected: the agent reports in. connecting: OpenBot is connecting by itself, by its licence, and the management agent its chart installed is collecting its one-time token and reporting in for the first time; nobody needs to do anything. opted-out: an administrator disconnected OpenBot, so it doesn''t connect by itself; starting a connection turns managed updates back on. A later OpenBot may add a state; read one you don''t know as not connected.'
+            - waiting-for-handoff
+          description: 'not-connected: nothing is under way. waiting-for-approval: the code is waiting for somebody to approve it at verificationUri. waiting-for-agent: approved, and waiting for the management agent to be installed with helmCommand and to report in. connected: the agent reports in. connecting: OpenBot is connecting by itself, by its licence, and the management agent its chart installed is collecting its one-time token and reporting in for the first time; nobody needs to do anything. opted-out: an administrator disconnected OpenBot, so it doesn''t connect by itself; starting a connection turns managed updates back on. waiting-for-handoff: where Intelligence owns managed updates, OpenBot has not yet handed its own management record to Intelligence. A later OpenBot may add a state; read one you don''t know as not connected.'
         userCode:
           type: string
           pattern: ^[A-Z0-9]{4}-[A-Z0-9]{4}$
@@ -53689,7 +53785,10 @@ components:
           x-extensible-enum:
             - 'on'
             - not-set-up
-          description: 'Whether the managed updates service can upgrade this OpenBot, as the agent last reported, once connected. on: upgrades are set up, and happen in the maintenance window. not-set-up: the agent is connected and reports health, but upgrading needs a one-time setup in the cluster first. Absent when the agent hasn''t said (an older agent). A later OpenBot may add a value; read one you don''t know as absent.'
+            - 'off'
+          description: 'Whether the managed updates service can upgrade this OpenBot, as the agent last reported, once connected. on: upgrades are set up, and happen in the maintenance window. not-set-up: the agent is connected and reports health, but upgrading needs a one-time setup in the cluster first. off: managed updates are turned off on the platform (see platform), so nothing installs, security fixes included. Absent when the agent hasn''t said (an older agent). A later OpenBot may add a value; read one you don''t know as absent.'
+        platform:
+          $ref: '#/components/schemas/ManagementPlatform'
         lastError:
           type: string
           minLength: 1
@@ -53701,6 +53800,23 @@ components:
             - invalid-licence
             - unreachable
           description: 'Which refusal lastError is, where a client acts on it. not-entitled: this OpenBot''s licence doesn''t include managed updates (it isn''t a team licence, or managed updates were turned off for its organization), so connecting again fails the same way until they are added to it. invalid-licence: the licence wasn''t accepted (invalid or expired). unreachable: the managed updates service couldn''t be reached when OpenBot last tried to connect by itself; it tries again within the hour. A later OpenBot may add a code; read one you don''t know as no code.'
+    ManagementUpdatesChange:
+      type: object
+      description: Turn managed updates on or off, where Intelligence owns them.
+      required:
+        - upgrades
+      properties:
+        upgrades:
+          type: string
+          enum:
+            - 'on'
+            - 'off'
+          description: on lets upgrades install in the maintenance window. off stops them, security fixes included.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: Why, in a sentence a person reads in the audit trail. Needed to turn them off; optional to turn them on.
     MoveKind:
       type: string
       x-extensible-enum:
@@ -72006,6 +72122,19 @@ components:
       value:
         state: opted-out
         agentInstalledByChart: true
+    ManagementPlatformOffExample:
+      value:
+        state: connected
+        installId: 6f1d2c3b-8a4e-4b5f-9c7d-0e1f2a3b4c5d
+        agentInstalledByChart: true
+        upgrades: 'off'
+        platform:
+          upgrades: 'off'
+          changedBy: admin@example.com
+          changedAt: '2026-12-09T22:30:00Z'
+          reason: Change freeze until the quarter closes.
+          securityFixesBlocked: true
+          handoff: completed
     ExportEstimateExample:
       value:
         counts:

@@ -226,9 +226,13 @@ Intelligence alone, Intelligence is the platform and owns managed updates for th
 update switch, the opt-out and the install's id live in Intelligence. The agent stays in
 `openbot-system` and keeps its name.
 
-- **The switch.** Admin → Managed updates changes Intelligence's switch. Off stops every upgrade,
-  security fixes included, and suspends the product's Flux HelmRelease the way a pause does. The
-  agent keeps reporting. On lets upgrades run again.
+- **The switch.** Admin → Managed updates shows **Updates**, Intelligence's switch. Press **Turn off**,
+  say why, and press **Turn off** again: every upgrade stops, security fixes included, and the
+  product's Flux HelmRelease is suspended the way a pause does. The agent keeps reporting. Press
+  **Turn on** to let upgrades run again. You can also ask your Bot to turn managed updates on or off;
+  it asks for your approval first. Intelligence keeps who changed it, when and why.
+- **Waiting for OpenBot's handoff.** Right after the upgrade that brings the platform, the page says
+  this until OpenBot has handed its own connection to Intelligence.
 - **When Intelligence does not answer**, the agent uses the switch it read last. If it never read
   one, the switch is off.
 - **Disconnect** on either admin screen opts the install out on the platform. The agent then sends

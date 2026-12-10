@@ -4,7 +4,7 @@
 import { HttpResponse, http } from "msw";
 import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 
-import type { ManagementEnrollment } from "../model";
+import type { ManagementEnrollment, ManagementUpdatesChange } from "../model";
 
 export const getGetManagementEnrollmentResponseMock =
   (): ManagementEnrollment => ({ state: "not-connected" });
@@ -17,6 +17,22 @@ export const getStartManagementEnrollmentResponseMock =
     verificationUriComplete:
       "https://enroll.bot.copilotkit.ai/connect?code=WDJB-MJHT",
     expiresAt: "2026-11-20T10:15:00Z",
+  });
+
+export const getSetManagementUpdatesResponseMock =
+  (): ManagementEnrollment => ({
+    state: "connected",
+    installId: "6f1d2c3b-8a4e-4b5f-9c7d-0e1f2a3b4c5d",
+    agentInstalledByChart: true,
+    upgrades: "off",
+    platform: {
+      upgrades: "off",
+      changedBy: "admin@example.com",
+      changedAt: "2026-12-09T22:30:00Z",
+      reason: "Change freeze until the quarter closes.",
+      securityFixesBlocked: true,
+      handoff: "completed",
+    },
   });
 
 export const getGetManagementEnrollmentMockHandler = (
@@ -93,8 +109,45 @@ export const getCancelManagementEnrollmentMockHandler = (
     options,
   );
 };
+
+export const getSetManagementUpdatesMockHandler = (
+  overrideResponse?:
+    | ManagementEnrollment
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string },
+            ManagementUpdatesChange
+          >
+        >[0],
+      ) => Promise<ManagementEnrollment> | ManagementEnrollment),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ organizationId: string }, ManagementUpdatesChange>(
+    "*/api/v2/organizations/:organizationId/management/updates",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string },
+          ManagementUpdatesChange
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSetManagementUpdatesResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
 export const getCopilotkitManagementMock = () => [
   getGetManagementEnrollmentMockHandler(),
   getStartManagementEnrollmentMockHandler(),
   getCancelManagementEnrollmentMockHandler(),
+  getSetManagementUpdatesMockHandler(),
 ];

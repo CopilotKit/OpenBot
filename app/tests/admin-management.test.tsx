@@ -21,6 +21,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
@@ -102,6 +103,7 @@ const ANY_MANAGEMENT = /^\/api\/v2\/organizations\/[^/]+\/management$/;
 
 function serving() {
   writes.length = 0;
+  updatesSent.length = 0;
   writeAnswer = null;
   edition = "team";
   hostedSignIn = false;
@@ -124,6 +126,29 @@ function serving() {
         );
       return json(answer.status, answer.body);
     }
+    if (path === UPDATES && method === "PUT") {
+      const change = JSON.parse(String(init?.body)) as {
+        upgrades: "on" | "off";
+        reason?: string;
+      };
+      updatesSent.push({
+        ...change,
+        idempotencyKey: new Headers(init?.headers).get("Idempotency-Key"),
+      });
+      const body = {
+        ...PLATFORM_ON,
+        upgrades: change.upgrades,
+        platform: {
+          ...PLATFORM_ON.platform,
+          upgrades: change.upgrades,
+          securityFixesBlocked: change.upgrades === "off",
+          changedBy: "admin@example.com",
+          ...(change.reason ? { reason: change.reason } : {}),
+        },
+      };
+      answer = { status: 200, body };
+      return json(200, body);
+    }
     if (path === ENROLLMENT && (method === "POST" || method === "DELETE")) {
       writes.push({
         method,
@@ -138,6 +163,26 @@ function serving() {
     return json(404, { error: "not served" });
   }) as unknown as typeof fetch;
 }
+
+const UPDATES = `${MANAGEMENT}/updates`;
+const updatesSent: {
+  upgrades: string;
+  reason?: string;
+  idempotencyKey: string | null;
+}[] = [];
+/** Platform mode: Intelligence owns managed updates, and they are on. */
+const PLATFORM_ON = {
+  state: "connected",
+  installId: "6f1d2c3b-8a4e-4b5f-9c7d-0e1f2a3b4c5d",
+  agentInstalledByChart: true,
+  lastHeartbeatAt: new Date().toISOString(),
+  upgrades: "on",
+  platform: {
+    upgrades: "on",
+    securityFixesBlocked: false,
+    handoff: "completed",
+  },
+};
 
 const WAITING_FOR_APPROVAL = {
   state: "waiting-for-approval",
@@ -863,4 +908,44 @@ test("a server that doesn't say agentInstalledByChart or upgrades gets the appro
   expect(connected.getByText("Disconnect", { selector: "h2,h3" })).toBeTruthy();
   expect(connected.queryByText("Turn off managed updates")).toBeNull();
   expect(connected.queryByRole("alert")).toBeNull();
+});
+
+test("where Intelligence owns managed updates, the page waits for OpenBot's handoff", async () => {
+  answer = {
+    status: 200,
+    body: {
+      state: "waiting-for-handoff",
+      agentInstalledByChart: true,
+      platform: { securityFixesBlocked: false, handoff: "pending" },
+    },
+  };
+  const view = await draw(ManagementPage);
+  expect(await view.findByText("Waiting for OpenBot's handoff")).toBeTruthy();
+  // Nothing to switch until the handoff is done.
+  expect(view.queryByRole("button", { name: "Turn off" })).toBeNull();
+});
+
+test("turning managed updates off asks why first, sends it, and then says security fixes won't install", async () => {
+  answer = { status: 200, body: PLATFORM_ON };
+  const view = await draw(ManagementPage);
+  fireEvent.click(await view.findByRole("button", { name: "Turn off" }));
+  const dialog = await view.findByRole("dialog");
+  const confirm = within(dialog).getByRole("button", { name: "Turn off" });
+  // No reason, no turning off.
+  expect(confirm.hasAttribute("disabled")).toBe(true);
+  const user = userEvent.setup({ document });
+  await user.type(within(dialog).getByLabelText("Reason"), "Change freeze");
+  await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(confirm);
+  await waitFor(() => expect(updatesSent).toHaveLength(1));
+  expect(updatesSent[0]).toMatchObject({
+    upgrades: "off",
+    reason: "Change freeze",
+  });
+  expect(updatesSent[0]?.idempotencyKey).toMatch(/^[0-9a-f]{32}$/);
+  expect(await view.findByText(/Security fixes will not install/)).toBeTruthy();
+  // On again needs no reason.
+  fireEvent.click(await view.findByRole("button", { name: "Turn on" }));
+  await waitFor(() => expect(updatesSent).toHaveLength(2));
+  expect(updatesSent[1]?.upgrades).toBe("on");
 });

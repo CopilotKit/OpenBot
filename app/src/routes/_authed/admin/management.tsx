@@ -13,6 +13,8 @@ import {
   IconHeartbeat,
   IconInfoCircle,
   IconLock,
+  IconShieldCheck,
+  IconShieldX,
   IconTag,
   IconTool,
 } from "@/components/icons";
@@ -40,7 +42,9 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { Textarea } from "@/components/ui/textarea";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
@@ -51,6 +55,7 @@ import {
 } from "@/lib/management/format";
 import {
   cancelManagementMutationOptions,
+  setManagementUpdatesMutationOptions,
   startManagementMutationOptions,
 } from "@/lib/management/mutations";
 import {
@@ -89,6 +94,12 @@ const TURNED_OFF =
   "Managed updates are off, so OpenBot doesn't connect by itself. Connect to turn them back on.";
 const UPGRADES_NOT_SET_UP = "Needs a one-time setup in the cluster.";
 
+/** Platform mode: Intelligence takes over OpenBot's own management record once, as OpenBot starts. */
+const HANDOFF_WAIT =
+  "CopilotKit Intelligence, the platform this OpenBot runs on, now looks after managed updates. OpenBot is handing over its own connection. This page updates itself.";
+const OFF_WARNING =
+  "Security fixes will not install while managed updates are off.";
+
 const APPROVE_FLOW =
   "To connect, you approve a code with the CopilotKit account your licence is under, then install the management agent with one Helm command.";
 
@@ -114,7 +125,8 @@ export function ManagementPage() {
   const management = useQuery({ ...managementQueryOptions(), enabled: asks });
   const start = useMutation(startManagementMutationOptions(queryClient));
   const cancel = useMutation(cancelManagementMutationOptions(queryClient));
-  const failure = start.error ?? cancel.error;
+  const updates = useMutation(setManagementUpdatesMutationOptions(queryClient));
+  const failure = start.error ?? cancel.error ?? updates.error;
   // Disconnect, and Stop once the code is approved or while connecting by itself, all ask first.
   const [confirming, setConfirming] = useState<Confirming | null>(null);
 
@@ -178,7 +190,18 @@ export function ManagementPage() {
   return (
     <PageShell description={DESCRIPTION} title={TITLE}>
       {notice ? <Notice>{notice}</Notice> : null}
-      {status.state === "connecting" ? (
+      {status.platform && status.state !== "waiting-for-handoff" ? (
+        <PlatformSwitch
+          onChange={(change) => updates.mutate(change)}
+          pending={updates.isPending}
+          platform={status.platform}
+        />
+      ) : null}
+      {status.state === "waiting-for-handoff" ? (
+        <PageEmpty icon={IconClock} title="Waiting for OpenBot's handoff">
+          {HANDOFF_WAIT}
+        </PageEmpty>
+      ) : status.state === "connecting" ? (
         <PageEmpty
           action={
             <Button
@@ -255,6 +278,108 @@ export function ManagementPage() {
         }}
       />
     </PageShell>
+  );
+}
+
+/**
+ * Platform mode: CopilotKit Intelligence owns managed updates for the whole install, and this is its
+ * switch. Off stops every upgrade, security fixes included, so it asks for a reason first, which
+ * Intelligence keeps in its audit trail with who changed it.
+ */
+function PlatformSwitch({
+  platform,
+  pending,
+  onChange,
+}: {
+  platform: NonNullable<ManagementStatus["platform"]>;
+  pending: boolean;
+  onChange: (change: { upgrades: "on" | "off"; reason?: string }) => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState("");
+  const off = platform.upgrades === "off";
+  const who = [
+    platform.changedBy,
+    platform.changedAt ? relativeTime(platform.changedAt) : undefined,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  return (
+    <PageSection title="Updates">
+      <PageCard>
+        <Item>
+          <ItemContent>
+            <ItemTitle>
+              {off ? <IconShieldX /> : <IconShieldCheck />}
+              {off ? "Off" : platform.upgrades === "on" ? "On" : "Not set yet"}
+            </ItemTitle>
+            <ItemDescription>
+              {off
+                ? `${OFF_WARNING}${platform.reason ? ` Reason: ${platform.reason}` : ""}`
+                : "Upgrades install in the maintenance window, security fixes included."}
+              {who ? ` Changed by ${who}.` : ""}
+            </ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <Button
+              disabled={pending}
+              onClick={() =>
+                off ? onChange({ upgrades: "on" }) : setAsking(true)
+              }
+              size="sm"
+              variant="outline"
+            >
+              {pending ? "Saving…" : off ? "Turn on" : "Turn off"}
+            </Button>
+          </ItemActions>
+        </Item>
+      </PageCard>
+      <Dialog
+        onOpenChange={(open) => (open ? undefined : setAsking(false))}
+        open={asking}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Turn managed updates off?</DialogTitle>
+          </DialogHeader>
+          <DialogBody className="mt-4 flex flex-col gap-3">
+            <DialogDescription>
+              {OFF_WARNING} Say why, for the audit trail.
+            </DialogDescription>
+            <Label htmlFor="managed-updates-reason">Reason</Label>
+            <Textarea
+              id="managed-updates-reason"
+              maxLength={512}
+              onChange={(event) => setReason(event.target.value)}
+              value={reason}
+            />
+          </DialogBody>
+          <DialogFooter className="mt-4">
+            <Button
+              onClick={() => setAsking(false)}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              Keep them on
+            </Button>
+            <Button
+              disabled={!reason.trim()}
+              onClick={() => {
+                setAsking(false);
+                onChange({ upgrades: "off", reason: reason.trim() });
+                setReason("");
+              }}
+              size="sm"
+              type="button"
+              variant="destructive"
+            >
+              Turn off
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </PageSection>
   );
 }
 

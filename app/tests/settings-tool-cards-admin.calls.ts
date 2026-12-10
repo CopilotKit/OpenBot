@@ -21,9 +21,13 @@ export type Change = {
 
 export type Call = {
   id: string;
-  scene: "settings" | "people" | "teams";
+  scene: "settings" | "people" | "teams" | "updates";
   ask: string;
-  tool: "update_organization_settings" | "manage_people" | "manage_teams";
+  tool:
+    | "update_organization_settings"
+    | "manage_people"
+    | "manage_teams"
+    | "set_managed_updates";
   args: Record<string, unknown>;
   /** The preview while it waits, and the change it made once it ran. */
   change: Change;
@@ -153,7 +157,44 @@ const ran = (call: Omit<Call, "state" | "result">): Call => ({
   result: ranResult({ ...call.output, ...call.change }),
 });
 
+const UPDATES_OFF: Change = {
+  before: { upgrades: "on" },
+  after: { upgrades: "off", reason: "Change freeze" },
+  summary: "Turn managed updates off for this OpenBot",
+  changes: [{ label: "Managed updates", before: "On", after: "Off" }],
+  affected: {
+    summary:
+      "The whole install. Security fixes will not install while managed updates are off.",
+    count: 0,
+    people: [],
+  },
+};
+
 export const CALLS: Call[] = [
+  {
+    id: "call-updates-waiting",
+    scene: "updates",
+    ask: "Turn managed updates off during the change freeze.",
+    tool: "set_managed_updates",
+    args: { upgrades: "off", reason: "Change freeze" },
+    change: UPDATES_OFF,
+    state: "waiting",
+  },
+  ran({
+    id: "call-updates-done",
+    scene: "updates",
+    ask: "Yes.",
+    tool: "set_managed_updates",
+    args: { upgrades: "off", reason: "Change freeze" },
+    change: UPDATES_OFF,
+    output: {
+      kind: "managed_updates",
+      organization: ORGANIZATION,
+      upgrades: "off",
+      securityFixesBlocked: true,
+      screens: [{ label: "Managed updates", path: "/admin/management" }],
+    },
+  }),
   {
     id: "call-settings-waiting",
     scene: "settings",

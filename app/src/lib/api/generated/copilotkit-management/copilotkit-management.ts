@@ -25,7 +25,9 @@ import type {
   ManagementEnrollment,
   ManagementServiceFailedResponse,
   ManagementUnavailableResponse,
+  ManagementUpdatesChange,
   ServerErrorResponse,
+  SetManagementUpdatesHeaders,
   StartManagementEnrollmentHeaders,
   TooManyRequestsResponse,
   UnauthenticatedResponse,
@@ -566,6 +568,163 @@ export const useCancelManagementEnrollment = <
 > => {
   return useMutation(
     getCancelManagementEnrollmentMutationOptions(options),
+    queryClient,
+  );
+};
+export const getSetManagementUpdatesUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/management/updates`;
+};
+
+/**
+ * Where OpenBot runs on CopilotKit Intelligence as its platform (the bundle, with `global.platformManagement.enabled`), managed updates belong to Intelligence, for the whole install. This turns them on or off there, and answers where managed updates now stand, with `platform` saying who changed them and when. Off stops every upgrade, security fixes included, so it needs a reason, which Intelligence keeps in its audit trail with the administrator who changed it. Turning them off without a reason answers 409 with the code MANAGEMENT_REFUSED, and nothing changes. Intelligence out of reach answers 502, and nothing changes. Where Intelligence does not own managed updates (`platform` absent from getManagementEnrollment), it answers 404 with the code MANAGEMENT_UNAVAILABLE. Only an administrator of the organization `default` may change it.
+ * @summary Turn managed updates on or off, where CopilotKit Intelligence owns them
+ */
+export const setManagementUpdates = async (
+  organizationId: string,
+  managementUpdatesChange: ManagementUpdatesChange,
+  headers: SetManagementUpdatesHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ManagementEnrollment> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<ManagementEnrollment>(
+    getSetManagementUpdatesUrl(organizationId),
+    {
+      ...options,
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(managementUpdatesChange),
+    },
+  );
+};
+
+export const getSetManagementUpdatesMutationKey = () =>
+  ["setManagementUpdates"] as const;
+
+export const getSetManagementUpdatesMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | ManagementUnavailableResponse
+    | ManagementConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ManagementServiceFailedResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof setManagementUpdates>>,
+    TError,
+    SetManagementUpdatesMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof setManagementUpdates>>,
+  TError,
+  SetManagementUpdatesMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSetManagementUpdatesMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof setManagementUpdates>>,
+    SetManagementUpdatesMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return setManagementUpdates(organizationId, data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SetManagementUpdatesMutationResult = NonNullable<
+  Awaited<ReturnType<typeof setManagementUpdates>>
+>;
+export type SetManagementUpdatesMutationBody = ManagementUpdatesChange;
+export type SetManagementUpdatesMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | ManagementUnavailableResponse
+  | ManagementConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ManagementServiceFailedResponse
+  | UnexpectedErrorResponse;
+export type SetManagementUpdatesMutationVariables = {
+  organizationId: string;
+  data: ManagementUpdatesChange;
+  headers: SetManagementUpdatesHeaders;
+};
+
+/**
+ * @summary Turn managed updates on or off, where CopilotKit Intelligence owns them
+ */
+export const useSetManagementUpdates = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | ManagementUnavailableResponse
+    | ManagementConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ManagementServiceFailedResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof setManagementUpdates>>,
+      TError,
+      SetManagementUpdatesMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof setManagementUpdates>>,
+  TError,
+  SetManagementUpdatesMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getSetManagementUpdatesMutationOptions(options),
     queryClient,
   );
 };

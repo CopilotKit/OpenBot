@@ -1,6 +1,7 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import {
   cancelManagementEnrollment,
+  setManagementUpdates,
   startManagementEnrollment,
 } from "@/lib/api/generated/copilotkit-management/copilotkit-management";
 import type { ManagementEnrollment } from "@/lib/api/generated/model";
@@ -27,6 +28,7 @@ const DRAWN: readonly string[] = [
   "connected",
   "connecting",
   "opted-out",
+  "waiting-for-handoff",
 ] satisfies readonly ManagementState[];
 
 /**
@@ -80,5 +82,43 @@ export function cancelManagementMutationOptions(queryClient: QueryClient) {
     },
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: managementKeys.all }),
+  });
+}
+
+/** The answer drawn as the read draws it: a state this app doesn't know reads as not connected. */
+function drawn(answer: ManagementEnrollment): Management {
+  return {
+    applies: true,
+    status: {
+      ...answer,
+      state: DRAWN.includes(answer.state)
+        ? (answer.state as ManagementState)
+        : "not-connected",
+    },
+  };
+}
+
+/**
+ * Turn managed updates on or off where CopilotKit Intelligence owns them (platform mode). Off needs a
+ * reason: it also stops security fixes. The answer is where they now stand.
+ */
+export function setManagementUpdatesMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (change: {
+      upgrades: "on" | "off";
+      reason?: string;
+    }): Promise<ManagementEnrollment> =>
+      setManagementUpdates(
+        organizationId(),
+        change,
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: FALLBACK },
+      ),
+    onSuccess: (answer) =>
+      queryClient.setQueryData<Management>(
+        managementKeys.status(),
+        drawn(answer),
+      ),
+    onSettled: () => refreshManagement(queryClient),
   });
 }
