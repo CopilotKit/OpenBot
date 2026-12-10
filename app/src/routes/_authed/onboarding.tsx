@@ -9,6 +9,7 @@ import {
 import { motion, useReducedMotionConfig } from "motion/react";
 import * as React from "react";
 import { AboutStep } from "@/components/onboarding/about-step";
+import { AiOnboardingStep } from "@/components/onboarding/ai-onboarding-step";
 import { Stage } from "@/components/onboarding/stage";
 import { StepPlaceholder } from "@/components/onboarding/step-placeholder";
 import type { StepProps } from "@/components/onboarding/step-props";
@@ -279,11 +280,7 @@ function OnboardingSteps({ facts }: { facts: OnboardingFacts }) {
         return <AboutStep {...props} />;
       case "ai":
         return (
-          <StepPlaceholder
-            {...props}
-            continueDisabled={holdsBack}
-            title={aiKind === "personal" ? "Your AI" : "Your AI for everyone"}
-          />
+          <AiOnboardingStep {...props} holdsBack={holdsBack} kind={aiKind} />
         );
       case "apps":
         return <StepPlaceholder {...props} title="Your apps" />;
