@@ -3,7 +3,7 @@
  */
 import type { CursorParameter } from "./cursorParameter";
 import type { LimitParameter } from "./limitParameter";
-import type { ProactivityWakeSource } from "./proactivityWakeSource";
+import type { ProactivityWakeSourceFilter } from "./proactivityWakeSourceFilter";
 
 export type ListProactivityActivityParams = {
   /**
@@ -16,7 +16,7 @@ export type ListProactivityActivityParams = {
   /**
    * Only the looks this kind of wake-up started.
    */
-  wake?: ProactivityWakeSource;
+  wake?: ProactivityWakeSourceFilter;
   /**
    * Most items in one page.
    * @minimum 1

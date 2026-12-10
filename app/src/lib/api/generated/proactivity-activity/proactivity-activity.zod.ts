@@ -50,7 +50,7 @@ export const ListProactivityActivityQueryParams = zod.object({
     .optional()
     .describe("Only this Bot's looks."),
   wake: zod
-    .string()
+    .enum(["schedule", "brief", "event", "bot_report", "in_flight", "run_now"])
     .optional()
     .describe("Only the looks this kind of wake-up started."),
   limit: zod
