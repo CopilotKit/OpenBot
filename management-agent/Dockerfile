@@ -30,7 +30,7 @@ COPY management-agent/package.json management-agent/package.json
 COPY tokens/package.json tokens/package.json
 RUN bun install --frozen-lockfile --ignore-scripts --production \
       --filter @openbot/shared --filter @openbot/management-agent
-COPY shared/management-contract.ts shared/kubernetes-promotion.ts shared/release-manifest.ts shared/
+COPY shared/management-contract.ts shared/kubernetes-promotion.ts shared/release-manifest.ts shared/intelligence-manifest.ts shared/
 COPY management-agent/src management-agent/src
 ARG AGENT_VERSION=0.1.0
 RUN bun build management-agent/src/main.ts --target bun \
