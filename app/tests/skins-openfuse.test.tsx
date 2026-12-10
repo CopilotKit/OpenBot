@@ -846,7 +846,7 @@ describe("the frame", () => {
     await userEvent
       .setup({ document })
       .type(
-        within(sheet).getByRole("textbox", { name: "Search your Bots" }),
+        within(sheet).getByRole("searchbox", { name: "Search your Bots" }),
         "zeph",
       );
     const zephyr = await within(sheet).findByRole(

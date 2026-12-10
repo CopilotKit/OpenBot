@@ -1,11 +1,4 @@
 import {
-  IconBolt,
-  IconCheck,
-  IconPlus,
-  IconSearch,
-  IconUserCircle,
-} from "@/components/icons";
-import {
   keepPreviousData,
   useInfiniteQuery,
   useQuery,
@@ -17,7 +10,16 @@ import {
   useStoppedTasks,
   waitingOnYou,
 } from "@/components/bot-profile/attention";
+import {
+  IconBolt,
+  IconCheck,
+  IconPlus,
+  IconSearch,
+  IconUserCircle,
+} from "@/components/icons";
+import { InputGroupAddon } from "@/components/ui/input-group";
 import { Item, ItemContent, ItemTitle } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   type AgentProfile,
   botPagesQueryOptions,
@@ -48,6 +50,17 @@ const PAGE = 20;
 const byName = (one: AgentProfile, other: AgentProfile) =>
   one.name.localeCompare(other.name, undefined, { sensitivity: "base" }) ||
   one.id.localeCompare(other.id);
+
+/**
+ * A search box in this look's sheets: the shared search box, with its ×, drawn as this look's
+ * fields are, tall and round, the border its focus colour and no ring. Its icon's addon is
+ * `fuseSearchIcon`.
+ */
+export const fuseSearchBox =
+  "h-auto min-h-[45px] rounded-[19px] border-border bg-card hover:border-border has-[[data-slot=input-group-control]:focus-visible]:border-[var(--openfuse-focus)] has-[[data-slot=input-group-control]:focus-visible]:ring-0 [&>input]:h-auto [&>input]:py-3 [&>input]:text-[16px]";
+
+/** The search icon's place in `fuseSearchBox`: 16px in, the words 8px after it. */
+export const fuseSearchIcon = "pr-0.5 pl-4";
 
 /**
  * Who sits at the centre of the frame. This look has one agent; OpenBot has a roster, so this is the
@@ -120,22 +133,20 @@ export function BotsSheet({ onClose }: { onClose: () => void }) {
       title="Your Bots"
     >
       <div className="flex flex-col gap-3.5">
-        <label className="relative block">
-          <IconSearch
-            aria-hidden="true"
-            className="-translate-y-1/2 pointer-events-none absolute top-1/2 left-4 size-4 text-muted-foreground"
-          />
-          <input
-            aria-label="Search your Bots"
-            autoComplete="off"
-            className="min-h-[45px] w-full rounded-[19px] border border-border bg-card py-3 pr-4 pl-10 text-[16px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-[var(--openfuse-focus)]"
-            maxLength={BOT_SEARCH_MAX}
-            onChange={(event) => search.setTyped(event.target.value)}
-            placeholder="Search your Bots"
-            spellCheck={false}
-            value={search.typed}
-          />
-        </label>
+        <SearchInput
+          aria-label="Search your Bots"
+          autoComplete="off"
+          className={fuseSearchBox}
+          maxLength={BOT_SEARCH_MAX}
+          onChange={(event) => search.setTyped(event.target.value)}
+          placeholder="Search your Bots"
+          spellCheck={false}
+          value={search.typed}
+        >
+          <InputGroupAddon className={fuseSearchIcon}>
+            <IconSearch aria-hidden="true" />
+          </InputGroupAddon>
+        </SearchInput>
         {listed === undefined && pages.error ? (
           <ErrorNotice
             error={loadFailureText(

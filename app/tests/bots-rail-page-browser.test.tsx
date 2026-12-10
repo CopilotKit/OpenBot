@@ -6,8 +6,8 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { answerBotAttention, answerBotsList } from "./bots-api";
-import { marksPlugin } from "./marks-plugin";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
+import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { pathOf } from "./schedules-api";
@@ -545,7 +545,7 @@ describe.skipIf(!asked)("Bots on the strip", () => {
           await botsPageSection(page, "Shared with you").waitFor();
           await shot(page, `search-before-${width}`, engine, width);
           await main
-            .getByRole("textbox", { name: "Search Bots" })
+            .getByRole("searchbox", { name: "Search Bots" })
             .fill("finance");
           await botsPageSection(page, "Conversations").waitFor();
           const q3 = main.getByRole("link", { name: /Q3 hardware refresh/ });
@@ -576,7 +576,7 @@ describe.skipIf(!asked)("Bots on the strip", () => {
             }),
           });
           await panel
-            .getByRole("textbox", { name: "Search Bots" })
+            .getByRole("searchbox", { name: "Search Bots" })
             .fill("invoice");
           await panel
             .getByRole("heading", { name: "Conversations", exact: true })

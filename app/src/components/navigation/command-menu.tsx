@@ -19,6 +19,8 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { SearchInput } from "@/components/ui/search-input";
 import { untitledLine } from "@/lib/channels/label";
 import {
   type ChannelSummary,
@@ -352,30 +354,31 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
         Open a page, a Bot or a conversation. Conversations are searched by
         their names and recent messages.
       </DialogDescription>
-      <div className="flex items-center gap-2 border-border border-b px-3">
-        <IconSearch
-          aria-hidden="true"
-          className="size-4 shrink-0 text-muted-foreground"
-        />
-        <input
-          aria-activedescendant={
-            activeResult ? `${id}-${activeResult.id}` : undefined
-          }
-          aria-autocomplete="list"
-          aria-controls={`${id}-list`}
-          aria-expanded="true"
-          aria-label="Search pages, Bots and conversations"
-          autoComplete="off"
-          className="h-12 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground md:text-sm"
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder="Search pages, Bots and conversations"
-          role="combobox"
-          spellCheck={false}
-          type="text"
-          value={query}
-        />
-      </div>
+      {/*
+       * The search box drawn as the palette's top band rather than a field: no border but the line
+       * under it, no ring, the icon 12px in and the words 8px after it.
+       */}
+      <SearchInput
+        aria-activedescendant={
+          activeResult ? `${id}-${activeResult.id}` : undefined
+        }
+        aria-autocomplete="list"
+        aria-controls={`${id}-list`}
+        aria-expanded="true"
+        aria-label="Search pages, Bots and conversations"
+        autoComplete="off"
+        className="h-12 shrink-0 rounded-none border-x-0 border-t-0 border-border bg-transparent pr-1.5 hover:border-border has-[[data-slot=input-group-control]:focus-visible]:border-border has-[[data-slot=input-group-control]:focus-visible]:ring-0 [&>input]:h-full"
+        onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={onKeyDown}
+        placeholder="Search pages, Bots and conversations"
+        role="combobox"
+        spellCheck={false}
+        value={query}
+      >
+        <InputGroupAddon className="pr-0.5 pl-3">
+          <IconSearch aria-hidden="true" />
+        </InputGroupAddon>
+      </SearchInput>
       {/* Said once per change, never per row. */}
       <p aria-live="polite" className="sr-only" role="status">
         {status}

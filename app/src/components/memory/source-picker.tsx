@@ -110,6 +110,7 @@ export function SourcePicker({
         <ComboboxInput
           aria-label="Search sources"
           placeholder="Search what to read"
+          search
           showTrigger={false}
         />
         <ComboboxEmpty>

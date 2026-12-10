@@ -28,7 +28,6 @@ import {
 import { NeedsYouBoard } from "@/components/needs-you/board";
 import { DoneTasks, useNeedsYou } from "@/components/needs-you/needs-you";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -37,6 +36,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import {
   type AgentProfile,
@@ -172,7 +172,7 @@ export function BotRoster() {
   // Shown once there is a Bot to search, or something typed, as on Teams.
   const searchBox =
     search.typed || available > 0 || hiddenCount > 0 ? (
-      <Input
+      <SearchInput
         aria-label="Search Bots"
         className="mt-6"
         maxLength={BOT_SEARCH_MAX}
