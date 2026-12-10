@@ -589,7 +589,8 @@ for (const engine of engines)
             },
             {
               file: "conversations-panel",
-              path: "/",
+              // A new conversation's page, which is Conversations': home is Home's, with its own panel.
+              path: "/channel/new",
               seed: TAKEN,
               ready: async (page) => {
                 await sidebarOn(page, null);
