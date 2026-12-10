@@ -278,7 +278,10 @@ describe("UI components, Available to", () => {
     await view.findByText("Assistant 00");
     expect(view.queryByText("Zephyr Ledger")).toBeNull();
     const user = userEvent.setup({ document });
-    await user.type(view.getByRole("searchbox", { name: "Search Bots" }), "zeph");
+    await user.type(
+      view.getByRole("searchbox", { name: "Search Bots" }),
+      "zeph",
+    );
     await view.findByText("Zephyr Ledger");
     expect(listReads().at(-1)?.get("search")).toBe("zeph");
     expect(view.queryByText("Assistant 00")).toBeNull();
@@ -451,7 +454,9 @@ describe("an app's page", () => {
     await tick("Look up stock");
     // Cleared, the search shows the first page again, and the Bot ticked is still named.
     await user.type(
-      within(dialog).getByRole("searchbox", { name: "Search Bots to grant to" }),
+      within(dialog).getByRole("searchbox", {
+        name: "Search Bots to grant to",
+      }),
       "{Backspace>6/}",
     );
     await within(dialog).findAllByRole("checkbox", { name: "Assistant 00" });
