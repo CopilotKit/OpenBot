@@ -600,6 +600,33 @@ function createStates(where: Where): States {
             caution: null,
           },
           {
+            id: "openrouter",
+            name: "OpenRouter",
+            summary:
+              "Use an OpenRouter API key for models from many providers.",
+            logins: ["endpoint"],
+            mark: "openrouter",
+            caution: null,
+          },
+          {
+            id: "openai-compatible",
+            name: "Any OpenAI-compatible endpoint",
+            summary:
+              "Azure, Bedrock, Mistral, DeepSeek, Ollama, vLLM or your own.",
+            logins: ["endpoint"],
+            mark: null,
+            caution: null,
+          },
+          {
+            id: "litellm",
+            name: "LiteLLM",
+            summary:
+              "Use your own LiteLLM proxy for models from many providers.",
+            logins: ["endpoint"],
+            mark: "litellm",
+            caution: null,
+          },
+          {
             id: "trustedrouter",
             name: "TrustedRouter",
             summary:
@@ -615,15 +642,6 @@ function createStates(where: Where): States {
               "Use a Privatemode AI API key for models run in confidential computing.",
             logins: ["endpoint"],
             mark: "privatemode",
-            caution: null,
-          },
-          {
-            id: "openai-compatible",
-            name: "Any OpenAI-compatible endpoint",
-            summary:
-              "Azure, Bedrock, Mistral, DeepSeek, Ollama, vLLM or your own.",
-            logins: ["endpoint"],
-            mark: null,
             caution: null,
           },
         ];

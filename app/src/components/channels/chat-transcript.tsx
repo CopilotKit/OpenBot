@@ -67,6 +67,7 @@ import {
   IconClock,
   IconCornerDownRight,
   IconDownload,
+  IconHandStop,
   IconPhoto,
   IconPlug,
   IconRadar,
@@ -132,6 +133,7 @@ import {
 import { readLiveCheckIn } from "@/lib/channels/live-check-in";
 import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
 import { readFiring } from "@/lib/channels/routine-firing";
+import { isRunGuardNotice } from "@/lib/channels/run-guard-notice";
 import { readOutcome } from "@/lib/computers/activity";
 import {
   fileSize,
@@ -185,6 +187,7 @@ import {
   slackNamesIn,
 } from "@/lib/slack/mentions";
 import { readTeamBotConsent } from "@/lib/team-bots";
+import { isDiffFile } from "@/lib/unified-diff";
 import { cn } from "@/lib/utils";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
 import { AnotherAccountCard } from "./another-account-card";
@@ -213,12 +216,14 @@ import { transcriptColumn } from "./conversation-columns";
 import { makeArtifactAsks } from "./drawn-answers";
 import { FileTypeIcon } from "./file-icon";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
+import { useLandingMessage } from "./landing-message";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { mendedSends } from "./mended-sends";
 import { usePacedReveal } from "./paced-reveal";
 import { latestPlanPerTurn } from "./plan-turns";
 import { recoveredSteps } from "./recovered-steps";
 import { ResearchResults } from "./research-results";
+import { AttachedDiffButton } from "./sent-file-card";
 import { TeamBotConsentCard } from "./team-bot-consent";
 import {
   MakeArtifactToolbar,
@@ -756,6 +761,44 @@ function Stopped({
     </div>
   ) : (
     row
+  );
+}
+
+/**
+ * OpenBot's note under the answer of a turn it stopped (`isRunGuardNotice`): the Bot went round in
+ * circles, or a run nobody watches reached its step ceiling. The words are the server's, stored in
+ * the conversation, so the note is the same after a reload.
+ *
+ * FOUND LOOKING AT IT IN THE PRODUCT, 2026-12-09: drawn as text, it ran straight on from the Bot's
+ * answer, as one more paragraph of the Bot's reply under its Copy. Nothing showed the person that
+ * OpenBot, not the Bot, had stopped the turn. The leading agents put such a stop in a notice of the
+ * app's own beside the agent's answer: Cursor's "stopped the agent after 25 tool calls" with its
+ * Resume, Gemini CLI's loop-detection prompt, GitHub Copilot CLI's session-limit prompt.
+ *
+ * The app's notice, as `Stopped` draws it: one outlined row, its icon in the media tile, the sentence
+ * in the foreground. A raised hand in muted ink, not the warning in red: nothing failed, the answer
+ * is above, and the way on is the composer the note names. (A stop square in its tile read as a
+ * checkbox.)
+ */
+function RunGuardNotice({ text }: { text: string }) {
+  return (
+    <Item
+      aria-label="Note from OpenBot"
+      className="w-full bg-card"
+      data-testid="run-guard-notice"
+      role="note"
+      size="sm"
+      variant="outline"
+    >
+      <ItemMedia variant="icon">
+        <IconHandStop className="text-muted-foreground" />
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemDescription className="line-clamp-none text-foreground text-sm">
+          {text}
+        </ItemDescription>
+      </ItemContent>
+    </Item>
   );
 }
 
@@ -2149,17 +2192,38 @@ function StoredAttachmentTile({ attachment }: { attachment: SentAttachment }) {
         <div className="flex items-start justify-between gap-2">
           <FileTypeIcon
             className="size-6 text-muted-foreground"
-            mimeType={attachment.mimeType}
+            mimeType={
+              isDiffFile(name, attachment.mimeType)
+                ? "text/x-diff"
+                : attachment.mimeType
+            }
           />
-          <Button
-            aria-label={`Download ${name}`}
-            nativeButton={false}
-            render={<a download={name} href={address} />}
-            size="icon-sm"
-            variant="outline"
-          >
-            <IconDownload />
-          </Button>
+          <div className="flex gap-1">
+            {/* A diff opens as the change itself; the tile is too small to draw one. */}
+            {isDiffFile(name, attachment.mimeType) ? (
+              <AttachedDiffButton
+                file={{
+                  name,
+                  url,
+                  ...(attachment.mimeType
+                    ? { mimeType: attachment.mimeType }
+                    : {}),
+                  ...(attachment.sizeBytes !== undefined
+                    ? { sizeBytes: attachment.sizeBytes }
+                    : {}),
+                }}
+              />
+            ) : null}
+            <Button
+              aria-label={`Download ${name}`}
+              nativeButton={false}
+              render={<a download={name} href={address} />}
+              size="icon-sm"
+              variant="outline"
+            >
+              <IconDownload />
+            </Button>
+          </div>
         </div>
         <div className="min-w-0">
           {/* `title` because the tile is fixed-width and a long name is cut, not wrapped. */}
@@ -3355,11 +3419,15 @@ export function ChatTranscript({
   }
   /*
    * Each finished reply's words, under its last line. A task's folded working is not what it said
-   * back, and a steer note is the person's words, not the Bot's.
+   * back, a steer note is the person's words, not the Bot's, and OpenBot's note on a turn it stopped
+   * is OpenBot's (`RunGuardNotice`): Copy copies the Bot's answer, and its actions stay under it.
    */
   const replies = replyCopies(
     items,
-    (id) => folds.inside.has(id) || readTaskReport(id)?.kind === "steer",
+    (id) =>
+      folds.inside.has(id) ||
+      readTaskReport(id)?.kind === "steer" ||
+      isRunGuardNotice(id),
   );
   // The latest reply's Copy stays shown; earlier ones show on hover (`TranscriptMessage`).
   const newestReply = [...replies.keys()].at(-1);
@@ -3767,6 +3835,33 @@ export function ChatTranscript({
   }, [pagesFrom, goToTurnStill]);
 
   /*
+   * A row the address names (`#message-<id>`, see `landing-message.ts`): the conversation lands on
+   * it, once its history is drawn, as a jump from the rail does, instead of at its end. The way back
+   * from a screen opened from a reply carries the reply, so the person is put back where they were.
+   * Once for each address: the person scrolls on from there, and a reply arriving doesn't pull
+   * them back to it.
+   */
+  const landing = useLandingMessage();
+  const landedRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (restoring || landing === null || landedRef.current === landing) return;
+    const index = items.findIndex((item) => item.id === landing);
+    if (index === -1) return;
+    landedRef.current = landing;
+    if (index < pagesFrom) {
+      jumpRef.current = landing;
+      drawTo(index);
+      return;
+    }
+    /*
+     * A frame after the scroller has put the opened conversation at its end, as the rail's jump
+     * waits. Not cancelled when this runs again: it has landed already, and would not try again.
+     * Unmounted by then, there is no scroller and the jump does nothing.
+     */
+    window.requestAnimationFrame(() => goToTurnStill(landing));
+  }, [restoring, landing, items, pagesFrom, drawTo, goToTurnStill]);
+
+  /*
    * NOTHING BUT THE PLACEHOLDER UNTIL HISTORY IS COMPLETE, AND THE SCROLLER MOUNTED FRESH AFTER IT.
    *
    * History arrives in pieces: the gateway snapshot, then the stored thread merged into it, then
@@ -3874,6 +3969,10 @@ export function ChatTranscript({
       </SpeakerIndent>
     ) : item.kind === "activity" ? (
       <TranscriptActivity message={item.message} />
+    ) : item.kind === "text" &&
+      item.role === "assistant" &&
+      isRunGuardNotice(item.id) ? (
+      <RunGuardNotice text={item.text} />
     ) : item.kind === "text" ? (
       <TranscriptMessage
         threadId={threadId}

@@ -16,7 +16,7 @@ info:
 
     An organization can require its members to sign in through their company's identity provider. A member who hasn't is held out of it: every operation under its address answers 403 with the code SSO_REQUIRED (category permission, not retryable), whose detail tells them to sign in with their work email. getCompanySignIn alone still answers, and says which providers they can use.
 
-    Every signed-in operation can answer 429 with the code RATE_LIMITED (category rate_limit, retryable) when the caller, a person, an API key or an organization, asks faster than this OpenBot answers for it. Wait the whole seconds its Retry-After header gives, then try again.
+    Every signed-in operation can answer 429 with the code RATE_LIMITED (category rate_limit, retryable) when the caller, a person, an API key or an organization, asks faster than this OpenBot answers for it. Wait the whole seconds its Retry-After header gives, then try again. The limit is counted in fixed windows: a client asking steadily below it is never refused, however long it runs. An answer under /api/v2 that the limit counted says what is left of the caller's window in `X-RateLimit-Limit` (the requests the window lets through), `X-RateLimit-Remaining` (how many are left) and `X-RateLimit-Reset` (when it starts again, in seconds since the Unix epoch), and so does the 429 it refuses with. An OpenBot of several servers counts on each, so the numbers are the server's that answered.
 
     OpenBot's own apps name themselves on every request in the header `OpenBot-Client`: `<kind>/<version>`, where kind is web, desktop, mobile or recorder, such as `OpenBot-Client: desktop/1.1.0`. A header may name more than one, separated by spaces: OpenBot Desktop adds its own to the one its window's page sent. getDeployment says which API versions this OpenBot serves and the oldest release of each app it serves (minimumClients). Every other operation under /api/v2 refuses an app older than that with 400 and the code CLIENT_UPDATE_REQUIRED, whose problem names the app (client) and its minimum (minimumVersion) and whose detail tells the person to update OpenBot. When that minimum was raised because of a security problem in older releases, the problem also says security: true, and getDeployment lists it under securityMinimumClients. A program of your own need not send the header; without it nothing is refused for a version.
 
@@ -8338,6 +8338,64 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bot-grants/read:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Bot grants
+      operationId: readBotGrants
+      summary: Read what several Bots may use
+      description: 'Return the first page of what each Bot named in the body was given, in one request, for a screen that shows many Bots at once: each Bot''s page is the one listBotGrants answers with no cursor, with the same kind and limit. A Bot whose list goes on past it carries a nextCursor that listBotGrants takes for that Bot. Unlike listBotGrants it gives a Bot nothing: it reads what each holds now. A Bot the caller can''t use, or that doesn''t exist, is left out rather than refused, and the Bots are in no particular order. The ids ride in the body because a hundred of them would make an address longer than proxies carry. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the grants again.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - bot-grants:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotGrantsRead'
+            examples:
+              skills:
+                value:
+                  botIds:
+                    - agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                    - writer
+                  kind: skill
+      responses:
+        '200':
+          description: The first page of what each Bot named may use.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotGrantsReadResult'
+              examples:
+                skills:
+                  $ref: '#/components/examples/BotGrantsReadExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -26070,7 +26128,7 @@ paths:
         - Memory
       operationId: listMemorySourceTools
       summary: List what a Bot could read facts in from
-      description: 'Return one page of the read actions a Bot holds that can be a memory source for the caller: actions that only read and change nothing. The caller must be able to use the Bot. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the read actions a Bot holds that can be a memory source for the caller: actions that only read and change nothing, and that list or search the person''s own records (mail, messages, issues, pages, files, events), sorted by app, then by label. The caller must be able to use the Bot. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -34073,6 +34131,24 @@ components:
         minLength: 1
         maxLength: 128
       example: req_5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+    RateLimitLimit:
+      description: How many requests the caller's window lets through on the server that answered. Sent on an answer under /api/v2 that the limit every signed-in operation has counted, and on the 429 it refuses with.
+      schema:
+        type: integer
+        minimum: 1
+      example: 40
+    RateLimitRemaining:
+      description: How many requests are left in the caller's window on the server that answered. 0 on the 429 it refuses with.
+      schema:
+        type: integer
+        minimum: 0
+      example: 39
+    RateLimitReset:
+      description: When the caller's window starts again, in seconds since the Unix epoch.
+      schema:
+        type: integer
+        minimum: 0
+      example: 1765324800
     PrivateRevalidate:
       description: 'The page is the caller''s alone. private, no-cache when the request sent If-None-Match or named a view: the caller''s own browser may keep the page only to ask with its ETag whether it changed. private, no-store otherwise, as every release before the ETag answered. The ETag, and the 304 to a request naming it, are the same either way, so a client sends If-None-Match itself from the ETag it holds rather than relying on the browser''s cache.'
       schema:
@@ -39044,11 +39120,13 @@ components:
         - cloudflare
         - trustedrouter
         - privatemode
+        - openrouter
+        - litellm
         - openai-compatible
-      description: 'The AI provider OpenBot''s Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openai-compatible: any server that speaks OpenAI''s API, at an address given. The list can grow: a client shows a provider it doesn''t know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.'
+      description: 'The AI provider OpenBot''s Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. openai-compatible: any server that speaks OpenAI''s API, at an address given. The list can grow: a client shows a provider it doesn''t know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.'
     AiConnectionLogin:
       type: string
-      description: 'How OpenBot signs in to the provider. plan: the person''s Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person''s xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.'
+      description: 'How OpenBot signs in to the provider. plan: the person''s Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, openai-compatible). oauth: the person''s xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.'
       enum:
         - plan
         - api-key
@@ -39270,7 +39348,7 @@ components:
             - type: 'null'
     AiConnectionProvider:
       type: string
-      description: 'The AI provider OpenBot''s Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openai-compatible: any server that speaks OpenAI''s API, at an address given.'
+      description: 'The AI provider OpenBot''s Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter, at its own address. litellm: a LiteLLM proxy, at the address given. openai-compatible: any server that speaks OpenAI''s API, at an address given.'
       enum:
         - openai
         - anthropic
@@ -39279,11 +39357,13 @@ components:
         - cloudflare
         - trustedrouter
         - privatemode
+        - openrouter
+        - litellm
         - openai-compatible
     AiConnectionInput:
       type: object
       additionalProperties: false
-      description: 'The connection to switch to. openai and anthropic take plan or api-key; xai takes endpoint or oauth; cloudflare takes oauth; google, trustedrouter, privatemode and openai-compatible take endpoint. Any other pair is refused: google with oauth is refused with the words of the problem sign-in-retired.'
+      description: 'The connection to switch to. openai and anthropic take plan or api-key; xai takes endpoint or oauth; cloudflare takes oauth; google, trustedrouter, privatemode, openrouter, litellm and openai-compatible take endpoint. Any other pair is refused: google with oauth is refused with the words of the problem sign-in-retired.'
       required:
         - provider
         - login
@@ -40942,6 +41022,63 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    BotGrantsRead:
+      type: object
+      additionalProperties: false
+      required:
+        - botIds
+      properties:
+        botIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: The Bots to read, by id, at most 100. Repeats count once.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: \S
+        kind:
+          $ref: '#/components/schemas/BotGrantKind'
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+          description: The most grants of each Bot, as listBotGrants's limit.
+    BotGrantsOfBot:
+      type: object
+      description: The first page of what one Bot may use.
+      required:
+        - botId
+        - grants
+        - nextCursor
+      properties:
+        botId:
+          type: string
+          minLength: 1
+        grants:
+          type: array
+          description: In order of their id, as listBotGrants lists them.
+          items:
+            $ref: '#/components/schemas/BotGrant'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as listBotGrants's cursor for this Bot, with the same kind, for the rest of its list. Null ends it.
+    BotGrantsReadResult:
+      type: object
+      required:
+        - bots
+      properties:
+        bots:
+          type: array
+          description: One entry for each Bot named that the caller can use.
+          items:
+            $ref: '#/components/schemas/BotGrantsOfBot'
     BotGrantChanges:
       type: object
       additionalProperties: false
@@ -53100,12 +53237,20 @@ components:
           description: The action, as appId/toolName.
         title:
           type: string
+          description: 'The app''s name and the source''s, as "App: Source". A new source is called this unless the person names it.'
+        app:
+          type: string
+          description: 'The name of the app the source reads, such as GitHub, for grouping sources by app. An older server leaves it out: read the app from title, before its first ": ".'
+        label:
+          type: string
+          description: 'The source''s name without the app''s, such as Issues assigned to you. An older server leaves it out: read it from title, after its first ": ".'
         description:
           type: string
+          description: One plain sentence for a person saying what the source brings into memory, such as Open issues assigned to you, across your repositories. An older server sent the app's own description of the action.
         inputSchema:
           type: object
           additionalProperties: true
-          description: The JSON Schema of what the action is called with.
+          description: The JSON Schema of the settings a person fills in for this source, which the action is called with. Settings the person has no reason to set (paging, output detail) are left out, and the app's own default applies.
     MemorySourceToolPage:
       type: object
       required:
@@ -58241,6 +58386,12 @@ components:
           schema:
             type: integer
             minimum: 0
+        X-RateLimit-Limit:
+          $ref: '#/components/headers/RateLimitLimit'
+        X-RateLimit-Remaining:
+          $ref: '#/components/headers/RateLimitRemaining'
+        X-RateLimit-Reset:
+          $ref: '#/components/headers/RateLimitReset'
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
       content:
@@ -68658,6 +68809,24 @@ components:
               title: Weekly report
               summary: Sums up the week's work.
         nextCursor: null
+    BotGrantsReadExample:
+      summary: The skills of two Bots, one of which has none.
+      value:
+        bots:
+          - botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            grants:
+              - id: skill:weekly-report
+                kind: skill
+                ref: weekly-report
+                action: null
+                skill:
+                  slug: weekly-report
+                  title: Weekly report
+                  summary: Sums up the week's work.
+            nextCursor: null
+          - botId: writer
+            grants: []
+            nextCursor: null
     BotGrantChangesSavedExample:
       summary: Two reads turned on and a change turned off.
       value:
@@ -71958,8 +72127,10 @@ components:
       value:
         tools:
           - ref: google-drive/search_files
-            title: 'Google Drive: Search files'
-            description: Search the files in Google Drive.
+            title: 'Google Drive: Files'
+            app: Google Drive
+            label: Files
+            description: The files in your Google Drive.
             inputSchema:
               type: object
               properties:

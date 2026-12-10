@@ -1,3 +1,5 @@
+import { presetProviderOfHost } from "@openbot/shared/ai-providers";
+import { AI_PROVIDERS } from "@/lib/ai-connection/providers";
 import type { DesktopAiConnection } from "./queries";
 
 /** One line of the AI model dialog: what it is, and this installation's answer. */
@@ -12,15 +14,15 @@ export type AiConnectionSummary = {
 };
 
 /**
- * The addresses the setup window fills in for a provider's own row (`endpointPresets` in
- * desktop/src/ProviderPicker.tsx), by host. Any other address is the person's own.
+ * The provider whose own address the setup window filled in (shared/ai-providers.ts), by host, in
+ * the row's words. Any other address is the person's own.
  */
-const PRESET_HOSTS: Record<string, string> = {
-  "generativelanguage.googleapis.com": "Google Gemini",
-  "api.x.ai": "xAI",
-  "api.trustedrouter.com": "TrustedRouter",
-  "proxyless-api.privatemode.ai": "Privatemode AI",
-};
+function presetName(host: string | null): string | undefined {
+  const id = presetProviderOfHost(host);
+  return id
+    ? (AI_PROVIDERS.find((row) => row.id === id)?.name ?? id)
+    : undefined;
+}
 
 function signedIn(
   kind: NonNullable<DesktopAiConnection["kind"]>,
@@ -70,7 +72,7 @@ function signedIn(
         said: "Signed in with your Cloudflare account.",
       };
     case "compatible-endpoint": {
-      const preset = host ? PRESET_HOSTS[host] : undefined;
+      const preset = presetName(host);
       if (preset)
         return {
           provider: preset,

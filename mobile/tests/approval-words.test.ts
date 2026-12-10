@@ -20,6 +20,7 @@ import { offersStandingRule as webOffersStandingRule } from "../../shared/standi
 import {
   approvalDetails as webApprovalDetails,
   approvalPhrase as webApprovalPhrase,
+  ruleTitle as webRuleTitle,
 } from "../../shared/tool-name";
 import {
   type ApprovalActionWords,
@@ -30,7 +31,40 @@ import {
   approvalDetails,
   approvalTitle,
   offersStandingRule,
+  ruleTitle,
 } from "../src/approval-words";
+
+/*
+ * FOUND IN DOGFOODING (9 Dec 2026): the phone asked "gmail send email on composio-gmail" and listed
+ * rules as "composio-gmail/GMAIL_SEND_EMAIL · composio-gmail", where the web says "send email on
+ * Gmail". An app's action reads in words on the app by its name, as the web reads it.
+ */
+test("an app's action and a rule for it read as the web names them", () => {
+  const app = (scope: string, tool: string) => ({
+    botId: "scout",
+    toolRef: `${scope}/${tool}`,
+    scope,
+  });
+  const actions = [
+    app("composio-gmail", "GMAIL_SEND_EMAIL"),
+    app("composio-slack", "SLACK_SEND_MESSAGE"),
+    app("composio-github", "GITHUB_CREATE_AN_ISSUE"),
+    app("composio-googledrive", "GOOGLEDRIVE_FIND_FILE"),
+    app("notion", "notion-fetch"),
+    app("linear", "create_issue"),
+  ];
+  for (const action of actions) {
+    expect(approvalAsk(action)).toBe(webApprovalPhrase(action));
+    expect(approvalAsk(action)).not.toMatch(/[A-Z]{2,}_|composio-/);
+  }
+  const rules = [
+    { toolRef: "composio-gmail/GMAIL_SEND_EMAIL", scope: "composio-gmail" },
+    { toolRef: "composio-gmail/*", scope: "*" },
+    { toolRef: "*", scope: "*" },
+    { toolRef: "openbot-settings/update_my_settings", scope: "*" },
+  ];
+  for (const rule of rules) expect(ruleTitle(rule)).toEqual(webRuleTitle(rule));
+});
 
 /** The organization change the phone showed, as listApprovals sent it. */
 const organizationChange: ApprovalActionWords = {
@@ -183,6 +217,34 @@ test("every settings tool reads exactly as the web names it", () => {
       "stop_person_computers",
     ].map((action) => settings("manage_organization", { action })),
     settings("manage_organization"),
+    settings(
+      "create_bot",
+      { name: "CEO talks" },
+      { change: { after: { bot: { name: "CEO talks" } } } },
+    ),
+    settings("create_bot", { name: "CEO talks" }),
+    settings("create_bot"),
+    settings(
+      "write_skill",
+      { slug: "weekly-report" },
+      {
+        change: {
+          before: { skill: null },
+          after: { skill: { slug: "weekly-report" } },
+        },
+      },
+    ),
+    settings(
+      "write_skill",
+      { slug: "weekly-report" },
+      {
+        change: {
+          before: { skill: { slug: "weekly-report" } },
+          after: { skill: { slug: "weekly-report" } },
+        },
+      },
+    ),
+    settings("write_skill"),
   ];
   for (const action of cases)
     expect(approvalAsk(action)).toBe(webApprovalPhrase(action));

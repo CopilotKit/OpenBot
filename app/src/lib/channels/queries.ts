@@ -4,9 +4,11 @@ import {
   type QueryClient,
   queryOptions,
 } from "@tanstack/react-query";
+import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import { everyPage } from "@/lib/api/every-page";
 import {
   getConversation,
+  getGetAttachmentUrl,
   listConversations,
   listRefusedTurns,
 } from "@/lib/api/generated/conversations/conversations";
@@ -18,6 +20,7 @@ import type {
   ListConversationsMatch,
 } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
+import { client } from "@/lib/client";
 import { keepHeldBusy } from "./held-busy";
 
 /**
@@ -162,7 +165,38 @@ export const channelKeys = {
   /** The caller's turns in one conversation that were refused before they ran. */
   refusedTurns: (channelId: string) =>
     ["channels", "refused-turns", channelId] as const,
+  /** The text of one attached file, by the attachment's id. */
+  attachmentText: (attachmentId: string) =>
+    ["channels", "attachment-text", attachmentId] as const,
 };
+
+/**
+ * The text of a file the conversation holds, for drawing it in place: a diff a Bot sent, or one a
+ * person attached, drawn as a diff rather than only offered as a download.
+ *
+ * Read from the attachment's own address (`getAttachment`), with the session like every read, from
+ * the stored form a message keeps (`/api/attachments/<id>`). An attachment's bytes never change
+ * under its id, so the text is kept for as long as the page is open, and read again only when a
+ * reload asks; a file that is gone answers 404, which is the caller's to show as gone.
+ */
+export function attachmentTextQueryOptions(storedUrl: string) {
+  const id = decodeURIComponent(
+    storedUrl.slice(storedAttachmentUrl("").length).split("?", 1)[0] ?? "",
+  );
+  return queryOptions({
+    queryKey: channelKeys.attachmentText(id),
+    queryFn: async ({ signal }) =>
+      (
+        await client(getGetAttachmentUrl(organizationId(), id), {
+          signal,
+          fallback: "Couldn't load this file.",
+        })
+      ).text(),
+    enabled: storedUrl.startsWith(storedAttachmentUrl("")) && id !== "",
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  });
+}
 
 /**
  * One of the caller's turns in a conversation that was refused before it ran: the API's

@@ -68,6 +68,64 @@ export type MemorySource = ApiMemorySource;
 /** One of a Bot's read actions it could read facts in from. */
 export type MemorySourceTool = ApiMemorySourceTool;
 
+/** A source a Bot could read, with the app it reads and its own name always known. */
+export type SourceChoice = MemorySourceTool & { app: string; label: string };
+/** The sources one app offers, under the app's name. */
+export type SourceGroup = { value: string; items: SourceChoice[] };
+
+/** The heading for sources whose app can't be told from what the server sent. */
+export const OTHER_APPS = "Other apps";
+
+/**
+ * A source's app and its own name. A server from before `app` and `label` sends only `title`,
+ * written "App: Source", so the app is read from before its first ": " and the name from after it.
+ */
+export function sourceChoice(tool: MemorySourceTool): SourceChoice {
+  const at = tool.title.indexOf(": ");
+  const app =
+    tool.app?.trim() || (at > 0 ? tool.title.slice(0, at).trim() : "");
+  const label =
+    tool.label?.trim() ||
+    (at > 0 ? tool.title.slice(at + 2).trim() : tool.title.trim());
+  return { ...tool, app: app || OTHER_APPS, label: label || tool.ref };
+}
+
+/**
+ * A Bot's sources, one group per app, the apps and the sources in each in alphabetical order, as
+ * the server sorts them (an older server sent them in no order).
+ */
+export function sourceGroups(
+  tools: readonly MemorySourceTool[],
+): SourceGroup[] {
+  const byName = (a: string, b: string) =>
+    a.localeCompare(b, undefined, { sensitivity: "base" });
+  const choices = tools.map(sourceChoice).sort(
+    (a, b) =>
+      // Sources whose app is unknown go last, under their own heading.
+      Number(a.app === OTHER_APPS) - Number(b.app === OTHER_APPS) ||
+      byName(a.app, b.app) ||
+      byName(a.label, b.label),
+  );
+  const groups: SourceGroup[] = [];
+  for (const choice of choices) {
+    const last = groups.at(-1);
+    if (last?.value === choice.app) last.items.push(choice);
+    else groups.push({ value: choice.app, items: [choice] });
+  }
+  return groups;
+}
+
+/**
+ * Whether a source matches what was typed in the picker's search: every word typed is in its name,
+ * its app's name or what it brings in, in any case.
+ */
+export function sourceMatches(choice: SourceChoice, typed: string): boolean {
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
+  const text =
+    `${choice.label} ${choice.app} ${choice.description}`.toLowerCase();
+  return words.every((word) => text.includes(word));
+}
+
 export const memoryKeys = {
   all: ["memory"] as const,
   sources: ["memory", "sources"] as const,

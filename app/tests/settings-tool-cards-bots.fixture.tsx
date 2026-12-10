@@ -1,5 +1,6 @@
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
+import { BOT_TEMPLATES } from "@openbot/shared/bot-templates";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
@@ -15,6 +16,8 @@ import { createRoot } from "react-dom/client";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { ManageSection } from "@/components/bot-profile/manage";
 import { SharingSections } from "@/components/bot-profile/sharing";
+import { TemplateLibrary } from "@/components/bots/template-library";
+import { ReportBugPage } from "@/components/bug-reports/report-bug-page";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { PageShell } from "@/components/layout/page-shell";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
@@ -131,6 +134,24 @@ function BotSharing() {
   );
 }
 
+/** The Bots page's Templates tab, beside the cards that list and use its templates. */
+function Templates() {
+  return (
+    <PageShell
+      description="Start a new Bot from a template, then change anything before you create it."
+      title="Templates"
+    >
+      <TemplateLibrary
+        category={null}
+        onCategory={() => {}}
+        onSearch={() => {}}
+        search=""
+        templates={BOT_TEMPLATES}
+      />
+    </PageShell>
+  );
+}
+
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
 const appRoute = createRoute({
@@ -155,6 +176,8 @@ const router = createRouter({
       app("/conversation/$scene", Conversation),
       app("/screens/manage", BotManage),
       app("/screens/sharing", BotSharing),
+      app("/screens/templates", Templates),
+      app("/screens/report-a-bug", () => <ReportBugPage />),
     ]),
     createRoute({
       getParentRoute: () => rootRoute,
