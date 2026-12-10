@@ -38,9 +38,9 @@ import type {
   CheckInMetrics,
 } from "@/lib/enterprise/queries";
 import { queryClient } from "@/query-client";
-import { routeTree } from "@/routeTree.gen";
 import { CheckInsPage } from "@/routes/_authed/admin/proactive";
 import { Route as NotificationsRoute } from "@/routes/_authed/settings/notifications";
+import { routeTree } from "@/routeTree.gen";
 import { PREFERENCES_PATH, preferencesResponse } from "./accounts-api";
 import { overviewResponse } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
@@ -322,6 +322,7 @@ async function screen(node: ReactNode, at = "/") {
       page("/routines", () => null),
       page("/routines/check-ins/$checkInId", () => null),
       page("/bots/$agentId", () => null),
+      page("/bots/$agentId/proactivity", () => null),
       page("/settings/notifications", () => null),
       page("/admin/permissions", () => null),
     ]),
@@ -434,13 +435,17 @@ test("a proactive check's own page, its Remove, and one that isn't there", async
   expectNoCheckIn();
 });
 
-test("the Routines list marks a proactive check Proactive", async () => {
+test("a Bot's Routines leave its proactive checks to its Proactivity tab, and point there", async () => {
   serving({ checkIns: [checkIn({ subject: "Your inbox" })] });
   const view = await screen(<RoutinesList agentId="inbox" />);
-  const row = (await view.findByText("Your inbox")).closest(
-    "a, button",
+  const pointer = (await view.findByText("Proactivity")).closest(
+    "a",
   ) as HTMLElement;
-  expect(within(row).getByText("Proactive")).toBeTruthy();
+  expect(pointer.getAttribute("href")).toBe("/bots/inbox/proactivity");
+  // Said once its pause is read too: a paused Bot never reads "Proactive" first.
+  expect(await within(pointer).findByText(/^Proactive\./)).toBeTruthy();
+  // The check itself is not a routine any more.
+  expect(view.queryByText("Your inbox")).toBeNull();
   expectNoCheckIn();
 });
 

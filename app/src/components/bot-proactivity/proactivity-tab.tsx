@@ -1,0 +1,572 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment } from "react";
+import { connectorNames } from "@/components/bot-profile/access";
+import { useBotPlugins } from "@/components/bot-profile/use-bot-reads";
+import {
+  IconBulb,
+  IconChevronRight,
+  IconInfoCircle,
+  IconPlus,
+  IconRadar,
+} from "@/components/icons";
+import {
+  PageEmpty,
+  PageRows,
+  PageSection,
+} from "@/components/layout/page-shell";
+import {
+  type ProactivityOff,
+  useProactivityOff,
+} from "@/components/suggestions/proactive-panel";
+import { PausedNotice } from "@/components/suggestions/proactivity-page";
+import { SuggestionRow } from "@/components/suggestions/suggestion-row";
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemTitle,
+} from "@/components/ui/item";
+import { Separator } from "@/components/ui/separator";
+import { Switch } from "@/components/ui/switch";
+import { countLabel } from "@/lib/agents/bot-summaries";
+import type { AgentProfile } from "@/lib/agents/queries";
+import { type BotLooking, lookingLine } from "@/lib/bot-proactivity/looking";
+import { setProactiveMutationOptions } from "@/lib/bot-proactivity/mutations";
+import {
+  botChecks,
+  isProactive,
+  learnedLines,
+  scheduleLine,
+} from "@/lib/bot-proactivity/queries";
+import {
+  chiefOfStaffClosedQueryOptions,
+  chiefOfStaffCoverageQueryOptions,
+  chiefOfStaffQueryOptions,
+} from "@/lib/chief-of-staff/queries";
+import { useEventWakeUps } from "@/lib/deployment/queries";
+import { failureSaid } from "@/lib/load-failure";
+import {
+  type ProactiveSetting,
+  proactiveSettingsQueryOptions,
+  proactiveSuggestionsQueryOptions,
+  proactivityNoteQueryOptions,
+  watchedSubject,
+} from "@/lib/proactive";
+import { relativeTime } from "@/lib/relative-time";
+import { queryClient } from "@/query-client";
+import { RecentLooks } from "./recent-looks";
+import { useBotLooking } from "./use-bot-looking";
+import { WakesWhenRows } from "./wakes-when";
+
+/**
+ * A Bot's Proactivity tab: everything about how this Bot watches and tells you, on one screen.
+ * Proactivity is what tells you; Routines is what does work (`docs/proactivity.md`).
+ *
+ * Status, then who it reports to, what it watches, when it looks, what it raised, what it has
+ * learned and its recent looks. Each setting is here or on a screen this tab opens, and nowhere
+ * else (`tests/bot-proactivity-tab.test.tsx`). Laid out as Duet lays out an agent: what
+ * it watches and when it wakes beside what it found, with Grok Bot's event wake-ups and a plain-words
+ * condition under When it looks.
+ */
+export function ProactivityTab({ agent }: { agent: AgentProfile }) {
+  const settings = useQuery(proactiveSettingsQueryOptions());
+  const off = useProactivityOff();
+  const looking = useBotLooking(agent.id);
+  const checks = botChecks(settings.data, agent.id);
+  const on = isProactive(checks);
+  return (
+    <>
+      {/*
+       * The notice and the Status row read the one answer (`useBotLooking`), so they never disagree.
+       * Off for all the person's Bots says so first and alone: a pause for this Bot means nothing
+       * until proactivity is back on, and Turn back on couldn't turn it on.
+       */}
+      {looking?.state === "paused" ? <PausedNotice agentId={agent.id} /> : null}
+      <OffNotice off={off} />
+      <StatusSection
+        agent={agent}
+        checks={checks}
+        looking={looking}
+        read={settings}
+      />
+      {settings.isSuccess && !on ? null : settings.isSuccess ? (
+        <>
+          <ReportsToSection agent={agent} />
+          <WatchesSection agent={agent} checks={checks} />
+          <WhenItLooksSection agent={agent} checks={checks} />
+          <RaisedSection agent={agent} checks={checks} />
+        </>
+      ) : null}
+      <LearnedSection agentId={agent.id} />
+      {settings.isSuccess && checks.length > 0 ? (
+        <RecentLooks agent={agent} checks={checks} />
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Who turned proactivity off for all the person's Bots, when it is off: their admin, whose choice is
+ * only said, or they themselves, with the way back beside it. No Bot of theirs looks meanwhile.
+ */
+function OffNotice({ off }: { off: ProactivityOff }) {
+  if (off === null) return null;
+  const byAdmin = off === "admin";
+  return (
+    <Alert className="mt-6" data-slot="proactivity-off" variant="warning">
+      <IconInfoCircle />
+      <AlertTitle>
+        {byAdmin
+          ? "Your admin turned off proactivity for you."
+          : "You turned off proactivity for all your Bots."}
+      </AlertTitle>
+      <AlertDescription>
+        {byAdmin
+          ? "This Bot doesn't look until they turn it back on."
+          : "This Bot doesn't look until you turn it back on in Notifications."}
+      </AlertDescription>
+      {byAdmin ? null : (
+        <AlertAction>
+          <Button
+            render={(props) => <Link to="/settings/notifications" {...props} />}
+            size="sm"
+            variant="outline"
+          >
+            Notifications
+          </Button>
+        </AlertAction>
+      )}
+    </Alert>
+  );
+}
+
+/**
+ * Status: one switch, Proactive, described in the present tense. Off, the rest of the tab gives way
+ * to what turning it on does. While proactivity is off for all the person's Bots, by their admin or
+ * by them, the switch can't be pressed: the notice above says who and how to change it.
+ */
+function StatusSection({
+  agent,
+  checks,
+  looking,
+  read,
+}: {
+  agent: AgentProfile;
+  checks: ProactiveSetting[];
+  /** Whether it looks now, and if not why: the sentence under the switch. */
+  looking: BotLooking | null;
+  read: { isPending: boolean; error: Error | null };
+}) {
+  const off = useProactivityOff();
+  const toggle = useMutation(setProactiveMutationOptions(queryClient));
+  const on = isProactive(checks);
+  const turnOn = () => toggle.mutate({ botId: agent.id, on: true, checks });
+  return (
+    <PageSection title="Status">
+      {read.isPending ? null : read.error ? (
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {failureSaid(read.error)}
+        </p>
+      ) : (
+        <>
+          <PageRows>
+            <Item data-proactivity-setting="proactive" size="sm">
+              <ItemContent>
+                <ItemTitle>Proactive</ItemTitle>
+                <ItemDescription
+                  className="line-clamp-none"
+                  data-looking={looking?.state}
+                >
+                  {looking ? lookingLine(looking) : ""}
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Switch
+                  aria-label="Proactive"
+                  checked={on}
+                  disabled={toggle.isPending || off !== null}
+                  onCheckedChange={(next) =>
+                    toggle.mutate({ botId: agent.id, on: next, checks })
+                  }
+                />
+              </ItemActions>
+            </Item>
+          </PageRows>
+          {toggle.error ? (
+            <p className="mt-3 text-destructive text-sm" role="alert">
+              {failureSaid(toggle.error)}
+            </p>
+          ) : null}
+          {on ? null : (
+            <PageEmpty
+              action={
+                off === null ? (
+                  <Button
+                    disabled={toggle.isPending}
+                    onClick={turnOn}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {toggle.isPending ? "Turning on…" : "Turn on"}
+                  </Button>
+                ) : null
+              }
+              icon={IconRadar}
+              title="Proactivity is off for this Bot"
+            >
+              Turned on, it reads the apps it can use and tells you when
+              something there needs you. It only reads.
+            </PageEmpty>
+          )}
+        </>
+      )}
+    </PageSection>
+  );
+}
+
+/**
+ * Reports to: whether what it finds goes to the person's Chief of Staff, which decides what to bring
+ * them, or straight to them. A summary and a chevron to its own screen. Not shown on the Chief of
+ * Staff itself, which reports to nobody.
+ */
+function ReportsToSection({ agent }: { agent: AgentProfile }) {
+  const state = useQuery(chiefOfStaffQueryOptions());
+  const chiefOfStaff = state.data?.chiefOfStaff;
+  const coverage = useQuery({
+    ...chiefOfStaffCoverageQueryOptions(),
+    enabled: Boolean(chiefOfStaff),
+  });
+  if (state.isPending || state.error) return null;
+  if (chiefOfStaff?.botId === agent.id) return null;
+  const covered = coverage.data?.find((bot) => bot.botId === agent.id);
+  // A Bot the list doesn't hold yet joins switched on and reporting, as the server does.
+  const reports =
+    Boolean(chiefOfStaff) &&
+    (covered === undefined || (covered.enabled && covered.route === "reports"));
+  return (
+    <PageSection title="Reports to">
+      <PageRows>
+        <Item
+          data-proactivity-setting="reports-to"
+          render={
+            <Link
+              params={{ agentId: agent.id }}
+              to="/bots/$agentId/proactivity/reports-to"
+            />
+          }
+          size="sm"
+        >
+          <ItemContent>
+            <ItemTitle>
+              {reports ? "Your Chief of Staff" : "Reaches you directly"}
+            </ItemTitle>
+            <ItemDescription>
+              {reports
+                ? "Your Chief of Staff decides what to bring you."
+                : chiefOfStaff
+                  ? "It tells you itself."
+                  : "It tells you itself. You have no Chief of Staff yet."}
+            </ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <IconChevronRight className="size-4 text-muted-foreground" />
+          </ItemActions>
+        </Item>
+      </PageRows>
+    </PageSection>
+  );
+}
+
+/**
+ * What it watches: its focuses, each a proactive check on one thing with what to look for there,
+ * opening that check's own page; Add focus; and the apps it can read, which is what it looks with.
+ * A Bot connected at an AG-UI address looks with its own agent even with no app OpenBot can see.
+ */
+function WatchesSection({
+  agent,
+  checks,
+}: {
+  agent: AgentProfile;
+  checks: ProactiveSetting[];
+}) {
+  const plugins = useBotPlugins(agent.id);
+  const apps = plugins.data ? connectorNames(plugins.data) : null;
+  const addFocus = (
+    <Button
+      render={
+        <Link
+          params={{ agentId: agent.id }}
+          to="/bots/$agentId/proactivity/focuses/new"
+        />
+      }
+      size="sm"
+      variant="ghost"
+    >
+      <IconPlus />
+      Add focus
+    </Button>
+  );
+  const focuses = checks.filter((check) =>
+    watchedSubject(check.subject, agent.name),
+  );
+  return (
+    <PageSection action={addFocus} title="What it watches">
+      <PageRows>
+        {checks.map((check, index) => (
+          <Fragment key={check.id}>
+            {index > 0 ? <Separator /> : null}
+            <FocusRow agent={agent} check={check} />
+          </Fragment>
+        ))}
+        <Separator />
+        <Item
+          render={
+            <Link params={{ agentId: agent.id }} to="/bots/$agentId/apps" />
+          }
+          size="sm"
+        >
+          <ItemContent>
+            <ItemTitle>Apps</ItemTitle>
+            <ItemDescription>
+              {apps === null
+                ? ""
+                : apps.length > 0
+                  ? apps.join(", ")
+                  : agent.endpoint
+                    ? "None OpenBot can see. It looks with its own agent's data."
+                    : "No apps yet. It has nothing to read."}
+            </ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <IconChevronRight className="size-4 text-muted-foreground" />
+          </ItemActions>
+        </Item>
+      </PageRows>
+      {focuses.length === 0 ? (
+        <PageEmpty icon={IconBulb} title="Tell it what to watch">
+          It looks at everything it can read. Add a focus, like an inbox or a
+          document, and what to look for there.
+        </PageEmpty>
+      ) : null}
+    </PageSection>
+  );
+}
+
+/** One focus: what it watches and what it looks for there, opening its own page. */
+function FocusRow({
+  agent,
+  check,
+}: {
+  agent: AgentProfile;
+  check: ProactiveSetting;
+}) {
+  const subject = watchedSubject(check.subject, agent.name);
+  const last = check.lastRun;
+  return (
+    <Item
+      render={
+        <Link
+          params={{ checkInId: check.id }}
+          search={{ agentId: agent.id }}
+          to="/routines/check-ins/$checkInId"
+        />
+      }
+      size="sm"
+    >
+      <ItemContent>
+        <ItemTitle>{subject || "Everything it can read"}</ItemTitle>
+        <ItemDescription>
+          {[
+            check.focus ? `Looks for: ${check.focus}` : null,
+            check.enabled ? null : "Off",
+            last?.outcome === "failed" ? "Its last look failed" : null,
+          ]
+            .filter(Boolean)
+            .join(" · ") || "Anything that needs you"}
+        </ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <IconChevronRight className="size-4 text-muted-foreground" />
+      </ItemActions>
+    </Item>
+  );
+}
+
+/**
+ * When it looks: its schedule (the Chief of Staff's, or its own), and Wakes when, the app events that
+ * wake it between looks, each with its plain-words condition, and Add event.
+ */
+function WhenItLooksSection({
+  agent,
+  checks,
+}: {
+  agent: AgentProfile;
+  checks: ProactiveSetting[];
+}) {
+  const events = useEventWakeUps();
+  return (
+    <PageSection
+      action={
+        events ? (
+          <Button
+            render={
+              <Link
+                params={{ agentId: agent.id }}
+                to="/bots/$agentId/proactivity/events/new"
+              />
+            }
+            size="sm"
+            variant="ghost"
+          >
+            <IconPlus />
+            Add event
+          </Button>
+        ) : null
+      }
+      title="When it looks"
+    >
+      <PageRows>
+        <Item
+          data-proactivity-setting="schedule"
+          render={
+            <Link
+              params={{ agentId: agent.id }}
+              to="/bots/$agentId/proactivity/schedule"
+            />
+          }
+          size="sm"
+        >
+          <ItemContent>
+            <ItemTitle>Schedule</ItemTitle>
+            <ItemDescription>{scheduleLine(checks)}</ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <IconChevronRight className="size-4 text-muted-foreground" />
+          </ItemActions>
+        </Item>
+        <WakesWhenRows agent={agent} checks={checks} />
+      </PageRows>
+    </PageSection>
+  );
+}
+
+/**
+ * What it raised: its open items, with Work on it, Useful, Not useful and dismiss, as on the Bots
+ * page; then what the Chief of Staff held back of what it raised, for a Bot that reports to it.
+ */
+function RaisedSection({
+  agent,
+  checks,
+}: {
+  agent: AgentProfile;
+  checks: ProactiveSetting[];
+}) {
+  const suggestions = useQuery(proactiveSuggestionsQueryOptions());
+  const state = useQuery(chiefOfStaffQueryOptions());
+  const closed = useQuery({
+    ...chiefOfStaffClosedQueryOptions(agent.id),
+    enabled: Boolean(state.data?.chiefOfStaff),
+  });
+  const open = (suggestions.data ?? []).filter(
+    (suggestion) => suggestion.botId === agent.id,
+  );
+  const held = (closed.data ?? []).filter((one) => one.outcome === "held");
+  return (
+    <PageSection count={open.length || undefined} title="What it raised">
+      {suggestions.isPending ? null : suggestions.error ? (
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {failureSaid(suggestions.error)}
+        </p>
+      ) : open.length === 0 && held.length === 0 ? (
+        <p className="mt-2 text-muted-foreground text-sm">
+          Nothing it raised is waiting on you.
+        </p>
+      ) : (
+        <PageRows>
+          {open.map((suggestion, index) => (
+            <Fragment key={suggestion.id}>
+              {index > 0 ? <Separator /> : null}
+              <SuggestionRow
+                botName={agent.name}
+                inGroup
+                setting={checks.find(
+                  (check) => check.id === suggestion.checkInId,
+                )}
+                suggestion={suggestion}
+              />
+            </Fragment>
+          ))}
+          {held.map((one, index) => (
+            <Fragment key={one.item.id}>
+              {open.length > 0 || index > 0 ? <Separator /> : null}
+              <Item data-row="held-back" size="sm">
+                <ItemContent>
+                  <ItemTitle className="text-muted-foreground">
+                    {one.item.title}
+                  </ItemTitle>
+                  <ItemDescription>
+                    Held back by your Chief of Staff ·{" "}
+                    {relativeTime(one.closedAt)}
+                  </ItemDescription>
+                </ItemContent>
+              </Item>
+            </Fragment>
+          ))}
+        </PageRows>
+      )}
+    </PageSection>
+  );
+}
+
+/**
+ * What it has learned: how many points, and a chevron to the note on a screen of its own, where the
+ * person reads and rewrites it (a free-text field gets its own screen).
+ */
+function LearnedSection({ agentId }: { agentId: string }) {
+  const note = useQuery(proactivityNoteQueryOptions(agentId));
+  return (
+    <PageSection title="What it has learned">
+      <PageRows>
+        <Item
+          data-proactivity-setting="learned"
+          render={
+            <Link
+              params={{ agentId }}
+              to="/bots/$agentId/proactivity/learned"
+            />
+          }
+          size="sm"
+        >
+          <ItemContent>
+            <ItemTitle>
+              {note.data
+                ? countLabel(
+                    learnedLines(note.data.content).length,
+                    "thing learned",
+                    "things learned",
+                    "Nothing learned yet",
+                  )
+                : "What it has learned"}
+            </ItemTitle>
+            <ItemDescription>
+              What is and isn't worth raising for you. It reads this every time
+              it looks.
+            </ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <IconChevronRight className="size-4 text-muted-foreground" />
+          </ItemActions>
+        </Item>
+      </PageRows>
+    </PageSection>
+  );
+}

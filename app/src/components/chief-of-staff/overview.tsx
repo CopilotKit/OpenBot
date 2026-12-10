@@ -425,7 +425,7 @@ function ClosedRow({
 }) {
   const raised = entry.outcome === "raised";
   return (
-    <Item data-outcome={entry.outcome} data-slot="closed-row" size="sm">
+    <Item data-outcome={entry.outcome} data-row="closed-row" size="sm">
       <ItemMedia>
         <AbstractAvatar name={name} seed={seed} size={28} />
       </ItemMedia>

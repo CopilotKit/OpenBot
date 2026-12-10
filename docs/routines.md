@@ -7,19 +7,23 @@ the same way any other message from that Bot does.
 
 ## One list
 
-Routines, goals and proactive checks are one list, on each Bot's Routines page (`/bots/<id>/routines`)
-and, for every Bot at once, on Routines in the main menu (`/routines`). A goal is a routine with an
-outcome to reach. A proactive check is a routine that only tells you: it is how a Bot's
-**Proactivity** watches one thing. The API still calls one a check-in (`checkIn`). They stay three
-stores on the server (routines, goals in `responsibilities`, proactive checks in `proactive`
-settings), and the page reads all
-three and draws them together (`app/src/lib/routines/merged.ts`).
+Routines and goals are one list, on each Bot's Routines page (`/bots/<id>/routines`) and, for every
+Bot at once, on Routines in the main menu (`/routines`). A goal is a routine with an outcome to reach.
+
+Proactive checks are not in the list. Proactivity is what tells you and Routines is what does work,
+so a Bot's proactive checks (what it watches, each a check-in in the API, `checkIn`) are on the Bot's
+**Proactivity** tab (`/bots/<id>/proactivity`, [Proactivity](proactivity.md)). A Bot's Routines page
+keeps a row pointing to that tab, and Routines in the main menu has a **Proactivity** section with a
+row for each proactive Bot (`ProactivityPointer`). Making one from **New routine** with **Only tell
+you** opens the Bot's Proactivity tab once it is made. The server keeps routines, goals (in
+`responsibilities`) and proactive checks (in `proactive` settings) apart, and the lists draw routines
+and goals together (`app/src/lib/routines/merged.ts`, given no check-ins).
 
 **Routines in the main menu is a box and the routines grouped by Bot.** Under its heading sits one
 box (`RoutineBox`): say what a Bot should do and when in a sentence, and press Send or Enter. It is
 a taller rectangle, a few lines high, and it is Home's message box with only its `@` menu. Name the
 Bot with **@**; with no @, OpenBot picks the Bot as Home does (see [The box](#the-box)). Below the
-box are the person's routines, goals and proactive checks in one group per Bot (`BotGroupSection`). A page
+box are the person's routines and goals in one group per Bot (`BotGroupSection`), then the Proactivity rows. A page
 with no routine on it also offers three example sentences; pressing one only types it into the box.
 The page has the usual heading ("Give your Bots some work" while it is empty) and no New routine
 button: the box is how a routine is made. If one of
@@ -32,9 +36,10 @@ drawn as "A Bot", without a link. A Bot that is in both lists for a moment after
 unhidden is one group, in the shown position (`routinesByBot`, `app/src/lib/routines/by-bot.ts`).
 A Bot with nothing to show has no group.
 
-Each row is one line: an icon (a clock for a routine, a target for a goal, an eye for a proactive check,
-marked **Proactive**; a spinner while it is running, a pause mark while it is off), its name, and **one fact** about it. The
-fact is the first of these that applies (`rowFact`):
+Each row is one line: an icon (a clock for a routine, a target for a goal; a spinner while it is
+running, a pause mark while it is off), its name, and **one fact** about it. The rows below still
+describe a proactive check, which `mergeRoutines` can draw, though the Routines lists no longer
+pass it any. The fact is the first of these that applies (`rowFact`):
 
 1. **Running now**, while it is working: a run that has started and not finished, or for a goal, one
    of the routines that run it; for a proactive check, while it is checking.

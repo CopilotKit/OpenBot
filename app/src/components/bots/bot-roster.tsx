@@ -7,6 +7,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { useBotLooking } from "@/components/bot-proactivity/use-bot-looking";
 import {
   attentionSummary,
   useStoppedTasks,
@@ -51,6 +52,7 @@ import {
   type BotAttention,
   botAttentionQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
+import { PROACTIVITY_PAUSED } from "@/lib/bot-proactivity/looking";
 import {
   type BotsConversationSearch,
   useBotsConversationSearch,
@@ -481,11 +483,18 @@ function RosterRow({
   const team =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "team";
   const shared = team && agent.ownerless === true;
-  const summary = state
-    ? [state.paused ? "Paused" : "", attentionSummary(state, stopped(agent.id))]
-        .filter(Boolean)
-        .join(" · ")
-    : "";
+  /*
+   * A Bot whose Proactivity paused says so here as on its tab, from the one answer every screen
+   * reads (`useBotLooking`): it has stopped looking until the person turns it back on.
+   */
+  const proactivityPaused = useBotLooking(agent.id)?.state === "paused";
+  const summary = [
+    state?.paused ? "Paused" : "",
+    proactivityPaused ? PROACTIVITY_PAUSED : "",
+    state ? attentionSummary(state, stopped(agent.id)) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const waiting = state ? waitingOnYou(state) : 0;
   return (
     <Item

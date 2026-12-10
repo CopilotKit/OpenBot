@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
+import { useBotLooking } from "@/components/bot-proactivity/use-bot-looking";
 import { IconRadar } from "@/components/icons";
 import {
   PageRows,
@@ -40,6 +41,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
+import { stoppedLabel } from "@/lib/bot-proactivity/looking";
 import { failureSaid } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
@@ -64,11 +66,11 @@ import {
 } from "./proactive-panel";
 
 /**
- * A check-in's page at `/routines/check-ins/$checkInId`, reached from its row on a Routines list,
- * as a goal's and a schedule's are. It was a dialog over the list.
+ * A check-in's page at `/routines/check-ins/$checkInId`: one focus of a Bot, reached from What it
+ * watches on the Bot's Proactivity tab, and back there. The address stays, so old links open.
  *
  * Read from the check-ins list rather than a read of its own, so the row and the page are the same
- * record. `agentId` is the Bot whose Routines page it came from, for the back link.
+ * record. `agentId` is the Bot it came from, for the back link before the check-in is read.
  */
 export function CheckInRoutePage({
   checkInId,
@@ -89,8 +91,12 @@ export function CheckInRoutePage({
     ({ setting, change }) =>
       change.kind === "remove" && setting.id === checkInId,
   );
-  const back = routinesOf(agentId);
   const setting = settings.data?.find((row) => row.id === checkInId);
+  // Back to its Bot's Proactivity tab, where its focuses are listed; Routines only when no Bot is known.
+  const botId = setting?.botId ?? agentId;
+  const back: LinkProps = botId
+    ? { to: "/bots/$agentId/proactivity", params: { agentId: botId } }
+    : routinesOf(undefined);
   const listedBot = [...(bots.data ?? []), ...(hidden.data ?? [])].find(
     (bot) => bot.id === setting?.botId,
   );
@@ -109,6 +115,7 @@ export function CheckInRoutePage({
     return (
       <RoutineDetailMissing
         back={back}
+        backLabel={botId ? "Proactivity" : "Routines"}
         deleted={deleted}
         icon={IconRadar}
         kind="check-in"
@@ -150,7 +157,7 @@ export function CheckInPage({
   ownAgent?: boolean;
   /** Who turned proactivity off for this person, so no check-in runs for them now, or null. */
   off: ProactivityOff;
-  /** The Routines list it came from. */
+  /** Its Bot's Proactivity tab, where its focuses are listed. */
   back: LinkProps;
 }) {
   const id = useId();
@@ -159,7 +166,9 @@ export function CheckInPage({
     changeProactiveSettingMutationOptions(queryClient),
   );
   const [confirming, setConfirming] = useState(false);
-  const blocked = blockedLabel(off);
+  // It doesn't look while its Bot doesn't: off for all, or paused (`useBotLooking`).
+  const looking = useBotLooking(setting.botId);
+  const blocked = looking ? stoppedLabel(looking) : blockedLabel(off);
   /*
    * The admin's choice is theirs: the switch shows off and can't be pressed, as the person's own
    * switch in Notifications does, and the person's choice is kept for when it is back on.
@@ -182,7 +191,7 @@ export function CheckInPage({
 
   return (
     <PageShell
-      backButton={{ label: "Routines", linkProps: back }}
+      backButton={{ label: "Proactivity", linkProps: back }}
       description={[subject ? botName : null, setting.focus]
         .filter(Boolean)
         .join(" · ")}

@@ -1,8 +1,9 @@
 # Proactivity and the Chief of Staff
 
 A proactive Bot looks at the apps it can read on its own, and tells you when something needs you.
-It only reads. It never acts for you without asking. Each thing one Bot watches is a proactive check,
-listed on Routines and marked **Proactive** ([Routines](routines.md) says how they run).
+It only reads. It never acts for you without asking. Everything about one Bot's proactivity is on
+its page, on the **Proactivity** tab. Proactivity is what tells you; Routines is what does work, so
+Routines lists your routines and goals, with a row for each proactive Bot that opens its tab.
 
 A Chief of Staff is one Bot of yours that hears from all your other Bots, reads your apps and keeps
 an eye on what is in flight in OpenBot, and brings you what needs you, on the schedule you choose,
@@ -19,20 +20,40 @@ turns it off for you, the switch says so and can't be changed.
 
 ## Make a Bot proactive
 
-Ask the Bot, in the conversation, to tell you when something happens ("tell me when a deal over
+Open **Bots**, choose the Bot, open its **Proactivity** tab and turn on **Proactive**. It starts
+looking at everything it can read and tells you when something needs you. To point it at one thing,
+press **Add focus** and say what to watch ("my inbox") and what to look for there ("customers waiting
+on a reply").
+
+Or ask the Bot, in the conversation, to tell you when something happens ("tell me when a deal over
 $10,000 closes"), and it offers a proactive check. Or open Routines, press **New routine**, and under
-**It should** choose **Only tell you**, with how often it looks. A Bot that reports to your Chief of
-Staff has no how often of its own to choose: it says **On your Chief of Staff's schedule**.
+**It should** choose **Only tell you**; the Bot's Proactivity tab opens once it is made.
 
-## One Bot's proactivity
+## A Bot's Proactivity tab
 
-Each Bot's page has a **Proactivity** row under Settings for this Bot. Its page shows:
+Each Bot's page has three tabs: **Overview**, **Proactivity** and **Settings**. The Proactivity tab
+has:
 
-- what the Bot raised for you. Say **Useful** or **Not useful** on each, and it learns what is worth
-  raising.
+- **Status**: the **Proactive** switch, saying how often it looks. When your admin, or you in
+  Notifications, turned proactivity off for all your Bots, it says who.
+- **Reports to**: **Your Chief of Staff**, which decides what to bring you, or **Reaches you
+  directly**. Press it to change.
+- **What it watches**: its focuses, each opening its own page (on or off, **Run now**, how often,
+  remove), **Add focus**, and the apps it reads. A Bot connected at an AG-UI address looks with its
+  own agent, even with no app OpenBot can see.
+- **When it looks**: its **Schedule** (its own, or **On your Chief of Staff's schedule** for a Bot
+  that reports to it), and the app events that wake it between looks, such as "A new email arrives in
+  Gmail · only if it's a customer complaint". **Add event** picks the app and the event, takes a
+  condition in your words, and **Test** tries it on the last few real events of that kind, saying
+  which would have woken it and why, before you save it. An event that doesn't match costs nothing.
+- **What it raised**: what it raised for you, with **Work on it**, **Useful**, **Not useful** and
+  dismiss. Say Useful or Not useful and it learns what is worth raising. What your Chief of Staff held
+  back of it is listed after.
 - **What it has learned**: what this Bot has learned is and isn't worth raising for you, one point a
-  line. It reads this every time it looks. Change anything that's wrong, or write your own ("Only
-  raise invoices over $1,000"), and press **Save**.
+  line, on a screen of its own. It reads this every time it looks. Change anything that's wrong, or
+  write your own ("Only raise invoices over $1,000"), and press **Save**.
+- **Recent looks**: its last few looks, newest first: what woke each, what it read and how it ended,
+  with app events it checked and didn't wake for.
 - **Proactivity is paused**, when nothing it raised got an answer for a while and it stopped looking.
   Press **Turn back on** to start it again.
 
