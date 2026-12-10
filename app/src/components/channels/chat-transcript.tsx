@@ -143,6 +143,11 @@ import {
 } from "@/lib/computers/sent-file";
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import { foreignCodingCall } from "@/lib/copilot/coding-calls";
+import {
+  type Retrying,
+  retryingAnnouncement,
+  useRetryingLine,
+} from "@/lib/copilot/reconnecting";
 import { ToolPlaceContext } from "@/lib/copilot/tool-place";
 import { useComponentTest } from "@/lib/copilot/tool-steps";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -363,11 +368,12 @@ type ChatTranscriptProps = {
    */
   working?: React.ReactNode;
   /**
-   * The Bot is waiting to try its model again after the connection dropped (`useReconnecting`).
-   * While `busy`, the turn's live line says "Reconnecting…" in place of "Thinking", under whatever
-   * the Bot said last.
+   * The Bot is waiting to ask its model again (`useReconnecting`): a rate limit, an overloaded
+   * provider, a dropped connection. While `busy`, the turn's live line counts the wait down in place
+   * of "Thinking", "Retrying in 8s · attempt 2/10" (`retryingLine`), under whatever the Bot said
+   * last. `null` or absent: it isn't waiting.
    */
-  reconnecting?: boolean;
+  reconnecting?: Retrying | null;
 };
 
 /** One shared empty array, so a screen without a queue does not hand down a new one per render. */
@@ -559,20 +565,38 @@ export function RestoringTranscript() {
  * It borrows the shimmer a running tool line uses, so "working on it" reads the same whether the
  * work is a tool call or a model that has not spoken yet.
  *
- * While the Bot waits to try its model again after the connection dropped, the same line says
- * "Reconnecting…" (`reconnecting` on the transcript). Same line and same shimmer: the Bot is still
- * on it, and the person needs nothing more than that. Only if the tries run out does the turn's
- * notice say so.
+ * While the Bot waits to ask its model again, the same line counts the wait down, "Retrying in 8s ·
+ * attempt 2/10" (`reconnecting` on the transcript, `retryingLine`). Same line and same shimmer: the
+ * Bot is still on it, and the person sees how long until it tries. Only if the tries run out does
+ * the turn's notice say so.
  */
-function Thinking({ reconnecting = false }: { reconnecting?: boolean }) {
+function Thinking({
+  saying = "Thinking",
+  announced,
+}: {
+  saying?: string;
+  /**
+   * What a screen reader is told instead of `saying`, where `saying` ticks: a retry's countdown is
+   * told once per attempt (`retryingAnnouncement`), not every second.
+   */
+  announced?: string;
+}) {
   return (
     <p
-      className="tool-line-running text-muted-foreground text-sm"
+      // Even figures, so the countdown's seconds don't shift the words after them as they change.
+      className="tool-line-running text-muted-foreground text-sm tabular-nums"
       // `status` rather than `alert`: this is progress, not something that interrupts what somebody
       // is doing. The text says it, so a screen reader is told the same thing the shimmer implies.
       role="status"
     >
-      {reconnecting ? "Reconnecting…" : "Thinking"}
+      {announced === undefined ? (
+        saying
+      ) : (
+        <>
+          <span aria-hidden="true">{saying}</span>
+          <span className="sr-only">{announced}</span>
+        </>
+      )}
     </p>
   );
 }
@@ -2934,13 +2958,9 @@ export function ServerToolLine({
     role && shown && !refused && !failed && !interrupted
       ? readResearchSources(shown)
       : null;
-  // While the Bot thinks after this step, the line says "Thinking", its icon kept, and no detail.
-  const saying =
-    waiting === "reconnecting"
-      ? "Reconnecting…"
-      : waiting === "thinking"
-        ? "Thinking"
-        : undefined;
+  // While the Bot thinks after this step, the line says "Thinking" (or counts down a retry), its
+  // icon kept, and no detail.
+  const saying = waiting;
   if (role && sources)
     return (
       <ToolLine
@@ -3332,7 +3352,7 @@ export function ChatTranscript({
   stoppedDismissed = false,
   onDismissStopped,
   working,
-  reconnecting = false,
+  reconnecting = null,
 }: ChatTranscriptProps) {
   const isDrawn = useDrawnTool();
   // Which calls draw a component, so one asked for too early is left out. See `shared/tool-steps.ts`.
@@ -3546,7 +3566,9 @@ export function ChatTranscript({
    * Bot has already said something this turn, with its words the last thing on screen. Nothing else
    * says it is still working then, so the live line comes back under them until the Bot carries on.
    */
-  const reconnectingNow = busy && reconnecting;
+  // The countdown's words, drawn again each second of the wait; `null` while not waiting.
+  const retryingWords = useRetryingLine(busy ? reconnecting : null);
+  const reconnectingNow = retryingWords !== null;
   /*
    * THINKING BETWEEN STEPS IS THE LINE'S OWN. With every step of the last line answered and the Bot
    * working out what to do next, "Thinking" was drawn as a line of its own under "Used Gmail": a
@@ -3573,11 +3595,8 @@ export function ChatTranscript({
       )) &&
     !taskWork.folds.inside.has(lastItem.id) &&
     !taskWork.folds.at.has(lastItem.id)
-      ? reconnectingNow
-        ? "reconnecting"
-        : "thinking"
+      ? (retryingWords ?? "Thinking")
       : undefined;
-
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const newestUserMessageId =
     items.findLast(
@@ -4033,6 +4052,10 @@ export function ChatTranscript({
             last={work.askId === taskWork.lastAskId}
             threadId={taskThread ? threadId : undefined}
             work={work}
+            // The running turn's line counts a retry down where it would say what the Bot thinks.
+            {...(retryingWords !== null && work.running && !stopped
+              ? { waiting: retryingWords }
+              : {})}
           >
             {work.rows.map((row, at) => {
               // Steps the Bot's words had split into rows of their own sit as one list: its words
@@ -4285,7 +4308,14 @@ export function ChatTranscript({
                           lastItem !== undefined &&
                           taskWork.folds.inside.has(lastItem.id)
                         ) ? (
-                        <Thinking reconnecting={reconnectingNow} />
+                        <Thinking
+                          saying={retryingWords ?? "Thinking"}
+                          {...(retryingWords !== null && reconnecting
+                            ? {
+                                announced: retryingAnnouncement(reconnecting),
+                              }
+                            : {})}
+                        />
                       ) : null}
                       {working}
                       {queued.map((message) => (
