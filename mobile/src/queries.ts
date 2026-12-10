@@ -26,6 +26,7 @@ import {
   getCheckInNote,
   getCheckInPause,
   listCheckInItems,
+  listCheckIns,
 } from "./api/generated/check-ins/check-ins";
 import {
   getChiefOfStaff,
@@ -47,7 +48,7 @@ import { loadDestinations, loadPublished } from "./bot-context";
 import { SEARCH_PAGE, searchText } from "./conversation-search";
 import { type LoadPages, PAGE_SIZE } from "./load-pages";
 import type { NewestLoad } from "./newest-pages";
-import { WAITS_ON_YOU, waitingTasks } from "./tasks";
+import { ASKED_WAITING, STOPPED, waitingTasks } from "./tasks";
 
 /** The kinds of data the socket names, and the first part of every key that holds one. */
 export const KINDS = {
@@ -203,19 +204,53 @@ export const queries = {
       ),
   }),
   /**
+   * The person's proactive checks, every page: what each Bot watches and whether it looks on the Chief of Staff's
+   * schedule (`followsChiefOfStaff`). Under `needsYou`, with the Chief of Staff, so a change of what it covers or of
+   * its schedule reads them again.
+   */
+  proactiveChecks: () => ({
+    queryKey: [...KINDS.needsYou, "proactiveChecks"],
+    queryFn: () =>
+      everyPage(
+        (page) => listCheckIns(ORGANIZATION_ID, page),
+        (page) => page.checkIns,
+      ),
+  }),
+  /**
    * The tasks that wait on the person, in Needs you's order, for Needs you and its badge. Asked of the server by status;
    * an OpenBot older than the filter answers every task, so they are kept to those here too.
    */
   waitingTasks: () => ({
     queryKey: [...KINDS.needsYou, "tasks", "waiting"],
-    queryFn: async () =>
-      waitingTasks(
-        await everyPage(
+    queryFn: async () => {
+      /*
+       * `stopped` ON ITS OWN. A server from before it refuses a `status` it doesn't know with a 400,
+       * for the whole list: asked together, Needs you showed nothing on any older OpenBot. Its
+       * refusal of the second request alone means it has no stopped task to show.
+       */
+      const [waiting, stopped] = await Promise.all([
+        everyPage(
           (page) =>
-            listTasks(ORGANIZATION_ID, { ...page, status: [...WAITS_ON_YOU] }),
+            listTasks(ORGANIZATION_ID, {
+              ...page,
+              status: [...ASKED_WAITING],
+            }),
           (page) => page.tasks,
         ),
-      ),
+        everyPage(
+          (page) => listTasks(ORGANIZATION_ID, { ...page, status: [STOPPED] }),
+          (page) => page.tasks,
+        ).catch((error: unknown) => {
+          if (error instanceof ApiError && error.status === 400) return [];
+          throw error;
+        }),
+      ]);
+      const seen = new Set(waiting.map((task) => task.id));
+      return waitingTasks([
+        ...waiting,
+        ...stopped.filter((task) => !seen.has(task.id)),
+      ]);
+    },
   }),
   /**
    * The person's tasks, every page, for a Bot's activity, which shows them all (working, waiting, done). The server

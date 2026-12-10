@@ -25,6 +25,7 @@ import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as MemoryRoute } from "@/routes/_authed/_app/memory";
+import { Route as MemoryImportRoute } from "@/routes/_authed/_app/memory_.import";
 import { Route as LearningRoute } from "@/routes/_authed/admin/learning";
 import { CALLS, type Call } from "./settings-tool-cards-skills.calls";
 
@@ -170,6 +171,10 @@ const router = createRouter({
       app("/skills", () => <SkillsSettingsPage creating={false} />),
       app("/skills/$slug", Skill),
       app("/memory", MemoryRoute.options.component as () => ReactNode),
+      app(
+        "/memory/import",
+        MemoryImportRoute.options.component as () => ReactNode,
+      ),
     ]),
     adminRoute.addChildren([
       createRoute({

@@ -48,6 +48,30 @@ export function unverifiedModelNotice(picked: string, now: string): string {
 }
 
 /**
+ * The pick as the picker shows it: on the model the conversation moved to after its own model
+ * declined a message (`fallback`), while it stays there.
+ *
+ * Claude Code keeps its fallback model for the rest of the session once a refusal forces it, and the
+ * way back is to pick a model with `/model`
+ * (https://code.claude.com/docs/en/model-config#automatic-model-fallback). OpenBot's server keeps it
+ * for the rest of the conversation the same way, so the picker shows the model the next message
+ * really uses, and picking any model, the one that declined included, is a change that puts the
+ * conversation back on it. A fallback model the list doesn't offer is shown as the pick was.
+ */
+export function onFallback(
+  saved: ConversationModel | undefined,
+  catalogue: ModelCatalogue | undefined,
+): ConversationModel | undefined {
+  const to = saved?.fallback?.to;
+  if (!saved || !to || !catalogue) return saved;
+  const bare = (id: string) => id.split("/").at(-1) ?? id;
+  const offered = everyModel(catalogue).find(
+    (option) => option.id === to || bare(option.id) === bare(to),
+  );
+  return offered ? { ...saved, model: offered.id } : saved;
+}
+
+/**
  * The model and thinking effort one conversation runs on, as its picker shows them, and the way
  * to change them.
  *
@@ -76,7 +100,9 @@ export function useConversationModel(
   const botDefault = offeredBotDefault(saved.data?.defaultModel, catalogue);
   const save = useMutation(setConversationModelMutationOptions(queryClient));
   const pendingSave = useRef<Promise<ConversationModel> | null>(null);
-  const picked = save.isPending ? save.variables.pick : saved.data;
+  const picked = save.isPending
+    ? save.variables.pick
+    : onFallback(saved.data, catalogue);
 
   const [withdrawn, setWithdrawn] = useState<{
     channelId: string;

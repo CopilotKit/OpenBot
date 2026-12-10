@@ -52,9 +52,11 @@ over mutual TLS. Its fields are fixed in [`shared/management-contract.ts`](../sh
   OpenBot.
 
 **Command results.** The service can send two commands to the default agent: restart a workload,
-and write a support bundle. A command runs only if CopilotKit's Ed25519 signature on it verifies and
-it hasn't expired. The agent answers with the command's id, whether it worked, and one line saying
-why. A support bundle is written to a volume in your cluster and is never uploaded.
+and write a support bundle. A command runs only if CopilotKit's Ed25519 signature on it verifies, it
+names your install under that signature, and it hasn't expired. A command runs once: the agent keeps
+the id of every command it ran until that command expires, at most 7 days after it was issued. The
+agent answers with the command's id, whether it worked, and one line saying why. A support bundle is
+written to a volume in your cluster and is never uploaded.
 
 **The server's enrollment calls**, to `https://enroll.bot.copilotkit.ai`: your licence token, a name
 for the install (the host of OpenBot's address), OpenBot's address, and a random id the server makes

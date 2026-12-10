@@ -1,0 +1,549 @@
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { AddServerPage } from "@/components/connections/add-server-page";
+import { PluginPage } from "@/components/manage/plugin-page";
+import type { UpdateAppRequest } from "@/lib/api/generated/model";
+import { addedServerControls } from "@/lib/apps/added-server";
+import { authKeys } from "@/lib/auth/queries";
+import { deploymentKeys } from "@/lib/deployment/queries";
+import { organizationKeys } from "@/lib/organizations/queries";
+import { Route as ConnectionRoute } from "@/routes/_authed/_app/connections.$key";
+import { APPS_SETTING_PATH, appsSettingResponse } from "./admin-settings-api";
+import {
+  APPS_PATH,
+  answerAppsApi,
+  appBody,
+  type TodayServer,
+  updateAppBody,
+} from "./apps-api";
+import { answerBotsPage } from "./bots-list-server";
+import { connectionPage, connectionsCall } from "./connections-api";
+import { settleReactWork } from "./settle-react-work";
+
+/**
+ * WHO A SERVER ADDED BY ITS ADDRESS IS FOR, AND DELETE, as David decided on 2026-12-09.
+ *
+ * An owner on OpenBot Cloud turned a server's "On for everyone" switch off to keep it to himself,
+ * and it was deleted for everyone, twice. Now Add custom MCP asks who it's for (Just me by default,
+ * and only an admin is offered everyone), the server's page says who it's for and lets the right
+ * people change it, which never deletes it, and Delete is a button that asks first and says who
+ * loses it. The pages are the real ones; the server is faked at the fetch boundary in the API's own
+ * shapes, and what each press sent is read off the requests.
+ */
+
+beforeAll(() => GlobalRegistrator.register());
+afterEach(cleanup);
+afterAll(async () => {
+  await settleReactWork();
+  GlobalRegistrator.unregister();
+});
+
+const ME = "sam@northwind.test";
+
+function byAddress(more: Partial<TodayServer> = {}): TodayServer {
+  return {
+    id: "revops",
+    title: "RevOps data",
+    url: "https://bi.northwind.test/mcp",
+    vendor: "bi.northwind.test",
+    provenance: "custom",
+    signIn: false,
+    addedBy: ME,
+    visibility: "public",
+    tools: [{ name: "query", description: "Query the data." }],
+    ...more,
+  };
+}
+
+let servers: TodayServer[] = [];
+let appsOpen = true;
+/** Every write the pages sent, in order: what createApp, updateApp and deleteApp were asked. */
+const creates: Record<string, unknown>[] = [];
+const patches: { id: string; body: UpdateAppRequest }[] = [];
+const deletes: string[] = [];
+
+const originalFetch = global.fetch;
+beforeEach(() => {
+  servers = [byAddress()];
+  appsOpen = true;
+  creates.length = 0;
+  patches.length = 0;
+  deletes.length = 0;
+  global.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = new URL(String(input), "http://openbot.invalid");
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.pathname === APPS_SETTING_PATH)
+        return appsSettingResponse(!appsOpen);
+      const listed = answerBotsPage(input, init, []);
+      if (listed) return listed;
+      if (method === "POST" && url.pathname === APPS_PATH) {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        creates.push(body);
+        const added = byAddress({
+          id: "figma",
+          title: String(body.title),
+          url: String(body.url),
+          visibility: body.visibility === "public" ? "public" : "private",
+        });
+        servers = [...servers, added];
+        return Response.json(appBody(added), { status: 201 });
+      }
+      const one = url.pathname.startsWith(`${APPS_PATH}/`)
+        ? decodeURIComponent(url.pathname.slice(APPS_PATH.length + 1))
+        : null;
+      if (method === "PATCH" && one) {
+        const body = JSON.parse(String(init?.body)) as UpdateAppRequest;
+        patches.push({ id: one, body });
+        const standing = servers.find((server) => server.id === one);
+        if (standing) return Response.json(updateAppBody(standing, body));
+      }
+      if (method === "DELETE" && one) {
+        deletes.push(one);
+        servers = servers.filter((server) => server.id !== one);
+        return new Response(null, { status: 204 });
+      }
+      const call = connectionsCall(url.pathname, init);
+      if (call?.operation === "list") return connectionPage([]);
+      const answered = answerAppsApi(input, init, { servers });
+      if (answered) return answered;
+      return new Response(null, { status: 404 });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+});
+afterEach(() => {
+  global.fetch = originalFetch;
+});
+
+/** A query client for `role` in `edition`, in the organization Northwind. */
+function client(
+  edition: "team" | "personal",
+  role: "owner" | "admin" | "member",
+) {
+  const queries = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  queries.setQueryData(deploymentKeys.capabilities(), {
+    generativeUi: true,
+    selfHostBanner: false,
+    localEvaluation: edition === "personal",
+    edition,
+  });
+  queries.setQueryData(authKeys.currentUser(), {
+    id: "usr_sam",
+    email: ME,
+    name: "Sam",
+    role,
+  } as never);
+  queries.setQueryDefaults(organizationKeys.mine(), { staleTime: Infinity });
+  queries.setQueryData(organizationKeys.mine(), {
+    organizations: [{ id: "default", name: "Northwind", role }],
+    canCreate: false,
+    currentId: "default",
+  } as never);
+  return queries;
+}
+
+/** Add custom MCP under Apps, with the server's page and the list behind it. */
+function drawAdd(
+  edition: "team" | "personal",
+  role: "owner" | "admin" | "member",
+) {
+  const root = createRootRoute({ component: Outlet });
+  const form = createRoute({
+    getParentRoute: () => root,
+    path: "/connections/new",
+    component: () => <AddServerPage />,
+  });
+  const page = createRoute({
+    getParentRoute: () => root,
+    path: "/connections/$key",
+    component: () => <p data-testid="app-page">the server's page</p>,
+  });
+  const list = createRoute({
+    getParentRoute: () => root,
+    path: "/connections",
+    component: () => null,
+  });
+  const history = createMemoryHistory({ initialEntries: ["/connections/new"] });
+  const router = createRouter({
+    routeTree: root.addChildren([form, page, list]),
+    history,
+  });
+  const view = render(
+    <QueryClientProvider client={client(edition, role)}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  return { view, history, user: userEvent.setup({ document }) };
+}
+
+async function fillAndAdd(
+  view: ReturnType<typeof drawAdd>["view"],
+  user: ReturnType<typeof drawAdd>["user"],
+  choose?: () => Promise<void>,
+) {
+  const name = await view.findByLabelText("Name");
+  await settleReactWork();
+  await user.type(name, "Figma");
+  await user.type(
+    view.getByLabelText("Server address"),
+    "https://mcp.figma.com/mcp",
+  );
+  await choose?.();
+  await user.click(view.getByRole("button", { name: "Add custom MCP" }));
+  await waitFor(() => expect(creates).toHaveLength(1));
+}
+
+describe("Add custom MCP asks who the server is for", () => {
+  test("an admin is offered Just me and everyone in the organization, with Just me chosen, and Just me is sent", async () => {
+    const { view, user } = drawAdd("team", "admin");
+    await fillAndAdd(view, user, async () => {
+      const justMe = view.getByRole("radio", { name: /^Just me/ });
+      const everyone = view.getByRole("radio", {
+        name: /^Everyone in Northwind/,
+      });
+      expect(justMe.getAttribute("aria-checked")).toBe("true");
+      expect(everyone.getAttribute("aria-checked")).toBe("false");
+    });
+    expect(creates[0]?.visibility).toBe("private");
+  });
+
+  test("an admin who chooses everyone sends public", async () => {
+    const { view, user } = drawAdd("team", "owner");
+    await fillAndAdd(view, user, () =>
+      user.click(view.getByRole("radio", { name: /^Everyone in Northwind/ })),
+    );
+    expect(creates[0]?.visibility).toBe("public");
+  });
+
+  test("a member is offered no choice, is told it's just for them, and sends private", async () => {
+    const { view, user } = drawAdd("team", "member");
+    await fillAndAdd(view, user, async () => {
+      expect(view.queryByRole("radio")).toBeNull();
+      expect(view.queryByRole("radiogroup")).toBeNull();
+      expect(view.getByTestId("add-server-just-you")).toBeTruthy();
+    });
+    expect(creates[0]?.visibility).toBe("private");
+  });
+
+  test("the personal edition asks nothing and sends no visibility", async () => {
+    const { view, user } = drawAdd("personal", "owner");
+    await fillAndAdd(view, user, async () => {
+      expect(view.queryByRole("radio")).toBeNull();
+      expect(view.queryByTestId("add-server-just-you")).toBeNull();
+    });
+    expect("visibility" in (creates[0] ?? {})).toBe(false);
+  });
+});
+
+/** A server's page under Apps, in the team edition, with the Apps list behind it. */
+function drawPage(role: "owner" | "admin" | "member", appId = "revops") {
+  const root = createRootRoute({ component: Outlet });
+  const authed = createRoute({
+    id: "/_authed",
+    getParentRoute: () => root,
+    component: Outlet,
+  });
+  const shell = createRoute({
+    id: "/_app",
+    getParentRoute: () => authed,
+    component: Outlet,
+  });
+  const list = createRoute({
+    path: "/connections",
+    getParentRoute: () => shell,
+    component: () => <p data-testid="connections">Apps</p>,
+  });
+  const page = (
+    ConnectionRoute as unknown as { update: (o: unknown) => unknown }
+  ).update({
+    id: "/connections/$key",
+    path: "/connections/$key",
+    getParentRoute: () => shell,
+  });
+  const history = createMemoryHistory({
+    initialEntries: [`/connections/${appId}`],
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([
+      authed.addChildren([shell.addChildren([list, page as never])]),
+    ]),
+    history,
+  });
+  const view = render(
+    <QueryClientProvider client={client("team", role)}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  return { view, history, user: userEvent.setup({ document }) };
+}
+
+describe("a server's page says who it's for, and Delete asks first", () => {
+  /*
+   * David's lost server: keeping it to himself only changes who it's for. Nothing on the page is a
+   * switch whose off deletes it, and no deleteApp is sent.
+   */
+  test("the member who added it makes it just theirs: asked first, then updateApp alone", async () => {
+    const { view, user, history } = drawPage("member");
+    const row = await view.findByTestId("added-server-audience");
+    expect(view.queryByRole("switch")).toBeNull();
+    const choice = within(row).getByRole("combobox", {
+      name: "Who RevOps data is for",
+    });
+    expect(choice.textContent).toContain("Everyone in Northwind");
+    await user.click(choice);
+    await user.click(await view.findByRole("option", { name: "Just me" }));
+    const asked = await view.findByRole("dialog");
+    // What it takes from everybody else is the point of asking.
+    expect(asked.textContent).toContain("Everyone else in Northwind loses it.");
+    // A member can't make it everyone's again, so the question says so.
+    expect(asked.textContent).toContain(
+      "Only an admin can make it available to everyone again.",
+    );
+    expect(patches).toEqual([]);
+    await user.click(
+      within(asked).getByRole("button", { name: "Make it just mine" }),
+    );
+    await waitFor(() =>
+      expect(patches).toEqual([
+        { id: "revops", body: { visibility: "private" } },
+      ]),
+    );
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    expect(deletes).toEqual([]);
+    expect(history.location.pathname).toBe("/connections/revops");
+    // Now just theirs, which a member can't undo: said, and nothing to change.
+    await waitFor(() => expect(within(row).queryByRole("combobox")).toBeNull());
+    expect(row.textContent).toContain("Just me");
+  });
+
+  test("Cancel changes nothing", async () => {
+    const { view, user } = drawPage("admin");
+    const row = await view.findByTestId("added-server-audience");
+    await user.click(within(row).getByRole("combobox"));
+    await user.click(await view.findByRole("option", { name: "Just me" }));
+    const asked = await view.findByRole("dialog");
+    await user.click(within(asked).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    expect(patches).toEqual([]);
+    expect(deletes).toEqual([]);
+  });
+
+  test("an admin makes their own server everyone's at once, and nothing is deleted", async () => {
+    servers = [byAddress({ visibility: "private" })];
+    const { view, user } = drawPage("admin");
+    const row = await view.findByTestId("added-server-audience");
+    await user.click(within(row).getByRole("combobox"));
+    await user.click(
+      await view.findByRole("option", { name: "Everyone in Northwind" }),
+    );
+    await waitFor(() =>
+      expect(patches).toEqual([
+        { id: "revops", body: { visibility: "public" } },
+      ]),
+    );
+    expect(view.queryByRole("dialog")).toBeNull();
+    expect(deletes).toEqual([]);
+  });
+
+  test("a member's own server, just theirs, can't be made everyone's, and Delete says only they lose it", async () => {
+    servers = [byAddress({ visibility: "private" })];
+    // Locked down: a server that is just yours is still yours to delete.
+    appsOpen = false;
+    const { view, user, history } = drawPage("member");
+    const row = await view.findByTestId("added-server-audience");
+    await settleReactWork();
+    expect(within(row).queryByRole("combobox")).toBeNull();
+    expect(row.textContent).toContain("Just me");
+    const remove = await view.findByTestId("added-server-delete");
+    await user.click(within(remove).getByRole("button", { name: "Delete" }));
+    const asked = await view.findByRole("dialog");
+    expect(
+      within(asked).getByRole("heading", { name: "Delete RevOps data?" }),
+    ).toBeTruthy();
+    expect(
+      within(asked).getByTestId("added-server-delete-who").textContent,
+    ).toContain("only you and your Bots lose it");
+    expect(deletes).toEqual([]);
+    await user.click(within(asked).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(deletes).toEqual(["revops"]));
+    await waitFor(() => expect(history.location.pathname).toBe("/connections"));
+    expect(patches).toEqual([]);
+  });
+
+  test("another member's server for everyone says so, and offers them nothing to change or delete", async () => {
+    servers = [byAddress({ addedBy: "priya@northwind.test" })];
+    const { view } = drawPage("member");
+    const row = await view.findByTestId("added-server-audience");
+    await settleReactWork();
+    expect(row.textContent).toContain("Everyone in Northwind");
+    expect(within(row).queryByRole("combobox")).toBeNull();
+    expect(view.queryByTestId("added-server-delete")).toBeNull();
+    expect(view.queryByRole("switch")).toBeNull();
+  });
+});
+
+describe("Admin's page and the personal edition's", () => {
+  /** PluginPage at `/admin/plugins/revops` or `/connections/revops`, with its list behind it. */
+  function drawPluginPage(edition: "team" | "personal") {
+    const base = edition === "team" ? "/admin/plugins" : "/connections";
+    const root = createRootRoute({ component: Outlet });
+    const list = createRoute({
+      getParentRoute: () => root,
+      path: base,
+      component: () => <p data-testid="apps-list">Apps</p>,
+    });
+    const page = createRoute({
+      getParentRoute: () => root,
+      path: `${base}/$key`,
+      component: () => <PluginPage pluginKey="revops" />,
+    });
+    const history = createMemoryHistory({
+      initialEntries: [`${base}/revops`],
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([list, page]),
+      history,
+    });
+    const view = render(
+      <QueryClientProvider client={client(edition, "owner")}>
+        <RouterProvider router={router as never} />
+      </QueryClientProvider>,
+    );
+    return { view, history, user: userEvent.setup({ document }) };
+  }
+
+  test("Admin's page has who it's for and Delete, and no switch that removes it", async () => {
+    const { view, user, history } = drawPluginPage("team");
+    await view.findByTestId("added-server-audience");
+    expect(
+      view.queryByRole("switch", {
+        name: "RevOps data on for everyone in the organization",
+      }),
+    ).toBeNull();
+    const remove = view.getByTestId("added-server-delete");
+    await user.click(within(remove).getByRole("button", { name: "Delete" }));
+    const asked = await view.findByRole("dialog");
+    expect(
+      within(asked).getByRole("heading", {
+        name: "Delete RevOps data for everyone?",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(asked).getByTestId("added-server-delete-who").textContent,
+    ).toContain("everyone in Northwind");
+    await user.click(within(asked).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(deletes).toEqual(["revops"]));
+    await waitFor(() =>
+      expect(history.location.pathname).toBe("/admin/plugins"),
+    );
+  });
+
+  test("the personal edition has Delete in place of its switch, and asks nothing about who it's for", async () => {
+    const { view, user, history } = drawPluginPage("personal");
+    const remove = await view.findByTestId("added-server-delete");
+    expect(view.queryByRole("switch")).toBeNull();
+    expect(view.queryByTestId("added-server-audience")).toBeNull();
+    await user.click(within(remove).getByRole("button", { name: "Delete" }));
+    const asked = await view.findByRole("dialog");
+    expect(
+      within(asked).getByRole("heading", { name: "Delete RevOps data?" }),
+    ).toBeTruthy();
+    expect(deletes).toEqual([]);
+    await user.click(within(asked).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(deletes).toEqual(["revops"]));
+    await waitFor(() => expect(history.location.pathname).toBe("/connections"));
+  });
+});
+
+describe("who may do what, by the server's rule", () => {
+  const rule = addedServerControls;
+  test("a server just for one person is theirs to delete, and only an admin makes it everyone's", () => {
+    for (const appsOpen of [true, false, undefined])
+      expect(
+        rule({ audience: "private", admin: false, addedByMe: true, appsOpen }),
+      ).toEqual({
+        mayMakePrivate: false,
+        mayMakePublic: false,
+        mayDelete: true,
+      });
+    expect(
+      rule({
+        audience: "private",
+        admin: true,
+        addedByMe: true,
+        appsOpen: false,
+      }),
+    ).toEqual({ mayMakePrivate: false, mayMakePublic: true, mayDelete: true });
+  });
+
+  test("a server for everyone is an admin's, and while apps are open its member's, never another member's", () => {
+    const yes = { mayMakePrivate: true, mayMakePublic: false, mayDelete: true };
+    const no = {
+      mayMakePrivate: false,
+      mayMakePublic: false,
+      mayDelete: false,
+    };
+    expect(
+      rule({
+        audience: "public",
+        admin: true,
+        addedByMe: false,
+        appsOpen: false,
+      }),
+    ).toEqual(yes);
+    expect(
+      rule({
+        audience: "public",
+        admin: false,
+        addedByMe: true,
+        appsOpen: true,
+      }),
+    ).toEqual(yes);
+    expect(
+      rule({
+        audience: "public",
+        admin: false,
+        addedByMe: true,
+        appsOpen: false,
+      }),
+    ).toEqual(no);
+    expect(
+      rule({
+        audience: "public",
+        admin: false,
+        addedByMe: true,
+        appsOpen: undefined,
+      }),
+    ).toEqual(no);
+    expect(
+      rule({
+        audience: "public",
+        admin: false,
+        addedByMe: false,
+        appsOpen: true,
+      }),
+    ).toEqual(no);
+  });
+});

@@ -59,13 +59,13 @@ const cloudProviders = [
   },
   {
     id: "xai",
-    name: "xAI",
-    signsInWith: "xAI",
+    name: "Grok",
+    signsInWith: "Grok",
     baseUrl: "https://api.x.ai/v1",
     model: "grok-4.7",
     keyUrl: "https://console.x.ai/",
-    // "an", by the sound of the name: the link read "Get a xAI API key".
-    keyLink: "Get an xAI API key",
+    // The article goes by the sound of the name: "a Grok", "an OpenRouter".
+    keyLink: "Get a Grok API key",
   },
 ];
 
@@ -89,19 +89,52 @@ const privatemode = {
   keyLink: "Get a Privatemode AI API key",
 };
 
+/** A router with an address of its own: its key alone, like TrustedRouter. Shown first. */
+const openRouter = {
+  id: "openrouter",
+  name: "OpenRouter",
+  baseUrl: "https://openrouter.ai/api/v1",
+  model: "anthropic/claude-sonnet-5.5",
+  keyUrl: "https://openrouter.ai/keys",
+  keyLink: "Get an OpenRouter API key",
+};
+
+/** One address per AWS Region: the region and a Bedrock API key. Behind Show more, last. */
+const bedrock = {
+  id: "bedrock",
+  name: "Amazon Bedrock",
+  model: "global.anthropic.claude-sonnet-5-5",
+  keyUrl:
+    "https://console.aws.amazon.com/bedrock/home#/api-keys/long-term/create",
+  keyLink: "Get an Amazon Bedrock API key",
+};
+
+/** A proxy at an address of the person's own: the address, a model, and a key if it needs one. */
+const liteLlm: Provider = {
+  id: "litellm",
+  name: "LiteLLM",
+  summary: "Use your own LiteLLM proxy for models from many providers.",
+  logins: ["endpoint"],
+  mark: null,
+  caution: null,
+};
+
+const keyOnly = (provider: { id: string; name: string }): Provider => ({
+  id: provider.id,
+  name: provider.name,
+  summary: "Use an API key.",
+  logins: ["endpoint"],
+  mark: null,
+  caution: null,
+});
+
+/** In `provider::catalogue`'s order: the six shown first, then the rest. */
 const allProviders: Provider[] = [
   ...providers,
-  ...[...cloudProviders, trustedRouter, privatemode].map(
-    (provider): Provider => ({
-      id: provider.id,
-      name: provider.name,
-      summary: "Use an API key.",
-      logins: ["endpoint"],
-      mark: null,
-      caution: null,
-    }),
-  ),
+  ...[...cloudProviders, openRouter].map(keyOnly),
   ...endpointProviders,
+  liteLlm,
+  ...[trustedRouter, privatemode].map(keyOnly),
 ];
 
 type Invoke = (command: string, args?: unknown) => Promise<unknown>;
@@ -203,13 +236,26 @@ async function renderPickerWithHeld(
   return view;
 }
 
+/**
+ * A provider's row, as a person finds it: in the list, or behind Show more, which is pressed for it
+ * as a person would.
+ */
+async function findRow(view: ReturnType<typeof render>, name: RegExp) {
+  await view.findAllByRole("radio");
+  const shown = view.queryByRole("radio", { name });
+  if (shown) return shown;
+  const more = view.getByRole("button", { name: "Show more" });
+  await userEvent.click(more);
+  return view.getByRole("radio", { name });
+}
+
 /** Chooses a provider row, going back to the whole list first when one is already chosen. */
 async function pick(view: ReturnType<typeof render>, name: RegExp) {
   const change = view.queryByRole("button", {
     name: "Choose a different provider",
   });
   if (change) await userEvent.click(change);
-  await userEvent.click(await view.findByRole("radio", { name }));
+  await userEvent.click(await findRow(view, name));
 }
 
 test("provider catalogue scrolls separately from the anchored selection and actions", async () => {
@@ -425,11 +471,12 @@ test("every Sign in with button carries its provider's mark", async () => {
     { ...providers[0], mark: "openai" },
     { ...providers[1], mark: "anthropic" },
     {
+      // A sign-in row with a mark of its own, whichever: the button draws the row's.
       id: "xai",
-      name: "xAI",
+      name: "Grok",
       summary: "Use an API key or sign in.",
       logins: ["endpoint", "oauth"],
-      mark: "xai",
+      mark: "a-sign-in-mark",
       caution: null,
     },
   ];
@@ -1386,9 +1433,9 @@ test("OAuth tab switch cancels a late authorization before opening the browser",
   };
   const view = await renderPicker();
   const user = userEvent.setup({ document: view.container.ownerDocument });
-  await user.click(await view.findByRole("radio", { name: /xAI/ }));
+  await user.click(await view.findByRole("radio", { name: /Grok/ }));
   await user.click(view.getByRole("tab", { name: "Sign in" }));
-  await user.click(view.getByRole("button", { name: "Sign in with xAI" }));
+  await user.click(view.getByRole("button", { name: "Sign in with Grok" }));
   await user.click(view.getByRole("tab", { name: "Use an API key" }));
   await act(async () => {
     resolveBegin({
@@ -1517,7 +1564,12 @@ test("a saved Google sign-in says it ended and its button opens Gemini's API key
   expect(invokeCalls.map((call) => call.command)).toEqual(["providers"]);
 });
 
-for (const provider of [...cloudProviders, trustedRouter, privatemode]) {
+for (const provider of [
+  ...cloudProviders,
+  openRouter,
+  trustedRouter,
+  privatemode,
+]) {
   test(`${provider.name} opens its API key page externally without sending entered credentials`, async () => {
     invokeHandler = async (command) => {
       if (command === "providers") return allProviders;
@@ -1526,9 +1578,7 @@ for (const provider of [...cloudProviders, trustedRouter, privatemode]) {
     };
     const view = await renderPicker();
     const user = userEvent.setup({ document: view.container.ownerDocument });
-    await user.click(
-      await view.findByRole("radio", { name: new RegExp(provider.name) }),
-    );
+    await user.click(await findRow(view, new RegExp(provider.name)));
     await user.type(
       view.getByLabelText(`${provider.name} API key`),
       "synthetic-private-api-key",
@@ -1550,9 +1600,7 @@ for (const provider of [...cloudProviders, trustedRouter, privatemode]) {
     const user = userEvent.setup({ document });
     const choices: unknown[] = [];
     const view = await renderPicker((choice) => choices.push(choice));
-    await user.click(
-      await view.findByRole("radio", { name: new RegExp(provider.name) }),
-    );
+    await user.click(await findRow(view, new RegExp(provider.name)));
 
     // No model to type: the picker offers every model the provider lists once it's connected.
     expect(view.queryByLabelText("Model name")).toBeNull();
@@ -1685,6 +1733,312 @@ for (const provider of [...cloudProviders, trustedRouter, privatemode]) {
     });
   });
 }
+
+/** The provider each shown row is, in order, by the radio's value. */
+const shownRows = (view: ReturnType<typeof render>) =>
+  (view.getAllByRole("radio") as HTMLInputElement[]).map(
+    (radio) => radio.value,
+  );
+
+/*
+ * David's decision of 2026-12-09: the four big providers, OpenRouter and any OpenAI-compatible
+ * endpoint first, in that order, whatever order the catalogue gives; every other row behind Show
+ * more, in the catalogue's own order. Nothing is gone: Show more reaches each of them.
+ */
+test("the list shows six providers first, and Show more reveals the rest in the catalogue's order", async () => {
+  invokeHandler = async (command) => {
+    if (command === "providers") return [...allProviders, cloudflare];
+    throw new Error(`unexpected command ${command}`);
+  };
+  const view = await renderPicker();
+  await view.findAllByRole("radio");
+  expect(shownRows(view)).toEqual([
+    "openai",
+    "anthropic",
+    "google",
+    "xai",
+    "openrouter",
+    "openai-compatible",
+  ]);
+  const more = view.getByRole("button", { name: "Show more" });
+  expect(more.getAttribute("aria-expanded")).toBe("false");
+  const controlled = view.container.ownerDocument.getElementById(
+    more.getAttribute("aria-controls") ?? "",
+  );
+  expect(controlled?.hidden).toBe(true);
+
+  await userEvent.click(more);
+  expect(more.getAttribute("aria-expanded")).toBe("true");
+  expect(more.textContent).toBe("Show less");
+  expect(controlled?.hidden).toBe(false);
+  expect(shownRows(view)).toEqual([
+    "openai",
+    "anthropic",
+    "google",
+    "xai",
+    "openrouter",
+    "openai-compatible",
+    "litellm",
+    "trustedrouter",
+    "privatemode",
+    "cloudflare",
+  ]);
+  // The rows Show more revealed are the ones it names as controlling.
+  expect(
+    [...(controlled?.querySelectorAll<HTMLInputElement>("input") ?? [])].map(
+      (radio) => radio.value,
+    ),
+  ).toEqual(["litellm", "trustedrouter", "privatemode", "cloudflare"]);
+
+  await userEvent.click(view.getByRole("button", { name: "Show less" }));
+  expect(shownRows(view)).toHaveLength(6);
+  expect(
+    view
+      .getByRole("button", { name: "Show more" })
+      .getAttribute("aria-expanded"),
+  ).toBe("false");
+});
+
+/*
+ * A row behind Show more that the person chose before is never hidden from them: the list starts
+ * open, and Change goes back to it with the row in view and focused.
+ */
+test("a chosen provider behind Show more comes back in view, focused, on Change", async () => {
+  invokeHandler = async (command) => {
+    if (command === "providers") return allProviders;
+    throw new Error(`unexpected command ${command}`);
+  };
+  let view!: ReturnType<typeof render>;
+  await act(async () => {
+    view = render(
+      <ProviderPicker
+        chosen={{
+          provider: "openai-compatible",
+          login: "endpoint",
+          baseUrl: trustedRouter.baseUrl,
+          model: trustedRouter.model,
+          apiKey: "synthetic-returning-key",
+        }}
+        held={{}}
+        root="/tmp/provider-return"
+        onBack={() => {}}
+        onChoose={() => {}}
+      />,
+    );
+  });
+  await view.findAllByRole("radio");
+  expect(shownRows(view)).toEqual(["trustedrouter"]);
+  await userEvent.click(
+    view.getByRole("button", { name: "Choose a different provider" }),
+  );
+  expect(shownRows(view)).toContain("trustedrouter");
+  expect(
+    view
+      .getByRole("button", { name: "Show less" })
+      .getAttribute("aria-expanded"),
+  ).toBe("true");
+  expect(
+    (view.container.ownerDocument.activeElement as HTMLInputElement | null)
+      ?.value,
+  ).toBe("trustedrouter");
+});
+
+/*
+ * LiteLLM is a proxy the person runs: its row starts from the address a LiteLLM proxy listens on,
+ * which they can change, and asks for the model their proxy serves. A proxy with no master key
+ * takes none, so the key is optional, with a link to how LiteLLM makes one.
+ */
+test("LiteLLM asks for its proxy's address, which starts filled in, and a model, with the key optional", async () => {
+  invokeHandler = async (command) => {
+    if (command === "providers") return allProviders;
+    if (command === "plugin:opener|open_url") return null;
+    throw new Error(`unexpected command ${command}`);
+  };
+  const choices: unknown[] = [];
+  const view = await renderPicker((choice) => choices.push(choice));
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.click(await findRow(view, /LiteLLM/));
+
+  const address = view.getByLabelText("Base URL") as HTMLInputElement;
+  expect(address.value).toBe("http://localhost:4000/v1");
+  expect(view.getByText("Advanced compatible endpoint options")).toBeTruthy();
+  const model = view.getByLabelText("Model name") as HTMLInputElement;
+  expect(model.value).toBe("");
+  const key = view.getByLabelText("LiteLLM API key, if it needs one");
+  const continueButton = view.getByRole("button", { name: "Continue" });
+  // No model named yet.
+  expect(continueButton).toHaveProperty("disabled", true);
+
+  await user.click(
+    view.getByRole("link", { name: "Make a LiteLLM virtual key" }),
+  );
+  expect(invokeCalls).toContainEqual({
+    command: "plugin:opener|open_url",
+    args: { url: "https://docs.litellm.ai/docs/proxy/virtual_keys" },
+  });
+
+  // A model named and no key: a proxy without a master key takes none.
+  await user.type(model, "claude-proxy");
+  expect(continueButton).toHaveProperty("disabled", false);
+  await user.click(continueButton);
+  expect(choices[0]).toEqual({
+    provider: "openai-compatible",
+    login: "endpoint",
+    baseUrl: "http://localhost:4000/v1",
+    model: "claude-proxy",
+  });
+
+  // The address is theirs to change, and it must be one.
+  await user.clear(address);
+  await user.type(address, "not an address");
+  expect(continueButton).toHaveProperty("disabled", true);
+  await user.clear(address);
+  await user.type(address, "https://litellm.example.com/v1");
+  await user.type(key, "sk-synthetic-virtual-key");
+  await user.click(continueButton);
+  expect(choices[1]).toEqual({
+    provider: "openai-compatible",
+    login: "endpoint",
+    baseUrl: "https://litellm.example.com/v1",
+    model: "claude-proxy",
+    apiKey: "sk-synthetic-virtual-key",
+  });
+});
+
+/*
+ * A LiteLLM proxy's address is the person's own, so a connection saved at it comes back as what it
+ * is to Desktop: an OpenAI-compatible endpoint, on that row, with its model. Never on a named row
+ * that would hide the address behind a key field.
+ */
+test("a saved connection at a LiteLLM proxy's address comes back on the OpenAI-compatible row", async () => {
+  invokeHandler = async (command) => {
+    if (command === "providers") return allProviders;
+    throw new Error(`unexpected command ${command}`);
+  };
+  const view = await renderPickerWithHeld({
+    OPENAI_BASE_URL: "http://localhost:4000/v1",
+    BOT_MODEL: "claude-proxy",
+    saved: {
+      model: "compatible-endpoint",
+      modelApiKeys: { compatible: false },
+    },
+  });
+  await view.findAllByRole("radio");
+  expect(shownRows(view)).toEqual(["openai-compatible"]);
+  expect(view.getByLabelText("Base URL")).toHaveProperty(
+    "value",
+    "http://localhost:4000/v1",
+  );
+  expect(view.getByLabelText("Model name")).toHaveProperty(
+    "value",
+    "claude-proxy",
+  );
+});
+
+/*
+ * Amazon Bedrock's address is one per AWS Region: its row asks for the region and a Bedrock API key,
+ * never an address or a model, and saves bedrock-runtime's address in that region with the model
+ * the preset names. Desktop is told it is an OpenAI-compatible endpoint, as every Desktop knows.
+ */
+test("Amazon Bedrock asks for its AWS Region and a key, and saves the region's address", async () => {
+  invokeHandler = async (command) => {
+    if (command === "providers")
+      return [...allProviders, keyOnly(bedrock)] satisfies Provider[];
+    if (command === "plugin:opener|open_url") return null;
+    throw new Error(`unexpected command ${command}`);
+  };
+  const choices: unknown[] = [];
+  const view = await renderPicker((choice) => choices.push(choice));
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.click(await findRow(view, /Amazon Bedrock/));
+
+  expect(view.queryByLabelText("Base URL")).toBeNull();
+  expect(view.queryByLabelText("Model name")).toBeNull();
+  const region = view.getByLabelText("Region") as HTMLSelectElement;
+  expect(region.value).toBe("us-east-1");
+  expect(
+    [...region.options].map((option) => option.textContent).slice(0, 2),
+  ).toEqual(["US East (N. Virginia)", "US West (Oregon)"]);
+  const continueButton = view.getByRole("button", { name: "Continue" });
+  // A named provider's key is asked for: nothing to continue on without it.
+  expect(continueButton).toHaveProperty("disabled", true);
+
+  await user.click(view.getByRole("link", { name: bedrock.keyLink }));
+  expect(invokeCalls).toContainEqual({
+    command: "plugin:opener|open_url",
+    args: { url: bedrock.keyUrl },
+  });
+
+  await user.selectOptions(region, "eu-central-1");
+  await user.type(
+    view.getByLabelText("Amazon Bedrock API key"),
+    "ABSK-synthetic-bedrock-key",
+  );
+  await user.click(continueButton);
+  expect(choices[0]).toEqual({
+    provider: "openai-compatible",
+    login: "endpoint",
+    baseUrl: "https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1",
+    model: bedrock.model,
+    apiKey: "ABSK-synthetic-bedrock-key",
+  });
+});
+
+/*
+ * OpenBot Desktop saves Bedrock as the OpenAI-compatible endpoint it is to Desktop, so a saved one
+ * is known by its address's host: it comes back on Amazon Bedrock's row, in its own region, with
+ * its model, never on the OpenAI-compatible row with the address to retype.
+ */
+test("a saved connection at Bedrock's address comes back on its row, in its region", async () => {
+  invokeHandler = async (command) => {
+    if (command === "providers")
+      return [...allProviders, keyOnly(bedrock)] satisfies Provider[];
+    throw new Error(`unexpected command ${command}`);
+  };
+  const choices: unknown[] = [];
+  const view = await renderPickerWithHeld(
+    {
+      OPENAI_BASE_URL:
+        "https://bedrock-runtime.ap-northeast-1.amazonaws.com/openai/v1",
+      BOT_MODEL: "jp.anthropic.claude-sonnet-5-5",
+      saved: {
+        model: "compatible-endpoint",
+        modelApiKeys: { compatible: true },
+      },
+    },
+    (choice) => choices.push(choice),
+  );
+  await view.findAllByRole("radio");
+  expect(shownRows(view)).toEqual(["bedrock"]);
+  expect(view.getByLabelText("Region")).toHaveProperty(
+    "value",
+    "ap-northeast-1",
+  );
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.click(view.getByRole("button", { name: "Continue" }));
+  expect(choices[0]).toEqual({
+    provider: "openai-compatible",
+    login: "endpoint",
+    saved: true,
+    baseUrl: "https://bedrock-runtime.ap-northeast-1.amazonaws.com/openai/v1",
+    model: "jp.anthropic.claude-sonnet-5-5",
+  });
+
+  // Moved to another region, the Japan profile can't be called there: the global one is saved.
+  await user.selectOptions(view.getByLabelText("Region"), "eu-central-1");
+  await user.type(
+    view.getByLabelText("Amazon Bedrock API key"),
+    "ABSK-synthetic-bedrock-key",
+  );
+  await user.click(view.getByRole("button", { name: "Continue" }));
+  expect(choices[1]).toEqual({
+    provider: "openai-compatible",
+    login: "endpoint",
+    apiKey: "ABSK-synthetic-bedrock-key",
+    baseUrl: "https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1",
+    model: "global.anthropic.claude-sonnet-5-5",
+  });
+});
 
 test("a chosen provider stands alone, and Change or Escape shows them all again", async () => {
   invokeHandler = async (command) => {
@@ -1873,7 +2227,7 @@ test("a Cloudflare sign-in is the row's only way in and carries the gateway's mo
   const choices: unknown[] = [];
   const view = await renderPicker((choice) => choices.push(choice));
   const user = userEvent.setup({ document: view.container.ownerDocument });
-  await user.click(await view.findByRole("radio", { name: /^Cloudflare/ }));
+  await user.click(await findRow(view, /^Cloudflare/));
 
   expect(view.queryByRole("tablist")).toBeNull();
   expect(view.getByText(/billed to your Cloudflare account/)).toBeTruthy();

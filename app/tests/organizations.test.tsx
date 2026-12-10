@@ -760,8 +760,9 @@ test("on an OpenBot that lists no organizations the account menu has no organiza
   server.active = ONLY.id;
   const unlisted = await open();
   const before = await accountMenuMarkup(unlisted);
-  // Teams are in Settings, next to Organization, so the menu has only the account's own rows.
-  expect(before.words).toEqual(["Admin", "Settings", "Help", "Sign out"]);
+  // Teams are in Settings, next to Organization, so the menu has only the account's own rows. Admin
+  // is inside Settings, behind its switch.
+  expect(before.words).toEqual(["Settings", "Help", "Sign out"]);
   expect(before.row).not.toContain("Acme");
   expect(unlisted.view.queryByText("Current organization")).toBeNull();
   expect(unlisted.view.queryByRole("menuitemradio")).toBeNull();
@@ -776,7 +777,7 @@ test("on an OpenBot that lists no organizations the account menu has no organiza
   expect(requests).toContain("GET /api/v2/people/me/organizations");
   // The organization row names the one being worked in, under its label; its settings are in
   // Settings.
-  expect(now.words).toEqual(["Acme", "Admin", "Settings", "Help", "Sign out"]);
+  expect(now.words).toEqual(["Acme", "Settings", "Help", "Sign out"]);
   expect(now.row).toContain("Acme");
   // Under its label, and set apart from the account's pages by a divider.
   expect(now.menu).toContain("Current organization");

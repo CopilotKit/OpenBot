@@ -1,4 +1,3 @@
-import { IconCornerDownLeft, IconSearch } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import {
   type KeyboardEvent,
@@ -9,12 +8,10 @@ import {
   useRef,
   useState,
 } from "react";
+import { IconCornerDownLeft, IconSearch } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { SearchInput } from "@/components/ui/search-input";
 import { failureSaid } from "@/lib/load-failure";
 import { DEACTIVATED } from "@/lib/organizations/words";
 import { completionOf, matchIn } from "@/lib/teams/people-search";
@@ -216,20 +213,17 @@ export function PeopleTypeahead({
         // Moving past the completion keeps it.
         if (completion) accept();
         return;
-      case "Escape":
-        // The list closes first, then the box empties; only an empty box lets the dialog close.
-        if (open) {
-          event.preventDefault();
-          event.stopPropagation();
-          setDismissed(true);
-        } else if (typed !== "") {
-          event.preventDefault();
-          event.stopPropagation();
-          setTyped("");
-          setCompleting(false);
-        }
-        return;
     }
+  };
+
+  // Escape closes the list first and keeps what was typed; the search box's own Escape then empties
+  // it, and only an empty box lets the dialog close. Taken before the box's own Escape, so the list
+  // is one layer of its own, as the WAI-ARIA combobox pattern has it.
+  const onKeyDownCapture = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Escape" || !open) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setDismissed(true);
   };
 
   const status = !open
@@ -247,39 +241,39 @@ export function PeopleTypeahead({
   return (
     // Room under the list for its ring and shadow, which the dialog's scrolling body would clip.
     <div className="flex flex-col gap-1.5 pb-1.5">
-      <InputGroup>
+      <SearchInput
+        aria-activedescendant={
+          open && current >= 0 ? optionId(current) : undefined
+        }
+        aria-autocomplete="both"
+        aria-controls={open ? listId : undefined}
+        aria-expanded={open}
+        aria-label={name}
+        autoComplete="off"
+        autoFocus={autoFocus}
+        onChange={(event) => {
+          const next = event.target.value;
+          // A deletion as the browser names it, or, where it names none, text that got no longer.
+          const kind = (event.nativeEvent as Partial<InputEvent>).inputType;
+          const deleting = kind
+            ? kind.startsWith("delete")
+            : next.length <= typed.length;
+          setTyped(next);
+          setCompleting(!deleting);
+          setDismissed(false);
+        }}
+        onKeyDown={onKeyDown}
+        onKeyDownCapture={onKeyDownCapture}
+        placeholder="Name or email"
+        ref={input}
+        role="combobox"
+        spellCheck={false}
+        value={shown}
+      >
         <InputGroupAddon>
           <IconSearch />
         </InputGroupAddon>
-        <InputGroupInput
-          aria-activedescendant={
-            open && current >= 0 ? optionId(current) : undefined
-          }
-          aria-autocomplete="both"
-          aria-controls={open ? listId : undefined}
-          aria-expanded={open}
-          aria-label={name}
-          autoComplete="off"
-          autoFocus={autoFocus}
-          onChange={(event) => {
-            const next = event.target.value;
-            // A deletion as the browser names it, or, where it names none, text that got no longer.
-            const kind = (event.nativeEvent as Partial<InputEvent>).inputType;
-            const deleting = kind
-              ? kind.startsWith("delete")
-              : next.length <= typed.length;
-            setTyped(next);
-            setCompleting(!deleting);
-            setDismissed(false);
-          }}
-          onKeyDown={onKeyDown}
-          placeholder="Name or email"
-          ref={input}
-          role="combobox"
-          spellCheck={false}
-          value={shown}
-        />
-      </InputGroup>
+      </SearchInput>
       {/* What a screen reader hears as the list changes: how many were found, or who was added. */}
       <p aria-live="polite" className="sr-only" role="status">
         {status}

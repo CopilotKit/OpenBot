@@ -6,8 +6,10 @@ import { join } from "node:path";
 import {
   type AcceptedDesiredState,
   AgentEnrollmentToken,
+  BOUND_COMMANDS_VERSION,
   CertificateIssued,
   CertificateRequest,
+  COMMAND_MAX_TTL_SECONDS,
   Command,
   CommandResult,
   canonicalCommand,
@@ -24,10 +26,14 @@ import {
   HeartbeatReplyWire,
   InstallStatus,
   installCertificateSubject,
+  NO_INSTALL_REASON,
+  OTHER_INSTALL_REASON,
   readCommands,
   readDesiredState,
+  readsBoundCommands,
   releaseManifestDigest,
   SIGNED_MESSAGE_MAX_BYTES,
+  SignedDesiredState,
   signCommand,
   signDesiredState,
   signedMessageBytes,
@@ -204,8 +210,12 @@ describe("management contract", () => {
     const unsigned = { ...command({ id: "cmd-6" }) };
     const { accepted, ignored } = await readCommands(
       [good, tampered, forged, expired, future, unknownKind, unsigned],
-      service.publicKey,
-      now,
+      {
+        publicKey: service.publicKey,
+        installId: INSTALL,
+        requireInstall: false,
+        now,
+      },
     );
     expect(accepted.map((entry) => entry.id)).toEqual(["cmd-1"]);
     expect(ignored).toEqual([
@@ -216,6 +226,98 @@ describe("management contract", () => {
       { id: "cmd-5", reason: "unknown command kind" },
       { id: "cmd-6", reason: "malformed command" },
     ]);
+  });
+
+  test("a command is run only by the install it names, and one naming none only until the service's cut-over", async () => {
+    const service = await keys();
+    const other = "0b6d1f3e-7a42-4c55-8e21-3d9a1c7b4e60";
+    const mine = await signCommand(
+      command({ id: "mine", installId: INSTALL }),
+      service.privateKey,
+    );
+    const theirs = await signCommand(
+      command({ id: "theirs", installId: other }),
+      service.privateKey,
+    );
+    // The install is under the signature: naming another install breaks it.
+    const moved = { ...theirs, installId: INSTALL };
+    const unbound = await signCommand(
+      command({ id: "unbound" }),
+      service.privateKey,
+    );
+    const read = (requireInstall: boolean) =>
+      readCommands([mine, theirs, moved, unbound], {
+        publicKey: service.publicKey,
+        installId: INSTALL,
+        requireInstall,
+        now,
+      });
+    const before = await read(false);
+    expect(before.accepted.map((entry) => entry.id)).toEqual([
+      "mine",
+      "unbound",
+    ]);
+    expect(before.ignored).toEqual([
+      { id: "theirs", reason: OTHER_INSTALL_REASON },
+      { id: "theirs", reason: "signature does not verify" },
+    ]);
+    const after = await read(true);
+    expect(after.accepted.map((entry) => entry.id)).toEqual(["mine"]);
+    expect(after.ignored).toContainEqual({
+      id: "unbound",
+      reason: NO_INSTALL_REASON,
+    });
+    // The install is in the signed bytes.
+    expect(canonicalCommand(mine)).toContain(`"installId":"${INSTALL}"`);
+  });
+
+  test("a command good for longer than the longest a command may be is refused", async () => {
+    const service = await keys();
+    const long = await signCommand(
+      command({
+        id: "long",
+        issuedAt: "2026-11-18T11:59:00Z",
+        expiresAt: new Date(
+          Date.parse("2026-11-18T11:59:00Z") +
+            COMMAND_MAX_TTL_SECONDS * 1000 +
+            1000,
+        ).toISOString(),
+      }),
+      service.privateKey,
+    );
+    const { accepted, ignored } = await readCommands([long], {
+      publicKey: service.publicKey,
+      installId: INSTALL,
+      requireInstall: false,
+      now,
+    });
+    expect(accepted).toEqual([]);
+    expect(ignored.map((entry) => entry.id)).toEqual(["long"]);
+  });
+
+  test("an agent from before reads a command without an install as before, and the service names one only for an agent that asks", async () => {
+    // The command schema an agent from before reads: strict, with no installId.
+    const Before = Command.omit({ installId: true });
+    const service = await keys();
+    const unbound = await signCommand(command(), service.privateKey);
+    const bound = await signCommand(
+      command({ installId: INSTALL }),
+      service.privateKey,
+    );
+    expect(Before.safeParse(unbound).success).toBe(true);
+    expect(Before.safeParse(bound).success).toBe(false);
+    expect(readsBoundCommands(BOUND_COMMANDS_VERSION)).toBe(true);
+    expect(readsBoundCommands(null)).toBe(false);
+    expect(readsBoundCommands("2")).toBe(false);
+    // So is the signed desired state: `boundCommands` only for an agent that asks.
+    const BeforeDesired = SignedDesiredState.omit({ boundCommands: true });
+    const plain = await signDesiredState(desiredState(), service.privateKey);
+    const cutOver = await signDesiredState(
+      desiredState({ boundCommands: true }),
+      service.privateKey,
+    );
+    expect(BeforeDesired.safeParse(plain).success).toBe(true);
+    expect(BeforeDesired.safeParse(cutOver).success).toBe(false);
   });
 
   test("the agent's reading of a reply lets an unknown command through to be ignored, not fail the reply", () => {
@@ -251,11 +353,12 @@ describe("management contract", () => {
     expect(Command.safeParse(signed).success).toBe(false);
     expect("id" in signed).toBe(false);
     // An agent that knows it leaves it out of the commands it runs or ignores.
-    const { accepted, ignored } = await readCommands(
-      reply.commands,
-      service.publicKey,
+    const { accepted, ignored } = await readCommands(reply.commands, {
+      publicKey: service.publicKey,
+      installId: INSTALL,
+      requireInstall: false,
       now,
-    );
+    });
     expect(accepted.map((entry) => entry.id)).toEqual(["cmd-1"]);
     expect(ignored).toEqual([]);
   });

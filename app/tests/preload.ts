@@ -87,6 +87,15 @@ await import("@base-ui/react/dialog");
 printNodesShortly(globalThis.Node);
 GlobalRegistrator.unregister();
 
+/*
+ * EVERY TEST STARTS WITH THE PAGE'S PLACES IN FLIGHT FREE. The app has only so many requests in
+ * flight at once (`REQUESTS_AT_ONCE`, src/lib/client.ts), one count for the page, and a test whose
+ * fake server never answered would leave every later test's requests waiting their turn behind it.
+ * Imported after Base UI above, which the client's own imports must not evaluate first.
+ */
+const { freeEveryPlace } = await import("../src/lib/client");
+beforeEach(() => freeEveryPlace());
+
 /** The longest stretch of a node's markup a failed assertion prints. */
 const PRINTED_NODE_CHARS = 300;
 

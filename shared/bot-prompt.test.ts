@@ -1105,6 +1105,29 @@ describe("how a Bot asks, and how an unattended run ends", () => {
   );
 
   /*
+   * Sam's run (2026-12-09): a Bot showed its change to a pull request as a .diff.txt download nobody
+   * asked for. Every Bot is told to show a change as a fenced diff in its reply, whatever runs it: a
+   * built-in Bot in its working rules, a connected AG-UI Bot in its standing message.
+   */
+  test.each([
+    ["a built-in Bot", workingGuidance({ untrusted: "x" }).join("\n\n")],
+    [
+      "a connected Bot",
+      workingGuidance({ brought: true, untrusted: "x" }).join("\n\n"),
+    ],
+  ])("%s shows a code change as a fenced diff, not a file", (_, prompt) => {
+    const said = flat(prompt);
+    expect(said).toContain(
+      "show a code change in the conversation as a fenced diff block, trimmed to what matters, and talk it through. send a patch or diff as a file only when the person asks for one.",
+    );
+    // In the reply rules, where every Bot reads how to answer.
+    const replies = prompt.slice(prompt.indexOf("<replies>"));
+    expect(flat(replies.slice(0, replies.indexOf("</replies>")))).toContain(
+      "show a code change in the conversation as a fenced diff block",
+    );
+  });
+
+  /*
    * Found in the re-measure with Claude on Opus 5.5 (2026-12-04): a Bot judged which calls had
    * someone from outside the company by their invite lists and missed three whose outside speakers
    * were on no invite (PX-51), and a drafted follow-up thanked a customer for kind words no source

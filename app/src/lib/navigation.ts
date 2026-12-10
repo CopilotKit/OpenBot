@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import {
   type Icon,
   IconBolt,
@@ -6,8 +8,6 @@ import {
   IconSettings,
   IconShieldLock,
 } from "@/components/icons";
-import { useQuery } from "@tanstack/react-query";
-import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import {
@@ -24,7 +24,8 @@ import { primitive } from "@/lib/primitives";
  * missing from that skin, with nothing failing to say so.
  *
  * `section` says where OpenBot's sidebar puts each entry: `primary` destinations sit in its footer,
- * `account` ones in the menu under the person's name. A skin may group them its own way.
+ * `account` ones in the menu under the person's name, except Admin, which that menu reaches through
+ * Settings' Personal and Admin switch (`StripAccount`). A skin may group them its own way.
  *
  * The primary entries are what a person makes and comes back to: their Bots, then the every-Bot
  * pages of Routines, Memory and Skills in the order of `lib/primitives.ts`, then what their Bots

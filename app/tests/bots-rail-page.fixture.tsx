@@ -122,6 +122,7 @@ const router = createRouter({
       app("/artifacts", plain("Artifacts")),
       app("/connections", plain("Apps")),
       app("/channel/$channelId", plain("Conversation")),
+      app("/group/$channelId", plain("Group conversation")),
     ]),
   ]),
 });

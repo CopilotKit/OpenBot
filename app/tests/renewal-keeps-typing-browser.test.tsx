@@ -264,7 +264,7 @@ afterAll(async () => {
 });
 
 const search = (page: Page) =>
-  page.getByRole("textbox", { name: "Search members" });
+  page.getByRole("searchbox", { name: "Search members" });
 
 describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
   for (const engine of engines)

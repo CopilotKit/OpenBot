@@ -8,6 +8,7 @@ import {
 } from "@/components/icons";
 import type { ReactNode } from "react";
 import { byPosition } from "@/components/gallery/positions";
+import { statusFill } from "@/components/ui/status-tint";
 import { cn } from "@/lib/utils";
 import { ArtifactChart } from "./chart";
 import { ImagePlaceholder } from "./image-placeholder";
@@ -185,11 +186,15 @@ const CALLOUT = {
     ink: "text-success",
   },
   caution: {
-    box: "bg-warning/10",
+    box: statusFill.warning,
     icon: IconAlertTriangle,
     ink: "text-warning",
   },
-  negative: { box: "bg-destructive/10", icon: IconX, ink: "text-destructive" },
+  negative: {
+    box: statusFill.destructive,
+    icon: IconX,
+    ink: "text-destructive",
+  },
 } as const;
 
 function CalloutView({

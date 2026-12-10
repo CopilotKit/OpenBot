@@ -389,6 +389,7 @@ function SearchRow({
             : cn(modelsColumn, "row-start-2", plus && "mr-11!")
         }
         placeholder="Search models"
+        search
         showTrigger={false}
       />
       {plus ? (

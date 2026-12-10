@@ -364,6 +364,7 @@ export function EditRoutinePage({
                   disabled={saving}
                   id="timezone"
                   placeholder="Search time zones"
+                  search
                 />
                 <ComboboxContent>
                   <ComboboxEmpty>No matches.</ComboboxEmpty>

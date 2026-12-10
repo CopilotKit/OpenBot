@@ -15,6 +15,8 @@ import type {
   PersonalAiConnection,
 } from "@/lib/api/generated/model";
 import {
+  checkAiConnection,
+  checkPersonalAiConnection,
   connectAiConnection,
   connectPersonalAiConnection,
   deleteAiConnection,
@@ -34,6 +36,7 @@ import {
   startPersonalAiSignIn,
 } from "@/lib/api/generated/models/models";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { channelKeys } from "@/lib/channels/queries";
 import { desktopKeys } from "@/lib/desktop/queries";
 import { inBackground } from "@/lib/in-background";
 import { modelKeys } from "@/lib/models/queries";
@@ -559,6 +562,61 @@ export function makeDefaultAiConnectionMutationOptions(
       queryClient.setQueryData<AiConnections | null>(list, (shown) =>
         withEntry(shown, made),
       ),
+  });
+}
+
+export type CheckVariables = {
+  /** The connection's id, as the model catalogue and a conversation's `stopped` name it. */
+  connectionId: string;
+  /** Whose list it is in: a person's own is checked as theirs, the organization's by any member. */
+  scope: ConnectionScope;
+  /** The conversation the check was asked from, whose refused turns may now have run. */
+  channelId?: string;
+};
+
+/**
+ * Check a stopped connection again (checkAiConnection, checkPersonalAiConnection): one real model
+ * call with its key, once the person has added credit, raised a limit or fixed the model with the
+ * provider. The answer is the connection as it now stands: `ready`, or still not with its problem,
+ * whose sentence may now say something else.
+ *
+ * The answer goes in its list at once, and everything that follows from a connection is read again
+ * behind the screen: the model catalogue and every conversation's `stopped` (modelKeys.all), and the
+ * asking conversation's refused turns, which the server starts again once the connection works.
+ */
+export function checkAiConnectionMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: ({
+      connectionId,
+      scope,
+    }: CheckVariables): Promise<AiConnectionEntry> =>
+      scope === "personal"
+        ? checkPersonalAiConnection(
+            organizationId(),
+            "me",
+            connectionId,
+            { "Idempotency-Key": idempotencyKey() },
+            { fallback: "Couldn't check your AI. Try again." },
+          )
+        : checkAiConnection(
+            organizationId(),
+            connectionId,
+            { "Idempotency-Key": idempotencyKey() },
+            { fallback: "Couldn't check the AI. Try again." },
+          ),
+    onSuccess: (entry, { scope, channelId }) => {
+      queryClient.setQueryData<AiConnections | null>(
+        aiConnectionKeys.list(scope),
+        (list) => withEntry(list, entry),
+      );
+      readAgain(queryClient);
+      if (channelId !== undefined)
+        inBackground(
+          queryClient.invalidateQueries({
+            queryKey: channelKeys.refusedTurns(channelId),
+          }),
+        );
+    },
   });
 }
 

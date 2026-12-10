@@ -2,7 +2,6 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -10,7 +9,9 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
+import { useConsentTab } from "@/lib/plugins/consent-tab";
 import { consentCopy } from "@/lib/plugins/enablement-notes";
 import { finishOnReturn } from "@/lib/plugins/finish-on-return";
 import {
@@ -23,7 +24,6 @@ import {
   groupGrants,
   RANK,
 } from "@/lib/plugins/grants";
-import { useConsentTab } from "@/lib/plugins/consent-tab";
 
 /**
  * What one account holds at one app, action by action, grouped by the permission each action needs.
@@ -167,11 +167,10 @@ export function GrantList({
           {failureSaid(notice)}
         </p>
       ) : null}
-      <Input
+      <SearchInput
         aria-label="Search actions"
         onChange={(event) => setSearch(event.target.value)}
         placeholder="Search actions"
-        type="search"
         value={search}
       />
       {groups.map((group) => (

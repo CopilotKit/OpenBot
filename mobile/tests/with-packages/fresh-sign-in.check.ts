@@ -12,6 +12,7 @@ import appConfig from "../../app.config";
 import { workingIn } from "../../src/organization";
 
 const server = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(request) {
     const url = new URL(request.url);

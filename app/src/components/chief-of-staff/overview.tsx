@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Fragment, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { IconChevronRight, IconInbox, IconMessage } from "@/components/icons";
 import {
@@ -9,7 +9,11 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import { lastCheckInLine } from "@/components/suggestions/proactive-panel";
+import {
+  lastCheckInLine,
+  lastCheckInState,
+  lastCheckInTone,
+} from "@/components/suggestions/proactive-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,6 +35,7 @@ import { Separator } from "@/components/ui/separator";
 import {
   type CoverageChange,
   updateChiefOfStaffCoverageMutationOptions,
+  updateChiefOfStaffScheduleMutationOptions,
 } from "@/lib/chief-of-staff/mutations";
 import {
   type ChiefOfStaffAnswer,
@@ -42,6 +47,7 @@ import {
 } from "@/lib/chief-of-staff/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
+import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import {
   CoverageRows,
@@ -51,17 +57,20 @@ import {
   useBotSeeds,
 } from "./coverage-rows";
 import { ProactivityOffNotice } from "./off-notice";
+import { HowOftenSelect, SCHEDULE_REACHES } from "./schedule";
 import { WHAT_IT_DOES, WHAT_IT_IS } from "./setup";
 
 type Configured = NonNullable<ChiefOfStaffAnswer["chiefOfStaff"]>;
 
 /**
- * When the morning sweep runs next, as a person says it: "Today at 7:00 AM", "Tomorrow at 7:00 AM",
- * or the weekday further out. In the person's own time zone, which is the one the sweep keeps.
+ * When it looks next, as a person says it, at whatever time of day its schedule lands: "Today at
+ * 3:00 PM", "Tomorrow at 9:00 AM", or the weekday further out, in the person's own time zone. A time
+ * already past is one the scheduler hasn't picked up yet: it is due, never "Today at" an hour ago.
  */
-export function sweepWhen(iso: string, now: Date = new Date()): string {
+export function lookWhen(iso: string, now: Date = new Date()): string {
   const at = new Date(iso);
   if (!Number.isFinite(at.getTime())) return iso;
+  if (at.getTime() <= now.getTime()) return "Due now";
   const time = at.toLocaleTimeString(undefined, {
     hour: "numeric",
     minute: "2-digit",
@@ -108,7 +117,7 @@ export function ChiefOfStaffOverview({
       title={chiefOfStaff.name || "Chief of Staff"}
     >
       <ProactivityOffNotice off={off} />
-      <RunsSection chiefOfStaff={chiefOfStaff} />
+      <ScheduleSection chiefOfStaff={chiefOfStaff} off={off} />
       <InstructionsSection />
       <CoverageSection off={off} />
       <ClosedSection />
@@ -117,22 +126,81 @@ export function ChiefOfStaffOverview({
 }
 
 /** A read-only fact: what it is on the left, its value under it. */
-function Fact({ title, value }: { title: string; value: string }) {
+function Fact({
+  title,
+  value,
+  className,
+  state,
+}: {
+  title: string;
+  value: string;
+  /** The value's tone, where it says something went wrong or needs the person. */
+  className?: string | undefined;
+  /** Where the fact stands, for finding it. */
+  state?: string | undefined;
+}) {
   return (
     <Item size="sm">
       <ItemContent>
         <ItemTitle>{title}</ItemTitle>
-        <ItemDescription>{value}</ItemDescription>
+        <ItemDescription className={className} data-state={state}>
+          {value}
+        </ItemDescription>
       </ItemContent>
     </Item>
   );
 }
 
-function RunsSection({ chiefOfStaff }: { chiefOfStaff: Configured }) {
+/**
+ * Its schedule: how often it looks (saved as soon as it is picked; the Bots that report to it follow
+ * it), when it last looked, and when it looks next. A server from before schedules sends no
+ * `intervalMinutes`, and then there is nothing to pick.
+ */
+function ScheduleSection({
+  chiefOfStaff,
+  off,
+}: {
+  chiefOfStaff: Configured;
+  off: string | null;
+}) {
+  const id = useId();
+  const update = useMutation(
+    updateChiefOfStaffScheduleMutationOptions(queryClient),
+  );
+  const saved = chiefOfStaff.intervalMinutes;
+  // The pick shows while it is saved, and what the server saved after.
+  const shown = update.isPending ? update.variables : saved;
   return (
-    <PageSection title="Each morning">
+    <PageSection title="Schedule">
       <PageRows>
+        {shown === undefined ? null : (
+          <>
+            <Item size="sm">
+              <ItemContent>
+                <ItemTitle>
+                  <label htmlFor={`${id}-interval`}>How often it looks</label>
+                </ItemTitle>
+                <ItemDescription>{SCHEDULE_REACHES}</ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <HowOftenSelect
+                  disabled={off === "admin" || update.isPending}
+                  id={`${id}-interval`}
+                  onChange={(minutes) => update.mutate(minutes)}
+                  value={shown}
+                />
+              </ItemActions>
+            </Item>
+            <Separator />
+          </>
+        )}
         <Fact
+          // A look OpenBot stopped says so, with why, read in full: never a failure's red.
+          className={cn(
+            "line-clamp-none",
+            lastCheckInTone(chiefOfStaff.lastRun),
+          )}
+          state={lastCheckInState(chiefOfStaff.lastRun)}
           title="Last look"
           value={
             lastCheckInLine(chiefOfStaff.lastRun) ??
@@ -141,14 +209,19 @@ function RunsSection({ chiefOfStaff }: { chiefOfStaff: Configured }) {
         />
         <Separator />
         <Fact
-          title="Next morning sweep"
+          title="Next look"
           value={
             chiefOfStaff.nextSweepAt
-              ? sweepWhen(chiefOfStaff.nextSweepAt)
+              ? lookWhen(chiefOfStaff.nextSweepAt)
               : "None while proactivity is off."
           }
         />
       </PageRows>
+      {update.error ? (
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {failureSaid(update.error)}
+        </p>
+      ) : null}
     </PageSection>
   );
 }
