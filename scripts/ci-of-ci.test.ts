@@ -134,12 +134,87 @@ describe("`run` checks the format, lint and types of what changed", () => {
     );
     const results = checks(root, "base");
     expect(failed(results)).toEqual(["types"]);
-    expect(results[1]?.output).toContain("scripts/new.ts");
-    expect(results[1]?.output).not.toContain("scripts/old.ts");
+    const types = results.find((check) => check.name === "types");
+    expect(types?.output).toContain("scripts/new.ts");
+    expect(types?.output).not.toContain("scripts/old.ts");
   });
 
   test("a clean change passes", () => {
     const root = change({}, { "scripts/clean.ts": "export const a = 1;\n" });
     expect(failed(checks(root, "base"))).toEqual([]);
+  });
+
+  // openbot-backend #1583: e2e/ imported a package only the root lists. It passed here, where the root's
+  // node_modules answered, and failed CI's `e2e (types and stub)`, where e2e installs alone.
+  test("a changed file in a package that installs alone fails when it imports what only the root lists, and runs that package's typecheck", () => {
+    const root = change(
+      {
+        ".gitignore": "node_modules\n",
+        // The root's install, which answers any import beneath it on this machine.
+        "node_modules/yaml/package.json": JSON.stringify({
+          name: "yaml",
+          types: "index.d.ts",
+        }),
+        "node_modules/yaml/index.d.ts":
+          "export declare function parse(text: string): unknown;\n",
+        "package.json": JSON.stringify({
+          name: "repo",
+          workspaces: ["server"],
+          devDependencies: { yaml: "2.9.0" },
+        }),
+        "server/package.json": JSON.stringify({ name: "server" }),
+        "e2e/package.json": JSON.stringify({
+          name: "e2e",
+          scripts: { typecheck: "echo e2e-typecheck-ran && exit 3" },
+        }),
+      },
+      {
+        "e2e/harness/runners.test.ts":
+          'import { parse } from "yaml";\n\nexport const runners = parse("a: 1");\n',
+        "server/uses-root.ts":
+          'import { parse } from "yaml";\n\nexport const ok = parse("a: 1");\n',
+      },
+    );
+    const results = checks(root, "base");
+    expect(failed(results)).toEqual(["dependencies", "typecheck (e2e)"]);
+    const dependencies = results.find((c) => c.name === "dependencies");
+    expect(dependencies?.output).toContain("e2e/harness/runners.test.ts");
+    expect(dependencies?.output).toContain("yaml");
+    // The root's workspaces install with it: the server may use what the root lists.
+    expect(dependencies?.output).not.toContain("server/uses-root.ts");
+    expect(results.find((c) => c.name === "typecheck (e2e)")?.output).toContain(
+      "e2e-typecheck-ran",
+    );
+  });
+
+  test("the same change passes once the package lists what it imports", () => {
+    const root = change(
+      {
+        ".gitignore": "node_modules\n",
+        // The root's install, which answers any import beneath it on this machine.
+        "node_modules/yaml/package.json": JSON.stringify({
+          name: "yaml",
+          types: "index.d.ts",
+        }),
+        "node_modules/yaml/index.d.ts":
+          "export declare function parse(text: string): unknown;\n",
+        "package.json": JSON.stringify({
+          name: "repo",
+          devDependencies: { yaml: "2.9.0" },
+        }),
+        "e2e/package.json": JSON.stringify({
+          name: "e2e",
+          scripts: { typecheck: "exit 0" },
+          devDependencies: { yaml: "2.9.0" },
+        }),
+      },
+      {
+        "e2e/harness/runners.test.ts":
+          'import { parse } from "yaml";\n\nexport const runners = parse("a: 1");\n',
+      },
+    );
+    const results = checks(root, "base");
+    expect(results.map((c) => c.name)).toContain("typecheck (e2e)");
+    expect(failed(results)).toEqual([]);
   });
 });

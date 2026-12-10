@@ -319,10 +319,180 @@ function types(root: string, changed: ReturnType<typeof changes>): Check {
   };
 }
 
-/** Format, lint and types of what changed against `base`. */
+// --- Each touched package, as its own CI job sees it ------------------------------------------------
+//
+// A package with a package.json of its own (e2e/, app/, desktop/...) is installed and type-checked by
+// itself in CI. Here the root's node_modules sits above it, and answers an import the package never
+// declared: #1583 imported @actions/expressions in e2e/, passed every check on this Mac, and turned
+// main's `e2e (types and stub)` red (TS2307), since e2e installs alone. So `run` holds every changed
+// file's imports to its own package's dependencies, and runs each touched package's own typecheck.
+
+type Manifest = {
+  name?: string;
+  workspaces?: string[] | { packages?: string[] };
+  scripts?: Record<string, string>;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+};
+
+const manifest = (dir: string): Manifest =>
+  existsSync(join(dir, "package.json"))
+    ? (JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Manifest)
+    : {};
+
+const declared = (m: Manifest) =>
+  new Set([
+    ...Object.keys(m.dependencies ?? {}),
+    ...Object.keys(m.devDependencies ?? {}),
+    ...Object.keys(m.peerDependencies ?? {}),
+    ...Object.keys(m.optionalDependencies ?? {}),
+  ]);
+
+/** The root's workspace folders (globs with `*` segments), as paths relative to the root. */
+function workspaces(root: string): string[] {
+  const w = manifest(root).workspaces;
+  const globs = Array.isArray(w) ? w : (w?.packages ?? []);
+  const found: string[] = [];
+  for (const glob of globs) {
+    let dirs = [""];
+    for (const part of glob.split("/")) {
+      dirs = dirs.flatMap((dir) =>
+        part === "*"
+          ? existsSync(join(root, dir))
+            ? readdirSync(join(root, dir))
+                .filter((name) =>
+                  statSync(join(root, dir, name), {
+                    throwIfNoEntry: false,
+                  })?.isDirectory(),
+                )
+                .map((name) => join(dir, name))
+            : []
+          : [join(dir, part)],
+      );
+    }
+    found.push(
+      ...dirs.filter((dir) => existsSync(join(root, dir, "package.json"))),
+    );
+  }
+  return found;
+}
+
+const BUILTIN = new Set(
+  (require("node:module") as { builtinModules: string[] }).builtinModules,
+);
+const SPECIFIER =
+  /(?:import|export)\s[^'"]*?from\s*["']([^"']+)["']|import\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)|require\(\s*["']([^"']+)["']\s*\)/g;
+
+/** The package a bare specifier names, or undefined for a relative, built-in or aliased one. */
+function packageName(spec: string): string | undefined {
+  if (/^[./]/.test(spec) || /^(node|bun):/.test(spec) || spec === "bun")
+    return undefined;
+  if (/^[@~#$]\//.test(spec) || spec.startsWith("#") || spec.startsWith("~"))
+    return undefined;
+  const name = spec.startsWith("@")
+    ? spec.split("/").slice(0, 2).join("/")
+    : (spec.split("/")[0] as string);
+  return BUILTIN.has(name) ? undefined : name;
+}
+
+/** The path aliases (compilerOptions.paths) of the tsconfig nearest a file, and what it extends. */
+function aliases(root: string, file: string): string[] {
+  const found: string[] = [];
+  let config: string | undefined = join(projectOf(root, file), "tsconfig.json");
+  for (let depth = 0; config && existsSync(config) && depth < 5; depth++) {
+    const json = JSON.parse(
+      readFileSync(config, "utf8")
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/(^|[^:"])\/\/.*$/gm, "$1")
+        .replace(/,(\s*[}\]])/g, "$1"),
+    ) as { extends?: string; compilerOptions?: { paths?: object } };
+    found.push(
+      ...Object.keys(json.compilerOptions?.paths ?? {}).map((key) =>
+        key.replace(/\*$/, ""),
+      ),
+    );
+    config =
+      typeof json.extends === "string" && json.extends.startsWith(".")
+        ? resolve(dirname(config), json.extends)
+        : undefined;
+  }
+  return found;
+}
+
+/**
+ * Every bare import in a changed file is a dependency of its own package: its package.json, and
+ * for the root and the root's workspaces (installed together) the root's and the workspaces' names.
+ */
+function dependencies(root: string, files: string[]): Check {
+  const members = new Set(workspaces(root).map((dir) => join(root, dir)));
+  const together = new Set([
+    ...declared(manifest(root)),
+    ...[...members].map((dir) => manifest(dir).name ?? ""),
+  ]);
+  const problems: string[] = [];
+  for (const file of files.filter((f) =>
+    /\.(ts|tsx|mts|cts|js|mjs|cjs)$/.test(f),
+  )) {
+    const pkg = packageOf(root, file);
+    const own = manifest(pkg);
+    const allowed = new Set([...declared(own), own.name ?? ""]);
+    if (pkg === root || members.has(pkg))
+      for (const n of together) allowed.add(n);
+    const alias = aliases(root, file);
+    for (const m of code(readFileSync(join(root, file), "utf8")).matchAll(
+      SPECIFIER,
+    )) {
+      const spec = (m[1] ?? m[2] ?? m[3] ?? m[4]) as string;
+      const name = packageName(spec);
+      if (
+        !name ||
+        allowed.has(name) ||
+        alias.some((a) => a && spec.startsWith(a))
+      )
+        continue;
+      problems.push(
+        `${file}: imports ${name}, which ${relative(root, join(pkg, "package.json"))} does not list (the package installs on its own in CI)`,
+      );
+    }
+  }
+  return {
+    name: "dependencies",
+    ok: problems.length === 0,
+    output: [...new Set(problems)].join("\n"),
+  };
+}
+
+/** Each touched package's own `typecheck` script, run in the package, as its CI job runs it. */
+function packageTypechecks(root: string, files: string[]): Check[] {
+  const packages = new Set(
+    files.map((file) => packageOf(root, file)).filter((pkg) => pkg !== root),
+  );
+  const results: Check[] = [];
+  for (const pkg of [...packages].sort()) {
+    if (!manifest(pkg).scripts?.typecheck) continue;
+    const run = spawn(["bun", "run", "typecheck"], pkg, {
+      NODE_OPTIONS: "--max-old-space-size=6144",
+    });
+    results.push({
+      name: `typecheck (${relative(root, pkg)})`,
+      ok: run.code === 0,
+      output: run.output.slice(-4000),
+    });
+  }
+  return results;
+}
+
+/** Format, lint, dependencies and types of what changed against `base`. */
 export function checks(root: string, base: string): Check[] {
   const changed = changes(root, base);
-  return [biome(root, changed.files), types(root, changed)];
+  return [
+    biome(root, changed.files),
+    dependencies(root, changed.files),
+    types(root, changed),
+    ...packageTypechecks(root, changed.files),
+  ];
 }
 
 if (import.meta.main) {
