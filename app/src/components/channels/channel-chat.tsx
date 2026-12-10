@@ -1360,7 +1360,7 @@ export function ChannelChat({
            */
           keptUntil: () => {
             const quiet = watchQuietRun({
-              ask: () => askRunLiveness(channel.id),
+              ask: (asked) => askRunLiveness(channel.id, asked),
               quietMs: quietRunPeriod.ms,
               // Going on the server with nothing heard here: followed by a join of its own below.
               silentAfter: SILENT_AFTER_ASKS,
@@ -2881,8 +2881,8 @@ export function ChannelChat({
            * its own (`carried-turn.ts`). This run's stream won't bring it, so the watch ends and the
            * turn follows that run below.
            */
-          ask: async () => {
-            const going = await askRunGoing(channel.id);
+          ask: async (asked) => {
+            const going = await askRunGoing(channel.id, asked);
             if (
               going.liveness === "live" &&
               going.runId &&
