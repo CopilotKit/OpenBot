@@ -5661,7 +5661,8 @@ var ROUTINES_SCREEN_TOOLS = {
   delete_check_in: {
     running: "Removing a check-in",
     done: "Removed a check-in"
-  }
+  },
+  run_check_in: { running: "Starting a look", done: "Started a look" }
 };
 var OWN_APP_NAMES = {
   "openbot-settings": "OpenBot settings"
@@ -6012,6 +6013,10 @@ var OWN_TOOLS = {
   openbot_morning_brief: {
     running: "Posting the morning brief",
     done: "Morning brief"
+  },
+  openbot_look_raised: {
+    running: "Posting what the look found",
+    done: "What the look found"
   },
   ...goalTools({
     create: "create_goal",
