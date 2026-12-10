@@ -99,21 +99,24 @@ const SCREENS: Record<string, Screen> = {
     check: async (page) => {
       const row = page.locator("[data-chief-of-staff-row]");
       expect(await row.getAttribute("href")).toBe("/settings/chief-of-staff");
-      // A row of the list: its words start where the section's title does, as every row's do.
+      // A row of the list: its card starts where the section's title does, and its words sit 16px
+      // inside the card's edge, as every row's do.
       const lefts = await page.evaluate(() =>
         [
           document.querySelector('[data-slot="page-section-title"]'),
+          document.querySelector('[data-slot="page-rows"]'),
           document.querySelector(
             '[data-chief-of-staff-row] [data-slot="item-title"]',
           ),
         ].map((element) =>
-          element ? Math.round(element.getBoundingClientRect().left) : null,
+          element ? element.getBoundingClientRect().left : null,
         ),
       );
       expect(lefts.every((left) => left !== null)).toBe(true);
-      expect(Math.abs((lefts[1] ?? 0) - (lefts[0] ?? 0))).toBeLessThanOrEqual(
-        1,
-      );
+      const [title = 0, card = 0, words = 0] = lefts as number[];
+      expect(Math.abs(card - title)).toBeLessThanOrEqual(1);
+      expect(words - card).toBeGreaterThanOrEqual(16);
+      expect(words - card).toBeLessThanOrEqual(18);
     },
   },
   "check-in-follows": {

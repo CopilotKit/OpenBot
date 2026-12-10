@@ -46,7 +46,7 @@ Four components make the frame. They compose in this order and nest no other way
 ```
 PageShell        the page: header (title, one-sentence description, action, backButton) then children
   PageSection    a group of unrelated decisions under a small label, a large gap above it
-    PageRows     the list: flat rows, no card, split by hairline dividers
+    PageRows     the list: rows in a card, split by hairline dividers
       Item       one row, size="sm", divided from its neighbours by <Separator />
     PageEmpty    what a section says when it has nothing to list
 ```
@@ -74,9 +74,9 @@ components above; a screen that sets its own is drifting.
 | Section → section | 48px | `PageSection` (`mt-12`) |
 | Label block → section content | 8px | `PageRows` / `PageEmpty` (`mt-2`) |
 | Controls stacked inside a section | 12px | the screen, with `gap-3` |
-| A row in `PageRows` | about 59px with a description, never under 48px | `PageRows` sets each row's `py-2` and `min-h-12` |
-| Row text → column edge | 0px: the text lines up with the label above | `PageRows` (`-mx-2`, rows `px-2`) |
-| Divider between rows | lined up with the rows' text | `PageRows`, on every horizontal `Separator` inside it |
+| A row in `PageRows` | about 60px with a description, never under 60px | `PageRows` sets each row's `py-3` and `min-h-15` |
+| Row text → card edge | 16px | `PageRows` (rows `px-4`) |
+| Divider between rows | 16px short of the card's sides, lined up with the rows' text | `PageRows`, on every horizontal `Separator` inside it |
 
 The 32px under the title is deliberately tighter than the 48px between sections: the title belongs
 to the page it introduces. Those `PageShell` selectors outrank the first child's own `mt-*`, so a
@@ -132,8 +132,8 @@ button.
 3. Group the page's decisions into `PageSection`s, each with a `title` and, where the grouping is not
    self-evident, a one-sentence `description`.
 4. Give each section one `PageRows`. Rows go inside it as `Item size="sm"`, with `<Separator />`
-   between them and none after the last. `PageRows` is a flat list with dividers, not a card and not
-   a stack of cards: gaps between rows are the wrong shape.
+   between them and none after the last. `PageRows` is one card of rows with dividers, not a stack of
+   cards: gaps between rows are the wrong shape.
 5. Read `admin/plugins/index.tsx` for the whole pattern end to end, and
    `admin/plugins/$key.tsx` or `admin/components/$name.tsx` for a screen with several sections and
    mixed row kinds.
@@ -275,7 +275,7 @@ is actually on screen. The root was once 15px, and every constant taken from the
 
 | Signal | What it means | Do instead |
 |--------|---------------|------------|
-| A hand-written `rounded-lg border border-border bg-card` div wrapping rows | A card around a list, which `PageRows` no longer draws | Use `PageRows` |
+| A hand-written `rounded-lg border border-border bg-card` div wrapping rows | A second card around a list, which `PageRows` already draws | Use `PageRows` |
 | Rows separated by `gap-*` instead of `<Separator />` | A stack of cards rather than one list of rows | `<Separator />` between rows, none after the last |
 | `ItemMedia variant="icon"` on rows whose icons are one per kind of setting | A tile that repeats the title, the look this layout dropped | No media; keep tiles for app marks and file kinds |
 | A page or section description of two or more sentences | A paragraph between the title and the rows | One sentence; the rest in `learnMore` |
