@@ -50,6 +50,15 @@ describe("management client", () => {
     expect(
       reply.commands.map((entry) => (entry as { kind: string }).kind),
     ).toEqual(["pause", "desired-state"]);
+    // It says it reads commands bound to its install, so the command names it, and the signed
+    // desired state carries the cut-over.
+    expect(service.bound).toEqual([true]);
+    expect(reply.commands).toContainEqual(
+      expect.objectContaining({ id: "c1", installId }),
+    );
+    expect(reply.commands).toContainEqual(
+      expect.objectContaining({ kind: "desired-state", boundCommands: true }),
+    );
     await client.result({
       commandId: "c1",
       ok: true,
