@@ -1017,7 +1017,9 @@ test("Settings: each Bot opens its Proactivity tab, says where it reports, and i
 
   // Every other row: Activity, the switch for all Bots, the morning brief, Schedule, Wakes when, where
   // pings go, instructions, learned, and Usage.
-  const activity = await view.findByText(/^3 looks today · 14 this week\./);
+  const activity = await view.findByText(
+    /^3 looks today and 14 looks this week\. See every look/,
+  );
   expect(activity.closest("a")?.getAttribute("href")).toBe(
     "/chief-of-staff/settings/activity",
   );
@@ -1056,10 +1058,10 @@ test("Settings: each Bot opens its Proactivity tab, says where it reports, and i
         ),
       ].map((fact) => fact.textContent),
     ).toEqual([
-      "Chief of Staff12 looks this week",
-      "Support2 looks this week",
-      "Woken by its schedule11 looks this week",
-      "Woken by app events3 looks this week",
+      "Chief of Staff12 looks this week.",
+      "Support2 looks this week.",
+      "Woken by its schedule11 looks this week.",
+      "Woken by app events3 looks this week.",
     ]),
   );
 });
@@ -1189,14 +1191,18 @@ test("Activity: every look with what woke it, what it read and its cost, and wha
     "held_back",
   ]);
   // An event checked and not woken: what it was, why not, and that it cost nothing.
+  const said = (row?: HTMLElement) =>
+    row?.querySelector("[data-slot=look-line]")?.textContent;
+  expect(said(rows[0])).toBe(
+    "Checked an event: Someone comments on GitHub. Cost no look.",
+  );
   // In plain words, never "github: issue_comment.created".
-  expect(rows[0]?.textContent).toContain("Someone comments on GitHub");
   expect(rows[0]?.textContent).not.toContain("issue_comment");
   expect(rows[0]?.textContent).toContain("It wasn't a customer complaint.");
-  expect(rows[0]?.textContent).toContain("No cost");
   // A look: what it read, by app, and its cost.
-  expect(rows[1]?.textContent).toContain("Read Gmail 12, Slack 3");
-  expect(rows[1]?.textContent).toContain("1 look");
+  expect(said(rows[1])).toBe(
+    "Looked on its schedule. Read 12 items from Gmail and 3 from Slack. Counted as 1 look.",
+  );
   const headings = [...view.container.querySelectorAll("section h2")].map(
     (heading) => heading.firstChild?.textContent,
   );
@@ -1210,6 +1216,105 @@ test("Activity: every look with what woke it, what it read and its cost, and wha
   expect(
     await view.findByText("Raised", { selector: "[data-slot=badge]" }),
   ).toBeTruthy();
+});
+
+/*
+ * FOUND IN THE END-TO-END TEST (Proactivity 2): a Look now row read "1 look, from Look now's", glued
+ * from pieces. Every wake kind, at one and at two, drawn on the Activity screen, reads as the one
+ * whole sentence it should (shared/proactivity-look-words.ts). The wording is what is under test.
+ */
+test("Activity: every wake kind, at one look and at two, reads as a whole sentence", async () => {
+  const reads = (count: number) => ({
+    total: count,
+    apps: [{ app: "Gmail", count }],
+  });
+  const kinds: [string, Partial<ProactivityLook>, string, string][] = [
+    [
+      "schedule",
+      {
+        wake: { source: "schedule", event: null, fromBots: [], inFlight: null },
+      },
+      "Looked on its schedule. Read 1 item from Gmail. Counted as 1 look.",
+      "Looked on its schedule. Read 2 items from Gmail. Counted as 2 looks.",
+    ],
+    [
+      "brief",
+      { wake: { source: "brief", event: null, fromBots: [], inFlight: null } },
+      "Looked for your morning brief. Read 1 item from Gmail. Counted as 1 look.",
+      "Looked for your morning brief. Read 2 items from Gmail. Counted as 2 looks.",
+    ],
+    [
+      "run_now",
+      {
+        runNow: true,
+        wake: { source: "run_now", event: null, fromBots: [], inFlight: null },
+      },
+      "Looked because you pressed Look now. Read 1 item from Gmail. Counted as 1 look for Look now, not a scheduled one.",
+      "Looked because you pressed Look now. Read 2 items from Gmail. Counted as 2 looks for Look now, not scheduled ones.",
+    ],
+    [
+      "event",
+      {
+        wake: {
+          source: "event",
+          event: { app: "Gmail", name: "A new email" },
+          fromBots: [],
+          inFlight: null,
+        } as unknown as ProactivityLook["wake"],
+      },
+      "Looked for an event in Gmail: A new email. Read 1 item from Gmail. Counted as 1 look.",
+      "Looked for an event in Gmail: A new email. Read 2 items from Gmail. Counted as 2 looks.",
+    ],
+    [
+      "bot_report",
+      {
+        wake: {
+          source: "bot_report",
+          event: null,
+          fromBots: [
+            { id: "sales", name: "Sales", avatarSeed: "s" },
+            { id: "support", name: "Support", avatarSeed: "t" },
+          ],
+          inFlight: null,
+        } as unknown as ProactivityLook["wake"],
+      },
+      "Looked because Sales and Support reported something. Read 1 item from Gmail. Counted as 1 look.",
+      "Looked because Sales and Support reported something. Read 2 items from Gmail. Counted as 2 looks.",
+    ],
+    [
+      "in_flight",
+      {
+        wake: {
+          source: "in_flight",
+          event: null,
+          fromBots: [],
+          inFlight: { title: "Draft the Q3 forecast" },
+        } as unknown as ProactivityLook["wake"],
+      },
+      "Looked because something under way changed: Draft the Q3 forecast. Read 1 item from Gmail. Counted as 1 look.",
+      "Looked because something under way changed: Draft the Q3 forecast. Read 2 items from Gmail. Counted as 2 looks.",
+    ],
+  ];
+  server.looks = kinds.flatMap(([kind, over]) =>
+    [1, 2].map((count) =>
+      look({
+        id: `${kind}_${count}`,
+        ...over,
+        looks: count,
+        reads: reads(count),
+      }),
+    ),
+  );
+  const { view } = drawn("/chief-of-staff/settings/activity");
+  await waitFor(() =>
+    expect(view.container.querySelectorAll("[data-row=look-row]").length).toBe(
+      kinds.length * 2,
+    ),
+  );
+  const lines = [
+    ...view.container.querySelectorAll("[data-slot=look-line]"),
+  ].map((line) => line.textContent);
+  expect(lines).toEqual(kinds.flatMap(([, , one, two]) => [one, two]));
 });
 
 test("Notifications keeps a row that opens the Chief of Staff's settings", async () => {

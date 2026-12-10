@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts and shared/chief-of-staff-schedule.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts and shared/proactivity-look-words.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -17,7 +17,7 @@ var __export = (target, all) => {
     });
 };
 
-// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/iso.js
+// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/iso.js
 var exports_iso = {};
 __export(exports_iso, {
   ZodISODate: () => ZodISODate,
@@ -186,7 +186,7 @@ var ARTIFACT_COMMENT_TOOL_DESCRIPTIONS = {
   ].join(" ")
 };
 
-// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/core.js
+// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/core.js
 var _a;
 function $constructor(name, initializer, params) {
   function init(inst, def) {
@@ -261,7 +261,7 @@ function config(newConfig) {
     Object.assign(globalConfig, newConfig);
   return globalConfig;
 }
-// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/util.js
+// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
   const numericValues = Object.values(entries).filter((v) => typeof v === "number");
   const values = Object.entries(entries).filter(([k, _]) => numericValues.indexOf(+k) === -1).map(([_, v]) => v);
@@ -693,7 +693,7 @@ function issue(...args) {
   return { ...iss };
 }
 
-// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/errors.js
+// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/errors.js
 var initializer = (inst, def) => {
   inst.name = "$ZodError";
   Object.defineProperty(inst, "_zod", {
@@ -762,7 +762,7 @@ function formatError(error, mapper = (issue) => issue.message) {
   return fieldErrors;
 }
 
-// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/parse.js
+// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/parse.js
 var _parse = (_Err) => (schema, value, _ctx, _params) => {
   const ctx = _ctx ? { ..._ctx, async: false } : { async: false };
   const result = schema._zod.run({ value, issues: [] }, ctx);
@@ -839,7 +839,7 @@ var _safeEncodeAsync = (_Err) => async (schema, value, _ctx) => {
 var _safeDecodeAsync = (_Err) => async (schema, value, _ctx) => {
   return _safeParseAsync(_Err)(schema, value, _ctx);
 };
-// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/regexes.js
+// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/regexes.js
 var cuid = /^[cC][0-9a-z]{6,}$/;
 var cuid2 = /^[0-9a-z]+$/;
 var ulid = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
@@ -896,7 +896,7 @@ var boolean = /^(?:true|false)$/i;
 var lowercase = /^[^A-Z]*$/;
 var uppercase = /^[^a-z]*$/;
 
-// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/checks.js
+// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/checks.js
 var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
   var _a;
   inst._zod ?? (inst._zod = {});
@@ -1285,7 +1285,7 @@ var $ZodCheckOverwrite = /* @__PURE__ */ $constructor("$ZodCheckOverwrite", (ins
   };
 });
 
-// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/doc.js
+// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/doc.js
 class Doc {
   constructor(args = []) {
     this.content = [];
@@ -1323,14 +1323,14 @@ class Doc {
   }
 }
 
-// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/versions.js
+// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/versions.js
 var version = {
   major: 4,
   minor: 4,
   patch: 3
 };
 
-// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/schemas.js
+// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/schemas.js
 var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
   var _a;
   inst ?? (inst = {});
@@ -2716,7 +2716,7 @@ function handleRefineResult(result, payload, input, inst) {
     payload.issues.push(issue(_iss));
   }
 }
-// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/locales/en.js
+// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/locales/en.js
 var error = () => {
   const Sizable = {
     string: { unit: "characters", verb: "to have" },
@@ -2826,7 +2826,7 @@ function en_default() {
     localeError: error()
   };
 }
-// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/registries.js
+// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/registries.js
 var _a2;
 var $output = Symbol("ZodOutput");
 var $input = Symbol("ZodInput");
@@ -2876,7 +2876,7 @@ function registry() {
 }
 (_a2 = globalThis).__zod_globalRegistry ?? (_a2.__zod_globalRegistry = registry());
 var globalRegistry = globalThis.__zod_globalRegistry;
-// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/api.js
+// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/api.js
 function _string(Class, params) {
   return new Class({
     type: "string",
@@ -3325,7 +3325,7 @@ function _check(fn, params) {
   ch._zod.check = fn;
   return ch;
 }
-// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/to-json-schema.js
+// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/to-json-schema.js
 function initializeContext(params) {
   let target = params?.target ?? "draft-2020-12";
   if (target === "draft-4")
@@ -3677,7 +3677,7 @@ var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) =
   extractDefs(ctx, schema);
   return finalize(ctx, schema);
 };
-// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/json-schema-processors.js
+// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/json-schema-processors.js
 var formatMap = {
   guid: "uuid",
   url: "uri",
@@ -3996,7 +3996,7 @@ var optionalProcessor = (schema, ctx, _json, params) => {
   const seen = ctx.seen.get(schema);
   seen.ref = def.innerType;
 };
-// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/iso.js
+// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/iso.js
 var ZodISODateTime = /* @__PURE__ */ $constructor("ZodISODateTime", (inst, def) => {
   $ZodISODateTime.init(inst, def);
   ZodStringFormat.init(inst, def);
@@ -4026,7 +4026,7 @@ function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
 
-// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/errors.js
+// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/errors.js
 var initializer2 = (inst, issues) => {
   $ZodError.init(inst, issues);
   inst.name = "ZodError";
@@ -4060,7 +4060,7 @@ var ZodRealError = /* @__PURE__ */ $constructor("ZodError", initializer2, {
   Parent: Error
 });
 
-// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/parse.js
+// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/parse.js
 var parse3 = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync2 = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse2 = /* @__PURE__ */ _safeParse(ZodRealError);
@@ -4074,7 +4074,7 @@ var safeDecode = /* @__PURE__ */ _safeDecode(ZodRealError);
 var safeEncodeAsync = /* @__PURE__ */ _safeEncodeAsync(ZodRealError);
 var safeDecodeAsync = /* @__PURE__ */ _safeDecodeAsync(ZodRealError);
 
-// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/schemas.js
+// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/schemas.js
 var _installedGroups = /* @__PURE__ */ new WeakMap;
 function _installLazyMethods(inst, group, methods) {
   const proto = Object.getPrototypeOf(inst);
@@ -4872,7 +4872,7 @@ function refine(fn, _params = {}) {
 function superRefine(fn, params) {
   return _superRefine(fn, params);
 }
-// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/external.js
+// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/external.js
 config(en_default());
 var ARTIFACT_EXPORT_FORMATS = [
   "pdf",
@@ -5905,6 +5905,10 @@ var OWN_TOOLS = {
     running: "Reading what your Bots found",
     done: "Read what your Bots found"
   },
+  openbot_read_in_flight: {
+    running: "Reading what's under way",
+    done: "Read what's under way"
+  },
   [DELEGATE_TOOL]: { running: "Starting a task", done: "Started a task" },
   [FOLLOW_UP_TOOL]: {
     running: "Telling a task more",
@@ -6526,6 +6530,78 @@ function scheduleChoiceLabel(minutes) {
   const label = CHIEF_OF_STAFF_SCHEDULES.find((schedule) => schedule.minutes === minutes)?.label ?? `Every ${minutes} minutes`;
   return minutes === CHIEF_OF_STAFF_DEFAULT.intervalMinutes ? `${label} (default)` : label;
 }
+function namesWords(names) {
+  if (names.length <= 1)
+    return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+function looksCount(count) {
+  if (count === 0)
+    return "No looks";
+  return count === 1 ? "1 look" : `${count} looks`;
+}
+var pressed = (look) => look.chiefOfStaff === false ? "Run now" : "Look now";
+function eventPhrase(event) {
+  const words = eventWords(event.app, event.name);
+  const app = appName(event.app);
+  return words.includes(app) ? `an event: ${words}` : `an event in ${app}: ${words}`;
+}
+function lookWakeSentence(look) {
+  const { wake } = look;
+  if (look.kind === "event_check")
+    return wake.event ? `Checked ${eventPhrase(wake.event)}.` : "Checked an event in one of your apps.";
+  switch (wake.source) {
+    case "schedule":
+      return "Looked on its schedule.";
+    case "brief":
+      return "Looked for your morning brief.";
+    case "run_now":
+      return `Looked because you pressed ${pressed(look)}.`;
+    case "event":
+      return wake.event ? `Looked for ${eventPhrase(wake.event)}.` : "Looked for an event in one of your apps.";
+    case "bot_report": {
+      const names = (wake.fromBots ?? []).map((bot) => bot.name);
+      return names.length > 0 ? `Looked because ${namesWords(names)} reported something.` : "Looked because a Bot reported something.";
+    }
+    case "in_flight": {
+      const title = wake.inFlight?.title?.trim();
+      return title ? `Looked because something under way changed: ${title}.` : "Looked because something under way changed.";
+    }
+    default:
+      return "Looked.";
+  }
+}
+var items = (count) => count === 1 ? "1 item" : `${count} items`;
+function lookReadSentence(look) {
+  if (look.kind === "event_check")
+    return null;
+  const { reads } = look;
+  if (reads.apps.length > 0) {
+    const [first, ...rest] = reads.apps;
+    const parts = [
+      `${items(first?.count ?? 0)} from ${first?.app ?? ""}`,
+      ...rest.map((app) => `${app.count} from ${app.app}`)
+    ];
+    return `Read ${namesWords(parts)}.`;
+  }
+  return reads.total > 0 ? `Read ${items(reads.total)}.` : null;
+}
+function lookCostSentence(look) {
+  if (look.round && !look.round.lead)
+    return "Cost no look. It was part of its Chief of Staff's round.";
+  if (look.looks === 0)
+    return "Cost no look.";
+  if (look.runNow)
+    return look.looks === 1 ? `Counted as 1 look for ${pressed(look)}, not a scheduled one.` : `Counted as ${look.looks} looks for ${pressed(look)}, not scheduled ones.`;
+  return `Counted as ${looksCount(look.looks).toLowerCase()}.`;
+}
+function lookSentences(look) {
+  return [
+    lookWakeSentence(look),
+    lookReadSentence(look),
+    lookCostSentence(look)
+  ].filter(Boolean).join(" ");
+}
 export {
   CHIEF_OF_STAFF_DEFAULT,
   CHIEF_OF_STAFF_DEFAULT_WORDS,
@@ -6535,6 +6611,8 @@ export {
   appName,
   eventName,
   eventWords,
+  lookSentences,
+  lookWakeSentence,
   readAnotherAccountPrompt,
   readConnectPrompt,
   readLiveCheckIn,

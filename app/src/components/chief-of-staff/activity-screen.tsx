@@ -1,4 +1,4 @@
-import { eventWords } from "@openbot/shared/event-name";
+import { lookSentences } from "@openbot/shared/proactivity-look-words";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
@@ -42,52 +42,6 @@ import { queryClient } from "@/query-client";
 import { BACK_TO_SETTINGS } from "./page-frame";
 
 const EVERY_BOT = "every";
-
-/** What woke a look, in plain words. A kind this app doesn't know yet is said as "Woke". */
-export function wakeWords(look: Look): string {
-  const { wake } = look;
-  switch (wake.source) {
-    case "schedule":
-      return "On its schedule";
-    case "brief":
-      return "Morning brief";
-    case "run_now":
-      return "Look now";
-    case "event":
-      // In plain words, which name its app: "A new email arrives in Gmail", never
-      // "github: issue_comment.created".
-      return wake.event
-        ? eventWords(wake.event.app, wake.event.name)
-        : "An app event";
-    case "bot_report":
-      return wake.fromBots?.length
-        ? `A report from ${wake.fromBots.map((bot) => bot.name).join(", ")}`
-        : "A Bot's report";
-    case "in_flight":
-      return wake.inFlight?.title
-        ? `Something under way changed: ${wake.inFlight.title}`
-        : "Something under way changed";
-    default:
-      return "Woke";
-  }
-}
-
-/** What a look read, by app, most first: "Read Gmail 12, Slack 3", or that it read nothing. */
-export function readWords(look: Look): string | null {
-  if (look.kind === "event_check") return null;
-  const { reads } = look;
-  if (reads.apps.length > 0)
-    return `Read ${reads.apps.map((app) => `${app.app} ${app.count}`).join(", ")}`;
-  return reads.total > 0 ? `Read ${reads.total}` : null;
-}
-
-/** What it cost: a look of the allowance, nothing in its Chief of Staff's round, or nothing at all. */
-export function costWords(look: Look): string {
-  if (look.looks > 0) return look.runNow ? "1 look, from Look now's" : "1 look";
-  if (look.round && !look.round.lead)
-    return "No cost: in its Chief of Staff's round";
-  return "No cost";
-}
 
 /** How a look ended, as its badge says it, and the badge's tone. */
 export function outcomeOf(look: Look): {
@@ -170,7 +124,7 @@ export function ChiefOfStaffActivityScreen() {
         ) : null
       }
       backButton={BACK_TO_SETTINGS}
-      description="Every look in the last 30 days: what woke it, what it read, how it ended and what it cost."
+      description="See every look from the last 30 days: what woke it, what it read, how it ended and what it cost."
       title="Activity"
     >
       {activity.isPending ? null : activity.error ? (
@@ -230,17 +184,12 @@ export function ChiefOfStaffActivityScreen() {
 }
 
 /**
- * One look: whose, how it ended, and under it what woke it, what it read, what it cost and when. A
- * look that was skipped, couldn't finish or wasn't woken says why, in the server's sentence.
+ * One look: whose, how it ended, and under it when, then what woke it, what it read and what it cost,
+ * each a whole sentence (`lookSentences`, shared/proactivity-look-words.ts). A look that was skipped,
+ * couldn't finish or wasn't woken says why, in the server's sentence.
  */
 function LookRow({ look }: { look: Look }) {
   const outcome = outcomeOf(look);
-  const line = [
-    wakeWords(look),
-    readWords(look),
-    costWords(look),
-    relativeTime(look.startedAt),
-  ].filter(Boolean);
   return (
     <Item
       data-look-kind={look.kind}
@@ -260,8 +209,10 @@ function LookRow({ look }: { look: Look }) {
         <ItemTitle>
           <span className="truncate">{look.bot.name}</span>
         </ItemTitle>
-        <ItemDescription className="line-clamp-2">
-          {line.join(" · ")}
+        <ItemDescription>
+          <span data-slot="look-when">{relativeTime(look.startedAt)}</span>
+          {" · "}
+          <span data-slot="look-line">{lookSentences(look)}</span>
           {look.outcome.why ? (
             <span className="block">{look.outcome.why}</span>
           ) : null}

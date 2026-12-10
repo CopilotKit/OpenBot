@@ -459,16 +459,17 @@ describe("a Bot's Proactivity at a phone's size", () => {
       "ProactivityActivityPageExample",
     ).looks;
     expect(looks.map((look) => wakeWords(look.wake))).toEqual([
-      "On its schedule",
-      "On its schedule",
-      "A new email arrives in Gmail",
+      "Looked on its schedule.",
+      "Looked on its schedule.",
+      "Looked for an event: A new email arrives in Gmail.",
     ]);
     expect(looks.map((look) => lookLine(look).description)).toEqual([
-      "Raised 1 · 1 look",
+      // Whole sentences, the web app's own (shared/proactivity-look-words.ts).
+      "Looked on its schedule. Counted as 1 look. Raised 1 thing.",
       // A Bot's look in the Chief of Staff's round costs nothing more.
-      "Raised 3 · Read Gmail 5, Google Calendar 2 · No cost",
+      "Looked on its schedule. Read 5 items from Gmail and 2 from Google Calendar. Cost no look. It was part of its Chief of Staff's round. Raised 3 things.",
       // An event checked and not woken says what it was and why, and cost nothing.
-      `From Acme: Our holiday hours · It didn't match "Only if it's a customer complaint". · No cost`,
+      `Checked an event: A new email arrives in Gmail. Cost no look. It was "From Acme: Our holiday hours". It didn't match "Only if it's a customer complaint".`,
     ]);
   });
 
@@ -493,8 +494,10 @@ describe("a Bot's Proactivity at a phone's size", () => {
       looks: 0,
       heldBack: [],
     };
-    expect(wakeWords(look.wake)).toBe("Woken");
-    expect(lookLine(look).description).toBe("Looked · 4 reads · No cost");
+    expect(wakeWords(look.wake)).toBe("Looked.");
+    expect(lookLine(look).description).toBe(
+      "Looked. Read 4 items. Cost no look.",
+    );
     expect(
       wakeUpLine({
         eventName: " ",
