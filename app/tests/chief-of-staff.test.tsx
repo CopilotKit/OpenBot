@@ -141,6 +141,7 @@ type SeesMore = Partial<{
   paused: boolean;
   hasLooked: boolean;
   builtIn: boolean;
+  builtInBotId: string | null;
 }>;
 
 /**
@@ -153,6 +154,8 @@ const SEES_MORE: typeof CHIEF & SeesMore = {
   paused: false,
   hasLooked: true,
   builtIn: true,
+  // OpenBot's own Bot for the role, named whichever Bot holds it.
+  builtInBotId: "cos",
 };
 
 const APPS = [
@@ -1394,12 +1397,48 @@ test("Settings: any of the person's own Bots can be the Chief of Staff, and Open
     ).toBe("Sales"),
   );
 
+  // While Sales holds the role, OpenBot's own Bot is still offered once, as OpenBot's own, never also
+  // by its name. Red before: it was listed twice, "OpenBot's own" and "Chief of Staff".
   await user.click(
     view.getByRole("combobox", { name: "Which Bot is your Chief of Staff" }),
   );
-  await user.click(await view.findByRole("option", { name: "OpenBot's own" }));
+  await view.findByRole("option", { name: "OpenBot's own" });
+  expect(
+    view.getAllByRole("option").map((option) => option.textContent),
+  ).toEqual(["OpenBot's own", "Sales"]);
+  await user.click(view.getByRole("option", { name: "OpenBot's own" }));
   await waitFor(() => expect(writes).toHaveLength(2));
   expect(writes[1]?.body).toEqual({ botId: null });
+  await waitFor(() =>
+    expect(
+      view.getByRole("combobox", { name: "Which Bot is your Chief of Staff" })
+        .textContent,
+    ).toBe("OpenBot's own"),
+  );
+  // And after switching back: each Bot once.
+  await user.click(
+    view.getByRole("combobox", { name: "Which Bot is your Chief of Staff" }),
+  );
+  await view.findByRole("option", { name: "Sales" });
+  expect(
+    view.getAllByRole("option").map((option) => option.textContent),
+  ).toEqual(["OpenBot's own", "Sales"]);
+});
+
+test("Settings: a server from before it named OpenBot's own Bot still offers it once while it holds the role", async () => {
+  const { builtInBotId: _named, ...older } = SEES_MORE;
+  server.state = { chiefOfStaff: older, off: null };
+  const { view } = drawn("/chief-of-staff/settings");
+  const user = userEvent.setup({ document });
+  await user.click(
+    await view.findByRole("combobox", {
+      name: "Which Bot is your Chief of Staff",
+    }),
+  );
+  await view.findByRole("option", { name: "Sales" });
+  expect(
+    view.getAllByRole("option").map((option) => option.textContent),
+  ).toEqual(["OpenBot's own", "Sales"]);
 });
 
 test("a server from before the Chief of Staff read apps shows no apps, Pause or Bot chooser, and asks for none", async () => {

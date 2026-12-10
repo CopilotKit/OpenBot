@@ -171,6 +171,16 @@ export function ChooseBotSection({
 }
 
 /**
+ * Whether a Bot is the one OpenBot made for the role: listed once, as "OpenBot's own", never again by
+ * its name among the person's Bots. The server names it whether it holds the role or is kept while
+ * another Bot does (`builtInBotId`); a server from before that names it only while it holds the role.
+ */
+export function isOpenBotsOwn(chiefOfStaff: Configured, botId: string) {
+  if (chiefOfStaff.builtInBotId) return botId === chiefOfStaff.builtInBotId;
+  return chiefOfStaff.builtIn !== false && botId === chiefOfStaff.botId;
+}
+
+/**
  * The Bot chooser as one row, for a section that holds other rows too (the settings screen's How it
  * works). Its failure is said in the row, under its description.
  */
@@ -188,10 +198,7 @@ export function ChooseBotRow({
   const shown = choose.isPending ? (choose.variables ?? BUILT_IN) : saved;
   const own = (bots.data ?? []).filter(
     (bot) =>
-      bot.mine &&
-      !bot.systemOwned &&
-      // The built-in Chief of Staff is "OpenBot's own", not a Bot of theirs to pick.
-      !(chiefOfStaff.builtIn !== false && bot.id === chiefOfStaff.botId),
+      bot.mine && !bot.systemOwned && !isOpenBotsOwn(chiefOfStaff, bot.id),
   );
   const items = [
     { value: BUILT_IN, label: OPENBOT_OWN },

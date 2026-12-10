@@ -46,4 +46,9 @@ export interface ChiefOfStaff {
   hasLooked?: boolean;
   /** True when it is the Bot OpenBot made for the role, false when the person chose one of their own Bots, a connected one included. Absent from a server that predates it. */
   builtIn?: boolean;
+  /**
+   * The Bot OpenBot made for the role, whether it holds the role now or is kept while another of the person's Bots does. A picker of which Bot is the Chief of Staff lists it once, as OpenBot's own, never again among the person's Bots. Null when there is none. Absent from a server that predates it.
+   * @nullable
+   */
+  builtInBotId?: string | null;
 }
