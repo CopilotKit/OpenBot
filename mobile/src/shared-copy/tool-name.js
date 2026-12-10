@@ -6094,6 +6094,10 @@ var OWN_TOOLS = {
     running: "Posting what the look found",
     done: "What the look found"
   },
+  openbot_read_in_flight: {
+    running: "Reading what's in flight",
+    done: "Read what's in flight"
+  },
   ...goalTools({
     create: "create_goal",
     list: "list_goals",

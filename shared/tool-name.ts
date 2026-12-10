@@ -1894,6 +1894,11 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     running: "Posting what the look found",
     done: "What the look found",
   },
+  // What is in flight for the person: tasks, approvals, hand-offs, failed checks and broken apps.
+  openbot_read_in_flight: {
+    running: "Reading what's in flight",
+    done: "Read what's in flight",
+  },
 
   // Goals. The `*_responsibility` names are what a goal's tools were called before they said goal,
   // kept so the steps in a conversation recorded then still read as words.
