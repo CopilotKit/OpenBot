@@ -1030,6 +1030,9 @@ jobs:
       # This shard's own durations, which the run wrote over the engine's record: download every
       # shard's and merge them to refresh it (scripts/browser-timings.ts).
       - if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          CI_STEP: diagnostic
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-timings-${{ env.BROWSER_ENGINE }}-${{ matrix.shard }}
