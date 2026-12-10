@@ -50,7 +50,7 @@ const parameters = z.object({
   fromItems: z.array(z.string()).optional(),
   /**
    * How soon it needs the person (OpenBot PR 3288): `now` pushes within a minute and is listed first,
-   * `today` (or none) waits for the next ping and the morning brief. A newer server may send a speed
+   * `today` (or none) is never pushed and waits for the morning brief. A newer server may send a speed
    * this app doesn't know, which reads as today.
    */
   speed: z.string().optional(),

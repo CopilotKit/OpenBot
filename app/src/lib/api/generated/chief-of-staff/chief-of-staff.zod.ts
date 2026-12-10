@@ -1439,7 +1439,7 @@ export const ListChiefOfStaffClosedItemsResponse = zod.object({
                 .string()
                 .optional()
                 .describe(
-                  "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today waits for the next ping and the morning brief. A server from before speeds leaves it out; read that as today.",
+                  "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today is never pushed and waits for the morning brief. A server from before speeds leaves it out; read that as today.",
                 ),
             })
             .describe(

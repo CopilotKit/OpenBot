@@ -1268,7 +1268,7 @@ export const ListTaskListEntriesResponse = zod.object({
           speed: zod
             .string()
             .describe(
-              "How soon it matters. now is a decision or risk that can't wait for the next brief: it is pushed within a minute. today is everything else: it waits for the next ping and the morning brief. A Bot says it with `suggest_next_step`'s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.",
+              "How soon it matters. now is a decision or risk that can't wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`'s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.",
             ),
           rank: zod
             .int()
@@ -1472,7 +1472,7 @@ export const KeepTaskOpenResponse = zod
     speed: zod
       .string()
       .describe(
-        "How soon it matters. now is a decision or risk that can't wait for the next brief: it is pushed within a minute. today is everything else: it waits for the next ping and the morning brief. A Bot says it with `suggest_next_step`'s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.",
+        "How soon it matters. now is a decision or risk that can't wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`'s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.",
       ),
     rank: zod
       .int()
@@ -1881,7 +1881,7 @@ export const GetMorningBriefResponse = zod
             speed: zod
               .string()
               .describe(
-                "How soon it matters. now is a decision or risk that can't wait for the next brief: it is pushed within a minute. today is everything else: it waits for the next ping and the morning brief. A Bot says it with `suggest_next_step`'s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.",
+                "How soon it matters. now is a decision or risk that can't wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`'s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.",
               ),
             bots: zod
               .array(
@@ -1937,7 +1937,7 @@ export const GetMorningBriefResponse = zod
                     speed: zod
                       .string()
                       .describe(
-                        "How soon it matters. now is a decision or risk that can't wait for the next brief: it is pushed within a minute. today is everything else: it waits for the next ping and the morning brief. A Bot says it with `suggest_next_step`'s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.",
+                        "How soon it matters. now is a decision or risk that can't wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`'s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.",
                       ),
                     rank: zod
                       .int()
@@ -2082,7 +2082,7 @@ export const GetMorningBriefResponse = zod
             speed: zod
               .string()
               .describe(
-                "How soon it matters. now is a decision or risk that can't wait for the next brief: it is pushed within a minute. today is everything else: it waits for the next ping and the morning brief. A Bot says it with `suggest_next_step`'s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.",
+                "How soon it matters. now is a decision or risk that can't wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`'s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.",
               ),
             bots: zod
               .array(
@@ -2138,7 +2138,7 @@ export const GetMorningBriefResponse = zod
                     speed: zod
                       .string()
                       .describe(
-                        "How soon it matters. now is a decision or risk that can't wait for the next brief: it is pushed within a minute. today is everything else: it waits for the next ping and the morning brief. A Bot says it with `suggest_next_step`'s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.",
+                        "How soon it matters. now is a decision or risk that can't wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`'s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.",
                       ),
                     rank: zod
                       .int()

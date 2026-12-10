@@ -13,7 +13,7 @@
 # wait for the next brief, `today` for everything else. A Bot says it with the optional `speed`
 # argument of `suggest_next_step`, offered to every Bot, built-in or connected over AG-UI; left
 # out, it is `today`. Only a `now` item is pushed at once, within a minute, to the person's phones,
-# browsers and chat apps; a `today` item waits for the next ping and the morning brief. A `now` item
+# browsers and chat apps; a `today` item is never pushed and waits for the morning brief. A `now` item
 # a covered Bot raises also wakes the person's Chief of Staff at once.
 #
 # DONE. Only the person marks a task done. A Bot may say a task looks finished: the entry says so
@@ -342,7 +342,7 @@ components:
       description: >-
         How soon it matters. now is a decision or risk that can't wait for the
         next brief: it is pushed within a minute. today is everything else: it
-        waits for the next ping and the morning brief. A Bot says it with
+        is never pushed and waits for the morning brief. A Bot says it with
         `suggest_next_step`'s optional `speed`; left out, today. Approvals and
         questions a run is stopped on are now; the rest are today.
     TaskListEntryKind:
