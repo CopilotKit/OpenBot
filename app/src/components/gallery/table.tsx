@@ -200,7 +200,8 @@ export function DataTable(props: Record<string, unknown>) {
                       className={
                         sort?.column === index
                           ? undefined
-                          : "opacity-0 transition-opacity group-hover/sort:opacity-100 group-focus-visible/sort:opacity-100"
+                          : // Shown on hover or focus where there is hover; always on a touch screen.
+                            "transition-opacity motion-reduce:transition-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/sort:opacity-100 [@media(hover:hover)]:group-focus-visible/sort:opacity-100"
                       }
                     >
                       {sort?.column === index
