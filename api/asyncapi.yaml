@@ -2205,7 +2205,10 @@ components:
             recommends for the refusal's category: the app draws a note above
             what the Bot says next, "Claude Opus 5.5 couldn't answer this, so
             Claude Opus 4.8 answered instead.", and draws it again when the
-            conversation's events are replayed.
+            conversation's events are replayed. Sent once, when the
+            conversation moves: with `forConversation` true, later messages
+            stay on the new model until the person picks a model, and the
+            note says so.
           examples:
             - openbot.reconnecting
             - openbot.reconnected
@@ -2219,7 +2222,9 @@ components:
             `openbot.model-fallback`, an object with `from` (the model that
             declined), `to` (the model the turn is tried again on) and,
             where the provider named one, `category` (its word for why, such
-            as `cyber` or `bio`).
+            as `cyber` or `bio`), and `forConversation` (true when the
+            conversation's later messages stay on `to` until the person picks
+            a model; absent from an OpenBot that moves only the one turn).
           examples:
             - attempt: 1
               attempts: 4
@@ -2228,6 +2233,7 @@ components:
             - from: claude-opus-5-5
               to: claude-opus-4-8
               category: cyber
+              forConversation: true
         metadata:
           type: object
           properties:
