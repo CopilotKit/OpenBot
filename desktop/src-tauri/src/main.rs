@@ -10983,6 +10983,21 @@ fn gather_troubleshooting_logs<R: tauri::Runtime>(
     }
     let home = logging::home_folder();
     let folder = logging::folder(app).ok();
+    // The installation this session holds, or the one whose containers it raised before a refused
+    // Start: its stamp names the release, and a refusing server wrote its sentence in its folder.
+    let root = {
+        let shell = app.state::<Shell>();
+        let root = shell.root.lock().unwrap().clone();
+        let root = root.or_else(|| {
+            shell.containers.lock().unwrap().as_ref().map(|owned| owned.root.clone())
+        });
+        root.or_else(|| shell.selected_root.lock().unwrap().clone())
+    };
+    let release = root
+        .as_deref()
+        .and_then(deployment::installed)
+        .map(|installed| installed.version);
+    let refusal = root.as_deref().and_then(stack::refusal_written);
     // The engine the back end runs on; before setup has chosen one, whichever is answering.
     let engine: troubleshooting::Ask<engine::Address> = Box::new(|deadline| {
         if let Some(address) = local_eval::engine_in_use() {
@@ -11000,6 +11015,9 @@ fn gather_troubleshooting_logs<R: tauri::Runtime>(
         Box::new(move |deadline| {
             let shell = app.state::<Shell>();
             let root = shell.root.lock().unwrap().clone();
+            let root = root.or_else(|| {
+                shell.containers.lock().unwrap().as_ref().map(|owned| owned.root.clone())
+            });
             let address = shell
                 .containers
                 .lock()
@@ -11021,15 +11039,19 @@ fn gather_troubleshooting_logs<R: tauri::Runtime>(
             }
         })
     };
-    let text = troubleshooting::gather(troubleshooting::Sources {
-        desktop: desktop_description(app),
-        failure,
-        log_folder: folder.as_deref(),
-        home: home.as_deref(),
-        engine,
-        server_log,
-        limit: troubleshooting_limit(),
-    });
+    let text = troubleshooting::gather_with(
+        troubleshooting::Sources {
+            desktop: desktop_description(app),
+            failure,
+            log_folder: folder.as_deref(),
+            home: home.as_deref(),
+            engine,
+            server_log,
+            limit: troubleshooting_limit(),
+        },
+        release,
+        refusal,
+    );
     log::info!("[logs] gathered troubleshooting logs");
     text
 }

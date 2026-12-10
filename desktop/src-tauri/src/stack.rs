@@ -3952,7 +3952,7 @@ pub fn forget_refusal(engine: &Address, root: &Path) {
 }
 
 /// The sentence the server wrote to [`REFUSAL_FILE`] when it refused to start, if it did.
-fn refusal_written(root: &Path) -> Option<String> {
+pub fn refusal_written(root: &Path) -> Option<String> {
     let said = std::fs::read_to_string(root.join(".openbot").join(REFUSAL_FILE)).ok()?;
     let said = said.trim();
     (!said.is_empty()).then(|| said.to_owned())
