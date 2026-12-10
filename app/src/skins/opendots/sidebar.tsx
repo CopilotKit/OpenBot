@@ -38,7 +38,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/search-input";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { groupRoster } from "@/lib/agents/roster";
 import {
@@ -473,10 +473,10 @@ function RecentChats({
       </NavLabel>
       {searching ? (
         <div className="mb-2 px-1">
-          <Input
+          <SearchInput
             aria-label="Search conversations"
             autoFocus
-            className="h-8 rounded-[9px] bg-background text-[13px]"
+            className="h-8 rounded-[9px] bg-background [&>input]:h-full max-md:[&>input]:text-[13px]"
             onChange={(event) => setSearch(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Escape") closeSearch();

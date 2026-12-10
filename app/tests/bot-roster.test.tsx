@@ -594,7 +594,7 @@ test("a search asks the server and finds a Bot past the first page", async () =>
   const person = userEvent.setup({ document });
   await view.findByText("Shared 029");
   expect(view.queryByText("Needle")).toBeNull();
-  const box = () => view.getByRole("textbox", { name: "Search Bots" });
+  const box = () => view.getByRole("searchbox", { name: "Search Bots" });
   await person.type(box(), "needle");
   expect(await view.findByText("Needle")).toBeTruthy();
   // The hidden Bot it found, under Hidden, where a person who hid it looks.
@@ -832,7 +832,7 @@ test("the search lists the Bots that match, then the conversations that match wi
   const view = draw();
   const person = userEvent.setup({ document });
   await view.findByText("Research");
-  const box = () => view.getByRole("textbox", { name: "Search Bots" });
+  const box = () => view.getByRole("searchbox", { name: "Search Bots" });
   expect(box().getAttribute("placeholder")).toBe(
     "Search Bots and conversations",
   );
@@ -891,7 +891,7 @@ test("a conversation that matches when no Bot does is listed, and No matches is 
   const view = draw();
   const person = userEvent.setup({ document });
   await view.findByText("Finance Ops");
-  const box = () => view.getByRole("textbox", { name: "Search Bots" });
+  const box = () => view.getByRole("searchbox", { name: "Search Bots" });
   await person.type(box(), "acme");
   const row = await view.findByRole("link", { name: /Hardware budget/ });
   // Its Bot, and where the search was found in it.
@@ -915,7 +915,7 @@ test("where the server doesn't offer it, the search finds Bots alone and asks fo
   const view = draw();
   const person = userEvent.setup({ document });
   await view.findByText("Finance Ops");
-  const box = () => view.getByRole("textbox", { name: "Search Bots" });
+  const box = () => view.getByRole("searchbox", { name: "Search Bots" });
   expect(box().getAttribute("placeholder")).toBe("Search by name");
   await person.type(box(), "finance");
   await waitFor(() =>
