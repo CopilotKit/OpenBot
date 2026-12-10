@@ -19,6 +19,7 @@ import {
   CoverageRows,
   ProactivityOffNotice,
   ScheduleRow,
+  TimeZoneNotice,
 } from "../src/chief-of-staff";
 import {
   EmptyState,
@@ -285,6 +286,19 @@ function BriefAndApps({ off }: { off: string | null }) {
               }
             />
           </Rows>
+          <TimeZoneNotice
+            kept={brief.timeZone}
+            disabled={locked}
+            onUpdate={(timeZone) =>
+              void action.run("timeZone", async () => {
+                await updateMorningBriefSettings(ORGANIZATION_ID, ME, {
+                  timeZone,
+                });
+                await briefLoad.refresh();
+                readAgain(KINDS.needsYou);
+              })
+            }
+          />
         </Section>
       ) : null}
       {apps ? (

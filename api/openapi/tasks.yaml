@@ -214,10 +214,10 @@ paths:
       operationId: updateMorningBriefSettings
       summary: Change a person's morning brief
       description: >-
-        Turn the morning brief on or off, or move it to another local time.
-        Only the fields sent change. A new time takes effect from the next
-        workday that hasn't had its brief yet: moving it later on a day that
-        was already briefed doesn't brief again.
+        Turn the morning brief on or off, move it to another local time, or
+        change the person's own time zone. Only the fields sent change. A new
+        time takes effect from the next workday that hasn't had its brief yet:
+        moving it later on a day that was already briefed doesn't brief again.
       security:
         - webSession: []
         - appOAuth: [check-ins:write]
@@ -608,6 +608,15 @@ components:
           type: string
           pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
           description: The local time to brief at, 24-hour HH:MM.
+        timeZone:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: >-
+            The person's own IANA time zone (America/Los_Angeles), the one the brief and every run
+            no app starts are read in. OpenBot keeps the zone of the first device a person uses and
+            never changes it from another device on its own: this is how the person changes it.
+            One OpenBot doesn't know is refused.
     MorningBriefEntry:
       type: object
       description: One entry a brief named, as it was then and as it stands now.

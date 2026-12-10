@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts and shared/proactivity-look-words.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts and shared/person-time-zone.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -6660,6 +6660,64 @@ function lookSentences(look) {
     lookCostSentence(look)
   ].filter(Boolean).join(" ");
 }
+var MAX_TIME_ZONE_LENGTH = 64;
+var IANA_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/;
+function personTimeZone(value) {
+  if (typeof value !== "string")
+    return;
+  const zone = value.trim();
+  if (zone.length === 0 || zone.length > MAX_TIME_ZONE_LENGTH || !IANA_NAME.test(zone))
+    return;
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: zone
+    }).resolvedOptions().timeZone;
+  } catch {
+    return;
+  }
+}
+function offsetAt(zone, at) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit"
+  }).formatToParts(at);
+  const get = (type) => Number(parts.find((part) => part.type === type)?.value);
+  const wall = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"));
+  return Math.round((wall - Math.floor(at.getTime() / 60000) * 60000) / 60000);
+}
+function deviceZoneDiffers(kept, device, now = new Date) {
+  const a = personTimeZone(kept);
+  const b = personTimeZone(device);
+  if (!a || !b || a === b)
+    return false;
+  const year = now.getUTCFullYear();
+  return [now, new Date(Date.UTC(year, 0, 15)), new Date(Date.UTC(year, 6, 15))].some((at) => offsetAt(a, at) !== offsetAt(b, at));
+}
+function zoneName(zone, locale) {
+  if (/^(Etc\/)?(UTC|UCT|GMT|Universal|Zulu)$/.test(zone))
+    return "UTC";
+  try {
+    const name = new Intl.DateTimeFormat(locale, {
+      timeZone: zone,
+      timeZoneName: "longGeneric"
+    }).formatToParts(new Date).find((part) => part.type === "timeZoneName")?.value;
+    if (name && !/^GMT[+-]/.test(name))
+      return name;
+  } catch {}
+  return zone.replace(/_/g, " ");
+}
+function deviceTimeZone() {
+  try {
+    return personTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  } catch {
+    return;
+  }
+}
 export {
   CHIEF_OF_STAFF_DEFAULT,
   CHIEF_OF_STAFF_DEFAULT_WORDS,
@@ -6667,6 +6725,8 @@ export {
   CHIEF_OF_STAFF_WHAT_IT_IS,
   SHOW_APP_ACCESS_TOOL,
   appName,
+  deviceTimeZone,
+  deviceZoneDiffers,
   eventName,
   eventWords,
   lookSentences,
@@ -6676,5 +6736,6 @@ export {
   readLiveCheckIn,
   readToolName,
   researchRoleOfToolName,
-  scheduleChoiceLabel
+  scheduleChoiceLabel,
+  zoneName
 };
