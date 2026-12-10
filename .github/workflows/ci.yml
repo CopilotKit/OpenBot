@@ -816,6 +816,7 @@ jobs:
             app/tests/boot-screen.test.ts
             app/tests/bot-browser-sign-ins-layout.test.tsx
             app/tests/bot-file-links-browser.test.tsx
+            app/tests/bot-link-organization-browser.test.tsx
             app/tests/bot-long-instructions-layout.test.tsx
             app/tests/bot-not-synced-browser.test.tsx
             app/tests/bot-owner-lists-layout.test.tsx
