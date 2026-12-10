@@ -1213,6 +1213,15 @@ export function Conversation({
   async function send(given?: string) {
     const pendingText = given ?? text;
     if (!pendingText.trim() || (!agentId && !isGroup) || sending) return;
+    /*
+     * A model choice still saving goes first, so the message runs on what was picked: an app card carrying the task on
+     * can send while it saves. One that failed holds the message back, and its notice says why.
+     */
+    try {
+      await chatModel?.settled();
+    } catch {
+      return;
+    }
     // A file still uploading would miss this message and ride on the next one: it waits, and says so.
     const waiting = sendWaitsOn(chatFiles.files);
     if (waiting) {
@@ -1240,6 +1249,7 @@ export function Conversation({
     // What they send shows at once, wherever they had scrolled to: the newest end is offset 0.
     list.current?.scrollToOffset({ offset: 0, animated: true });
     setError("");
+    chatModel?.clearError();
     if (given === undefined) setText("");
     try {
       const id = Crypto.randomUUID();
@@ -1392,6 +1402,7 @@ export function Conversation({
                 message={
                   error ||
                   chatFiles.error ||
+                  chatModel?.error ||
                   channels.error ||
                   history.error ||
                   undefined
