@@ -380,6 +380,29 @@ test("an OpenBot that answers only the browser it let in is asked again with tha
   expect(refused).toHaveLength(1);
 });
 
+test("a browser that came in through that OpenBot's entry address asks with its cookies, and nothing is refused", async () => {
+  // The owner click-through of 10 Dec 2026: two red 403s on `deployment` in the console on every load. The entry
+  // address now also sets a cookie the page can read, and the page asks with its cookies from the start.
+  setCurrentOrganization(undefined);
+  document.cookie = "openbot_install_entered=1; path=/";
+  try {
+    answer = (path, asNobody) =>
+      path === "/api/v2/organizations/default/deployment" && !asNobody
+        ? Response.json(FACTS)
+        : problem(INSTALL_TOKEN_REFUSAL);
+    const capabilities = await freshClient().fetchQuery(
+      deploymentCapabilitiesQueryOptions(),
+    );
+    expect(capabilities).toMatchObject({ generativeUi: true });
+    expect(sent.map((request) => request.path)).toEqual([
+      "/api/v2/organizations/default/deployment",
+    ]);
+    expect(refused).toEqual([]);
+  } finally {
+    document.cookie = "openbot_install_entered=; path=/; max-age=0";
+  }
+});
+
 test("once the organization is known, what OpenBot offers is asked there, and nobody signed in asks at `default`", async () => {
   setCurrentOrganization(HARBOR.id);
   answer = (path) =>
