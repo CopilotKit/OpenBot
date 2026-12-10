@@ -253,6 +253,21 @@ describe("Windows jobs check the runner image for the tools they run", () => {
   }
 });
 
+// The daily smoke run checks every Windows runner for what any Windows job needs, so an image that
+// drops one is found there before a release runs into it.
+test("the runner image smoke run checks every tool a Windows job checks", () => {
+  const smoke = guardOf(jobsOf("runner-image-smoke.yml").smoke);
+  expect(smoke).toBeDefined();
+  const needed = new Set(
+    windowsJobs
+      .filter(({ id }) => !id.startsWith("runner-image-smoke.yml"))
+      .flatMap(({ job }) => guardOf(job)?.tools ?? []),
+  );
+  expect([...needed].filter((tool) => !smoke!.tools.includes(tool))).toEqual(
+    [],
+  );
+});
+
 describe("how tools are found", () => {
   test("a command in any position, not a word in an argument or a file name", () => {
     expect([...shellTools('unzip -q "$zip" -d "$dir"')]).toEqual(["unzip"]);
