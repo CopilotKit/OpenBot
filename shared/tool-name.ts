@@ -1899,6 +1899,11 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     running: "Posting the morning brief",
     done: "Morning brief",
   },
+  // A look that raised something: its card, which OpenBot says in the Chief of Staff's conversation.
+  openbot_look_raised: {
+    running: "Posting what the look found",
+    done: "What the look found",
+  },
 
   // Goals. The `*_responsibility` names are what a goal's tools were called before they said goal,
   // kept so the steps in a conversation recorded then still read as words.

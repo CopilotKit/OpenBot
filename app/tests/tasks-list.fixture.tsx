@@ -14,6 +14,7 @@ import { BotRoster } from "@/components/bots/bot-roster";
 import { WhenItLooksSection } from "@/components/chief-of-staff/settings-page";
 import { PageShell } from "@/components/layout/page-shell";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
+import { LookCard } from "@/components/tasks-list/look-card";
 import { MorningBriefCard } from "@/components/tasks-list/morning-brief-card";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -77,6 +78,71 @@ const router = createRouter({
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 py-8">
           <p className="text-sm">Good morning. Here is your brief for today.</p>
           <MorningBriefCard briefId="brief_1" />
+        </div>
+      )),
+      // A look's card in the same column, under the line it is said with.
+      app("/channel/conv_cos_look", () => (
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 py-8">
+          <p className="text-sm">I found 4 things that need you.</p>
+          <LookCard
+            args={{
+              lookId: "run_look",
+              wake: "event",
+              event: { app: "Gmail", name: "A new email" },
+              at: new Date().toISOString(),
+              raised: [
+                {
+                  entryId: "approval:1",
+                  title:
+                    "Send the Acme renewal to Dana before her Friday board meeting, with the revised seat count",
+                  speed: "now",
+                  bots: [
+                    {
+                      id: "cos",
+                      name: "Chief of Staff",
+                      avatarSeed: null,
+                      role: "holder",
+                    },
+                    {
+                      id: "sales",
+                      name: "Sales",
+                      avatarSeed: null,
+                      role: "origin",
+                    },
+                  ],
+                },
+                {
+                  entryId: "item:2",
+                  title:
+                    "Pick a venue for the twelve-person Seattle offsite next month",
+                  speed: "today",
+                  bots: [
+                    {
+                      id: "sales",
+                      name: "Sales",
+                      avatarSeed: null,
+                      role: "holder",
+                    },
+                  ],
+                },
+                {
+                  entryId: "task:4",
+                  title:
+                    "Refund the three duplicate charges on the Fernhill account",
+                  speed: "today",
+                  bots: [
+                    {
+                      id: "support",
+                      name: "Support",
+                      avatarSeed: null,
+                      role: "holder",
+                    },
+                  ],
+                },
+              ],
+              more: 1,
+            }}
+          />
         </div>
       )),
       app("/bots/$agentId", () => null),
