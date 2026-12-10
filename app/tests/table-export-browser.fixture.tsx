@@ -89,7 +89,8 @@ const OPENBOT_LOOK = `
   [data-streamdown="table-wrapper"] { min-width: 0; gap: 0; border: 0; background: transparent; padding: 0; }
   [data-streamdown="table-wrapper"] > div:has(> table) { border: 0; border-radius: 0; background: transparent; }
   [data-streamdown="table-header"] { background: transparent; }
-  [data-streamdown="table-fullscreen"] [data-streamdown="table-header"] { border-bottom: 1px solid var(--color-border); background: var(--background); }
+  [data-streamdown="table-fullscreen"] [data-streamdown="table-header"] { border-bottom: 1px solid var(--color-border); }
+  [data-streamdown="table-fullscreen"] [data-streamdown="table-header"] th { background: var(--background); background-clip: padding-box; }
   [data-streamdown="table"] { font-variant-numeric: tabular-nums; border: 0; }
   [data-streamdown="table"] :is(th, td):first-child { padding-inline-start: 0; }
   [data-streamdown="table"] :is(th, td):last-child { padding-inline-end: 0; }
