@@ -457,6 +457,8 @@ async function open(
     "switch.tsx",
     "select.tsx",
     "alert.tsx",
+    // A toast is drawn after the stylesheet is gathered: Look now's answer.
+    "toast.tsx",
   ].flatMap((file) =>
     readFileSync(join(APP, "src", "components", "ui", file), "utf8").split(
       /[\s"'`]+/,
@@ -575,6 +577,83 @@ for (const engine of engines)
           }
         }
       }, 120_000);
+
+    /*
+     * FOUND ON THE TEST BOX (Proactivity 2): Look now, refused, wrote red text under the header's
+     * buttons and pushed the whole page down. What it answers is a toast now: the header and the
+     * page under it stay exactly where they were, and a look already running opens in Chat.
+     */
+    test("Look now's answer moves nothing on the page, at a phone's width and a desktop's", async () => {
+      for (const width of PAGE_WIDTHS)
+        for (const theme of shots ? THEMES : (["light"] as const)) {
+          const page = await open(
+            engine,
+            "look-recent",
+            width,
+            "Look now",
+            theme,
+          );
+          try {
+            const boxes = () =>
+              page.evaluate(() =>
+                [
+                  "[data-look-now]",
+                  '[data-slot="page-header"]',
+                  '[role="tablist"], nav',
+                ]
+                  .map((selector) => document.querySelector(selector))
+                  .map((element) => {
+                    const box = element?.getBoundingClientRect();
+                    return box
+                      ? [Math.round(box.top), Math.round(box.height)]
+                      : null;
+                  }),
+              );
+            const before = await boxes();
+            await page.locator("[data-look-now]").click();
+            await page
+              .getByText(
+                "Looked 3 minutes ago. You can look again in 7 minutes.",
+              )
+              .waitFor();
+            await page.getByRole("button", { name: "Open" }).waitFor();
+            await still(page);
+            expect({ width, theme, boxes: await boxes() }).toEqual({
+              width,
+              theme,
+              boxes: before,
+            });
+            expect((await pastTheWindow(page)).out).toEqual([]);
+            const path = shot(engine, theme, width, "look-now-toast");
+            if (path) {
+              mkdirSync(dirname(path), { recursive: true });
+              await page.screenshot({ path, animations: "disabled" });
+            }
+          } finally {
+            await page.close();
+          }
+          const running = await open(
+            engine,
+            "look-running",
+            width,
+            "Look now",
+            theme,
+          );
+          try {
+            await running.locator("[data-look-now]").click();
+            await running.locator('[data-slot="cos-chat"]').waitFor();
+            await running
+              .getByText("Already looking, started 1 minute ago.")
+              .waitFor();
+            await still(running);
+            const path = shot(engine, theme, width, "look-now-running");
+            if (path)
+              await running.screenshot({ path, animations: "disabled" });
+          } finally {
+            await running.close();
+          }
+        }
+    }, 240_000);
 
     for (const [name, screen] of Object.entries(SCREENS))
       test(`the ${name} screen fits a phone and a desktop window, its controls there by name`, async () => {
