@@ -231,6 +231,44 @@ describe.skipIf(!asked)("Apps cards", () => {
     }
   }, 120_000);
 
+  test("on Browse apps an app is a card as on Apps: its actions under its name, Connect on its right", async () => {
+    for (const [engine, browser] of engines) {
+      const page = await open(browser, "/connections/browse/composio");
+      try {
+        const linear = page.getByTestId("directory-linear");
+        await linear.waitFor();
+        const box = await linear.boundingBox();
+        const name = await linear
+          .getByText("Linear", { exact: true })
+          .boundingBox();
+        const actions = await linear.getByText("20 actions").boundingBox();
+        const connect = await linear
+          .getByRole("button", { name: "Connect Linear" })
+          .boundingBox();
+        expect({
+          engine,
+          card: await linear.getAttribute("data-variant"),
+          actionsUnderName:
+            name !== null && actions !== null && actions.y > name.y + 1,
+          connectBeside:
+            box !== null &&
+            name !== null &&
+            connect !== null &&
+            connect.x > name.x + name.width &&
+            connect.x + connect.width <= box.x + box.width &&
+            connect.y < box.y + box.height / 2 + connect.height,
+        }).toEqual({
+          engine,
+          card: "card",
+          actionsUnderName: true,
+          connectBeside: true,
+        });
+      } finally {
+        await page.close();
+      }
+    }
+  }, 120_000);
+
   test("on a phone, a card's state stays on the card, beside its name", async () => {
     for (const [engine, browser] of engines) {
       const page = await open(browser, "/connections", 390);

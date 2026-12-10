@@ -10,7 +10,7 @@ import {
   AppsNavigation,
   AppsToolbar,
 } from "@/components/connections/apps-toolbar";
-import { IconKey, IconPlug, IconSearch } from "@/components/icons";
+import { IconCheck, IconKey, IconPlug, IconSearch } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -25,6 +25,7 @@ import {
   type DirectoryPressMode,
   useDirectoryPress,
 } from "@/components/plugins/use-directory-press";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -77,6 +78,7 @@ import {
   providerVocabulary,
 } from "@/lib/plugins/provider-vocabulary";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
+import { cn } from "@/lib/utils";
 
 /**
  * The active broker's directory. Connections offers curated picks and category shortcuts;
@@ -117,19 +119,30 @@ export type DirectoryPlace = "connections" | "admin";
 function DirectoryMark({
   logo,
   name,
+  tile = false,
 }: {
   logo: string | null | undefined;
   name: string;
+  /**
+   * On a card, as Apps draws its apps: the logo on the card's 44px tile, 20px, rather than the
+   * picture filling the row's place.
+   */
+  tile?: boolean;
 }) {
   const [failedUrl, setFailedUrl] = React.useState<string | null>(null);
   const shown = logo && failedUrl !== logo ? logo : null;
   return (
     <ItemMedia
-      variant={shown ? "image" : "icon"}
-      className={shown ? LOGO_TILE : undefined}
+      variant={shown && !tile ? "image" : "icon"}
+      className={shown && !tile ? LOGO_TILE : undefined}
     >
       {shown ? (
-        <img alt="" src={shown} onError={() => setFailedUrl(shown)} />
+        <img
+          alt=""
+          className={tile ? cn("size-5 object-contain", LOGO_TILE) : undefined}
+          src={shown}
+          onError={() => setFailedUrl(shown)}
+        />
       ) : (
         <AppInitial name={name} />
       )}
@@ -504,7 +517,7 @@ export function BrokerDirectory({
             <div className={discover ? "@container" : undefined}>
               <Rows
                 className={
-                  discover ? "mt-2 grid gap-3 @min-[36rem]:grid-cols-2" : "mt-2"
+                  discover ? "mt-2 grid gap-2 @min-[36rem]:grid-cols-2" : "mt-2"
                 }
               >
                 {listed.map((entry, index) => {
@@ -519,22 +532,47 @@ export function BrokerDirectory({
                     <React.Fragment key={entry.id}>
                       {/* The test id names the screen, not the vendor: this module draws whichever
                       broker is active, and the id is not user-visible. */}
+                      {/*
+                       * On Apps' Browse apps every app is a card, as Apps draws its own: the mark on a
+                       * tile, the name, what it is and how many actions it has under it, and the press
+                       * or where it stands on its right. Admin's list keeps its rows.
+                       */}
                       <Item
-                        className={
-                          discover
-                            ? "grid min-w-0 grid-cols-[auto_minmax(0,1fr)] grid-rows-[1fr_auto] items-start gap-3 bg-card p-4"
-                            : undefined
-                        }
-                        variant={discover ? "outline" : undefined}
+                        className={discover ? "min-w-0 flex-nowrap" : undefined}
+                        variant={discover ? "card" : undefined}
                         data-testid={`directory-${directorySlug(entry.id) ?? entry.id}`}
                         size="sm"
                       >
-                        <DirectoryMark logo={entry.logo} name={entry.title} />
-                        <ItemContent>
-                          <ItemTitle>{entry.title}</ItemTitle>
+                        <DirectoryMark
+                          logo={entry.logo}
+                          name={entry.title}
+                          tile={discover}
+                        />
+                        <ItemContent
+                          className={discover ? "min-w-0" : undefined}
+                        >
+                          <ItemTitle
+                            className={
+                              discover ? "block w-auto truncate" : undefined
+                            }
+                          >
+                            {entry.title}
+                          </ItemTitle>
                           <ItemDescription title={entry.summary}>
                             {entry.summary}
                           </ItemDescription>
+                          {discover ? (
+                            <ItemDescription>
+                              {entry.actionCount} actions
+                            </ItemDescription>
+                          ) : null}
+                          {discover && state.kind === "not_connected" ? (
+                            <ItemDescription data-testid="directory-not-connected">
+                              {ownPages
+                                ? "Not connected"
+                                : "Added, not connected"}
+                            </ItemDescription>
+                          ) : null}
                           <KeyNeededNote app={entry} />
                           {entry.appId !== null ? null : (
                             <CoverageNote app={entry} />
@@ -555,18 +593,14 @@ export function BrokerDirectory({
                             <SignInNote name={entry.title} tab={tab} />
                           ) : null}
                         </ItemContent>
-                        <ItemActions
-                          className={
-                            discover
-                              ? "col-span-2 justify-between border-t pt-2"
-                              : undefined
-                          }
-                        >
+                        <ItemActions>
                           {/* The size of the decision, stated before it is made: an app is not one
-                          tool, and "167 actions" is what says so. */}
-                          <span className="text-muted-foreground text-xs">
-                            {entry.actionCount} actions
-                          </span>
+                          tool, and "167 actions" is what says so. A card says it under the name. */}
+                          {discover ? null : (
+                            <span className="text-muted-foreground text-xs">
+                              {entry.actionCount} actions
+                            </span>
+                          )}
                           {/*
                            * An app this deployment already has says where it stands rather than
                            * offering to add it again. A second add would ask the server to record an
@@ -583,6 +617,8 @@ export function BrokerDirectory({
                                   <span>Requested</span>
                                   <span>{sent}</span>
                                 </span>
+                              ) : discover ? (
+                                <Badge variant="muted">Requested</Badge>
                               ) : (
                                 <span className="text-muted-foreground text-xs">
                                   Requested
@@ -594,7 +630,7 @@ export function BrokerDirectory({
                                 disabled={press.requesting.has(slug)}
                                 onClick={() => press.press(entry)}
                                 size="sm"
-                                variant="outline"
+                                variant={discover ? "secondary" : "outline"}
                               >
                                 {press.requesting.has(slug)
                                   ? "Requesting…"
@@ -613,7 +649,7 @@ export function BrokerDirectory({
                               disabled={isAdding || (mine && tab.pending)}
                               onClick={() => press.press(entry)}
                               size="sm"
-                              variant="outline"
+                              variant={discover ? "secondary" : "outline"}
                             >
                               {isAdding ? "Connecting…" : "Connect"}
                             </Button>
@@ -638,6 +674,7 @@ export function BrokerDirectory({
                                       press.connect(entry.id, state.serverId)
                                   : undefined
                               }
+                              card={discover}
                               opening={mine && tab.pending}
                               personal={ownPages}
                               state={state}
@@ -818,6 +855,7 @@ function DirectoryRowState({
   connectLink,
   opening,
   waiting,
+  card = false,
 }: {
   state: Exclude<DirectoryAppState, { kind: "addable" }>;
   name: string;
@@ -827,12 +865,26 @@ function DirectoryRowState({
   connectLink: LinkOptions | null;
   opening: boolean;
   waiting: boolean;
+  /**
+   * On a card, as Apps says it: where it stands as a badge, and Not connected under the name (the
+   * card says it), leaving the press alone on the right.
+   */
+  card?: boolean;
 }) {
   if (state.kind === "loading") return null;
   if (state.kind === "added")
-    return <span className="text-muted-foreground text-xs">Added</span>;
+    return card ? (
+      <Badge variant="muted">Added</Badge>
+    ) : (
+      <span className="text-muted-foreground text-xs">Added</span>
+    );
   if (state.kind === "connected")
-    return (
+    return card ? (
+      <Badge variant="success">
+        <IconCheck aria-hidden="true" data-icon="inline-start" />
+        Connected
+      </Badge>
+    ) : (
       <span className="flex items-center gap-1.5 text-muted-foreground text-xs">
         {/* Decorative: the word beside it already says which. */}
         <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
@@ -841,18 +893,20 @@ function DirectoryRowState({
     );
   return (
     <>
-      <span
-        className="text-muted-foreground text-xs"
-        data-testid="directory-not-connected"
-      >
-        {personal ? "Not connected" : "Added, not connected"}
-      </span>
+      {card ? null : (
+        <span
+          className="text-muted-foreground text-xs"
+          data-testid="directory-not-connected"
+        >
+          {personal ? "Not connected" : "Added, not connected"}
+        </span>
+      )}
       {connectLink ? (
         <Button
           render={<Link {...connectLink} />}
           aria-label={`Connect ${name}`}
           size="sm"
-          variant="outline"
+          variant={card ? "secondary" : "outline"}
         >
           Connect
         </Button>
@@ -862,7 +916,7 @@ function DirectoryRowState({
           disabled={opening}
           onClick={onConnect}
           size="sm"
-          variant="outline"
+          variant={card ? "secondary" : "outline"}
         >
           {waiting
             ? `Waiting for ${name}…`
