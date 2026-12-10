@@ -184,7 +184,12 @@ describe("the failing job stops the pull request's checks", () => {
   test("ci.yml: verify still runs on a cancelled run, counts a cancelled check as a failure, and names the jobs that failed", () => {
     const verify = yaml<Workflow>(CI).jobs.verify;
     expect(verify.if).toBe("always()");
-    expect(verify.permissions).toEqual({ contents: "read", actions: "read" });
+    // pull-requests: read is for the release freeze (scripts/release-refs.test.ts).
+    expect(verify.permissions).toEqual({
+      contents: "read",
+      actions: "read",
+      "pull-requests": "read",
+    });
     const step = verify.steps?.find((candidate) => candidate.run);
     const script = step?.run ?? "";
     expect(script).toContain("success|skipped) ;;");
