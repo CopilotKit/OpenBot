@@ -44797,7 +44797,7 @@ components:
       x-extensible-enum:
         - now
         - today
-      description: 'How soon it matters. now is a decision or risk that can''t wait for the next brief: it is pushed within a minute. today is everything else: it waits for the next ping and the morning brief. A Bot says it with `suggest_next_step`''s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.'
+      description: 'How soon it matters. now is a decision or risk that can''t wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`''s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.'
     CheckInItem:
       type: object
       description: 'Something a Bot''s check-in found that needs the person: what it is, why, and where the Bot read it.'
@@ -44887,7 +44887,7 @@ components:
           description: What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.
         speed:
           $ref: '#/components/schemas/TaskListSpeed'
-          description: 'How soon it matters, as the Bot said with suggest_next_step''s speed: now is pushed within a minute, today waits for the next ping and the morning brief. A server from before speeds leaves it out; read that as today.'
+          description: 'How soon it matters, as the Bot said with suggest_next_step''s speed: now is pushed within a minute, today is never pushed and waits for the morning brief. A server from before speeds leaves it out; read that as today.'
     CheckInItemPage:
       type: object
       required:

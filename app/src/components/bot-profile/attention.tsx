@@ -199,7 +199,7 @@ export function noticePath(bot: BotAttention): string {
  * Bot. Badges show either way; this is the interruption, and it is opt-in.
  *
  * Check-in items are left to the ping: a Bot's items count rising is not news on its own, because
- * the person hears about items at most once an hour, folded across their Bots.
+ * the ping pushes only what can't wait, and the rest waits for the morning brief.
  */
 function useAttentionNotifications(bots: BotAttention[] | undefined) {
   const seen = useRef<Map<string, number> | null>(null);
