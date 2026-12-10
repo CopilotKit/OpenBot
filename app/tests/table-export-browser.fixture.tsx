@@ -2,8 +2,10 @@ import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
+import { ArtifactMarkdown } from "@/components/artifacts/kinds/markdown";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { GalleryMarkdown } from "@/components/gallery/markdown";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { A2UIMarkdown } from "@/lib/copilot/a2ui-markdown";
 import {
@@ -23,6 +25,8 @@ import {
  *                         over it (`OPENBOT_LOOK`), which now live in OpenBot's table itself
  *   ?surface=gallery      the markdown in a card's text, as a Bot's card draws it
  *   ?surface=a2ui         the markdown in an interface a Bot generates
+ *   ?surface=readonly     the reply in a conversation drawn read-only (its stored copy)
+ *   ?surface=sheet        the markdown as a document, in the details sheet of a narrow window
  *   ?reply=wrapping       a table with one cell that wraps to many lines, rather than links
  *   ?reply=app-links      a table with a link to a page of the app (`/routines`) and a full address
  *   ?theme=dark           the dark theme
@@ -108,6 +112,19 @@ const queryClient = new QueryClient({
 function Surface() {
   if (surface === "transcript")
     return <ChatTranscript messages={messages} restoring={false} />;
+  if (surface === "readonly")
+    return <ChatTranscript messages={messages} readOnly restoring={false} />;
+  if (surface === "sheet")
+    return (
+      <Sheet open>
+        <SheetContent>
+          <SheetTitle>Details</SheetTitle>
+          <div className="flex-1 min-h-0 overflow-y-auto">
+            <ArtifactMarkdown page>{REPLY}</ArtifactMarkdown>
+          </div>
+        </SheetContent>
+      </Sheet>
+    );
   return (
     <div className="mx-auto w-full max-w-xl p-4 text-sm">
       {surface === "streamdown" ? <style>{OPENBOT_LOOK}</style> : null}
