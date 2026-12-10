@@ -4,6 +4,7 @@ import {
   appNameFromKey,
   consentHandoffWords,
   forgetConsentHandoff,
+  leaveConsentHandoff,
   readConsentHandoff,
   signInPageFor,
   storeConsentHandoff,
@@ -36,6 +37,40 @@ test("a step left by OpenBot is found once, and a name nobody left finds nothing
   forgetConsentHandoff(id);
   expect(readConsentHandoff(id)).toBeNull();
   expect(readConsentHandoff("made-up")).toBeNull();
+});
+
+test("a step carries the way back to where Connect was pressed, and leaving it notes that in its own tab", () => {
+  const id = storeConsentHandoff({
+    app: "Gmail",
+    signIn: "Google",
+    url: "https://connect.composio.dev/link/lk_abc",
+    back: { app: "gmail", path: "/onboarding?step=apps" },
+  });
+  const step = readConsentHandoff(id);
+  expect(step?.back).toEqual({ app: "gmail", path: "/onboarding?step=apps" });
+  if (!step) throw new Error("no step");
+  // A tab opened by hand (a blocked pop-up's link) has no note: this page writes it.
+  expect(leaveConsentHandoff(id, step)).toBe(
+    "https://connect.composio.dev/link/lk_abc",
+  );
+  expect(
+    JSON.parse(sessionStorage.getItem("openbot:connect-return") ?? "null"),
+  ).toEqual({ app: "gmail", path: "/onboarding?step=apps" });
+  expect(readConsentHandoff(id)).toBeNull();
+  sessionStorage.clear();
+});
+
+test("a way back that isn't one of OpenBot's own pages is dropped", () => {
+  for (const path of ["//evil.example/x", "https://evil.example/", "x"]) {
+    const id = storeConsentHandoff({
+      app: "Gmail",
+      signIn: null,
+      url: "https://connect.composio.dev/link/lk_abc",
+      back: { app: "gmail", path },
+    });
+    expect(readConsentHandoff(id)?.back).toBeUndefined();
+    forgetConsentHandoff(id);
+  }
 });
 
 test("nothing but a web address is ever followed", () => {

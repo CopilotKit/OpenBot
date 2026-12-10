@@ -4,6 +4,7 @@ import {
   appsQueryOptions,
   directorySlug,
 } from "@/lib/apps/queries";
+import { markConnectReturn } from "./connect-return";
 
 /**
  * The step OpenBot shows before it sends somebody to an app's sign-in through Composio, and the
@@ -36,6 +37,13 @@ export type ConsentHandoff = {
   logo?: string | null;
   /** The address the step sends the browser to: Composio's link for this connection. */
   url: string;
+  /**
+   * Where Connect was pressed, for the app's page the sign-in comes back to
+   * (lib/plugins/connect-return.ts). The step's page writes it into its own tab, which is the tab
+   * the sign-in runs in: a tab opened by hand, from a blocked pop-up's link, has no other way to
+   * know it.
+   */
+  back?: { app: string; path: string };
 };
 
 /*
@@ -259,11 +267,20 @@ export function readConsentHandoff(id: string): ConsentHandoff | null {
       return null;
     const protocol = new URL(stored.url).protocol;
     if (protocol !== "https:" && protocol !== "http:") return null;
+    const back = stored.back;
     return {
       app: stored.app,
       signIn: typeof stored.signIn === "string" ? stored.signIn : null,
       logo: typeof stored.logo === "string" ? stored.logo : null,
       url: stored.url,
+      // Only one of OpenBot's own pages: never another site's.
+      ...(back &&
+      typeof back.app === "string" &&
+      typeof back.path === "string" &&
+      back.path.startsWith("/") &&
+      !back.path.startsWith("//")
+        ? { back: { app: back.app, path: back.path } }
+        : {}),
     };
   } catch {
     return null;
@@ -293,4 +310,14 @@ function forgetStaleHandoffs(): void {
       localStorage.removeItem(key);
     }
   }
+}
+
+/**
+ * Leave the step for its sign-in: forget it, note in this tab where Connect was pressed, and answer
+ * the address to go to.
+ */
+export function leaveConsentHandoff(id: string, step: ConsentHandoff): string {
+  forgetConsentHandoff(id);
+  if (step.back) markConnectReturn(window, step.back.app, step.back.path);
+  return step.url;
 }

@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { readConsentHandoff } from "@/lib/plugins/consent-handoff";
 import { queryClient } from "@/query-client";
 import { serveOnboarding } from "./onboarding-api";
 import { atStep, type OnboardingView, openOnboarding } from "./onboarding-open";
@@ -111,7 +112,7 @@ test("a press opens the sign-in in a new tab, and the card says Connected once i
   expect((await card(view, "Slack")).textContent).not.toContain("Connected");
 });
 
-test("a blocked tab offers the sign-in as a link", async () => {
+test("a blocked tab offers the sign-in as a link, whose page notes the way back to this step", async () => {
   serveOnboarding("cloud-member");
   tabs({ allowed: false });
   const view = openOnboarding("/onboarding?step=apps");
@@ -119,8 +120,17 @@ test("a blocked tab offers the sign-in as a link", async () => {
   const link = await view.findByRole("link", {
     name: "Open Gmail's sign-in",
   });
-  expect(link.getAttribute("href")).toBeTruthy();
   expect(link.getAttribute("target")).toBe("_blank");
+  // OpenBot's own step before the sign-in, which writes the way back into the tab it opens in.
+  const href = new URL(link.getAttribute("href") ?? "");
+  expect(href.pathname).toBe("/connecting");
+  // The window's own address: this test's router keeps the step in memory, the app's in it.
+  expect(
+    readConsentHandoff(decodeURIComponent(href.hash.slice(1)))?.back,
+  ).toEqual({
+    app: "composio-gmail",
+    path: `${window.location.pathname}${window.location.search}`,
+  });
 });
 
 test("Continue is always there, with nothing connected", async () => {
