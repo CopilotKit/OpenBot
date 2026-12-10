@@ -758,9 +758,11 @@ export function ProviderPicker({
       />
       {r.id === "openai-compatible" ? (
         <EndpointMark />
-      ) : (
+      ) : r.mark ? (
         <Mark id={r.mark} name={r.name} />
-      )}
+      ) : // Named alone (shared/ai-provider-brands.ts): its owner gives no mark we may use, so the
+      // mark column stays empty and the name is all, never a tile with the name set small in it.
+      null}
       <span className="tile-name">{r.name}</span>
       <span className="tile-summary">{r.summary}</span>
     </label>

@@ -870,6 +870,7 @@ test("every provider connected hides Connect another AI", async () => {
       "litellm",
       "trustedrouter",
       "privatemode",
+      "bedrock",
     ] as const
   ).map((provider, index) =>
     entry(provider, {

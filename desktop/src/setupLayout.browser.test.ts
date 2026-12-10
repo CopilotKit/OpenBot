@@ -1710,7 +1710,14 @@ const PROVIDERS_FIRST = [
   "Any OpenAI-compatible endpoint",
 ];
 /** The rows behind Show more, in the catalogue's order. */
-const PROVIDERS_AFTER_MORE = ["LiteLLM", "TrustedRouter", "Privatemode AI"];
+const PROVIDERS_AFTER_MORE = [
+  "LiteLLM",
+  "TrustedRouter",
+  "Privatemode AI",
+  "Amazon Bedrock",
+];
+/** Named alone: their owners give no mark a product may use (shared/ai-provider-brands.ts). */
+const NAMED_ALONE = ["Google Gemini", "xAI", "Amazon Bedrock"];
 const PROVIDERS = [...PROVIDERS_FIRST, ...PROVIDERS_AFTER_MORE];
 
 /*
@@ -1905,7 +1912,11 @@ describe.skipIf(!asked)(
               };
             });
           const markOf = (name: string) =>
-            name === "Any OpenAI-compatible endpoint" ? "icon" : "drawn";
+            name === "Any OpenAI-compatible endpoint"
+              ? "icon"
+              : NAMED_ALONE.includes(name)
+                ? "none"
+                : "drawn";
           try {
             await toTheAiStep(page);
             await settled(page);
@@ -1997,6 +2008,42 @@ describe.skipIf(!asked)(
               litellm.rows.map(({ name, mark }) => ({ name, mark })),
             ).toEqual([{ name: "LiteLLM", mark: "drawn" }]);
             expect(litellm.overflow).toBe(false);
+
+            // Amazon Bedrock: its AWS Region and a Bedrock API key, no address and no model.
+            await page
+              .getByRole("button", { name: "Choose a different provider" })
+              .click();
+            await settled(page);
+            const moreAgain = page.getByRole("button", {
+              name: "Show more",
+              exact: true,
+            });
+            if (await moreAgain.count()) await moreAgain.click();
+            await page.getByText("Amazon Bedrock", { exact: true }).click();
+            const region = page.getByLabel("Region", { exact: true });
+            await region.waitFor();
+            await region.selectOption("eu-central-1");
+            await page
+              .getByLabel("Amazon Bedrock API key", { exact: true })
+              .fill("ABSK-synthetic-bedrock-key");
+            await settled(page);
+            await shot("bedrock");
+            expect(
+              await page.getByLabel("Base URL", { exact: true }).count(),
+            ).toBe(0);
+            expect(
+              await page.getByLabel("Model name", { exact: true }).count(),
+            ).toBe(0);
+            expect(
+              await page
+                .getByRole("link", { name: "Get an Amazon Bedrock API key" })
+                .count(),
+            ).toBe(1);
+            const bedrock = await look();
+            expect(
+              bedrock.rows.map(({ name, mark }) => ({ name, mark })),
+            ).toEqual([{ name: "Amazon Bedrock", mark: "none" }]);
+            expect(bedrock.overflow).toBe(false);
           } finally {
             await page.close();
           }

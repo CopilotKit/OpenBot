@@ -399,9 +399,11 @@ Most gateways publish a model list, which is the way to check a name before conf
 
 The AI provider picker (Settings, AI providers, and OpenBot Desktop's setup window) shows OpenAI,
 Anthropic, Google Gemini, xAI, OpenRouter and Any OpenAI-compatible endpoint first, and LiteLLM,
-TrustedRouter, Privatemode AI and Cloudflare under **Show more**. The named gateways are
-OpenAI-compatible endpoints with the address filled in, so a person pastes a key and nothing else;
-the connection keeps the gateway's name. Both lists come from `shared/ai-providers.ts`.
+TrustedRouter, Privatemode AI, Cloudflare and Amazon Bedrock under **Show more**. The named
+gateways are OpenAI-compatible endpoints with the address filled in, so a person pastes a key and
+nothing else; the connection keeps the gateway's name. Both lists come from
+`shared/ai-providers.ts`, and each provider's name and logo, as its owner gives them, from
+`shared/ai-provider-brands.ts`.
 
 | Provider | Address | Model when nobody picked | Key |
 | -------- | ------- | ------------------------ | --- |
@@ -409,6 +411,30 @@ the connection keeps the gateway's name. Both lists come from `shared/ai-provide
 | LiteLLM | Your proxy's own address. The row starts at `http://localhost:4000/v1`, the proxy's default, and the address can be changed. | The model name your proxy's config gives. The row asks for it. | A LiteLLM [virtual key](https://docs.litellm.ai/docs/proxy/virtual_keys), where the proxy has a master key. Optional. |
 | TrustedRouter | `https://api.trustedrouter.com/v1` | `anthropic/claude-sonnet-5.5` | A TrustedRouter API key. |
 | Privatemode AI | `https://proxyless-api.privatemode.ai/v1` | `glm-latest` | A Privatemode AI API key. |
+| Amazon Bedrock | `https://bedrock-runtime.<region>.amazonaws.com/openai/v1`, in the AWS Region the row asks for. | `global.anthropic.claude-sonnet-5-5`, Claude Sonnet 5.5's global inference profile. | An Amazon Bedrock API key, made on the Bedrock console's [API keys page](https://console.aws.amazon.com/bedrock/home#/api-keys/long-term/create). |
+
+#### Amazon Bedrock
+
+Amazon Bedrock's row asks for two things: the AWS Region your Bots' models run in, and a Bedrock API
+key. A long-term key is the one a connection can keep; a short-term key lasts 12 hours at most
+([Bedrock API keys](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html)). The
+regions offered are the commercial ones where Bedrock takes API keys
+([supported Regions](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-supported.html));
+a GovCloud address still connects on the OpenAI-compatible endpoint's row.
+
+Bedrock pairs a model with the region it is called in. The model list offers only what your account
+can call in the connection's region, and where AWS serves a model only through a cross-region
+inference profile (Claude Sonnet 5.5 is one), it offers the profile, not the bare model
+([cross-region inference](https://docs.aws.amazon.com/bedrock/latest/userguide/cross-region-inference.html)).
+A model that isn't available in the region, or a profile of another geography (a `us.` profile on a
+connection in Europe), is refused in words that say so. Moving a connection to another region starts
+it on the global Claude Sonnet 5.5 profile, which every offered region can call. Models that can't
+call tools aren't offered, since no Bot can work on them.
+
+Every Bot runs on a Bedrock connection: the built-in Bots through Bedrock's own Converse API, and
+the engines and Bots connected over AG-UI through OpenBot's model gateway, on OpenAI's or
+Anthropic's API as each speaks it. OpenBot Desktop keeps a Bedrock connection as an OpenAI-compatible
+endpoint at Bedrock's address, and the server knows it as Amazon Bedrock by that address.
 
 OpenRouter names its models `vendor/model`, as its [model list](https://openrouter.ai/api/v1/models)
 gives them ([OpenRouter quickstart](https://openrouter.ai/docs/quickstart)). A LiteLLM proxy
