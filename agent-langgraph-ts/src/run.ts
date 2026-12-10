@@ -724,6 +724,34 @@ async function answer(state: StateType, config: RunnableConfig) {
     unfinished: [],
     reconnecting: false,
   };
+  /*
+   * On a model whose window a refusal named, a request that its stage's clearing leaves past that
+   * window goes straight to a harder stage, summarized if need be, as Claude Code compacts at a
+   * window it knows, rather than refused first. FOUND IN THE END-TO-END RUN: each run of a long
+   * turn on a 62,000-token model was refused once before it was made to fit.
+   */
+  const knownWindow = startingFor(run.at, undefined).window;
+  if (
+    knownWindow !== undefined &&
+    run.room.stage < LAST_STAGE &&
+    !(run.room.stage === 0 && clearsOnServer(run.model)) &&
+    conversationTokens(
+      roomFor(state.messages, {
+        stage: run.room.stage,
+        clearsOnServer: false,
+        extraChars: toolChars,
+        trigger: run.room.trigger,
+      }),
+      toolChars,
+    ) > knownWindow
+  )
+    run.room.stage = nextStage(
+      state.messages,
+      run.room.stage,
+      run.room.trigger,
+      toolChars,
+      knownWindow,
+    );
   for (;;) {
     // A hard stage gives up what was said before the person's latest message for its summary, made
     // by the run's own model once and then the same words on every later step (context-summary.ts).
