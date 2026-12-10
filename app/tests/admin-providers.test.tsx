@@ -332,7 +332,8 @@ test("AI providers names what actually serves the models, with a vendor's mark o
     ["openai", "OpenAI", "OpenAI"],
     ["anthropic", "Anthropic", "Anthropic"],
     ["google", "Google", "Google"],
-    ["xai", "xAI", "xAI"],
+    // No mark: the only one kept was a copy of the retired xAI mark (shared/ai-provider-brands.ts).
+    ["xai", "xAI", null],
     ["gateway", "OpenAI-compatible endpoint", null],
     ["chatgpt", "ChatGPT plan", "ChatGPT plan"],
     ["claude", "Claude plan", "Claude plan"],

@@ -96,7 +96,7 @@ const SOURCE_VENDORS: Partial<Record<ModelSource, string>> = {
   openai: "openai",
   anthropic: "anthropic",
   google: "google",
-  xai: "xai",
+  // xAI's models have no mark: SpaceXSI gives none for this use (shared/ai-provider-brands.ts).
   chatgpt: "openai",
   claude: "claude",
 };
