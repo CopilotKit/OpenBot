@@ -1860,7 +1860,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                  * closing token arrives, so the answer visibly rewrites itself as it lands. This
                  * closes them for the duration.
                  */
-                <div data-reply-prose="" ref={resultRef}>
+                <div ref={resultRef}>
                   {report ? (
                     /*
                      * A task the Bot handed out, saying how it went: its words, framed with the

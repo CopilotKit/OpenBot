@@ -8,7 +8,7 @@ import {
   SLIDE_HEIGHT,
   SLIDE_WIDTH,
 } from "../src/artifact-print/contract";
-import { DECK, JOBS } from "./artifact-print.fixture";
+import { DASHBOARD, DECK, JOBS } from "./artifact-print.fixture";
 import { marksPlugin } from "./marks-plugin";
 
 /**
@@ -122,8 +122,12 @@ async function openInApp(): Promise<Page> {
     built.outputs[0]
   )?.text();
   const index = readFileSync(join(DIST, "index.html"), "utf8");
-  const stylesheet = /href="(\/assets\/[^"]+\.css)"/.exec(index)?.[1];
-  if (!script || !stylesheet) throw new Error("no app bundle or stylesheet");
+  // Every stylesheet the app's page links, as the app loads them: the first is not always the app's
+  // own (the build links a diagram library's before it), and with that alone the slide was unstyled.
+  const stylesheets = [...index.matchAll(/href="(\/assets\/[^"]+\.css)"/g)]
+    .map((match) => `<link rel="stylesheet" href="${match[1]}">`)
+    .join("");
+  if (!script || !stylesheets) throw new Error("no app bundle or stylesheet");
   const context = await browser.newContext({
     viewport: { width: SLIDE_WIDTH, height: SLIDE_HEIGHT },
     deviceScaleFactor: 2,
@@ -135,7 +139,7 @@ async function openInApp(): Promise<Page> {
     if (url.pathname === "/")
       return route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="${stylesheet}"></head><body style="margin:0"><div id="root"></div><script type="module" src="/compare.js"></script></body></html>`,
+        body: `<!doctype html><html lang="en"><head><meta charset="utf-8">${stylesheets}</head><body style="margin:0"><div id="root"></div><script type="module" src="/compare.js"></script></body></html>`,
       });
     if (url.pathname === "/compare.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
@@ -498,6 +502,51 @@ describe.skipIf(!asked)("the print page in a browser", () => {
       });
     }
     await page.context().close();
+  }, 120_000);
+
+  test("a dashboard prints on the card, as the viewer shows it, and a themed one on its own background", async () => {
+    for (const [name, theme] of [
+      ["plain", undefined],
+      ["cream", { colors: { background: "#f7f6ef" } }],
+    ] as const) {
+      const { page } = await open(
+        { ...JOBS.dashboard, content: { ...DASHBOARD, theme } },
+        { width: 1280, height: 900 },
+      );
+      try {
+        expect((await ready(page)).state).toBe("true");
+        const drawn = await page
+          .locator(
+            '[data-slot="artifact-theme"]:has(> [data-print-page="dashboard"])',
+          )
+          .evaluate((scope) => {
+            // The colour a token resolves to here, read the way the scope's own is.
+            const token = (name: string) => {
+              const probe = document.createElement("div");
+              probe.style.background = `var(${name})`;
+              scope.append(probe);
+              const colour = getComputedStyle(probe).backgroundColor;
+              probe.remove();
+              return colour;
+            };
+            return {
+              background: getComputedStyle(scope).backgroundColor,
+              card: token("--card"),
+              page: token("--background"),
+            };
+          });
+        if (name === "plain") {
+          expect(drawn.background).toBe(drawn.card);
+          expect(drawn.background).not.toBe(drawn.page);
+        } else expect(drawn.background).toBe("rgb(247, 246, 239)");
+        if (shots)
+          await page
+            .locator(PRINT_SELECTORS.root)
+            .screenshot({ path: join(shots, `dashboard-surface-${name}.png`) });
+      } finally {
+        await page.context().close();
+      }
+    }
   }, 120_000);
 
   test("draws a Mermaid diagram as a self-contained SVG", async () => {

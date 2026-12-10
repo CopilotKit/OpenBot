@@ -609,6 +609,12 @@ describe.skipIf(!asked)("Bots on the strip", () => {
         await page.getByRole("button", { name: "Show sidebar" }).click();
         const sheet = page.getByRole("dialog");
         await stripSection(sheet, "Bots").waitFor();
+        /*
+         * Styled again for the sheet, as the search above is: the page's stylesheet holds only the
+         * classes drawn when it opened, so the sheet had no `fixed` and sat in the page's flow, its
+         * Bots wherever the page above left it and, under CI's load, past the window's foot.
+         */
+        await style(page);
         await shot(page, "narrow-before", engine, NARROW);
         await stripSection(sheet, "Bots").click();
         // The sheet is the list's place on a phone: Bots switches it there, as Chats does.
