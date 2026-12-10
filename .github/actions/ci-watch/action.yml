@@ -3,8 +3,9 @@ description: >-
   After a run of a watched workflow: files flaky-test issues, holds each job and the whole run to its
   budget in .github/ci-budgets.json, and a pull request's run to the jobs its files allow
   (scripts/ci-watch.ts). Reads the repository checked out in the workspace (its budgets and
-  workflows), never this action's own. The job needs `actions: read` and `issues: write`, and
-  `pull-requests: write` where `job count over budget` is `report`.
+  workflows), never this action's own. The job needs `actions: read` and `issues: write` (a pull
+  request's comments are an issue's), and `pull-requests: read` where `job count over budget` is
+  `report`, to find a run's pull request by its commit.
 
 # CI watch's one home. This repository's ci-watch.yml runs it, and so can any other repository that
 # runs this CI process: its own workflow (the `workflow_run` trigger, naming its own workflows)

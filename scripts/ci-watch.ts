@@ -94,12 +94,17 @@ const ROOT = ciRoot();
  * The jobs that only add up the others (`verify`, and `tests` over the shards): they fail because a
  * job they wait on failed, and that job is the one to name.
  */
-const AGGREGATES = new Set([
-  "verify",
-  "tests",
-  "checks / verify",
-  "checks / tests",
-]);
+const AGGREGATES = new Set(["verify", "tests"]);
+
+/**
+ * Whether a job only adds up the others: `verify` and `tests`, and a workflow's own required check
+ * named `verify (<workflow>)`, under any caller's prefix (`checks / `). Filed as a flaky job, such a
+ * check gave an issue that named no test and set nothing aside.
+ */
+export function aggregate(name: string): boolean {
+  const own = name.replace(/^.+ \/ /, "");
+  return AGGREGATES.has(own) || /^verify \(.+\)$/.test(own);
+}
 
 /**
  * The jobs that failed in an earlier attempt of this run and passed in its latest: the same commit,
@@ -119,7 +124,7 @@ export function flakyInRun(jobs: Job[], latestAttempt: number): Job[] {
       job.run_attempt < latestAttempt &&
       job.conclusion === "failure" &&
       passed.has(job.name) &&
-      !AGGREGATES.has(job.name)
+      !aggregate(job.name)
     ) {
       flaky.set(job.name, job);
     }
@@ -141,7 +146,7 @@ export function flakyAcrossRuns(current: Job[], earlier: Job[][]): Job[] {
       if (
         job.conclusion === "failure" &&
         passed.has(job.name) &&
-        !AGGREGATES.has(job.name)
+        !aggregate(job.name)
       )
         flaky.set(job.name, job);
     }

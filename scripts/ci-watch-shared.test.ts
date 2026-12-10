@@ -31,6 +31,7 @@ import {
   readWindow,
   total,
 } from "./ci-budget";
+import { aggregate } from "./ci-watch";
 
 const ROOT = join(import.meta.dir, "..");
 const work = mkdtempSync(join(tmpdir(), "ci-watch-shared-"));
@@ -237,6 +238,26 @@ describe("a pull request's run over its job count", () => {
     expect(out).toContain("::warning title=CI job count over budget::");
     expect(commented(requests)).toBe(true);
   });
+});
+
+test("a check that only adds up the others is never filed as a flaky job", () => {
+  for (const name of [
+    "verify",
+    "tests",
+    "checks / verify",
+    "checks / tests",
+    "verify (end to end)",
+    "checks / verify (API)",
+  ])
+    expect({ name, aggregate: aggregate(name) }).toEqual({
+      name,
+      aggregate: true,
+    });
+  for (const name of ["tests (shard 1 of 5)", "verify failures", "lint"])
+    expect({ name, aggregate: aggregate(name) }).toEqual({
+      name,
+      aggregate: false,
+    });
 });
 
 describe("the budget check reads the repository it runs in, never its own", () => {
