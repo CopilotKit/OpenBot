@@ -567,6 +567,7 @@ jobs:
             app/tests/organization-menu-names.test.tsx
             app/tests/playground-component-in-chat.test.tsx
             app/tests/skins-window-buttons.test.tsx
+            app/tests/status-fill-paint.test.tsx
             app/tests/task-report-chip.test.tsx
             app/tests/team-grants-screens-layout.test.tsx
             app/tests/team-models-screens-layout.test.tsx

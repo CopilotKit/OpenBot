@@ -31,8 +31,10 @@ export function Notice({
       accessibilityRole="alert"
       className={cn(
         "flex-row items-start gap-2.5 rounded-lg border px-3 py-2.5",
-        tone === "danger" && "border-danger/30 bg-danger/10",
-        tone === "warning" && "border-warning/30 bg-warning/10",
+        // 20% in dark, as the web app's alert: at 10% over the dark grays a red comes out gray.
+        tone === "danger" && "border-danger/30 bg-danger/10 dark:bg-danger/20",
+        tone === "warning" &&
+          "border-warning/30 bg-warning/10 dark:bg-warning/20",
         tone === "info" && "border-border bg-surface",
       )}
     >

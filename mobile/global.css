@@ -97,7 +97,7 @@
       --success-foreground: oklch(0.179 0.02 252.2);
       --warning: oklch(0.783 0.156 60.7);
       --warning-foreground: oklch(0.179 0.02 252.2);
-      --danger: oklch(0.829 0.092 13.4);
+      --danger: oklch(0.77 0.135 22);
       --danger-foreground: oklch(0.179 0.02 252.2);
       --segment: oklch(0.206 0.019 252.1);
       --segment-foreground: oklch(0.962 0.011 252.1);
