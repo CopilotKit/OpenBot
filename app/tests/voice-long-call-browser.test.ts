@@ -20,9 +20,10 @@ import { test } from "./renderer-crash";
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/voice-long-call-browser.test.ts
  *
- * The two peers reach each other over this machine's own addresses. Chromium is told to offer its
- * loopback address too; WebKit has no such switch, so on a Mac whose firewall is on, WebKit's peers
- * can't reach each other and its run fails to connect. CI's Linux image has no such firewall.
+ * The provider stands in for a server, not for the browser under test, so it always runs in
+ * Chromium, told to offer its loopback address; the app runs in the engine under test. On a Mac
+ * whose firewall is on, WebKit can't reach the provider's other addresses and its run fails to
+ * connect; CI's Linux image has no such firewall.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
@@ -36,6 +37,8 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
 let script = "";
 let server: ReturnType<typeof Bun.serve> | undefined;
 const browsers = new Map<string, Browser>();
+/** The browser the provider's side runs in. */
+let providerBrowser: Browser | undefined;
 
 async function bundle(): Promise<string> {
   const built = await Bun.build({
@@ -68,34 +71,38 @@ beforeAll(async () => {
           ),
   });
   const playwright = await import("playwright-core");
+  const chromium = () =>
+    playwright.chromium.launch({
+      // The CI job installs full Chromium without the headless shell.
+      channel: "chromium",
+      args: [
+        "--use-fake-ui-for-media-stream",
+        "--use-fake-device-for-media-stream",
+        "--autoplay-policy=no-user-gesture-required",
+        // Both peers are on this machine: their addresses as they are, not mDNS names.
+        "--disable-features=WebRtcHideLocalIpsWithMdns",
+        "--allow-loopback-in-peer-connection",
+      ],
+    });
+  // The provider is a server, not the browser under test: it is always Chromium's WebRTC.
+  providerBrowser = await chromium();
   for (const engine of engines)
     browsers.set(
       engine,
-      engine === "webkit"
-        ? await playwright.webkit.launch()
-        : await playwright.chromium.launch({
-            // The CI job installs full Chromium without the headless shell.
-            channel: "chromium",
-            args: [
-              "--use-fake-ui-for-media-stream",
-              "--use-fake-device-for-media-stream",
-              "--autoplay-policy=no-user-gesture-required",
-              // Both peers are on this machine: their addresses as they are, not mDNS names.
-              "--disable-features=WebRtcHideLocalIpsWithMdns",
-              "--allow-loopback-in-peer-connection",
-            ],
-          }),
+      engine === "webkit" ? await playwright.webkit.launch() : await chromium(),
     );
 }, 120_000);
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
+  await providerBrowser?.close();
   server?.stop(true);
 });
 
 /**
  * The provider's side, in its own page: one peer per session the app opens, each answering the
- * app's offer with an audio track and keeping what arrives on the app's event channel.
+ * app's offer (taking its microphone; it sends no sound back) and keeping what arrives on the app's
+ * event channel.
  */
 async function provider(context: BrowserContext): Promise<Page> {
   const page = await context.newPage();
@@ -114,13 +121,6 @@ async function provider(context: BrowserContext): Promise<Page> {
         const peer = new RTCPeerConnection();
         const leg: Leg = { peer, received: [], closed: false };
         legs.push(leg);
-        const audio = new AudioContext();
-        const tone = audio.createOscillator();
-        const out = audio.createMediaStreamDestination();
-        tone.connect(out);
-        tone.start();
-        for (const track of out.stream.getAudioTracks())
-          peer.addTrack(track, out.stream);
         peer.ondatachannel = ({ channel }) => {
           leg.channel = channel;
           channel.onmessage = ({ data }) => leg.received.push(String(data));
@@ -197,9 +197,11 @@ describe.skipIf(!asked)("a long voice call", () => {
     test(`${engine}: carries on past fifteen minutes and past its provider session's end`, async () => {
       const browser = browsers.get(engine);
       if (!browser) throw new Error(`no ${engine}`);
+      const providerContext = await providerBrowser?.newContext();
+      if (!providerContext) throw new Error("no provider browser");
       const context = await browser.newContext({ permissions: ["microphone"] });
       try {
-        const far = await provider(context);
+        const far = await provider(providerContext);
         const page = await context.newPage();
         let offers = 0;
         await page.route(/\/voice-calls$/, async (route) => {
@@ -293,6 +295,7 @@ describe.skipIf(!asked)("a long voice call", () => {
         ]);
       } finally {
         await context.close();
+        await providerContext.close();
       }
     }, 90_000);
 });
