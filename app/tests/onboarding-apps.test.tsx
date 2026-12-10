@@ -1,0 +1,136 @@
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { queryClient } from "@/query-client";
+import { serveOnboarding } from "./onboarding-api";
+import { atStep, type OnboardingView, openOnboarding } from "./onboarding-open";
+import { settleReactWork } from "./settle-react-work";
+
+/**
+ * Your apps: what this OpenBot's Bots do, "Bots work better with your apps", then up to ten app
+ * cards in two columns. A press opens the app's sign-in in a new tab, this tab stays, and the card
+ * says Connected once the server lists the connection. Continue is always there: apps are optional.
+ */
+
+beforeAll(() => GlobalRegistrator.register({ url: "http://localhost:3010" }));
+afterAll(async () => {
+  await settleReactWork();
+  GlobalRegistrator.unregister();
+});
+const originalFetch = globalThis.fetch;
+let originalOpen: typeof window.open;
+const defaults = queryClient.getDefaultOptions();
+beforeEach(() => {
+  originalOpen = window.open;
+  queryClient.clear();
+  queryClient.setDefaultOptions({
+    ...defaults,
+    queries: { ...defaults.queries, retry: false },
+    mutations: { ...defaults.mutations, retry: false },
+  });
+});
+afterEach(() => {
+  cleanup();
+  globalThis.fetch = originalFetch;
+  window.open = originalOpen;
+  queryClient.clear();
+  queryClient.setDefaultOptions(defaults);
+});
+
+/** Stands in for the browser's tabs: where each claimed tab was sent, or null when blocked. */
+function tabs({ allowed = true }: { allowed?: boolean } = {}) {
+  const sentTo: string[] = [];
+  let claimed = 0;
+  window.open = (() => {
+    claimed += 1;
+    if (!allowed) return null;
+    return {
+      closed: false,
+      opener: {},
+      location: { replace: (url: string) => sentTo.push(url) },
+      close: () => {},
+    } as unknown as Window;
+  }) as typeof window.open;
+  return { sentTo, claimed: () => claimed };
+}
+
+const grid = (view: OnboardingView) =>
+  waitFor(() => {
+    const found = view.container.querySelector<HTMLElement>("[data-apps]");
+    if (!found) throw new Error("no apps");
+    return found;
+  });
+const card = (view: OnboardingView, title: string) =>
+  view.findByRole("button", { name: new RegExp(`^${title}`) });
+
+test("the lines say what Bots do here, then the apps in two columns", async () => {
+  serveOnboarding("cloud-member");
+  const view = openOnboarding("/onboarding?step=apps");
+  await view.findByLabelText(
+    "OpenBot's Bots can create routines, learn from past interactions and do proactive work on your behalf.",
+  );
+  await view.findByLabelText("Bots work better with your apps");
+  const apps = await grid(view);
+  expect(apps.className).toContain("sm:grid-cols-2");
+  expect(
+    [...apps.querySelectorAll("[data-app]")].map((each) => each.textContent),
+  ).toEqual(["Gmail", "Slack"]);
+});
+
+test("without memory the line leaves out learning", async () => {
+  serveOnboarding("desktop");
+  const view = openOnboarding("/onboarding?step=apps");
+  await view.findByLabelText(
+    "OpenBot's Bots can create routines and do proactive work on your behalf.",
+  );
+});
+
+test("a press opens the sign-in in a new tab, and the card says Connected once it is", async () => {
+  const server = serveOnboarding("cloud-member");
+  const browser = tabs();
+  const view = openOnboarding("/onboarding?step=apps");
+  fireEvent.click(await card(view, "Gmail"));
+  expect(browser.claimed()).toBe(1);
+  await waitFor(() => expect(server.connects).toEqual(["composio-gmail"]));
+  await waitFor(() => expect(browser.sentTo).toHaveLength(1));
+  // Still on the step.
+  await atStep(view, "apps");
+
+  server.state.connected.push("composio-gmail");
+  await queryClient.invalidateQueries();
+  await waitFor(async () =>
+    expect((await card(view, "Gmail")).textContent).toContain("Connected"),
+  );
+  expect((await card(view, "Slack")).textContent).not.toContain("Connected");
+});
+
+test("a blocked tab offers the sign-in as a link", async () => {
+  serveOnboarding("cloud-member");
+  tabs({ allowed: false });
+  const view = openOnboarding("/onboarding?step=apps");
+  fireEvent.click(await card(view, "Gmail"));
+  const link = await view.findByRole("link", {
+    name: "Open Gmail's sign-in",
+  });
+  expect(link.getAttribute("href")).toBeTruthy();
+  expect(link.getAttribute("target")).toBe("_blank");
+});
+
+test("Continue is always there, with nothing connected", async () => {
+  const server = serveOnboarding("cloud-member");
+  const view = openOnboarding("/onboarding?step=apps");
+  const next = (await view.findByRole("button", {
+    name: "Continue",
+  })) as HTMLButtonElement;
+  expect(next.disabled).toBe(false);
+  fireEvent.click(next);
+  await atStep(view, "preferences");
+  expect(server.connects).toEqual([]);
+});

@@ -10,6 +10,7 @@ import { motion, useReducedMotionConfig } from "motion/react";
 import * as React from "react";
 import { AboutStep } from "@/components/onboarding/about-step";
 import { AiOnboardingStep } from "@/components/onboarding/ai-onboarding-step";
+import { AppsStep } from "@/components/onboarding/apps-step";
 import { Stage } from "@/components/onboarding/stage";
 import { StepPlaceholder } from "@/components/onboarding/step-placeholder";
 import type { StepProps } from "@/components/onboarding/step-props";
@@ -283,7 +284,7 @@ function OnboardingSteps({ facts }: { facts: OnboardingFacts }) {
           <AiOnboardingStep {...props} holdsBack={holdsBack} kind={aiKind} />
         );
       case "apps":
-        return <StepPlaceholder {...props} title="Your apps" />;
+        return <AppsStep {...props} />;
       case "preferences":
         return <StepPlaceholder {...props} title="Your preferences" />;
       case "business":

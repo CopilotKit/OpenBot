@@ -19,7 +19,12 @@ import {
 } from "./approvals-api";
 import { type AppsFixture, answerAppsApi, type TodayServer } from "./apps-api";
 import { answerBotsList } from "./bots-api";
-import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
+import {
+  connectionPage,
+  connectionsCall,
+  MY_CONNECTIONS_PATH,
+  startResponse,
+} from "./connections-api";
 
 /**
  * The server onboarding talks to, as one of the setups a person can be in. A test picks a setup,
@@ -94,6 +99,8 @@ export type OnboardingServer = {
   failing: Set<"deployment" | "complete" | "apps" | "personal-ai">;
   /** Every request, as `METHOD path`. */
   requests: string[];
+  /** The app of each sign-in started, which answers `https://<app>.test/consent`. */
+  connects: string[];
 };
 
 export const GENERAL_ASSISTANT = {
@@ -242,6 +249,7 @@ export function serveOnboarding(
     names: [],
     renames: [],
     askFirstChanges: [],
+    connects: [],
     accepted: 0,
     failing: new Set(),
     requests: [],
@@ -372,6 +380,15 @@ export function serveOnboarding(
         server.renames.push(name);
         state.organizationName = name;
         return NativeResponse.json({ organization: organization() });
+      }
+      {
+        const call = connectionsCall(input, init);
+        if (call?.operation === "connect" && call.appId) {
+          server.connects.push(call.appId);
+          return startResponse({
+            authorizationUrl: `https://${call.appId}.test/consent`,
+          });
+        }
       }
       if (path === MY_CONNECTIONS_PATH && method === "GET") {
         return connectionPage(
