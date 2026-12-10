@@ -6,6 +6,7 @@
     "ci-watch",
     "ci-budget",
     "flaky-tests-quarantine",
+    "flaky-tests-list",
     "stop-on-failure"
   ],
   "scripts": [
