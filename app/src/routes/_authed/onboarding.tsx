@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { motion, useReducedMotionConfig } from "motion/react";
 import * as React from "react";
+import { AboutStep } from "@/components/onboarding/about-step";
 import { Stage } from "@/components/onboarding/stage";
 import { StepPlaceholder } from "@/components/onboarding/step-placeholder";
 import type { StepProps } from "@/components/onboarding/step-props";
@@ -275,7 +276,7 @@ function OnboardingSteps({ facts }: { facts: OnboardingFacts }) {
       case "welcome":
         return <WelcomeStep {...props} />;
       case "about":
-        return <StepPlaceholder {...props} title="About you" />;
+        return <AboutStep {...props} />;
       case "ai":
         return (
           <StepPlaceholder

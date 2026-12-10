@@ -37,6 +37,7 @@ export const TERMS_ACCEPT_PATH = `${TERMS_PATH}/accept`;
 export const PERSONAL_AI_PATH = `${ORGANIZATION}/people/me/ai-connection`;
 export const ORGANIZATION_AI_PATH = `${ORGANIZATION}/ai-connection`;
 export const ORGANIZATION_PROFILE_PATH = `${ORGANIZATION}/profile`;
+export const MY_ORGANIZATIONS_PATH = "/api/v2/people/me/organizations";
 
 export type OnboardingSetup =
   | "cloud-owner"
@@ -351,11 +352,26 @@ export function serveOnboarding(
           return NativeResponse.json({ code: "ADMIN_ONLY" }, { status: 403 });
         return NativeResponse.json(aiConnectionBody(state.organizationAi));
       }
-      if (path === ORGANIZATION_PROFILE_PATH && method !== "GET") {
+      const organization = () => ({
+        personal: false,
+        id: "default",
+        slug: "default",
+        name: state.organizationName,
+        role: state.user.role,
+        active: true,
+      });
+      if (path === MY_ORGANIZATIONS_PATH && method === "GET") {
+        return NativeResponse.json({
+          organizations: [organization()],
+          canCreate: false,
+          nextCursor: null,
+        });
+      }
+      if (path === ORGANIZATION_PROFILE_PATH && method === "PATCH") {
         const name = String(body().name);
         server.renames.push(name);
         state.organizationName = name;
-        return NativeResponse.json({ id: "default", name, slug: "default" });
+        return NativeResponse.json({ organization: organization() });
       }
       if (path === MY_CONNECTIONS_PATH && method === "GET") {
         return connectionPage(
