@@ -104,6 +104,7 @@ export function ConversationView({
   modelPicker,
   draftKey,
   composerOpening,
+  starting = false,
 }: {
   messages: readonly Message[];
   threadId?: string;
@@ -249,6 +250,12 @@ export function ConversationView({
    * opens, and a message put back in the draft afterwards would not show otherwise.
    */
   composerOpening?: number;
+  /**
+   * The conversation is still being made: the "Picking a Bot" placeholder. Its box is live, and what
+   * is typed there goes on to the conversation's box (`draftKey`, `handDraftOn`); nothing about the
+   * conversation itself, such as the ask to star OpenBot, is offered until it exists.
+   */
+  starting?: boolean;
 }) {
   /*
    * THE QUEUE LIVES HERE BECAUSE BOTH HALVES OF IT DO.
@@ -969,9 +976,11 @@ export function ConversationView({
          * every time, mostly empty, so its presence says nothing. It also waits while OpenBot Desktop has not yet
          * said whether notifications are on (`checking`), or the card could draw, be counted as
          * shown, and vanish when the answer is "not asked yet". And never in a conversation that
-         * cannot take a message: the brief "Picking a Bot" screen, or one whose Bot was deleted.
+         * cannot take a message yet or at all: the brief "Picking a Bot" screen, or one whose Bot was
+         * deleted.
          */}
         {disabled ||
+        starting ||
         stopped ||
         // A turn refused here is said under its message, and counts as an error the same way.
         (refusals?.size ?? 0) > 0 ||
@@ -1011,6 +1020,8 @@ export function ConversationView({
           autoFocus={autoFocus}
           {...(channelId ? { channelId } : {})}
           holdsFilesUntilSent={holdsFilesUntilSent}
+          // No channel yet: this box's Send makes the conversation (`/channel/new`).
+          startsConversation={channelId === undefined}
           dropArea={dropArea}
           {...(attachmentLimits ? { attachmentLimits } : {})}
           {...(commands ? { commands } : {})}

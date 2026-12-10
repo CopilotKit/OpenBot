@@ -499,7 +499,7 @@ function NewConversation({ composition }: { composition: string }) {
          */
         agents={toAgentOptions(selected.length ? selected : profiles)}
         // The message is what the page is for, so the caret starts in it, with or without a Bot
-        // in To:. A Bot the URL names is waited for first (the composer is disabled until then).
+        // in To:. A Bot the URL names is waited for first (the caret comes once it is read).
         autoFocus
         // Commands must be loaded before the first channel message is sent.
         commands={recipients.length ? skillCommands : anyBotCommands}
@@ -529,7 +529,12 @@ function NewConversation({ composition }: { composition: string }) {
             />
           )
         }
-        disabled={Boolean(loadError) || waitingForUrlAgent}
+        /*
+         * Only a Bot that can't be loaded shuts the box. While a Bot the URL names is still being
+         * read, the box takes words as it does while a Bot works, and sending waits for it
+         * (`pending` below): a box switched off for that moment lost whatever was typed in it.
+         */
+        disabled={Boolean(loadError)}
         /*
          * NO BOT AT ALL: SENDING WAITS FOR ONE. The composer used to be disabled until To: had
          * somebody in it, and a disabled composer is a dead end: it took a paste but no typing, no
@@ -594,7 +599,7 @@ function NewConversation({ composition }: { composition: string }) {
             forgetSendingDraft(SENDING_FROM);
           }
         }}
-        pending={pending}
+        pending={pending || waitingForUrlAgent}
       />
     </div>
   );

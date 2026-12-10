@@ -16,6 +16,10 @@ import {
   toAgentOptions,
 } from "@/components/channels/composer";
 import { heldFileOf } from "@/components/channels/composer/attachments";
+import {
+  handDraftOn,
+  takeDraft,
+} from "@/components/channels/composer/saved-draft";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { WorkingNow } from "@/components/channels/working-now";
 import { BusinessLink } from "@/components/edition/business-link";
@@ -33,6 +37,7 @@ import {
   endPendingStart,
   onFailedStart,
   pendingStartPath,
+  startDraftKey,
   stashFailedStart,
   takeFailedStart,
 } from "@/lib/channels/pending-start";
@@ -314,6 +319,15 @@ function RouteComponent() {
         pickFor,
       });
     } catch (caught) {
+      /*
+       * What was typed in the placeholder's box while the Bot was picked comes back too: after the
+       * message it followed, or, for a starter task (whose words were never in the box), into the
+       * box's own draft, after whatever the person had written there.
+       */
+      if (starter) handDraftOn(startDraftKey(pendingId), draftKey);
+      const after = starter
+        ? { text: "", files: [] }
+        : await takeDraft(startDraftKey(pendingId));
       stashFailedStart(
         starter
           ? {
@@ -321,14 +335,17 @@ function RouteComponent() {
               error: failureOf(caught, "Couldn't start that task. Try again."),
             }
           : {
-              text: draft.text,
+              text: [draft.text, after.text].filter(Boolean).join("\n\n"),
               error: failureOf(
                 caught,
                 "Couldn't start the conversation. Try again.",
               ),
-              files: draft.attachments
-                .map(heldFileOf)
-                .filter((file) => file !== undefined),
+              files: [
+                ...draft.attachments
+                  .map(heldFileOf)
+                  .filter((file) => file !== undefined),
+                ...after.files,
+              ],
             },
       );
       if (router.state.location.pathname === pendingStartPath(pendingId))
