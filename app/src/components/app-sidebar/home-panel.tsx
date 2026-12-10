@@ -12,7 +12,6 @@ import {
   SidebarGroup,
   SidebarGroupLabel,
   SidebarMenu,
-  SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { agentListQueryOptions } from "@/lib/agents/queries";
@@ -75,30 +74,30 @@ export function HomePanel({ hidden = false }: { hidden?: boolean }) {
                 const summary = attentionSummary(bot);
                 return (
                   <SidebarMenuItem key={bot.botId}>
-                    <SidebarMenuButton
-                      className="h-9 gap-2.5 rounded-lg px-2.5 hover:bg-foreground/5"
-                      render={(props) => (
-                        <Link
-                          {...props}
-                          aria-label={`${bot.name}: ${summary}`}
-                          title={summary}
-                          to={noticePath(bot)}
-                        >
-                          <BotOrb
-                            name={bot.name}
-                            seed={seedOf(bot.botId) ?? bot.name}
-                            size={24}
-                            state="waiting"
-                          />
-                          <span className="min-w-0 flex-1 truncate font-semibold">
-                            {bot.name}
-                          </span>
-                          <span className="text-muted-foreground text-xs tabular-nums">
-                            {count}
-                          </span>
-                        </Link>
-                      )}
-                    />
+                    {/*
+                     * A plain link, as the Bots panel's rows are: the sidebar's menu button sizes every
+                     * picture inside it to an icon's 16px, which drew each orb's picture small in the
+                     * top left corner of its 24px rim.
+                     */}
+                    <Link
+                      aria-label={`${bot.name}: ${summary}`}
+                      className="flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm outline-hidden ring-sidebar-ring transition-colors hover:bg-foreground/5 focus-visible:ring-2"
+                      title={summary}
+                      to={noticePath(bot)}
+                    >
+                      <BotOrb
+                        name={bot.name}
+                        seed={seedOf(bot.botId) ?? bot.name}
+                        size={24}
+                        state="waiting"
+                      />
+                      <span className="min-w-0 flex-1 truncate font-semibold">
+                        {bot.name}
+                      </span>
+                      <span className="text-muted-foreground text-xs tabular-nums">
+                        {count}
+                      </span>
+                    </Link>
                   </SidebarMenuItem>
                 );
               })
