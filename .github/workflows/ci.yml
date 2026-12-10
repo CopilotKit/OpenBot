@@ -144,13 +144,7 @@ jobs:
       # job, whose steps hold no token (scripts/flaky-tests.ts). A read that fails, a rate limit
       # included, sets nothing aside with a warning and never fails this job.
       - id: flaky
-        name: The tests set aside
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          list="$RUNNER_TEMP/flaky-tests-quarantine.json"
-          bun scripts/flaky-tests.ts quarantine "$list" || echo '{"tests":{},"error":"the read did not finish"}' > "$list"
-          echo "list=$(cat "$list")" >> "$GITHUB_OUTPUT"
+        uses: $/.github/actions/flaky-tests-list
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure

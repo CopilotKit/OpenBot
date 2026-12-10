@@ -366,9 +366,12 @@ describe("the token stays out of the test steps", () => {
     );
     // Regression, 5 December: each test job read the issues itself, a request a job, and with the
     // watch the repository's token ran out. `changes` reads them once a run, for every job.
+    // The read is the shared flaky-tests-list action (scripts/flaky-tests.ts quarantine).
     const reads = Object.entries(workflow.jobs).filter(([, job]) =>
-      (job.steps ?? []).some((step) =>
-        /flaky-tests\.ts quarantine/.test(step.run ?? ""),
+      (job.steps ?? []).some(
+        (step) =>
+          /flaky-tests\.ts quarantine/.test(step.run ?? "") ||
+          step.uses === "$/.github/actions/flaky-tests-list",
       ),
     );
     expect(reads.map(([id]) => id)).toEqual(["changes"]);
