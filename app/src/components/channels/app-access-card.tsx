@@ -228,14 +228,17 @@ function LiveAppAccessCard({
           </div>
         </div>
       )}
+      {/* An app nobody can connect here has no button, so no row for one either. */}
       {access && access.state !== "ready" ? (
-        <div className="flex justify-end">
-          <AppAccessAction
-            access={access}
-            actions={actions}
-            agentId={agentId}
-          />
-        </div>
+        access.cannotConnect ? null : (
+          <div className="flex justify-end">
+            <AppAccessAction
+              access={access}
+              actions={actions}
+              agentId={agentId}
+            />
+          </div>
+        )
       ) : offer ? (
         <div className="flex justify-end">
           <Button onClick={offer} size="sm">

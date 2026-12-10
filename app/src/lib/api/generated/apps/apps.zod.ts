@@ -2156,6 +2156,7 @@ export const ListAppDirectoryParams = zod.object({
 export const listAppDirectoryQuerySearchMax = 200;
 
 export const listAppDirectoryQuerySearchRegExp = new RegExp("^[^\\x00]*$");
+export const listAppDirectoryQueryUnavailableDefault = false;
 export const listAppDirectoryQueryLimitDefault = 50;
 export const listAppDirectoryQueryLimitMax = 100;
 
@@ -2176,6 +2177,12 @@ export const ListAppDirectoryQueryParams = zod.object({
     .enum(["catalogue", "directory"])
     .optional()
     .describe("Only the catalogue, or only the wider directory."),
+  unavailable: zod
+    .boolean()
+    .default(listAppDirectoryQueryUnavailableDefault)
+    .describe(
+      "Also list the directory's apps this OpenBot can't connect, after every other entry, each with cannotConnect saying why, so a screen can show them as not available here with no way to add them. Left out, they aren't listed, as before.",
+    ),
   limit: zod
     .int()
     .min(1)
@@ -2256,6 +2263,12 @@ export const ListAppDirectoryResponse = zod.object({
                 .string()
                 .nullable()
                 .describe("The app it was added as, or null."),
+              cannotConnect: zod
+                .string()
+                .nullish()
+                .describe(
+                  "Why this OpenBot can't connect the app, in words to show the person, or null where it can. Set only when the list was asked for with unavailable=true. Such an app can't be added: show it as not available here, with this sentence and no button. Absent means null.",
+                ),
               logo: zod
                 .string()
                 .nullable()
