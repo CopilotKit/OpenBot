@@ -14,12 +14,20 @@ import { test } from "./renderer-crash";
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/routines-welcome-layout.test.tsx
  *
- * With OPENBOT_APP_SHOTS=<dir> each is saved as routines-welcome-<theme>-<width>.png.
+ * Chromium by default, as CI has it. OPENBOT_APP_ENGINES=chromium,webkit adds WebKit. With
+ * OPENBOT_APP_SHOTS=<dir> each is saved as routines-welcome-<engine>-<theme>-<width>.png.
  * OPENBOT_APP_BEFORE=1 takes the pictures alone, for a checkout from before the fix.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
 const before = process.env.OPENBOT_APP_BEFORE === "1";
+const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
+  .split(",")
+  .map((engine) => engine.trim())
+  .filter((engine) => engine === "chromium" || engine === "webkit") as (
+  | "chromium"
+  | "webkit"
+)[];
 
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
@@ -116,12 +124,16 @@ afterAll(async () => {
 });
 
 async function open(
+  name: "chromium" | "webkit",
   theme: (typeof THEMES)[number],
   window: { width: number; height: number },
 ): Promise<Page> {
   const playwright = await import("playwright-core");
-  // The CI job installs full Chromium without the headless shell.
-  const browser = await playwright.chromium.launch({ channel: "chromium" });
+  const browser =
+    name === "chromium"
+      ? // The CI job installs full Chromium without the headless shell.
+        await playwright.chromium.launch({ channel: "chromium" })
+      : await playwright.webkit.launch();
   browsers.push(browser);
   const page = await browser.newPage({
     viewport: window,
@@ -156,50 +168,51 @@ async function open(
 describe.skipIf(!asked)(
   "Routines with no routines, and a Bot that watches",
   () => {
-    for (const theme of THEMES)
-      for (const window of WINDOWS) {
-        test(`welcomes the first routine above Proactivity, in ${theme}, ${window.width}px`, async () => {
-          const page = await open(theme, window);
-          if (shots) {
-            mkdirSync(shots, { recursive: true });
-            await page.screenshot({
-              path: join(
-                shots,
-                `routines-welcome-${theme}-${window.width}.png`,
-              ),
-              fullPage: true,
+    for (const engine of engines)
+      for (const theme of THEMES)
+        for (const window of WINDOWS) {
+          test(`welcomes the first routine above Proactivity, in ${engine}, ${theme}, ${window.width}px`, async () => {
+            const page = await open(engine, theme, window);
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(
+                  shots,
+                  `routines-welcome-${engine}-${theme}-${window.width}.png`,
+                ),
+                fullPage: true,
+              });
+            }
+            const sideways = await page.evaluate(
+              () =>
+                document.documentElement.scrollWidth > innerWidth ||
+                document.body.scrollWidth > innerWidth,
+            );
+            expect(sideways).toBe(false);
+            if (before) return page.close();
+            await page
+              .getByRole("heading", {
+                name: "Give your Bots some work",
+                level: 1,
+              })
+              .waitFor();
+            const example = page.getByRole("button", {
+              name: "Every weekday at 9, send me yesterday's new leads",
             });
-          }
-          const sideways = await page.evaluate(
-            () =>
-              document.documentElement.scrollWidth > innerWidth ||
-              document.body.scrollWidth > innerWidth,
-          );
-          expect(sideways).toBe(false);
-          if (before) return page.close();
-          await page
-            .getByRole("heading", {
-              name: "Give your Bots some work",
-              level: 1,
-            })
-            .waitFor();
-          const example = page.getByRole("button", {
-            name: "Every weekday at 9, send me yesterday's new leads",
-          });
-          const pointer = page.getByRole("link", {
-            name: /Atlas's proactivity/,
-          });
-          expect(await pointer.getAttribute("href")).toBe(
-            "/bots/atlas/proactivity",
-          );
-          // The welcome first, then the section that points to the Bot's tab.
-          const exampleBox = await example.boundingBox();
-          const pointerBox = await pointer.boundingBox();
-          expect(exampleBox && pointerBox && exampleBox.y < pointerBox.y).toBe(
-            true,
-          );
-          await page.close();
-        }, 60_000);
-      }
+            const pointer = page.getByRole("link", {
+              name: /Atlas's proactivity/,
+            });
+            expect(await pointer.getAttribute("href")).toBe(
+              "/bots/atlas/proactivity",
+            );
+            // The welcome first, then the section that points to the Bot's tab.
+            const exampleBox = await example.boundingBox();
+            const pointerBox = await pointer.boundingBox();
+            expect(
+              exampleBox && pointerBox && exampleBox.y < pointerBox.y,
+            ).toBe(true);
+            await page.close();
+          }, 60_000);
+        }
   },
 );
