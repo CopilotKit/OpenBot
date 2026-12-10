@@ -1,3 +1,4 @@
+import { botLinkPath } from "@openbot/shared/bot-link";
 import {
   mutationOptions,
   type QueryClient,
@@ -20,6 +21,7 @@ import {
 } from "@/lib/api/generated/team-bots/team-bots";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { inBackground } from "@/lib/in-background";
+import { currentOrganizationId } from "@/lib/organizations/current";
 import { sharedUseKeys } from "@/lib/plugins/shared-use";
 
 /**
@@ -63,10 +65,12 @@ export function teamBotsQueryOptions() {
 
 /**
  * Where a teammate starts a private chat with a Team Bot; what "Copy link" copies. On this OpenBot's
- * own web address (`usePublicAppAddress`), or a path where it has none.
+ * own web address (`usePublicAppAddress`), or a path where it has none. It names the organization the
+ * Bot is in, the one being worked in (@openbot/shared/bot-link), so it opens there for somebody
+ * working in another of theirs.
  */
 export function teamBotLink(botId: string, origin: string | null) {
-  return `${origin ?? ""}/channel/new?agent=${encodeURIComponent(botId)}`;
+  return `${origin ?? ""}${botLinkPath(botId, currentOrganizationId())}`;
 }
 
 /**
