@@ -219,7 +219,8 @@ describe.skipIf(!asked)("a search box's clear, in a real browser", () => {
               path: join(shots, `search-clear-${engine}-${theme}-empty.png`),
             });
           }
-          await box.fill("at");
+          // Key by key: the first draws the ×, and no key is lost to it.
+          await box.pressSequentially("at");
           expect(await listed(page)).toEqual(["Atlas"]);
           await clear.waitFor();
           /*
@@ -272,7 +273,8 @@ describe.skipIf(!asked)("a search box's clear, in a real browser", () => {
         expect(await focused(page)).toBe("Search Bots");
 
         const notes = page.getByRole("searchbox", { name: "Search notes" });
-        await notes.fill("ferry");
+        await notes.pressSequentially("ferry");
+        expect(await notes.inputValue()).toBe("ferry");
         const clearNotes = notes
           .locator("xpath=ancestor::*[@data-slot='input-group'][1]")
           .getByRole("button", { name: "Clear search" });

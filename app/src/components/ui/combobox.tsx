@@ -13,7 +13,7 @@ import {
 import {
   clearOnEscape,
   SearchClear,
-  searchFieldClasses,
+  SearchFieldReporting,
 } from "@/components/ui/search-input";
 import { cn } from "@/lib/utils";
 
@@ -71,26 +71,30 @@ function ComboboxInput({
   showClear?: boolean;
   search?: boolean;
 }) {
+  // Whether the search has anything in it, as the combobox fills it in.
+  const [filled, setFilled] = React.useState(false);
   return (
     <InputGroup className={cn("w-auto", className)}>
-      <ComboboxPrimitive.Input
-        render={
-          <InputGroupInput
-            className={search ? searchFieldClasses : undefined}
-            disabled={disabled}
-            type={search ? "search" : undefined}
-          />
-        }
-        {...props}
-        onKeyDown={
-          search
-            ? (event) => {
-                if (!clearOnEscape(event)) props.onKeyDown?.(event);
-              }
-            : props.onKeyDown
-        }
-        placeholder={search ? props.placeholder || " " : props.placeholder}
-      />
+      {search ? (
+        <ComboboxPrimitive.Input
+          render={(field) => (
+            <SearchFieldReporting
+              {...field}
+              disabled={disabled}
+              onFilled={setFilled}
+            />
+          )}
+          {...props}
+          onKeyDown={(event) => {
+            if (!clearOnEscape(event)) props.onKeyDown?.(event);
+          }}
+        />
+      ) : (
+        <ComboboxPrimitive.Input
+          render={<InputGroupInput disabled={disabled} />}
+          {...props}
+        />
+      )}
       <InputGroupAddon align="inline-end">
         {showTrigger && (
           <InputGroupButton
@@ -109,7 +113,7 @@ function ComboboxInput({
         {showClear && <ComboboxClear disabled={disabled} />}
       </InputGroupAddon>
       {children}
-      {search && !disabled ? <SearchClear /> : null}
+      {search && filled && !disabled ? <SearchClear /> : null}
     </InputGroup>
   );
 }

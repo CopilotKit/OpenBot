@@ -1,4 +1,5 @@
 import type * as React from "react";
+import { useLayoutEffect, useState } from "react";
 import { IconX } from "@/components/icons";
 import {
   InputGroup,
@@ -6,6 +7,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group";
+import { cn } from "@/lib/utils";
 
 /**
  * A search box: a text field that narrows a list, with the clear button a search box has in every
@@ -26,25 +28,57 @@ import {
 function SearchInput({
   className,
   children,
+  onInput,
   onKeyDown,
-  placeholder,
   ...props
 }: Omit<React.ComponentProps<"input">, "type">) {
+  // What a field the screen doesn't hold has in it, as typed; a held one says by its `value`.
+  const [typed, setTyped] = useState(() => filledWith(props.defaultValue));
+  const filled = props.value === undefined ? typed : filledWith(props.value);
   return (
     <InputGroup className={className}>
       <InputGroupInput
         {...props}
         className={searchFieldClasses}
+        onInput={(event) => {
+          if (props.value === undefined)
+            setTyped(event.currentTarget.value !== "");
+          onInput?.(event);
+        }}
         onKeyDown={(event) => {
           if (!clearOnEscape(event)) onKeyDown?.(event);
         }}
-        // The clear shows while the placeholder doesn't, so the box always has one.
-        placeholder={placeholder || " "}
         type="search"
       />
       {children}
-      <SearchClear />
+      {filled ? <SearchClear /> : null}
     </InputGroup>
+  );
+}
+
+/** Whether a field's value has anything in it. */
+function filledWith(value: unknown): boolean {
+  return value !== undefined && value !== null && String(value) !== "";
+}
+
+/**
+ * A combobox's field as a search box: says whether it has anything in it as the combobox fills it
+ * in, for `ComboboxInput`'s × (combobox.tsx).
+ */
+function SearchFieldReporting({
+  onFilled,
+  ...props
+}: React.ComponentProps<typeof InputGroupInput> & {
+  onFilled: (filled: boolean) => void;
+}) {
+  const filled = filledWith(props.value);
+  useLayoutEffect(() => onFilled(filled), [filled, onFilled]);
+  return (
+    <InputGroupInput
+      {...props}
+      className={cn(props.className, searchFieldClasses)}
+      type="search"
+    />
   );
 }
 
@@ -95,14 +129,14 @@ function clearOnEscape(event: React.KeyboardEvent<HTMLInputElement>): boolean {
 }
 
 /**
- * The × at the end of a search box. It shows only while the box has something in it and can be
- * changed, and empties it without taking the cursor out of it.
+ * The × at the end of a search box, drawn by the box only while it has something in it, and hidden
+ * while the box can't be changed. It empties the box without taking the cursor out of it.
  */
 function SearchClear() {
   return (
     <InputGroupAddon
       align="inline-end"
-      className="group-has-[[data-slot=input-group-control]:disabled]/input-group:hidden group-has-[[data-slot=input-group-control]:placeholder-shown]/input-group:hidden"
+      className="group-has-[[data-slot=input-group-control]:disabled]/input-group:hidden"
       data-slot="search-clear"
     >
       <InputGroupButton
@@ -128,4 +162,4 @@ function SearchClear() {
   );
 }
 
-export { clearOnEscape, SearchClear, SearchInput, searchFieldClasses };
+export { clearOnEscape, SearchClear, SearchFieldReporting, SearchInput };
