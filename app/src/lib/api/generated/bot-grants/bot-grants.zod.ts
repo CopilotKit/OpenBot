@@ -1044,6 +1044,12 @@ export const ListBotAppsResponse = zod.object({
             .describe(
               "Everything the Bot has of the app was given by its owner, who may take it back.",
             ),
+          teammatesUse: zod
+            .string()
+            .nullish()
+            .describe(
+              "On this Bot shared with teammates, whose account a teammate's use of the app goes out on: owner, the Bot owner's own account (an administrator gave this Bot the app and the owner has connected it), or own, each teammate's own account, asked first. Null where the app doesn't use a person's own account. Answered whether or not the Bot is shared yet, so its owner can see it before sharing. Absent from servers before this field: read absent as unknown and say nothing. A later OpenBot may add values; read one you don't know as unknown.",
+            ),
           needsConnect: zod
             .boolean()
             .describe(
@@ -1245,6 +1251,12 @@ export const GetBotAppResponse = zod
       .describe(
         "Everything the Bot has of the app was given by its owner, who may take it back.",
       ),
+    teammatesUse: zod
+      .string()
+      .nullish()
+      .describe(
+        "On this Bot shared with teammates, whose account a teammate's use of the app goes out on: owner, the Bot owner's own account (an administrator gave this Bot the app and the owner has connected it), or own, each teammate's own account, asked first. Null where the app doesn't use a person's own account. Answered whether or not the Bot is shared yet, so its owner can see it before sharing. Absent from servers before this field: read absent as unknown and say nothing. A later OpenBot may add values; read one you don't know as unknown.",
+      ),
     needsConnect: zod
       .boolean()
       .describe(
@@ -1443,6 +1455,12 @@ export const ReadBotAppResponse = zod
       .boolean()
       .describe(
         "Everything the Bot has of the app was given by its owner, who may take it back.",
+      ),
+    teammatesUse: zod
+      .string()
+      .nullish()
+      .describe(
+        "On this Bot shared with teammates, whose account a teammate's use of the app goes out on: owner, the Bot owner's own account (an administrator gave this Bot the app and the owner has connected it), or own, each teammate's own account, asked first. Null where the app doesn't use a person's own account. Answered whether or not the Bot is shared yet, so its owner can see it before sharing. Absent from servers before this field: read absent as unknown and say nothing. A later OpenBot may add values; read one you don't know as unknown.",
       ),
     needsConnect: zod
       .boolean()
