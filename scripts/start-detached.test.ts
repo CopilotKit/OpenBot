@@ -1,3 +1,4 @@
+// ci-reads: scripts/start.sh, scripts/require-bash.sh, scripts/processes.sh, scripts/stack-own.sh, scripts/server-env.ts
 import { expect, onTestFinished, test } from "bun:test";
 import {
   chmod,

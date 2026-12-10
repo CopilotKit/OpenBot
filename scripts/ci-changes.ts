@@ -455,6 +455,11 @@ export type Decision = {
    * something they read changed. The fast path never narrows these.
    */
   unproven?: Set<string>;
+  /**
+   * The commit a narrowed suite is selected against: `tests (changed files)` runs `bun test
+   * --changed=<it>` for Bun's import graph before the files only the additions reach.
+   */
+  changedBase?: string;
 };
 
 const RELEASE_BRANCH =
@@ -549,7 +554,12 @@ export function decide(
     deps.diff(pr.base, checkout),
   );
   if (workflow === "ci") {
-    narrowPullRequest(decision, () => deps.diff(pr.base, checkout), deps);
+    narrowPullRequest(
+      decision,
+      pr.base,
+      () => deps.diff(pr.base, checkout),
+      deps,
+    );
   }
   return decision;
 }
@@ -617,6 +627,7 @@ const STARTUP_TEST = "app/tests/build-cache.test.ts";
  */
 export function narrowPullRequest(
   decision: Decision,
+  base: string,
   changes: () => Change[],
   deps: Pick<Deps, "graph" | "mentions" | "read">,
 ) {
@@ -664,6 +675,12 @@ export function narrowPullRequest(
     );
   }
   const selected = new Set<string>();
+  /** Of those, what `bun test --changed` selects itself: the changed tests and their importers. */
+  const byImports = new Set<string>(
+    changed
+      .filter((change) => !change.deleted && isBunTest(change.path))
+      .map((change) => change.path),
+  );
   // A removed module selects nothing itself: what imported it changed with it (and is selected), or
   // still imports it and fails `format, lint, types`, which runs on every code change.
   for (const { path } of code.filter((change) => !change.deleted)) {
@@ -690,6 +707,7 @@ export function narrowPullRequest(
       );
     }
     for (const test of reached) selected.add(test);
+    for (const test of graph.testsReachingByImports(path)) byImports.add(test);
   }
   const timings = (path: string) => {
     try {
@@ -722,8 +740,12 @@ export function narrowPullRequest(
     } else {
       run.suite = false;
       lists.tests.push(...unit);
+      // `tests (changed files)` runs Bun's own `bun test --changed=<base>` for the import graph, then
+      // the files only the additions reach (scripts/ci-run-tests.ts).
+      decision.changedBase = base;
+      const added = unit.filter((file) => !byImports.has(file)).sort();
       reasons.push(
-        `Fast path: the suite runs only the ${unit.length} files the changes reach, in tests (changed files).`,
+        `Fast path: the suite runs only the ${unit.length} files the changes reach, in tests (changed files): ${unit.length - added.length} by Bun's import graph (bun test --changed), ${added.length} only by what it cannot see${added.length ? `: ${added.join(", ")}` : ""}.`,
       );
     }
   }
@@ -776,8 +798,9 @@ export function narrowPullRequest(
     ...decision.browserTests,
     ...decision.desktopBrowserTests,
   ];
-  run.partial = partial.length > 0;
-  if (run.partial) {
+  // A narrowed suite always runs Bun's own `--changed`, even where the graph here found nothing.
+  run.partial = partial.length > 0 || decision.changedBase !== undefined;
+  if (partial.length > 0) {
     reasons.push(
       `tests (changed files), with the fast path: ${partial.join(", ")}.`,
     );
@@ -2175,6 +2198,7 @@ if (import.meta.main) {
     writeOutput(output, String(value));
   }
   writeOutput("queue_run", decision.queueRun?.html_url ?? "");
+  writeOutput("changed_base", decision.changedBase ?? "");
   writeOutput("ignored_only", String(decision.ignoredOnly ?? false));
   writeOutput("tests", JSON.stringify(decision.tests));
   writeOutput("browser_tests", JSON.stringify(decision.browserTests));

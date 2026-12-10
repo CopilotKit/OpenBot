@@ -20,7 +20,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { buildTestGraph, entryModules } from "./ci-affected";
+import {
+  buildTestGraph,
+  entryModules,
+  undeclaredComputedReads,
+} from "./ci-affected";
 import {
   CI_RULES,
   type Deps,
@@ -93,7 +97,12 @@ const ALL_CHECKS = [...CI_RULES, SUITE_RULE].flatMap((rule) => rule.checks);
  */
 function pullRequest(
   files: string[],
-  options: { deleted?: string[]; passed?: boolean; labels?: string[] } = {},
+  options: {
+    deleted?: string[];
+    passed?: boolean;
+    labels?: string[];
+    graph?: ReturnType<typeof buildTestGraph>;
+  } = {},
 ) {
   const deps: Deps = {
     ancestors: () => ["c1", "m0"],
@@ -107,7 +116,7 @@ function pullRequest(
     mentions,
     read,
     releaseViolations: () => [],
-    graph: realGraph,
+    graph: () => options.graph ?? realGraph(),
   };
   const pr: PullRequest = {
     labels: options.labels ?? [],
@@ -205,8 +214,9 @@ describe("a pull request's fast path, on real pull requests' files", () => {
     ]);
     // The WebKit list's file runs in WebKit too, as its job runs it.
     expect(decision.webkitTests).toContain("app/tests/a2ui-canvas.test.tsx");
-    // No suite test reaches either fixture; this file names them, so it runs as well.
-    expect(decision.tests).toEqual(["scripts/ci-fast-path.test.ts"]);
+    // The suite's own tests that name them or list their directory run too, outside a browser.
+    expect(decision.tests).toContain("scripts/ci-fast-path.test.ts");
+    expect(decision.tests).not.toContain("app/tests/a2ui-canvas.test.tsx");
   });
 
   test("#3343, the app's components: every job whole, the app reaches most of the suite", () => {
@@ -257,22 +267,20 @@ describe("what runs each job whole", () => {
   });
 
   test("a module the app loads that no test reaches: each job whole", () => {
-    const unreached = listed(
-      "app/src/*.ts",
-      "app/src/*.tsx",
-      "app/src/**/*.tsx",
-    )
-      .filter(
-        (path) => !path.endsWith(".test.tsx") && !path.endsWith(".test.ts"),
-      )
-      .find(
-        (path) =>
-          realGraph().testsReaching(path).length === 0 &&
-          realGraph().reachesEntry(path) &&
-          mentions([path]).length === 0,
-      );
-    expect(unreached).toBeDefined();
-    const decision = pullRequest([unreached as string, "docker-compose.yml"]);
+    // Every module of this app is reached by the tests that list app/src today, so the rule is
+    // held on this checkout's graph with one module no test reaches.
+    // Built, so this file does not name it and so reach it.
+    const unreached = ["app/src/components", "new-screen.tsx"].join("/");
+    const decision = pullRequest([unreached, "docker-compose.yml"], {
+      graph: {
+        testsReaching: (path) =>
+          path === unreached ? [] : realGraph().testsReaching(path),
+        testsReachingByImports: (path) =>
+          path === unreached ? [] : realGraph().testsReachingByImports(path),
+        reachesEntry: (path) =>
+          path === unreached || realGraph().reachesEntry(path),
+      },
+    });
     expect(decision.run.suite).toBe(true);
     expect(decision.run.app_browser).toBe(true);
   });
@@ -336,6 +344,54 @@ describe("what runs each job whole", () => {
   });
 });
 
+describe("what a test reads, declared where no static reading can tell", () => {
+  test("every suite test that reads, lists or spawns a path built at run time says what it reads", () => {
+    // Add `// ci-reads: <glob>, <glob>` (from the repository root), or `// ci-reads: none` with why,
+    // to a test this names: the fast path cannot otherwise tell which changes reach it.
+    const undeclared = listed("*.test.ts", "*.test.tsx")
+      .filter(isBunTest)
+      .flatMap((test) => {
+        const reads = undeclaredComputedReads(read(test) ?? "");
+        return reads.length > 0 ? [{ test, reads }] : [];
+      });
+    expect(undeclared).toEqual([]);
+  });
+
+  test("a declared read, a joined path, a directory listing and a workspace package all reach the test", () => {
+    const graph = realGraph();
+    // shared/marks.test.ts declares shared/marks/*.svg.
+    expect(graph.testsReaching("shared/marks/mastra.svg")).toContain(
+      "shared/marks.test.ts",
+    );
+    // checkbox-contrast bundles its fixture by name, which Bun's import graph cannot see.
+    expect(
+      graph.testsReaching("app/tests/checkbox-contrast.fixture.tsx"),
+    ).toContain("app/tests/checkbox-contrast.test.tsx");
+    expect(
+      graph.testsReachingByImports("app/tests/checkbox-contrast.fixture.tsx"),
+    ).not.toContain("app/tests/checkbox-contrast.test.tsx");
+    // Every workflow, for the test that lists .github/workflows.
+    expect(
+      graph.testsReaching(".github/workflows/mobile-update.yml"),
+    ).toContain("scripts/action-pins.test.ts");
+  });
+
+  test("the guard finds a computed read and accepts a declared one", () => {
+    // Built, so the guard does not find it in this file.
+    const computed = `const text = ${"readFile"}Sync(\`\${dir}/\${name}.json\`, "utf8");\n`;
+    expect(undeclaredComputedReads(computed)).toHaveLength(1);
+    expect(
+      undeclaredComputedReads(`// ci-reads: data/*.json\n${computed}`),
+    ).toEqual([]);
+    // Beside the test, by its own directory, is a static path the graph reads itself.
+    expect(
+      undeclaredComputedReads(
+        `Bun.file(\`\${import.meta.dir}/marks/mastra.svg\`);\n`,
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe("the fast path in Actions", () => {
   test("the real entry point narrows the suite to the test that imports the changed module", () => {
     const directory = mkdtempSync(join(tmpdir(), "openbot-ci-fast-path-"));
@@ -368,12 +424,35 @@ describe("the fast path in Actions", () => {
       };
       git("init", "--quiet");
       const base = write({
+        "package.json": '{"name":"probe","scripts":{"test":"bun test"}}\n',
         "lib/sum.ts": "export const sum = (a: number, b: number) => a + b;\n",
-        "lib/sum.test.ts": 'import { sum } from "./sum";\n',
-        "lib/other.test.ts": "export {};\n",
+        "lib/sum.test.ts": [
+          'import { expect, test } from "bun:test";',
+          'import { sum } from "./sum";',
+          'test("sums", () => expect(sum(1, 2)).toBe(3));',
+          "",
+        ].join("\n"),
+        // Reads its data by path: Bun's graph cannot see it, the additions can.
+        "lib/data.json": '{"answer":42}\n',
+        "lib/named.test.ts": [
+          'import { expect, test } from "bun:test";',
+          'import { readFileSync } from "node:fs";',
+          'import { join } from "node:path";',
+          'test("reads its data", () => {',
+          '  const data = JSON.parse(readFileSync(join(import.meta.dir, "data.json"), "utf8"));',
+          "  expect(data.answer).toBe(43);",
+          "});",
+          "",
+        ].join("\n"),
+        "lib/other.test.ts": [
+          'import { test } from "bun:test";',
+          'test("reaches nothing that changed", () => { throw new Error("ran other.test.ts"); });',
+          "",
+        ].join("\n"),
       });
       const head = write({
         "lib/sum.ts": "export const sum = (a: number, b: number) => b + a;\n",
+        "lib/data.json": '{"answer":43}\n',
       });
       const repository = "CopilotKit/OpenBot";
       // main's merge-queue run of the base passed every check.
@@ -453,7 +532,34 @@ console.log(JSON.stringify(process.argv.includes("--slurp") ? [response] : respo
       expect(outputs.suite).toBe("false");
       expect(outputs.startup).toBe("false");
       expect(outputs.partial).toBe("true");
-      expect(JSON.parse(outputs.tests ?? "[]")).toEqual(["lib/sum.test.ts"]);
+      expect(outputs.changed_base).toBe(base);
+      expect(JSON.parse(outputs.tests ?? "[]")).toEqual([
+        "lib/named.test.ts",
+        "lib/sum.test.ts",
+      ]);
+
+      // `tests (changed files)`: Bun's own `bun test --changed=<base>` runs the test that imports
+      // the change, then the one only the additions reach runs by name; the third never runs.
+      const ran = Bun.spawnSync(
+        [process.execPath, join(ROOT, "scripts/ci-run-tests.ts")],
+        {
+          cwd: directory,
+          env: {
+            ...process.env,
+            TESTS: outputs.tests,
+            BROWSER_TESTS: "[]",
+            WEBKIT_TESTS: "[]",
+            DESKTOP_BROWSER_TESTS: "[]",
+            CHANGED_BASE: outputs.changed_base,
+          },
+        },
+      );
+      const log = `${ran.stdout.toString()}\n${ran.stderr.toString()}`;
+      expect(ran.exitCode).toBe(0);
+      expect(log).toContain(
+        `bun test --changed=${base} ran 1 files; 1 more are named: lib/named.test.ts.`,
+      );
+      expect(log).not.toContain("ran other.test.ts");
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
