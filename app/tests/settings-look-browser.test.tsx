@@ -451,6 +451,19 @@ describe.skipIf(!asked)("Settings, drawn as the design draws it", () => {
                   field.getAttribute("preserveAspectRatio") === "none",
                 // The design's blue field, not the green and pink it was.
                 blue: stops.includes("rgb(49, 181, 255)"),
+                // Under CopilotKit's square-dot matrix, as the design lays it on the field.
+                matrix: [
+                  ...(preview?.querySelectorAll(
+                    "[data-slot=preview-field] > div",
+                  ) ?? []),
+                ].some((layer) => {
+                  const style = getComputedStyle(layer);
+                  const mask = style.maskImage || style.webkitMaskImage;
+                  return (
+                    mask.includes("dot-matrix") &&
+                    style.mixBlendMode === "soft-light"
+                  );
+                }),
               };
             },
           ),
@@ -459,7 +472,11 @@ describe.skipIf(!asked)("Settings, drawn as the design draws it", () => {
         expect(
           cards.every(
             (card) =>
-              card.card && card.preview === 160 && card.filled && card.blue,
+              card.card &&
+              card.preview === 160 &&
+              card.filled &&
+              card.blue &&
+              card.matrix,
           ),
         ).toBe(true);
         const firstRow = cards.filter((card) => card.top === cards[0]?.top);
