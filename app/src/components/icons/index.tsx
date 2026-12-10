@@ -92,8 +92,8 @@ import {
   FileBracesIcon,
   FileRemoveIcon,
   FileScriptIcon,
-  FileValidationIcon,
   Files01Icon,
+  FileValidationIcon,
   FilterIcon,
   FilterRemoveIcon,
   FingerPrintIcon,
@@ -168,6 +168,7 @@ import {
   Notion01Icon,
   PackageIcon,
   PaintBoardIcon,
+  PauseCircleIcon,
   PauseIcon,
   Pdf01Icon,
   PencilEdit02Icon,
@@ -216,6 +217,7 @@ import {
   SquareLock02Icon,
   SquareUnlock02Icon,
   StarIcon,
+  StopCircleIcon,
   StopIcon,
   SunMoonIcon,
   TableIcon,
@@ -579,6 +581,20 @@ export const IconPinFilled = defineIcon("pin-filled", PinIcon, {
 });
 export const IconPinnedOff = defineIcon("pinned-off", PinOffIcon);
 export const IconPlayerPause = defineIcon("player-pause", PauseIcon);
+/*
+ * A stopped thing's status, in the tile a task's card, row and link draw their state in. The plain
+ * stop square read there as an empty checkbox (found in the product, 2026-12-09), so a status says
+ * stop in a circle: the person's own stop, and OpenBot's, which is paused until a reply carries it
+ * on. The square stays on the Stop buttons, beside their word.
+ */
+export const IconPlayerStopCircle = defineIcon(
+  "player-stop-circle",
+  StopCircleIcon,
+);
+export const IconPlayerPauseCircle = defineIcon(
+  "player-pause-circle",
+  PauseCircleIcon,
+);
 export const IconPlayerPlay = defineIcon("player-play", PlayIcon);
 export const IconPlayerRecord = defineIcon("player-record", RecordIcon);
 export const IconPlayerRecordFilled = defineIcon(

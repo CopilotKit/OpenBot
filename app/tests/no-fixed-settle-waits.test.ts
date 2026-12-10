@@ -139,6 +139,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     most: 1,
     why: "lets the browser work out what is under a pointer that has not moved, which it does on a timer",
   },
+  "sign-in-take-over-layout.test.tsx": {
+    most: 1,
+    why: "lets the sign-in form's own poll of the request run, to prove the refusal is never drawn a second time",
+  },
   "stay-signed-in-browser.test.tsx": {
     most: 1,
     why: "holds a while offline, checking each moment, to prove the person is never signed out",

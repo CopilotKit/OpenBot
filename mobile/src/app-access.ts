@@ -23,6 +23,7 @@ import {
   readAnotherAccountPrompt,
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
+  withoutOpenBotNotes,
 } from "./shared-copy/tool-name";
 
 export type { AnotherAccountPrompt, ConnectPrompt };
@@ -32,10 +33,11 @@ const REFUSED = "Refused.";
 
 /**
  * A step's answer as the tool gave it. A tool returns a string and the run carries it as JSON, so it can arrive
- * encoded: quotes around it, and every quote inside escaped (`asText` in tool-result.ts).
+ * encoded: quotes around it, and every quote inside escaped (`asText` in tool-result.ts). Read without the notes OpenBot
+ * wrote onto it for the model (`withoutOpenBotNotes`, shared/openbot-notes.ts).
  */
 export function toolAnswer(text: string): string {
-  const trimmed = text.trim();
+  const trimmed = withoutOpenBotNotes(text).trim();
   if (!trimmed.startsWith('"')) return trimmed;
   try {
     const parsed: unknown = JSON.parse(trimmed);

@@ -35,6 +35,19 @@ const TASKS = [
   task("review", "ready_for_review", 4),
   task("broke", "failed", 5),
   task("review-older", "ready_for_review", 0),
+  task("halted", "stopped", 6),
+];
+/**
+ * Whether the stand-in knows the `stopped` status. A server with the status filter but from before
+ * `stopped` refuses a `status` it doesn't know with a 400 for the whole list (server/src/api/tasks.ts).
+ */
+let knowsStopped = true;
+const BEFORE_STOPPED = [
+  "needs_input",
+  "working",
+  "resolved",
+  "failed",
+  "ready_for_review",
 ];
 const ROUTINES = [
   { id: "r_ada_1", botId: "ada", name: "Morning" },
@@ -100,6 +113,12 @@ const server = Bun.serve({
       return Response.json({ bots: [{ id: "ada" }], nextCursor: null });
     if (path === "/tasks") {
       const status = query.getAll("status");
+      if (
+        knowsCheaperReads &&
+        !knowsStopped &&
+        status.some((each) => !BEFORE_STOPPED.includes(each))
+      )
+        return problem(400, "VALIDATION_ERROR");
       const tasks =
         knowsCheaperReads && status.length > 0
           ? TASKS.filter((each) => status.includes(each.status))
@@ -195,6 +214,7 @@ const asked = () =>
 beforeEach(() => {
   seen.length = 0;
   knowsCheaperReads = true;
+  knowsStopped = true;
   refusesAfter = false;
   conversation = [message("m3"), message("m2"), message("m1")];
   setSignedInPerson("ada");
@@ -216,15 +236,32 @@ describe.each(SERVERS)("on %s", (_name, knows) => {
 
   test("Needs you asks only for the tasks that wait on the person, and shows only those, in its order", async () => {
     const waiting = await queries.waitingTasks().queryFn();
-    expect(asked()).toEqual([
+    expect(asked().sort()).toEqual([
       "/tasks?limit=100&status=ready_for_review&status=needs_input&status=failed",
+      "/tasks?limit=100&status=stopped",
     ]);
     expect(waiting.map((each) => each.id)).toEqual([
       "review",
       "review-older",
       "question",
       "broke",
+      "halted",
     ]);
+  });
+
+  /*
+   * FOUND FUSING THE RUN GUARD FOLLOW-UP (2026-12-09): asked with `stopped` among the others, a
+   * server with the status filter but from before `stopped` refused the whole list, and Needs you
+   * showed nothing. `stopped` is asked for on its own, and that refusal means none.
+   */
+  test("Needs you still shows what waits on the person on a server from before stopped", async () => {
+    knowsStopped = false;
+    const waiting = await queries.waitingTasks().queryFn();
+    expect(waiting.map((each) => each.id)).toEqual(
+      knows
+        ? ["review", "review-older", "question", "broke"]
+        : ["review", "review-older", "question", "broke", "halted"],
+    );
   });
 
   test("a Bot's page asks for that Bot's routines and check-in items, and shows only that Bot's", async () => {

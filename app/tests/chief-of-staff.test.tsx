@@ -499,6 +499,38 @@ test("a server from before schedules: no schedule to pick, and its looks are sai
   expect(await row.view.findByText("Covers 2 Bots.")).toBeTruthy();
 });
 
+/*
+ * FOUND IN THE PRODUCT: OpenBot stopped a look (the step limit, or a Bot that kept repeating
+ * itself) and its note went to a thread the app never shows. The server answers it as `failed` with
+ * a `stopReason`: Last look says it stopped and why, never as a failure, and never "Checked".
+ */
+test("a look OpenBot stopped says it stopped and why under Last look, never as a failure", async () => {
+  const why =
+    "OpenBot stopped this look because the Bot kept repeating itself. It looks again at its next check.";
+  const stopped = {
+    ...SET_UP,
+    lastRun: {
+      outcome: "failed",
+      trigger: "schedule",
+      skipReason: null,
+      stopReason: "repeating",
+      why,
+      itemsRaised: 0,
+      startedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+      finishedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+    },
+  } as unknown as typeof SET_UP;
+  serving({ state: { chiefOfStaff: stopped, off: null } });
+  const { view } = drawn("/settings/chief-of-staff");
+  const line = await view.findByText(new RegExp(why));
+  expect(line.dataset.state).toBe("stopped");
+  expect(line.textContent).toMatch(/^Stopped /);
+  expect(line.className).toContain("text-warning");
+  expect(line.className).not.toContain("text-destructive");
+  // Read in full: why it stopped is the point.
+  expect(line.className).toContain("line-clamp-none");
+});
+
 test("the Notifications row says how often it looks", async () => {
   serving({
     state: { chiefOfStaff: { ...SET_UP, intervalMinutes: 240 }, off: null },

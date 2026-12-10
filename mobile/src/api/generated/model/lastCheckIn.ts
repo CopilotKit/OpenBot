@@ -4,18 +4,21 @@
 import type { CheckInSkipReason } from "./checkInSkipReason";
 import type { LastCheckInOutcome } from "./lastCheckInOutcome";
 import type { LastCheckInTrigger } from "./lastCheckInTrigger";
+import type { RunStopReason } from "./runStopReason";
 
 /**
  * A check-in's newest run: how it ended and, for one that was skipped or could not finish, why, in one sentence written for the person.
  */
 export interface LastCheckIn {
-  /** quiet found nothing; raised opened at least one item; skipped never looked. */
+  /** quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`). */
   outcome: LastCheckInOutcome;
   /** What started it. */
   trigger: LastCheckInTrigger;
   skipReason: CheckInSkipReason | null;
+  /** Why OpenBot stopped it before the Bot finished looking, or null when it was not stopped. A stopped check-in could not finish, so its outcome is failed, `why` says in words that OpenBot stopped it, and `itemsRaised` counts what it raised before it stopped; an app that reads this shows it as stopped, not as a failure. Absent from a server that predates it. */
+  stopReason?: RunStopReason | null;
   /**
-   * One sentence on why it was skipped or could not finish, or null.
+   * One sentence on why it was skipped, could not finish or was stopped, or null.
    * @nullable
    */
   why: string | null;

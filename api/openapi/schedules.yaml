@@ -2543,8 +2543,17 @@ components:
             - failed
             - skipped
             - waiting
+            - stopped
           description: How it ended, or null while it is still open. Only failed is a
-            failure.
+            failure. stopped is a run OpenBot ended before the Bot finished
+            (`stopReason` says why); it is not a success. An app reads a value
+            it doesn't know as nothing to say.
+        stopReason:
+          oneOf:
+            - $ref: "#/components/schemas/RunStopReason"
+            - type: "null"
+          description: Why OpenBot stopped it, while `status` is stopped. Null otherwise,
+            and absent from a server that predates it.
         at:
           type:
             - string
@@ -2867,8 +2876,14 @@ components:
             - failed
             - skipped
             - waiting
+            - stopped
           description: running until it ends; waiting while it waits on the person, for an
-            approval or an answer.
+            approval or an answer. stopped is a run OpenBot ended before the Bot
+            finished, at the step limit of a run nobody watches or because the
+            Bot kept repeating itself (`stopReason`); what the Bot got done is
+            in the conversation, and a reply there carries it on. It is not a
+            success. An app reads a value it doesn't know as nothing to say,
+            and shows `error`.
         startedAt:
           type: string
           format: date-time
@@ -2883,7 +2898,14 @@ components:
           type:
             - string
             - "null"
-          description: Why it failed or was skipped, or null.
+          description: Why it failed, was skipped or was stopped, in one sentence for the
+            person, or null.
+        stopReason:
+          oneOf:
+            - $ref: "#/components/schemas/RunStopReason"
+            - type: "null"
+          description: Why OpenBot stopped it, while `status` is stopped. Null otherwise,
+            and absent from a server that predates it.
         source:
           type: string
           enum:
@@ -2926,7 +2948,8 @@ components:
             - failed
             - skipped
           description: quiet found nothing; raised opened at least one item; skipped never
-            looked.
+            looked; failed could not finish, OpenBot stopping it included
+            (`stopReason`).
         trigger:
           type: string
           enum:
@@ -2937,11 +2960,22 @@ components:
           oneOf:
             - $ref: "#/components/schemas/CheckInSkipReason"
             - type: "null"
+        stopReason:
+          oneOf:
+            - $ref: "#/components/schemas/RunStopReason"
+            - type: "null"
+          description: Why OpenBot stopped it before the Bot finished looking, or null when
+            it was not stopped. A stopped check-in could not finish, so its
+            outcome is failed, `why` says in words that OpenBot stopped it, and
+            `itemsRaised` counts what it raised before it stopped; an app that
+            reads this shows it as stopped, not as a failure. Absent from a
+            server that predates it.
         why:
           type:
             - string
             - "null"
-          description: One sentence on why it was skipped or could not finish, or null.
+          description: One sentence on why it was skipped, could not finish or was
+            stopped, or null.
         itemsRaised:
           type: integer
           minimum: 0
@@ -2956,6 +2990,20 @@ components:
             - "null"
           format: date-time
           description: When it ended, or null while it runs.
+    RunStopReason:
+      type: string
+      x-extensible-enum:
+        - step_limit
+        - repeating
+        - no_progress
+      description: >-
+        Why OpenBot stopped a run before its Bot finished. step_limit: a run
+        nobody watches (a routine, a goal, a task, a check-in) reached the most
+        steps one run takes; the limit is fixed, and a reply in its conversation
+        carries the work on. repeating: the Bot kept making the same call and
+        getting the same answer. no_progress: the Bot's last steps kept turning
+        up nothing new. An app reads a value it doesn't know as stopped for a
+        reason it can't name.
     CheckInSkipReason:
       type: string
       enum: &a3
@@ -3048,6 +3096,11 @@ components:
             - running
             - succeeded
             - error
+            - stopped
+          description: How its last run went. stopped is a run OpenBot ended before the
+            Bot finished looking (`lastRun.stopReason` says why, `lastError` in
+            words); it is not a success. An app reads a value it doesn't know as
+            nothing to say.
         lastError:
           type:
             - string
@@ -3672,7 +3725,11 @@ components:
     GoalSubscription:
       type: object
       additionalProperties: false
-      description: A kind of event that wakes the goal.
+      description: >-
+        A kind of event that wakes the goal. Only a source getDeployment lists
+        in goalEventSources is matched to a subscription; events from any other
+        source reach a goal through a trigger (createGoalTrigger), so a
+        subscription to one is kept but never wakes the goal.
       required:
         - source
         - eventType
@@ -3925,6 +3982,10 @@ components:
             - succeeded
             - failed
             - skipped
+            - stopped
+          description: stopped is a run OpenBot ended before the Bot finished (`stopReason`
+            says why, `error` in words); it is not a success. An app reads a
+            value it doesn't know as nothing to say, and shows `error`.
         replyText:
           type:
             - string
@@ -3934,7 +3995,14 @@ components:
           type:
             - string
             - "null"
-          description: Why it failed or was skipped, or null.
+          description: Why it failed, was skipped or was stopped, in one sentence for the
+            person, or null.
+        stopReason:
+          oneOf:
+            - $ref: "#/components/schemas/RunStopReason"
+            - type: "null"
+          description: Why OpenBot stopped it, while `status` is stopped. Null otherwise,
+            and absent from a server that predates it.
         waiting:
           oneOf:
             - type: object

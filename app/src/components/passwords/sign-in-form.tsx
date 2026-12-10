@@ -24,6 +24,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { ClientError } from "@/lib/client";
 import {
   computerPanelOnScreen,
   showComputerView,
@@ -465,7 +466,8 @@ export function SignInForm({
      * and a refusal of an answer here only when it says something else: the sign-in form's own
      * refusal is that same sentence, and was shown twice.
      */
-    const refused = failure ? failureSaid(failure) : null;
+    const refused =
+      failure && failure.message !== data.outcome ? failureSaid(failure) : null;
     return (
       <PageSection
         className={section}
@@ -520,7 +522,7 @@ export function SignInForm({
             {finish.isPending ? "Finishing…" : "I've signed in"}
           </Button>
         </div>
-        {refused && refused !== data.outcome ? (
+        {refused ? (
           <p className="mt-2 text-destructive text-sm" role="alert">
             {refused}
           </p>
@@ -549,17 +551,23 @@ export function SignInForm({
       </PageSection>
     );
 
+  /*
+   * SAID ONCE, IN ONE PLACE, beside the buttons the person just pressed. A press the server refused
+   * IS the request's newest outcome (it keeps that refusal as the outcome), so the outcome is not said
+   * beside it: the two used to be drawn over the form and under it, kept apart only by comparing the
+   * drawn refusal with the outcome's words, and the person read the same refusal twice (W.build, 9
+   * December). A refusal that never reached the server (1Password, locked, in OpenBot Desktop) leaves
+   * the outcome of the last attempt standing, so that one is said beside it.
+   */
+  const fromServer = failure instanceof ClientError;
+  const outcome =
+    data.outcome &&
+    (!failure ||
+      (!fromServer && failure.message.trim() !== data.outcome.trim()))
+      ? data.outcome
+      : null;
   return (
     <>
-      {/*
-       * Said once: a refusal just answered, shown under the form, is usually the same words the
-       * server then keeps as the outcome. A different one is shown beside it.
-       */}
-      {data.outcome && (!failure || failureSaid(failure) !== data.outcome) ? (
-        <p className="text-destructive text-sm" role="alert">
-          {data.outcome}
-        </p>
-      ) : null}
       {data.savedLogins.length > 0 ? (
         <PageSection
           className={section}
@@ -687,6 +695,11 @@ export function SignInForm({
               />
               Save to Vault
             </label>
+          ) : null}
+          {outcome ? (
+            <p className="text-destructive text-sm" role="alert">
+              {outcome}
+            </p>
           ) : null}
           {failure ? (
             <p className="text-destructive text-sm" role="alert">
