@@ -18,19 +18,26 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+  ChiefOfStaffAppPage,
+  ChiefOfStaffApps,
   ChiefOfStaffClosedItemPage,
   ChiefOfStaffCoverage,
   ChiefOfStaffCoveragePage,
+  ChiefOfStaffInFlightPage,
   ChiefOfStaffInstructionVersionPage,
   ChiefOfStaffInstructions,
   ChiefOfStaffNotFoundResponse,
   ChiefOfStaffRefusedResponse,
   ChiefOfStaffState,
+  ChooseChiefOfStaffBotHeaders,
+  ChooseChiefOfStaffBotRequest,
   IdempotencyConflictResponse,
   InvalidChiefOfStaffResponse,
   InvalidRequestResponse,
+  ListChiefOfStaffAppsParams,
   ListChiefOfStaffClosedItemsParams,
   ListChiefOfStaffCoverageParams,
+  ListChiefOfStaffInFlightParams,
   ListChiefOfStaffInstructionVersionsParams,
   OrganizationNotFoundResponse,
   OwnOnlyResponse,
@@ -41,10 +48,14 @@ import type {
   TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
+  UpdateChiefOfStaffAppsHeaders,
+  UpdateChiefOfStaffAppsRequest,
   UpdateChiefOfStaffCoverageHeaders,
   UpdateChiefOfStaffCoverageRequest,
+  UpdateChiefOfStaffHeaders,
   UpdateChiefOfStaffInstructionsHeaders,
   UpdateChiefOfStaffInstructionsRequest,
+  UpdateChiefOfStaffRequest,
   UpdateChiefOfStaffScheduleHeaders,
   UpdateChiefOfStaffScheduleRequest,
 } from "../model";
@@ -83,7 +94,7 @@ export const getGetChiefOfStaffUrl = (
 };
 
 /**
- * Return the person's Chief of Staff in this organization, or null before they set one up, and whether Proactivity is off for them, and who turned it off. While it is off, the Chief of Staff does not run.
+ * Return the person's Chief of Staff in this organization, or null before they have one, and whether Proactivity is off for them, and who turned it off. While it is off, the Chief of Staff does not run. A person allowed Proactivity has one without setting it up: the first read makes it, covering every Bot they use and every app they connected, and its first look runs live when they set it up or open its page (`setUpChiefOfStaff`). A server that predates this answers null until the person sets one up.
  * @summary Read a person's Chief of Staff
  */
 export const getChiefOfStaff = async (
@@ -314,6 +325,171 @@ export function useGetChiefOfStaff<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getUpdateChiefOfStaffUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/chief-of-staff`;
+};
+
+/**
+ * Pause the person's Chief of Staff, or start it again. Paused, it doesn't look on its schedule or wake for things in flight, and the Bots that report to it look on their own schedules; it is not removed, and everything it was set to stays. Started again, its next look is one schedule from now. Only the fields sent change.
+ * @summary Pause or resume the Chief of Staff
+ */
+export const updateChiefOfStaff = async (
+  organizationId: string,
+  personId: string,
+  updateChiefOfStaffRequest: UpdateChiefOfStaffRequest,
+  headers: UpdateChiefOfStaffHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ChiefOfStaffState> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<ChiefOfStaffState>(
+    getUpdateChiefOfStaffUrl(organizationId, personId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(updateChiefOfStaffRequest),
+    },
+  );
+};
+
+export const getUpdateChiefOfStaffMutationKey = () =>
+  ["updateChiefOfStaff"] as const;
+
+export const getUpdateChiefOfStaffMutationOptions = <
+  TError =
+    | InvalidChiefOfStaffResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateChiefOfStaff>>,
+    TError,
+    UpdateChiefOfStaffMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateChiefOfStaff>>,
+  TError,
+  UpdateChiefOfStaffMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateChiefOfStaffMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateChiefOfStaff>>,
+    UpdateChiefOfStaffMutationVariables
+  > = (props) => {
+    const { organizationId, personId, data, headers } = props ?? {};
+
+    return updateChiefOfStaff(
+      organizationId,
+      personId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateChiefOfStaffMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateChiefOfStaff>>
+>;
+export type UpdateChiefOfStaffMutationBody = UpdateChiefOfStaffRequest;
+export type UpdateChiefOfStaffMutationError =
+  | InvalidChiefOfStaffResponse
+  | UnauthenticatedResponse
+  | OwnOnlyResponse
+  | ChiefOfStaffNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UpdateChiefOfStaffMutationVariables = {
+  organizationId: string;
+  personId: string;
+  data: UpdateChiefOfStaffRequest;
+  headers: UpdateChiefOfStaffHeaders;
+};
+
+/**
+ * @summary Pause or resume the Chief of Staff
+ */
+export const useUpdateChiefOfStaff = <
+  TError =
+    | InvalidChiefOfStaffResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateChiefOfStaff>>,
+      TError,
+      UpdateChiefOfStaffMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateChiefOfStaff>>,
+  TError,
+  UpdateChiefOfStaffMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getUpdateChiefOfStaffMutationOptions(options),
+    queryClient,
+  );
+};
 export const getSetUpChiefOfStaffUrl = (
   organizationId: string,
   personId: string,
@@ -322,7 +498,7 @@ export const getSetUpChiefOfStaffUrl = (
 };
 
 /**
- * Make the person's Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every hour unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied. Refused while Proactivity is off for them.
+ * Make the person's Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every hour unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied, and, when it has never looked yet (one made by a read), runs that first look now, live, as a new one's does: a page opening it calls this. Refused while Proactivity is off for them.
  * @summary Set up a Chief of Staff
  */
 export const setUpChiefOfStaff = async (
@@ -2157,6 +2333,864 @@ export function useListChiefOfStaffClosedItems<
   queryKey: DataTag<QueryKey, TData, TError>;
 } {
   const queryOptions = getListChiefOfStaffClosedItemsQueryOptions(
+    organizationId,
+    personId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getChooseChiefOfStaffBotUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/chief-of-staff/bot`;
+};
+
+/**
+ * Make one of the person's own Bots their Chief of Staff, a built-in Bot or one connected over AG-UI alike, or, with `botId` null, the one OpenBot makes for the role (made now if they have none). Its schedule, coverage, apps and instructions carry over; the Bot that held the role stays one of the person's Bots, and reports to the new one. A Bot chosen keeps its own instructions: the Chief of Staff's are given to it with every look. Only a Bot the person owns may be chosen; a Bot shared with them is refused, since the role's grants are written on the Bot itself.
+ * @summary Choose which Bot is the Chief of Staff
+ */
+export const chooseChiefOfStaffBot = async (
+  organizationId: string,
+  personId: string,
+  chooseChiefOfStaffBotRequest: ChooseChiefOfStaffBotRequest,
+  headers: ChooseChiefOfStaffBotHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ChiefOfStaffState> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<ChiefOfStaffState>(
+    getChooseChiefOfStaffBotUrl(organizationId, personId),
+    {
+      ...options,
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(chooseChiefOfStaffBotRequest),
+    },
+  );
+};
+
+export const getChooseChiefOfStaffBotMutationKey = () =>
+  ["chooseChiefOfStaffBot"] as const;
+
+export const getChooseChiefOfStaffBotMutationOptions = <
+  TError =
+    | InvalidChiefOfStaffResponse
+    | UnauthenticatedResponse
+    | ChiefOfStaffRefusedResponse
+    | ChiefOfStaffNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof chooseChiefOfStaffBot>>,
+    TError,
+    ChooseChiefOfStaffBotMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof chooseChiefOfStaffBot>>,
+  TError,
+  ChooseChiefOfStaffBotMutationVariables,
+  TContext
+> => {
+  const mutationKey = getChooseChiefOfStaffBotMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof chooseChiefOfStaffBot>>,
+    ChooseChiefOfStaffBotMutationVariables
+  > = (props) => {
+    const { organizationId, personId, data, headers } = props ?? {};
+
+    return chooseChiefOfStaffBot(
+      organizationId,
+      personId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ChooseChiefOfStaffBotMutationResult = NonNullable<
+  Awaited<ReturnType<typeof chooseChiefOfStaffBot>>
+>;
+export type ChooseChiefOfStaffBotMutationBody = ChooseChiefOfStaffBotRequest;
+export type ChooseChiefOfStaffBotMutationError =
+  | InvalidChiefOfStaffResponse
+  | UnauthenticatedResponse
+  | ChiefOfStaffRefusedResponse
+  | ChiefOfStaffNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type ChooseChiefOfStaffBotMutationVariables = {
+  organizationId: string;
+  personId: string;
+  data: ChooseChiefOfStaffBotRequest;
+  headers: ChooseChiefOfStaffBotHeaders;
+};
+
+/**
+ * @summary Choose which Bot is the Chief of Staff
+ */
+export const useChooseChiefOfStaffBot = <
+  TError =
+    | InvalidChiefOfStaffResponse
+    | UnauthenticatedResponse
+    | ChiefOfStaffRefusedResponse
+    | ChiefOfStaffNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof chooseChiefOfStaffBot>>,
+      TError,
+      ChooseChiefOfStaffBotMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof chooseChiefOfStaffBot>>,
+  TError,
+  ChooseChiefOfStaffBotMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getChooseChiefOfStaffBotMutationOptions(options),
+    queryClient,
+  );
+};
+export const getListChiefOfStaffAppsUrl = (
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffAppsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/chief-of-staff/apps?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/chief-of-staff/apps`;
+};
+
+/**
+ * Return one page of the apps the person connected with their own account, each with whether their Chief of Staff reads it. It reads only what they connected, and only through actions that read: this gives it no access they didn't already give OpenBot. Every app is read unless they switched it off, and one they connect later is read too. By name. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the apps the Chief of Staff reads
+ */
+export const listChiefOfStaffApps = async (
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffAppsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ChiefOfStaffAppPage> => {
+  return apiRequest<ChiefOfStaffAppPage>(
+    getListChiefOfStaffAppsUrl(organizationId, personId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListChiefOfStaffAppsQueryKey = (
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffAppsParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/people/${personId}/chief-of-staff/apps`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListChiefOfStaffAppsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffAppsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListChiefOfStaffAppsQueryKey(organizationId, personId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listChiefOfStaffApps>>
+  > = ({ signal }) =>
+    listChiefOfStaffApps(organizationId, personId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      personId !== null &&
+      personId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListChiefOfStaffAppsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listChiefOfStaffApps>>
+>;
+export type ListChiefOfStaffAppsQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | OwnOnlyResponse
+  | ChiefOfStaffNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useListChiefOfStaffApps<
+  TData = Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params: undefined | ListChiefOfStaffAppsParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+          TError,
+          Awaited<ReturnType<typeof listChiefOfStaffApps>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListChiefOfStaffApps<
+  TData = Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffAppsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+          TError,
+          Awaited<ReturnType<typeof listChiefOfStaffApps>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListChiefOfStaffApps<
+  TData = Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffAppsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List the apps the Chief of Staff reads
+ */
+
+export function useListChiefOfStaffApps<
+  TData = Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffAppsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListChiefOfStaffAppsQueryOptions(
+    organizationId,
+    personId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getUpdateChiefOfStaffAppsUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/chief-of-staff/apps`;
+};
+
+/**
+ * Switch apps the person connected on or off for their Chief of Staff. Only the apps sent change. Off, it doesn't read that app from its next step on; the app stays connected for the person and their other Bots. An app the person hasn't connected is refused.
+ * @summary Switch apps on or off for the Chief of Staff
+ */
+export const updateChiefOfStaffApps = async (
+  organizationId: string,
+  personId: string,
+  updateChiefOfStaffAppsRequest: UpdateChiefOfStaffAppsRequest,
+  headers: UpdateChiefOfStaffAppsHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ChiefOfStaffApps> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<ChiefOfStaffApps>(
+    getUpdateChiefOfStaffAppsUrl(organizationId, personId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(updateChiefOfStaffAppsRequest),
+    },
+  );
+};
+
+export const getUpdateChiefOfStaffAppsMutationKey = () =>
+  ["updateChiefOfStaffApps"] as const;
+
+export const getUpdateChiefOfStaffAppsMutationOptions = <
+  TError =
+    | InvalidChiefOfStaffResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateChiefOfStaffApps>>,
+    TError,
+    UpdateChiefOfStaffAppsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateChiefOfStaffApps>>,
+  TError,
+  UpdateChiefOfStaffAppsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateChiefOfStaffAppsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateChiefOfStaffApps>>,
+    UpdateChiefOfStaffAppsMutationVariables
+  > = (props) => {
+    const { organizationId, personId, data, headers } = props ?? {};
+
+    return updateChiefOfStaffApps(
+      organizationId,
+      personId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateChiefOfStaffAppsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateChiefOfStaffApps>>
+>;
+export type UpdateChiefOfStaffAppsMutationBody = UpdateChiefOfStaffAppsRequest;
+export type UpdateChiefOfStaffAppsMutationError =
+  | InvalidChiefOfStaffResponse
+  | UnauthenticatedResponse
+  | OwnOnlyResponse
+  | ChiefOfStaffNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UpdateChiefOfStaffAppsMutationVariables = {
+  organizationId: string;
+  personId: string;
+  data: UpdateChiefOfStaffAppsRequest;
+  headers: UpdateChiefOfStaffAppsHeaders;
+};
+
+/**
+ * @summary Switch apps on or off for the Chief of Staff
+ */
+export const useUpdateChiefOfStaffApps = <
+  TError =
+    | InvalidChiefOfStaffResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateChiefOfStaffApps>>,
+      TError,
+      UpdateChiefOfStaffAppsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateChiefOfStaffApps>>,
+  TError,
+  UpdateChiefOfStaffAppsMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getUpdateChiefOfStaffAppsMutationOptions(options),
+    queryClient,
+  );
+};
+export const getListChiefOfStaffInFlightUrl = (
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffInFlightParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/chief-of-staff/in-flight?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/chief-of-staff/in-flight`;
+};
+
+/**
+ * Return one page of what the Chief of Staff sees in OpenBot itself for the person, newest first: tasks that finished, failed, wait for them or stalled, approvals waiting too long, hand-offs that stalled, routines and checks that failed, and apps whose connection broke. Only what involves the Bots it covers, and the person's own apps. Each of these wakes it when it happens, at most once an hour, and it decides what reaches the Tasks list. Any Bot reads the same facts in its runs with the `openbot_read_in_flight` tool. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what is in flight in OpenBot
+ */
+export const listChiefOfStaffInFlight = async (
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffInFlightParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ChiefOfStaffInFlightPage> => {
+  return apiRequest<ChiefOfStaffInFlightPage>(
+    getListChiefOfStaffInFlightUrl(organizationId, personId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListChiefOfStaffInFlightQueryKey = (
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffInFlightParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/people/${personId}/chief-of-staff/in-flight`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListChiefOfStaffInFlightQueryOptions = <
+  TData = Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffInFlightParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListChiefOfStaffInFlightQueryKey(organizationId, personId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listChiefOfStaffInFlight>>
+  > = ({ signal }) =>
+    listChiefOfStaffInFlight(organizationId, personId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      personId !== null &&
+      personId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListChiefOfStaffInFlightQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listChiefOfStaffInFlight>>
+>;
+export type ListChiefOfStaffInFlightQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | OwnOnlyResponse
+  | ChiefOfStaffNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useListChiefOfStaffInFlight<
+  TData = Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params: undefined | ListChiefOfStaffInFlightParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+          TError,
+          Awaited<ReturnType<typeof listChiefOfStaffInFlight>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListChiefOfStaffInFlight<
+  TData = Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffInFlightParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+          TError,
+          Awaited<ReturnType<typeof listChiefOfStaffInFlight>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListChiefOfStaffInFlight<
+  TData = Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffInFlightParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List what is in flight in OpenBot
+ */
+
+export function useListChiefOfStaffInFlight<
+  TData = Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffInFlightParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListChiefOfStaffInFlightQueryOptions(
     organizationId,
     personId,
     params,

@@ -31379,7 +31379,7 @@ paths:
         - Chief of Staff
       operationId: getChiefOfStaff
       summary: Read a person's Chief of Staff
-      description: Return the person's Chief of Staff in this organization, or null before they set one up, and whether Proactivity is off for them, and who turned it off. While it is off, the Chief of Staff does not run.
+      description: 'Return the person''s Chief of Staff in this organization, or null before they have one, and whether Proactivity is off for them, and who turned it off. While it is off, the Chief of Staff does not run. A person allowed Proactivity has one without setting it up: the first read makes it, covering every Bot they use and every app they connected, and its first look runs live when they set it up or open its page (`setUpChiefOfStaff`). A server that predates this answers null until the person sets one up.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -31417,6 +31417,60 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Chief of Staff
+      operationId: updateChiefOfStaff
+      summary: Pause or resume the Chief of Staff
+      description: Pause the person's Chief of Staff, or start it again. Paused, it doesn't look on its schedule or wake for things in flight, and the Bots that report to it look on their own schedules; it is not removed, and everything it was set to stays. Started again, its next look is one schedule from now. Only the fields sent change.
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateChiefOfStaffRequest'
+            examples:
+              request:
+                value:
+                  paused: true
+      responses:
+        '200':
+          description: The Chief of Staff, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffState'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffStateExample'
+        '400':
+          $ref: '#/components/responses/InvalidChiefOfStaff'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/set-up:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -31426,7 +31480,7 @@ paths:
         - Chief of Staff
       operationId: setUpChiefOfStaff
       summary: Set up a Chief of Staff
-      description: 'Make the person''s Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every hour unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied. Refused while Proactivity is off for them.'
+      description: 'Make the person''s Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every hour unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied, and, when it has never looked yet (one made by a read), runs that first look now, live, as a new one''s does: a page opening it calls this. Refused while Proactivity is off for them.'
       security:
         - webSession: []
         - appOAuth:
@@ -31875,6 +31929,217 @@ paths:
               examples:
                 answer:
                   $ref: '#/components/examples/ChiefOfStaffClosedItemPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/bot:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    put:
+      tags:
+        - Chief of Staff
+      operationId: chooseChiefOfStaffBot
+      summary: Choose which Bot is the Chief of Staff
+      description: 'Make one of the person''s own Bots their Chief of Staff, a built-in Bot or one connected over AG-UI alike, or, with `botId` null, the one OpenBot makes for the role (made now if they have none). Its schedule, coverage, apps and instructions carry over; the Bot that held the role stays one of the person''s Bots, and reports to the new one. A Bot chosen keeps its own instructions: the Chief of Staff''s are given to it with every look. Only a Bot the person owns may be chosen; a Bot shared with them is refused, since the role''s grants are written on the Bot itself.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChooseChiefOfStaffBotRequest'
+            examples:
+              connected:
+                value:
+                  botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+              builtIn:
+                value:
+                  botId: null
+      responses:
+        '200':
+          description: The Chief of Staff, now this Bot.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffState'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffStateExample'
+        '400':
+          $ref: '#/components/responses/InvalidChiefOfStaff'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ChiefOfStaffRefused'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/apps:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Chief of Staff
+      operationId: listChiefOfStaffApps
+      summary: List the apps the Chief of Staff reads
+      description: 'Return one page of the apps the person connected with their own account, each with whether their Chief of Staff reads it. It reads only what they connected, and only through actions that read: this gives it no access they didn''t already give OpenBot. Every app is read unless they switched it off, and one they connect later is read too. By name. A missing cursor starts at the first page and nextCursor null ends the list.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the person's apps.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffAppPage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffAppPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Chief of Staff
+      operationId: updateChiefOfStaffApps
+      summary: Switch apps on or off for the Chief of Staff
+      description: Switch apps the person connected on or off for their Chief of Staff. Only the apps sent change. Off, it doesn't read that app from its next step on; the app stays connected for the person and their other Bots. An app the person hasn't connected is refused.
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateChiefOfStaffAppsRequest'
+            examples:
+              request:
+                value:
+                  apps:
+                    - appId: slack
+                      enabled: false
+      responses:
+        '200':
+          description: Every app the person connected, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffApps'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffAppsExample'
+        '400':
+          $ref: '#/components/responses/InvalidChiefOfStaff'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/in-flight:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Chief of Staff
+      operationId: listChiefOfStaffInFlight
+      summary: List what is in flight in OpenBot
+      description: 'Return one page of what the Chief of Staff sees in OpenBot itself for the person, newest first: tasks that finished, failed, wait for them or stalled, approvals waiting too long, hand-offs that stalled, routines and checks that failed, and apps whose connection broke. Only what involves the Bots it covers, and the person''s own apps. Each of these wakes it when it happens, at most once an hour, and it decides what reaches the Tasks list. Any Bot reads the same facts in its runs with the `openbot_read_in_flight` tool. A missing cursor starts at the first page and nextCursor null ends the list.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of what is in flight.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffInFlightPage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffInFlightPageExample'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -56648,6 +56913,19 @@ components:
           type: integer
           minimum: 0
           description: How many Bots it covers now.
+        apps:
+          type: integer
+          minimum: 0
+          description: How many of the apps the person connected it reads now. Absent from a server that predates it.
+        paused:
+          type: boolean
+          description: 'Whether the person paused it: it doesn''t look until they start it again. Absent from a server that predates it.'
+        hasLooked:
+          type: boolean
+          description: 'Whether it has looked at least once. False for one a read made and nobody has opened yet: setting it up runs that first look live. Absent from a server that predates it.'
+        builtIn:
+          type: boolean
+          description: True when it is the Bot OpenBot made for the role, false when the person chose one of their own Bots, a connected one included. Absent from a server that predates it.
     ChiefOfStaffOffBy:
       type: string
       x-extensible-enum:
@@ -56670,6 +56948,13 @@ components:
           oneOf:
             - $ref: '#/components/schemas/ChiefOfStaffOffBy'
             - type: 'null'
+    UpdateChiefOfStaffRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        paused:
+          type: boolean
+          description: True pauses it; false starts it again.
     ChiefOfStaffRoute:
       type: string
       enum:
@@ -56920,6 +57205,180 @@ components:
           description: Newest first.
           items:
             $ref: '#/components/schemas/ChiefOfStaffClosedItem'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
+    ChooseChiefOfStaffBotRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - botId
+      properties:
+        botId:
+          description: One of the person's own Bots, built in or connected over AG-UI, or null for the one OpenBot makes for the role.
+          oneOf:
+            - type: string
+              minLength: 1
+              maxLength: 128
+              pattern: \S
+            - type: 'null'
+    ChiefOfStaffApp:
+      type: object
+      description: An app the person connected, and whether the Chief of Staff reads it.
+      required:
+        - appId
+        - name
+        - enabled
+        - needsReconnect
+      properties:
+        appId:
+          type: string
+          description: The app.
+        name:
+          type: string
+          description: Its name, as the person knows it.
+        enabled:
+          type: boolean
+          description: Whether the Chief of Staff reads it. Only through its actions that read, and only with the person's own account.
+        needsReconnect:
+          type: boolean
+          description: The person's connection to it was cut off and has to be made again before anything can read it.
+    ChiefOfStaffAppPage:
+      type: object
+      required:
+        - apps
+        - nextCursor
+      properties:
+        apps:
+          type: array
+          description: By name.
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffApp'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
+    ChiefOfStaffAppChange:
+      type: object
+      additionalProperties: false
+      required:
+        - appId
+        - enabled
+      properties:
+        appId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: An app the person connected.
+        enabled:
+          type: boolean
+          description: Switch the Chief of Staff's reading of it on or off.
+    UpdateChiefOfStaffAppsRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - apps
+      properties:
+        apps:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffAppChange'
+    ChiefOfStaffApps:
+      type: object
+      required:
+        - apps
+      properties:
+        apps:
+          type: array
+          description: Every app the person connected, as saved. By name.
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffApp'
+    ChiefOfStaffInFlightKind:
+      type: string
+      x-extensible-enum:
+        - task_finished
+        - task_failed
+        - task_needs_input
+        - task_stalled
+        - approval_waiting
+        - handoff_stalled
+        - run_failed
+        - connection_broken
+      description: 'What happened: a task finished, failed, waits for the person or has done nothing for a while; an approval has waited too long; work a Bot handed on has done nothing for a while; a routine or check failed; a connection to an app was cut off.'
+    ChiefOfStaffInFlightFact:
+      type: object
+      description: One thing in flight in OpenBot that may need the person.
+      required:
+        - id
+        - kind
+        - title
+        - detail
+        - botId
+        - botName
+        - since
+        - taskId
+        - conversationId
+        - appId
+      properties:
+        id:
+          type: string
+          description: The same for the same thing on every read, kind first.
+        kind:
+          $ref: '#/components/schemas/ChiefOfStaffInFlightKind'
+        title:
+          type: string
+          description: What it is about, in a line.
+        detail:
+          type:
+            - string
+            - 'null'
+          description: Why it may need the person, when there is more to say.
+        botId:
+          type:
+            - string
+            - 'null'
+          description: The Bot it concerns, or null for an app.
+        botName:
+          type:
+            - string
+            - 'null'
+          description: That Bot's name.
+        since:
+          type: string
+          format: date-time
+          description: When it happened, or since when it has waited.
+        taskId:
+          type:
+            - string
+            - 'null'
+          description: The task it concerns, when it is one.
+        conversationId:
+          type:
+            - string
+            - 'null'
+          description: Where to open it, when it has a conversation.
+        appId:
+          type:
+            - string
+            - 'null'
+          description: The app, for a connection that broke.
+    ChiefOfStaffInFlightPage:
+      type: object
+      required:
+        - facts
+        - nextCursor
+      properties:
+        facts:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffInFlightFact'
         nextCursor:
           type:
             - string
@@ -66405,27 +66864,6 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
-    ChiefOfStaffRefused:
-      description: The caller asked about somebody else, or Proactivity is off for them, by an administrator or by themselves, so there is no Chief of Staff to set up.
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/RequestId'
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
-          examples:
-            'off':
-              value:
-                type: https://open.bot/errors/permission-denied
-                title: Permission denied.
-                status: 403
-                detail: Your admin turned off proactivity for you.
-                code: PERMISSION_DENIED
-                category: permission
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
     ChiefOfStaffNotFound:
       description: The person has no Chief of Staff yet, or the organization does not exist.
       headers:
@@ -66444,6 +66882,27 @@ components:
                 detail: Set up your Chief of Staff first.
                 code: CHIEF_OF_STAFF_NOT_FOUND
                 category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ChiefOfStaffRefused:
+      description: The caller asked about somebody else, or Proactivity is off for them, by an administrator or by themselves, so there is no Chief of Staff to set up.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            'off':
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Your admin turned off proactivity for you.
+                code: PERMISSION_DENIED
+                category: permission
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
@@ -73045,6 +73504,10 @@ components:
           nextSweepAt: '2026-12-08T09:00:00Z'
           intervalMinutes: 60
           covered: 3
+          apps: 4
+          paused: false
+          hasLooked: true
+          builtIn: true
         'off': null
     ChiefOfStaffNotSetUpExample:
       summary: Not set up yet.
@@ -73131,6 +73594,56 @@ components:
             outcome: held
             raisedAsItemId: null
             closedAt: '2026-12-08T08:01:40Z'
+        nextCursor: null
+    ChiefOfStaffAppPageExample:
+      summary: The apps the person connected.
+      value:
+        apps:
+          - appId: gmail
+            name: Gmail
+            enabled: true
+            needsReconnect: false
+          - appId: slack
+            name: Slack
+            enabled: false
+            needsReconnect: false
+        nextCursor: null
+    ChiefOfStaffAppsExample:
+      summary: Apps, as saved.
+      value:
+        apps:
+          - appId: gmail
+            name: Gmail
+            enabled: true
+            needsReconnect: false
+          - appId: slack
+            name: Slack
+            enabled: false
+            needsReconnect: false
+    ChiefOfStaffInFlightPageExample:
+      summary: What is in flight.
+      value:
+        facts:
+          - id: task_failed:2c7f1a90-4e3b-4d8a-9f12-6b0e5d4c3a21
+            kind: task_failed
+            title: Draft the renewal reply to Rosa
+            detail: Gmail refused the account.
+            botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            botName: Sales Bot
+            since: '2026-12-08T09:12:00Z'
+            taskId: 2c7f1a90-4e3b-4d8a-9f12-6b0e5d4c3a21
+            conversationId: 8e1d2c3b-4a5f-4e6d-9c7b-1a2b3c4d5e6f
+            appId: null
+          - id: connection_broken:slack
+            kind: connection_broken
+            title: Slack
+            detail: Your connection was cut off. Connect it again for your Bots to read it.
+            botId: null
+            botName: null
+            since: '2026-12-08T07:40:00Z'
+            taskId: null
+            conversationId: null
+            appId: slack
         nextCursor: null
     AssistantImportPageExample:
       value:

@@ -35,4 +35,15 @@ export interface ChiefOfStaff {
    * @minimum 0
    */
   covered: number;
+  /**
+   * How many of the apps the person connected it reads now. Absent from a server that predates it.
+   * @minimum 0
+   */
+  apps?: number;
+  /** Whether the person paused it: it doesn't look until they start it again. Absent from a server that predates it. */
+  paused?: boolean;
+  /** Whether it has looked at least once. False for one a read made and nobody has opened yet: setting it up runs that first look live. Absent from a server that predates it. */
+  hasLooked?: boolean;
+  /** True when it is the Bot OpenBot made for the role, false when the person chose one of their own Bots, a connected one included. Absent from a server that predates it. */
+  builtIn?: boolean;
 }
