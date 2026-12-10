@@ -1005,6 +1005,7 @@ jobs:
             app/tests/vault-delete-at-once-browser.test.tsx
             app/tests/voice-long-call-browser.test.ts
             app/tests/web-push-browser.test.tsx
+            app/tests/wedged-run-socket-browser.test.tsx
             app/tests/what-if-handle-browser.test.tsx
             app/tests/work-folded-layout.test.tsx
             app/tests/workspace-snapshots-layout.test.tsx
