@@ -16,7 +16,7 @@ const call = (id: string, name = "search") => ({
   function: { name, arguments: "{}" },
 });
 
-// The shapes found in production (toolkit/src/history-sanitize.ts): a chat turn interrupted
+// The shapes found in production (the server): a chat turn interrupted
 // mid-call left the call with no result, and every later turn was refused for it.
 const interrupted = [
   { id: "u1", role: "user", content: "find the invoice" },

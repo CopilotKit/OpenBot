@@ -355,7 +355,7 @@ describe("swiping an item away", () => {
 
 describe("a push opens the one thing it is about", () => {
   test("a Now push opens its item, as the server builds it, and an older app still opens its list", () => {
-    // What server/src/delivery/push.ts sends for an attention ping about one item.
+    // What the server sends for an attention ping about one item.
     const data = {
       kind: "attention",
       url: "openbotmobile://needs-you",

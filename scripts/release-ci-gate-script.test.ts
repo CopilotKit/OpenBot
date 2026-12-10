@@ -28,10 +28,10 @@ afterEach(cleanUp);
 // names it. Before this change, the full suite.
 test("regression: v1.2.10's last release PR runs only its changed test, not the whole suite", () => {
   const { repo, parent: green } = mainAt();
-  write(repo, { "server/src/index.ts": "export const answer = 'cedar';\n" });
+  write(repo, { "core/src/index.ts": "export const answer = 'cedar';\n" });
   const cedar = commit(repo, "Boundaries on Cedar (#2880)");
   const firstRelease = release(repo);
-  write(repo, { "server/src/index.ts": "export const answer = 42;\n" });
+  write(repo, { "core/src/index.ts": "export const answer = 42;\n" });
   const revert = commit(
     repo,
     "Take Cedar boundaries (#2880) back out of 1.2.10 (#2903)",
@@ -94,7 +94,7 @@ test("regression: v1.2.10's last release PR runs only its changed test, not the 
 // A second attempt at the same publish, once main's run of the release commit has passed.
 test("the release commit's own run that passed means nothing runs again", () => {
   const { repo, parent } = mainAt();
-  const sha = release(repo, { "server/src/index.ts": "export const x = 1;\n" });
+  const sha = release(repo, { "core/src/index.ts": "export const x = 1;\n" });
   const bin = fakeGh(
     [
       ciRun({ head_sha: parent, conclusion: "failure" }),

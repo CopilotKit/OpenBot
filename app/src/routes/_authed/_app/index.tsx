@@ -302,7 +302,7 @@ function RouteComponent() {
   ) => {
     const { startChosen, startPicked } = starter ? suggested : typedStart;
     // A `/` skill stays at the start of the words, where the server finds it and gives the Bot its
-    // instructions, only if the Bot holds it (server/src/plugins/picked-skill.ts).
+    // instructions, only if the Bot holds it (the server).
     try {
       if (draft.agentId) {
         // Recorded and started as one sequence, shared with `/channel/new`: the person already

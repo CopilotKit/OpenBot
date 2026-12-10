@@ -39,7 +39,7 @@ const TASKS = [
 ];
 /**
  * Whether the stand-in knows the `stopped` status. A server with the status filter but from before
- * `stopped` refuses a `status` it doesn't know with a 400 for the whole list (server/src/api/tasks.ts).
+ * `stopped` refuses a `status` it doesn't know with a 400 for the whole list (the server).
  */
 let knowsStopped = true;
 const BEFORE_STOPPED = [
@@ -143,7 +143,7 @@ const server = Bun.serve({
     }
     const one = /^\/routines\/([^/]+)$/.exec(path);
     if (one) {
-      // As OpenBot before getRoutine answers it (server/src/api/routines.ts): the address takes PATCH and DELETE.
+      // As OpenBot before getRoutine answers it (the server): the address takes PATCH and DELETE.
       if (!knowsCheaperReads) return problem(405, "METHOD_NOT_ALLOWED");
       const routine = ROUTINES.find((each) => each.id === one[1]);
       return routine

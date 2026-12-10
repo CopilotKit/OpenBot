@@ -277,7 +277,7 @@ test("while apps are locked down, a grant says approving gives the Bot read-only
 
 /*
  * While apps are open, the default, the server's approve gives every action the app lists
- * (`ownersOnePress` in openbot-backend), so the row says so. It said "only read-only actions" in
+ * (`ownersOnePress` on the server), so the row says so. It said "only read-only actions" in
  * both modes.
  */
 test("while apps are open, a grant says approving gives the Bot every action, and links to where fewer are chosen", async () => {

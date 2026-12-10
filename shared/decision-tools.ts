@@ -4,7 +4,7 @@
  *
  * ONE DECLARATION, READ FROM BOTH SIDES. The browser registers each as a human-in-the-loop tool
  * under this name (`app/src/components/gallery`), and the server watches runs for a call to one that
- * is left waiting, which is what puts the Bot under Needs you (`server/src/approvals/decision-waits.ts`).
+ * is left waiting, which is what puts the Bot under Needs you (the server).
  * A card renamed on one side only would draw and never be counted.
  *
  * What each one asks for, as the Needs you counts file it: the approval card is an approval, the

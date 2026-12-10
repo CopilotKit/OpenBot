@@ -96,7 +96,7 @@ type Import = {
  * The server as these screens reach it. A write with an Idempotency-Key is made once: the same key
  * again while the first is still going is refused as in progress (409, Retry-After), and once it has
  * answered, answered again with that answer, marked `Idempotent-Replayed`, as OpenBot's API does
- * (server/src/api/idempotency.ts).
+ * (the server).
  */
 class Server extends HeldServer {
   /** Each write's Idempotency-Key, as `METHOD path key`. */
@@ -556,7 +556,7 @@ describe.skipIf(!asked)("a write pressed again and again is made once", () => {
 
     test(`a whole organization's export is refused with where its chats go instead, and no Try again, in ${engine}`, async () => {
       const server = new Server();
-      // As the server refuses it (server/src/api/problem.ts, imports/importers/claude.ts).
+      // As the server refuses it (the server, imports/importers/claude.ts).
       server.refuseStart = json(422, {
         type: "https://open.bot/errors/assistant-import-several-people",
         title: "This export holds more than one person's chats.",

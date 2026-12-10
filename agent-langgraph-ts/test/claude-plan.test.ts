@@ -3,7 +3,7 @@
  *
  * The plan token never leaves the Claude Agent SDK engine (agent-claude-sdk): this engine runs the
  * graph and every model call is an AG-UI run at that engine's `/model`, as the server's built-in
- * Bots on a Claude plan make it (`PlanModel` in server/src/agents/plan-model.ts). There the SDK
+ * Bots on a Claude plan make it (`PlanModel` in the server). There the SDK
  * query is kept between a step's tool call and its result, so the thread id is stable per
  * (Bot, thread), and a stopped run cancels the query at `/model/cancel`.
  *

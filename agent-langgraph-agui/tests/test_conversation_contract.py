@@ -219,7 +219,7 @@ def _user_turns(body: dict) -> str:
 def test_the_servers_opener_is_a_system_message_not_a_user_turn(monkeypatch, environment):
     """OpenBot opens every run with one constant system line, ahead of the role.
 
-    `openerMessage` in server/src/copilot.ts, with an `openbot-opener:<bot>` id. It is the server's
+    `openerMessage` in the server, with an `openbot-opener:<bot>` id. It is the server's
     own, like the role, so it stays a system message: quoted as conversation data, it reached the
     model as a user turn on every run. Once, on a fresh thread and on the next run.
     """
@@ -252,7 +252,7 @@ APPROVED_RESULT = "CONTRACT_APPROVED_RESULT_9c1e"
 def _approved_continuation(run_id: str) -> dict:
     """The run OpenBot sends once a person approves a call the Bot stopped on.
 
-    `turnInput` in `toolkit/src/run-turn.ts`: the thread up to the call, the call's answer as a tool
+    `turnInput` in the server: the thread up to the call, the call's answer as a tool
     message, and a `resume` entry carrying the same answer for the interrupt that held it.
     """
     body = conversation(run_id=run_id)
@@ -313,7 +313,7 @@ def test_other_system_rows_reach_the_model_as_conversation(monkeypatch, environm
     """Only the server's standing role and granted-tools summary are the Bot's instructions.
 
     The server puts quoted personal-memory records, marked as untrusted data, at the head of the
-    thread (`PersonalMemoryMiddleware` in server/src/memory/tools.ts), and the browser puts a
+    thread (`PersonalMemoryMiddleware` in the server), and the browser puts a
     skill's instructions just ahead of the message it was picked for. Both reach the model in the
     conversation, labelled as system rows: never dropped, and never in the system position.
     Upstream dropped the leading one, and the other went to the model as a system message.
@@ -358,7 +358,7 @@ def test_the_learned_skills_catalog_is_an_instruction_said_once(monkeypatch, env
 
     OpenBot sends a Bot its learned Skills catalog as the system row `openbot:learned-skills` and as
     the context entry "OpenBot learned skills", with the same text (`RemoteLearnedSkillsMiddleware`
-    in server/src/learning/remote.ts). FOUND BY THE TWO-ORGANIZATION LEARNING JOURNEY: the row was
+    in the server). FOUND BY THE TWO-ORGANIZATION LEARNING JOURNEY: the row was
     quoted as conversation data, and the context copy, which repeats it, was not said at all, so
     the model was offered the tool to load a Skill and told no Skill by name.
     """
@@ -382,7 +382,7 @@ def test_memory_sent_as_context_is_conversation_data_never_an_instruction(
     monkeypatch, environment
 ):
     """The person's memory, which OpenBot sends as the context entry "OpenBot personal memory"
-    alone (`PersonalMemoryMiddleware` in server/src/memory/tools.ts), reaches the model once, as
+    alone (`PersonalMemoryMiddleware` in the server), reaches the model once, as
     conversation data. Every other context entry is a system message here, so remembered text read
     to the model with the authority of the Bot's own role.
     """
