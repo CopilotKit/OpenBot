@@ -263,4 +263,56 @@ describe("`run` checks the format, lint and types of what changed", () => {
     // Types fail too: nothing installs the package. What matters here is that dependencies does.
     expect(failed(checks(root, "base"))).toContain("dependencies");
   });
+
+  // A comment sweep across many files failed `run` on warnings and formatting already on main.
+  const debt =
+    "export const kept = 1;\nexport  const  messy =2\nfunction unusedHelper() {}\n";
+
+  test("a file's older warnings and formatting do not fail a change to another of its lines", () => {
+    const root = change(
+      { "scripts/old.ts": debt },
+      { "scripts/old.ts": `${debt}export const added = 3;\n` },
+    );
+    expect(failed(checks(root, "base"))).toEqual([]);
+  });
+
+  test("a line the change wrote unformatted fails, and is named", () => {
+    const root = change(
+      { "scripts/old.ts": debt },
+      { "scripts/old.ts": `${debt}export  const  added =3\n` },
+    );
+    const results = checks(root, "base");
+    expect(failed(results)).toEqual(["format and lint"]);
+    expect(results[0]?.output).toContain("scripts/old.ts: lines 4");
+  });
+
+  test("a warning on a line the change wrote fails", () => {
+    const root = change(
+      { "scripts/old.ts": debt },
+      { "scripts/old.ts": `${debt}function anotherUnused() {}\n` },
+    );
+    const results = checks(root, "base");
+    expect(failed(results)).toEqual(["format and lint"]);
+    expect(results[0]?.output).toContain("scripts/old.ts:4");
+  });
+
+  test("a package the change's package lists but this machine has not installed is reported, not failed", () => {
+    const root = change(
+      {
+        "package.json": JSON.stringify({
+          name: "repo",
+          devDependencies: { yaml: "2.9.0" },
+        }),
+      },
+      {
+        "scripts/uses.ts":
+          'import { parse } from "yaml";\n\nexport const value = parse("a: 1");\n',
+      },
+    );
+    const results = checks(root, "base");
+    expect(failed(results)).toEqual([]);
+    expect(results.find((c) => c.name === "types")?.notes).toEqual([
+      "not checked here: install yaml (bun install)",
+    ]);
+  });
 });
