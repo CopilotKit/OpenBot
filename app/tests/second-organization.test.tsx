@@ -384,6 +384,7 @@ test("a browser that came in through that OpenBot's entry address asks with its 
   // The owner click-through of 10 Dec 2026: two red 403s on `deployment` in the console on every load. The entry
   // address now also sets a cookie the page can read, and the page asks with its cookies from the start.
   setCurrentOrganization(undefined);
+  // biome-ignore lint/suspicious/noDocumentCookie: the cookie the entry address sets, as the browser holds it.
   document.cookie = "openbot_install_entered=1; path=/";
   try {
     answer = (path, asNobody) =>
@@ -399,6 +400,7 @@ test("a browser that came in through that OpenBot's entry address asks with its 
     ]);
     expect(refused).toEqual([]);
   } finally {
+    // biome-ignore lint/suspicious/noDocumentCookie: as above.
     document.cookie = "openbot_install_entered=; path=/; max-age=0";
   }
 });
