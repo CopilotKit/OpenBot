@@ -1291,6 +1291,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Every tool this job runs that the runner image lacks, named before anything runs
+      # (scripts/check-runner-tools.sh; scripts/runner-tools.test.ts keeps the list whole).
+      - name: Check the runner image's tools
+        if: runner.os == 'Windows'
+        shell: bash
+        run: bash scripts/check-runner-tools.sh bash git
       # No cached Bun on Windows. The cache keeps bun.exe at a path relative to the workspace, so
       # one saved by a job whose workspace was on C: restores to D:\Users\... on a runner whose
       # workspace is on D:, and setup-bun then fails on C:\Users\runneradmin\.bun\bin\bun.exe

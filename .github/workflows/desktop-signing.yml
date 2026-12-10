@@ -62,6 +62,11 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      # Every tool this job runs that the runner image lacks, named before anything runs
+      # (scripts/check-runner-tools.sh; scripts/runner-tools.test.ts keeps the list whole).
+      - name: Check the runner image's tools
+        shell: bash
+        run: bash scripts/check-runner-tools.sh bash
       - name: PowerShell signing regressions
         shell: pwsh
         run: ./desktop/scripts/test-windows-signing.ps1
@@ -114,6 +119,11 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      # Every tool this job runs that the runner image lacks, named before anything runs
+      # (scripts/check-runner-tools.sh; scripts/runner-tools.test.ts keeps the list whole).
+      - name: Check the runner image's tools
+        shell: bash
+        run: bash scripts/check-runner-tools.sh bash git az rustup rustc cargo gh 7z cygpath curl sha256sum cut mktemp uname
       - name: Check signing configuration
         run: |
           foreach ($name in @('AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID', 'AZURE_KEY_VAULT_URL', 'CODE_SIGNING_CERT_NAME')) {
