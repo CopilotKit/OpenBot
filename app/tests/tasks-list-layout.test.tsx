@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { CHIEF_OF_STAFF_DEFAULT } from "@openbot/shared/chief-of-staff-schedule";
 import type { Browser, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import type {
@@ -213,9 +214,9 @@ const BRIEF: MorningBrief = {
 
 const SETTINGS: MorningBriefSettings = {
   enabled: true,
-  time: "08:00",
+  time: CHIEF_OF_STAFF_DEFAULT.briefTime,
   timeZone: "Europe/London",
-  weekdays: [1, 2, 3, 4, 5],
+  weekdays: [...CHIEF_OF_STAFF_DEFAULT.briefWeekdays],
   nextAt: new Date(Date.now() + 20 * 3_600_000).toISOString(),
   lastAt: null,
   lastBriefId: null,

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { CHIEF_OF_STAFF_DEFAULT } from "@openbot/shared/chief-of-staff-schedule";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -416,9 +417,9 @@ test("a brief this OpenBot doesn't have draws nothing, and is asked for once", a
 
 const SETTINGS: MorningBriefSettings = {
   enabled: true,
-  time: "08:00",
+  time: CHIEF_OF_STAFF_DEFAULT.briefTime,
   timeZone: "Europe/London",
-  weekdays: [1, 2, 3, 4, 5],
+  weekdays: [...CHIEF_OF_STAFF_DEFAULT.briefWeekdays],
   nextAt: "2026-12-10T08:00:00Z",
   lastAt: null,
   lastBriefId: null,

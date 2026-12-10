@@ -57,7 +57,7 @@ const DAY_NAMES = [
 ];
 
 /** "on weekdays", "every day", or the days by name. */
-function daysWords(weekdays: readonly IsoWeekday[]): string {
+export function daysWords(weekdays: readonly IsoWeekday[]): string {
   const days = [...weekdays].sort().join(",");
   if (days === "1,2,3,4,5") return "on weekdays";
   if (days === "1,2,3,4,5,6,7") return "every day";

@@ -1,3 +1,8 @@
+import {
+  CHIEF_OF_STAFF_DEFAULT,
+  daysWords,
+  type IsoWeekday,
+} from "@openbot/shared/chief-of-staff-schedule";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import {
@@ -20,11 +25,19 @@ import { updateMorningBriefMutationOptions } from "@/lib/tasks-list/mutations";
 import { morningBriefSettingsQueryOptions } from "@/lib/tasks-list/queries";
 import { queryClient } from "@/query-client";
 
-/** The times a person picks from, every half hour from 6:00 to 11:00. 8:00 is the default. */
-const TIMES = Array.from({ length: 11 }, (_, index) => {
-  const minutes = 6 * 60 + index * 30;
-  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-});
+/**
+ * The times a person picks from, every half hour from 6:00 to 11:00, always with the default
+ * (`CHIEF_OF_STAFF_DEFAULT.briefTime`, the one default every surface reads).
+ */
+const TIMES = [
+  ...new Set([
+    ...Array.from({ length: 11 }, (_, index) => {
+      const minutes = 6 * 60 + index * 30;
+      return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+    }),
+    CHIEF_OF_STAFF_DEFAULT.briefTime,
+  ]),
+].sort();
 
 /** "8:00 AM", in the person's own way of writing a time. */
 export function clockOf(time: string): string {
@@ -55,7 +68,8 @@ export function nextBrief(iso: string, now: Date = new Date()): string {
 /**
  * THE MORNING BRIEF, ON OR OFF, AND WHEN. The Chief of Staff's first look of the workday: it rebuilds
  * the Tasks list and posts one summary in its conversation, with a push, as Claude Duet's morning
- * brief does. On by default, at 8:00 on weekdays in the person's own time zone. The switch turns it
+ * brief does. On by default, at `CHIEF_OF_STAFF_DEFAULT`'s time and days in the person's own time
+ * zone; the row says the time and days the server saved for them. The switch turns it
  * off or on; the time moves it. Each is saved as soon as it is changed, as every switch is.
  */
 export function MorningBriefRow({ disabled = false }: { disabled?: boolean }) {
@@ -93,9 +107,9 @@ export function MorningBriefRow({ disabled = false }: { disabled?: boolean }) {
           {/* Wrapped, never clamped: at a phone's width the time and switch leave it two lines. */}
           <ItemDescription className="line-clamp-none">
             {shown.enabled
-              ? `Weekdays at ${clockOf(shown.time)}, your time.${
-                  saved.nextAt ? ` Next: ${nextBrief(saved.nextAt)}.` : ""
-                }`
+              ? `At ${clockOf(shown.time)} your time, ${daysWords(
+                  shown.weekdays as IsoWeekday[],
+                )}.${saved.nextAt ? ` Next: ${nextBrief(saved.nextAt)}.` : ""}`
               : "Off. Your Chief of Staff doesn't brief you in the morning."}
           </ItemDescription>
         </ItemContent>
