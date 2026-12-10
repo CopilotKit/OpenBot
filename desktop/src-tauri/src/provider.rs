@@ -128,8 +128,8 @@ pub fn catalogue() -> Vec<Provider> {
         },
         Provider {
             id: "xai".into(),
-            name: "xAI".into(),
-            summary: "Use an xAI API key or sign in to your xAI account.".into(),
+            name: "Grok".into(),
+            summary: "Use a Grok API key or sign in to your Grok account.".into(),
             logins: vec![Login::Endpoint, Login::Oauth],
             mark: None,
             caution: None,
@@ -394,7 +394,7 @@ mod tests {
     /// with" button, and the mark is a file that is actually vendored. Google and xAI were once drawn
     /// without one while their marks sat unused in shared/marks. The one exception is a provider
     /// whose owner gives no mark we may use, which shared/ai-provider-brands.ts names alone with its
-    /// reason (xAI since 2026-12-10: it is SpaceXSI now, whose brand kit holds no xAI mark).
+    /// reason (Grok, the xai row, since 2026-12-10: SpaceXSI's brand kit holds no Grok mark).
     #[test]
     fn every_provider_with_a_sign_in_carries_a_vendored_mark() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shared");

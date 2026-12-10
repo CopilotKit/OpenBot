@@ -282,7 +282,7 @@ export type PhoneProvider = {
  * Each provider the phone offers, with its way in and the web app's `keySummary` for it, in the web app's order
  * (app/src/lib/ai-connection/providers.ts `AI_PROVIDERS`): every one with a key or an address to give.
  * Cloudflare's only way in is a sign-in OpenBot Desktop runs, so the phone has nothing to offer for it. A sign-in
- * (a ChatGPT or Claude plan, an xAI account) is offered beside the key where the server runs it
+ * (a ChatGPT or Claude plan, a Grok account) is offered beside the key where the server runs it
  * (./ai-sign-in.ts). tests/setup.test.ts holds this to the web app's list.
  */
 const PHONE_ROWS: readonly [
@@ -293,7 +293,7 @@ const PHONE_ROWS: readonly [
   ["openai", "api-key", "Use an OpenAI API key."],
   ["anthropic", "api-key", "Use an Anthropic API key."],
   ["google", "endpoint", "Use a Google AI Studio key for the Gemini API."],
-  ["xai", "endpoint", "Use an xAI API key."],
+  ["xai", "endpoint", "Use a Grok API key."],
   [
     "openrouter",
     "endpoint",

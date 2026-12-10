@@ -102,7 +102,7 @@ test("every picker shows the six first, in order, and every other provider after
     "OpenAI",
     "Anthropic",
     "Google Gemini",
-    "xAI",
+    "Grok",
     "OpenRouter",
     "Any OpenAI-compatible endpoint",
   ]);

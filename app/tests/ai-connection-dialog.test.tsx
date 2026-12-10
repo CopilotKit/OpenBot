@@ -411,7 +411,7 @@ const FIRST_SIX = [
   "OpenAI",
   "Anthropic",
   "Google Gemini",
-  "xAI",
+  "Grok",
   "OpenRouter",
   "Any OpenAI-compatible endpoint",
 ];
@@ -423,7 +423,7 @@ const BEHIND_SHOW_MORE = [
 ];
 
 /**
- * The rows that draw their owner's mark (shared/ai-provider-brands.ts). Google Gemini, xAI and
+ * The rows that draw their owner's mark (shared/ai-provider-brands.ts). Google Gemini, Grok and
  * Amazon Bedrock are named alone: their owners give no mark a product may use here.
  */
 const MARKED = [

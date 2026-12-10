@@ -96,7 +96,7 @@ function shownAfterMore(provider: string | null): boolean {
 
 /** What approving in the browser does, for each provider that signs in that way. */
 const oauthExplanation: Record<string, string> = {
-  xai: "Authorize OpenBot to use models available to your xAI account.",
+  xai: "Authorize OpenBot to use models available to your Grok account.",
   cloudflare:
     "Choose one Cloudflare account in your browser and approve the request. Model calls go through that account's AI Gateway and are billed to its credits.",
 };

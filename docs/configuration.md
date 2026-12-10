@@ -398,12 +398,13 @@ Most gateways publish a model list, which is the way to check a name before conf
 ### Gateways the AI provider picker names
 
 The AI provider picker (Settings, AI providers, and OpenBot Desktop's setup window) shows OpenAI,
-Anthropic, Google Gemini, xAI, OpenRouter and Any OpenAI-compatible endpoint first, and LiteLLM,
+Anthropic, Google Gemini, Grok, OpenRouter and Any OpenAI-compatible endpoint first, and LiteLLM,
 TrustedRouter, Privatemode AI, Cloudflare and Amazon Bedrock under **Show more**. The named
 gateways are OpenAI-compatible endpoints with the address filled in, so a person pastes a key and
 nothing else; the connection keeps the gateway's name. Both lists come from
 `shared/ai-providers.ts`, and each provider's name and logo, as its owner gives them, from
-`shared/ai-provider-brands.ts`.
+`shared/ai-provider-brands.ts`. The row for xAI's models is named Grok, as its owner (now SpaceXSI)
+names its API; the API and the configuration still call the provider `xai`.
 
 | Provider | Address | Model when nobody picked | Key |
 | -------- | ------- | ------------------------ | --- |

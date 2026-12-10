@@ -42,9 +42,10 @@ records every provider's name and mark and where each was read, audited 2026-12-
 - **Google Gemini.** Google gives Gemini's icon only to signed-in partners on its Partner Marketing
   Hub, with its permission, and says not to use the Google G in a business's product
   ([how to show Google's brand](https://partnermarketinghub.withgoogle.com/brands/google/branding-guidelines/how-to-show-googles-brand/)).
-- **xAI.** The company is now SpaceXSI, whose [brand kit](https://spacexsi.com/legal/brand-guidelines)
-  holds SpaceX's marks alone; `xai.svg` is lobehub's copy of the retired xAI mark (its title reads
-  Grok), still drawn by Import's Grok rows (`app/src/components/imports/sources/index.tsx`).
+- **Grok** (the `xai` row, renamed 2026-12-10, its id unchanged). xAI is now SpaceXSI, whose
+  [brand kit](https://spacexsi.com/legal/brand-guidelines) holds SpaceX's marks alone, with no Grok
+  mark for this use. Lobehub's copy of the retired xAI mark (`xai.svg`) is gone, from the pickers and
+  from Import's Grok rows alike.
 - **Amazon Bedrock.** AWS's [trademark guidelines](https://aws.amazon.com/trademark-guidelines/) ask
   that a reference to its services be "in plain text only (no logos)", and its service icons are
   licensed for architecture diagrams ([AWS Architecture Icons](https://aws.amazon.com/architecture/icons/)).

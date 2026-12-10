@@ -60,9 +60,9 @@ export const AI_PROVIDERS: AiProvider[] = [
   },
   {
     id: "xai",
-    name: "xAI",
-    summary: "Use an xAI API key or sign in to your xAI account.",
-    keySummary: "Use an xAI API key.",
+    name: "Grok",
+    summary: "Use a Grok API key or sign in to your Grok account.",
+    keySummary: "Use a Grok API key.",
     logins: ["endpoint", "oauth"],
     mark: null,
   },

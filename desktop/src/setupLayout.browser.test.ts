@@ -1705,7 +1705,7 @@ const PROVIDERS_FIRST = [
   "OpenAI",
   "Anthropic",
   "Google Gemini",
-  "xAI",
+  "Grok",
   "OpenRouter",
   "Any OpenAI-compatible endpoint",
 ];
@@ -1717,7 +1717,7 @@ const PROVIDERS_AFTER_MORE = [
   "Amazon Bedrock",
 ];
 /** Named alone: their owners give no mark a product may use (shared/ai-provider-brands.ts). */
-const NAMED_ALONE = ["Google Gemini", "xAI", "Amazon Bedrock"];
+const NAMED_ALONE = ["Google Gemini", "Grok", "Amazon Bedrock"];
 const PROVIDERS = [...PROVIDERS_FIRST, ...PROVIDERS_AFTER_MORE];
 
 /*
@@ -2402,8 +2402,8 @@ describe.skipIf(!asked)(
           await page
             .getByRole("button", { name: "Choose a different provider" })
             .click();
-          await page.getByText("xAI", { exact: true }).click();
-          await page.getByLabel("xAI API key", { exact: true }).click();
+          await page.getByText("Grok", { exact: true }).click();
+          await page.getByLabel("Grok API key", { exact: true }).click();
           await page.keyboard.type(KEY);
           await settled(page);
           expect(await look("ekey")).toEqual(whole);

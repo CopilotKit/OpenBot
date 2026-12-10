@@ -59,13 +59,13 @@ const cloudProviders = [
   },
   {
     id: "xai",
-    name: "xAI",
-    signsInWith: "xAI",
+    name: "Grok",
+    signsInWith: "Grok",
     baseUrl: "https://api.x.ai/v1",
     model: "grok-4.7",
     keyUrl: "https://console.x.ai/",
-    // "an", by the sound of the name: the link read "Get a xAI API key".
-    keyLink: "Get an xAI API key",
+    // The article goes by the sound of the name: "a Grok", "an OpenRouter".
+    keyLink: "Get a Grok API key",
   },
 ];
 
@@ -471,11 +471,12 @@ test("every Sign in with button carries its provider's mark", async () => {
     { ...providers[0], mark: "openai" },
     { ...providers[1], mark: "anthropic" },
     {
+      // A sign-in row with a mark of its own, whichever: the button draws the row's.
       id: "xai",
-      name: "xAI",
+      name: "Grok",
       summary: "Use an API key or sign in.",
       logins: ["endpoint", "oauth"],
-      mark: "xai",
+      mark: "a-sign-in-mark",
       caution: null,
     },
   ];
@@ -1432,9 +1433,9 @@ test("OAuth tab switch cancels a late authorization before opening the browser",
   };
   const view = await renderPicker();
   const user = userEvent.setup({ document: view.container.ownerDocument });
-  await user.click(await view.findByRole("radio", { name: /xAI/ }));
+  await user.click(await view.findByRole("radio", { name: /Grok/ }));
   await user.click(view.getByRole("tab", { name: "Sign in" }));
-  await user.click(view.getByRole("button", { name: "Sign in with xAI" }));
+  await user.click(view.getByRole("button", { name: "Sign in with Grok" }));
   await user.click(view.getByRole("tab", { name: "Use an API key" }));
   await act(async () => {
     resolveBegin({

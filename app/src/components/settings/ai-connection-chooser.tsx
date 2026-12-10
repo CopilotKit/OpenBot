@@ -273,7 +273,7 @@ export function ChooserCard({ children }: { children: ReactNode }) {
 
 /**
  * A provider's mark on the row's tile, or a cloud for the row that stands for every provider. A
- * named provider whose owner gives no mark we may use (Google Gemini, xAI, Amazon Bedrock:
+ * named provider whose owner gives no mark we may use (Google Gemini, Grok, Amazon Bedrock:
  * shared/ai-provider-brands.ts) keeps its tile empty, so its name reads alone and no other
  * provider's picture stands in for it.
  */
@@ -1500,7 +1500,7 @@ const SIGN_IN_SAYS: Record<string, string> = {
     "Anthropic opens in your browser. Approve the request there, then paste the code it shows you.",
   openai:
     "OpenAI opens in your browser. It finishes on its own once you approve.",
-  xai: "Authorize OpenBot to use models available to your xAI account.",
+  xai: "Authorize OpenBot to use models available to your Grok account.",
   cloudflare:
     "Choose one Cloudflare account in your browser and approve the request. Model calls go through that account's AI Gateway and are billed to its credits.",
 };

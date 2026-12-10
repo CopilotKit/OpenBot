@@ -10,7 +10,7 @@
  * brand's, not the scheme's. Every mark is drawn for a light ground, so in dark mode it sits on a white tile, as the
  * web app's (app/src/components/agents/harness-mark.tsx), rather than in other colors.
  *
- * A provider whose owner gives no mark we may use (Google Gemini, xAI, Amazon Bedrock) is named alone: its room is
+ * A provider whose owner gives no mark we may use (Google Gemini, Grok, Amazon Bedrock) is named alone: its room is
  * kept, so its name lines up with the rest, and nothing is drawn in it. The row that stands for every address of the
  * person's own, and a provider this app doesn't know, get a quiet glyph from the app's own set.
  */

@@ -51,11 +51,15 @@ export const PROVIDER_BRANDS = {
       "Google gives Gemini's icon only to signed-in partners, with its permission, and says not to use the Google G in a business's product.",
   },
   xai: {
-    name: "xAI",
+    // xAI is now SpaceXSI, which names its trademarks "SpaceXSI" and "Grok", and its API the Grok
+    // API ("Build with the Grok API", docs.grok.com). The row is named for the product people
+    // know, Grok (David's decision of 2026-12-10); its id stays `xai`, so every connection saved
+    // and every released app reads it as before.
+    name: "Grok",
     mark: null,
     source: "https://spacexsi.com/legal/brand-guidelines",
     noMark:
-      "xAI is now SpaceXSI, whose brand kit holds SpaceX's marks alone; the old xAI mark is retired.",
+      "SpaceXSI's brand kit holds SpaceX's marks alone, with no Grok mark for this use, and the old xAI mark is retired.",
   },
   openrouter: {
     name: "OpenRouter",

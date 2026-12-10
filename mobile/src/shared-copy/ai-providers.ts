@@ -45,7 +45,7 @@ export function shownFirst<Row extends { id: string }>(
 
 /**
  * What a named provider's address row fills in. `keyLink` is written out whole: the article goes by
- * how the name sounds ("an xAI", "an OpenRouter"), not by its first letter.
+ * how the name sounds ("an OpenRouter", "an Amazon Bedrock"), not by its first letter.
  */
 export type EndpointPreset = {
   /** The address OpenAI's API is answered at. */
@@ -157,7 +157,7 @@ export const ENDPOINT_PRESETS: Readonly<Record<string, EndpointPreset>> = {
     baseUrl: "https://api.x.ai/v1",
     model: "grok-4.7",
     keyUrl: "https://console.x.ai/",
-    keyLink: "Get an xAI API key",
+    keyLink: "Get a Grok API key",
   },
   // https://openrouter.ai/docs/quickstart: the OpenAI SDK's baseURL, and models named
   // `vendor/model` (GET https://openrouter.ai/api/v1/models). Keys: https://openrouter.ai/keys
