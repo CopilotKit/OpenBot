@@ -1,3 +1,4 @@
+import { scheduleChoiceLabel } from "@openbot/shared/chief-of-staff-schedule";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
@@ -97,10 +98,11 @@ export function HowOftenSelect({
       <SelectTrigger className="w-36" id={id} size="sm">
         <SelectValue />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent className="w-max min-w-(--anchor-width)">
+        {/* The list marks the default ("Every 4 hours (default)"); the closed Select says only the pick. */}
         {CHECK_IN_INTERVALS.map((interval) => (
           <SelectItem key={interval.minutes} value={interval.minutes}>
-            {interval.label}
+            {scheduleChoiceLabel(interval.minutes)}
           </SelectItem>
         ))}
       </SelectContent>

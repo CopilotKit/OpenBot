@@ -20,6 +20,7 @@ import {
   WHAT_IT_IS,
 } from "./proactivity";
 import { queries } from "./queries";
+import { scheduleChoiceLabel } from "./shared-copy/tool-name";
 import { useLoad } from "./use-load";
 
 /**
@@ -78,9 +79,10 @@ export function ScheduleRow({
       disabled={disabled}
       groups={[
         {
+          // The menu marks the default ("Every 4 hours (default)"), as the web app's list does.
           choices: SCHEDULES.map((schedule) => ({
             id: String(schedule.minutes),
-            title: schedule.label,
+            title: scheduleChoiceLabel(schedule.minutes),
             on: schedule.minutes === minutes,
           })),
         },

@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/research.ts, shared/connect-prompt.ts and shared/live-check-in.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts and shared/chief-of-staff-schedule.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -6213,11 +6213,62 @@ function readLiveCheckIn(text) {
     return null;
   return text.slice(PREFIX.length);
 }
+var CHIEF_OF_STAFF_DEFAULT = {
+  briefTime: "08:00",
+  briefWeekdays: [1, 2, 3, 4, 5],
+  intervalMinutes: 240
+};
+var CHIEF_OF_STAFF_SCHEDULES = [
+  { minutes: 60, label: "Every hour" },
+  { minutes: 240, label: "Every 4 hours" },
+  { minutes: 720, label: "Twice a day" },
+  { minutes: 1440, label: "Once a day" }
+];
+function scheduleWords(minutes) {
+  const known = CHIEF_OF_STAFF_SCHEDULES.find((schedule) => schedule.minutes === minutes);
+  if (known)
+    return known.label.toLowerCase();
+  if (minutes % 60 === 0)
+    return `every ${minutes / 60} hours`;
+  return `every ${minutes} minutes`;
+}
+function clockWords(time) {
+  const [hours = "0", minutes = "00"] = time.split(":");
+  return `${Number(hours)}:${minutes}`;
+}
+var DAY_NAMES = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday"
+];
+function daysWords(weekdays) {
+  const days = [...weekdays].sort().join(",");
+  if (days === "1,2,3,4,5")
+    return "on weekdays";
+  if (days === "1,2,3,4,5,6,7")
+    return "every day";
+  return `on ${weekdays.map((day) => DAY_NAMES[day - 1]).join(", ")}`;
+}
+var CHIEF_OF_STAFF_DEFAULT_WORDS = `a morning brief at ${clockWords(CHIEF_OF_STAFF_DEFAULT.briefTime)} your time ${daysWords(CHIEF_OF_STAFF_DEFAULT.briefWeekdays)}, then ${scheduleWords(CHIEF_OF_STAFF_DEFAULT.intervalMinutes)}`;
+var CHIEF_OF_STAFF_WHAT_IT_IS = `One Bot that hears from all your Bots and brings you what needs you: ${CHIEF_OF_STAFF_DEFAULT_WORDS}, or on the schedule you choose.`;
+function scheduleChoiceLabel(minutes) {
+  const label = CHIEF_OF_STAFF_SCHEDULES.find((schedule) => schedule.minutes === minutes)?.label ?? `Every ${minutes} minutes`;
+  return minutes === CHIEF_OF_STAFF_DEFAULT.intervalMinutes ? `${label} (default)` : label;
+}
 export {
+  CHIEF_OF_STAFF_DEFAULT,
+  CHIEF_OF_STAFF_DEFAULT_WORDS,
+  CHIEF_OF_STAFF_SCHEDULES,
+  CHIEF_OF_STAFF_WHAT_IT_IS,
   SHOW_APP_ACCESS_TOOL,
   readAnotherAccountPrompt,
   readConnectPrompt,
   readLiveCheckIn,
   readToolName,
-  researchRoleOfToolName
+  researchRoleOfToolName,
+  scheduleChoiceLabel
 };
