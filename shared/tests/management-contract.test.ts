@@ -573,7 +573,8 @@ describe("enrollment contract", () => {
       agentVersion: "1.2.0",
     };
     expect(InstallStatus.parse(status)).toEqual(status);
-    for (const upgrades of ["on", "not-set-up"] as const)
+    // `off`: the platform's update switch is off (platform-managed updates).
+    for (const upgrades of ["on", "off", "not-set-up"] as const)
       expect(InstallStatus.parse({ ...status, upgrades })).toEqual({
         ...status,
         upgrades,
@@ -583,7 +584,8 @@ describe("enrollment contract", () => {
     ).toBe(false);
     expect(Heartbeat.shape.upgrades.safeParse("not-set-up").success).toBe(true);
     expect(Heartbeat.shape.upgrades.safeParse(undefined).success).toBe(true);
-    expect(Heartbeat.shape.upgrades.safeParse("off").success).toBe(false);
+    expect(Heartbeat.shape.upgrades.safeParse("off").success).toBe(true);
+    expect(Heartbeat.shape.upgrades.safeParse("maybe").success).toBe(false);
   });
 
   test("a refusal names one of the codes a server reports, and a repeat start names the install", () => {
