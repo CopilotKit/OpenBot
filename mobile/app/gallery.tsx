@@ -42,6 +42,7 @@ import {
   Segmented,
   SheetTitle,
   StepsLine,
+  SwipeCard,
   SwipeRow,
   Text,
   Toggle,
@@ -64,8 +65,10 @@ import {
   IconBook,
   IconBrain,
   IconCheck,
+  IconEyeOff,
   IconMessages,
   IconPlayerPause,
+  IconPlayerPlay,
   IconPlug,
   IconRadar,
   IconSettings,
@@ -469,6 +472,20 @@ export default function Gallery() {
                 onPress={() => {}}
               />
             </SwipeRow>
+            <SwipeCard
+              accept={{
+                label: "Work on it",
+                icon: IconPlayerPlay,
+                onSwipe: () => {},
+              }}
+              dismiss={{ label: "Hide", icon: IconEyeOff, onSwipe: () => {} }}
+            >
+              <ListRow
+                leading={<RowGlyph icon={IconRadar} />}
+                title="Reply to Acme about the renewal"
+                description="Swipe it right to work on it, left to hide it"
+              />
+            </SwipeCard>
             <ListRow
               leading={<RowGlyph icon={IconBell} />}
               title="Notifications"

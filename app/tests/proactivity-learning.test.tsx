@@ -15,7 +15,9 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ProactivityPage } from "@/components/suggestions/proactivity-page";
+import { ProactivityTab } from "@/components/bot-proactivity/proactivity-tab";
+import { LearnedNote } from "@/components/suggestions/proactivity-page";
+import type { AgentProfile } from "@/lib/agents/queries";
 import { queryClient } from "@/query-client";
 import { answerBotsList } from "./bots-api";
 import {
@@ -27,8 +29,9 @@ import {
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * A Bot's Proactivity page: Useful and Not useful on what it raised, what it has learned from them
- * (which the person can rewrite), and the notice when it paused because nothing got an answer.
+ * A Bot's Proactivity tab and its What it has learned screen: Useful and Not useful on what it
+ * raised, what it has learned from them (which the person can rewrite), and the notice when it
+ * paused because nothing got an answer.
  *
  * The fake server keeps the server's own rules for what each answer does: Not useful hides the item
  * and both write a line in the note, a rewrite is stored trimmed, and Turn back on clears the pause.
@@ -48,6 +51,7 @@ afterEach(() => {
 });
 
 const BOT = "expenses";
+const AGENT = { id: BOT, name: "Expenses", endpoint: null } as AgentProfile;
 const NOTE_PATH = `${ORGANIZATION_PATH}/bots/${BOT}/check-in-note`;
 const PAUSE_PATH = `${ORGANIZATION_PATH}/bots/${BOT}/check-in-pause`;
 
@@ -84,6 +88,26 @@ const shaped = (one: Item) => ({
   createdAt: "2026-12-01T10:00:00Z",
   ...one,
 });
+
+/** The Bot's one proactive check, which raised the items. */
+const CHECK = {
+  id: "c1",
+  botId: BOT,
+  conversationId: "own-expenses",
+  focus: "",
+  subject: "",
+  sourceLink: null,
+  enabled: true,
+  intervalMinutes: 1440,
+  followsChiefOfStaff: false,
+  nextRunAt: "2099-01-01T09:00:00Z",
+  lastRunAt: null,
+  lastStatus: "idle",
+  lastError: null,
+  lastRun: null,
+  createdAt: "2026-12-01T10:00:00Z",
+  updatedAt: "2026-12-01T10:00:00Z",
+};
 
 let items: Item[] = [];
 let note = "";
@@ -155,17 +179,28 @@ function serving() {
         nextCursor: null,
       });
     if (path === CHECK_INS_PATH)
-      return Response.json({ checkIns: [], allowed: true, nextCursor: null });
+      return Response.json({
+        checkIns: [CHECK],
+        allowed: true,
+        nextCursor: null,
+      });
+    if (path.endsWith("/proactivity/activity"))
+      return Response.json({ looks: [], nextCursor: null });
     return Response.json({});
   }) as unknown as typeof fetch;
 }
 
-// In a router, as on the app's page: the inbox's rows and the check list carry links.
+// In a router, as in the app: the tab's rows carry links. The tab, then its learned screen.
 function draw() {
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ["/"] }),
     routeTree: createRootRoute({
-      component: () => <ProactivityPage agentId={BOT} />,
+      component: () => (
+        <>
+          <ProactivityTab agent={AGENT} />
+          <LearnedNote agentId={BOT} titled={false} />
+        </>
+      ),
     }),
   });
   return render(
@@ -277,7 +312,7 @@ test("the person rewrites what the Bot has learned, and it saves as written", as
   expect(save.hasAttribute("disabled")).toBe(true);
 });
 
-test("a paused Bot says why on its page, and Turn back on turns it back on", async () => {
+test("a paused Bot says why on its tab, and Turn back on turns it back on", async () => {
   items = [];
   note = "";
   paused = true;

@@ -15,6 +15,7 @@ import { proactiveKeys } from "@/lib/proactive";
 import { responsibilityKeys } from "@/lib/responsibilities";
 import { routineKeys } from "@/lib/routines/queries";
 import { taskKeys } from "@/lib/tasks/queries";
+import { tasksListKeys } from "@/lib/tasks-list/queries";
 import { teamBotKeys } from "@/lib/team-bots";
 import {
   HINT_KINDS,
@@ -95,6 +96,8 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
         { queryKey: approvalKeys.conversations },
         { queryKey: approvalKeys.grants },
         { queryKey: botLifecycleKeys.attention },
+        // The Tasks list lists what waits on approval, and the morning brief's cards say each as it stands.
+        { queryKey: tasksListKeys.all },
       ];
     case "needsYou":
       return [
@@ -109,6 +112,8 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
         { queryKey: chiefOfStaffKeys.state },
         { queryKey: chiefOfStaffKeys.closedAll },
         { queryKey: botLifecycleKeys.attention },
+        // The Tasks list, and the morning brief's cards, which say each entry as it stands now.
+        { queryKey: tasksListKeys.all },
       ];
     case "bots":
       return [
@@ -149,6 +154,8 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
       return [
         { queryKey: artifactKeys.lists() },
         { queryKey: ["artifacts", "sharing"] },
+        // The Chief of Staff's Made tab lists the artifacts its Bots made.
+        { queryKey: chiefOfStaffKeys.made },
       ];
     case "components":
       return [

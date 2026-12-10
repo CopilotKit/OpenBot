@@ -63,8 +63,7 @@ const KIND_LABEL: Record<UpdateKind, { title: string; description: string }> = {
   },
   attention: {
     title: "Something needs you",
-    description:
-      "What your Bots' proactivity found, at most once an hour, every Bot in one message.",
+    description: "What your Bots' proactivity found, every Bot in one message.",
   },
 };
 

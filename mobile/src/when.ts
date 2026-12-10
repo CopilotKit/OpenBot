@@ -1,3 +1,5 @@
+import { sayMoment } from "./shared-copy/tool-name";
+
 /**
  * Times as a list shows them: a time today, "Yesterday", a weekday this week, else a date. Read
  * in the phone's own locale. It imports nothing that needs a phone, so it can be tested.
@@ -61,35 +63,17 @@ export function dayAndTime(iso: string | null | undefined, now = new Date()) {
 
 /**
  * A moment as a sentence reads it, past or to come: "Today, 8:42 AM", "Tomorrow, 9:00 AM",
- * "Yesterday, 5:42 PM", "Monday, 5:42 PM" within the week, else "Dec 1, 5:42 PM". A routine's next
- * run, and when a run started.
+ * "Yesterday, 5:42 PM", "Monday, 5:42 PM" within the week, else "Dec 1, 5:42 PM". A look, a routine's
+ * next run, and when a run started. Said on the clock its schedule is kept on (`zone`: the person's
+ * kept zone, or a routine's own), with the zone named when the phone keeps another, the one rule
+ * the web app says it by (shared/scheduled-time.ts). No zone: the phone's own clock.
  */
-export function momentWhen(iso: string | null | undefined, now = new Date()) {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const time = date.toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-  const days = dayDifference(date, now);
-  const day =
-    days === 0
-      ? "Today"
-      : days === 1
-        ? "Yesterday"
-        : days === -1
-          ? "Tomorrow"
-          : Math.abs(days) < 7
-            ? date.toLocaleDateString(undefined, { weekday: "long" })
-            : date.toLocaleDateString(undefined, {
-                month: "short",
-                day: "numeric",
-                ...(date.getFullYear() === now.getFullYear()
-                  ? {}
-                  : { year: "numeric" }),
-              });
-  return `${day}, ${time}`;
+export function momentWhen(
+  iso: string | null | undefined,
+  now = new Date(),
+  zone?: string | null,
+) {
+  return sayMoment(iso, { now, zone });
 }
 
 /** Whole calendar days from `date` to `now`, in the phone's time zone. */

@@ -23,9 +23,9 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import type { ComponentType, ReactNode } from "react";
-import { BotRoster } from "@/components/bots/bot-roster";
-import { BotNeedsYou } from "@/components/needs-you/board";
+import type { ReactNode } from "react";
+import { ChiefOfStaffSettingsPage } from "@/components/chief-of-staff/settings-page";
+import { BotNeedsYou, NeedsYouBoard } from "@/components/needs-you/board";
 import { RoutinesList } from "@/components/routines/routines-list";
 import { CheckInRoutePage } from "@/components/suggestions/check-in-page";
 import { ProactiveResearchSettings } from "@/components/suggestions/proactive-panel";
@@ -38,9 +38,8 @@ import type {
   CheckInMetrics,
 } from "@/lib/enterprise/queries";
 import { queryClient } from "@/query-client";
-import { routeTree } from "@/routeTree.gen";
 import { CheckInsPage } from "@/routes/_authed/admin/proactive";
-import { Route as NotificationsRoute } from "@/routes/_authed/settings/notifications";
+import { routeTree } from "@/routeTree.gen";
 import { PREFERENCES_PATH, preferencesResponse } from "./accounts-api";
 import { overviewResponse } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
@@ -322,6 +321,7 @@ async function screen(node: ReactNode, at = "/") {
       page("/routines", () => null),
       page("/routines/check-ins/$checkInId", () => null),
       page("/bots/$agentId", () => null),
+      page("/bots/$agentId/proactivity", () => null),
       page("/settings/notifications", () => null),
       page("/admin/permissions", () => null),
     ]),
@@ -336,10 +336,9 @@ async function screen(node: ReactNode, at = "/") {
   );
 }
 
-test("Settings → Notifications: the Proactivity section and its switch", async () => {
+test("the Chief of Staff's settings: the Proactivity section and its switch", async () => {
   serving();
-  const Page = NotificationsRoute.options.component as ComponentType;
-  const view = await screen(<Page />);
+  const view = await screen(<ChiefOfStaffSettingsPage />);
   expect(
     await view.findByRole("switch", { name: "Proactivity for all your Bots" }),
   ).toBeTruthy();
@@ -434,21 +433,26 @@ test("a proactive check's own page, its Remove, and one that isn't there", async
   expectNoCheckIn();
 });
 
-test("the Routines list marks a proactive check Proactive", async () => {
+test("a Bot's Routines leave its proactive checks to its Proactivity tab, and point there", async () => {
   serving({ checkIns: [checkIn({ subject: "Your inbox" })] });
   const view = await screen(<RoutinesList agentId="inbox" />);
-  const row = (await view.findByText("Your inbox")).closest(
-    "a, button",
+  const pointer = (await view.findByText("Proactivity")).closest(
+    "a",
   ) as HTMLElement;
-  expect(within(row).getByText("Proactive")).toBeTruthy();
+  expect(pointer.getAttribute("href")).toBe("/bots/inbox/proactivity");
+  // Said once its pause is read too: a paused Bot never reads "Proactive" first.
+  expect(await within(pointer).findByText(/^Proactive\./)).toBeTruthy();
+  // The check itself is not a routine any more.
+  expect(view.queryByText("Your inbox")).toBeNull();
   expectNoCheckIn();
 });
 
-test("Needs you: what proactivity found, on the Bots page and the Bot's own", async () => {
+test("Needs you: what proactivity found, on the board for every Bot and the Bot's own", async () => {
   serving({ checkIns: [checkIn()], items: [item] });
+  // The board for every Bot: the Bots page draws a short strip in its place (decision 11).
   const view = await screen(
     <>
-      <BotRoster />
+      <NeedsYouBoard />
       <BotNeedsYou agentId="inbox" />
     </>,
   );

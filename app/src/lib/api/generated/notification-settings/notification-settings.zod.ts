@@ -146,7 +146,7 @@ export const GetNotificationSettingsResponse = zod
       ),
   })
   .describe(
-    "Where a person's updates go, for every one of their Bots at once. progress: replies and results from work they weren't watching. decision: approvals a Bot needs before it acts. question: what a Bot asked and waits on. attention: what their Bots' check-ins found, at most once an hour, every Bot in one message. appAccessRequest, for an admin: someone in the organization asked for access to an app.",
+    "Where a person's updates go, for every one of their Bots at once. progress: replies and results from work they weren't watching. decision: approvals a Bot needs before it acts. question: what a Bot asked and waits on. attention: what their Bots' check-ins found, every Bot in one message. appAccessRequest, for an admin: someone in the organization asked for access to an app.",
   );
 
 /**
@@ -406,7 +406,7 @@ export const UpdateNotificationSettingsResponse = zod
       ),
   })
   .describe(
-    "Where a person's updates go, for every one of their Bots at once. progress: replies and results from work they weren't watching. decision: approvals a Bot needs before it acts. question: what a Bot asked and waits on. attention: what their Bots' check-ins found, at most once an hour, every Bot in one message. appAccessRequest, for an admin: someone in the organization asked for access to an app.",
+    "Where a person's updates go, for every one of their Bots at once. progress: replies and results from work they weren't watching. decision: approvals a Bot needs before it acts. question: what a Bot asked and waits on. attention: what their Bots' check-ins found, every Bot in one message. appAccessRequest, for an admin: someone in the organization asked for access to an app.",
   );
 
 /**

@@ -10,6 +10,7 @@ import AgentOrb from "@/components/agents/orb/agent-orb";
 import { DesktopAppMenuItem } from "@/components/app-sidebar/desktop-app-item";
 import { TroubleshootingLogsMenuItem } from "@/components/app-sidebar/troubleshooting-logs-item";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
+import { ChiefOfStaffNavBadge } from "@/components/chief-of-staff/needs-you-count";
 import { NavigationTarget } from "@/components/edition/team-features-dialog";
 import {
   IconClockHour3,
@@ -177,6 +178,16 @@ function RailDestination({
             )}
           >
             <BotsNavBadge onIcon />
+          </span>
+        ) : item.id === "chief-of-staff" ? (
+          // The count of what is under its Needs you, drawn as Bots' is. Only the number.
+          <span
+            className={cn(
+              iconBadge,
+              "top-[calc(50%-9px)] left-[calc(50%+9px)] *:ring-2 *:ring-(--opendots-rail)",
+            )}
+          >
+            <ChiefOfStaffNavBadge onIcon />
           </span>
         ) : null}
       </NavigationTarget>

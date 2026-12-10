@@ -791,7 +791,7 @@ export const getRunCheckInUrl = (organizationId: string, checkInId: string) => {
 };
 
 /**
- * Have the Bot check in now. The answer says whether it was queued, or skipped at once for the reason a scheduled check-in would have been skipped anyway. Refused when one is running already, or one ran in the last ten minutes.
+ * Have the Bot check in now. The answer says whether it was queued, or skipped at once for the reason a scheduled check-in would have been skipped anyway. When one is running already, none more starts and the answer gives that one (`look`), to watch; when one ran in the last ten minutes, it gives that one, to read, and says when to look again.
  * @summary Run a check-in now
  */
 export const runCheckIn = async (

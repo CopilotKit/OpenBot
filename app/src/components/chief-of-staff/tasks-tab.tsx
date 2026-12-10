@@ -1,0 +1,571 @@
+import type { ScheduleClock } from "@openbot/shared/scheduled-time";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { Fragment, type ReactNode, useState } from "react";
+import { stashFirstMessage } from "@/components/channels/transcript-messages";
+import {
+  IconArrowUpRight,
+  IconChecklist,
+  IconCircleCheck,
+  IconLoader2,
+  IconMessageQuestion,
+  IconRadar,
+  IconRoute,
+  IconShieldCheck,
+  IconUsers,
+  IconX,
+} from "@/components/icons";
+import {
+  PageEmpty,
+  PageRows,
+  PageSection,
+} from "@/components/layout/page-shell";
+import { BoardRow, MetaTag } from "@/components/needs-you/board-row";
+import {
+  ItemFeedback,
+  useItemFeedback,
+} from "@/components/suggestions/item-feedback";
+import { OriginBots } from "@/components/suggestions/origin-bots";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+import type { TaskListEntry } from "@/lib/api/generated/model";
+import {
+  type ChiefOfStaffAnswer,
+  chiefOfStaffCoverageQueryOptions,
+} from "@/lib/chief-of-staff/queries";
+import { inBackground } from "@/lib/in-background";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
+import { resolveSuggestionMutationOptions, sourceSite } from "@/lib/proactive";
+import { relativeTime } from "@/lib/relative-time";
+import { usePersonClock } from "@/lib/schedule-clock";
+import {
+  resolveTaskMutationOptions,
+  tryTaskAgainMutationOptions,
+} from "@/lib/tasks/mutations";
+import { groupTasksList } from "@/lib/tasks-list/groups";
+import { keepTaskOpenMutationOptions } from "@/lib/tasks-list/mutations";
+import { tasksListKeys, tasksListQueryOptions } from "@/lib/tasks-list/queries";
+import { queryClient } from "@/query-client";
+import { ProactivityOffNotice } from "./off-notice";
+import {
+  ChiefOfStaffFrame,
+  clockTime,
+  type useChiefOfStaff,
+  useLookNow,
+} from "./page-frame";
+
+type Page = ReturnType<typeof useChiefOfStaff>;
+type Configured = NonNullable<ChiefOfStaffAnswer["chiefOfStaff"]>;
+
+/**
+ * The Tasks tab: everything the Chief of Staff and its Bots bring the person, as one list in three
+ * parts, as Claude Duet's Tasks tab lists what needs you, what it is working on and what is done.
+ * Read from the person's Tasks list (`listTaskListEntries`, api/openapi/tasks.yaml), which the server
+ * ranks: the tab draws it in that order and never sorts it again.
+ *
+ * - NEEDS YOU: items a Bot raised, approvals, questions, tasks to review, answer or try again, and
+ *   stalled hand-offs. Now entries first, marked Now: only those were pushed. Its count is the
+ *   sidebar's: both count the Needs you group (`groupTasksList`).
+ * - BEING HANDLED: what Bots are working on, and what each waits on.
+ * - DONE: what was finished today, folded.
+ */
+export function ChiefOfStaffTasksTab() {
+  return (
+    <ChiefOfStaffFrame tab="tasks">
+      {(page) => <ChiefOfStaffTasks page={page} />}
+    </ChiefOfStaffFrame>
+  );
+}
+
+/** The tab's list under the page's header: what the tab draws for the Chief of Staff it is given. */
+export function ChiefOfStaffTasks({
+  page,
+}: {
+  page: Pick<Page, "chiefOfStaff" | "off">;
+}) {
+  const list = useQuery(tasksListQueryOptions());
+  const clock = usePersonClock();
+  const coverage = useQuery({
+    ...chiefOfStaffCoverageQueryOptions(),
+    enabled: page.chiefOfStaff !== null,
+  });
+  const entries = list.data?.entries ?? [];
+  // One rule for what needs the person (lib/tasks-list/groups.ts): the sections, their counts, the
+  // tab's badge and the sidebar's count are all these groups, in the server's order.
+  const {
+    needsYou: needs,
+    beingHandled: handled,
+    done,
+  } = groupTasksList(entries);
+  const nothing = entries.length === 0;
+
+  return (
+    <>
+      {/* Off is said first, whatever is listed: nothing new arrives while it is. */}
+      <ProactivityOffNotice className="mb-8" off={page.off} />
+      {list.error ? (
+        <p className="mb-6 text-destructive text-sm" role="alert">
+          {loadFailure(
+            list.error,
+            "Couldn't load what needs you. Try again in a moment.",
+          )}
+        </p>
+      ) : null}
+      {list.isPending || list.error ? null : nothing ? (
+        page.off ? null : (
+          <TasksEmpty
+            chief={page.chiefOfStaff}
+            noBots={coverage.data !== undefined && coverage.data.length === 0}
+          />
+        )
+      ) : (
+        <>
+          <PageSection
+            count={needs.length}
+            description="Decisions, approvals, questions and what your Bots found. What can't wait comes first, and only that is pushed to you."
+            title="Needs you"
+          >
+            {needs.length > 0 ? (
+              <EntryRows entries={needs} />
+            ) : (
+              <PageEmpty icon={IconCircleCheck} title="Nothing needs you">
+                {lastLooked(page.chiefOfStaff, clock)}
+              </PageEmpty>
+            )}
+          </PageSection>
+          {handled.length > 0 ? (
+            <PageSection
+              count={handled.length}
+              description="What your Bots are working on, and what each is waiting on."
+              title="Being handled"
+            >
+              <EntryRows entries={handled} />
+            </PageSection>
+          ) : null}
+          {done.length > 0 ? (
+            <DoneSection count={done.length} entries={done} />
+          ) : null}
+        </>
+      )}
+    </>
+  );
+}
+
+/** Rows with a rule between each, in the list's own order. */
+function EntryRows({ entries }: { entries: TaskListEntry[] }) {
+  return (
+    <PageRows>
+      {entries.map((entry, index) => (
+        <Fragment key={entry.id}>
+          {index > 0 ? <Separator /> : null}
+          <EntryRow entry={entry} />
+        </Fragment>
+      ))}
+    </PageRows>
+  );
+}
+
+/** Done today, folded until asked, as a finished list is everywhere else in OpenBot. */
+function DoneSection({
+  entries,
+  count,
+}: {
+  entries: TaskListEntry[];
+  count: number;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <PageSection
+      action={
+        // Short on screen; to a screen reader it says which list it opens.
+        <Button
+          aria-expanded={open}
+          aria-label={open ? "Hide done tasks" : "Show done tasks"}
+          onClick={() => setOpen((shown) => !shown)}
+          size="sm"
+          variant="ghost"
+        >
+          {open ? "Hide" : "Show"}
+        </Button>
+      }
+      count={count}
+      description="What was finished today."
+      title="Done"
+    >
+      {open ? <EntryRows entries={entries} /> : null}
+    </PageSection>
+  );
+}
+
+/** What an entry asks of the person, as its badge says it. Unknown asks say nothing. */
+const ASK_WORDS: Record<string, string> = {
+  decision: "Decision",
+  action: "Action",
+  information: "For information",
+  approval: "Approve",
+  question: "Answer",
+  review: "Review",
+  input: "Give input",
+  retry: "Try again",
+};
+
+/** What an entry being handled is on. Unknown values say nothing. */
+const WAITING_WORDS: Record<string, string> = {
+  working: "Working on it",
+  app: "Waiting on an app",
+  bot: "Waiting on another Bot",
+  approval: "Finishing the rest, approval set aside",
+};
+
+/** The icon on an entry's square, by what it is: the app's first letter for an item read in one. */
+function entryIcon(entry: TaskListEntry): ReactNode {
+  switch (entry.kind) {
+    case "approval":
+      return <IconShieldCheck />;
+    case "question":
+      return <IconMessageQuestion />;
+    case "task":
+      return <IconChecklist />;
+    case "handoff":
+      return <IconRoute />;
+    default: {
+      const initial = (entry.sourceApp ?? "").trim().charAt(0).toUpperCase();
+      return initial ? (
+        <span aria-hidden className="font-medium">
+          {initial}
+        </span>
+      ) : (
+        <IconRadar />
+      );
+    }
+  }
+}
+
+/** Read the list again behind the screen once an answer to one of its entries lands. */
+const settleList = () =>
+  inBackground(queryClient.invalidateQueries({ queryKey: tasksListKeys.all }));
+
+/**
+ * One entry: its bottom line, why it is here, where it came from (the Bots, their orbs, the app) and
+ * when, and the answers it takes. Approvals and questions open where they are answered; a task opens
+ * its conversation; an item takes Work on it, Useful / Not useful and dismiss, as everywhere a Bot's
+ * find is shown. A task a Bot says looks finished asks the person, who alone marks it done.
+ */
+function EntryRow({ entry }: { entry: TaskListEntry }) {
+  const holder = entry.bots[0];
+  const from = entry.bots.filter((bot) => bot.role === "origin");
+  const site = entry.link ? sourceSite(entry.link) : null;
+  const ask = ASK_WORDS[entry.ask];
+  const waiting = entry.waitingOn ? WAITING_WORDS[entry.waitingOn] : undefined;
+  return (
+    <div
+      data-entry={entry.id}
+      data-entry-kind={entry.kind}
+      data-entry-state={entry.state}
+      data-speed={entry.speed}
+      data-slot="task-list-entry"
+    >
+      <BoardRow
+        actions={<EntryActions entry={entry} />}
+        detail={entry.detail}
+        icon={entryIcon(entry)}
+        meta={[
+          entry.state === "needs_you" && entry.speed === "now" ? (
+            <Badge key="now" variant="warning">
+              Now
+            </Badge>
+          ) : null,
+          entry.state === "needs_you" && ask ? (
+            <MetaTag key="ask">{ask}</MetaTag>
+          ) : null,
+          entry.state === "being_handled" && waiting ? (
+            <span key="waiting">{waiting}</span>
+          ) : null,
+          entry.sourceApp ? (
+            <MetaTag key="app">{entry.sourceApp}</MetaTag>
+          ) : null,
+          holder ? <span key="holder">{holder.name}</span> : null,
+          from.length > 0 ? <OriginBots bots={from} key="from" /> : null,
+          <span key="when">
+            {entry.doneAt
+              ? `Done ${relativeTime(entry.doneAt)}`
+              : relativeTime(entry.raisedAt)}
+          </span>,
+          entry.link ? (
+            <a
+              className="inline-flex items-center gap-0.5 hover:text-foreground"
+              href={entry.link}
+              key="open"
+              rel="noreferrer"
+              target="_blank"
+            >
+              {site ? `Open ${site}` : "Open"}
+              <IconArrowUpRight aria-hidden className="size-3" />
+            </a>
+          ) : null,
+        ]}
+        state={entry.state}
+        title={entry.title}
+        waiting={
+          entry.state === "needs_you" &&
+          (entry.kind === "approval" || entry.kind === "question")
+        }
+      />
+    </div>
+  );
+}
+
+/** Open, to where the entry is answered or worked on. Nothing when it has no conversation. */
+function OpenButton({ entry, label }: { entry: TaskListEntry; label: string }) {
+  if (!entry.conversationId) return null;
+  return (
+    <Button
+      aria-label={`${label}: ${entry.title}`}
+      render={
+        <Link
+          params={{ channelId: entry.conversationId }}
+          to="/channel/$channelId"
+        />
+      }
+      size="sm"
+      variant="outline"
+    >
+      {label}
+    </Button>
+  );
+}
+
+/** The answers an entry takes, by what it is and where it stands. */
+function EntryActions({ entry }: { entry: TaskListEntry }) {
+  if (entry.kind === "item" && entry.state === "needs_you")
+    return <ItemActions entry={entry} />;
+  if (entry.kind === "task" && entry.state === "needs_you")
+    return <TaskActions entry={entry} />;
+  if (entry.state !== "needs_you")
+    return <OpenButton entry={entry} label="Open" />;
+  return (
+    <OpenButton
+      entry={entry}
+      label={
+        entry.kind === "approval"
+          ? "Review"
+          : entry.kind === "question"
+            ? "Answer"
+            : "Open"
+      }
+    />
+  );
+}
+
+/**
+ * An item a Bot raised: Work on it hands it to the Bot in the person's conversation with it, Useful
+ * and Not useful teach the Bot, and dismiss hides it for 30 days, as on every screen that shows one.
+ */
+function ItemActions({ entry }: { entry: TaskListEntry }) {
+  const navigate = useNavigate();
+  const holder = entry.bots[0];
+  const act = useMutation({
+    ...resolveSuggestionMutationOptions(queryClient, {
+      openConversation: ({ id, message, started }) => {
+        if (!started) stashFirstMessage(id, message);
+        void navigate({ to: "/channel/$channelId", params: { channelId: id } });
+      },
+    }),
+    onSettled: settleList,
+  });
+  const give = useItemFeedback();
+  const pressed = act.isPending ? act.variables.action : null;
+  const error =
+    act.error ??
+    (give.error && give.variables?.feedback.verdict === "useful"
+      ? give.error
+      : null);
+  return (
+    <>
+      <Button
+        disabled={act.isPending}
+        onClick={() => {
+          // Bots can't run until a card is added: the dialog says why, in place of a run.
+          if (stopIfNeedsCard()) return;
+          act.mutate({ id: entry.sourceId, action: "start" });
+        }}
+        size="sm"
+        variant="outline"
+      >
+        {pressed === "start" ? "Starting…" : "Work on it"}
+      </Button>
+      {holder ? (
+        <ItemFeedback
+          disabled={act.isPending}
+          give={give}
+          suggestion={{ id: entry.sourceId, botId: holder.id, feedback: null }}
+        />
+      ) : null}
+      <Button
+        aria-label={`Dismiss ${entry.title}`}
+        disabled={act.isPending}
+        onClick={() => act.mutate({ id: entry.sourceId, action: "dismiss" })}
+        size="icon-sm"
+        variant="ghost"
+      >
+        <IconX />
+      </Button>
+      {error ? (
+        <span className="text-destructive text-xs" role="alert">
+          {failureSaid(error)}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * A task that needs the person. Said to look finished by its Bot: Mark done or Not yet, since only
+ * the person marks a task done. One that couldn't finish: Try again. Anything else opens it.
+ */
+function TaskActions({ entry }: { entry: TaskListEntry }) {
+  const resolve = useMutation({
+    ...resolveTaskMutationOptions(queryClient),
+    onSettled: settleList,
+  });
+  const keep = useMutation(keepTaskOpenMutationOptions(queryClient));
+  const retry = useMutation({
+    ...tryTaskAgainMutationOptions(queryClient),
+    onSettled: settleList,
+  });
+  const busy = resolve.isPending || keep.isPending || retry.isPending;
+  const error = resolve.error ?? keep.error ?? retry.error;
+  return (
+    <>
+      {entry.looksDone ? (
+        <>
+          <Button
+            disabled={busy}
+            onClick={() => resolve.mutate({ id: entry.sourceId, done: true })}
+            size="sm"
+            variant="outline"
+          >
+            {resolve.isPending ? "Marking…" : "Mark done"}
+          </Button>
+          <Button
+            disabled={busy}
+            onClick={() => keep.mutate(entry.sourceId)}
+            size="sm"
+            variant="ghost"
+          >
+            Not yet
+          </Button>
+        </>
+      ) : entry.ask === "retry" ? (
+        <Button
+          disabled={busy}
+          onClick={() => retry.mutate(entry.sourceId)}
+          size="sm"
+          variant="outline"
+        >
+          {retry.isPending ? "Starting…" : "Try again"}
+        </Button>
+      ) : null}
+      <OpenButton entry={entry} label="Open" />
+      {error ? (
+        <span className="text-destructive text-xs" role="alert">
+          {failureSaid(error)}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/** "Last looked 10:02 AM.", on the person's own clock, or that it hasn't yet. */
+function lastLooked(chief: Configured | null, clock: ScheduleClock) {
+  const run = chief?.lastRun;
+  return run
+    ? `Last looked ${clockTime(run.startedAt, clock)}.`
+    : "It hasn't looked yet.";
+}
+
+/**
+ * The tab with nothing on it, for why: no Bots for it to look across; its first look still running
+ * (watch it in Chat); or nothing needs the person, with when it last looked and Look now.
+ */
+function TasksEmpty({
+  chief,
+  noBots,
+}: {
+  chief: Configured | null;
+  noBots: boolean;
+}) {
+  const look = useLookNow();
+  const clock = usePersonClock();
+  if (noBots)
+    return (
+      <PageEmpty
+        action={
+          <Button
+            render={<Link search={{ new: true }} to="/bots" />}
+            size="sm"
+            variant="outline"
+          >
+            New Bot
+          </Button>
+        }
+        icon={IconUsers}
+        title="Your Chief of Staff looks across your Bots"
+      >
+        Make a Bot, or start using one shared with you, and it joins here.
+      </PageEmpty>
+    );
+  const first =
+    chief && (!chief.lastRun || chief.lastRun.outcome === "running");
+  if (first)
+    return (
+      <div data-empty="first-look">
+        <PageEmpty
+          action={
+            <Button
+              render={<Link to="/chief-of-staff" />}
+              size="sm"
+              variant="outline"
+            >
+              Watch in Chat
+            </Button>
+          }
+          icon={SpinningLoader}
+          title="Taking its first look"
+        >
+          It's reading what your Bots found. What needs you shows here when it's
+          done.
+        </PageEmpty>
+      </div>
+    );
+  return (
+    <div data-empty="nothing">
+      <PageEmpty
+        action={
+          chief ? (
+            // Its answer is a toast, as the header's is (`useLookNow`): nothing here moves.
+            <Button
+              disabled={look.isPending}
+              onClick={() => look.press(chief.checkInId)}
+              size="sm"
+              variant="outline"
+            >
+              {look.isPending ? "Starting…" : "Look now"}
+            </Button>
+          ) : null
+        }
+        icon={IconCircleCheck}
+        title="Nothing needs you"
+      >
+        {lastLooked(chief, clock)}
+      </PageEmpty>
+    </div>
+  );
+}
+
+/** The loader, turning, for the first look's empty state. */
+function SpinningLoader({ className }: { className?: string }) {
+  return <IconLoader2 className={`${className ?? ""} animate-spin`} />;
+}

@@ -151,10 +151,14 @@ tags:
     description: A person reporting something that went wrong, with what they expected and a screenshot or file if they like. OpenBot adds what is needed to look into it by itself, and never answers that part back. Each person sees their own reports and where each stands; an admin sees everybody's.
   - name: Chief of Staff
     description: 'A person''s Chief of Staff: one Bot of their own that looks across the Bots they use and brings them what matters. Which Bots it covers, whether each reports to it or reaches the person directly, its instructions and their history, and what it closed. Each person''s is theirs alone.'
+  - name: Proactivity activity
+    description: 'Every look a person''s Bots and their Chief of Staff took for them: what woke it, what it read, how it ended and what it cost, what the Chief of Staff held back, and how many looks were used, by Bot and by what woke them. Each person''s is theirs alone.'
   - name: Token usage
     description: How many tokens the organization's model calls used, by person, team, Bot or model, over days, weeks or months, and the same as a CSV file. Counts only, never what was written or answered. An administrator reads everybody's; anybody else reads their own.
   - name: Imports
     description: 'Bringing a person''s history in from another assistant, such as ChatGPT, Claude or Grok: uploading what they exported there, importing it, and reading what came in. Importing again later adds what is new and updates what changed, and nothing is ever made twice. No sign-in, key or password ever comes across.'
+  - name: Event wake-ups
+    description: 'Events from an app that wake a Bot''s check-in, not only its clock: an email, a Slack message, a pull request. Each may carry a condition in plain words, checked by a small model call on the one event before any look, so an event that doesn''t match costs no look. Events close together wake one look, and each person is held to 30 events an hour and 720 a day.'
   - name: Enterprise history sync
     description: An organization's Claude Enterprise or ChatGPT Enterprise conversations brought into OpenBot and kept in step every hour, read with an admin's compliance key. Each member's history goes to the person with the same verified email; projects become Bots. Only an admin connects, pauses or disconnects one, and the key never comes back out.
 paths:
@@ -12143,7 +12147,7 @@ paths:
         - Check-ins
       operationId: runCheckIn
       summary: Run a check-in now
-      description: Have the Bot check in now. The answer says whether it was queued, or skipped at once for the reason a scheduled check-in would have been skipped anyway. Refused when one is running already, or one ran in the last ten minutes.
+      description: Have the Bot check in now. The answer says whether it was queued, or skipped at once for the reason a scheduled check-in would have been skipped anyway. When one is running already, none more starts and the answer gives that one (`look`), to watch; when one ran in the last ten minutes, it gives that one, to read, and says when to look again.
       security:
         - webSession: []
         - appOAuth:
@@ -31537,7 +31541,7 @@ paths:
         - Chief of Staff
       operationId: getChiefOfStaff
       summary: Read a person's Chief of Staff
-      description: Return the person's Chief of Staff in this organization, or null before they set one up, and whether Proactivity is off for them, and who turned it off. While it is off, the Chief of Staff does not run.
+      description: 'Return the person''s Chief of Staff in this organization, or null before they have one, and whether Proactivity is off for them, and who turned it off. While it is off, the Chief of Staff does not run. A person allowed Proactivity has one without setting it up: the first read makes it, covering every Bot they use and every app they connected, and its first look runs live when they set it up or open its page (`setUpChiefOfStaff`). A server that predates this answers null until the person sets one up.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -31575,6 +31579,60 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Chief of Staff
+      operationId: updateChiefOfStaff
+      summary: Pause or resume the Chief of Staff
+      description: Pause the person's Chief of Staff, or start it again. Paused, it doesn't look on its schedule or wake for things in flight, and the Bots that report to it look on their own schedules; it is not removed, and everything it was set to stays. Started again, its next look is one schedule from now. Only the fields sent change.
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateChiefOfStaffRequest'
+            examples:
+              request:
+                value:
+                  paused: true
+      responses:
+        '200':
+          description: The Chief of Staff, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffState'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffStateExample'
+        '400':
+          $ref: '#/components/responses/InvalidChiefOfStaff'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/set-up:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -31584,7 +31642,7 @@ paths:
         - Chief of Staff
       operationId: setUpChiefOfStaff
       summary: Set up a Chief of Staff
-      description: 'Make the person''s Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every hour unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied. Refused while Proactivity is off for them.'
+      description: 'Make the person''s Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every 4 hours unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied, and, when it has never looked yet (one made by a read), runs that first look now, live, as a new one''s does: a page opening it calls this. Refused while Proactivity is off for them.'
       security:
         - webSession: []
         - appOAuth:
@@ -32041,6 +32099,432 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/proactivity/activity:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Proactivity activity
+      operationId: listProactivityActivity
+      summary: List the looks Bots took for a person
+      description: 'Return one page of the person''s proactive looks, newest first: each look one of their Bots or their Chief of Staff took, and each app event a Bot checked and did not wake for. Each says when, what woke it, what it read, how it ended and what it cost in looks. A Chief of Staff''s look lists what it held back, each with whether the person raised it anyway. With botId, only that Bot''s looks, which is what a Bot''s Proactivity tab shows. With wake, only the looks one kind of wake-up started. The last 30 days. A missing cursor starts at the newest, and nextCursor null ends the list.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      parameters:
+        - name: botId
+          in: query
+          description: Only this Bot's looks.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: \S
+        - name: wake
+          in: query
+          description: Only the looks this kind of wake-up started.
+          schema:
+            $ref: '#/components/schemas/ProactivityWakeSourceFilter'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of looks.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProactivityActivityPage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ProactivityActivityPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/proactivity/usage:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Proactivity activity
+      operationId: getProactivityUsage
+      summary: Read how many looks a person's Bots used
+      description: |-
+        Return how many looks the person's Bots and Chief of Staff used today and over the last 7 days, by Bot and by what woke them, and how much of each one's daily allowance is used. Today starts at midnight in the person's time zone (UTC when they have none); the week is today and the 6 days before it. Every number is counted from the same looks the activity list returns, so the two always agree.
+
+        The allowance is the administrator's daily limit, per person: each Chief of Staff round, and each look a Bot takes on its own schedule, uses one look of its own allowance over any 24 hours. A round counts once, however many Bots look in it. Run now has an allowance of the same size beside it, so it never uses a scheduled look. A look an app event woke counts against the person's event limits, not the daily allowance.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The person's usage.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProactivityUsage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ProactivityUsageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/proactivity/held-back/{itemId}/raise:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+      - name: itemId
+        in: path
+        required: true
+        description: The held-back item, as a look's heldBack lists it.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: \S
+    post:
+      tags:
+        - Proactivity activity
+      operationId: raiseHeldBackItem
+      summary: Raise an item the Chief of Staff held back
+      description: 'Bring an item the Chief of Staff weighed and held back to the person after all: it becomes an item of the Chief of Staff''s own, naming the Bot it came from, on the person''s list as anything it raises is, and the Chief of Staff learns the person wanted it. Raising one already raised answers the item it became, and changes nothing. Costs no look.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The item it became.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RaisedHeldBackItem'
+              examples:
+                answer:
+                  value:
+                    itemId: sug_3f9a7c21-0b4e-4d6a-8c1f-5e2d9b7a6c40
+                    heldBackItemId: sug_8e1d4b70-2c9f-4a3e-b6d5-1f0a7c3e9b28
+                    alreadyRaised: false
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/HeldBackItemNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/bot:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    put:
+      tags:
+        - Chief of Staff
+      operationId: chooseChiefOfStaffBot
+      summary: Choose which Bot is the Chief of Staff
+      description: 'Make one of the person''s own Bots their Chief of Staff, a built-in Bot or one connected over AG-UI alike, or, with `botId` null, the one OpenBot makes for the role (made now if they have none). Its schedule, coverage, apps and instructions carry over; the Bot that held the role stays one of the person''s Bots, and reports to the new one. A Bot chosen keeps its own instructions: the Chief of Staff''s are given to it with every look. Only a Bot the person owns may be chosen; a Bot shared with them is refused, since the role''s grants are written on the Bot itself.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChooseChiefOfStaffBotRequest'
+            examples:
+              connected:
+                value:
+                  botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+              builtIn:
+                value:
+                  botId: null
+      responses:
+        '200':
+          description: The Chief of Staff, now this Bot.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffState'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffStateExample'
+        '400':
+          $ref: '#/components/responses/InvalidChiefOfStaff'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ChiefOfStaffRefused'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/apps:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Chief of Staff
+      operationId: listChiefOfStaffApps
+      summary: List the apps the Chief of Staff reads
+      description: 'Return one page of the apps the person connected with their own account, each with whether their Chief of Staff reads it. It reads only what they connected, and only through actions that read: this gives it no access they didn''t already give OpenBot. Every app is read unless they switched it off, and one they connect later is read too. By name. A missing cursor starts at the first page and nextCursor null ends the list.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the person's apps.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffAppPage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffAppPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Chief of Staff
+      operationId: updateChiefOfStaffApps
+      summary: Switch apps on or off for the Chief of Staff
+      description: Switch apps the person connected on or off for their Chief of Staff. Only the apps sent change. Off, it doesn't read that app from its next step on; the app stays connected for the person and their other Bots. An app the person hasn't connected is refused.
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateChiefOfStaffAppsRequest'
+            examples:
+              request:
+                value:
+                  apps:
+                    - appId: slack
+                      enabled: false
+      responses:
+        '200':
+          description: Every app the person connected, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffApps'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffAppsExample'
+        '400':
+          $ref: '#/components/responses/InvalidChiefOfStaff'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/in-flight:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Chief of Staff
+      operationId: listChiefOfStaffInFlight
+      summary: List what is in flight in OpenBot
+      description: 'Return one page of what the Chief of Staff sees in OpenBot itself for the person, newest first: tasks that finished, failed, wait for them or stalled, approvals waiting too long, hand-offs that stalled, routines and checks that failed, and apps whose connection broke. Only what involves the Bots it covers, and the person''s own apps. Each of these wakes it when it happens, at most once an hour, and it decides what reaches the Tasks list. Any Bot reads the same facts in its runs with the `openbot_read_in_flight` tool. A missing cursor starts at the first page and nextCursor null ends the list.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of what is in flight.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffInFlightPage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffInFlightPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/made:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Chief of Staff
+      operationId: listChiefOfStaffMade
+      summary: List what the Chief of Staff and its Bots made
+      description: 'Return one page of what the person''s Chief of Staff and the Bots it covers finished for them, newest first: each artifact one of those Bots made in a conversation with the person, and that the person owns. A Bot the Chief of Staff no longer covers drops out of the list. A missing cursor starts at the first page and nextCursor null ends the list. Before the person has a Chief of Staff, the list is empty.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of what was made.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffMadePage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffMadePageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -32769,6 +33253,641 @@ paths:
           $ref: '#/components/responses/ImportSyncNotFound'
         '409':
           $ref: '#/components/responses/ImportSyncPaused'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/task-list:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Tasks
+      operationId: listTaskListEntries
+      summary: List a person's Tasks list
+      description: 'Return one page of the person''s Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person''s time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - tasks:read
+        - apiKey: []
+      parameters:
+        - name: state
+          in: query
+          description: Only entries that stand at one of these. Repeat it for several. Every state when absent.
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 3
+            items:
+              $ref: '#/components/schemas/TaskListStateFilter'
+        - name: botId
+          in: query
+          description: Only entries this Bot holds, or that came from it.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: \S
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the Tasks list.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListPage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/TaskListPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/tasks/{taskId}/keep-open:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - name: taskId
+        in: path
+        required: true
+        description: The task's id.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: \S
+    post:
+      tags:
+        - Tasks
+      operationId: keepTaskOpen
+      summary: Say a task isn't done yet
+      description: 'The person''s answer to a Bot that said the task looks finished: it isn''t. The Bot''s word is cleared and the task stays where it stands. Only the person marks a task done (resolveTask); a Bot can only say it looks finished. A task no Bot said looks finished is answered as it stands. Another person''s task is not found.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - tasks:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The task's entry on the Tasks list, as it stands now.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListEntry'
+              examples:
+                answer:
+                  $ref: '#/components/examples/TaskListTaskEntryExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TaskListTaskNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/morning-brief:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Tasks
+      operationId: getMorningBriefSettings
+      summary: Read a person's morning brief settings
+      description: 'Whether the person''s Chief of Staff briefs them each workday, at what local time, when it next will and when it last did. On by default, at 8:00 in the person''s time zone, Monday to Friday. The brief is the workday''s first look: the Chief of Staff rebuilds the Tasks list and posts one summary in its conversation, with a push. It never emails.'
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The person's morning brief settings.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MorningBriefSettings'
+              examples:
+                answer:
+                  $ref: '#/components/examples/MorningBriefSettingsExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Tasks
+      operationId: updateMorningBriefSettings
+      summary: Change a person's morning brief
+      description: 'Turn the morning brief on or off, move it to another local time, or change the person''s own time zone. Only the fields sent change. A new time takes effect from the next workday that hasn''t had its brief yet: moving it later on a day that was already briefed doesn''t brief again.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMorningBriefSettingsRequest'
+            examples:
+              request:
+                value:
+                  enabled: true
+                  time: '07:30'
+      responses:
+        '200':
+          description: The morning brief settings, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MorningBriefSettings'
+              examples:
+                answer:
+                  $ref: '#/components/examples/MorningBriefSettingsExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/morning-briefs/{morningBriefId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+      - name: morningBriefId
+        in: path
+        required: true
+        description: The brief's id.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: \S
+    get:
+      tags:
+        - Tasks
+      operationId: getMorningBrief
+      summary: Read one morning brief
+      description: One morning brief as it was posted, with each entry it named as that entry stands now, so the brief's card in the Chief of Staff's conversation shows what became of each one when it is opened again, on any device. An entry no longer on the list (answered, hidden or cleared long ago) keeps its words and has `current` null.
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The brief.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MorningBrief'
+              examples:
+                answer:
+                  $ref: '#/components/examples/MorningBriefExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/MorningBriefNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/check-ins/{checkInId}/event-wake-ups:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/WakeCheckInId'
+    get:
+      tags:
+        - Event wake-ups
+      operationId: listEventWakeUps
+      summary: List a check-in's event wake-ups
+      description: Return the events that wake one of the caller's check-ins, oldest first, each with its condition, where its sender sends to, and when an event last arrived and last woke the Bot. A check-in has at most 20, so one page holds them all unless `limit` is smaller.
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: The check-in's event wake-ups.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventWakeUpList'
+              examples:
+                answer:
+                  $ref: '#/components/examples/EventWakeUpListExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/EventWakeUpNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    post:
+      tags:
+        - Event wake-ups
+      operationId: createEventWakeUp
+      summary: Wake a check-in on an event
+      description: 'Have an event from an app wake one of the caller''s check-ins, with an optional condition in plain words. For an app the caller connected under Apps (`source` app), the event is listened for on the caller''s own connected account. For GitHub, a generic webhook, Linear, Sentry or PagerDuty, the answer gives the address to paste into the sender, and for GitHub and a generic webhook the signing secret, once. Linear, Sentry and PagerDuty make their own secret: paste it here as `secret`, now or later with updateEventWakeUp. Refused for a source listEventWakeUpSources says is not available, and past 20 on one check-in. A repeated request with the same Idempotency-Key and body returns the first result.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEventWakeUpRequest'
+            examples:
+              gmail:
+                value:
+                  source: app
+                  app: gmail
+                  eventType: GMAIL_NEW_GMAIL_MESSAGE
+                  condition: Only if it's a customer complaint.
+              github:
+                value:
+                  source: github
+                  eventType: pull_request.opened
+                  settings:
+                    repository: acme/website
+      responses:
+        '201':
+          description: The event wake-up, on.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventWakeUpResponse'
+              examples:
+                answer:
+                  $ref: '#/components/examples/EventWakeUpResponseExample'
+        '400':
+          $ref: '#/components/responses/InvalidEventWakeUp'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/EventWakeUpNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/check-ins/{checkInId}/event-wake-ups/{eventWakeUpId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/WakeCheckInId'
+      - $ref: '#/components/parameters/EventWakeUpId'
+    patch:
+      tags:
+        - Event wake-ups
+      operationId: updateEventWakeUp
+      summary: Change an event wake-up
+      description: 'Change one of the caller''s event wake-ups: its condition (null for none, so every event of its type wakes the Bot), whether it is on, or the signing secret Linear, Sentry or PagerDuty made for it. Only the fields sent change.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateEventWakeUpRequest'
+            examples:
+              request:
+                value:
+                  condition: Only if a customer is upset or asks for a refund.
+      responses:
+        '200':
+          description: The event wake-up, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventWakeUpResponse'
+              examples:
+                answer:
+                  $ref: '#/components/examples/EventWakeUpResponseExample'
+        '400':
+          $ref: '#/components/responses/InvalidEventWakeUp'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/EventWakeUpNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    delete:
+      tags:
+        - Event wake-ups
+      operationId: deleteEventWakeUp
+      summary: Remove an event wake-up
+      description: Stop an event waking the check-in. Its sender's address stops answering, and for an app connected under Apps OpenBot stops listening on the caller's account unless something else of theirs still waits on that event. What it already woke stays in the check-in's history.
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The event wake-up was removed.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/EventWakeUpNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/check-ins/{checkInId}/event-wake-up-test:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/WakeCheckInId'
+    post:
+      tags:
+        - Event wake-ups
+      operationId: testEventWakeUp
+      summary: Test an event wake-up before saving it
+      description: Try a draft event and condition against the last few real events of that kind that reached OpenBot for the caller, up to five, newest first, and say which of them would have woken the Bot and why. When none has reached OpenBot yet, the last few real items of that kind are read just now from the caller's own connected account instead (their latest mail, Slack messages, calendar events, issues or pull requests), with reads only, and `readFrom` names the app. The same check runs as for a saved wake-up, so each event with a condition costs one small model call and no look. With no condition, every event of the type would wake it. Saves nothing and keeps nothing it read. When there is nothing to test against, such as for a plain webhook, `events` is empty and `note` says why and how to send a test event.
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestEventWakeUpRequest'
+            examples:
+              request:
+                value:
+                  source: app
+                  app: gmail
+                  eventType: GMAIL_NEW_GMAIL_MESSAGE
+                  condition: Only if it's a customer complaint.
+      responses:
+        '200':
+          description: Which recent events would have woken it.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventWakeUpTest'
+              examples:
+                answer:
+                  $ref: '#/components/examples/EventWakeUpTestExample'
+        '400':
+          $ref: '#/components/responses/InvalidEventWakeUp'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/EventWakeUpNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/event-wake-up-sources:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Event wake-ups
+      operationId: listEventWakeUpSources
+      summary: List what can wake a check-in
+      description: 'Return every source the caller can pick an event from, and only those: each of OpenBot''s own senders, with whether it works here and why not, and each app the caller connected under Apps that sends events, with its events and whether they arrive in real time or are polled. A screen offers only what this lists, so it never offers a source nothing sends.'
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      responses:
+        '200':
+          description: What can wake a check-in.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventWakeUpSources'
+              examples:
+                answer:
+                  $ref: '#/components/examples/EventWakeUpSourcesExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/event-wake-up-checks:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Event wake-ups
+      operationId: listEventWakeUpChecks
+      summary: List the events checked for the caller's check-ins
+      description: 'Return one page of the events that reached the caller''s check-ins, newest first, each with what was decided: it woke the Bot, it joined a look another event had already woken, it didn''t match the condition, the hourly or daily event limit was reached, the check-in was off, or the check failed. Each says what it cost in looks: one for an event that started a look, none for the rest. The activity log reads these to show an event checked and not woken.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      parameters:
+        - name: checkInId
+          in: query
+          description: Only this check-in's events.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of checked events.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventWakeUpCheckPage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/EventWakeUpCheckPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -34198,6 +35317,24 @@ components:
       description: 'Which history: claude-enterprise (Claude Enterprise''s Compliance API) or chatgpt-enterprise (ChatGPT Enterprise and Edu Compliance Logs).'
       schema:
         $ref: '#/components/schemas/ImportSyncSource'
+    WakeCheckInId:
+      name: checkInId
+      in: path
+      required: true
+      description: The check-in's id.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    EventWakeUpId:
+      name: eventWakeUpId
+      in: path
+      required: true
+      description: The event wake-up's id.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
   headers:
     PrivateNoStore:
       description: A Bot is private to the caller.
@@ -34970,6 +36107,14 @@ components:
       pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
       description: 'A notice OpenBot shows a person once, such as a nudge, by its id: star-on-github is the ask to star OpenBot on GitHub.'
       example: star-on-github
+    TimeZoneName:
+      type: string
+      format: iana-time-zone
+      minLength: 1
+      maxLength: 64
+      pattern: ^[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*$
+      description: 'A time zone by its name in the IANA time zone database (America/Los_Angeles, Europe/London, UTC), never an offset such as +05:00. The pattern holds a name''s shape: ASCII letters, digits, _, + and -, parts joined by /, starting with a letter. A request naming a zone of that shape the database doesn''t hold is still refused with 400. Every new time zone field uses this schema.'
+      example: America/Los_Angeles
     AssignableRole:
       type: string
       enum:
@@ -35721,6 +36866,9 @@ components:
         midTurnMessages:
           type: boolean
           description: Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then.
+        eventWakeUps:
+          type: boolean
+          description: Whether an event from an app can wake a Bot's check-in (createEventWakeUp and the rest of the Event wake-ups tag). Absent from a server older than it, where a check-in only looks on its schedule and an app offers no event wake-ups.
         auditSearch:
           type: boolean
           description: 'Whether listAuditEvents and exportAuditEvents take search, so text typed to search the audit trail is matched over the whole trail and the export holds the same events as the list. Absent from a server older than it, which ignores search: an app there searches only the events it has loaded, and its export is not searched.'
@@ -35928,7 +37076,7 @@ components:
           type: integer
           minimum: 1
           maximum: 1440
-          description: How many check-ins each Bot may run for one person in a day.
+          description: 'Looks per person per day: how many times, over any 24 hours, each person''s Chief of Staff, and each Bot on its own schedule, may look for them. A Chief of Staff''s round counts once, with every Bot that looks on its schedule. Run now has as many again, so it never uses a scheduled look.'
         modelSelection:
           type: boolean
           deprecated: true
@@ -42990,7 +44138,7 @@ components:
           description: Its name, as a person reads it.
     NotificationSettings:
       type: object
-      description: 'Where a person''s updates go, for every one of their Bots at once. progress: replies and results from work they weren''t watching. decision: approvals a Bot needs before it acts. question: what a Bot asked and waits on. attention: what their Bots'' check-ins found, at most once an hour, every Bot in one message. appAccessRequest, for an admin: someone in the organization asked for access to an app.'
+      description: 'Where a person''s updates go, for every one of their Bots at once. progress: replies and results from work they weren''t watching. decision: approvals a Bot needs before it acts. question: what a Bot asked and waits on. attention: what their Bots'' check-ins found, every Bot in one message. appAccessRequest, for an admin: someone in the organization asked for access to an app.'
       required:
         - routing
         - appAccessRequestChannels
@@ -43729,7 +44877,6 @@ components:
       additionalProperties: false
       required:
         - botId
-        - conversationId
       properties:
         botId:
           type: string
@@ -43742,7 +44889,7 @@ components:
           minLength: 1
           maxLength: 128
           pattern: \S
-          description: A conversation the caller and the Bot share.
+          description: A conversation the caller and the Bot share. Left out, the caller's own conversation with the Bot, made if they have none yet, as a Bot's Proactivity tab turns it on.
         focus:
           type: string
           description: What to look for.
@@ -43793,6 +44940,28 @@ components:
         enabled:
           type: boolean
           description: False pauses it; true resumes it.
+    CheckInRunLook:
+      type: object
+      description: The look Run now gave the person instead of starting one, the one already running or the one that ran in the last ten minutes, to open in its conversation.
+      required:
+        - runId
+        - startedAt
+        - conversationId
+        - running
+      properties:
+        runId:
+          type: string
+          description: The look's run.
+        startedAt:
+          type: string
+          format: date-time
+          description: When it started.
+        conversationId:
+          type: string
+          description: The conversation it looks in, where it can be watched or read.
+        running:
+          type: boolean
+          description: Whether it is still running.
     CheckInRunAnswer:
       type: object
       description: 'What Run now did: queued, or skipped at once with the reason and its sentence.'
@@ -43806,7 +44975,9 @@ components:
           $ref: '#/components/schemas/CheckInSkipReason'
         why:
           type: string
-          description: Why it was skipped, in one sentence. Present when skipped.
+          description: Why none was queued, in one sentence for the person. Present when skipped, and with `look`.
+        look:
+          $ref: '#/components/schemas/CheckInRunLook'
     CheckInItemOriginBot:
       type: object
       description: A Bot an item came from.
@@ -43853,6 +45024,12 @@ components:
           type: string
           format: date-time
           description: When they said it.
+    TaskListSpeed:
+      type: string
+      x-extensible-enum:
+        - now
+        - today
+      description: 'How soon it matters. now is a decision or risk that can''t wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`''s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.'
     CheckInItem:
       type: object
       description: 'Something a Bot''s check-in found that needs the person: what it is, why, and where the Bot read it.'
@@ -43940,6 +45117,9 @@ components:
             - $ref: '#/components/schemas/CheckInItemFeedback'
             - type: 'null'
           description: What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.
+        speed:
+          $ref: '#/components/schemas/TaskListSpeed'
+          description: 'How soon it matters, as the Bot said with suggest_next_step''s speed: now is pushed within a minute, today is never pushed and waits for the morning brief. A server from before speeds leaves it out; read that as today.'
     CheckInItemPage:
       type: object
       required:
@@ -56938,11 +58118,29 @@ components:
           type: integer
           minimum: 60
           maximum: 1440
-          description: 'Its schedule: how often it runs, in minutes, as a check-in''s `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every hour unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.'
+          description: 'Its schedule: how often it runs, in minutes, as a check-in''s `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every 4 hours unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.'
         covered:
           type: integer
           minimum: 0
           description: How many Bots it covers now.
+        apps:
+          type: integer
+          minimum: 0
+          description: How many of the apps the person connected it reads now. Absent from a server that predates it.
+        paused:
+          type: boolean
+          description: 'Whether the person paused it: it doesn''t look until they start it again. Absent from a server that predates it.'
+        hasLooked:
+          type: boolean
+          description: 'Whether it has looked at least once. False for one a read made and nobody has opened yet: setting it up runs that first look live. Absent from a server that predates it.'
+        builtIn:
+          type: boolean
+          description: True when it is the Bot OpenBot made for the role, false when the person chose one of their own Bots, a connected one included. Absent from a server that predates it.
+        builtInBotId:
+          type:
+            - string
+            - 'null'
+          description: The Bot OpenBot made for the role, whether it holds the role now or is kept while another of the person's Bots does. A picker of which Bot is the Chief of Staff lists it once, as OpenBot's own, never again among the person's Bots. Null when there is none. Absent from a server that predates it.
     ChiefOfStaffOffBy:
       type: string
       x-extensible-enum:
@@ -56965,6 +58163,13 @@ components:
           oneOf:
             - $ref: '#/components/schemas/ChiefOfStaffOffBy'
             - type: 'null'
+    UpdateChiefOfStaffRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        paused:
+          type: boolean
+          description: True pauses it; false starts it again.
     ChiefOfStaffRoute:
       type: string
       enum:
@@ -56996,7 +58201,7 @@ components:
           type: integer
           minimum: 60
           maximum: 1440
-          description: How often it runs, in minutes. Left out, every hour. For a person who has one already, left out keeps its schedule.
+          description: How often it runs, in minutes. Left out, every 4 hours. For a person who has one already, left out keeps its schedule.
         coverage:
           type: array
           maxItems: 500
@@ -57200,6 +58405,11 @@ components:
             - string
             - 'null'
           description: The Chief of Staff's own item it became, when it was raised; null when held.
+        why:
+          type:
+            - string
+            - 'null'
+          description: 'Why the Chief of Staff held it back, in its own words: the reason it gave for this item, or else what it said at the end of the look. "No reason given" when it said nothing; never blank. Null when it was raised. Absent from an older server.'
         closedAt:
           type: string
           format: date-time
@@ -57220,6 +58430,687 @@ components:
             - string
             - 'null'
           description: Pass as cursor for the next page; null on the last.
+    ProactivityWakeSourceFilter:
+      type: string
+      enum:
+        - schedule
+        - brief
+        - event
+        - bot_report
+        - in_flight
+        - run_now
+      description: A kind of wake-up to filter the activity log by. Closed, unlike ProactivityWakeSource in answers, so a request never carries a value the server doesn't know; a new kind of wake-up is added here as well.
+    ProactivityLookKind:
+      type: string
+      x-extensible-enum:
+        - look
+        - event_check
+      description: 'look: a Bot or the Chief of Staff looked. event_check: an app event was checked against the Bot''s condition and did not wake it, so no look ran and it cost nothing.'
+    ProactivityBotRef:
+      type: object
+      description: A Bot, as the app draws it.
+      required:
+        - id
+        - name
+        - avatarSeed
+      properties:
+        id:
+          type: string
+          description: The Bot's id.
+        name:
+          type: string
+          description: The Bot's name.
+        avatarSeed:
+          type: string
+          description: What the Bot's picture is drawn from, as everywhere else the app draws a Bot.
+    ProactivityWakeSource:
+      type: string
+      x-extensible-enum:
+        - schedule
+        - brief
+        - event
+        - bot_report
+        - in_flight
+        - run_now
+      description: 'What woke a look. schedule: its clock, the Chief of Staff''s or the Bot''s own. brief: the morning brief, the first look of the person''s workday. event: an app event the Bot listens for, which passed its condition. bot_report: a Bot that reports to the Chief of Staff raised something. in_flight: something already under way changed (a task finished, failed or waits, an approval waits too long, a connection broke). run_now: the person, or a Bot for them, asked for a look now. A client reads a value it doesn''t know as "other".'
+    ProactivityWakeEvent:
+      type: object
+      description: An app event that woke a Bot, or was checked and did not.
+      required:
+        - app
+        - name
+        - condition
+      properties:
+        app:
+          type: string
+          description: The app it came from, by the name the person knows it by ("Gmail").
+        name:
+          type: string
+          description: The event in plain words, which name its app ("A new email arrives in Gmail"). Never its identifier; a client that receives one (an older server sent `issue_comment.created`) puts it in words with shared/event-name.ts.
+        condition:
+          type:
+            - string
+            - 'null'
+          description: The person's words it was checked against, or null when it has none.
+        summary:
+          type:
+            - string
+            - 'null'
+          description: 'One line on the event itself, as the check saw it ("From Dana Reyes: Renewal terms"), or null. Never the whole message. A comment''s line leads with the comment''s words, not the title of what it is on.'
+        link:
+          type:
+            - string
+            - 'null'
+          description: The event's own web page (the comment, the message), to open it; null when it has none. Absent from a look a server recorded before it kept links.
+    ProactivityWakeInFlight:
+      type: object
+      description: Something already under way that changed and woke the Chief of Staff.
+      required:
+        - kind
+        - title
+      properties:
+        kind:
+          type: string
+          x-extensible-enum:
+            - task_finished
+            - task_failed
+            - task_waiting
+            - approval_waiting
+            - connection_broken
+            - handoff_stalled
+            - thread_quiet
+          description: What changed. A client reads a value it doesn't know as "other".
+        title:
+          type:
+            - string
+            - 'null'
+          description: What it was, in plain words ("Draft the Q3 renewal email"), or null.
+    ProactivityWake:
+      type: object
+      description: What woke a look, and the detail that kind of wake-up has.
+      required:
+        - source
+      properties:
+        source:
+          $ref: '#/components/schemas/ProactivityWakeSource'
+        event:
+          description: For an event, or an event check, the event and the condition it was checked against.
+          oneOf:
+            - $ref: '#/components/schemas/ProactivityWakeEvent'
+            - type: 'null'
+        fromBots:
+          type: array
+          description: For bot_report, the Bots whose items woke the Chief of Staff.
+          items:
+            $ref: '#/components/schemas/ProactivityBotRef'
+        inFlight:
+          description: For in_flight, what changed.
+          oneOf:
+            - $ref: '#/components/schemas/ProactivityWakeInFlight'
+            - type: 'null'
+    ProactivityRound:
+      type: object
+      description: 'The Chief of Staff''s round a look belongs to: a Bot that follows the Chief of Staff''s schedule looks in its round, and its look costs nothing more. The Chief of Staff''s own look is the round''s lead.'
+      required:
+        - leadLookId
+        - lead
+      properties:
+        leadLookId:
+          type: string
+          description: The Chief of Staff's own look in this round.
+        lead:
+          type: boolean
+          description: Whether this look is the Chief of Staff's own.
+    ProactivityAppReads:
+      type: object
+      required:
+        - app
+        - count
+      properties:
+        app:
+          type: string
+          description: The app, by the name the person knows it by.
+        count:
+          type: integer
+          minimum: 1
+          description: How many reads of it.
+    ProactivityReads:
+      type: object
+      description: What a look read, from the audit trail of its reads.
+      required:
+        - total
+        - apps
+      properties:
+        total:
+          type: integer
+          minimum: 0
+          description: How many reads it made.
+        apps:
+          type: array
+          description: Its reads by app, most first. Empty for a look from before apps were kept, whose total is all there is.
+          items:
+            $ref: '#/components/schemas/ProactivityAppReads'
+    ProactivityLookState:
+      type: string
+      x-extensible-enum:
+        - running
+        - quiet
+        - raised
+        - held_back
+        - skipped
+        - failed
+        - not_woken
+      description: 'How the look ended. running: still looking. quiet: nothing needed the person. raised: it raised at least one item (raised says how many). held_back: a Chief of Staff weighed what its Bots found and raised none of it (heldBack says how many). skipped: it never looked, and skipReason says why. failed: it could not finish. not_woken: an event check that did not pass the condition.'
+    ProactivitySkipReason:
+      type: string
+      x-extensible-enum:
+        - off_admin
+        - off_person
+        - paused
+        - capped
+        - unreachable
+        - no_sources
+        - busy
+        - events_capped
+      description: 'Why a look was skipped before the Bot looked: an administrator or the person turned proactivity off, the Bot is paused, it used its looks for the day, the Bot or its conversation is no longer reachable, there is nothing for it to read, another look was still running, or the person''s app events reached their limit for the hour or the day. A client reads a value it doesn''t know as "other".'
+    ProactivityOutcome:
+      type: object
+      description: How a look ended.
+      required:
+        - state
+        - raised
+        - heldBack
+        - skipReason
+        - why
+      properties:
+        state:
+          $ref: '#/components/schemas/ProactivityLookState'
+        raised:
+          type: integer
+          minimum: 0
+          description: How many items it raised.
+        heldBack:
+          type: integer
+          minimum: 0
+          description: How many items a Chief of Staff weighed and held back. 0 for any other Bot.
+        skipReason:
+          oneOf:
+            - $ref: '#/components/schemas/ProactivitySkipReason'
+            - type: 'null'
+        why:
+          type:
+            - string
+            - 'null'
+          description: One sentence on why it was skipped, could not finish, or was not woken; or null.
+    ProactivityHeldBackItem:
+      type: object
+      description: Something a Bot raised that the Chief of Staff weighed in this look and kept from the person.
+      required:
+        - itemId
+        - title
+        - fromBot
+        - raisedAnyway
+      properties:
+        itemId:
+          type: string
+          description: The item, for Raise anyway.
+        title:
+          type: string
+          description: What the Bot raised, in its words.
+        fromBot:
+          $ref: '#/components/schemas/ProactivityBotRef'
+        raisedAnyway:
+          type: boolean
+          description: Whether the person raised it anyway since.
+        why:
+          type: string
+          description: 'Why the Chief of Staff held it back, in its own words: the reason it gave for this item, or else what it said at the end of the look. "No reason given" when it said nothing; never blank. Absent from an older server.'
+    ProactivityLook:
+      type: object
+      description: One look, or one event checked and not woken for.
+      required:
+        - id
+        - kind
+        - bot
+        - chiefOfStaff
+        - startedAt
+        - finishedAt
+        - wake
+        - round
+        - reads
+        - outcome
+        - looks
+        - heldBack
+      properties:
+        id:
+          type: string
+          description: The look's id.
+        kind:
+          $ref: '#/components/schemas/ProactivityLookKind'
+        bot:
+          $ref: '#/components/schemas/ProactivityBotRef'
+        chiefOfStaff:
+          type: boolean
+          description: Whether the Bot that looked is the person's Chief of Staff.
+        checkInId:
+          type:
+            - string
+            - 'null'
+          description: The check-in it ran as, or null for an event check.
+        startedAt:
+          type: string
+          format: date-time
+          description: When it started, or when the event was checked.
+        finishedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When it ended, or null while it runs.
+        wake:
+          $ref: '#/components/schemas/ProactivityWake'
+        round:
+          oneOf:
+            - $ref: '#/components/schemas/ProactivityRound'
+            - type: 'null'
+          description: The Chief of Staff's round it belongs to, or null when it looked on its own.
+        reads:
+          $ref: '#/components/schemas/ProactivityReads'
+        outcome:
+          $ref: '#/components/schemas/ProactivityOutcome'
+        looks:
+          type: integer
+          minimum: 0
+          maximum: 1
+          description: 'What it cost, in looks: 1 for a look that went to the model and used one of the allowance, 0 for a skipped look, an event check, or a Bot''s look in the Chief of Staff''s round.'
+        runNow:
+          type: boolean
+          description: Whether it used the Run now allowance rather than the scheduled one.
+        heldBack:
+          type: array
+          description: What a Chief of Staff's look weighed and held back, at most 30. Empty for any other look.
+          items:
+            $ref: '#/components/schemas/ProactivityHeldBackItem'
+    ProactivityActivityPage:
+      type: object
+      required:
+        - looks
+        - nextCursor
+      properties:
+        looks:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/ProactivityLook'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
+    ProactivityUsageByBot:
+      type: object
+      required:
+        - bot
+        - chiefOfStaff
+        - looks
+        - inRounds
+        - runNow
+        - skipped
+        - allowanceUsed
+      properties:
+        bot:
+          $ref: '#/components/schemas/ProactivityBotRef'
+        chiefOfStaff:
+          type: boolean
+          description: Whether this is the person's Chief of Staff.
+        looks:
+          type: integer
+          minimum: 0
+          description: Looks it used, Run now included.
+        inRounds:
+          type: integer
+          minimum: 0
+          description: Looks it took in the Chief of Staff's rounds, which cost nothing more.
+        runNow:
+          type: integer
+          minimum: 0
+          description: Of looks, how many were Run now.
+        skipped:
+          type: integer
+          minimum: 0
+          description: Looks it skipped, which cost nothing.
+        allowanceUsed:
+          type: integer
+          minimum: 0
+          description: Scheduled looks it used in the last 24 hours, against the daily allowance. 0 for a Bot that looks only in the Chief of Staff's rounds.
+    ProactivityUsageByWake:
+      type: object
+      required:
+        - wake
+        - looks
+        - checks
+      properties:
+        wake:
+          $ref: '#/components/schemas/ProactivityWakeSource'
+        looks:
+          type: integer
+          minimum: 0
+          description: Looks it started that used the allowance.
+        checks:
+          type: integer
+          minimum: 0
+          description: Everything it started, the looks in a Chief of Staff's round and skipped looks included.
+    ProactivityUsageWindow:
+      type: object
+      required:
+        - from
+        - to
+        - looks
+        - checkedNotWoken
+        - byBot
+        - byWake
+      properties:
+        from:
+          type: string
+          format: date-time
+          description: When the window starts.
+        to:
+          type: string
+          format: date-time
+          description: When it ends (now).
+        looks:
+          type: integer
+          minimum: 0
+          description: Looks used in the window, each Chief of Staff round once.
+        checkedNotWoken:
+          type: integer
+          minimum: 0
+          description: App events checked and not woken for, which cost nothing.
+        byBot:
+          type: array
+          description: Most looks first. Only Bots with something in the window.
+          items:
+            $ref: '#/components/schemas/ProactivityUsageByBot'
+        byWake:
+          type: array
+          description: Most looks first. Only wake-ups with something in the window.
+          items:
+            $ref: '#/components/schemas/ProactivityUsageByWake'
+    ProactivityUsage:
+      type: object
+      required:
+        - looksPerDay
+        - timeZone
+        - today
+        - week
+      properties:
+        looksPerDay:
+          type: integer
+          minimum: 1
+          description: 'The administrator''s daily limit: how many looks each Chief of Staff round and each Bot on its own schedule may use over any 24 hours, and Run now beside it.'
+        timeZone:
+          $ref: '#/components/schemas/TimeZoneName'
+          description: The time zone today was counted in.
+        today:
+          $ref: '#/components/schemas/ProactivityUsageWindow'
+        week:
+          $ref: '#/components/schemas/ProactivityUsageWindow'
+    RaisedHeldBackItem:
+      type: object
+      required:
+        - itemId
+        - heldBackItemId
+        - alreadyRaised
+      properties:
+        itemId:
+          type: string
+          description: The Chief of Staff's own item it became.
+        heldBackItemId:
+          type: string
+          description: The held-back item that was raised.
+        alreadyRaised:
+          type: boolean
+          description: Whether it had been raised already, so nothing changed.
+    ChooseChiefOfStaffBotRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - botId
+      properties:
+        botId:
+          description: One of the person's own Bots, built in or connected over AG-UI, or null for the one OpenBot makes for the role.
+          oneOf:
+            - type: string
+              minLength: 1
+              maxLength: 128
+              pattern: \S
+            - type: 'null'
+    ChiefOfStaffApp:
+      type: object
+      description: An app the person connected, and whether the Chief of Staff reads it.
+      required:
+        - appId
+        - name
+        - enabled
+        - needsReconnect
+      properties:
+        appId:
+          type: string
+          description: The app.
+        name:
+          type: string
+          description: Its name, as the person knows it.
+        enabled:
+          type: boolean
+          description: Whether the Chief of Staff reads it. Only through its actions that read, and only with the person's own account.
+        needsReconnect:
+          type: boolean
+          description: The person's connection to it was cut off and has to be made again before anything can read it.
+    ChiefOfStaffAppPage:
+      type: object
+      required:
+        - apps
+        - nextCursor
+      properties:
+        apps:
+          type: array
+          description: By name.
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffApp'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
+    ChiefOfStaffAppChange:
+      type: object
+      additionalProperties: false
+      required:
+        - appId
+        - enabled
+      properties:
+        appId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: An app the person connected.
+        enabled:
+          type: boolean
+          description: Switch the Chief of Staff's reading of it on or off.
+    UpdateChiefOfStaffAppsRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - apps
+      properties:
+        apps:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffAppChange'
+    ChiefOfStaffApps:
+      type: object
+      required:
+        - apps
+      properties:
+        apps:
+          type: array
+          description: Every app the person connected, as saved. By name.
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffApp'
+    ChiefOfStaffInFlightKind:
+      type: string
+      x-extensible-enum:
+        - task_finished
+        - task_failed
+        - task_needs_input
+        - task_stalled
+        - approval_waiting
+        - handoff_stalled
+        - run_failed
+        - connection_broken
+      description: 'What happened: a task finished, failed, waits for the person or has done nothing for a while; an approval has waited too long; work a Bot handed on has done nothing for a while; a routine or check failed; a connection to an app was cut off.'
+    ChiefOfStaffInFlightFact:
+      type: object
+      description: One thing in flight in OpenBot that may need the person.
+      required:
+        - id
+        - kind
+        - title
+        - detail
+        - botId
+        - botName
+        - since
+        - taskId
+        - conversationId
+        - appId
+      properties:
+        id:
+          type: string
+          description: The same for the same thing on every read, kind first.
+        kind:
+          $ref: '#/components/schemas/ChiefOfStaffInFlightKind'
+        title:
+          type: string
+          description: What it is about, in a line.
+        detail:
+          type:
+            - string
+            - 'null'
+          description: Why it may need the person, when there is more to say.
+        botId:
+          type:
+            - string
+            - 'null'
+          description: The Bot it concerns, or null for an app.
+        botName:
+          type:
+            - string
+            - 'null'
+          description: That Bot's name.
+        since:
+          type: string
+          format: date-time
+          description: When it happened, or since when it has waited.
+        taskId:
+          type:
+            - string
+            - 'null'
+          description: The task it concerns, when it is one.
+        conversationId:
+          type:
+            - string
+            - 'null'
+          description: Where to open it, when it has a conversation.
+        appId:
+          type:
+            - string
+            - 'null'
+          description: The app, for a connection that broke.
+    ChiefOfStaffInFlightPage:
+      type: object
+      required:
+        - facts
+        - nextCursor
+      properties:
+        facts:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffInFlightFact'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
+    ChiefOfStaffMadeKind:
+      type: string
+      x-extensible-enum:
+        - artifact
+      description: What an entry is. artifact is an artifact, opened at its own address. More kinds may follow; a client shows one it doesn't know by its title, and opens its conversation when it has one.
+    ChiefOfStaffMade:
+      type: object
+      description: One thing the Chief of Staff or a Bot it covers finished for the person.
+      required:
+        - id
+        - kind
+        - title
+        - botId
+        - conversationId
+        - artifactId
+        - artifactKind
+        - madeAt
+      properties:
+        id:
+          type: string
+          description: The entry's id, unique in the list.
+        kind:
+          $ref: '#/components/schemas/ChiefOfStaffMadeKind'
+        title:
+          type: string
+          description: What it is called.
+        botId:
+          type: string
+          description: The Bot that made it, the Chief of Staff or one it covers.
+        conversationId:
+          type:
+            - string
+            - 'null'
+          description: The conversation it was made in, when there is one.
+        artifactId:
+          type:
+            - string
+            - 'null'
+          description: For an artifact, its id, which its address is built on. Null for any other kind.
+        artifactKind:
+          oneOf:
+            - $ref: '#/components/schemas/ArtifactKindAnswer'
+            - type: 'null'
+          description: For an artifact, what kind of artifact it is. Null for any other kind.
+        madeAt:
+          type: string
+          format: date-time
+          description: When it was last changed, which is when the list puts it.
+    ChiefOfStaffMadePage:
+      type: object
+      required:
+        - made
+        - nextCursor
+      properties:
+        made:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffMade'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page; null on the last. Written in URL-safe base64.
     ImportSourceInput:
       type: string
       enum:
@@ -57706,6 +59597,870 @@ components:
           maxLength: 200
           pattern: ^[A-Za-z0-9_-]+$
           description: 'ChatGPT Enterprise only, and needed there: the ChatGPT workspace id, or an `org-` organization id. Ignored for Claude Enterprise.'
+    TaskListStateFilter:
+      type: string
+      enum:
+        - needs_you
+        - being_handled
+        - done
+      description: A state to filter the Tasks list by.
+    TaskListEntryKind:
+      type: string
+      x-extensible-enum:
+        - item
+        - approval
+        - question
+        - task
+        - handoff
+      description: 'What the entry is: an item a Bot raised (a check-in item), an action waiting for the person''s approval, a question a Bot asked, a task, or a hand-off between Bots that stalled.'
+    TaskListState:
+      type: string
+      x-extensible-enum:
+        - needs_you
+        - being_handled
+        - done
+      description: 'Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person''s time zone.'
+    TaskListAsk:
+      type: string
+      x-extensible-enum:
+        - decision
+        - action
+        - information
+        - approval
+        - question
+        - review
+        - input
+        - retry
+        - working
+        - waiting
+      description: 'What it asks of the person, for its badge: for an item, the kind its detail starts with (Decision, Action, For information); for the rest, approve, answer, review, give input, try again, or nothing yet (working, waiting).'
+    TaskListBotRole:
+      type: string
+      x-extensible-enum:
+        - holder
+        - origin
+      description: 'How a Bot is part of an entry: the Bot that holds it (raised the item, asks the question, works the task), or a Bot it came from (an item the Chief of Staff raised from what other Bots found).'
+    TaskListBot:
+      type: object
+      description: A Bot an entry belongs to.
+      required:
+        - id
+        - name
+        - role
+      properties:
+        id:
+          type: string
+          description: The Bot's id.
+        name:
+          type: string
+          description: The Bot's name.
+        avatarSeed:
+          type:
+            - string
+            - 'null'
+          description: What its orb is drawn from, or null for its id.
+        role:
+          $ref: '#/components/schemas/TaskListBotRole'
+    TaskListWaitingOn:
+      type: string
+      x-extensible-enum:
+        - working
+        - app
+        - bot
+        - approval
+      description: 'For an entry being handled, what it is on: a Bot working, an app it waits on, another Bot it handed to, or an approval it set aside while it finished the rest.'
+    TaskListLooksDone:
+      type: object
+      description: A Bot's word that a task looks finished. The task moves to Done only when the person agrees.
+      required:
+        - botId
+        - note
+        - at
+      properties:
+        botId:
+          type: string
+          description: The Bot that said so.
+        note:
+          type:
+            - string
+            - 'null'
+          description: Why it looks finished, in the Bot's words, or null.
+        at:
+          type: string
+          format: date-time
+          description: When it said so.
+    TaskListEntry:
+      type: object
+      description: One entry on a person's Tasks list.
+      required:
+        - id
+        - kind
+        - sourceId
+        - state
+        - speed
+        - rank
+        - title
+        - detail
+        - ask
+        - bots
+        - taskId
+        - conversationId
+        - link
+        - sourceApp
+        - waitingOn
+        - looksDone
+        - returnedAt
+        - raisedAt
+        - updatedAt
+        - doneAt
+      properties:
+        id:
+          type: string
+          description: 'The entry''s id on the list, stable while it is listed: its kind and its source''s id (`item:<id>`, `approval:<id>`, `question:<id>`, `task:<id>`, `handoff:<id>`).'
+        kind:
+          $ref: '#/components/schemas/TaskListEntryKind'
+        sourceId:
+          type: string
+          description: 'The id of what it is, for the operations that act on it: a check-in item''s id (startCheckInItem, dismissCheckInItem), an approval''s (decideApproval), a question''s (respondToQuestion), a task''s (resolveTask, keepTaskOpen, retryTask).'
+        state:
+          $ref: '#/components/schemas/TaskListState'
+        speed:
+          $ref: '#/components/schemas/TaskListSpeed'
+        rank:
+          type: integer
+          minimum: 1
+          description: 'Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read.'
+        title:
+          type: string
+          description: The bottom line, in plain words.
+        detail:
+          type:
+            - string
+            - 'null'
+          description: Why it is here and what the Bot found, or null.
+        ask:
+          $ref: '#/components/schemas/TaskListAsk'
+        bots:
+          type: array
+          minItems: 1
+          description: 'The Bots it belongs to: first the Bot that holds it, then any it came from.'
+          items:
+            $ref: '#/components/schemas/TaskListBot'
+        taskId:
+          type:
+            - string
+            - 'null'
+          description: 'The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none.'
+        conversationId:
+          type:
+            - string
+            - 'null'
+          description: Where it is answered or worked on, or null.
+        link:
+          type:
+            - string
+            - 'null'
+          description: Where what it is about can be opened in its own app, or null.
+        sourceApp:
+          type:
+            - string
+            - 'null'
+          description: The app the Bot read it in, or null.
+        waitingOn:
+          oneOf:
+            - $ref: '#/components/schemas/TaskListWaitingOn'
+            - type: 'null'
+          description: For an entry being handled, what it is on; null otherwise.
+        looksDone:
+          oneOf:
+            - $ref: '#/components/schemas/TaskListLooksDone'
+            - type: 'null'
+          description: On a task, a Bot's word that it looks finished, until the person agrees (it moves to Done) or says it isn't (keepTaskOpen). Null otherwise.
+        returnedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: 'On an approval nobody answered in time: when its task finished every step that didn''t need it and brought it back here. Null otherwise.'
+        raisedAt:
+          type: string
+          format: date-time
+          description: When it first reached the list.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When it last changed.
+        doneAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When it was done, for an entry in Done; null otherwise.
+    TaskListCounts:
+      type: object
+      description: How many entries the whole list has, whatever the page and the filters.
+      required:
+        - needsYou
+        - beingHandled
+        - done
+        - now
+      properties:
+        needsYou:
+          type: integer
+          minimum: 0
+        beingHandled:
+          type: integer
+          minimum: 0
+        done:
+          type: integer
+          minimum: 0
+          description: Done today, in the person's time zone.
+        now:
+          type: integer
+          minimum: 0
+          description: How many of Needs you are now.
+    TaskListPage:
+      type: object
+      required:
+        - entries
+        - counts
+        - nextCursor
+      properties:
+        entries:
+          type: array
+          description: By rank.
+          items:
+            $ref: '#/components/schemas/TaskListEntry'
+        counts:
+          $ref: '#/components/schemas/TaskListCounts'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
+    MorningBriefSettings:
+      type: object
+      description: The person's morning brief.
+      required:
+        - enabled
+        - time
+        - timeZone
+        - weekdays
+        - nextAt
+        - lastAt
+        - lastBriefId
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the Chief of Staff briefs the person each workday. On by default.
+        time:
+          type: string
+          pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+          description: The local time it briefs at, 24-hour HH:MM. 08:00 unless the person chose otherwise.
+        timeZone:
+          $ref: '#/components/schemas/TimeZoneName'
+          description: 'The IANA time zone the time is read in: the person''s own, or UTC when OpenBot doesn''t know theirs.'
+        weekdays:
+          type: array
+          description: The days it briefs on, ISO numbered (1 Monday to 7 Sunday). Monday to Friday.
+          items:
+            type: integer
+            minimum: 1
+            maximum: 7
+        nextAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When it next briefs. Null while it is off, while Proactivity is off for the person, or before they have a Chief of Staff.
+        lastAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When it last briefed, or null before the first.
+        lastBriefId:
+          type:
+            - string
+            - 'null'
+          description: The last brief, for getMorningBrief, or null before the first.
+    UpdateMorningBriefSettingsRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        enabled:
+          type: boolean
+          description: Turn the morning brief on or off.
+        time:
+          type: string
+          pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+          description: The local time to brief at, 24-hour HH:MM.
+        timeZone:
+          $ref: '#/components/schemas/TimeZoneName'
+          description: 'The person''s own IANA time zone (America/Los_Angeles), the one the brief and every run no app starts are read in. OpenBot keeps the zone of the first device a person uses and never changes it from another device on its own: this is how the person changes it. One OpenBot doesn''t know is refused.'
+    MorningBriefEntry:
+      type: object
+      description: One entry a brief named, as it was then and as it stands now.
+      required:
+        - entryId
+        - title
+        - speed
+        - bots
+        - firstStep
+        - current
+      properties:
+        entryId:
+          type: string
+          description: The entry's id on the Tasks list.
+        title:
+          type: string
+          description: Its title when the brief was posted.
+        speed:
+          $ref: '#/components/schemas/TaskListSpeed'
+        bots:
+          type: array
+          description: The Bots it belonged to when the brief was posted.
+          items:
+            $ref: '#/components/schemas/TaskListBot'
+        firstStep:
+          type:
+            - string
+            - 'null'
+          description: 'A first step the Chief of Staff prepared for the person to review: a drafted reply or a plan. Nothing is sent or changed until the person says so. Null when it prepared none.'
+        current:
+          oneOf:
+            - $ref: '#/components/schemas/TaskListEntry'
+            - type: 'null'
+          description: The entry as it stands now, or null when it is no longer on the list.
+    MorningBrief:
+      type: object
+      description: One morning brief, as the Chief of Staff posted it.
+      required:
+        - id
+        - botId
+        - conversationId
+        - localDate
+        - summary
+        - counts
+        - needsYou
+        - beingHandled
+        - createdAt
+      properties:
+        id:
+          type: string
+          description: The brief's id.
+        botId:
+          type: string
+          description: The Chief of Staff that posted it.
+        conversationId:
+          type: string
+          description: The Chief of Staff's conversation it was posted in.
+        localDate:
+          type: string
+          format: date
+          description: The workday it briefed, in the person's time zone.
+        summary:
+          type: string
+          description: The Chief of Staff's one-paragraph read of the day.
+        counts:
+          $ref: '#/components/schemas/TaskListCounts'
+        needsYou:
+          type: array
+          description: What needs the person, by rank, now first.
+          items:
+            $ref: '#/components/schemas/MorningBriefEntry'
+        beingHandled:
+          type: array
+          description: What Bots are working on.
+          items:
+            $ref: '#/components/schemas/MorningBriefEntry'
+        createdAt:
+          type: string
+          format: date-time
+          description: When it was posted.
+    EventWakeUpSourceAnswer:
+      type: string
+      x-extensible-enum:
+        - app
+        - github
+        - webhook
+        - linear
+        - sentry
+        - pagerduty
+        - email
+        - slack
+      description: Where the event comes from, as `EventWakeUpSource` names it. Read a value you don't know as another source.
+    EventWakeUpDelivery:
+      type: string
+      x-extensible-enum:
+        - realtime
+        - polled
+        - webhook
+        - email
+        - slack
+      description: 'How events reach OpenBot: pushed by the app as they happen (`realtime`), checked for new ones every few minutes (`polled`), posted by the sender to an address OpenBot gives (`webhook`), mailed to an address OpenBot gives (`email`), or heard by the Slack pairing (`slack`).'
+    EventWakeUpSettings:
+      type: object
+      additionalProperties: false
+      description: What narrows a sender's events, by source. Each field applies only to the sources it names; the rest are ignored.
+      properties:
+        repository:
+          type: string
+          maxLength: 256
+          pattern: ^[\w.-]+/[\w.-]+$
+          description: GitHub only. The repository, owner/name; events from any other are refused.
+        slackTeamId:
+          type: string
+          pattern: ^[A-Z0-9]{2,32}$
+          description: Slack only. The Slack workspace (T…).
+        slackMode:
+          type: string
+          enum:
+            - mention
+            - phrase
+            - reaction
+            - message
+          description: Slack only. What it listens for. Mention unless sent.
+        slackChannels:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            pattern: ^[CDG][A-Z0-9]{2,32}$
+          description: Slack only. Channel ids; none means every channel the person is in.
+        slackPhrases:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+          description: Slack only, with slackMode phrase. Words to listen for.
+        slackReactions:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            pattern: ^[a-z0-9_+'-]{1,100}$
+          description: Slack only, with slackMode reaction. Emoji names, none for any.
+        allowedSenders:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            minLength: 1
+            maxLength: 254
+          description: Email only. Addresses or domains that may wake it; none for anyone.
+    EventWakeUp:
+      type: object
+      description: One kind of event that wakes a check-in, and the words it must match.
+      required:
+        - id
+        - checkInId
+        - botId
+        - source
+        - app
+        - eventType
+        - eventName
+        - condition
+        - enabled
+        - delivery
+        - address
+        - waitingForSecret
+        - settings
+        - lastEventAt
+        - lastWokeAt
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: The event wake-up's id.
+        checkInId:
+          type: string
+          description: The check-in it wakes.
+        botId:
+          type: string
+          description: The Bot whose check-in it is.
+        source:
+          $ref: '#/components/schemas/EventWakeUpSourceAnswer'
+        app:
+          type:
+            - string
+            - 'null'
+          description: For source app, the connected app's id, such as gmail. Null for the others.
+        eventType:
+          type: string
+          description: 'Which event: for source app, the app''s event, such as GMAIL_NEW_GMAIL_MESSAGE; for the others, the event type, matched as it is or as the start of a longer one (issues matches issues.opened), or * for any.'
+        eventName:
+          type: string
+          description: The event in plain words, such as "A new email arrives in Gmail".
+        condition:
+          type:
+            - string
+            - 'null'
+          description: The person's words an event must match before it wakes the Bot, or null when every event of the type wakes it.
+        enabled:
+          type: boolean
+          description: False while it is switched off.
+        delivery:
+          $ref: '#/components/schemas/EventWakeUpDelivery'
+        address:
+          type:
+            - string
+            - 'null'
+          description: 'Where the sender sends events: the webhook address for GitHub, a generic webhook, Linear, Sentry and PagerDuty, the email address for email. Null for an app and for Slack.'
+        waitingForSecret:
+          type: boolean
+          description: 'True for Linear, Sentry or PagerDuty until their signing secret is pasted: events are refused until then.'
+        settings:
+          $ref: '#/components/schemas/EventWakeUpSettings'
+        lastEventAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When an event last arrived for it, or null.
+        lastWokeAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When an event last woke the Bot through it, or null.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    EventWakeUpList:
+      type: object
+      required:
+        - eventWakeUps
+        - nextCursor
+      properties:
+        eventWakeUps:
+          type: array
+          description: Oldest first.
+          items:
+            $ref: '#/components/schemas/EventWakeUp'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
+    EventWakeUpSource:
+      type: string
+      enum:
+        - app
+        - github
+        - webhook
+        - linear
+        - sentry
+        - pagerduty
+        - email
+        - slack
+      description: 'Where the event comes from. `app` is an app the person connected under Apps, named by `app`. The others are OpenBot''s own senders: GitHub, a generic webhook, Linear, Sentry, PagerDuty, an email to an address OpenBot gives, and Slack through the Slack pairing.'
+    CreateEventWakeUpRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - source
+      properties:
+        source:
+          $ref: '#/components/schemas/EventWakeUpSource'
+        app:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: For source app, the connected app's id, as listEventWakeUpSources gives it. Required there.
+        eventType:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Which event. Required for source app, as listEventWakeUpSources gives it. For the others, an event type or the start of one, and any event when left out.
+        condition:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Words an event must match before it wakes the Bot. Every event of the type wakes it when left out.
+        settings:
+          $ref: '#/components/schemas/EventWakeUpSettings'
+        secret:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: Linear, Sentry or PagerDuty only. The signing secret the sender made.
+    EventWakeUpResponse:
+      type: object
+      required:
+        - eventWakeUp
+      properties:
+        eventWakeUp:
+          $ref: '#/components/schemas/EventWakeUp'
+        secret:
+          type:
+            - string
+            - 'null'
+          description: For GitHub and a generic webhook, the signing secret OpenBot made, in the answer that made it and never again. Null or absent otherwise.
+    UpdateEventWakeUpRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        condition:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 500
+          description: New words to match, or null for none.
+        enabled:
+          type: boolean
+          description: False switches it off; true switches it back on.
+        secret:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: Linear, Sentry or PagerDuty only. The signing secret the sender made, pasted or replaced.
+    TestEventWakeUpRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - source
+      properties:
+        source:
+          $ref: '#/components/schemas/EventWakeUpSource'
+        app:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: For source app, the connected app's id.
+        eventType:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Which event, as for createEventWakeUp.
+        condition:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: The words to try. Every event of the type would wake it when left out.
+    EventWakeUpTestOrigin:
+      type: string
+      x-extensible-enum:
+        - received
+        - read
+      description: 'Where the event came from: `received`, it reached OpenBot; `read`, it was read just now from the caller''s own connected account because none had reached OpenBot yet. Absent from older servers, which only test events that reached OpenBot.'
+    EventWakeUpTestResult:
+      type: object
+      required:
+        - summary
+        - receivedAt
+        - wouldWake
+        - reason
+      properties:
+        summary:
+          type: string
+          description: The event in a line, such as the email's sender and subject.
+        receivedAt:
+          type: string
+          format: date-time
+          description: When it reached OpenBot, or for one read from the caller's app, when it happened there.
+        wouldWake:
+          type: boolean
+          description: Whether it would have woken the Bot.
+        reason:
+          type:
+            - string
+            - 'null'
+          description: The check's one line on why, or null with no condition.
+        origin:
+          $ref: '#/components/schemas/EventWakeUpTestOrigin'
+    EventWakeUpTest:
+      type: object
+      required:
+        - events
+        - note
+      properties:
+        events:
+          type: array
+          maxItems: 5
+          description: The last few real events of the kind, newest first.
+          items:
+            $ref: '#/components/schemas/EventWakeUpTestResult'
+        note:
+          type:
+            - string
+            - 'null'
+          description: One sentence when there is nothing to test against, saying why and how to send a test event, or null.
+        readFrom:
+          type:
+            - string
+            - 'null'
+          description: The app the events were read from, by the name the caller knows it by ("Gmail"), when they were read from the caller's own account. Null when they reached OpenBot, or there are none.
+    EventWakeUpEventOption:
+      type: object
+      required:
+        - eventType
+        - eventName
+        - description
+      properties:
+        eventType:
+          type: string
+          description: The event, as createEventWakeUp takes it.
+        eventName:
+          type: string
+          description: The event in plain words.
+        description:
+          type: string
+          description: What it is, in a sentence. May be empty.
+    EventWakeUpSourceOption:
+      type: object
+      required:
+        - source
+        - app
+        - name
+        - available
+        - unavailableReason
+        - delivery
+        - events
+      properties:
+        source:
+          $ref: '#/components/schemas/EventWakeUpSourceAnswer'
+        app:
+          type:
+            - string
+            - 'null'
+          description: For source app, the connected app's id. Null for the others.
+        name:
+          type: string
+          description: The source by the name a person knows it by, such as Gmail or GitHub.
+        available:
+          type: boolean
+          description: Whether an event wake-up can be made from it here.
+        unavailableReason:
+          type:
+            - string
+            - 'null'
+          description: One sentence on why not, written for the person, or null.
+        delivery:
+          $ref: '#/components/schemas/EventWakeUpDelivery'
+        events:
+          type: array
+          description: The events it sends, for an app. Empty for OpenBot's own senders, which take any event type.
+          items:
+            $ref: '#/components/schemas/EventWakeUpEventOption'
+    EventWakeUpSources:
+      type: object
+      required:
+        - sources
+        - limits
+      properties:
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventWakeUpSourceOption'
+        limits:
+          type: object
+          required:
+            - eventsPerHour
+            - eventsPerDay
+          description: How many events each person's check-ins may take, across all their Bots.
+          properties:
+            eventsPerHour:
+              type: integer
+              minimum: 0
+            eventsPerDay:
+              type: integer
+              minimum: 0
+    EventWakeUpCheckOutcome:
+      type: string
+      x-extensible-enum:
+        - woken
+        - joined
+        - not_woken
+        - capped
+        - 'off'
+        - failed
+      description: 'What was decided about one event: it woke the Bot (`woken`); it arrived while a look was already waiting to start and joined it (`joined`); it didn''t match the condition (`not_woken`); the person''s hourly or daily event limit was reached (`capped`); the check-in or the wake-up was switched off, paused, or proactivity is off (`off`); or the condition couldn''t be checked (`failed`), and the Bot was not woken.'
+    EventWakeUpCheck:
+      type: object
+      description: One event that reached a check-in, and what was decided.
+      required:
+        - id
+        - checkInId
+        - botId
+        - eventWakeUpId
+        - source
+        - app
+        - eventType
+        - summary
+        - outcome
+        - reason
+        - runId
+        - looks
+        - receivedAt
+      properties:
+        id:
+          type: string
+        checkInId:
+          type: string
+        botId:
+          type: string
+        eventWakeUpId:
+          type:
+            - string
+            - 'null'
+          description: The wake-up it came through, or null once that was removed.
+        source:
+          $ref: '#/components/schemas/EventWakeUpSourceAnswer'
+        app:
+          type:
+            - string
+            - 'null'
+        eventType:
+          type: string
+        summary:
+          type: string
+          description: The event in a line.
+        outcome:
+          $ref: '#/components/schemas/EventWakeUpCheckOutcome'
+        reason:
+          type:
+            - string
+            - 'null'
+          description: The condition check's one line on why, or why it was skipped, or null.
+        runId:
+          type:
+            - string
+            - 'null'
+          description: The look it woke or joined, its id in the check-in's history, or null.
+        looks:
+          type: integer
+          minimum: 0
+          maximum: 1
+          description: What it cost in looks. One for an event that started a look, none otherwise.
+        receivedAt:
+          type: string
+          format: date-time
+    EventWakeUpCheckPage:
+      type: object
+      required:
+        - checks
+        - nextCursor
+      properties:
+        checks:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/EventWakeUpCheck'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
   responses:
     InvalidRequest:
       description: A parameter is malformed.
@@ -66700,6 +69455,27 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    ChiefOfStaffNotFound:
+      description: The person has no Chief of Staff yet, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/chief-of-staff-not-found
+                title: Chief of Staff not found.
+                status: 404
+                detail: Set up your Chief of Staff first.
+                code: CHIEF_OF_STAFF_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     ChiefOfStaffRefused:
       description: The caller asked about somebody else, or Proactivity is off for them, by an administrator or by themselves, so there is no Chief of Staff to set up.
       headers:
@@ -66721,8 +69497,8 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
-    ChiefOfStaffNotFound:
-      description: The person has no Chief of Staff yet, or the organization does not exist.
+    HeldBackItemNotFound:
+      description: No item the person's Chief of Staff held back has this id, or the person has no Chief of Staff.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -66731,13 +69507,13 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
           examples:
-            missing:
+            notFound:
               value:
-                type: https://open.bot/errors/chief-of-staff-not-found
-                title: Chief of Staff not found.
+                type: https://open.bot/errors/not-found
+                title: Not found.
                 status: 404
-                detail: Set up your Chief of Staff first.
-                code: CHIEF_OF_STAFF_NOT_FOUND
+                detail: That item isn't one your Chief of Staff held back.
+                code: NOT_FOUND
                 category: not_found
                 retryable: false
                 requestId: req_example
@@ -66918,6 +69694,90 @@ components:
                 detail: This sync is paused. Resume it to sync now.
                 code: IMPORT_SYNC_PAUSED
                 category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    TaskListTaskNotFound:
+      description: The task does not exist or is another person's, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: Couldn't find that task.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    MorningBriefNotFound:
+      description: The brief does not exist or is another person's, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: Couldn't find that brief.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    EventWakeUpNotFound:
+      description: The check-in or the event wake-up does not exist or is somebody else's, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/event-wake-up-not-found
+                title: Event wake-up not found.
+                status: 404
+                detail: That event wake-up does not exist.
+                code: EVENT_WAKE_UP_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    InvalidEventWakeUp:
+      description: A field is missing or out of bounds, the source is not available here, the app is not one the caller connected or does not send that event, or the check-in already has 20 event wake-ups.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            invalid:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: Connect Gmail first, on its page under Apps.
+                code: VALIDATION_ERROR
+                category: validation
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
@@ -73341,6 +76201,11 @@ components:
           nextSweepAt: '2026-12-08T09:00:00Z'
           intervalMinutes: 60
           covered: 3
+          apps: 4
+          paused: false
+          hasLooked: true
+          builtIn: true
+          builtInBotId: agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e
         'off': null
     ChiefOfStaffNotSetUpExample:
       summary: Not set up yet.
@@ -73426,7 +76291,250 @@ components:
               createdAt: '2026-12-08T07:10:00Z'
             outcome: held
             raisedAsItemId: null
+            why: Rosa already has the signed renewal; you sent it yesterday.
             closedAt: '2026-12-08T08:01:40Z'
+        nextCursor: null
+    ProactivityActivityPageExample:
+      value:
+        looks:
+          - id: run_5c2e9f10-3a7b-4d8e-9f21-0b6c4d2e8a13
+            kind: look
+            bot:
+              id: agent_1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+              name: Chief of Staff
+              avatarSeed: agent_1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+            chiefOfStaff: true
+            checkInId: sch_0f1e2d3c-4b5a-4968-8776-5f4e3d2c1b0a
+            startedAt: '2026-12-09T14:00:04Z'
+            finishedAt: '2026-12-09T14:01:12Z'
+            wake:
+              source: schedule
+            round:
+              leadLookId: run_5c2e9f10-3a7b-4d8e-9f21-0b6c4d2e8a13
+              lead: true
+            reads:
+              total: 0
+              apps: []
+            outcome:
+              state: raised
+              raised: 1
+              heldBack: 2
+              skipReason: null
+              why: null
+            looks: 1
+            runNow: false
+            heldBack:
+              - itemId: sug_8e1d4b70-2c9f-4a3e-b6d5-1f0a7c3e9b28
+                title: Newsletter from Acme about their holiday hours
+                fromBot:
+                  id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                  name: Inbox
+                  avatarSeed: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                raisedAnyway: false
+                why: A newsletter, and nothing in it needs you.
+          - id: run_7d3f0a21-4b8c-4e9f-a032-1c7d5e3f9b24
+            kind: look
+            bot:
+              id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+              name: Inbox
+              avatarSeed: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            chiefOfStaff: false
+            checkInId: sch_2a3b4c5d-6e7f-4809-9a1b-2c3d4e5f6a7b
+            startedAt: '2026-12-09T14:00:02Z'
+            finishedAt: '2026-12-09T14:00:41Z'
+            wake:
+              source: schedule
+            round:
+              leadLookId: run_5c2e9f10-3a7b-4d8e-9f21-0b6c4d2e8a13
+              lead: false
+            reads:
+              total: 7
+              apps:
+                - app: Gmail
+                  count: 5
+                - app: Google Calendar
+                  count: 2
+            outcome:
+              state: raised
+              raised: 3
+              heldBack: 0
+              skipReason: null
+              why: null
+            looks: 0
+            runNow: false
+            heldBack: []
+          - id: evc_4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8
+            kind: event_check
+            bot:
+              id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+              name: Inbox
+              avatarSeed: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            chiefOfStaff: false
+            checkInId: null
+            startedAt: '2026-12-09T13:42:10Z'
+            finishedAt: '2026-12-09T13:42:11Z'
+            wake:
+              source: event
+              event:
+                app: Gmail
+                name: A new email arrives in Gmail
+                condition: Only if it's a customer complaint
+                summary: 'From Acme: Our holiday hours'
+            round: null
+            reads:
+              total: 0
+              apps: []
+            outcome:
+              state: not_woken
+              raised: 0
+              heldBack: 0
+              skipReason: null
+              why: It didn't match "Only if it's a customer complaint".
+            looks: 0
+            runNow: false
+            heldBack: []
+        nextCursor: null
+    ProactivityUsageExample:
+      value:
+        looksPerDay: 24
+        timeZone: America/Los_Angeles
+        today:
+          from: '2026-12-09T08:00:00Z'
+          to: '2026-12-09T22:00:00Z'
+          looks: 5
+          checkedNotWoken: 3
+          byBot:
+            - bot:
+                id: agent_1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+                name: Chief of Staff
+                avatarSeed: agent_1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+              chiefOfStaff: true
+              looks: 4
+              inRounds: 0
+              runNow: 1
+              skipped: 0
+              allowanceUsed: 3
+            - bot:
+                id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                name: Inbox
+                avatarSeed: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+              chiefOfStaff: false
+              looks: 1
+              inRounds: 3
+              runNow: 0
+              skipped: 0
+              allowanceUsed: 0
+          byWake:
+            - wake: schedule
+              looks: 3
+              checks: 6
+            - wake: run_now
+              looks: 1
+              checks: 1
+            - wake: event
+              looks: 1
+              checks: 1
+        week:
+          from: '2026-12-03T08:00:00Z'
+          to: '2026-12-09T22:00:00Z'
+          looks: 9
+          checkedNotWoken: 12
+          byBot:
+            - bot:
+                id: agent_1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+                name: Chief of Staff
+                avatarSeed: agent_1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+              chiefOfStaff: true
+              looks: 8
+              inRounds: 0
+              runNow: 1
+              skipped: 0
+              allowanceUsed: 3
+            - bot:
+                id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                name: Inbox
+                avatarSeed: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+              chiefOfStaff: false
+              looks: 1
+              inRounds: 7
+              runNow: 0
+              skipped: 1
+              allowanceUsed: 0
+          byWake:
+            - wake: schedule
+              looks: 6
+              checks: 14
+            - wake: brief
+              looks: 1
+              checks: 1
+            - wake: run_now
+              looks: 1
+              checks: 1
+            - wake: event
+              looks: 1
+              checks: 1
+    ChiefOfStaffAppPageExample:
+      summary: The apps the person connected.
+      value:
+        apps:
+          - appId: gmail
+            name: Gmail
+            enabled: true
+            needsReconnect: false
+          - appId: slack
+            name: Slack
+            enabled: false
+            needsReconnect: false
+        nextCursor: null
+    ChiefOfStaffAppsExample:
+      summary: Apps, as saved.
+      value:
+        apps:
+          - appId: gmail
+            name: Gmail
+            enabled: true
+            needsReconnect: false
+          - appId: slack
+            name: Slack
+            enabled: false
+            needsReconnect: false
+    ChiefOfStaffInFlightPageExample:
+      summary: What is in flight.
+      value:
+        facts:
+          - id: task_failed:2c7f1a90-4e3b-4d8a-9f12-6b0e5d4c3a21
+            kind: task_failed
+            title: Draft the renewal reply to Rosa
+            detail: Gmail refused the account.
+            botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            botName: Sales Bot
+            since: '2026-12-08T09:12:00Z'
+            taskId: 2c7f1a90-4e3b-4d8a-9f12-6b0e5d4c3a21
+            conversationId: 8e1d2c3b-4a5f-4e6d-9c7b-1a2b3c4d5e6f
+            appId: null
+          - id: connection_broken:slack
+            kind: connection_broken
+            title: Slack
+            detail: Your connection was cut off. Connect it again for your Bots to read it.
+            botId: null
+            botName: null
+            since: '2026-12-08T07:40:00Z'
+            taskId: null
+            conversationId: null
+            appId: slack
+        nextCursor: null
+    ChiefOfStaffMadePageExample:
+      summary: What the Chief of Staff and its Bots made.
+      value:
+        made:
+          - id: artifact:Zk3d9aQm1tY2b8Xc4LpR0w
+            kind: artifact
+            title: Monday brief
+            botId: agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e
+            conversationId: 5a1e9c3b-7d2f-4e8a-b6c0-2f9d1a4e8c73
+            artifactId: Zk3d9aQm1tY2b8Xc4LpR0w
+            artifactKind: document
+            madeAt: '2026-12-08T08:01:40Z'
         nextCursor: null
     AssistantImportPageExample:
       value:
@@ -73648,3 +76756,276 @@ components:
             conversationsSkipped: 0
             botsAdded: 0
             botsUpdated: 0
+    TaskListPageExample:
+      summary: A Tasks list with a now item first.
+      value:
+        entries:
+          - id: item:c1f0e7a2-3d4b-4c5e-9f60-1a2b3c4d5e6f
+            kind: item
+            sourceId: c1f0e7a2-3d4b-4c5e-9f60-1a2b3c4d5e6f
+            state: needs_you
+            speed: now
+            rank: 1
+            title: Approve the revised Acme contract before their 11:00 deadline
+            detail: 'Decision: Legal sent the redline at 08:52; Acme signs today or the price lapses.'
+            ask: decision
+            bots:
+              - id: agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e
+                name: Chief of Staff
+                avatarSeed: null
+                role: holder
+              - id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                name: Sales Bot
+                avatarSeed: null
+                role: origin
+            taskId: null
+            conversationId: null
+            link: https://mail.google.com/mail/u/0/#inbox/18c2f
+            sourceApp: Gmail
+            waitingOn: null
+            looksDone: null
+            returnedAt: null
+            raisedAt: '2026-12-09T09:01:00Z'
+            updatedAt: '2026-12-09T09:01:00Z'
+            doneAt: null
+          - id: approval:appr_5d1c2b3a
+            kind: approval
+            sourceId: appr_5d1c2b3a
+            state: needs_you
+            speed: now
+            rank: 2
+            title: Send the follow-up to dana@acme.com
+            detail: Gmail · Send email
+            ask: approval
+            bots:
+              - id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                name: Sales Bot
+                avatarSeed: null
+                role: holder
+            taskId: 7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a
+            conversationId: 2e6a1c9d-4b3f-4e7a-8d15-0c9b7f2a6e31
+            link: null
+            sourceApp: Gmail
+            waitingOn: null
+            looksDone: null
+            returnedAt: '2026-12-09T09:30:00Z'
+            raisedAt: '2026-12-09T09:10:00Z'
+            updatedAt: '2026-12-09T09:30:00Z'
+            doneAt: null
+        counts:
+          needsYou: 2
+          beingHandled: 0
+          done: 0
+          now: 2
+        nextCursor: null
+    TaskListTaskEntryExample:
+      summary: A task a Bot says looks finished.
+      value:
+        id: task:7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a
+        kind: task
+        sourceId: 7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a
+        state: needs_you
+        speed: today
+        rank: 2
+        title: Draft the Q1 renewal reply to Acme
+        detail: The draft is in the conversation, ready to send.
+        ask: review
+        bots:
+          - id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            name: Sales Bot
+            avatarSeed: null
+            role: holder
+        taskId: 7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a
+        conversationId: 2e6a1c9d-4b3f-4e7a-8d15-0c9b7f2a6e31
+        link: null
+        sourceApp: null
+        waitingOn: null
+        looksDone:
+          botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          note: The reply is drafted and the pricing is checked.
+          at: '2026-12-09T10:12:00Z'
+        returnedAt: null
+        raisedAt: '2026-12-09T09:40:00Z'
+        updatedAt: '2026-12-09T10:12:00Z'
+        doneAt: null
+    MorningBriefSettingsExample:
+      summary: On, at 8:00 on weekdays.
+      value:
+        enabled: true
+        time: '08:00'
+        timeZone: Europe/London
+        weekdays:
+          - 1
+          - 2
+          - 3
+          - 4
+          - 5
+        nextAt: '2026-12-10T08:00:00Z'
+        lastAt: '2026-12-09T08:00:41Z'
+        lastBriefId: brief_0b6f4e2a-9c1d-4a7e-8f3b-5d2c1e0a9b87
+    MorningBriefExample:
+      summary: A morning brief.
+      value:
+        id: brief_0b6f4e2a-9c1d-4a7e-8f3b-5d2c1e0a9b87
+        botId: agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e
+        conversationId: 5a1e9c3b-7d2f-4e8a-b6c0-2f9d1a4e8c73
+        localDate: '2026-12-09'
+        summary: One decision can't wait (the Acme contract, by 11:00). Sales Bot is drafting the renewal reply.
+        counts:
+          needsYou: 1
+          beingHandled: 1
+          done: 0
+          now: 1
+        needsYou:
+          - entryId: item:c1f0e7a2-3d4b-4c5e-9f60-1a2b3c4d5e6f
+            title: Approve the revised Acme contract before their 11:00 deadline
+            speed: now
+            bots:
+              - id: agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e
+                name: Chief of Staff
+                avatarSeed: null
+                role: holder
+            firstStep: 'Reply to Legal: "Approved as redlined, please send to Acme for signature."'
+            current: null
+        beingHandled: []
+        createdAt: '2026-12-09T08:00:41Z'
+    EventWakeUpListExample:
+      summary: A check-in woken by Gmail and by GitHub.
+      value:
+        eventWakeUps:
+          - id: 6a1f0c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b
+            checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+            botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            source: app
+            app: gmail
+            eventType: GMAIL_NEW_GMAIL_MESSAGE
+            eventName: A new email arrives in Gmail
+            condition: Only if it's a customer complaint.
+            enabled: true
+            delivery: realtime
+            address: null
+            waitingForSecret: false
+            settings: {}
+            lastEventAt: '2026-12-09T16:12:00Z'
+            lastWokeAt: '2026-12-09T16:12:04Z'
+            createdAt: '2026-12-09T15:00:00Z'
+            updatedAt: '2026-12-09T15:00:00Z'
+          - id: 7b2a1d3f-4c5e-4f60-9b0c-1d2e3f4a5b6c
+            checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+            botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            source: github
+            app: null
+            eventType: pull_request.opened
+            eventName: A pull request is opened on GitHub
+            condition: null
+            enabled: true
+            delivery: webhook
+            address: https://openbot.example.com/api/events/triggers/7b2a1d3f-4c5e-4f60-9b0c-1d2e3f4a5b6c
+            waitingForSecret: false
+            settings:
+              repository: acme/website
+            lastEventAt: null
+            lastWokeAt: null
+            createdAt: '2026-12-09T15:05:00Z'
+            updatedAt: '2026-12-09T15:05:00Z'
+        nextCursor: null
+    EventWakeUpResponseExample:
+      summary: A Gmail event with a condition.
+      value:
+        eventWakeUp:
+          id: 6a1f0c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b
+          checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+          botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          source: app
+          app: gmail
+          eventType: GMAIL_NEW_GMAIL_MESSAGE
+          eventName: A new email arrives in Gmail
+          condition: Only if it's a customer complaint.
+          enabled: true
+          delivery: realtime
+          address: null
+          waitingForSecret: false
+          settings: {}
+          lastEventAt: null
+          lastWokeAt: null
+          createdAt: '2026-12-09T15:00:00Z'
+          updatedAt: '2026-12-09T15:00:00Z'
+        secret: null
+    EventWakeUpTestExample:
+      summary: Two recent emails, one would have woken the Bot.
+      value:
+        events:
+          - summary: 'From Dana Lee: My order arrived broken'
+            receivedAt: '2026-12-09T16:12:00Z'
+            wouldWake: true
+            reason: A customer says their order arrived broken.
+            origin: read
+          - summary: 'From Weekly Digest: This week in design'
+            receivedAt: '2026-12-09T15:40:00Z'
+            wouldWake: false
+            reason: A newsletter, not a customer complaint.
+            origin: read
+        note: null
+        readFrom: Gmail
+    EventWakeUpSourcesExample:
+      summary: Gmail connected, GitHub and webhooks available, Slack not paired.
+      value:
+        sources:
+          - source: app
+            app: gmail
+            name: Gmail
+            available: true
+            unavailableReason: null
+            delivery: realtime
+            events:
+              - eventType: GMAIL_NEW_GMAIL_MESSAGE
+                eventName: A new email arrives in Gmail
+                description: Fires when a new message lands in the inbox.
+          - source: github
+            app: null
+            name: GitHub
+            available: true
+            unavailableReason: null
+            delivery: webhook
+            events: []
+          - source: slack
+            app: null
+            name: Slack
+            available: false
+            unavailableReason: Slack can't wake a Bot in this OpenBot, because it has no Slack pairing to hear Slack events.
+            delivery: slack
+            events: []
+        limits:
+          eventsPerHour: 30
+          eventsPerDay: 720
+    EventWakeUpCheckPageExample:
+      summary: A complaint that woke the Bot and a newsletter that didn't.
+      value:
+        checks:
+          - id: 0f1e2d3c-4b5a-4968-8776-655443322110
+            checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+            botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            eventWakeUpId: 6a1f0c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b
+            source: app
+            app: gmail
+            eventType: GMAIL_NEW_GMAIL_MESSAGE
+            summary: 'From Dana Lee: My order arrived broken'
+            outcome: woken
+            reason: A customer says their order arrived broken.
+            runId: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f
+            looks: 1
+            receivedAt: '2026-12-09T16:12:00Z'
+          - id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+            checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+            botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            eventWakeUpId: 6a1f0c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b
+            source: app
+            app: gmail
+            eventType: GMAIL_NEW_GMAIL_MESSAGE
+            summary: 'From Weekly Digest: This week in design'
+            outcome: not_woken
+            reason: A newsletter, not a customer complaint.
+            runId: null
+            looks: 0
+            receivedAt: '2026-12-09T15:40:00Z'
+        nextCursor: null
