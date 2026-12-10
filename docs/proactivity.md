@@ -37,6 +37,34 @@ Each Bot's page has a **Proactivity** row under Settings for this Bot. Its page 
 
 What any Bot raised is also on the Bots page, under **Needs you**.
 
+## Wake a Bot when something happens
+
+A proactive check also looks when an event arrives, not only on its schedule: a new email in Gmail,
+a Slack message, a new event in Google Calendar, a change in Notion or Outlook, a new file in Google
+Drive or a row in Google Sheets, a pull request on GitHub, an issue in Linear or Sentry, an incident
+in PagerDuty, an email to an address OpenBot gives you, or any program that can post a webhook.
+
+Ask the Bot in a conversation: "wake up when a customer emails me", or "check when someone mentions
+me in Slack, but only about the launch". It lists what you can pick from, and shows you the change
+to approve before it makes it. You can stop one the same way.
+
+- **Only when.** Give a condition in your own words ("only customer complaints"). Each event is
+  checked against your words first, by a small, quick model call that sees only that event and your
+  words. An event that doesn't match costs nothing and doesn't wake the Bot.
+- **Your own accounts.** Events from an app come from the account you connected under Apps. Gmail,
+  Slack, Google Calendar, Notion and Outlook send them as they happen; Google Drive and Sheets are
+  checked every few minutes.
+- **One look for a burst.** Events that arrive close together wake the Bot once, and it reads all of
+  them in that look.
+- **Limits.** Your check-ins take up to 30 events an hour and 720 a day, across all your Bots. Past
+  that, an event is recorded and skipped.
+- **Any Bot.** It works the same for a Bot you connected from outside OpenBot: the condition is
+  checked on OpenBot's side, and the Bot is woken with an ordinary run.
+
+A GitHub or webhook event is added on the check-in's own Events screen, where its signing secret is
+shown once. For Linear, Sentry and PagerDuty, paste the secret the sender gives you there; a Bot
+never asks for a secret in chat.
+
 You can also ask a Bot to do these for you, in a conversation: "only tell me about invoices over
 $1,000", "that newsletter wasn't useful", or "turn Inbox Bot's proactivity back on". It shows what
 it would change before it changes it. Teaching a Bot what's worth raising follows your own **Ask
