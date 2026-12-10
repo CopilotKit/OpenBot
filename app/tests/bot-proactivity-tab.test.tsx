@@ -233,7 +233,7 @@ function serving() {
           origin: "read",
         })),
         note: null,
-        readFrom: "Gmail",
+        readFrom: "composio-gmail",
       });
     }
     if (path.endsWith("/event-wake-ups"))
@@ -485,7 +485,10 @@ test("Add event's test says which of the last few real events would have woken i
     expect.stringContaining("Still no refund"),
   ]);
   // Before any event has arrived, the results are the person's own latest mail, and say so.
+  // The app it read from by the one rule, even when the server names it by its key.
   expect(results.getAttribute("data-read-from")).toBe("Gmail");
+  expect(results.textContent).toContain("in Gmail");
+  expect(results.textContent).not.toMatch(/composio/i);
   expect(
     [...results.querySelectorAll("[data-row=test-event]")].map((row) =>
       row.getAttribute("data-origin"),

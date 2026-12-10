@@ -14,6 +14,7 @@ import type {
   TaskListSpeed,
 } from "@/lib/api/generated/model";
 import { groupBrief } from "@/lib/tasks-list/groups";
+import { eventWords } from "@openbot/shared/event-name";
 import { tasksListQueryOptions } from "@/lib/tasks-list/queries";
 import {
   DoneEntry,
@@ -52,9 +53,11 @@ function wokenBy(args: LookCardArgs): { words: string; icon: Icon } {
     case "run_now":
       return { words: "Look now", icon: IconEye };
     case "event":
+      // The one rule's words, which name the app ("A new email arrives in Gmail"); a card recorded
+      // with an identifier ("GMAIL_NEW_GMAIL_MESSAGE") is put in words too (shared/event-name.ts).
       return {
         words: args.event
-          ? `${args.event.name} in ${args.event.app}`
+          ? eventWords(args.event.app, args.event.name)
           : "Something happened in an app",
         icon: IconBolt,
       };
