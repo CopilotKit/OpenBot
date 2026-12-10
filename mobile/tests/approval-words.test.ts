@@ -245,6 +245,31 @@ test("every settings tool reads exactly as the web names it", () => {
       },
     ),
     settings("write_skill"),
+    settings(
+      "save_code_to_github",
+      { folder: "openbot.co", replaceHistory: true },
+      {
+        change: {
+          after: {
+            branch: "sam/retarget",
+            replaces: { commits: 3, titles: ["Fix nav"] },
+          },
+        },
+      },
+    ),
+    settings(
+      "save_code_to_github",
+      { folder: "openbot.co", branch: "sam/retarget" },
+      { change: { after: { branch: "sam/retarget" } } },
+    ),
+    settings("save_code_to_github", {
+      folder: "openbot.co",
+      branch: "fix/login",
+      replaceHistory: true,
+    }),
+    settings("save_code_to_github", { folder: "openbot.co" }),
+    settings("save_code_to_github"),
+    settings("get_code_from_github", { repository: "acme/site" }),
   ];
   for (const action of cases)
     expect(approvalAsk(action)).toBe(webApprovalPhrase(action));
