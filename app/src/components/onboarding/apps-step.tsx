@@ -11,6 +11,7 @@ import {
 import { useConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Button } from "@/components/ui/button";
+import { Item } from "@/components/ui/item";
 import { addCuratedServerMutationOptions } from "@/lib/apps/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import {
@@ -194,15 +195,16 @@ function AppCard({ app }: { app: OnboardingApp }) {
 
   return (
     <div className="flex flex-col gap-1.5">
-      <button
-        className={cn(
-          "flex w-full items-center gap-3 rounded-xl border bg-card p-3 text-left transition-colors",
-          "hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          connected && "border-primary",
-        )}
-        disabled={connect.pending || add.isPending}
-        onClick={press}
-        type="button"
+      <Item
+        className={cn("bg-card text-left", connected && "border-primary")}
+        render={
+          <button
+            disabled={connect.pending || add.isPending}
+            onClick={press}
+            type="button"
+          />
+        }
+        variant="outline"
       >
         <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
           <PluginLogo logo={app.logo} name={app.title} />
@@ -220,7 +222,7 @@ function AppCard({ app }: { app: OnboardingApp }) {
         {connected ? (
           <IconCheck aria-hidden className="size-4 text-primary" />
         ) : null}
-      </button>
+      </Item>
       {connect.blockedUrl && !connected ? (
         <a
           className="text-sm underline underline-offset-4"

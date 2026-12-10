@@ -14,7 +14,7 @@ import { AppsStep } from "@/components/onboarding/apps-step";
 import { BusinessStep } from "@/components/onboarding/business-step";
 import { FirstTaskStep } from "@/components/onboarding/first-task-step";
 import { PreferencesStep } from "@/components/onboarding/preferences-step";
-import { Stage } from "@/components/onboarding/stage";
+import { FollowSystemMotion, Stage } from "@/components/onboarding/stage";
 import type { StepProps } from "@/components/onboarding/step-props";
 import { WelcomeStep } from "@/components/onboarding/welcome-step";
 import { Button } from "@/components/ui/button";
@@ -44,6 +44,7 @@ import {
   stepForNumber,
   stepsFor,
 } from "@/lib/onboarding/steps";
+import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
 const isStepId = (value: unknown): value is StepId =>
@@ -98,10 +99,37 @@ export const Route = createFileRoute("/_authed/onboarding")({
  * step away from under the person.
  */
 function RouteComponent() {
+  /*
+   * DECIDED AGAIN IN ANOTHER ORGANIZATION. Working in another organization ("Or work in another
+   * organization" on Your AI) goes home, and the gate sends the person back here, often without
+   * this screen ever leaving. Keyed by the organization, its steps are decided from that
+   * organization's answers, never kept from the one just left. The address it arrives at was
+   * written by the screen of the organization left, so in another organization its Your AI is
+   * never read as a reload after connecting.
+   */
+  const organization = useCurrentOrganizationId() ?? "";
+  if (startedIn === undefined && organization !== "") startedIn = organization;
+  return (
+    <FollowSystemMotion>
+      <DecidedSteps
+        key={organization}
+        switched={startedIn !== undefined && organization !== startedIn}
+      />
+    </FollowSystemMotion>
+  );
+}
+
+/**
+ * The organization onboarding was first shown in since the page loaded. Held for the page, not by
+ * the screen: going home on a switch unmounts the screen, and a reload is a new page.
+ */
+let startedIn: string | undefined;
+
+function DecidedSteps({ switched }: { switched: boolean }) {
   const { facts, error, retry } = useOnboardingFacts();
   const [decided, setDecided] = React.useState<OnboardingFacts>();
   if (facts && !decided) setDecided(facts);
-  if (decided) return <OnboardingSteps facts={decided} />;
+  if (decided) return <OnboardingSteps facts={decided} switched={switched} />;
   if (!error) return null;
   return (
     <Stage>
@@ -128,7 +156,14 @@ function withoutAi(facts: OnboardingFacts): OnboardingFacts {
   };
 }
 
-function OnboardingSteps({ facts }: { facts: OnboardingFacts }) {
+function OnboardingSteps({
+  facts,
+  switched,
+}: {
+  facts: OnboardingFacts;
+  /** Working in another organization than the one this page started in. */
+  switched: boolean;
+}) {
   const navigate = useNavigate();
   const router = useRouter();
   const location = useLocation();
@@ -141,8 +176,11 @@ function OnboardingSteps({ facts }: { facts: OnboardingFacts }) {
   /*
    * THE STEPS, DECIDED ONCE, ON ARRIVAL. Somebody who finished onboarding and is here because
    * OpenBot Cloud needs them to connect an AI has Your AI as their one step. Everybody else has
-   * the steps `stepsFor` gives. Somebody who arrives on Your AI with an AI they connected there
-   * (a reload after connecting) keeps it, so the reload stays where they were.
+   * the steps `stepsFor` gives. Somebody whose address is Your AI, with an AI they connected there
+   * (a reload after connecting), keeps it, so the reload stays where they were. Only the address
+   * counts, and only in the organization the page started in: a step saved at Your AI, or an
+   * address written before a switch, is somebody who went to work in another organization, whose
+   * AI everyone there uses, and they go on past it.
    */
   const [onboarded] = React.useState(
     () =>
@@ -151,9 +189,9 @@ function OnboardingSteps({ facts }: { facts: OnboardingFacts }) {
   const [ids] = React.useState<StepId[]>(() => {
     if (onboarded) return ["ai"];
     const list = stepsFor(facts);
-    const arrivedOn = search.step ?? stepForNumber(me.data?.onboarding?.step);
     if (
-      arrivedOn === "ai" &&
+      !switched &&
+      search.step === "ai" &&
       !list.includes("ai") &&
       aiStepFor(withoutAi(facts))
     ) {

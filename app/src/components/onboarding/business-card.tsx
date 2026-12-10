@@ -49,7 +49,7 @@ export function BusinessCard({
     >
       <motion.div style={reduce ? undefined : { rotateX, rotateY }}>
         <Card
-          className="aspect-[1.75] w-full justify-between gap-4 p-5 shadow-md sm:p-6"
+          className="aspect-[1.75] w-full justify-between gap-4 p-5 shadow-lg sm:p-6"
           data-business-card=""
         >
           <div

@@ -6,6 +6,7 @@ import { BotOrb } from "@/components/agents/bot-orb";
 import { IconArrowUp } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Item } from "@/components/ui/item";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { fallbackBot } from "@/lib/channels/start";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -121,33 +122,39 @@ export function FirstTaskStep({ finish }: StepProps) {
           </motion.div>
           <motion.div
             className={cn(
-              "rounded-2xl bg-muted px-4 py-3",
+              "rounded-xl bg-muted px-4 py-3",
               middle ? "self-center text-xl" : "self-start text-base",
             )}
             layout={!reduce}
             transition={{ duration: MOVE_S }}
           >
-            <TextEffect onDone={() => setSaid(true)} text={GREETING} />
+            <TextEffect
+              as="h1"
+              className="font-normal"
+              onDone={() => setSaid(true)}
+              text={GREETING}
+            />
           </motion.div>
           {phase >= 2 ? (
             <Reveal onShown={() => setPhase(3)}>
-              <ul
-                className="flex flex-col divide-y rounded-xl border bg-card"
-                data-first-task
-              >
+              <div className="flex flex-col gap-2" data-first-task>
                 {suggestions.map((task) => (
-                  <li key={task.text}>
-                    <button
-                      className="w-full px-4 py-3 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-                      disabled={busy}
-                      onClick={() => go(task.text)}
-                      type="button"
-                    >
-                      {task.text}
-                    </button>
-                  </li>
+                  <Item
+                    className="bg-card text-left text-base"
+                    key={task.text}
+                    render={
+                      <button
+                        disabled={busy}
+                        onClick={() => go(task.text)}
+                        type="button"
+                      />
+                    }
+                    variant="outline"
+                  >
+                    {task.text}
+                  </Item>
                 ))}
-              </ul>
+              </div>
             </Reveal>
           ) : null}
           {phase >= 3 ? (

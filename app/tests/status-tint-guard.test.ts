@@ -48,12 +48,7 @@ function tints(source: string): string[] {
   });
 }
 
-const ALLOWED: Record<string, number> = {
-  // The organization tour's feature tiles: each a brand color at 15% behind its icon (Google's
-  // sky, Microsoft's blue, the audit trail's violet), the warning one among them. A mark, not a
-  // status, and drawn with the rest of the row.
-  "app/src/components/onboarding/organization-flow.tsx": 1,
-};
+const ALLOWED: Record<string, number> = {};
 
 /** Every .ts and .tsx under a directory, relative to the repository, less what `skip` names. */
 function sources(dir: string, skip: string[]): string[] {

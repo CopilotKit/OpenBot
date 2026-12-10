@@ -42,7 +42,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
  * app-wide guard could not be installed by a leaf: several composers can be mounted at once, so a
  * `document` listener owned by one of them would be installed once per composer and torn down by
  * whichever unmounted first. The leaf approach also cannot reach every surface even in principle.
- * Onboarding's pictures (`components/onboarding/illustration-frame.tsx`), its drawing of a
+ * Pictures drawn in an illustration frame (`components/onboarding/illustration-frame.tsx`), a drawing of a
  * composer among them, are `pointer-events-none` on purpose, so nothing in them can ever receive a
  * drop at all: the event goes straight past them to the document. So do the transcript, the sidebar, the page margin, and
  * every screen that will ever be added without thinking about drag and drop. The root is the one

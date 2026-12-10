@@ -3,7 +3,12 @@ import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { motion, useReducedMotionConfig } from "motion/react";
 import * as React from "react";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
-import { Reveal, Stage, useSequence } from "@/components/onboarding/stage";
+import {
+  FollowSystemMotion,
+  Reveal,
+  Stage,
+  useSequence,
+} from "@/components/onboarding/stage";
 import { TextEffect } from "@/components/onboarding/text-effect";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -37,7 +42,11 @@ export const Route = createFileRoute("/_authed/terms")({
     if (!(await serviceTermsRequired(context.queryClient)))
       throw redirect({ href: afterTerms(search.next), replace: true });
   },
-  component: TermsScreen,
+  component: () => (
+    <FollowSystemMotion>
+      <TermsScreen />
+    </FollowSystemMotion>
+  ),
 });
 
 /**

@@ -275,6 +275,13 @@ test("an AI connected on Your AI, then a reload, stays on Your AI with Continue 
   await onStep(again, "apps");
 });
 
+test("saved at Your AI, then in an organization whose AI everyone uses, opens the step after it", async () => {
+  // As after "Or work in another organization": the saved step is Your AI, the address has none.
+  server = serveOnboarding("cloud-member", { user: { step: 12 } });
+  const view = open("/onboarding");
+  await onStep(view, "apps");
+});
+
 test("somebody who finished, whose runs have no AI on Cloud, has only Your AI, and Continue goes where they were headed", async () => {
   server = serveOnboarding("cloud-member", {
     user: { step: 15, completedAt: "2026-11-01T00:00:00Z" },

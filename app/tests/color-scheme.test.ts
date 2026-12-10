@@ -41,7 +41,6 @@ for (const file of sourceFiles()) {
 const NOT_YET_ON_THE_SCHEME = new Set([
   "components/component-preview.tsx",
   "components/computer/computer-view.tsx",
-  "components/onboarding/organization-flow.tsx",
 ]);
 
 describe("one color scheme", () => {

@@ -1,7 +1,13 @@
-import { motion, useReducedMotionConfig } from "motion/react";
+import {
+  MotionConfig,
+  MotionConfigContext,
+  motion,
+  useReducedMotionConfig,
+} from "motion/react";
 import {
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -21,6 +27,16 @@ export function Stage({
 }) {
   return (
     <div className="grid min-h-dvh w-full overflow-y-auto px-4 py-10 sm:px-6">
+      {/*
+       * OpenBot Desktop on macOS draws its title bar over the page and marks this strip as where a
+       * press moves the window (`OVERLAY_TITLE_BAR_PAGE` in desktop/src-tauri/src/main.rs). Empty,
+       * and drawn only under that title bar, so it never covers anything to press.
+       */}
+      <div
+        aria-hidden
+        className="fixed inset-x-0 top-0 z-10 hidden h-10 in-data-[desktop-titlebar=overlay]:block"
+        data-desktop-drag=""
+      />
       <div
         className={cn(
           "mx-auto my-auto w-full",
@@ -91,3 +107,19 @@ export function Reveal({
 }
 
 const REVEAL_MS = 400;
+
+/**
+ * THE SYSTEM'S REDUCE MOTION, FOR EVERY ONBOARDING PAGE. Motion ignores it unless told to
+ * (`reducedMotion` is "never" by default), so the onboarding and terms pages follow it here: the
+ * words come in at once and nothing waits. A choice made above, as tests make with "always", stands.
+ */
+export function FollowSystemMotion({ children }: { children: ReactNode }) {
+  const { reducedMotion } = useContext(MotionConfigContext);
+  return (
+    <MotionConfig
+      reducedMotion={reducedMotion === "never" ? "user" : reducedMotion}
+    >
+      {children}
+    </MotionConfig>
+  );
+}
