@@ -907,7 +907,11 @@ export function ConversationView({
 
   return (
     // The whole conversation takes a dropped file, as the box does (`dropArea`).
-    <div className="flex flex-col flex-1 min-h-0" ref={dropArea}>
+    <div
+      className="flex flex-col flex-1 min-h-0"
+      data-slot="conversation"
+      ref={dropArea}
+    >
       <div className="flex flex-1 min-h-0">
         {/*
          * The commands and their names as one string, rather than the option objects.

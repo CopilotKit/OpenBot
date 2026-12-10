@@ -111,14 +111,11 @@ async function paste(page: Page, files: Payload[], text = "") {
 }
 
 /**
- * Files dragged in and let go at a point on the page, as the browser delivers a drop: `dragenter`,
- * `dragover` and `drop` on whatever is under that point, carrying the files.
+ * Files dragged in and let go on an element, as the browser delivers a drop: `dragenter`,
+ * `dragover` and `drop` on it, carrying the files. Named by selector rather than by a point, which
+ * WebKit answers with nothing for a point scrolled out of view.
  */
-async function drop(
-  page: Page,
-  at: { x: number; y: number } | { on: string },
-  files: Payload[],
-) {
+async function drop(page: Page, at: { on: string }, files: Payload[]) {
   return page.evaluate(
     ({ at, files }) => {
       const data = new DataTransfer();
@@ -130,18 +127,14 @@ async function drop(
             { type: file.type },
           ),
         );
-      const target =
-        "on" in at
-          ? document.querySelector(at.on)
-          : document.elementFromPoint(at.x, at.y);
-      if (!target) throw new Error("nothing there");
+      const target = document.querySelector(at.on);
+      if (!target) throw new Error(`nothing at ${at.on}`);
       let accepted = false;
       for (const type of ["dragenter", "dragover", "drop"]) {
         const event = new DragEvent(type, {
           dataTransfer: data,
           bubbles: true,
           cancelable: true,
-          ...("on" in at ? {} : { clientX: at.x, clientY: at.y }),
         });
         target.dispatchEvent(event);
         if (type === "dragover") accepted = event.defaultPrevented;
@@ -153,13 +146,6 @@ async function drop(
     },
     { at, files },
   );
-}
-
-/** The point at the middle of what the locator finds. */
-async function middleOf(page: Page, selector: string) {
-  const area = await page.locator(selector).first().boundingBox();
-  if (!area) throw new Error(`no ${selector}`);
-  return { x: area.x + area.width / 2, y: area.y + area.height / 2 };
 }
 
 const tile = (page: Page, name: string) =>
@@ -243,7 +229,7 @@ describe.skipIf(!asked)("every way of adding a file to a message", () => {
         await shoot(page, `1-pasted-${engine}`);
 
         // Files let go over the conversation above the box.
-        const above = { x: 800, y: 260 };
+        const above = { on: '[data-slot="conversation"] > :first-child' };
         const dropped = await drop(page, above, [
           png("whiteboard.png"),
           pdf("contract.pdf"),
@@ -255,10 +241,7 @@ describe.skipIf(!asked)("every way of adding a file to a message", () => {
         // A file let go on the box itself.
         const onBox = await drop(
           page,
-          await middleOf(
-            page,
-            '[contenteditable="true"][aria-label="Message"]',
-          ),
+          { on: '[contenteditable="true"][aria-label="Message"]' },
           [csv("north.csv")],
         );
         expect(onBox.inBox).toBe(true);
