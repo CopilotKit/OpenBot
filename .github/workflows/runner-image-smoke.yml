@@ -110,7 +110,12 @@ jobs:
             "$RUNNER_LABEL" "${ImageOS:-unknown}" "${ImageVersion:-unknown}" "$tools" "$steps" \
             > "$RUNNER_TEMP/record/$RUNNER_LABEL.json"
           cat "$RUNNER_TEMP/record/$RUNNER_LABEL.json"
+      # Diagnostic (scripts/ci-diagnostic-steps.test.ts): the leg's record for the report. A failed
+      # upload warns; the leg's result is its checks above, never the upload.
       - if: always()
+        continue-on-error: true
+        env:
+          CI_STEP: diagnostic
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runner-image-${{ matrix.runner }}
@@ -133,7 +138,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      # Diagnostic (scripts/ci-diagnostic-steps.test.ts): the artifact service can miss an artifact
+      # for a while after it was uploaded, so the read is tried once more, then left to a warning. A
+      # leg with no record is still reported: the report goes on with what it has.
+      - id: records
+        continue-on-error: true
+        env:
+          CI_STEP: diagnostic
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: runner-image-*
+          path: ${{ runner.temp }}/records
+          merge-multiple: true
+      - name: Read the records again
+        if: steps.records.outcome == 'failure'
+        continue-on-error: true
+        env:
+          CI_STEP: diagnostic
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: runner-image-*
           path: ${{ runner.temp }}/records
