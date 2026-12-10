@@ -45,6 +45,11 @@ function stopRun(runId: string, runs: FakeRun[]) {
   return fake.bash(step?.run ?? "", { ...env, EVERY: "0" }, runs);
 }
 
+// THROWAWAY: fails on purpose, to prove the stop live. Never merge.
+test("a deliberate failure for the stop's live proof", () => {
+  expect("this fails on purpose").toBe("so the stop is seen live");
+});
+
 describe("Stop a run cancels the run once the failed job has ended, recorded as failed", () => {
   test("the failed job ends as failed, the others as cancelled, and nothing cancelled is a failure", () => {
     const after = stopRun(String(OWN), [ownRun(fake, "ci.yml", 3)]);
