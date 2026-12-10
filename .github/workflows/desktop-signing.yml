@@ -138,9 +138,18 @@ jobs:
         with:
           bun-version: 1.4.3
           no-cache: true
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        with:
-          toolchain: stable
+      # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
+      # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
+      - name: Rust stable
+        shell: bash
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: "1"
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
       # Go builds the 1Password helper (desktop/scripts/onepassword-helper.ts) with CGO_ENABLED=0, so
       # no C compiler. The same release as Desktop macOS signing, and no cache, by the rule above.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

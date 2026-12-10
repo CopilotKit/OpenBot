@@ -327,12 +327,20 @@ export const PROVIDERS: readonly Provider[] = [
  */
 export const NOT_CHECKED: readonly { baseUrl: string; why: string }[] = [
   {
+    baseUrl: "https://openrouter.ai/api/v1",
+    why: "OpenRouter is a gateway in front of many providers, not a provider's own listing",
+  },
+  {
     baseUrl: "https://api.trustedrouter.com/v1",
     why: "TrustedRouter is a gateway in front of many providers, not a provider's own listing",
   },
   {
     baseUrl: "https://proxyless-api.privatemode.ai/v1",
     why: "Privatemode AI's model list needs a key",
+  },
+  {
+    baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+    why: "Amazon Bedrock lists models per account and AWS Region, and only with the account's own key",
   },
 ];
 
@@ -857,6 +865,7 @@ async function prepare(harness: Harness, tag: string) {
 export const PYTHON_CLIENTS = [
   "claude-agent-sdk",
   "ag-ui-claude-sdk",
+  "ag-ui-crewai",
   "openai",
   "anthropic",
   "litellm",

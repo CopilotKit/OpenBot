@@ -55,6 +55,7 @@ test("startup closes updater pipes while its background services remain live", a
     "start.sh",
     "require-bash.sh",
     "processes.sh",
+    "stack-own.sh",
     "server-env.ts",
   ])
     await writeFile(

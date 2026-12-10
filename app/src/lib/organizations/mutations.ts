@@ -129,23 +129,32 @@ export function switchOrganizationMutationOptions(
     mutationFn: (organizationId: string) => workIn(organizationId),
     onSuccess: async (_done, organizationId) => {
       await leave();
-      setCurrentOrganization(organizationId);
-      // The server works in it now: the list says so at once, and is read again behind the screen.
-      queryClient.setQueryData<OwnOrganizations | null>(
-        organizationKeys.mine(),
-        (mine) =>
-          mine && {
-            ...mine,
-            currentId: organizationId,
-            organizations: mine.organizations.map((one) => ({
-              ...one,
-              active: one.id === organizationId,
-            })),
-          },
-      );
-      refreshOrganizations(queryClient);
+      changeOver(queryClient, organizationId);
     },
   });
+}
+
+/**
+ * The app works in `organizationId` from now on, once the server does (`workIn`): everything held
+ * for the old one is dropped (query-client.ts), and the list says so at once and is read again
+ * behind the screen. A switch, and a link that names another of the person's organizations
+ * (link-organization.ts), both change over here.
+ */
+export function changeOver(queryClient: QueryClient, organizationId: string) {
+  setCurrentOrganization(organizationId);
+  queryClient.setQueryData<OwnOrganizations | null>(
+    organizationKeys.mine(),
+    (mine) =>
+      mine && {
+        ...mine,
+        currentId: organizationId,
+        organizations: mine.organizations.map((one) => ({
+          ...one,
+          active: one.id === organizationId,
+        })),
+      },
+  );
+  refreshOrganizations(queryClient);
 }
 
 /**

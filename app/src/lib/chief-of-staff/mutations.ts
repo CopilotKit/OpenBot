@@ -4,11 +4,13 @@ import {
   setUpChiefOfStaff,
   updateChiefOfStaffCoverage,
   updateChiefOfStaffInstructions,
+  updateChiefOfStaffSchedule,
 } from "@/lib/api/generated/chief-of-staff/chief-of-staff";
 import type { ChiefOfStaffCoverageChange } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { channelKeys } from "@/lib/channels/queries";
 import { inBackground } from "@/lib/in-background";
+import { proactiveKeys } from "@/lib/proactive";
 import {
   type ChiefOfStaffAnswer,
   type CoveredBot,
@@ -26,34 +28,79 @@ export type CoverageChange = ChiefOfStaffCoverageChange;
 /** A fresh key for each write a person asks for. */
 const once = () => ({ "Idempotency-Key": idempotencyKey() });
 
-/** Everything about the Chief of Staff, read again behind the screen: the write does not wait. */
+/**
+ * Everything about the Chief of Staff, read again behind the screen: the write does not wait. The
+ * person's check-ins too: which follow the Chief of Staff, and when each runs next, change with it.
+ */
 const refresh = (queryClient: QueryClient) =>
   inBackground(
     queryClient.invalidateQueries({ queryKey: chiefOfStaffKeys.all }),
+    queryClient.invalidateQueries({ queryKey: proactiveKeys.settings }),
   );
+
+/** The Chief of Staff's schedule when nobody chose one: every hour. */
+export const EVERY_HOUR = 60;
+
+/**
+ * What Set up sends: the coverage changes, and how often it looks. Every hour is what the server does
+ * when none is sent, so only another choice is sent.
+ */
+export type SetUpInput = {
+  coverage: CoverageChange[];
+  intervalMinutes: number;
+};
 
 /**
  * Set up the person's Chief of Staff: every Bot they use covered and reporting to it, except the
- * changes sent. The answer is the Chief of Staff, whose conversation the first look runs in, live; the
- * screen opens it on success (`chiefOfStaff.conversationId`). That conversation is new, so the
- * sidebar's list is read again too.
+ * changes sent, on the schedule chosen. The answer is the Chief of Staff, whose conversation the first
+ * look runs in, live; the screen opens it on success (`chiefOfStaff.conversationId`). That
+ * conversation is new, so the sidebar's list is read again too.
  */
 export const setUpChiefOfStaffMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
-    mutationFn: (coverage: CoverageChange[]): Promise<ChiefOfStaffAnswer> =>
+    mutationFn: ({
+      coverage,
+      intervalMinutes,
+    }: SetUpInput): Promise<ChiefOfStaffAnswer> =>
       setUpChiefOfStaff(
         organizationId(),
         ME,
         once(),
-        coverage.length > 0 ? { coverage } : {},
+        {
+          ...(coverage.length > 0 ? { coverage } : {}),
+          ...(intervalMinutes !== EVERY_HOUR ? { intervalMinutes } : {}),
+        },
         { fallback: "Couldn't set up your Chief of Staff. Try again." },
       ),
     onSuccess: (state) => {
       queryClient.setQueryData(chiefOfStaffKeys.state, state);
+      refresh(queryClient);
       inBackground(
-        queryClient.invalidateQueries({ queryKey: chiefOfStaffKeys.all }),
         queryClient.invalidateQueries({ queryKey: channelKeys.list() }),
       );
+    },
+  });
+
+/**
+ * Change how often the Chief of Staff looks. The Bots that report to it look on this schedule too, so
+ * their check-ins' next run changes with it: those are read again behind the screen. The answer is
+ * the Chief of Staff on its new schedule.
+ */
+export const updateChiefOfStaffScheduleMutationOptions = (
+  queryClient: QueryClient,
+) =>
+  mutationOptions({
+    mutationFn: (intervalMinutes: number): Promise<ChiefOfStaffAnswer> =>
+      updateChiefOfStaffSchedule(
+        organizationId(),
+        ME,
+        { intervalMinutes },
+        once(),
+        { fallback: "Couldn't change how often it looks. Try again." },
+      ),
+    onSuccess: (state) => {
+      queryClient.setQueryData(chiefOfStaffKeys.state, state);
+      refresh(queryClient);
     },
   });
 
@@ -87,7 +134,9 @@ const INSTRUCTIONS_FALLBACK = "Couldn't save the instructions. Try again.";
 const withInstructions =
   (queryClient: QueryClient) => (instructions: Instructions) => {
     queryClient.setQueryData(chiefOfStaffKeys.instructions, instructions);
-    refresh(queryClient);
+    inBackground(
+      queryClient.invalidateQueries({ queryKey: chiefOfStaffKeys.all }),
+    );
   };
 
 /** Save new instructions, as a new version in the history. */

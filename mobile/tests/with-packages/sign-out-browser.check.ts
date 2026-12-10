@@ -33,6 +33,7 @@ const publishEndSession = process.env.OPENBOT_TEST_NO_END_SESSION !== "1";
 const hosted = publishEndSession;
 
 const server = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(request) {
     const url = new URL(request.url);

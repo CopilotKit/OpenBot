@@ -28,6 +28,7 @@
  * something, or a press be refused, it is this calm sentence, never "Couldn't load" in red.
  */
 import type { ReactNode } from "react";
+import { statusFill } from "@/components/ui/status-tint";
 import { ClientError } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
@@ -114,7 +115,7 @@ export function FailureNotice({
         "rounded-md border px-3 py-2 text-sm",
         held
           ? "border-border bg-muted/40 text-muted-foreground"
-          : "border-destructive/40 bg-destructive/10",
+          : ["border-destructive/40", statusFill.destructive],
         className,
       )}
       data-held={held ? "" : undefined}

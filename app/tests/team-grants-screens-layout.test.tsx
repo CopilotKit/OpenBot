@@ -751,7 +751,7 @@ const groupPolicyRow = (page: Page) =>
   page.getByRole("button", { name: new RegExp(`^Group: ${GROUP}`) });
 const teamsRow = (page: Page) => page.getByRole("button", { name: /^Teams/ });
 const sharedSwitch = (page: Page) =>
-  page.getByRole("switch", { name: "Let Helpdesk call create_issue" });
+  page.getByRole("switch", { name: "Let Helpdesk call Create issue" });
 
 const SCREENS: Screen[] = [
   {

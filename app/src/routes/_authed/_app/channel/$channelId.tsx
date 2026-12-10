@@ -44,6 +44,7 @@ import {
 import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
 import { useNoBotComputers } from "@/lib/deployment/queries";
 import { useConnectionLost } from "@/lib/desktop/connection-lost";
+import { useOpensFromHere } from "@/lib/history-trail";
 import { loadFailure } from "@/lib/load-failure";
 import { EASE_OUT } from "@/lib/motion";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
@@ -104,6 +105,7 @@ function RouteComponent() {
         )?.name
       : undefined;
   const navigate = Route.useNavigate();
+  const opensFromHere = useOpensFromHere();
   const isSettingsOpen = settings === true;
   const prefersReducedMotion = useReducedMotion();
   // The heading eases in only when its name arrives after the conversation opened (a cold load).
@@ -189,186 +191,193 @@ function RouteComponent() {
 
   return (
     <CanvasContext.Provider value={canvasControls}>
-      <DetailPanel
-        onClose={() => show(null)}
-        open={
-          isShowingArtifact ||
-          isShowingCanvas ||
-          ((isSettingsOpen || isWatching || isShowingDetails) &&
-            agentId !== undefined)
-        }
-        detailWidth={
-          isShowingArtifact || isShowingCanvas
-            ? ARTIFACT_PANEL_WIDTH
-            : isWatching
-              ? SCREEN_PANEL_WIDTH
-              : undefined
-        }
-        onRoomChange={(room) =>
-          setComputerFits(detailFitsBeside(room, SCREEN_PANEL_WIDTH))
-        }
-        title={
-          isShowingArtifact ? (
-            <ArtifactPanelTitle artifactId={artifact} />
-          ) : isShowingCanvas ? (
-            <CanvasTitle threadId={threadId} />
-          ) : isWatching ? (
-            "Computer"
-          ) : isShowingDetails ? (
-            "Task details"
-          ) : undefined
-        }
-        waiting={
-          channel.data ? (
-            <ConversationApprovals threadId={channel.data.threadId} />
-          ) : null
-        }
-        detail={
-          isShowingArtifact ? (
-            <ArtifactPanelViewer
-              artifactId={artifact}
-              onVersionChange={(next) =>
-                navigate({
-                  search: (previous) => ({
-                    ...previous,
-                    artifactVersion: next,
-                  }),
-                  replace: true,
-                })
-              }
-              version={artifactVersion}
-            />
-          ) : isShowingCanvas ? (
-            <CanvasPanel threadId={threadId} />
-          ) : agentId === undefined ? null : isShowingDetails && task ? (
-            <TaskDetails task={task} />
-          ) : isWatching ? (
-            // Manual watch remains active even when there is no current browser action.
-            <ComputerViewPanel agentId={agentId} name={channel?.data?.name} />
-          ) : (
-            <AgentProfile
-              agentId={agentId}
-              footer={
-                channel.data ? (
-                  <ConversationActions
-                    channelId={channelId}
-                    leave={() => navigate({ to: "/" })}
+      {/*
+       * A page opened by a press in here (a card, a reply's menu, a notice, the Bot's panel) goes
+       * back to this conversation (lib/history-trail.ts). `contents`: no box, so no layout.
+       */}
+      <div className="contents" onClickCapture={opensFromHere}>
+        <DetailPanel
+          onClose={() => show(null)}
+          open={
+            isShowingArtifact ||
+            isShowingCanvas ||
+            ((isSettingsOpen || isWatching || isShowingDetails) &&
+              agentId !== undefined)
+          }
+          detailWidth={
+            isShowingArtifact || isShowingCanvas
+              ? ARTIFACT_PANEL_WIDTH
+              : isWatching
+                ? SCREEN_PANEL_WIDTH
+                : undefined
+          }
+          onRoomChange={(room) =>
+            setComputerFits(detailFitsBeside(room, SCREEN_PANEL_WIDTH))
+          }
+          title={
+            isShowingArtifact ? (
+              <ArtifactPanelTitle artifactId={artifact} />
+            ) : isShowingCanvas ? (
+              <CanvasTitle threadId={threadId} />
+            ) : isWatching ? (
+              "Computer"
+            ) : isShowingDetails ? (
+              "Task details"
+            ) : undefined
+          }
+          waiting={
+            channel.data ? (
+              <ConversationApprovals threadId={channel.data.threadId} />
+            ) : null
+          }
+          detail={
+            isShowingArtifact ? (
+              <ArtifactPanelViewer
+                artifactId={artifact}
+                onVersionChange={(next) =>
+                  navigate({
+                    search: (previous) => ({
+                      ...previous,
+                      artifactVersion: next,
+                    }),
+                    replace: true,
+                  })
+                }
+                version={artifactVersion}
+              />
+            ) : isShowingCanvas ? (
+              <CanvasPanel threadId={threadId} />
+            ) : agentId === undefined ? null : isShowingDetails && task ? (
+              <TaskDetails task={task} />
+            ) : isWatching ? (
+              // Manual watch remains active even when there is no current browser action.
+              <ComputerViewPanel agentId={agentId} name={channel?.data?.name} />
+            ) : (
+              <AgentProfile
+                agentId={agentId}
+                footer={
+                  channel.data ? (
+                    <ConversationActions
+                      botIds={channel.data.agentIds}
+                      channelId={channelId}
+                      leave={() => navigate({ to: "/" })}
+                    />
+                  ) : null
+                }
+              />
+            )
+          }
+        >
+          <div className="flex flex-col">
+            <div
+              // A container, so what sits beside the name can give way to it when the header is narrow.
+              className="@container/conversation-header min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2"
+              data-slot="conversation-header"
+            >
+              {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
+              <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                <SidebarToggle />
+                <motion.div
+                  animate={{ opacity: 1 }}
+                  className="shrink-0"
+                  initial={headingEnters ? { opacity: 0 } : false}
+                  key={`avatar:${named?.name ?? channelId}`}
+                  transition={{
+                    duration: HEADING_ENTRANCE_SECONDS,
+                    ease: EASE_OUT,
+                  }}
+                >
+                  <ChannelAvatar
+                    participantIds={named?.agentIds ?? []}
+                    size={22}
                   />
-                ) : null
-              }
-            />
-          )
-        }
-      >
-        <div className="flex flex-col">
-          <div
-            // A container, so what sits beside the name can give way to it when the header is narrow.
-            className="@container/conversation-header min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2"
-            data-slot="conversation-header"
-          >
-            {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
-            <div className="flex min-w-0 flex-1 items-center gap-1.5">
-              <SidebarToggle />
-              <motion.div
-                animate={{ opacity: 1 }}
-                className="shrink-0"
-                initial={headingEnters ? { opacity: 0 } : false}
-                key={`avatar:${named?.name ?? channelId}`}
-                transition={{
-                  duration: HEADING_ENTRANCE_SECONDS,
-                  ease: EASE_OUT,
-                }}
-              >
-                <ChannelAvatar
-                  participantIds={named?.agentIds ?? []}
-                  size={22}
+                </motion.div>
+                <motion.span
+                  animate={
+                    prefersReducedMotion
+                      ? { opacity: 1 }
+                      : { opacity: 1, transform: "translateY(0px)" }
+                  }
+                  className="min-w-0 text-sm tracking-tight truncate"
+                  title={named?.name}
+                  initial={
+                    !headingEnters
+                      ? false
+                      : prefersReducedMotion
+                        ? { opacity: 0 }
+                        : { opacity: 0, transform: HEADING_ENTRANCE_OFFSET }
+                  }
+                  key={`name:${named?.name ?? channelId}`}
+                  transition={{
+                    duration: HEADING_ENTRANCE_SECONDS,
+                    ease: EASE_OUT,
+                  }}
+                >
+                  {/* Nothing while it loads, unless the list names it; one that could not load is still a conversation. */}
+                  {named?.name ?? (channel.error ? "Conversation" : null)}
+                </motion.span>
+                {/* Where it came from, for a conversation imported from another assistant. */}
+                {channel.data?.importedFrom ? (
+                  <ImportedFromBadge importedFrom={channel.data.importedFrom} />
+                ) : null}
+              </div>
+              <div className="flex shrink-0 flex-row gap-1.5">
+                {task ? (
+                  <Button
+                    aria-label="Task details"
+                    aria-pressed={isShowingDetails}
+                    className={isShowingDetails ? "bg-foreground/5" : undefined}
+                    onClick={() => show(isShowingDetails ? null : "details")}
+                    variant="ghost"
+                    size="icon"
+                  >
+                    <IconListDetails className="size-4.5" />
+                  </Button>
+                ) : null}
+                <CanvasButton
+                  threadId={threadId}
+                  open={isShowingCanvas}
+                  onOpenChange={(open) => show(open ? "canvas" : null)}
                 />
-              </motion.div>
-              <motion.span
-                animate={
-                  prefersReducedMotion
-                    ? { opacity: 1 }
-                    : { opacity: 1, transform: "translateY(0px)" }
-                }
-                className="min-w-0 text-sm tracking-tight truncate"
-                title={named?.name}
-                initial={
-                  !headingEnters
-                    ? false
-                    : prefersReducedMotion
-                      ? { opacity: 0 }
-                      : { opacity: 0, transform: HEADING_ENTRANCE_OFFSET }
-                }
-                key={`name:${named?.name ?? channelId}`}
-                transition={{
-                  duration: HEADING_ENTRANCE_SECONDS,
-                  ease: EASE_OUT,
-                }}
-              >
-                {/* Nothing while it loads, unless the list names it; one that could not load is still a conversation. */}
-                {named?.name ?? (channel.error ? "Conversation" : null)}
-              </motion.span>
-              {/* Where it came from, for a conversation imported from another assistant. */}
-              {channel.data?.importedFrom ? (
-                <ImportedFromBadge importedFrom={channel.data.importedFrom} />
-              ) : null}
-            </div>
-            <div className="flex shrink-0 flex-row gap-1.5">
-              {task ? (
+                <ComputerChatControls
+                  computerId={agentId}
+                  noComputers={noComputers}
+                  fitsBeside={computerFits}
+                  open={isWatching}
+                  onOpenChange={(open) => show(open ? "watch" : null)}
+                />
                 <Button
-                  aria-label="Task details"
-                  aria-pressed={isShowingDetails}
-                  className={isShowingDetails ? "bg-foreground/5" : undefined}
-                  onClick={() => show(isShowingDetails ? null : "details")}
+                  aria-label="This conversation's Bot"
+                  aria-pressed={isSettingsOpen}
+                  className={isSettingsOpen ? "bg-foreground/5" : undefined}
+                  disabled={agentId === undefined}
+                  onClick={() => show(isSettingsOpen ? null : "settings")}
                   variant="ghost"
                   size="icon"
                 >
-                  <IconListDetails className="size-4.5" />
+                  <IconSettings className="size-4.5" />
                 </Button>
-              ) : null}
-              <CanvasButton
-                threadId={threadId}
-                open={isShowingCanvas}
-                onOpenChange={(open) => show(open ? "canvas" : null)}
-              />
-              <ComputerChatControls
-                computerId={agentId}
-                noComputers={noComputers}
-                fitsBeside={computerFits}
-                open={isWatching}
-                onOpenChange={(open) => show(open ? "watch" : null)}
-              />
-              <Button
-                aria-label="This conversation's Bot"
-                aria-pressed={isSettingsOpen}
-                className={isSettingsOpen ? "bg-foreground/5" : undefined}
-                disabled={agentId === undefined}
-                onClick={() => show(isSettingsOpen ? null : "settings")}
-                variant="ghost"
-                size="icon"
-              >
-                <IconSettings className="size-4.5" />
-              </Button>
+              </div>
             </div>
           </div>
-        </div>
-        {agentId && channel.data?.agentIds.length === 1 ? (
-          <BotPausedBanner agentId={agentId} />
-        ) : null}
-        <ChannelBody
-          channel={channel.data}
-          isPending={channel.isPending}
-          waitingForOpenBot={lost}
-          failure={
-            channel.error
-              ? loadFailure(
-                  channel.error,
-                  conversationLoadFailure(channel.error, organization),
-                )
-              : null
-          }
-        />
-      </DetailPanel>
+          {agentId && channel.data?.agentIds.length === 1 ? (
+            <BotPausedBanner agentId={agentId} />
+          ) : null}
+          <ChannelBody
+            channel={channel.data}
+            isPending={channel.isPending}
+            waitingForOpenBot={lost}
+            failure={
+              channel.error
+                ? loadFailure(
+                    channel.error,
+                    conversationLoadFailure(channel.error, organization),
+                  )
+                : null
+            }
+          />
+        </DetailPanel>
+      </div>
     </CanvasContext.Provider>
   );
 }

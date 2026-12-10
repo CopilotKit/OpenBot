@@ -840,6 +840,91 @@ describe.skipIf(!asked)("Send paints at once", () => {
     }, 60_000);
 
   /*
+   * TYPING GOES ON WHILE THE CONVERSATION IS MADE. Sent from home, the "Picking a Bot" placeholder
+   * stands in for the conversation while OpenBot picks the Bot and makes it; sent from a new
+   * conversation, that screen stays up for the same moment. Its box used to be switched off on the
+   * placeholder (anything typed there was lost) and, on a new conversation, to drop what was typed
+   * with the screen. Now the caret stays in the box, as ChatGPT keeps it, and what is typed and
+   * attached there is in the conversation's box once it opens, unsent until the person sends it.
+   */
+  const FOLLOW_UP = "Also the tide at Dover";
+  const startingFrom = [
+    { name: "home", path: "/", placeholder: true },
+    { name: "a new conversation", path: "/channel/new", placeholder: false },
+  ];
+  for (const engine of engines)
+    for (const from of startingFrom)
+      test(`sent from ${from.name}, what is typed and attached while the conversation is made is in its box, unsent, in ${engine}`, async () => {
+        reset();
+        const page = await open(engine, from.path);
+        const slug = from.name.replaceAll(" ", "-");
+        try {
+          await still(page);
+          const box = () => page.getByRole("textbox", { name: "Message" });
+          const madeBefore = made;
+          await box().click();
+          await page.keyboard.type(QUESTION);
+          await page.keyboard.press("Enter");
+          if (from.placeholder) {
+            await page.waitForURL(/\/start\//, { waitUntil: "commit" });
+            await page.getByText("Picking a Bot").waitFor();
+          } else {
+            await page.getByText(QUESTION).first().waitFor();
+          }
+          // No click: the caret came with the message, so typing simply carries on.
+          await page.keyboard.type(FOLLOW_UP);
+          await page
+            .locator('input[type="file"]')
+            .first()
+            .setInputFiles(
+              {
+                name: FILE_NAME,
+                mimeType: "text/csv",
+                buffer: Buffer.from("day,high\nmon,4.2\n"),
+              },
+              { timeout: 2_000 },
+            )
+            // A box that takes no files has no input to set; the strip is asserted below.
+            .catch(() => undefined);
+          await shoot(page, `keep-typing-${slug}-1-while-made-${engine}`);
+          // Still being made: the Bot has not been picked yet.
+          expect(made).toBe(madeBefore);
+          if (from.placeholder) expect(page.url()).toContain("/start/");
+          expect((await box().innerText()).trim()).toBe(FOLLOW_UP);
+          await page.locator("form").getByText(FILE_NAME).waitFor();
+
+          await page.waitForURL(/\/channel\/conversation-/);
+          // In the conversation's box, with the file, and the caret still there.
+          await page.waitForFunction(
+            (words) =>
+              [...document.querySelectorAll('[role="textbox"]')].some(
+                (one) => one.textContent?.trim() === words,
+              ),
+            FOLLOW_UP,
+          );
+          await page.locator("form").getByText(FILE_NAME).waitFor();
+          expect(
+            await box().evaluate(
+              (element) =>
+                element === document.activeElement ||
+                element.contains(document.activeElement),
+            ),
+          ).toBe(true);
+          // The first message is answered, and the follow-up waits in the box: nothing sent it.
+          const column = page.locator('[role="log"], [data-transcript-column]');
+          await column.getByText(ANSWER).first().waitFor({ timeout: 30_000 });
+          await shoot(page, `keep-typing-${slug}-2-opened-${engine}`);
+          expect(await column.getByText(FOLLOW_UP).count()).toBe(0);
+          expect((await box().innerText()).trim()).toBe(FOLLOW_UP);
+          // Sent when the person sends it.
+          await page.keyboard.press("Enter");
+          await column.getByText(FOLLOW_UP).first().waitFor();
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+  /*
    * A group message the server refuses is drawn while it goes, then taken off: nothing stays on
    * screen as if the Bots had it. Its words go back in the box with why above it, and Send again
    * sends it.

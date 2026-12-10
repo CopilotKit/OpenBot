@@ -356,6 +356,51 @@ test("memory reads as the Memory page, and a change shows the fact, its old word
   expect(source?.getByText("Reading now")).toBeTruthy();
 });
 
+test("bringing memory over: the prompt with its Copy button, each memory waiting marked new or known, then what was added as Memory lists it", async () => {
+  const view = scene("bring-over");
+  const waiting = within(
+    await view.findByRole("region", { name: "Waiting for your approval" }),
+  );
+  // Every memory the answer holds, each marked, and the instructions it adds.
+  const proposal = view.container.querySelector<HTMLElement>(
+    "[data-bring-over=proposal]",
+  );
+  expect(proposal).toBeTruthy();
+  expect(proposal?.querySelectorAll("[data-memory]").length).toBe(5);
+  expect(proposal?.querySelectorAll("[data-instruction]").length).toBe(2);
+  expect(
+    waiting.getByText(
+      "I'm planning the Q1 carrier review, due on 14 February.",
+    ),
+  ).toBeTruthy();
+
+  await view.findByText("Memory brought over");
+  const [prompt, done] = cardsOf(view.container);
+  // The prompt, word for word, and the button that copies it.
+  const promptCard = within(prompt as HTMLElement);
+  expect(
+    promptCard.getByRole("figure", { name: "The memory prompt" }).textContent,
+  ).toContain("I'm moving to another assistant");
+  expect(
+    promptCard.getByRole("button", { name: "Copy the prompt" }),
+  ).toBeTruthy();
+  expect(
+    promptCard
+      .getByText("Open Bring memory from another assistant")
+      .closest("a")
+      ?.getAttribute("href"),
+  ).toBe("/memory/import");
+  // What was added: each memory as Memory lists it, and the link to Memory.
+  const added = within(done as HTMLElement);
+  expect(
+    done?.querySelectorAll("[data-bring-over=result] [data-memory]").length,
+  ).toBe(4);
+  expect(added.getByRole("status").textContent).toContain("4 new");
+  expect(
+    added.getByText("Open Memory").closest("a")?.getAttribute("href"),
+  ).toBe("/memory");
+});
+
 test("a call still running says what it is about, and a card drawn again from history is the same card", async () => {
   const running: Turn[] = [
     {

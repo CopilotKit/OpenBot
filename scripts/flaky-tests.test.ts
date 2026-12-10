@@ -67,6 +67,7 @@ let rateLimited = false;
 
 beforeAll(() => {
   server = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     fetch(request) {
       requests += 1;
@@ -502,6 +503,7 @@ describe("the watch of one finished run makes a bounded number of requests", () 
 
   beforeAll(() => {
     fake = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       async fetch(request) {
         const url = new URL(request.url);

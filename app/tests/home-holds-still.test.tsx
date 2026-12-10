@@ -55,6 +55,8 @@ const ORIGIN = "http://openbot.test";
 const ORGANIZATION = "/api/v2/organizations/default";
 const BOTS = `${ORGANIZATION}/bots`;
 const CONVERSATIONS = `${ORGANIZATION}/conversations`;
+/** Several Bots' grants read together (readBotGrants). */
+const BOT_GRANTS_READ = `${ORGANIZATION}/bot-grants/read`;
 const THEMES = ["light", "dark"] as const;
 type Theme = (typeof THEMES)[number];
 
@@ -261,20 +263,27 @@ async function answer(route: Route, trail: Trail) {
     trail.conversations = true;
     return;
   }
+  // Every Bot's skills, read together (readBotGrants): the Bot's, for the one Bot home lists.
   if (
     trail.skills &&
-    route.request().method() === "GET" &&
-    path === `${BOTS}/${bot.id}/grants`
+    route.request().method() === "POST" &&
+    path === BOT_GRANTS_READ
   ) {
     await route.fulfill({
       json: {
-        grants: SKILLS.map((skill) => ({
-          id: `grant-${skill.slug}`,
-          kind: "skill",
-          ref: skill.slug,
-          skill,
-        })),
-        nextCursor: null,
+        bots: [
+          {
+            botId: bot.id,
+            grants: SKILLS.map((skill) => ({
+              id: `skill:${skill.slug}`,
+              kind: "skill",
+              ref: skill.slug,
+              action: null,
+              skill,
+            })),
+            nextCursor: null,
+          },
+        ],
       },
     });
     return;

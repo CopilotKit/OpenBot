@@ -58,6 +58,8 @@ const routine = (overrides: Partial<RoutineRecord> = {}): RoutineRecord => ({
 const bot = (id: string, name: string) => ({ id, name, avatarSeed: id });
 
 let writes: string[] = [];
+/** Each read of Bots by id (readBots): the ids it named. */
+let readsById: string[][] = [];
 
 function serving({
   shown = [] as unknown[],
@@ -65,16 +67,27 @@ function serving({
   routines = [] as unknown[],
   routinesFail = false,
   botsFail = false,
+  readable = [] as { id: string; name: string }[],
 }: {
   shown?: unknown[];
   hidden?: unknown[];
   routines?: unknown[];
   routinesFail?: boolean;
   botsFail?: boolean;
+  /** Bots no list has that the person can still read by id (readBots): shared with them. */
+  readable?: { id: string; name: string }[];
 } = {}) {
   writes = [];
+  readsById = [];
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const method = init?.method ?? "GET";
+    if (method === "POST" && pathOf(input) === `${BOTS_PATH}/read`) {
+      const { ids } = JSON.parse(String(init?.body)) as { ids: string[] };
+      readsById.push(ids);
+      return Response.json({
+        bots: readable.filter((each) => ids.includes(each.id)),
+      });
+    }
     if (method !== "GET") {
       writes.push(`${method} ${pathOf(input)}`);
       return Response.json({});
@@ -148,6 +161,29 @@ test("the groups follow the shown Bots' order, a hidden Bot's group last", async
   const atlas = view.getByRole("region", { name: "Atlas" });
   expect(atlas.textContent).toContain("Atlas's one");
   expect(atlas.textContent).not.toContain("Juno's one");
+});
+
+test("the Bots no list has are named from one read of them all, never one request a Bot", async () => {
+  serving({
+    shown: [bot("atlas", "Atlas")],
+    routines: [
+      routine({ id: "r-atlas", botId: "atlas", title: "Atlas's one" }),
+      routine({ id: "r-iris", botId: "iris", title: "Iris's one" }),
+      routine({ id: "r-orion", botId: "orion", title: "Orion's one" }),
+      routine({ id: "r-gone", botId: "gone", title: "Gone's one" }),
+    ],
+    readable: [bot("iris", "Iris"), bot("orion", "Orion")],
+  });
+  const view = draw();
+  await view.findByRole("region", { name: "Orion" });
+  expect(view.getByRole("region", { name: "Iris" }).textContent).toContain(
+    "Iris's one",
+  );
+  // A Bot nobody can read any more (deleted) still heads its group, as "A Bot".
+  expect(view.getByRole("region", { name: "A Bot" }).textContent).toContain(
+    "Gone's one",
+  );
+  expect(readsById).toEqual([["gone", "iris", "orion"]]);
 });
 
 test("the empty page shows three examples, and pressing one fills the box and sends nothing", async () => {

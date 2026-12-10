@@ -277,7 +277,7 @@ fn xai_verification_url(body: &serde_json::Value) -> Result<String, String> {
         .map(str::to_owned)
         .map(Ok)
         .unwrap_or_else(|| required(body, "verification_uri"))?;
-    let invalid = "xAI returned an unsupported sign-in URL.";
+    let invalid = "Grok returned an unsupported sign-in URL.";
     let parsed = reqwest::Url::parse(&value).map_err(|_| invalid)?;
     // The provider's device verification page is https://accounts.x.ai/oauth2/device.
     if parsed.scheme() != "https"
@@ -635,7 +635,7 @@ fn finish_flow(flow: &Flow, pending: Pending) -> Result<(), String> {
         } => {
             let tokens = loop {
                 if Instant::now() >= expires {
-                    return Err("xAI sign-in expired. Try signing in again.".into());
+                    return Err("Grok sign-in expired. Try signing in again.".into());
                 }
                 wait(flow, Duration::from_secs(interval))?;
                 let response = http()?
@@ -650,7 +650,7 @@ fn finish_flow(flow: &Flow, pending: Pending) -> Result<(), String> {
                 let status = response.status();
                 let body: serde_json::Value = response
                     .json()
-                    .map_err(|_| "xAI returned an unreadable sign-in response.")?;
+                    .map_err(|_| "Grok returned an unreadable sign-in response.")?;
                 if status.is_success() {
                     break body;
                 }
@@ -660,13 +660,13 @@ fn finish_flow(flow: &Flow, pending: Pending) -> Result<(), String> {
                         interval = interval.saturating_add(5);
                         continue;
                     }
-                    Some("access_denied") => return Err("xAI sign-in was not approved.".into()),
+                    Some("access_denied") => return Err("Grok sign-in was not approved.".into()),
                     Some("expired_token") => {
-                        return Err("xAI sign-in expired. Try signing in again.".into())
+                        return Err("Grok sign-in expired. Try signing in again.".into())
                     }
                     _ => {
                         return Err(format!(
-                            "xAI sign-in failed ({}). Try signing in again.",
+                            "Grok sign-in failed ({}). Try signing in again.",
                             status.as_u16()
                         ))
                     }

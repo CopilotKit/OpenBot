@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { statusFill } from "@/components/ui/status-tint";
 import {
   forgetHandoff,
   hasActiveHandoff,
@@ -136,7 +137,7 @@ export function HandoffResumeNotice({
   if (!pending && !busy && !problem) return null;
   return (
     <div
-      className="mb-3 flex flex-wrap items-center gap-2 rounded-md border bg-warning/10 p-3 text-sm"
+      className={`mb-3 flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm ${statusFill.warning}`}
       role="status"
     >
       <span>

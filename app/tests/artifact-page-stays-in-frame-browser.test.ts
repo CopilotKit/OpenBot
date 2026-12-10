@@ -204,6 +204,7 @@ async function ready() {
     },
   });
   origin = `http://127.0.0.1:${server.port}`;
+  // test-server-binding: the name localhost on purpose, a second origin to the browser.
   artifacts = `http://localhost:${server.port}`;
   const playwright = await import("playwright-core");
   for (const engine of engines)

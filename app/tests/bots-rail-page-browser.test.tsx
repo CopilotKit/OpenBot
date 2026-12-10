@@ -6,8 +6,8 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { answerBotAttention, answerBotsList } from "./bots-api";
-import { marksPlugin } from "./marks-plugin";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
+import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { pathOf } from "./schedules-api";
@@ -85,6 +85,44 @@ const BOTS = [MINE, SHARED];
 
 /** The Bots the server has, oldest first, as it lists them. A test that makes one adds it here. */
 let bots: unknown[] = BOTS;
+/**
+ * Whether the server offers the Bots search over conversations' own words (`conversationSearchWords`),
+ * and the conversations it then finds for "invoice" and "finance".
+ */
+let conversationSearchWords = false;
+const FOUND = [
+  {
+    id: "q3",
+    name: "Finance Bot",
+    agentIds: ["finance"],
+    threadId: "q3",
+    active: true,
+    summary: "Q3 hardware refresh",
+    opening: "Compare the three supplier quotes I forwarded",
+    lastMessage:
+      "Northwind is cheapest on paper, but once freight and the card surcharge are added the Acme invoice for the Q3 hardware refresh comes in lower overall, so I'd go with Acme.",
+    lastMessageAt: "2026-12-08T16:20:00.000Z",
+    lastMessageAgentId: "finance",
+    createdAt: "2026-12-08T15:00:00.000Z",
+    pinned: false,
+    lastReadAt: "2026-12-08T16:20:00.000Z",
+  },
+  {
+    id: "vendors",
+    name: "Research Bot, Finance Bot",
+    agentIds: ["research", "finance"],
+    threadId: "vendors",
+    active: true,
+    summary: "Vendor shortlist",
+    opening: "Who should we ask for quotes?",
+    lastMessage: "Northwind sent a corrected invoice this morning.",
+    lastMessageAt: "2026-12-07T09:00:00.000Z",
+    lastMessageAgentId: "research",
+    createdAt: "2026-12-07T08:00:00.000Z",
+    pinned: false,
+    lastReadAt: "2026-12-07T09:00:00.000Z",
+  },
+];
 /** How long the server takes over the Bots list once a Bot is made; nothing until then. */
 let listDelayMs = 0;
 /** The Bots lists the server is still taking its time over, to wait on rather than on the clock. */
@@ -112,7 +150,21 @@ async function answer(
       ssoRequired: false,
       // Bots run here, so New Bot makes one from its name alone.
       builtInBots: true,
+      ...(conversationSearchWords ? { conversationSearchWords } : {}),
     });
+  if (method === "GET" && path === CONVERSATIONS_PATH) {
+    const query = new URL(url).searchParams;
+    if (query.has("q"))
+      return json(
+        conversationPage(
+          conversationSearchWords &&
+            query.get("match") === "words" &&
+            ["invoice", "finance"].includes(query.get("q") ?? "")
+            ? FOUND
+            : [],
+        ),
+      );
+  }
   // createBot: the Bot as the server answers it, made last, so it is on the list from now on.
   if (method === "POST" && path === `${ORGANIZATION}/bots`) {
     const { name } = JSON.parse(body ?? "{}") as { name: string };
@@ -478,12 +530,91 @@ describe.skipIf(!asked)("Bots on the strip", () => {
       }
     }, 30_000);
 
+    /*
+     * THE BOTS SEARCH FINDS CONVERSATIONS TOO (Atai, in dogfooding): the panel's "Search Bots" box
+     * and the page's list the Bots that match, then a Conversations group, each conversation named
+     * with its Bot and where the search was found in it, opening the conversation. Bots alone where
+     * the server doesn't offer it.
+     */
+    for (const width of [WIDE, NARROW])
+      test(`the Bots search lists the conversations that match under the Bots, on the page and in the panel, in ${engine} at ${width}px`, async () => {
+        conversationSearchWords = true;
+        const page = await open("/bots", engine, width);
+        try {
+          const main = page.locator("main");
+          await botsPageSection(page, "Shared with you").waitFor();
+          await shot(page, `search-before-${width}`, engine, width);
+          await main
+            .getByRole("searchbox", { name: "Search Bots" })
+            .fill("finance");
+          await botsPageSection(page, "Conversations").waitFor();
+          const q3 = main.getByRole("link", { name: /Q3 hardware refresh/ });
+          expect(await q3.textContent()).toContain("Finance Bot · ");
+          expect(await q3.getAttribute("href")).toBe("/channel/q3");
+          expect(
+            await main
+              .getByRole("link", { name: /Vendor shortlist/ })
+              .getAttribute("href"),
+          ).toBe("/group/vendors");
+          await style(page);
+          await shot(page, `search-page-${width}`, engine, width);
+          // Nothing scrolls sideways, and every row is whole in the window.
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth > innerWidth,
+            ),
+          ).toBe(false);
+
+          // The panel: beside the page on a desktop, in the sheet on a phone.
+          if (width === NARROW)
+            await page.getByRole("button", { name: "Show sidebar" }).click();
+          const panel = page.locator('[data-slot="section-panel"]').filter({
+            has: page.getByRole("heading", {
+              level: 2,
+              name: "Bots",
+              exact: true,
+            }),
+          });
+          await panel
+            .getByRole("searchbox", { name: "Search Bots" })
+            .fill("invoice");
+          await panel
+            .getByRole("heading", { name: "Conversations", exact: true })
+            .waitFor();
+          // No Bot is called "invoice", and the panel doesn't say so while conversations match.
+          expect(await panel.getByText(/No Bots match/).count()).toBe(0);
+          const row = panel.getByRole("link", { name: /Q3 hardware refresh/ });
+          expect(await row.textContent()).toContain("Acme invoice");
+          expect(await row.textContent()).toContain("Finance Bot");
+          await style(page);
+          await shot(page, `search-panel-${width}`, engine, width);
+          const box = await row.boundingBox();
+          const sheetOrPanel = await panel.boundingBox();
+          expect(box && sheetOrPanel).toBeTruthy();
+          if (box && sheetOrPanel)
+            expect(box.x + box.width).toBeLessThanOrEqual(
+              sheetOrPanel.x + sheetOrPanel.width + 0.5,
+            );
+          await row.click();
+          await page.waitForURL(`${ORIGIN}/channel/q3`, { timeout: 3_000 });
+        } finally {
+          conversationSearchWords = false;
+          await page.close();
+        }
+      }, 30_000);
+
     test(`in a narrow window's sheet, goes to the Bots page and closes the sheet, which opens again on the Bots panel, in ${engine} at ${NARROW}px`, async () => {
       const page = await open("/routines", engine, NARROW);
       try {
         await page.getByRole("button", { name: "Show sidebar" }).click();
         const sheet = page.getByRole("dialog");
         await stripSection(sheet, "Bots").waitFor();
+        /*
+         * Styled again for the sheet, as the search above is: the page's stylesheet holds only the
+         * classes drawn when it opened, so the sheet had no `fixed` and sat in the page's flow, its
+         * Bots wherever the page above left it and, under CI's load, past the window's foot.
+         */
+        await style(page);
         await shot(page, "narrow-before", engine, NARROW);
         await stripSection(sheet, "Bots").click();
         await shot(page, "narrow-pressed", engine, NARROW);

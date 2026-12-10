@@ -328,10 +328,19 @@ jobs:
       # must come from the tree and the lockfiles, not from anything an earlier run left behind.
       # The standard library for the architecture this job builds, which on the Apple silicon
       # runner is a second target for the Intel build.
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        with:
-          toolchain: stable
-          targets: ${{ matrix.platform.rust-target }}
+      # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
+      # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
+      - name: Rust stable
+        shell: bash
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: "1"
+          RUST_TARGET: ${{ matrix.platform.rust-target }}
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update --target "$RUST_TARGET"
+          rustup default stable
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
       # Go builds the 1Password helper (desktop/scripts/onepassword-helper.ts), the Intel one
       # cross-built with Xcode's clang. The exact release, and no cache, by the rule above.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

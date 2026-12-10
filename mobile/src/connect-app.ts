@@ -464,7 +464,9 @@ export function directorySummary(
  * The server holds the same rule.
  */
 export function removableApps(
-  apps: readonly Pick<App, "id" | "addedBy">[],
+  apps: readonly (Pick<App, "id" | "addedBy"> & {
+    visibility?: App["visibility"];
+  })[],
   who: { personal: boolean; admin: boolean; open: boolean; email?: string },
 ): Set<string> {
   const email = who.email?.toLocaleLowerCase();
@@ -472,6 +474,8 @@ export function removableApps(
     apps
       .filter(
         (app) =>
+          // A server just for this person is listed to them alone, and always theirs to delete.
+          app.visibility === "private" ||
           who.personal ||
           who.admin ||
           (who.open &&

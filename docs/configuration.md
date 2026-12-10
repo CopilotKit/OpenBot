@@ -395,6 +395,63 @@ model:
 
 Most gateways publish a model list, which is the way to check a name before configuring it.
 
+### Gateways the AI provider picker names
+
+The AI provider picker (Settings, AI providers, and OpenBot Desktop's setup window) shows OpenAI,
+Anthropic, Google Gemini, Grok, OpenRouter and Any OpenAI-compatible endpoint first, and LiteLLM,
+TrustedRouter, Privatemode AI, Cloudflare and Amazon Bedrock under **Show more**. The named
+gateways are OpenAI-compatible endpoints with the address filled in, so a person pastes a key and
+nothing else; the connection keeps the gateway's name. Both lists come from
+`shared/ai-providers.ts`, and each provider's name and logo, as its owner gives them, from
+`shared/ai-provider-brands.ts`. The row for xAI's models is named Grok, as its owner (now SpaceXSI)
+names its API; the API and the configuration still call the provider `xai`.
+
+| Provider | Address | Model when nobody picked | Key |
+| -------- | ------- | ------------------------ | --- |
+| OpenRouter | `https://openrouter.ai/api/v1` | `anthropic/claude-sonnet-5.5` | An OpenRouter API key, made at [openrouter.ai/keys](https://openrouter.ai/keys). |
+| LiteLLM | Your proxy's own address. The row starts at `http://localhost:4000/v1`, the proxy's default, and the address can be changed. | The model name your proxy's config gives. The row asks for it. | A LiteLLM [virtual key](https://docs.litellm.ai/docs/proxy/virtual_keys), where the proxy has a master key. Optional. |
+| TrustedRouter | `https://api.trustedrouter.com/v1` | `anthropic/claude-sonnet-5.5` | A TrustedRouter API key. |
+| Privatemode AI | `https://proxyless-api.privatemode.ai/v1` | `glm-latest` | A Privatemode AI API key. |
+| Amazon Bedrock | `https://bedrock-runtime.<region>.amazonaws.com/openai/v1`, in the AWS Region the row asks for. | `global.anthropic.claude-sonnet-5-5`, Claude Sonnet 5.5's global inference profile. | An Amazon Bedrock API key, made on the Bedrock console's [API keys page](https://console.aws.amazon.com/bedrock/home#/api-keys/long-term/create). |
+
+#### Amazon Bedrock
+
+Amazon Bedrock's row asks for two things: the AWS Region your Bots' models run in, and a Bedrock API
+key. A long-term key is the one a connection can keep; a short-term key lasts 12 hours at most
+([Bedrock API keys](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html)). The
+regions offered are the commercial ones where Bedrock takes API keys
+([supported Regions](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-supported.html));
+a GovCloud address still connects on the OpenAI-compatible endpoint's row.
+
+Bedrock pairs a model with the region it is called in. The model list offers only what your account
+can call in the connection's region, and where AWS serves a model only through a cross-region
+inference profile (Claude Sonnet 5.5 is one), it offers the profile, not the bare model
+([cross-region inference](https://docs.aws.amazon.com/bedrock/latest/userguide/cross-region-inference.html)).
+A model that isn't available in the region, or a profile of another geography (a `us.` profile on a
+connection in Europe), is refused in words that say so. Moving a connection to another region starts
+it on the global Claude Sonnet 5.5 profile, which every offered region can call. Models that can't
+call tools aren't offered, since no Bot can work on them.
+
+Every Bot runs on a Bedrock connection: the built-in Bots through Bedrock's own Converse API, and
+the engines and Bots connected over AG-UI through OpenBot's model gateway, on OpenAI's or
+Anthropic's API as each speaks it. OpenBot Desktop keeps a Bedrock connection as an OpenAI-compatible
+endpoint at Bedrock's address, and the server knows it as Amazon Bedrock by that address.
+
+OpenRouter names its models `vendor/model`, as its [model list](https://openrouter.ai/api/v1/models)
+gives them ([OpenRouter quickstart](https://openrouter.ai/docs/quickstart)). A LiteLLM proxy
+answers OpenAI's API under `/v1` on port 4000 ([LiteLLM proxy](https://docs.litellm.ai/docs/proxy/quick_start)),
+and its model names are the ones its config sets. On OpenBot Desktop a proxy on this machine
+(`localhost`) is reached from OpenBot's containers as the machine itself. On OpenBot Cloud a
+private address is refused, so the proxy needs an address the internet reaches.
+
+Without the picker, the same gateways are addressed the usual way:
+
+```sh
+OPENAI_BASE_URL=https://openrouter.ai/api/v1
+OPENAI_API_KEY=sk-or-...
+BOT_MODEL=anthropic/claude-sonnet-5.5
+```
+
 Two things are worth knowing before pointing a deployment at any gateway. Not every catalogue entry accepts tools, and a Bot without tool calling cannot drive its computer; the model list says which do. And a model that takes tools only through the Responses API (see the next paragraph) needs an endpoint that implements it, not only chat completions. `BOT_RESPONSES_API=true` is read only by the example Bots in `examples/langgraph-bot` and `examples/mastra-bot`, where it turns that API on for a model they do not recognize; the managed Bot and the built-in Bots do not read it.
 
 The built-in Bots call a gateway's Chat Completions API (`/chat/completions`), which every OpenAI-compatible endpoint serves, unless their model takes tools only through the Responses API: `gpt-5.6` and later, the `-pro` models and `gpt-5.3-codex`, under a gateway's `openai/` name too. For those they call `/responses`, which a gateway or a proxy in front of OpenAI also serves. `COPILOTKIT_OPENAI_API=responses` or `chat` picks one API for every model instead. When OpenBot picks `/responses` itself, the server logs `openai-api` once at start-up, naming the model; a value you set is never changed, `chat` included, and any other value is an error when a built-in Bot runs.
@@ -495,12 +552,18 @@ does not imply realtime voice support.
 Calls require HTTPS or localhost, microphone permission, and browser audio playback. You can mute,
 minimize, or end the call. Joining is silent: the agent waits for you to speak. Mute affects only
 your microphone; you can still hear the agent. The compact widget shows both participants, with
-optional live captions in call settings. Speaking interrupts audio playback. Agent actions already started
+optional live captions in call settings. Speaking interrupts audio playback. With OpenAI, background
+noise such as typing and footsteps is filtered out before the provider decides someone is speaking
+(`far_field` noise reduction), so it doesn't interrupt; the browser's own noise suppression is on
+for every provider. Agent actions already started
 continue until completion or the stop button in chat is pressed; hanging up does not undo work.
 A second agent request while the thread is busy is refused with an explanation rather than run
 concurrently. Existing typed-message queuing remains available. Switching channels or leaving the
-page ends the call, and calls do not automatically reconnect or repeat actions. The browser ends
-calls after fifteen minutes; this is a UX limit, not an enforceable provider spending quota.
+page ends the call. A call has no time limit of its own. A provider session does (OpenAI Realtime:
+60 minutes), so after 50 minutes, at a pause, the call moves to a new provider session that is
+handed what was said, and the person hears no break. A session that drops reconnects the same
+way; the call ends only if that fails. Actions are never repeated. A call too long to save as one
+transcript is saved in parts while it goes on.
 
 Configuration enables the voice call button but does not prove provider/model availability. Connection
 failures appear in the widget while text chat remains available. The call endpoint verifies channel

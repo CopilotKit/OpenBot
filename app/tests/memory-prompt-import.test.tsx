@@ -21,6 +21,7 @@ import {
   MemoryPromptSourceSteps,
 } from "@/components/imports/sources/memory-prompt";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { memoryKeys } from "@/lib/memory";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import {
@@ -167,6 +168,16 @@ test("the pasted answer is sent whole, and what was added is listed with Forget"
   // The box is clear for the next answer.
   expect((screen.getByLabelText("Answer") as HTMLTextAreaElement).value).toBe(
     "",
+  );
+
+  /*
+   * The live list has answered: the rows are drawn from the import's own answer until it does, and a
+   * forget pressed while it is still on its way is answered by the read that left before it.
+   */
+  await waitFor(() =>
+    expect(
+      queryClient.getQueryState(memoryKeys.all)?.dataUpdatedAt,
+    ).toBeGreaterThan(0),
   );
 
   // Forgetting one here takes it out of the list.

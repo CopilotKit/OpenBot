@@ -150,7 +150,7 @@ async function open(
   engine: string,
   theme: "light" | "dark",
   width: keyof typeof WIDTHS,
-  state: "taken" | "refused" | "ended",
+  state: "taken" | "refused" | "fresh" | "ended",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -261,6 +261,43 @@ describe.skipIf(!asked)("A private sign-in handed to the person", () => {
             await style(page);
             await shoot(page, "refused", name);
             expect(await dialog.getByText(REFUSED).count()).toBe(1);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+        /*
+         * W.build's Outlook sign-in (9 December): nothing refused yet, the person presses Sign in, the
+         * server refuses and keeps the refusal as the request's outcome. The dialog showed it twice,
+         * over the form and under it. Pressed again, and left open past a poll, it is still once.
+         */
+        test(`a first refusal is said once, however often it is pressed and read again, in ${name}`, async () => {
+          const page = await open(engine, theme, width, "fresh");
+          try {
+            await page
+              .getByRole("button", { name: "Open private sign-in" })
+              .click({ timeout: 15_000 });
+            const dialog = page.getByRole("dialog");
+            await dialog.getByLabel("Password").waitFor({ timeout: 10_000 });
+            await style(page);
+            await shoot(page, "fresh-before", name);
+            for (const attempt of [1, 2]) {
+              await dialog.getByLabel("Password").fill(`wrong-${attempt}`);
+              await dialog.getByRole("button", { name: /^Sign in$/ }).click();
+              await dialog
+                .getByText(REFUSED)
+                .first()
+                .waitFor({ timeout: 10_000 });
+              await dialog
+                .getByRole("button", { name: /^Sign in$/ })
+                .waitFor({ timeout: 10_000 });
+              // Past the form's own poll of the request, which brings the outcome back.
+              await page.waitForTimeout(3_500);
+              expect(await dialog.getByText(REFUSED).count()).toBe(1);
+              expect(await dialog.getByRole("alert").count()).toBe(1);
+            }
+            await style(page);
+            await shoot(page, "fresh-refused", name);
           } finally {
             await page.close();
           }

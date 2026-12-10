@@ -26,6 +26,8 @@ export type Box = {
 export type Locator = {
   click(): Promise<void>;
   fill(value: string): Promise<void>;
+  /** Choose an `<option>` of a `<select>` by its value, as Playwright's own does. */
+  selectOption(value: string): Promise<string[]>;
   waitFor(options?: {
     state?: "hidden" | "visible";
     timeout?: number;
