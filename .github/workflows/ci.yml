@@ -932,6 +932,7 @@ jobs:
             app/tests/roster-working.test.tsx
             app/tests/routine-run-now-layout.test.tsx
             app/tests/routines-tool-cards.test.tsx
+            app/tests/routines-welcome-layout.test.tsx
             app/tests/run-ended-unheard-layout.test.tsx
             app/tests/run-refused-browser.test.tsx
             app/tests/section-strip-routines.test.tsx
