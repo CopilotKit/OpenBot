@@ -114,7 +114,7 @@ test("a read that failed on its absolute path, made good by the Google Doc after
   expect(view.queryByText(ISSUES)).toBeNull();
   const line = view
     .getAllByText(/ran a command/)
-    .find((element) => element.textContent?.includes("Googlesheets"));
+    .find((element) => element.textContent?.includes("Google Sheets"));
   if (!line) throw new Error("no line of work");
   fireEvent.click(line);
   const steps = within(await view.findByRole("list", { name: "Tool steps" }));

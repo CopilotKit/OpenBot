@@ -366,17 +366,24 @@ describe("the token stays out of the test steps", () => {
     );
     // Regression, 5 December: each test job read the issues itself, a request a job, and with the
     // watch the repository's token ran out. `changes` reads them once a run, for every job.
+    // The read is the shared flaky-tests-list action (scripts/flaky-tests.ts quarantine).
     const reads = Object.entries(workflow.jobs).filter(([, job]) =>
-      (job.steps ?? []).some((step) =>
-        /flaky-tests\.ts quarantine/.test(step.run ?? ""),
+      (job.steps ?? []).some(
+        (step) =>
+          /flaky-tests\.ts quarantine/.test(step.run ?? "") ||
+          step.uses === "$/.github/actions/flaky-tests-list",
       ),
     );
     expect(reads.map(([id]) => id)).toEqual(["changes"]);
     expect(jobs.map(([id]) => id).sort()).toEqual([
+      "api",
       "app-browser",
       "app-browser-desktop",
       "app-browser-webkit",
       "changed-tests",
+      "python-harness",
+      "python-harness-compose",
+      "startup",
       "test",
     ]);
     for (const [id, job] of jobs) {
@@ -418,7 +425,7 @@ test("the watch reads the notes of every job that runs tests, and of no other, a
       watch: {
         if: string;
         concurrency: { group: string; "cancel-in-progress": boolean };
-        steps: { env?: Record<string, string> }[];
+        steps: { uses?: string; with?: Record<string, string> }[];
       };
     };
   };
@@ -435,8 +442,10 @@ test("the watch reads the notes of every job that runs tests, and of no other, a
     group: "flaky-tests",
     "cancel-in-progress": false,
   });
-  const pattern = watch.jobs.watch.steps.find((step) => step.env?.JOBS)?.env
-    ?.JOBS;
+  // The watch is the shared action (.github/actions/flaky-tests-watch), given the jobs to read.
+  const pattern = watch.jobs.watch.steps.find(
+    (step) => step.uses === "$/.github/actions/flaky-tests-watch",
+  )?.with?.jobs;
   expect(pattern).toBeDefined();
   const jobs = new RegExp(pattern ?? "");
   const ci = Bun.YAML.parse(

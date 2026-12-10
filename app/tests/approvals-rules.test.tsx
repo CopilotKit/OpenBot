@@ -228,7 +228,7 @@ test("a member changes a saved rule in place", async () => {
   // The organization's rule is shown, and can't be changed.
   expect(
     view
-      .getByRole("combobox", { name: "Behaviour for Share on Drive" })
+      .getByRole("combobox", { name: "Behaviour for Share on drive" })
       .hasAttribute("disabled"),
   ).toBe(true);
 });

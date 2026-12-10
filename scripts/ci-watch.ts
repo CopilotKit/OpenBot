@@ -17,14 +17,29 @@
  * that median by nothing, a job that has crept moves it over. The last runs' times live in the
  * workflow's `CI budget record` issue, which each run adds its own to, so a run reads only its own
  * jobs (the Actions token has 1,000 API requests an hour for the whole repository). A job or a run
- * over budget opens a `ci-budget` issue and a warning, until it is back under, when its issue is
- * closed. It does not fail this job: that would mark main not green, and Staging deploys only green
- * main. Should GitHub's API fail or refuse (a rate limit), this warns and stops, green.
+ * over budget opens a `ci-budget` issue, until it is back under, when its issue is closed. The whole
+ * run's minutes (each job's wait for a runner taken out, scripts/ci-budget.ts runMinutes) and its runner
+ * minutes, each by its median, over their budget FAIL the `ci budget` check (ci-watch.yml), on
+ * every run until they are back under; a job over its own budget is the reason, and is a warning.
+ * That check is CI watch's, started by `workflow_run`: Staging's pick of green main counts only the
+ * checks a push, a pull request or the merge queue started,
+ * the release reads CI's own runs, and no pull request requires it, so a red budget on main holds
+ * nobody's merge; the pull request's own check of its cost does (scripts/ci-budget.ts, `project`).
+ * Should GitHub's API fail or refuse (a rate limit), this warns and stops, green.
  *
- * After a run on a pull request, the jobs it started are held to the most its workflow files say a
- * pull request can start, which a matrix known only at run time could outgrow; a branch cut before
- * the budget had its `limits` is not counted. scripts/ci-budgets.test.ts holds every job to having
- * a budget, and fails a pull request over the limits.
+ * JOB COUNT. After a run on a pull request, the jobs it started are held to the most its workflow
+ * files say a pull request can start, which a matrix known only at run time could outgrow; a branch
+ * cut before the budget had its `limits` is not counted. A matrix with one leg per release
+ * (`release legs`) is held to the releases the run's own window job printed, so a new release never
+ * puts a run over, and a plan that starts more legs than there are releases does. A run over opens
+ * or comments on a `ci-budget` issue, and then, as `job count over budget` says: `fail` (the
+ * default) fails this run; `report` warns and says so on the pull request, for a repository where a
+ * red CI watch would mark main's newest commit red for a pull request's run. scripts/ci-budgets.test.ts
+ * holds every job to having a budget, and fails a pull request over the limits.
+ *
+ * Kept once, here, for every repository that runs this CI process (.github/shared-ci.json,
+ * .github/actions/ci-watch): it reads the budgets and workflows of the repository it runs in
+ * (CI_ROOT, else the working directory), never its own.
  *
  * Runs from forks are left alone: their logs are not ours to turn into issue titles.
  *
@@ -36,9 +51,10 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  allowedFor,
   type BudgetFile,
   type Budgets,
-  budgetFor,
+  ciRoot,
   fold,
   type Job,
   jobKey,
@@ -47,11 +63,13 @@ import {
   measureLedger,
   overBudget,
   pullRequestJobs,
+  type ReleaseWindow,
   type Run,
   readBudgets,
   readLedger,
+  readWindow,
   started,
-  steady,
+  timed,
   total,
   WINDOW,
   warm,
@@ -69,18 +87,24 @@ export {
   wildcard,
 } from "./ci-budget";
 
-const ROOT = join(import.meta.dir, "..");
+/** The repository CI watch runs for: its budgets and workflows, never this script's own. */
+const ROOT = ciRoot();
 
 /**
  * The jobs that only add up the others (`verify`, and `tests` over the shards): they fail because a
  * job they wait on failed, and that job is the one to name.
  */
-const AGGREGATES = new Set([
-  "verify",
-  "tests",
-  "checks / verify",
-  "checks / tests",
-]);
+const AGGREGATES = new Set(["verify", "tests"]);
+
+/**
+ * Whether a job only adds up the others: `verify` and `tests`, and a workflow's own required check
+ * named `verify (<workflow>)`, under any caller's prefix (`checks / `). Filed as a flaky job, such a
+ * check gave an issue that named no test and set nothing aside.
+ */
+export function aggregate(name: string): boolean {
+  const own = name.replace(/^.+ \/ /, "");
+  return AGGREGATES.has(own) || /^verify \(.+\)$/.test(own);
+}
 
 /**
  * The jobs that failed in an earlier attempt of this run and passed in its latest: the same commit,
@@ -100,7 +124,7 @@ export function flakyInRun(jobs: Job[], latestAttempt: number): Job[] {
       job.run_attempt < latestAttempt &&
       job.conclusion === "failure" &&
       passed.has(job.name) &&
-      !AGGREGATES.has(job.name)
+      !aggregate(job.name)
     ) {
       flaky.set(job.name, job);
     }
@@ -122,7 +146,7 @@ export function flakyAcrossRuns(current: Job[], earlier: Job[][]): Job[] {
       if (
         job.conclusion === "failure" &&
         passed.has(job.name) &&
-        !AGGREGATES.has(job.name)
+        !aggregate(job.name)
       )
         flaky.set(job.name, job);
     }
@@ -150,14 +174,12 @@ export function failingTests(log: string): string[] {
         line,
       );
     const cargo = /^test (\S+) \.\.\. FAILED$/.exec(line);
-    // Named as scripts/flaky-tests.ts names a test, so both write to one issue: without the go a
-    // retry adds.
-    const name = (
-      bun?.[1] ??
-      pytest?.[1] ??
-      playwright?.[1] ??
-      cargo?.[1]
-    )?.replace(/ \((?:attempt \d+|retry #\d+)\)$/, "");
+    // Named as scripts/flaky-tests.ts and a Playwright flaky reporter name a test, so both write to
+    // one issue: without the go a retry adds, and without a Playwright test's line and column, which
+    // move with every edit to its file.
+    const name = (bun?.[1] ?? pytest?.[1] ?? playwright?.[1] ?? cargo?.[1])
+      ?.replace(/ \((?:attempt \d+|retry #\d+)\)$/, "")
+      .replace(/^(\S+?):\d+:\d+ › /, playwright ? "$1 › " : "$&");
     if (name) found.add(name.trim());
   }
   return [...found];
@@ -215,8 +237,10 @@ async function jobLog(repository: string, jobId: number): Promise<string> {
   const token =
     process.env.GH_TOKEN ??
     Bun.spawnSync(["gh", "auth", "token"]).stdout.toString().trim();
+  // GITHUB_API_URL is the Actions runner's own name for GitHub's API.
+  const api = process.env.GITHUB_API_URL ?? "https://api.github.com";
   const response = await fetch(
-    `https://api.github.com/repos/${repository}/actions/jobs/${jobId}/logs`,
+    `${api}/repos/${repository}/actions/jobs/${jobId}/logs`,
     {
       headers: {
         Authorization: `Bearer ${token}`,
@@ -351,9 +375,118 @@ const FLAKY_BODY =
 const FLAKY_JOB_BODY =
   "A job that failed and then passed on the same commit, with no change to the code, and whose log names no failing test: a runner, a download or a service the job waits on. Each comment below is one time it happened, with the errors from its log.";
 const BUDGET_BODY =
-  "A CI job, or a whole run, is over its budget in .github/ci-budgets.json: its median over its last runs on main and in the merge queue, where timings are steady, is longer than the budget. One slow run does not do that; a job that has grown slower does. CI watch warns on every such run until it is back under, and then closes this. Make it fast again, or raise the budget in a pull request that says why.";
+  "A CI job, or a whole run, is over its budget in .github/ci-budgets.json: its median over its last runs on main and in the merge queue, where timings are steady, is longer than the budget. One slow run does not do that; a job that has grown slower does. A whole run over its minutes or its runner minutes (time waiting for a runner left out; a pull request's pushes held to their own median) fails the `ci budget` check of every CI watch run until it is back under; a job over its own budget is a warning. CI watch closes this once it is back under. Make it fast again, or raise the budget in a pull request that says why.";
 const COUNT_BODY =
-  "A push to a pull request started more jobs than its workflow files allow (.github/ci-budgets.json, `pull request jobs` and `matrix legs`): a matrix known only once the run starts gave it more legs than its cap. Each comment below is one run that did. Start fewer, or raise the cap in a pull request that says why.";
+  "A push to a pull request started more jobs than its workflow files allow (.github/ci-budgets.json, `pull request jobs`, `matrix legs` and `release legs`): a matrix known only once the run starts gave it more legs than its cap, or a release matrix more legs than the releases in the run's window. Each comment below is one run that did. Start fewer, or raise the cap in a pull request that says why.";
+
+/** Marks CI watch's comment on a pull request, so a later run updates it rather than adding one. */
+const PR_COMMENT_MARK = "<!-- ci-watch: job count -->";
+
+/**
+ * The releases in a run's window, read from its window job's log, when the budget has release
+ * matrices and the window job passed. Undefined otherwise, or when the log cannot be read, with
+ * why: the run is then held to the numbers under `matrix legs`.
+ */
+export async function runWindow(
+  repository: string,
+  jobs: Job[],
+  file: BudgetFile,
+): Promise<{ window?: ReleaseWindow; note?: string }> {
+  const legs = file.limits["release legs"];
+  if (!legs) return {};
+  const job = jobs
+    .filter((j) => j.name === legs["window job"])
+    .sort((a, b) => b.run_attempt - a.run_attempt)[0];
+  if (!job) return {};
+  if (job.conclusion !== "success")
+    return {
+      note: `Its window job (${legs["window job"]}) did not pass, so its release matrices are held to the numbers under matrix legs.`,
+    };
+  const outputs = [...new Set(Object.values(legs.matrices))];
+  let log: string;
+  try {
+    log = await jobLog(repository, job.id);
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    return {
+      note: `Its window job's log could not be read (${quiet(error.message, 200)}), so its release matrices are held to the numbers under matrix legs.`,
+    };
+  }
+  const window = readWindow(log, outputs);
+  const missing = outputs.filter((output) => !(output in window));
+  return {
+    window,
+    note: missing.length
+      ? `Its window job printed no ${missing.join(" or ")}, so those are held to the numbers under matrix legs.`
+      : `Held to its own window: ${outputs.map((o) => `${window[o]} ${o}`).join(", ")}.`,
+  };
+}
+
+/** Says the job count on the pull request: one comment, kept current, never one per run. */
+function commentOnPullRequest(
+  repository: string,
+  run: Run,
+  text: string,
+  dryRun: boolean,
+): string {
+  const numbers = (run.pull_requests ?? []).map((p) => p.number);
+  if (!numbers.length)
+    numbers.push(
+      ...json<{ number: number }[]>([
+        `repos/${repository}/commits/${run.head_sha}/pulls`,
+      ]).map((p) => p.number),
+    );
+  if (!numbers.length)
+    return "No pull request found for this run to comment on.";
+  const body = `${PR_COMMENT_MARK}\n${text}`;
+  return numbers
+    .map((number) => {
+      if (dryRun) return `would comment on pull request #${number}`;
+      const comments = json<{ id: number; body?: string }[][]>([
+        "--paginate",
+        "--slurp",
+        `repos/${repository}/issues/${number}/comments?per_page=100`,
+      ]).flat();
+      const mine = comments.find((c) => c.body?.startsWith(PR_COMMENT_MARK));
+      if (mine) {
+        gh([
+          `repos/${repository}/issues/comments/${mine.id}`,
+          "--method",
+          "PATCH",
+          "-f",
+          `body=${body}`,
+        ]);
+        return `updated the comment on pull request #${number}`;
+      }
+      gh([
+        `repos/${repository}/issues/${number}/comments`,
+        "--method",
+        "POST",
+        "-f",
+        `body=${body}`,
+      ]);
+      return `commented on pull request #${number}`;
+    })
+    .join("; ");
+}
+
+/** Whether a ledger key is the whole run's (its minutes or its runner minutes), not one job's. */
+export function runLevel(key: string): boolean {
+  return key.startsWith("(whole run") || key.startsWith("(runner minutes");
+}
+
+/** One line for the `ci budget` check: each run-level median over its budget. */
+export function overRunText(workflow: string, over: Measured[]): string {
+  return quiet(
+    `${workflow} over budget: ${over
+      .map(
+        (m) =>
+          `${m.job.slice(1, -1)} median ${m.median.toFixed(1)} over ${m.samples.length} runs, budget ${m.budget}`,
+      )
+      .join("; ")}. See the ci-budget issues and .github/ci-budgets.json.`,
+    500,
+  );
+}
 
 /** A measured job's median and the runs it was taken over, newest first. */
 export function measuredText(m: Measured, repository: string): string {
@@ -365,7 +498,7 @@ export function measuredText(m: Measured, repository: string): string {
 }
 
 const RECORD_BODY =
-  "Every job's recent times on main and in the merge queue, kept by CI watch (scripts/ci-watch.ts) after each run there, newest first: the median of each job's last runs is what .github/ci-budgets.json holds it to. A job over its budget has an issue of its own. Leave this open: CI watch reads its times from here rather than reading every run again.";
+  "Every job's recent times on main and in the merge queue, and each whole run's minutes and runner minutes there and on pull requests, kept by CI watch (scripts/ci-watch.ts) after each run, newest first: the median of each one's last runs is what .github/ci-budgets.json holds it to. A job over its budget has an issue of its own. Leave this open: CI watch reads its times from here rather than reading every run again.";
 
 /** The record issue's body: a table a person reads, and the ledger CI watch reads back. */
 export function recordBody(
@@ -378,9 +511,7 @@ export function recordBody(
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([job, list]) => {
       const m = medians.get(job);
-      const budget = job.startsWith("(whole run")
-        ? budgets?.run
-        : budgetFor(budgets?.jobs ?? {}, job);
+      const budget = allowedFor(budgets, job);
       return `| ${quiet(job, 120)} | ${m ? m.median.toFixed(1) : "–"} | ${budget ?? "–"} | ${list.map((s) => s.minutes.toFixed(1)).join(", ")} |`;
     });
   return `${RECORD_BODY}\n\n| Job | Median | Budget | Last runs, newest first |\n|---|---|---|---|\n${rows.join("\n")}\n\n${writeLedger(ledger)}`;
@@ -451,6 +582,8 @@ async function main() {
     summary.push(`- ${line}`);
   };
   let failed = false;
+  /** The whole run over its minutes or its runner minutes, by its median: fails `ci budget`. */
+  const overRun: Measured[] = [];
 
   if (run.head_repository && run.head_repository.full_name !== repository) {
     say("A run from a fork: left alone.");
@@ -512,10 +645,18 @@ async function main() {
     const file = readBudgets(ROOT);
     const budgets = watchedBudgets(file);
 
-    // Times, on a run whose times are steady: each job's median over its recent steady runs, from
-    // the workflow's record issue with this run added. Requests: the open ci-budget issues, the
-    // record's update, and only when something changes, an issue opened or a few closed.
-    if (steady(run) && budgets[run.name]) {
+    // Times, on a timed run: each job's median over its recent steady runs, and the whole run's
+    // minutes and runner minutes over its recent runs of the same kind (main, merge queue, pull
+    // requests), from the workflow's record issue with this run added. Requests: the open ci-budget
+    // issues, the record's update, and only when something changes, an issue opened or a few closed.
+    // A pull request's run only where its workflow holds pull requests to a budget: each costs two
+    // requests more (the open ci-budget issues, the record's update).
+    const held = budgets[run.name];
+    if (
+      held &&
+      timed(run) &&
+      (run.event !== "pull_request" || held["pull requests"] !== undefined)
+    ) {
       const open = labelled(repository, "ci-budget", "open");
       const recordTitle = `CI budget record: ${run.name}`;
       const record = keeperOf(open, recordTitle);
@@ -566,12 +707,14 @@ async function main() {
         say(
           `${filed} (median ${m.median.toFixed(1)} minutes over ${m.samples.length} runs, budget ${m.budget})`,
         );
-        // Reported, not failed: a red CI watch on main marks main not green, and Staging (and any
-        // other pick of green main) would skip every commit until the job is fast again, though
-        // every real check passed. The issue tracks it; a pull request's own budget check fails.
-        console.log(
-          `::warning title=CI over budget::${quiet(`${run.name} / ${m.job}: median ${m.median.toFixed(1)} minutes, budget ${m.budget}`, 300)}`,
-        );
+        // A whole run over its minutes or its runner minutes fails the `ci budget` check
+        // (ci-watch.yml), by its median, so one slow run or a queue for runners never does. A job
+        // over its own budget is the reason a run is, and is reported: its issue says which.
+        if (runLevel(m.job)) overRun.push(m);
+        else
+          console.log(
+            `::warning title=CI over budget::${quiet(`${run.name} / ${m.job}: median ${m.median.toFixed(1)} minutes, budget ${m.budget}`, 300)}`,
+          );
       }
       // Every other open issue of this workflow's: its job is back under budget, or, once the
       // record has seen enough runs, never runs where times are held (a pull request's own job).
@@ -616,11 +759,16 @@ async function main() {
           ? (process.argv[treeArgument + 1] as string)
           : ROOT;
       const treeBudgets = budgetsWithLimits(tree);
+      const { window, note } = treeBudgets
+        ? await runWindow(repository, jobs, treeBudgets)
+        : {};
+      if (note) say(note);
       const count = treeBudgets
         ? pullRequestJobs(
             join(tree, ".github/workflows"),
             repository,
             treeBudgets,
+            window,
           )
         : undefined;
       const most = count ? total(count, run.name) : 0;
@@ -630,23 +778,48 @@ async function main() {
           "This pull request's branch has no budget limits in its .github/ci-budgets.json (it predates them), so its job count is not checked.",
         );
       } else if (most > 0 && ran > most) {
-        say(
-          upsertIssue(
-            repository,
-            "ci-budget",
-            `CI job count over budget: ${run.name}`,
-            COUNT_BODY,
-            `${ran} jobs started, against the ${most} its workflow files allow one push to a pull request: ${where}.`,
-            dryRun,
-          ),
+        const over = `${ran} jobs started, against the ${most} its workflow files allow one push to a pull request: ${where}.`;
+        const issue = upsertIssue(
+          repository,
+          "ci-budget",
+          `CI job count over budget: ${run.name}`,
+          COUNT_BODY,
+          over,
+          dryRun,
         );
-        failed = true;
+        say(issue);
+        // The default branch's policy, never the pull request's own: a branch cannot excuse itself.
+        const mode =
+          budgetsWithLimits(ROOT)?.limits["job count over budget"] ?? "fail";
+        if (mode === "report") {
+          // Reported, not failed: in this repository CI watch's result shows on main's newest
+          // commit, so failing it would mark main red for a pull request's run.
+          const number = /#(\d+)/.exec(issue)?.[1];
+          say(
+            commentOnPullRequest(
+              repository,
+              run,
+              `**CI job count over budget: ${run.name}.** ${over}${number ? ` Tracked in #${number}.` : ""}\n\nA matrix known only once the run starts gave this run more legs than .github/ci-budgets.json allows (\`matrix legs\`, \`release legs\`). Start fewer, or raise the cap in this pull request and say why.`,
+              dryRun,
+            ),
+          );
+          console.log(
+            `::warning title=CI job count over budget::${quiet(`${run.name}: ${ran} jobs started, budget ${most}`, 300)}`,
+          );
+        } else failed = true;
       } else {
         say(
           `${ran} jobs started, within the ${most} a push to a pull request may start.`,
         );
       }
     }
+  }
+  if (overRun.length) {
+    const verdict = overRunText(run.name, overRun);
+    say(verdict);
+    // Read by the `ci budget` job, which fails with it (.github/workflows/ci-watch.yml).
+    if (process.env.GITHUB_OUTPUT)
+      appendFileSync(process.env.GITHUB_OUTPUT, `over_budget=${verdict}\n`);
   }
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary.join("\n")}\n`);

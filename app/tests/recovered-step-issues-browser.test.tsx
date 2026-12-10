@@ -227,7 +227,7 @@ describe.skipIf(!asked)("a step the Bot got past in its turn", () => {
               const line =
                 turn === "email"
                   ? page.getByText(/^Used /).first()
-                  : page.getByText(/ran a command and used Googlesheets$/);
+                  : page.getByText(/ran a command and used Google Sheets$/);
               await line.click();
               const steps = page.getByRole("list", { name: "Tool steps" });
               await steps.waitFor();

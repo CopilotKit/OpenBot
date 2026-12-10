@@ -181,14 +181,17 @@ export async function followCarriedRun({
   join,
   conversationId,
   quietMs,
-  ask = (id) => askRunLiveness(id),
+  ask = (id, asked) => askRunLiveness(id, asked),
 }: {
   agent: Pick<AbstractAgent, "subscribe" | "detachActiveRun">;
   /** The join itself: the SDK's connect for this agent. */
   join: () => Promise<unknown>;
   conversationId: string;
   quietMs: number;
-  ask?: (conversationId: string) => Promise<RunLiveness>;
+  ask?: (
+    conversationId: string,
+    asked?: { answerMs?: number },
+  ) => Promise<RunLiveness>;
 }): Promise<{
   runId: string | null;
   ended: "joined" | "over" | "unreachable";
@@ -212,7 +215,7 @@ export async function followCarriedRun({
         answering: () => true,
         keptUntil: () => {
           const quiet = watchQuietRun({
-            ask: () => ask(conversationId),
+            ask: (asked) => ask(conversationId, asked),
             quietMs,
             silentAfter: SILENT_AFTER_ASKS,
             // Its socket gone, which can't come back on its spent token: joined again at once.

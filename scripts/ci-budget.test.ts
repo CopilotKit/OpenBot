@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   budgetFor,
@@ -8,7 +15,9 @@ import {
   evaluate,
   measure,
   overBudget,
+  overCost,
   parseBudgets,
+  project,
   pullRequestContext,
   pullRequestJobs,
   type Recorded,
@@ -77,6 +86,151 @@ describe("the budget, before a pull request merges", () => {
       "over.yml/slow: timeout-minutes 45 is over the time limit of 30.",
     ]);
     expect(total(count)).toBe(18);
+  });
+});
+
+describe("what a push to a pull request costs, priced from its files", () => {
+  const over = join(FIXTURES, "over-budget");
+  const fixture = () =>
+    parseBudgets(readFileSync(join(over, "budgets.json"), "utf8"));
+
+  test("every leg at its job's budget, and the slowest chain of needs", () => {
+    const file = fixture();
+    file.limits["matrix legs"]["over.yml/agents"] = 1;
+    const count = pullRequestJobs(join(over, "workflows"), REPOSITORY, file);
+    // plan 1, eight shards at 7, slow 12, agents' one leg at `*` 5, build's two legs at 9 each.
+    // Every push: all but agents, whose condition only the run can read.
+    expect(project(count)).toEqual({
+      "runner minutes": { most: 92, "every push": 87 },
+      // slow alone, 12; plan then build, 10; plan then a shard, 8.
+      minutes: { most: 12, "every push": 12 },
+      unpriced: [],
+    });
+  });
+
+  test("a push over the cost budget fails, and one within it passes", () => {
+    const file = fixture();
+    file.limits["matrix legs"]["over.yml/agents"] = 1;
+    const count = pullRequestJobs(join(over, "workflows"), REPOSITORY, file);
+    const cost = (runner: number, minutes: number) => ({
+      "runner minutes": { most: runner, "every push": runner },
+      minutes: { most: minutes, "every push": minutes },
+      why: "test",
+    });
+    file.limits["pull request cost"] = cost(92, 12);
+    expect(overCost(project(count), file)).toEqual([]);
+    file.limits["pull request cost"] = cost(90, 11);
+    expect(overCost(project(count), file)).toEqual([
+      "A push to a pull request that starts every job it can costs 92 runner minutes, over the budget of 90 (each leg at its job's budget in .github/ci-budgets.json).",
+      "A push to a pull request that starts every job it can costs 12 minutes from its first job to its last, over the budget of 11 (each leg at its job's budget in .github/ci-budgets.json).",
+      "A push to a pull request that changes anything costs 12 minutes from its first job to its last, over the budget of 11 (each leg at its job's budget in .github/ci-budgets.json).",
+    ]);
+  });
+
+  test("a pull request that adds a browser engine to CI's matrix fails on its cost", () => {
+    // This repository's own workflows, with a third engine in the browser shards: three more legs
+    // at the shards' 8 minutes each, past the runner-minute budget.
+    const tree = mkdtempSync(join(tmpdir(), "ci-budget-leg-"));
+    try {
+      cpSync(join(ROOT, ".github/workflows"), tree, { recursive: true });
+      const ci = join(tree, "ci.yml");
+      const text = readFileSync(ci, "utf8");
+      expect(text).toContain("engine: [Chromium, WebKit]");
+      writeFileSync(
+        ci,
+        text.replace(
+          "engine: [Chromium, WebKit]",
+          "engine: [Chromium, WebKit, Firefox]",
+        ),
+      );
+      const file = readBudgets(ROOT);
+      const before = project(
+        pullRequestJobs(join(ROOT, ".github/workflows"), REPOSITORY, file),
+      );
+      const after = project(pullRequestJobs(tree, REPOSITORY, file));
+      expect(after["runner minutes"].most).toBe(
+        before["runner minutes"].most + 24,
+      );
+      expect(
+        check(tree, REPOSITORY, file).filter((p) =>
+          p.includes("runner minutes, over the budget"),
+        ),
+      ).toHaveLength(1);
+      expect(check(join(ROOT, ".github/workflows"), REPOSITORY, file)).toEqual(
+        [],
+      );
+    } finally {
+      rmSync(tree, { recursive: true, force: true });
+    }
+  });
+
+  test("a job that runs when another failed counts as one a push can start", () => {
+    // Desktop with the job that stops the run when the shared build failed, as a pull request added
+    // it on 10 December 2026: its run 48610997755 started eight jobs, the eighth this one, while the
+    // files were counted as allowing seven (a `failure()` read as false), and CI watch opened
+    // #3380 for every run of it.
+    const stop = `
+  app-failed:
+    name: app failed, stop
+    needs: app
+    if: failure() && needs.app.result == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: "true"
+`;
+    const started = [
+      "changes",
+      "live (engines)",
+      "core",
+      "app / app (macos)",
+      "app / app (windows)",
+      "app / app (linux)",
+      "live (images)",
+      "app failed, stop",
+    ];
+    const tree = mkdtempSync(join(tmpdir(), "ci-budget-stop-"));
+    try {
+      cpSync(join(ROOT, ".github/workflows"), tree, { recursive: true });
+      const desktop = join(tree, "desktop.yml");
+      writeFileSync(desktop, `${readFileSync(desktop, "utf8")}${stop}`);
+      const count = pullRequestJobs(tree, REPOSITORY, readBudgets(ROOT));
+      expect(total(count, "Desktop")).toBe(started.length);
+      const job = count.jobs.find((j) => j.where === "desktop.yml/app-failed");
+      // Counted, but never as a job every push starts.
+      expect(job?.always).toBe(false);
+    } finally {
+      rmSync(tree, { recursive: true, force: true });
+    }
+  });
+
+  test("the cost check runs on every push, and verify, the required check, needs it", () => {
+    const ci = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ) as {
+      jobs: Record<
+        string,
+        { if?: string; needs?: string[]; steps?: { run?: string }[] }
+      >;
+    };
+    const budget = ci.jobs.budget;
+    expect(budget?.if).toBeUndefined();
+    expect(budget?.needs).toBeUndefined();
+    expect(
+      budget?.steps?.some((s) => s.run === "bun scripts/ci-budget.ts"),
+    ).toBe(true);
+    expect(ci.jobs.verify?.needs).toContain("budget");
+  });
+
+  test("the ratchet only comes down", () => {
+    const file = readBudgets(ROOT);
+    const ratchet = file.limits.ratchet;
+    expect(ratchet).toBeDefined();
+    if (!ratchet) return;
+    ratchet.next.workflows = { CI: { "runner minutes": 9_999 } };
+    expect(check(join(ROOT, ".github/workflows"), REPOSITORY, file)).toEqual([
+      "The ratchet's next CI runner minutes (9999) is over today's (135): a budget only comes down.",
+    ]);
   });
 });
 

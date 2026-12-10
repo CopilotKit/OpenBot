@@ -180,7 +180,7 @@ describe.skipIf(!asked)("The note above an answer another model gave", () => {
         test(`is the app's notice, above the answer and as wide as its column, in ${engine}, ${theme}, ${window.width}px`, async () => {
           const page = await open(engine, theme, window);
           try {
-            const note = page.locator('[data-slot="model-fallback"]');
+            const note = page.locator('[data-row="model-fallback"]');
             expect(await note.count()).toBe(1);
             expect(await note.textContent()).toBe(NOTE);
             const drawn = await note.evaluate((element) => {

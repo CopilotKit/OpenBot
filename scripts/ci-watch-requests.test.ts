@@ -10,7 +10,16 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fold, type Ledger, type Recorded, writeLedger } from "./ci-budget";
+import {
+  evaluate,
+  fold,
+  type Ledger,
+  type Recorded,
+  runMinutes,
+  truth,
+  type Workflow,
+  writeLedger,
+} from "./ci-budget";
 
 /**
  * CI watch runs after every run of CI, and the Actions token it uses has 1,000 API requests an
@@ -68,6 +77,8 @@ function watch(
     }),
   );
   writeFileSync(log, "");
+  const output = join(dir, `${name}.output`);
+  writeFileSync(output, "");
   writeFileSync(event, JSON.stringify({ workflow_run: watched.run }));
   const result = Bun.spawnSync(["bun", "scripts/ci-watch.ts", ...args], {
     cwd: ROOT,
@@ -77,6 +88,7 @@ function watch(
       GITHUB_REPOSITORY: REPOSITORY,
       GITHUB_EVENT_PATH: event,
       GITHUB_STEP_SUMMARY: "",
+      GITHUB_OUTPUT: output,
       FAKE_GH_WORLD: worldFile,
       FAKE_GH_LOG: log,
     },
@@ -89,6 +101,8 @@ function watch(
     .map((line) => JSON.parse(line) as string[]);
   return {
     exit: result.exitCode,
+    /** The step's outputs, as the `ci budget` job reads them. */
+    outputs: readFileSync(output, "utf8"),
     out: result.stdout.toString(),
     err: result.stderr.toString(),
     requests,
@@ -130,6 +144,105 @@ const overIssues: Issue[] = [
     labels: ["ci-budget"],
   },
 ];
+
+/**
+ * Eight of the merge queue's runs of CI on 10 December 2026, as the Actions API gave them, with
+ * each job's `created_at`: when its needs were done and it began to wait for a runner.
+ */
+const withQueue = runs("merge-queue-runs-with-queue.json");
+
+/** A record issue holding these runs' times, oldest folded first. */
+function recordOf(earlier: Recorded[]): Issue {
+  const held = [...earlier]
+    .reverse()
+    .reduce<Ledger>((so, { run, jobs }) => fold(so, run, jobs), { jobs: {} });
+  return { ...record, body: `The record.\n\n${writeLedger(held)}` };
+}
+
+/** The `ci budget` job of ci-watch.yml: whether it runs (and fails) on these step outputs. */
+function budgetJobRuns(outputs: string): boolean {
+  const workflow = Bun.YAML.parse(
+    readFileSync(join(ROOT, ".github/workflows/ci-watch.yml"), "utf8"),
+  ) as Workflow & {
+    jobs: Record<string, { if?: string; name?: string; outputs?: object }>;
+  };
+  const job = Object.values(workflow.jobs).find((j) => j.name === "ci budget");
+  const overBudget = /^over_budget=(.*)$/m.exec(outputs)?.[1] ?? "";
+  return (
+    truth(
+      evaluate(job?.if ?? "false", {
+        needs: {
+          watch: { result: "success", outputs: { over_budget: overBudget } },
+        },
+      }),
+    ) === true
+  );
+}
+
+describe("the ci budget check, after a run in the merge queue", () => {
+  test("fails when the whole run's median is over its budget", () => {
+    // 5 December 2026's merge queue: its last five green runs took 14.9, 13.4, 16.4, 16.5 and 14.2
+    // minutes from first job to last, a median of 14.9, over CI's run budget of 12. Before, CI watch
+    // only warned and every check stayed green.
+    const { exit, outputs, out } = watch(newest, {
+      issues: [record, ...overIssues],
+    });
+    expect(outputs).toContain(
+      "over_budget=CI over budget: whole run in the merge queue median 14.9 over 5 runs, budget 12",
+    );
+    // Its runner minutes, a median of 103.5, are within 135: not named.
+    expect(outputs).not.toContain("runner minutes in the merge queue");
+    expect(budgetJobRuns(outputs)).toBe(true);
+    // The watch itself stays green: its flakes are reported either way.
+    expect(exit).toBe(0);
+    expect(out).toContain("still over, #3002");
+  });
+
+  test("a job over its own budget is a warning, not a failed check", () => {
+    const { outputs, out } = watch(newest, { issues: [record, ...overIssues] });
+    expect(out).toContain(
+      "::warning title=CI over budget::CI / app (real browser, WebKit)",
+    );
+    expect(outputs).not.toContain("WebKit");
+  });
+
+  test("passes, skipped, when the whole run is within its budget", () => {
+    // 10 December 2026's merge queue, five days and several fixes later: green runs of 10.4 to 11.3
+    // minutes and 122 to 129 runner minutes, under 12 and 135.
+    const [latest, ...before] = withQueue as [Recorded, ...Recorded[]];
+    const { exit, outputs, out } = watch(latest, {
+      issues: [recordOf(before)],
+    });
+    expect(outputs).toBe("");
+    expect(budgetJobRuns(outputs)).toBe(false);
+    expect(out).not.toContain("whole run in the merge queue)");
+    expect(exit).toBe(0);
+  });
+
+  test("time waiting for a runner is not counted", () => {
+    // Run 48589392177: 14.1 minutes from its first job's creation to its last job's end, over the
+    // budget of 12, but 3.5 of them a leg waited for a 16-core runner. Without the wait, 10.7.
+    const queued = withQueue.find((r) => r.run.id === 48589392177) as Recorded;
+    const ran = queued.jobs.filter(
+      (j) => j.run_attempt === 1 && j.conclusion !== "skipped",
+    );
+    const first = Math.min(
+      ...ran.map((j) => Date.parse(j.created_at as string)),
+    );
+    const last = Math.max(
+      ...ran.map((j) => Date.parse(j.completed_at as string)),
+    );
+    expect((last - first) / 60_000).toBeGreaterThan(12);
+    expect(runMinutes(ran).busy).toBeCloseTo(10.7, 1);
+    // And what the record holds for it, which the median is taken over.
+    const sample = fold({ jobs: {} }, queued.run, queued.jobs).jobs[
+      "(whole run in the merge queue)"
+    ]?.[0];
+    expect(sample?.minutes).toBeCloseTo(10.7, 1);
+    // The job's own minutes never had queue in them: runner minutes are the same either way.
+    expect(runMinutes(ran).runner).toBeCloseTo(128.7, 1);
+  });
+});
 
 describe("a run in the merge queue", () => {
   test("is measured from the record, in four requests, however many runs the medians span", () => {
@@ -193,10 +306,17 @@ describe("a run in the merge queue", () => {
   });
 });
 
-test("a pull request's run reads its own jobs and nothing more", () => {
+test("a pull request's run reads its own jobs, and adds its whole-run times to the record", () => {
   const [run] = pullRequests as [Recorded];
-  const { exit, requests } = watch(run);
-  expect(requests.length).toBeLessThanOrEqual(2);
+  const { exit, requests } = watch(run, { issues: [record, ...overIssues] });
+  // Its jobs, an earlier failed run of its commit (for flakes), the open ci-budget issues, the
+  // record's update: no other run's jobs.
+  expect(requests).toHaveLength(4);
+  const body =
+    requests
+      .find((r) => r.includes(`repos/${REPOSITORY}/issues/3001`))
+      ?.find((a) => a.startsWith("body=")) ?? "";
+  expect(body).toContain("(runner minutes on pull requests)");
   expect(exit).toBe(0);
 });
 
