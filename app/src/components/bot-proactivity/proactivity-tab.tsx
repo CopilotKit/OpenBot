@@ -40,6 +40,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { countLabel } from "@/lib/agents/bot-summaries";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { botAppsQueryOptions } from "@/lib/app-access/queries";
 import { type BotLooking, lookingLine } from "@/lib/bot-proactivity/looking";
 import { setProactiveMutationOptions } from "@/lib/bot-proactivity/mutations";
 import {
@@ -302,7 +303,9 @@ function WatchesSection({
   checks: ProactiveSetting[];
 }) {
   const plugins = useBotPlugins(agent.id);
-  const apps = plugins.data ? connectorNames(plugins.data) : null;
+  // Each app by the name its Apps page gives it; the grants alone carry only its key.
+  const named = useQuery(botAppsQueryOptions(agent.id));
+  const apps = plugins.data ? connectorNames(plugins.data, named.data) : null;
   const addFocus = (
     <Button
       render={

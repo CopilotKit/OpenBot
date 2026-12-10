@@ -97,6 +97,16 @@ describe("a look's line, for every wake kind, at one and at two", () => {
       "Looked for an event in Slack: New message. Read 12 items from Gmail and 2 from Slack. Counted as 2 looks.",
     ],
     [
+      "an app event stored as its identifier, said in plain words",
+      look({
+        wake: {
+          source: "event",
+          event: { app: "github", name: "issue_comment.created" },
+        },
+      }),
+      "Looked for an event: Someone comments on GitHub. Counted as 1 look.",
+    ],
+    [
       "an app event it doesn't name",
       look({ wake: { source: "event", event: null } }),
       "Looked for an event in one of your apps. Counted as 1 look.",

@@ -13,7 +13,9 @@
  *   app, and an app it couldn't use is drawn as the same card; and `readLiveCheckIn` (shared/live-check-in.ts), the
  *   turn a check-in the person watches starts with, so it is drawn as that check-in rather than as their message;
  *   and the Chief of Staff's default timing and its schedules (shared/chief-of-staff-schedule.ts), so the phone
- *   names the same default as the web app, the docs and the server; and a look's sentences
+ *   names the same default as the web app, the docs and the server; and `appName` and `eventName`
+ *   (shared/app-name.ts, shared/event-name.ts), the one way an app and an event are named, so the phone never
+ *   keeps a naming rule of its own (it read "Github" where the web said "GitHub"); and a look's sentences
  *   (shared/proactivity-look-words.ts), so Recent looks reads on the phone as Activity does on the web.
  */
 import { mkdir, rm, writeFile } from "node:fs/promises";
@@ -24,7 +26,7 @@ const out = join(root, "mobile", "src", "shared-copy");
 const entry = join(out, ".entry.ts");
 
 const HEADER = `/**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts and shared/proactivity-look-words.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts and shared/proactivity-look-words.ts. Do not edit: change shared/ and run
  * \`bun run mobile:shared\`.
  */
 `;
@@ -35,6 +37,8 @@ await writeFile(
   [
     'export { researchRoleOfToolName } from "../../../shared/research";',
     'export { readToolName } from "../../../shared/tool-name";',
+    'export { appName } from "../../../shared/app-name";',
+    'export { eventName, eventWords } from "../../../shared/event-name";',
     'export { readAnotherAccountPrompt, readConnectPrompt, SHOW_APP_ACCESS_TOOL } from "../../../shared/connect-prompt";',
     'export { readLiveCheckIn } from "../../../shared/live-check-in";',
     'export { CHIEF_OF_STAFF_DEFAULT, CHIEF_OF_STAFF_DEFAULT_WORDS, CHIEF_OF_STAFF_SCHEDULES, CHIEF_OF_STAFF_WHAT_IT_IS, scheduleChoiceLabel } from "../../../shared/chief-of-staff-schedule";',

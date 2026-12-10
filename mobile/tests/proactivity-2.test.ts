@@ -461,7 +461,7 @@ describe("a Bot's Proactivity at a phone's size", () => {
     expect(looks.map((look) => wakeWords(look.wake))).toEqual([
       "Looked on its schedule.",
       "Looked on its schedule.",
-      "Looked for an event in Gmail: A new email.",
+      "Looked for an event: A new email arrives in Gmail.",
     ]);
     expect(looks.map((look) => lookLine(look).description)).toEqual([
       // Whole sentences, the web app's own (shared/proactivity-look-words.ts).
@@ -469,7 +469,7 @@ describe("a Bot's Proactivity at a phone's size", () => {
       // A Bot's look in the Chief of Staff's round costs nothing more.
       "Looked on its schedule. Read 5 items from Gmail and 2 from Google Calendar. Cost no look. It was part of its Chief of Staff's round. Raised 3 things.",
       // An event checked and not woken says what it was and why, and cost nothing.
-      `Checked an event in Gmail: A new email. Cost no look. It was "From Acme: Our holiday hours". It didn't match "Only if it's a customer complaint".`,
+      `Checked an event: A new email arrives in Gmail. Cost no look. It was "From Acme: Our holiday hours". It didn't match "Only if it's a customer complaint".`,
     ]);
   });
 

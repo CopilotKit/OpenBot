@@ -1,3 +1,5 @@
+import { appName } from "@openbot/shared/app-name";
+import { eventName as eventWords } from "@openbot/shared/event-name";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
@@ -148,7 +150,16 @@ export function AddEventScreen({ agent }: { agent: AgentProfile }) {
     );
 
   const source = available.find((option) => sourceKey(option) === key);
-  const events = source?.events ?? [];
+  // Each event in plain words, by the one naming rule (`shared/event-name.ts`), whatever the server
+  // sent beside it: never Composio's own name for it ("New Gmail Message Received Trigger").
+  const events = (source?.events ?? []).map((event) => ({
+    ...event,
+    eventName: eventWords(
+      source?.app ?? null,
+      event.eventType,
+      event.eventName,
+    ),
+  }));
   const checkInId =
     checkId ?? (checks.find((check) => check.enabled) ?? checks[0]).id;
   const draft: EventDraft | null = source
@@ -165,7 +176,12 @@ export function AddEventScreen({ agent }: { agent: AgentProfile }) {
     draft !== null && (source?.source !== "app" || eventType.length > 0);
   const eventName =
     events.find((event) => event.eventType === eventType)?.eventName ??
-    (eventType ? eventType : `Any ${source?.name ?? ""} event`);
+    eventWords(
+      source?.source === "app"
+        ? (source.app ?? null)
+        : (source?.source ?? null),
+      eventType || "*",
+    );
   const changeDraft = () => test.reset();
 
   return (
@@ -401,23 +417,25 @@ function TestResults({ result }: { result: EventWakeUpTest }) {
     );
   const woke = result.events.filter((event) => event.wouldWake).length;
   const count = result.events.length;
-  const last = result.readFrom
-    ? `your last ${count} in ${result.readFrom}`
+  // The app by the one rule (shared/app-name.ts), whether the server sent its name or its key.
+  const readFrom = result.readFrom ? appName(result.readFrom) : null;
+  const last = readFrom
+    ? `your last ${count} in ${readFrom}`
     : `the last ${count}`;
   return (
     <section
       aria-label="Test results"
       className="mt-4"
-      data-read-from={result.readFrom ?? undefined}
+      data-read-from={readFrom ?? undefined}
     >
       <p className="text-sm">
         {woke === 0
           ? `None of ${last} would wake it.`
           : `${woke} of ${last} would wake it.`}
       </p>
-      {result.readFrom ? (
+      {readFrom ? (
         <p className="mt-1 text-muted-foreground text-xs">
-          Read just now from your {result.readFrom}. Nothing there was changed.
+          Read just now from your {readFrom}. Nothing there was changed.
         </p>
       ) : null}
       <PageRows>

@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts and shared/proactivity-look-words.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts and shared/proactivity-look-words.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -82,6 +82,88 @@ var RESEARCH_APP_NAMES = Object.freeze([
   "Exa Search",
   "Firecrawl"
 ]);
+var OWN_APPS = {
+  "openbot-settings": "OpenBot settings",
+  routines: "Routines"
+};
+var BROKER_PREFIXES = ["composio-", "arcade-"];
+var BROKER_IN_TITLE = /^(composio|arcade)\b[\s:_-]*/i;
+var BRANDS = {
+  _1password: "1Password",
+  "1password": "1Password",
+  agent_mail: "AgentMail",
+  clickup: "ClickUp",
+  docusign: "DocuSign",
+  github: "GitHub",
+  gitlab: "GitLab",
+  gmail: "Gmail",
+  googlecalendar: "Google Calendar",
+  googledocs: "Google Docs",
+  googledrive: "Google Drive",
+  googlemeet: "Google Meet",
+  googlesheets: "Google Sheets",
+  googleslides: "Google Slides",
+  googlesuper: "Google Workspace",
+  googletasks: "Google Tasks",
+  hubspot: "HubSpot",
+  launch_darkly: "LaunchDarkly",
+  launchdarkly: "LaunchDarkly",
+  line: "LINE",
+  linkedin: "LinkedIn",
+  mailchimp: "Mailchimp",
+  mailerlite: "MailerLite",
+  monday: "monday.com",
+  microsoft_teams: "Microsoft Teams",
+  microsoftteams: "Microsoft Teams",
+  one_drive: "OneDrive",
+  onedrive: "OneDrive",
+  pagerduty: "PagerDuty",
+  posthog: "PostHog",
+  sharepoint: "SharePoint",
+  share_point: "SharePoint",
+  timelinesai: "TimelinesAI",
+  whatsapp: "WhatsApp",
+  youtube: "YouTube"
+};
+function brokeredApp(key) {
+  for (const prefix of BROKER_PREFIXES) {
+    if (!key.startsWith(prefix))
+      continue;
+    const app = key.slice(prefix.length);
+    return app.length > 0 ? app : null;
+  }
+  return null;
+}
+function wordsOf(text) {
+  return text.replace(/[_-]+/g, " ").replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").trim().split(/\s+/).filter((word) => word.length > 0);
+}
+function appName(key, title) {
+  const own = OWN_APPS[key];
+  if (own)
+    return own;
+  const slug = brokeredApp(key) ?? key;
+  const given = (title ?? (/\s/.test(key) ? key : "")).trim().replace(BROKER_IN_TITLE, "").trim();
+  if (given && (/\s/.test(given) || given !== key && given !== slug)) {
+    const brand = OWN_APPS[given] ?? BRANDS[given.toLowerCase()];
+    if (brand)
+      return brand;
+    if (given !== given.toLowerCase() || given.includes("."))
+      return given;
+    return given.charAt(0).toUpperCase() + given.slice(1);
+  }
+  const brand = BRANDS[slug.toLowerCase()];
+  if (brand)
+    return brand;
+  if (slug.includes("."))
+    return slug;
+  if (slug === key && !/[-_]/.test(slug) && slug !== slug.toLowerCase())
+    return slug;
+  const words = wordsOf(slug);
+  if (words.length === 0)
+    return key;
+  return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+}
+
 var ARTIFACT_COMMENTS_READ_TOOL = "artifact_comments_read";
 var ARTIFACT_COMMENT_REPLY_TOOL = "artifact_comment_reply";
 var ARTIFACT_COMMENT_RESOLVE_TOOL = "artifact_comment_resolve";
@@ -5619,7 +5701,7 @@ function readToolName(given, running = false) {
   const parts = name.split("__");
   if (parts.length < 3 || parts[0] !== "mcp")
     return {
-      label: wordsOf(name).length > 0 ? humanise(name) : running ? "Using a tool" : "Used a tool"
+      label: wordsOf2(name).length > 0 ? humanise(name) : running ? "Using a tool" : "Used a tool"
     };
   const [, rawServer, ...rest] = parts;
   if (rawServer === ROUTINES_APP) {
@@ -5664,17 +5746,14 @@ var ROUTINES_SCREEN_TOOLS = {
   },
   run_check_in: { running: "Starting a look", done: "Started a look" }
 };
-var OWN_APP_NAMES = {
-  "openbot-settings": "OpenBot settings"
-};
 function appToolName(server, tool) {
   const broker = brokeredApp(server);
   const role = researchRoleOfTool(server, tool);
   if (role)
     return { label: RESEARCH_ROLE_LABELS[role] };
   if (broker) {
-    const appWords = wordsOf(broker);
-    const toolWords = wordsOf(tool);
+    const appWords = wordsOf2(broker);
+    const toolWords = wordsOf2(tool);
     const leads = appWords.every((word, index) => toolWords[index] === word);
     const action = leads ? toolWords.slice(appWords.length) : toolWords;
     return {
@@ -5682,8 +5761,8 @@ function appToolName(server, tool) {
       detail: connectorName(server)
     };
   }
-  const serverLead = wordsOf(server);
-  const toolLead = wordsOf(tool);
+  const serverLead = wordsOf2(server);
+  const toolLead = wordsOf2(tool);
   if (toolLead.length > serverLead.length && serverLead.every((word, index) => toolLead[index] === word))
     return {
       label: nameInWords(humanise(toolLead.slice(serverLead.length).join(" "))),
@@ -5692,16 +5771,13 @@ function appToolName(server, tool) {
   const label = humanise(tool);
   const labelWords = label.toLowerCase().split(" ").map(singular);
   const wordsActedOn = labelWords.slice(1);
-  const serverWords = wordsOf(server).map(singular);
+  const serverWords = wordsOf2(server).map(singular);
   const named = containsPhrase(wordsActedOn, serverWords);
   const said = nameInWords(label);
-  return named ? { label: said } : { label: said, detail: OWN_APP_NAMES[server] ?? server };
+  return named ? { label: said } : { label: said, detail: connectorName(server) };
 }
 function connectorName(server) {
-  const own = OWN_APP_NAMES[server];
-  if (own)
-    return own;
-  return wordsOf(brokeredApp(server) ?? server).map((word) => word[0]?.toUpperCase() + word.slice(1)).join(" ");
+  return appName(server);
 }
 var SETTINGS_APP = "openbot-settings";
 var INTERNAL_ARGS = new Set([
@@ -6184,26 +6260,16 @@ function ownToolLabel(name, running = false) {
     return null;
   return running ? own.running : own.done;
 }
-function brokeredApp(server) {
-  for (const prefix of BROKER_PREFIXES) {
-    if (!server.startsWith(prefix))
-      continue;
-    const app = server.slice(prefix.length);
-    return app.length > 0 ? app : null;
-  }
-  return null;
-}
-var BROKER_PREFIXES = ["composio-", "arcade-"];
 function singular(word) {
   return word.endsWith("s") ? word.slice(0, -1) : word;
 }
 function humanise(tool) {
-  const words = wordsOf(tool).join(" ");
+  const words = wordsOf2(tool).join(" ");
   if (words.length === 0)
     return tool;
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
-function wordsOf(text) {
+function wordsOf2(text) {
   return text.replace(/[_-]+/g, " ").replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/([A-Z]+)(?![A-Z]s(?![a-z]))([A-Z][a-z])/g, "$1 $2").trim().toLowerCase().split(" ").filter((word) => word.length > 0);
 }
 function containsPhrase(haystack, needle) {
@@ -6214,6 +6280,194 @@ function containsPhrase(haystack, needle) {
       return true;
   }
   return false;
+}
+var SOURCES = {
+  github: "GitHub",
+  linear: "Linear",
+  sentry: "Sentry",
+  pagerduty: "PagerDuty",
+  slack: "Slack",
+  email: "Email",
+  webhook: "Webhook",
+  manual: "Manual",
+  schedule: "Schedule"
+};
+var OWN_EVENTS = {
+  github: {
+    "check_run.completed": "A GitHub check finishes",
+    "check_suite.completed": "GitHub checks finish",
+    "workflow_run.completed": "A GitHub workflow run finishes",
+    "issues.opened": "A GitHub issue opens",
+    "issues.closed": "A GitHub issue closes",
+    "issues.reopened": "A GitHub issue reopens",
+    "issues.labeled": "A GitHub issue is labeled",
+    "issues.assigned": "A GitHub issue is assigned",
+    "issue_comment.created": "Someone comments on GitHub",
+    "pull_request.opened": "A GitHub pull request opens",
+    "pull_request.closed": "A GitHub pull request closes",
+    "pull_request.reopened": "A GitHub pull request reopens",
+    "pull_request.ready_for_review": "A GitHub pull request is ready for review",
+    "pull_request.review_requested": "Someone asks for a GitHub review",
+    "pull_request_review.submitted": "Someone reviews a GitHub pull request",
+    push: "Someone pushes to GitHub",
+    "release.published": "A GitHub release is published"
+  },
+  slack: {
+    message: "A Slack message arrives",
+    app_mention: "Someone mentions the Bot in Slack",
+    reaction_added: "Someone reacts in Slack"
+  },
+  linear: {
+    "Issue.create": "A Linear issue is created",
+    "Issue.update": "A Linear issue changes",
+    "Comment.create": "Someone comments in Linear"
+  },
+  sentry: {
+    "issue.created": "Sentry finds a new issue",
+    "issue.resolved": "A Sentry issue is resolved",
+    "error.created": "Sentry records an error"
+  },
+  pagerduty: {
+    "incident.triggered": "A PagerDuty incident starts",
+    "incident.acknowledged": "A PagerDuty incident is acknowledged",
+    "incident.resolved": "A PagerDuty incident is resolved"
+  },
+  email: { received: "An email arrives" },
+  manual: { requested: "You ask" }
+};
+var APP_EVENTS = {
+  GMAIL_NEW_GMAIL_MESSAGE: "A new email arrives in Gmail",
+  GMAIL_EMAIL_SENT_TRIGGER: "An email is sent from Gmail",
+  OUTLOOK_MESSAGE_TRIGGER: "A new email arrives in Outlook",
+  OUTLOOK_SENT_MESSAGE_TRIGGER: "An email is sent from Outlook",
+  OUTLOOK_EVENT_TRIGGER: "An event is added to the Outlook calendar",
+  SLACK_RECEIVE_MESSAGE: "A new message arrives in Slack",
+  SLACK_CHANNEL_MESSAGE_RECEIVED: "A message is posted in a Slack channel",
+  SLACK_DIRECT_MESSAGE_RECEIVED: "Someone sends a direct message in Slack",
+  SLACK_REACTION_ADDED: "Someone reacts to a message in Slack",
+  GOOGLECALENDAR_GOOGLE_CALENDAR_EVENT_CREATED_TRIGGER: "An event is added to Google Calendar",
+  GOOGLECALENDAR_GOOGLE_CALENDAR_EVENT_UPDATED_TRIGGER: "An event changes in Google Calendar",
+  GOOGLECALENDAR_EVENT_STARTING_SOON_TRIGGER: "An event is about to start in Google Calendar",
+  GOOGLECALENDAR_EVENT_CANCELED_DELETED_TRIGGER: "An event is canceled in Google Calendar",
+  GOOGLECALENDAR_ATTENDEE_RESPONSE_CHANGED_TRIGGER: "Someone answers an invitation in Google Calendar",
+  GOOGLEDRIVE_FILE_CREATED_TRIGGER: "A new file is added to Google Drive",
+  GOOGLEDRIVE_FILE_UPDATED_TRIGGER: "A file changes in Google Drive",
+  GOOGLEDRIVE_COMMENT_ADDED_TRIGGER: "Someone comments on a file in Google Drive",
+  GOOGLESHEETS_NEW_ROWS_TRIGGER: "New rows are added in Google Sheets",
+  GITHUB_ISSUE_COMMENT_CREATED_TRIGGER: "Someone comments on a GitHub issue",
+  GITHUB_ISSUE_CREATED_TRIGGER: "A GitHub issue opens",
+  GITHUB_ISSUE_ASSIGNED_TO_ME_TRIGGER: "A GitHub issue is assigned to you",
+  GITHUB_PULL_REQUEST_CREATED: "A GitHub pull request opens",
+  GITHUB_PULL_REQUEST_REVIEW_SUBMITTED_TRIGGER: "Someone reviews a GitHub pull request",
+  GITHUB_COMMIT_EVENT: "Someone pushes a commit to GitHub",
+  HUBSPOT_CONTACT_CREATED_TRIGGER: "A new contact is added in HubSpot",
+  HUBSPOT_DEAL_STAGE_UPDATED_TRIGGER: "A deal moves stage in HubSpot",
+  LINEAR_ISSUE_CREATED_TRIGGER: "A Linear issue is created",
+  LINEAR_ISSUE_UPDATED_TRIGGER: "A Linear issue changes",
+  LINEAR_COMMENT_EVENT_TRIGGER: "Someone comments in Linear",
+  JIRA_ISSUE_CREATED: "A Jira issue is created",
+  JIRA_ISSUE_UPDATED: "A Jira issue changes",
+  JIRA_COMMENT_CREATED: "Someone comments in Jira",
+  NOTION_PAGE_CREATED: "A page is created in Notion",
+  NOTION_COMMENT_CREATED: "Someone comments in Notion",
+  ASANA_TASK_CREATED: "A new task is created in Asana",
+  ASANA_TASK_COMMENT_ADDED: "Someone comments on a task in Asana"
+};
+var TRIGGER_SLUG = /^[A-Z0-9]+(_[A-Z0-9]+)+$/;
+var squashed = (text) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+function appOf(from, slug) {
+  const words = slug.split("_");
+  const wanted = from ? squashed(from) : null;
+  let taken = 1;
+  if (wanted) {
+    for (let count = 1;count <= words.length; count += 1)
+      if (squashed(words.slice(0, count).join("")) === wanted) {
+        taken = count;
+        break;
+      }
+  }
+  const key = from && !/[A-Z\s]/.test(from) ? from : (words[0] ?? "").toLowerCase();
+  const name = from && /[A-Z\s]/.test(from) ? from : appName(from ?? key);
+  return { name, rest: words.slice(taken) };
+}
+var keepsCase = (word) => /[A-Z].*[A-Z]/.test(word) || /\d/.test(word) || word.includes("/");
+var BRAND_WORDS = new Set([
+  "google",
+  "microsoft",
+  "gmail",
+  "outlook",
+  "slack"
+]);
+var ABBREVIATIONS = new Set([
+  "pr",
+  "readme",
+  "sms",
+  "cql",
+  "url",
+  "hris",
+  "api",
+  "ci",
+  "crm"
+]);
+function sentence(words) {
+  return words.map((word, index) => {
+    const lower = word.toLowerCase();
+    const previous = (words[index - 1] ?? "").toLowerCase();
+    if (ABBREVIATIONS.has(lower))
+      return word.toUpperCase();
+    const plain = keepsCase(word) || BRAND_WORDS.has(lower) || previous === "google" || previous === "microsoft" ? word.charAt(0).toUpperCase() + word.slice(1) : lower;
+    return index === 0 ? plain.charAt(0).toUpperCase() + plain.slice(1) : plain;
+  }).join(" ");
+}
+function withoutApp(words, app) {
+  const named = app.split(/\s+/).map(squashed);
+  const out = [];
+  for (let index = 0;index < words.length; ) {
+    const run = words.slice(index, index + named.length).map(squashed);
+    const singular = run.map((word) => word.replace(/s$/, ""));
+    const same = (list) => list.length === named.length && list.every((word, at) => word === named[at] || word === named[at]?.replace(/s$/, ""));
+    if (same(run) || same(singular))
+      index += named.length;
+    else {
+      out.push(words[index]);
+      index += 1;
+    }
+  }
+  return out;
+}
+function appEvent(from, slug, published) {
+  const { name: app, rest } = appOf(from, slug);
+  const given = published?.trim() ?? "";
+  let words = given && !TRIGGER_SLUG.test(given) ? given.replace(/\s*trigger$/i, "").split(/\s+/) : rest.filter((word) => word !== "TRIGGER").map((word) => word.toLowerCase());
+  words = withoutApp(words.filter((word) => !/^(composio|trigger)$/i.test(word)), app);
+  if (words.length > 1 && /^event$/i.test(words.at(-1)))
+    words.pop();
+  while (words.length > 0 && /^(in|on|to|from|for|at)$/i.test(words.at(-1)))
+    words.pop();
+  if (words.length === 0)
+    return `An event in ${app}`;
+  return `${sentence(words)} in ${app}`;
+}
+function eventName(from, eventType, published) {
+  const type = eventType.trim();
+  const origin = from && !/^(app|connector)$/i.test(from) ? from : null;
+  if (Object.hasOwn(APP_EVENTS, type))
+    return APP_EVENTS[type];
+  if (TRIGGER_SLUG.test(type))
+    return appEvent(origin, type, published ?? undefined);
+  if (!origin)
+    return !type || type === "*" ? "Any event from a connected app" : "An event from a connected app";
+  const source = squashed(origin);
+  const name = SOURCES[source] ?? appName(origin);
+  if (!type || type === "*")
+    return `Any ${name} event arrives`;
+  const own = OWN_EVENTS[source]?.[type];
+  if (own)
+    return own;
+  return `${/^[AEIOU]/i.test(name) ? "An" : "A"} ${name} event arrives`;
+}
+function eventWords(from, stored) {
+  return /\s/.test(stored.trim()) ? stored : eventName(from, stored);
 }
 var LIVE_CHECK_IN_FRAME = [
   "This is a check-in your person just asked for, and they are watching this conversation now.",
@@ -6283,10 +6537,15 @@ function looksCount(count) {
   return count === 1 ? "1 look" : `${count} looks`;
 }
 var pressed = (look) => look.chiefOfStaff === false ? "Run now" : "Look now";
+function eventPhrase(event) {
+  const words = eventWords(event.app, event.name);
+  const app = appName(event.app);
+  return words.includes(app) ? `an event: ${words}` : `an event in ${app}: ${words}`;
+}
 function lookWakeSentence(look) {
   const { wake } = look;
   if (look.kind === "event_check")
-    return wake.event ? `Checked an event in ${wake.event.app}: ${wake.event.name}.` : "Checked an event in one of your apps.";
+    return wake.event ? `Checked ${eventPhrase(wake.event)}.` : "Checked an event in one of your apps.";
   switch (wake.source) {
     case "schedule":
       return "Looked on its schedule.";
@@ -6295,7 +6554,7 @@ function lookWakeSentence(look) {
     case "run_now":
       return `Looked because you pressed ${pressed(look)}.`;
     case "event":
-      return wake.event ? `Looked for an event in ${wake.event.app}: ${wake.event.name}.` : "Looked for an event in one of your apps.";
+      return wake.event ? `Looked for ${eventPhrase(wake.event)}.` : "Looked for an event in one of your apps.";
     case "bot_report": {
       const names = (wake.fromBots ?? []).map((bot) => bot.name);
       return names.length > 0 ? `Looked because ${namesWords(names)} reported something.` : "Looked because a Bot reported something.";
@@ -6345,6 +6604,9 @@ export {
   CHIEF_OF_STAFF_SCHEDULES,
   CHIEF_OF_STAFF_WHAT_IT_IS,
   SHOW_APP_ACCESS_TOOL,
+  appName,
+  eventName,
+  eventWords,
   lookSentences,
   lookWakeSentence,
   readAnotherAccountPrompt,

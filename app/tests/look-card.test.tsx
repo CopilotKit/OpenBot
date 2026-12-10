@@ -173,7 +173,8 @@ test("a card whose Tasks list can't be read still lists what the look raised", a
       args={{
         ...LOOK,
         wake: "event",
-        event: { app: "Gmail", name: "A new email" },
+        // As the server records it: the event's words, which name its app.
+        event: { app: "Gmail", name: "A new email arrives in Gmail" },
         more: 0,
       }}
     />,
@@ -181,7 +182,48 @@ test("a card whose Tasks list can't be read still lists what the look raised", a
   const card = (await view.findByText("Reply to the venue")).closest(
     "[data-slot=look-card]",
   ) as HTMLElement;
-  expect(card.textContent).toContain("A new email in Gmail");
+  expect(card.textContent).toContain("A new email arrives in Gmail");
+  expect(card.textContent).not.toContain("in Gmail in Gmail");
+  const needsYou = within(card).getByRole("region", { name: "Needs you" });
+  expect(needsYou.querySelectorAll("[data-entry]").length).toBe(3);
+});
+
+test("a card recorded with the event's identifier still says it in plain words", async () => {
+  serving(null);
+  const view = await draw(
+    <LookCard
+      args={{
+        ...LOOK,
+        wake: "event",
+        event: { app: "composio-gmail", name: "GMAIL_NEW_GMAIL_MESSAGE" },
+        more: 0,
+      }}
+    />,
+  );
+  const card = (await view.findByText("Reply to the venue")).closest(
+    "[data-slot=look-card]",
+  ) as HTMLElement;
+  expect(card.textContent).toContain("A new email arrives in Gmail");
+  expect(card.textContent).not.toMatch(/GMAIL_|composio/i);
+});
+
+test("a card's event that names no app of the one rule still never shows an identifier", async () => {
+  serving(null);
+  const view = await draw(
+    <LookCard
+      args={{
+        ...LOOK,
+        wake: "event",
+        event: { app: "github", name: "issue_comment.created" },
+        more: 0,
+      }}
+    />,
+  );
+  const card = (await view.findByText("Reply to the venue")).closest(
+    "[data-slot=look-card]",
+  ) as HTMLElement;
+  expect(card.textContent).toContain("GitHub");
+  expect(card.textContent).not.toContain("issue_comment");
   const needsYou = within(card).getByRole("region", { name: "Needs you" });
   expect(needsYou.querySelectorAll("[data-entry]").length).toBe(3);
 });

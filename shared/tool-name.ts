@@ -1,3 +1,4 @@
+import { appName, brokeredApp } from "./app-name";
 import {
   ARTIFACT_COMMENT_REPLY_TOOL,
   ARTIFACT_COMMENT_RESOLVE_TOOL,
@@ -175,14 +176,6 @@ const ROUTINES_SCREEN_TOOLS: Readonly<
 };
 
 /**
- * OpenBot's own apps whose names are not their keys in words: `openbot-settings` would read
- * "Openbot Settings". Named as the catalogue names them.
- */
-const OWN_APP_NAMES: Readonly<Record<string, string>> = {
-  "openbot-settings": "OpenBot settings",
-};
-
-/**
  * One app's tool, from its server key and the tool's own name: what `readToolName` reads out of an
  * `mcp__server__tool` name, and what an approval is asked about as `server/tool`.
  */
@@ -258,19 +251,16 @@ export function appToolName(server: string, tool: string): ToolName {
   const said = nameInWords(label);
   return named
     ? { label: said }
-    : { label: said, detail: OWN_APP_NAMES[server] ?? server };
+    : { label: said, detail: connectorName(server) };
 }
 
 /**
  * The connector a server key names, the way a person would say it: "google-drive" as "Google
- * Drive", and a broker's "composio-airtable" or "arcade-Gmail" as the app alone.
+ * Drive", and a broker's "composio-airtable" or "arcade-Gmail" as the app alone. The one naming
+ * rule, `appName` in `./app-name`, from the key alone.
  */
 export function connectorName(server: string): string {
-  const own = OWN_APP_NAMES[server];
-  if (own) return own;
-  return wordsOf(brokeredApp(server) ?? server)
-    .map((word) => word[0]?.toUpperCase() + word.slice(1))
-    .join(" ");
+  return appName(server);
 }
 
 /**
@@ -2158,18 +2148,8 @@ export function answersTheModel(name: string): boolean {
  * broker a deployment buys through is an administrator's fact, on the Bot's access page.
  *
  * Only the prefix is removed, never the app. "Gmail" is what was acted upon and stays legible.
+ * `brokeredApp` lives with the one naming rule, in `./app-name`.
  */
-function brokeredApp(server: string): string | null {
-  for (const prefix of BROKER_PREFIXES) {
-    if (!server.startsWith(prefix)) continue;
-    const app = server.slice(prefix.length);
-    return app.length > 0 ? app : null;
-  }
-  return null;
-}
-
-/** The brokers whose apps this deployment keys `<broker>-<app>`. See `server/src/plugins/access.ts`. */
-const BROKER_PREFIXES = ["composio-", "arcade-"] as const;
 
 /**
  * `routines` and `routine` are the same word for this purpose.

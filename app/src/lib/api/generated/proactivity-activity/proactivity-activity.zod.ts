@@ -135,7 +135,9 @@ export const ListProactivityActivityResponse = zod.object({
                         ),
                       name: zod
                         .string()
-                        .describe('The event in plain words ("A new email").'),
+                        .describe(
+                          'The event in plain words, which name its app ("A new email arrives in Gmail"). Never its identifier; a client that receives one (an older server sent `issue_comment.created`) puts it in words with shared/event-name.ts.',
+                        ),
                       condition: zod
                         .string()
                         .nullable()

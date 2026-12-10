@@ -1133,8 +1133,9 @@ test("Activity: every look with what woke it, what it read and its cost, and wha
       wake: {
         source: "event",
         event: {
-          app: "Gmail",
-          name: "A new email",
+          // As the end-to-end test of Proactivity 2 saw it: the sender and the event's identifier.
+          app: "github",
+          name: "issue_comment.created",
           condition: "only customer complaints",
           summary: "From Dana: Lunch?",
         },
@@ -1193,8 +1194,10 @@ test("Activity: every look with what woke it, what it read and its cost, and wha
   const said = (row?: HTMLElement) =>
     row?.querySelector("[data-slot=look-line]")?.textContent;
   expect(said(rows[0])).toBe(
-    "Checked an event in Gmail: A new email. Cost no look.",
+    "Checked an event: Someone comments on GitHub. Cost no look.",
   );
+  // In plain words, never "github: issue_comment.created".
+  expect(rows[0]?.textContent).not.toContain("issue_comment");
   expect(rows[0]?.textContent).toContain("It wasn't a customer complaint.");
   // A look: what it read, by app, and its cost.
   expect(said(rows[1])).toBe(

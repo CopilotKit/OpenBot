@@ -11,6 +11,8 @@
  * shared/tests/proactivity-look-words.test.ts holds every wake kind at one and at two to the
  * sentence it should be.
  */
+import { appName } from "./app-name";
+import { eventWords } from "./event-name";
 
 /** What woke a look, as the activity log says it (the API's `ProactivityWake`). */
 export type LookWake = {
@@ -57,6 +59,19 @@ export function looksCount(count: number): string {
 const pressed = (look: Pick<LookForWords, "chiefOfStaff">) =>
   look.chiefOfStaff === false ? "Run now" : "Look now";
 
+/**
+ * An event, in the one rule's plain words (shared/event-name.ts), which name its app: "an event: A new
+ * email arrives in Gmail". Words a stored row kept that don't name the app get it: "an event in Gmail: A new
+ * email". Never the event's identifier ("issue_comment.created").
+ */
+function eventPhrase(event: { app: string; name: string }): string {
+  const words = eventWords(event.app, event.name);
+  const app = appName(event.app);
+  return words.includes(app)
+    ? `an event: ${words}`
+    : `an event in ${app}: ${words}`;
+}
+
 /** What woke it, in one sentence: "Looked because you pressed Look now." */
 export function lookWakeSentence(
   look: Pick<LookForWords, "kind" | "wake" | "chiefOfStaff">,
@@ -64,7 +79,7 @@ export function lookWakeSentence(
   const { wake } = look;
   if (look.kind === "event_check")
     return wake.event
-      ? `Checked an event in ${wake.event.app}: ${wake.event.name}.`
+      ? `Checked ${eventPhrase(wake.event)}.`
       : "Checked an event in one of your apps.";
   switch (wake.source) {
     case "schedule":
@@ -75,7 +90,7 @@ export function lookWakeSentence(
       return `Looked because you pressed ${pressed(look)}.`;
     case "event":
       return wake.event
-        ? `Looked for an event in ${wake.event.app}: ${wake.event.name}.`
+        ? `Looked for ${eventPhrase(wake.event)}.`
         : "Looked for an event in one of your apps.";
     case "bot_report": {
       const names = (wake.fromBots ?? []).map((bot) => bot.name);

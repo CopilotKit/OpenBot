@@ -2,7 +2,8 @@
  * The types of ./tool-name.js, the phone's copy of `readToolName` in shared/tool-name.ts, of
  * `researchRoleOfToolName` in shared/research.ts, and of `readConnectPrompt`, `readAnotherAccountPrompt` and
  * `SHOW_APP_ACCESS_TOOL` in shared/connect-prompt.ts, of `readLiveCheckIn` in shared/live-check-in.ts, and of
- * the Chief of Staff's default timing in shared/chief-of-staff-schedule.ts (scripts/generate-mobile-shared.ts).
+ * the Chief of Staff's default timing in shared/chief-of-staff-schedule.ts, and of `appName` and `eventName` in
+ * shared/app-name.ts and shared/event-name.ts (scripts/generate-mobile-shared.ts).
  */
 
 /** A tool call's name in words. */
@@ -108,6 +109,22 @@ export const CHIEF_OF_STAFF_WHAT_IT_IS: string;
 
 /** A schedule's words in a picker's list, with the default marked: "Every 4 hours (default)". */
 export function scheduleChoiceLabel(minutes: number): string;
+
+/** An app by its key, as a person says it: "composio-googlesheets" as "Google Sheets" (shared/app-name.ts). */
+export function appName(key: string, title?: string | null): string;
+
+/** An event in plain words that name its app: "A new email arrives in Gmail" (shared/event-name.ts). */
+export function eventName(
+  from: string | null | undefined,
+  eventType: string,
+  published?: string | null,
+): string;
+
+/** A stored event in plain words; a row already holding words keeps them (shared/event-name.ts). */
+export function eventWords(
+  from: string | null | undefined,
+  stored: string,
+): string;
 
 /** A look, as its sentences need it (shared/proactivity-look-words.ts). */
 export type LookForWords = {

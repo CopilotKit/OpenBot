@@ -337,6 +337,19 @@ describe.skipIf(!asked)("a Bot's Proactivity tab", () => {
               scrolls: false,
               out: [],
             });
+            // Each app by its own name: never the broker's, never OpenBot spelled from a key.
+            if (view === "tab") {
+              const words = await page.locator("body").innerText();
+              expect(words).toContain(
+                "Gmail, Google Drive, Google Calendar, OpenBot settings",
+              );
+              expect(words).not.toMatch(/Composio|Openbot/);
+              // Each event in plain words, never an identifier or Composio's name for it.
+              expect(words).toContain("A new email arrives in Gmail");
+              expect(words).not.toMatch(
+                /[A-Z]+_[A-Z_]+|[a-z]+_[a-z]+\.|Trigger\b/,
+              );
+            }
             if (view === "add-event") {
               const results = page.getByRole("region", {
                 name: "Test results",
