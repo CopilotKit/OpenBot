@@ -674,8 +674,16 @@ describe.skipIf(!asked)("Carry on while the server carries a turn on", () => {
                 ),
               { timeout: 15_000 },
             );
-            // A while into the gap, as the dead-server check takes on a real server.
-            await page.waitForTimeout(2_500);
+            // A while into the gap: the page has read the conversation again and again, and still no
+            // run is going, as while a real server's dead-server check runs.
+            for (let read = 0; read < 3; read += 1)
+              await page.waitForResponse(
+                (response) =>
+                  new URL(response.url()).pathname ===
+                    `${ORGANIZATION}/conversations/${CONVERSATION}` &&
+                  response.request().method() === "GET",
+                { timeout: 15_000 },
+              );
             await shoot(page, name("1-gap"));
             expect(await page.getByTestId("transcript-stopped").count()).toBe(
               0,
