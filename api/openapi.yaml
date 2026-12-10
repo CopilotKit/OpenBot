@@ -51109,7 +51109,6 @@ components:
             - email
             - sms
             - app
-            - null
           description: 'Where the site sent it, when the page says: email, a text message (sms), or an authenticator or the site''s own app (app).'
     SignInRequest:
       type: object
