@@ -60,7 +60,10 @@ import {
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { usePickedBotModel } from "@/lib/models/run-model";
 import { newId } from "@/lib/new-id";
-import { useFirstTaskHandOff } from "@/lib/onboarding/first-task";
+import {
+  type FirstTaskState,
+  useFirstTaskHandOff,
+} from "@/lib/onboarding/first-task";
 import { takeInvitationLink } from "@/lib/organizations/invitation-link";
 import { useAnyBotSkillCommands } from "@/lib/plugins/skill-commands";
 import { loadFirstScreen } from "@/lib/route-data";
@@ -149,14 +152,18 @@ export const Route = createFileRoute("/_authed/_app/")({
   }),
   // The edition decides whether there is an Explore section at all, so it is read before the page draws: the
   // personal edition would otherwise show Explore's skeleton and then take it away.
-  beforeLoad: async ({ context, preload }) => {
+  beforeLoad: async ({ context, preload, location }) => {
     /*
      * Somebody who opened an invitation's link before signing in lands here once they have, and
-     * is handed on to the invitation they came for (lib/organizations/invitation-link.ts).
+     * is handed on to the invitation they came for (lib/organizations/invitation-link.ts). Not while
+     * home is handed onboarding's first task: going on would drop the task, so the invitation is
+     * kept for the next visit.
      */
     // A hover must change nothing, and the visit takes the invitation: taking it here would spend the
     // link before anybody has been taken to it.
-    const invitationId = preload ? undefined : takeInvitationLink();
+    const handed = (location.state as FirstTaskState).firstTask;
+    const holding = typeof handed === "string" && handed.trim() !== "";
+    const invitationId = preload || holding ? undefined : takeInvitationLink();
     if (invitationId)
       throw redirect({
         to: "/invitations/$invitationId",
@@ -377,21 +384,20 @@ function RouteComponent() {
 
   /*
    * The words onboarding's last step handed over in router state (`useFirstTaskHandOff`): sent once,
-   * as a starter task is, to the Bot the starter tasks are offered for.
+   * to the Bot the starter tasks are offered for, as words typed in the box are. So a start that
+   * fails puts them back in the box with the reason, as the spec has it, where a starter task's
+   * failure puts back only its reason.
    */
   const starterBot = lockedBot ?? fallback;
   useFirstTaskHandOff((text) => {
     if (!starterBot) return;
-    void send(
-      {
-        text,
-        commandIds: [],
-        attachments: [],
-        agentId: starterBot.id,
-        isEmpty: false,
-      },
-      true,
-    );
+    void send({
+      text,
+      commandIds: [],
+      attachments: [],
+      agentId: starterBot.id,
+      isEmpty: false,
+    });
   }, starterBot !== undefined);
 
   return (
