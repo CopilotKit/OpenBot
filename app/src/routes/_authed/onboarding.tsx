@@ -11,6 +11,7 @@ import * as React from "react";
 import { AboutStep } from "@/components/onboarding/about-step";
 import { AiOnboardingStep } from "@/components/onboarding/ai-onboarding-step";
 import { AppsStep } from "@/components/onboarding/apps-step";
+import { BusinessStep } from "@/components/onboarding/business-step";
 import { PreferencesStep } from "@/components/onboarding/preferences-step";
 import { Stage } from "@/components/onboarding/stage";
 import { StepPlaceholder } from "@/components/onboarding/step-placeholder";
@@ -295,7 +296,7 @@ function OnboardingSteps({ facts }: { facts: OnboardingFacts }) {
           />
         );
       case "business":
-        return <StepPlaceholder {...props} title="OpenBot for Business" />;
+        return <BusinessStep {...props} />;
       case "task":
         return <StepPlaceholder {...props} title="Your first task" />;
     }
