@@ -70,11 +70,38 @@ function onPush(file: string): boolean {
   return !types || types.includes("synchronize");
 }
 
-/** Every workflow a pull request's push starts. */
-const PUSHED = readdirSync(join(ROOT, WORKFLOWS))
+/**
+ * The workflows whose result is an outside system's live state, which stop nothing (the action's
+ * OPT_OUT, globs over `.github/workflows/<file>`).
+ */
+const OPT_OUT = (stopStep.env?.OPT_OUT ?? "").split(/\s+/).filter(Boolean);
+const optedOut = (file: string) =>
+  OPT_OUT.some((pattern) =>
+    new Bun.Glob(pattern).match(`${WORKFLOWS}/${file}`),
+  );
+
+/** Every workflow a pull request's push starts, but those on the opt-out list. */
+const ALL_PUSHED = readdirSync(join(ROOT, WORKFLOWS))
   .filter((name) => /\.ya?ml$/.test(name))
   .filter(onPush)
   .sort();
+const PUSHED = ALL_PUSHED.filter((file) => !optedOut(file));
+
+describe("the opt-out list holds only workflows of an outside system's live state", () => {
+  test("it is the model lock and any *-live workflow, and they carry no stop", () => {
+    expect(OPT_OUT).toEqual([
+      `${WORKFLOWS}/model-lock.yml`,
+      `${WORKFLOWS}/*-live.yml`,
+    ]);
+    const opted = ALL_PUSHED.filter(optedOut);
+    expect(opted).toContain("model-lock.yml");
+    for (const file of opted)
+      for (const [id, job] of Object.entries(workflow(file).jobs))
+        expect(
+          `${file}: ${id}: ${(job.steps ?? []).some((step) => step.uses === STOP)}`,
+        ).toBe(`${file}: ${id}: false`);
+  });
+});
 
 const isStop = (step?: Step) => step?.uses === STOP;
 const isGate = (step?: Step) => isStop(step) && step?.with?.at === "start";
@@ -265,7 +292,7 @@ describe("every job a pull request starts stops the head's checks at its own fai
       "ci.yml",
       "desktop.yml",
       "desktop-upgrade.yml",
-      "model-lock.yml",
+      "desktop-macos-signing.yml",
       "desktop-signing.yml",
     ])
       expect(PUSHED).toContain(file);

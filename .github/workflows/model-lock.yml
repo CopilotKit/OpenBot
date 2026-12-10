@@ -38,8 +38,6 @@ jobs:
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
     timeout-minutes: 5
     permissions:
-      # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
-      actions: write
       contents: read
     outputs:
       harnesses: ${{ steps.list.outputs.harnesses }}
@@ -48,11 +46,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # A run that starts after the pull request's head already failed elsewhere stops here
-      # (.github/actions/stop-on-failure).
-      - uses: $/.github/actions/stop-on-failure
-        with:
-          at: start
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.3
@@ -77,9 +70,6 @@ jobs:
           fi
           echo "harnesses=$harnesses" >> "$GITHUB_OUTPUT"
           echo "Harnesses to check: $harnesses"
-      # On a failure, stops the pull request's checks at once (.github/actions/stop-on-failure).
-      - if: failure()
-        uses: $/.github/actions/stop-on-failure
 
   check:
     name: ${{ matrix.harness }}
@@ -88,8 +78,6 @@ jobs:
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
     timeout-minutes: 30 # usually 1 to 7 minutes (.github/ci-budgets.json holds every job to 30)
     permissions:
-      # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
-      actions: write
       contents: read
     strategy:
       fail-fast: false
@@ -134,6 +122,3 @@ jobs:
             echo "::error::A model the lock verifies for $HARNESS no longer answers through this change's client. See the summary."
           fi
           exit "$code"
-      # On a failure, stops the pull request's checks at once (.github/actions/stop-on-failure).
-      - if: failure()
-        uses: $/.github/actions/stop-on-failure

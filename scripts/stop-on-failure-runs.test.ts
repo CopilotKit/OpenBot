@@ -86,6 +86,17 @@ const HEAD = [
   run(12, "desktop.yml", { head_sha: "2".repeat(40) }),
 ];
 
+describe("a workflow on the opt-out list stops nothing", () => {
+  test("a model lock failure cancels no run and dispatches nothing", () => {
+    const after = runStop("model-lock.yml", [
+      ...HEAD,
+      ownRun(fake, "model-lock.yml"),
+    ]);
+    expect(after.cancelled).toEqual([]);
+    expect(after.dispatched).toEqual([]);
+  });
+});
+
 describe("a failure anywhere cancels every other run of this pull request's head, and no one else's", () => {
   test.each([
     "ci.yml",
@@ -164,6 +175,16 @@ describe("a run that starts after the head failed elsewhere cancels itself", () 
         run(22, "desktop.yml", { repo: "someone/OpenBot", jobs: failing }),
         run(23, "desktop.yml", { head_sha: "2".repeat(40), jobs: failing }),
         run(24, "desktop-signing.yml", { status: "completed", jobs: failing }),
+      ]),
+    ).toEqual([]);
+  });
+
+  test("a failure of a workflow on the opt-out list (an outside system's live state) stops nothing", () => {
+    const failing = [job("check", "failure", ["success", "failure"])];
+    expect(
+      started([
+        run(25, "model-lock.yml", { status: "completed", jobs: failing }),
+        run(26, "provider-live.yml", { status: "completed", jobs: failing }),
       ]),
     ).toEqual([]);
   });

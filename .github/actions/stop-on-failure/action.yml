@@ -24,10 +24,11 @@ inputs:
 # a watcher workflow (ci-stop.yml) that sat on a 16-core runner for the whole of every pull
 # request's CI, polling for a failure, and took slots CI's real jobs were queued for.
 #
-# Any workflow's failure stops every workflow of the head: CI, Desktop, Desktop upgrade, the model
-# lock and the rest, whichever failed first. The pull request cannot merge on a red head, so
+# Any workflow's failure stops every workflow of the head: CI, Desktop, Desktop upgrade, the signing
+# checks and the rest, whichever failed first. The pull request cannot merge on a red head, so
 # whatever else is still running or queued on it is spent for nothing. The runs are found by
-# listing, not by a list of workflow files, so a new workflow is stopped too.
+# listing, not by a list of workflow files, so a new workflow is stopped too. The one exception is
+# OPT_OUT below: a workflow whose result is an outside system's live state.
 #
 # A run that only starts after the failure (GitHub created it late, or it was queued behind a
 # concurrency group) is stopped by its own first job: `at: start` looks at the head's other runs and
@@ -84,10 +85,29 @@ runs:
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         # Seconds between the stop's two listings of the head's runs.
         RELIST_AFTER: "10"
+        # The workflows whose result is an outside system's live state (a model provider's), not
+        # this change's: their failure stops nothing and does not turn the head red, so a
+        # provider's outage never blocks a merge. They carry no stop, and the start check ignores
+        # their failures. Every other workflow a pull request starts stops everything
+        # (scripts/stop-on-failure-cascade.test.ts holds every one to one or the other).
+        OPT_OUT: .github/workflows/model-lock.yml .github/workflows/*-live.yml
       run: |
         set -uo pipefail
+        set -f # OPT_OUT's globs are matched against paths, never expanded against files
         workflow=".github/workflows/${WORKFLOW_REF#*/.github/workflows/}"
         workflow="${workflow%%@*}"
+        opted_out() {
+          local pattern
+          for pattern in $OPT_OUT; do
+            # shellcheck disable=SC2254 # the list's entries are globs
+            case "$1" in $pattern) return 0 ;; esac
+          done
+          return 1
+        }
+        if opted_out "$workflow"; then
+          echo "::notice::$workflow is on the stop's opt-out list (an outside system's live state), so it stops nothing."
+          exit 0
+        fi
         # This pull request's other runs, every workflow and every status (queued, waiting, pending,
         # requested, in progress, completed): its head commit, its head branch, this repository.
         # One line each: id, status, workflow file.
@@ -106,6 +126,8 @@ runs:
             # Not this workflow's own other runs: one this run replaced (a re-run, a label) was
             # cancelled by it, not failed.
             [ -n "${id:-}" ] && [ "$path" != "$workflow" ] || continue
+            # Nor a workflow on the opt-out list: its failure is not this change's.
+            opted_out "$path" && continue
             # A job that failed, or has a failed step (a stopped job is recorded as cancelled, its
             # failed step as failed). A cancelled step is never a failure: a newer push, or a stop.
             # Nor is `verify`, which runs always() and reports a cancelled run red.
