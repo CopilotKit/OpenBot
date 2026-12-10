@@ -772,7 +772,7 @@ describe.skipIf(!asked)("token usage", () => {
               .filter((tick) => /[A-Za-z]{3}/.test(tick));
             expect(ticks.length).toBeGreaterThan(0);
             for (const tick of ticks)
-              expect(tick).toMatch(/^[A-Z][a-z]{2} \d{4}$/);
+              expect(tick).toMatch(/^[A-Z][a-z]{2}\s\d{4}$/);
           } finally {
             await page.context().close();
           }

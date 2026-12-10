@@ -37,7 +37,7 @@ const out = join(root, "mobile", "src", "shared-copy");
 const entry = join(out, ".entry.ts");
 
 const TOOL_NAME_HEADER = `/**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts and shared/openbot-notes.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts and shared/time-text.ts. Do not edit: change shared/ and run
  * \`bun run mobile:shared\`.
  */
 `;
@@ -94,6 +94,7 @@ async function writeToolName() {
       'export { deviceTimeZone, deviceZoneDiffers, zoneName } from "../../../shared/person-time-zone";',
       'export { sayClock, sayDay, sayMoment, sayNext, sayScheduleIn, sayTimeOfDay, scheduleZoneNamed } from "../../../shared/scheduled-time";',
       'export { withoutOpenBotNotes } from "../../../shared/openbot-notes";',
+      'export { formatDate, formatDateTime, formatTime, unbreakable } from "../../../shared/time-text";',
       "",
     ].join("\n"),
   );

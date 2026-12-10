@@ -1,3 +1,4 @@
+import { formatDateTime } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
 import { Fragment, useId, useState } from "react";
@@ -682,7 +683,7 @@ function Runs({ goalId, channelId }: { goalId: string; channelId: string }) {
                       </ItemTitle>
                     ) : null}
                     <ItemDescription>
-                      {new Date(run.createdAt).toLocaleString()}
+                      {formatDateTime(run.createdAt)}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>

@@ -424,7 +424,7 @@ describe("nextRunWords", () => {
   test("an enabled routine says when it runs next", () => {
     expect(
       nextRunWords(routineRow("r1", { nextRunAt: inThreeHours }), now),
-    ).toBe("Next run in 3 hours");
+    ).toBe("Next run in\u00A03\u00A0hours");
   });
 
   test("a paused routine, a running one and a due one say nothing", () => {
@@ -454,7 +454,7 @@ describe("nextRunWords", () => {
       routine("r2", { nextRunAt: inThreeHours }),
       routine("r3", { enabled: false, nextRunAt: "2026-12-01T10:00:00.000Z" }),
     ]);
-    expect(nextRunWords(row, now)).toBe("Next run in 3 hours");
+    expect(nextRunWords(row, now)).toBe("Next run in\u00A03\u00A0hours");
   });
 
   test("a goal nothing schedules says nothing", () => {

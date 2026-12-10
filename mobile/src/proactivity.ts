@@ -27,6 +27,8 @@ import {
   CHIEF_OF_STAFF_DEFAULT,
   CHIEF_OF_STAFF_SCHEDULES,
   CHIEF_OF_STAFF_WHAT_IT_IS,
+  formatDate,
+  formatTime,
   lookSentences,
   lookWakeSentence,
   withoutOpenBotNotes,
@@ -510,10 +512,10 @@ export function briefLine(
   const clock =
     hours === undefined || Number.isNaN(hours)
       ? brief.time
-      : new Date(2026, 0, 5, hours, minutes || 0).toLocaleTimeString(
-          undefined,
-          { hour: "numeric", minute: "2-digit" },
-        );
+      : formatTime(new Date(2026, 0, 5, hours, minutes || 0), {
+          hour: "numeric",
+          minute: "2-digit",
+        });
   // The zone it is kept in, always, as the web app's Morning brief row says it: "8:00 AM Pacific Time".
   const time = brief.timeZone ? `${clock} ${zoneName(brief.timeZone)}` : clock;
   const sorted = [...new Set(brief.weekdays)].sort((a, b) => a - b);
@@ -526,9 +528,7 @@ export function briefLine(
         : `on ${sorted
             // 2026-01-05 is a Monday, so day n is the 4th plus n.
             .map((day) =>
-              new Date(2026, 0, 4 + day).toLocaleDateString(undefined, {
-                weekday: "short",
-              }),
+              formatDate(new Date(2026, 0, 4 + day), { weekday: "short" }),
             )
             .join(", ")}`;
   return `${time} ${on}`;
