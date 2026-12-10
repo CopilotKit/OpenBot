@@ -14,7 +14,19 @@ import { cn } from "@/lib/utils";
 const STAGGER = 0.05;
 const DURATION = 0.6;
 
-const TOKEN = /^\[([a-z0-9-]+)\]$/i;
+/** An icon token, `[name]`, with the stop that may follow it. */
+const TOKEN = /^\[([a-z0-9-]+)\]([.,!?;:]?)$/i;
+
+/** The sentence as a screen reader reads it: the words, and a token's stop on the word before. */
+function labelOf(parts: string[]): string {
+  const words: string[] = [];
+  for (const part of parts) {
+    const token = TOKEN.exec(part);
+    if (!token) words.push(part);
+    else if (token[2] && words.length) words[words.length - 1] += token[2];
+  }
+  return words.join(" ");
+}
 
 export function TextEffect({
   text,
@@ -35,7 +47,7 @@ export function TextEffect({
 }) {
   const reduce = useReducedMotionConfig() ?? false;
   const parts = text.split(/\s+/).filter(Boolean);
-  const label = parts.filter((part) => !TOKEN.test(part)).join(" ");
+  const label = labelOf(parts);
   const stagger = STAGGER / speed;
   const duration = DURATION / speed;
 
@@ -56,8 +68,15 @@ export function TextEffect({
   return (
     <Tag aria-label={label} className={cn("text-pretty", className)}>
       {parts.map((part, index) => {
-        const token = TOKEN.exec(part)?.[1];
-        const content = token ? icons?.[token] : part;
+        const token = TOKEN.exec(part);
+        const content = token ? (
+          <>
+            {icons?.[token[1]]}
+            {token[2]}
+          </>
+        ) : (
+          part
+        );
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: the words of a fixed sentence keep their places.
           <span key={index}>

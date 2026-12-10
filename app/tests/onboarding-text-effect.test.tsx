@@ -1,12 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, jest, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import {
-  act,
-  type screen as boundScreen,
-  cleanup,
-  render,
-  within,
-} from "@testing-library/react";
+import { act, cleanup, render, within } from "@testing-library/react";
 import { MotionConfig } from "motion/react";
 import { useSequence } from "@/components/onboarding/stage";
 import { TextEffect } from "@/components/onboarding/text-effect";
@@ -19,10 +13,8 @@ import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost:3010" }));
 afterEach(cleanup);
-const screen = new Proxy({} as typeof boundScreen, {
-  get: (_, key) =>
-    within(document.body)[key as keyof ReturnType<typeof within>],
-});
+/** The page, read when asked: `screen` binds to a document before this file registers one. */
+const page = () => within(document.body);
 
 afterAll(async () => {
   await settleReactWork();
@@ -33,7 +25,7 @@ test("splits the sentence into words and reads it whole", () => {
   render(
     <TextEffect text="Bring your own AI, we won't restrict your usage." />,
   );
-  const line = screen.getByLabelText(
+  const line = page().getByLabelText(
     "Bring your own AI, we won't restrict your usage.",
   );
   expect(line.querySelectorAll("[data-word]").length).toBe(9);
@@ -49,8 +41,8 @@ test("draws icon tokens inline and leaves them out of the label", () => {
       icons={{ routines: <svg data-testid="i" /> }}
     />,
   );
-  expect(screen.getByLabelText("create routines")).toBeTruthy();
-  expect(screen.getByTestId("i")).toBeTruthy();
+  expect(page().getByLabelText("create routines")).toBeTruthy();
+  expect(page().getByTestId("i")).toBeTruthy();
 });
 
 test("calls onDone after the last word", () => {
@@ -101,11 +93,11 @@ function Parts() {
 
 test("each part of a sequence comes in after the one before calls next", () => {
   render(<Parts />);
-  expect(screen.queryByText("Part 0")).toBeTruthy();
-  expect(screen.queryByText("Part 1")).toBeNull();
-  act(() => screen.getByText("Part 0").click());
-  expect(screen.queryByText("Part 1")).toBeTruthy();
-  expect(screen.queryByText("Part 2")).toBeNull();
+  expect(page().queryByText("Part 0")).toBeTruthy();
+  expect(page().queryByText("Part 1")).toBeNull();
+  act(() => page().getByText("Part 0").click());
+  expect(page().queryByText("Part 1")).toBeTruthy();
+  expect(page().queryByText("Part 2")).toBeNull();
 });
 
 test("with reduce motion every part of a sequence is shown at once", () => {
@@ -114,7 +106,7 @@ test("with reduce motion every part of a sequence is shown at once", () => {
       <Parts />
     </MotionConfig>,
   );
-  expect(screen.queryByText("Part 2")).toBeTruthy();
+  expect(page().queryByText("Part 2")).toBeTruthy();
 });
 
 test("with reduce motion onDone comes at once", () => {
@@ -125,4 +117,15 @@ test("with reduce motion onDone comes at once", () => {
     </MotionConfig>,
   );
   expect(done).toBe(1);
+});
+
+test("an icon token may carry the sentence's last stop", () => {
+  render(
+    <TextEffect
+      text="work on your behalf [proactive]."
+      icons={{ proactive: <svg data-testid="p" /> }}
+    />,
+  );
+  expect(page().getByLabelText("work on your behalf.")).toBeTruthy();
+  expect(page().getByTestId("p")).toBeTruthy();
 });

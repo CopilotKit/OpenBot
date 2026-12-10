@@ -1,0 +1,386 @@
+import {
+  ME_PATH,
+  meResponse,
+  ONBOARDING_ADVANCE_PATH,
+  ONBOARDING_COMPLETE_PATH,
+  personBody,
+} from "./accounts-api";
+import {
+  CAPABILITIES_PATH,
+  DEPLOYMENT_PATH,
+  deploymentResponse,
+  MY_CAPABILITIES_PATH,
+  myCapabilitiesResponse,
+} from "./admin-settings-api";
+import {
+  APPROVAL_PREFERENCES_PATH,
+  approvalInboxResponse,
+  approvalPreferencesBody,
+} from "./approvals-api";
+import { type AppsFixture, answerAppsApi, type TodayServer } from "./apps-api";
+import { answerBotsList } from "./bots-api";
+import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
+
+/**
+ * The server onboarding talks to, as one of the setups a person can be in. A test picks a setup,
+ * overrides what it is about, and reads back what was written: the steps saved, the completions,
+ * the names, the organization renames and the Extra vigilant changes.
+ *
+ * Everything the setup holds is live: a test changes `server.state` (an AI connected, an app
+ * connected) and the next read answers from it.
+ */
+
+const NativeResponse = globalThis.Response;
+const ORGANIZATION = "/api/v2/organizations/default";
+export const TERMS_PATH = `${ORGANIZATION}/people/me/terms`;
+export const TERMS_ACCEPT_PATH = `${TERMS_PATH}/accept`;
+export const PERSONAL_AI_PATH = `${ORGANIZATION}/people/me/ai-connection`;
+export const ORGANIZATION_AI_PATH = `${ORGANIZATION}/ai-connection`;
+export const ORGANIZATION_PROFILE_PATH = `${ORGANIZATION}/profile`;
+
+export type OnboardingSetup =
+  | "cloud-owner"
+  | "cloud-member"
+  | "company-admin"
+  | "company-member"
+  | "desktop";
+
+export type OnboardingState = {
+  user: {
+    email: string;
+    name: string | null;
+    needsName: boolean;
+    role: "owner" | "admin" | "member";
+    step: number;
+    completedAt: string | null;
+  };
+  organizationName: string;
+  /** Null: this OpenBot has no terms. */
+  terms: { version: string; accepted: string | null } | null;
+  deployment: {
+    edition: "team" | "personal";
+    localEvaluation: boolean;
+    botComputers: boolean;
+    generativeUi: boolean;
+  };
+  personalAi: {
+    uses: "personal" | "organization" | "none";
+    required: boolean;
+    available: boolean;
+  } | null;
+  organizationAi: {
+    ready: boolean;
+    editable: boolean;
+    source: "stored" | "environment" | "none";
+  };
+  capabilities: Record<string, boolean>;
+  apps: AppsFixture;
+  /** The ids of the apps this person has connected. */
+  connected: string[];
+  bots: unknown[];
+  askFirst: boolean;
+};
+
+export type OnboardingServer = {
+  state: OnboardingState;
+  saves: number[];
+  completions: number;
+  names: string[];
+  renames: string[];
+  askFirstChanges: unknown[];
+  accepted: number;
+  /** Make a read or a write fail with a 503 until set back. */
+  failing: Set<"deployment" | "complete" | "apps" | "personal-ai">;
+  /** Every request, as `METHOD path`. */
+  requests: string[];
+};
+
+export const GENERAL_ASSISTANT = {
+  id: "general",
+  name: "General Assistant",
+  title: "Everyday work",
+  roleDescription: "",
+  avatarSeed: "general",
+  visibility: "private",
+  endpoint: null,
+  builtIn: true,
+  hasAuth: false,
+  mine: false,
+};
+
+export const PERSONAL_ASSISTANT = {
+  ...GENERAL_ASSISTANT,
+  id: "personal",
+  name: "Personal Assistant",
+  avatarSeed: "personal",
+};
+
+const GMAIL: TodayServer = {
+  id: "composio-gmail",
+  title: "Gmail",
+  provenance: "composio",
+  accountMode: "personal",
+};
+const SLACK: TodayServer = {
+  id: "composio-slack",
+  title: "Slack",
+  provenance: "composio",
+  accountMode: "personal",
+};
+
+function base(): OnboardingState {
+  return {
+    user: {
+      email: "maya@example.com",
+      name: "Maya Lopez",
+      needsName: false,
+      role: "owner",
+      step: 0,
+      completedAt: null,
+    },
+    organizationName: "Acme",
+    terms: { version: "2026-11-01", accepted: "2026-11-01" },
+    deployment: {
+      edition: "team",
+      localEvaluation: false,
+      botComputers: true,
+      generativeUi: true,
+    },
+    personalAi: { uses: "none", required: true, available: true },
+    organizationAi: { ready: false, editable: true, source: "none" },
+    capabilities: { customRules: true, proactive: true },
+    apps: { servers: [GMAIL, SLACK], catalogue: [] },
+    connected: [],
+    bots: [GENERAL_ASSISTANT],
+    askFirst: false,
+  };
+}
+
+const SETUPS: Record<OnboardingSetup, (state: OnboardingState) => void> = {
+  "cloud-owner": () => undefined,
+  "cloud-member": (state) => {
+    state.user.role = "member";
+    state.personalAi = {
+      uses: "organization",
+      required: true,
+      available: true,
+    };
+    state.organizationAi = { ready: true, editable: false, source: "stored" };
+  },
+  "company-admin": (state) => {
+    state.user.role = "admin";
+    state.terms = null;
+    state.personalAi = {
+      uses: "organization",
+      required: false,
+      available: false,
+    };
+    state.organizationAi = {
+      ready: true,
+      editable: false,
+      source: "environment",
+    };
+  },
+  "company-member": (state) => {
+    state.user.role = "member";
+    state.terms = null;
+    state.personalAi = { uses: "none", required: false, available: false };
+    state.organizationAi = { ready: false, editable: false, source: "none" };
+  },
+  desktop: (state) => {
+    state.user.role = "owner";
+    state.terms = null;
+    state.deployment = {
+      edition: "personal",
+      localEvaluation: true,
+      botComputers: true,
+      generativeUi: true,
+    };
+    state.personalAi = { uses: "none", required: false, available: false };
+    state.organizationAi = { ready: false, editable: true, source: "none" };
+    state.bots = [PERSONAL_ASSISTANT];
+  },
+};
+
+type Overrides = Partial<Omit<OnboardingState, "user">> & {
+  user?: Partial<OnboardingState["user"]>;
+};
+
+function aiConnectionBody(ai: OnboardingState["organizationAi"]) {
+  return {
+    provider: ai.ready ? { id: "openai", name: "OpenAI" } : null,
+    login: ai.ready ? "api-key" : null,
+    model: null,
+    endpointHost: null,
+    keySet: ai.ready,
+    ready: ai.ready,
+    source: ai.source,
+    editable: ai.editable,
+    saved: [],
+    changedAt: null,
+  };
+}
+
+const unavailable = () =>
+  NativeResponse.json({ error: "down" }, { status: 503 });
+
+/** Installs the fake server on `globalThis.fetch`. Put the original back in `afterEach`. */
+export function serveOnboarding(
+  setup: OnboardingSetup,
+  overrides: Overrides = {},
+): OnboardingServer {
+  const state = base();
+  SETUPS[setup](state);
+  const { user, ...rest } = overrides;
+  Object.assign(state, rest);
+  Object.assign(state.user, user);
+  const server: OnboardingServer = {
+    state,
+    saves: [],
+    completions: 0,
+    names: [],
+    renames: [],
+    askFirstChanges: [],
+    accepted: 0,
+    failing: new Set(),
+    requests: [],
+  };
+  const original = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://openbot.invalid");
+      const path = url.pathname;
+      const method = (init?.method ?? "GET").toUpperCase();
+      server.requests.push(`${method} ${path}`);
+      const body = () =>
+        JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      const person = () => ({
+        id: "person-1",
+        email: state.user.email,
+        name: state.user.name,
+        needsName: state.user.needsName,
+        role: state.user.role,
+        onboarding: {
+          step: state.user.step,
+          completedAt: state.user.completedAt,
+        },
+      });
+      if (path === ME_PATH && method === "GET")
+        return meResponse({ user: person() });
+      if (path === ME_PATH && method === "PATCH") {
+        const name = String(body().name);
+        server.names.push(name);
+        state.user.name = name;
+        state.user.needsName = false;
+        return NativeResponse.json({ person: personBody(person()) });
+      }
+      if (path === ONBOARDING_ADVANCE_PATH && method === "POST") {
+        const step = Number(body().step);
+        server.saves.push(step);
+        state.user.step = step;
+        return NativeResponse.json({ onboarding: { step, completedAt: null } });
+      }
+      if (path === ONBOARDING_COMPLETE_PATH && method === "POST") {
+        if (server.failing.has("complete")) return unavailable();
+        server.completions += 1;
+        state.user.completedAt = "2026-12-10T00:00:00Z";
+        return NativeResponse.json({
+          onboarding: {
+            step: state.user.step,
+            completedAt: state.user.completedAt,
+          },
+        });
+      }
+      if (path === TERMS_PATH && method === "GET") {
+        const terms = state.terms;
+        return NativeResponse.json(
+          terms
+            ? {
+                current: {
+                  version: terms.version,
+                  termsOfServiceUrl: "https://open.bot/terms",
+                  acceptableUseUrl: "https://open.bot/aup",
+                },
+                accepted: terms.accepted
+                  ? {
+                      version: terms.accepted,
+                      acceptedAt: "2026-11-02T00:00:00Z",
+                    }
+                  : null,
+                acceptanceNeeded: terms.accepted !== terms.version,
+              }
+            : { current: null, accepted: null, acceptanceNeeded: false },
+        );
+      }
+      if (path === DEPLOYMENT_PATH) {
+        if (server.failing.has("deployment")) return unavailable();
+        return deploymentResponse(state.deployment);
+      }
+      if (path === MY_CAPABILITIES_PATH)
+        return myCapabilitiesResponse({ capabilities: state.capabilities });
+      if (path === CAPABILITIES_PATH)
+        return NativeResponse.json({ capabilities: [] });
+      if (path === PERSONAL_AI_PATH && method === "GET") {
+        if (server.failing.has("personal-ai")) return unavailable();
+        if (!state.personalAi)
+          return NativeResponse.json({ code: "NOT_FOUND" }, { status: 404 });
+        return NativeResponse.json({
+          connection: aiConnectionBody({
+            ready: state.personalAi.uses === "personal",
+            editable: true,
+            source: "stored",
+          }),
+          organization: { ready: state.organizationAi.ready, provider: null },
+          uses: state.personalAi.uses,
+          required: state.personalAi.required,
+          available: state.personalAi.available,
+          signIns: [],
+        });
+      }
+      if (path === ORGANIZATION_AI_PATH && method === "GET") {
+        if (state.user.role === "member")
+          return NativeResponse.json({ code: "ADMIN_ONLY" }, { status: 403 });
+        return NativeResponse.json(aiConnectionBody(state.organizationAi));
+      }
+      if (path === ORGANIZATION_PROFILE_PATH && method !== "GET") {
+        const name = String(body().name);
+        server.renames.push(name);
+        state.organizationName = name;
+        return NativeResponse.json({ id: "default", name, slug: "default" });
+      }
+      if (path === MY_CONNECTIONS_PATH && method === "GET") {
+        return connectionPage(
+          state.connected.map((serverId) => ({ serverId })),
+        );
+      }
+      if (path === APPROVAL_PREFERENCES_PATH && method === "PATCH") {
+        const change = body();
+        server.askFirstChanges.push(change);
+        if (typeof change.enabled === "boolean")
+          state.askFirst = change.enabled;
+        return NativeResponse.json(
+          approvalPreferencesBody({ enabled: state.askFirst }),
+        );
+      }
+      {
+        const approvals = approvalInboxResponse(String(input), {
+          enabled: state.askFirst,
+        });
+        if (approvals) return approvals;
+      }
+      if (
+        path.startsWith(`${ORGANIZATION}/apps`) ||
+        path.startsWith(`${ORGANIZATION}/app-`)
+      ) {
+        if (server.failing.has("apps")) return unavailable();
+        const apps = answerAppsApi(input, init, state.apps);
+        if (apps) return apps;
+      }
+      const bots = answerBotsList(input, init, { visible: state.bots });
+      if (bots) return bots;
+      return NativeResponse.json({});
+    },
+    { preconnect: original.preconnect },
+  );
+  return server;
+}
