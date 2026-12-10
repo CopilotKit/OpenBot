@@ -20,7 +20,10 @@ import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { agentKeys } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
-import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import {
+  type BotAttention,
+  botLifecycleKeys,
+} from "@/lib/bot-lifecycle/queries";
 import { channelKeys } from "@/lib/channels/queries";
 import {
   type DeploymentCapabilities,
@@ -34,6 +37,7 @@ import {
 } from "@/lib/sections";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 import { SIDEBAR_STORAGE_KEY } from "@/lib/sidebar";
+import { attentionOf } from "./bots-api";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -104,9 +108,12 @@ function renderApp(
   {
     deployment = {},
     openbotVersion,
+    attention = [],
   }: {
     deployment?: Partial<DeploymentCapabilities>;
     openbotVersion?: string;
+    /** What each Bot has waiting on the person, as the server answers it. */
+    attention?: BotAttention[];
   } = {},
 ) {
   const queryClient = new QueryClient({
@@ -142,7 +149,7 @@ function renderApp(
     refetchInterval: false,
   });
   queryClient.setQueryData(botLifecycleKeys.attention, {
-    bots: [],
+    bots: attention,
     lastPingId: null,
   });
   queryClient.setQueryData(channelKeys.list(), {
@@ -235,12 +242,101 @@ test("a page no section owns keeps a panel opened from the strip", async () => {
   ).toBeTruthy();
 });
 
+/** The strip's items that are drawn open. */
+function openItems(view: ReturnType<typeof render>) {
+  return [
+    ...view.container.querySelectorAll('[data-slot="strip-item"][data-active]'),
+  ];
+}
+
+/*
+ * #2852: the orb at the top of the strip went home but lit Chats and showed the Conversations
+ * panel. Home is a section of its own now, first on the strip, with its own panel, and the orb
+ * presses as Bots' icon does.
+ */
+test("home is a section of its own: the orb, named Home, is drawn open with Home's panel beside it", async () => {
+  const { view, router, user } = renderApp("/");
+  await view.findByRole("heading", { level: 2, name: "Home" });
+  const orb = view.getByRole("link", { name: "Home" });
+  expect(orb.getAttribute("href")).toBe("/");
+  expect(orb.getAttribute("aria-current")).toBe("page");
+  expect(openItems(view)).toEqual([orb]);
+  expect(
+    view.getByRole("button", { name: "Chats" }).getAttribute("aria-pressed"),
+  ).toBe("false");
+  expect(sidebarState(view)).toBe("expanded");
+
+  // Pressed on home with its panel showing, it hides the panel, and shows it again.
+  await user.click(orb);
+  expect(sidebarState(view)).toBe("collapsed");
+  await user.click(orb);
+  expect(sidebarState(view)).toBe("expanded");
+
+  // Chats shows the Conversations panel over home; the orb brings Home's back.
+  await user.click(view.getByRole("button", { name: "Chats" }));
+  await view.findByRole("heading", { level: 2, name: "Conversations" });
+  expect(openItems(view)).toEqual([
+    view.getByRole("button", { name: "Chats" }),
+  ]);
+  await user.click(orb);
+  await view.findByRole("heading", { level: 2, name: "Home" });
+  expect(openItems(view)).toEqual([orb]);
+  expect(router.state.location.pathname).toBe("/");
+
+  // From another section's page it goes home, with Home's panel.
+  await user.click(view.getByRole("link", { name: "Routines" }));
+  expect(sidebarState(view)).toBe("collapsed");
+  expect(orb.hasAttribute("data-active")).toBe(false);
+  await user.click(orb);
+  expect(router.state.location.pathname).toBe("/");
+  expect(openItems(view)).toEqual([orb]);
+  expect(sidebarState(view)).toBe("expanded");
+  await view.findByRole("heading", { level: 2, name: "Home" });
+});
+
+test("Home's panel lists the Bots waiting on the person, most first, each opening where it waits", async () => {
+  const { view, router, user } = renderApp("/", {
+    attention: [
+      attentionOf("expenses", "Expenses", {
+        questions: 1,
+        waitingIn: "channel-plan",
+      }),
+      attentionOf("knowledge", "Knowledge", {
+        approvals: 2,
+        tasks: { needsInput: 0, ready: 0, failed: 1 },
+      }),
+      // Unread messages are news, not something the Bot is stopped on: not listed.
+      attentionOf("quiet", "Quiet", { unread: 3 }),
+    ],
+  });
+  const heading = await view.findByRole("heading", { level: 2, name: "Home" });
+  const panel = heading.closest<HTMLElement>('[data-slot="section-panel"]');
+  if (!panel) throw new Error("Home's panel is not drawn");
+  const rows = within(panel).getAllByRole("link");
+  // Knowledge has three things waiting, Expenses one.
+  expect(rows.map((row) => row.getAttribute("href"))).toEqual([
+    "/bots/knowledge",
+    "/channel/channel-plan",
+  ]);
+  expect(rows[0]?.getAttribute("aria-label")).toStartWith("Knowledge");
+  expect(rows[1]?.getAttribute("aria-label")).toStartWith("Expenses");
+
+  // The conversation it waits in opens with the Conversations panel, where it is listed.
+  await user.click(rows[1] as HTMLElement);
+  expect(router.state.location.pathname).toBe("/channel/channel-plan");
+  await view.findByRole("heading", { level: 2, name: "Conversations" });
+  expect(
+    view.getByRole("link", { name: "Home" }).hasAttribute("data-active"),
+  ).toBe(false);
+});
+
 /*
  * Found in review: switching panels unmounted the one left, so going back lost where it was
  * scrolled.
  */
 test("going to the Bots panel and back finds the Conversations panel as it was left", async () => {
-  const { view, user } = renderApp("/");
+  // A new conversation's page, which is Conversations': home has its own panel.
+  const { view, user } = renderApp("/channel/new");
   const heading = await view.findByRole("heading", {
     level: 2,
     name: "Conversations",
@@ -292,7 +388,7 @@ test("one open bar, beside the open section, and it goes with the section opened
 });
 
 test("clicking the open Conversations icon hides its panel, and clicking it again shows it", async () => {
-  const { view, user } = renderApp("/");
+  const { view, user } = renderApp("/channel/new");
   const conversations = await view.findByRole("button", { name: "Chats" });
   expect(sidebarState(view)).toBe("expanded");
   await user.click(conversations);

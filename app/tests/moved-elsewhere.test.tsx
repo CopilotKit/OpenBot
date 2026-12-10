@@ -659,7 +659,7 @@ describe.skipIf(!asked)("after a move, where the Bots are", () => {
             name: "Your moved Bots",
           });
           // Shot before anything is asserted, so a run against the earlier page keeps its picture.
-          await page.getByRole("heading", { name: "Home" }).waitFor();
+          await page.getByRole("heading", { level: 1, name: "Home" }).waitFor();
           await page.waitForTimeout(800);
           await shoot(page, "bar", engine, theme);
           await bar.getByText(BAR, { exact: true }).waitFor({ timeout: 5_000 });
@@ -672,7 +672,7 @@ describe.skipIf(!asked)("after a move, where the Bots are", () => {
           await shoot(page, "switched", engine, theme);
           // Working there now, whatever reloads: nothing more to say.
           await page.reload();
-          await page.getByRole("heading", { name: "Home" }).waitFor();
+          await page.getByRole("heading", { level: 1, name: "Home" }).waitFor();
           await page.waitForTimeout(500);
           expect(await bar.count()).toBe(0);
           expect(server.unanswered).toEqual([]);
@@ -693,7 +693,7 @@ describe.skipIf(!asked)("after a move, where the Bots are", () => {
           await bar.waitFor({ state: "detached" });
           expect(server.dismissed).toEqual([movedElsewhereNoticeId(MOVE.id)]);
           await page.reload();
-          await page.getByRole("heading", { name: "Home" }).waitFor();
+          await page.getByRole("heading", { level: 1, name: "Home" }).waitFor();
           await page.waitForTimeout(500);
           expect(await bar.count()).toBe(0);
           // Still working in Acme: dismissing moves nothing.
@@ -736,7 +736,7 @@ describe.skipIf(!asked)("after a move, where the Bots are", () => {
     const server = new FakeServer(OWN.id);
     const page = await open(engines[0] ?? "chromium", "light", server, "/");
     try {
-      await page.getByRole("heading", { name: "Home" }).waitFor();
+      await page.getByRole("heading", { level: 1, name: "Home" }).waitFor();
       await page.waitForTimeout(800);
       expect(
         await page
@@ -790,7 +790,7 @@ describe.skipIf(!asked)("moving the Bots to where the person works", () => {
           expect(server.switched).toEqual([]);
           await shoot(page, "moved", engine, theme);
           await page.reload();
-          await page.getByRole("heading", { name: "Home" }).waitFor();
+          await page.getByRole("heading", { level: 1, name: "Home" }).waitFor();
           await page.waitForTimeout(800);
           expect(await bar.count()).toBe(0);
           expect(server.unanswered).toEqual([]);
@@ -902,7 +902,7 @@ describe.skipIf(!asked)("moving the Bots to where the person works", () => {
             "imported",
           ]);
           await page.reload();
-          await page.getByRole("heading", { name: "Home" }).waitFor();
+          await page.getByRole("heading", { level: 1, name: "Home" }).waitFor();
           await page.waitForTimeout(800);
           expect(await bar.count()).toBe(0);
           expect(server.created).toHaveLength(1);
@@ -944,7 +944,7 @@ describe.skipIf(!asked)("moving the Bots to where the person works", () => {
           server.hold = false;
           await bar.waitFor({ state: "detached", timeout: 15_000 });
           await page.reload();
-          await page.getByRole("heading", { name: "Home" }).waitFor();
+          await page.getByRole("heading", { level: 1, name: "Home" }).waitFor();
           await page.waitForTimeout(800);
           expect(await bar.count()).toBe(0);
           // Joined, never started: the move is the one that was running.
@@ -966,7 +966,7 @@ describe.skipIf(!asked)("moving the Bots to where the person works", () => {
           const bar = page.getByRole("complementary", {
             name: "Your moved Bots",
           });
-          await page.getByRole("heading", { name: "Home" }).waitFor();
+          await page.getByRole("heading", { level: 1, name: "Home" }).waitFor();
           await page.waitForTimeout(800);
           await shoot(page, "not-allowed", engine, theme);
           await bar
@@ -996,7 +996,7 @@ describe.skipIf(!asked)("moving the Bots to where the person works", () => {
           const bar = page.getByRole("complementary", {
             name: "Your moved Bots",
           });
-          await page.getByRole("heading", { name: "Home" }).waitFor();
+          await page.getByRole("heading", { level: 1, name: "Home" }).waitFor();
           await page.waitForTimeout(800);
           await shoot(page, "left", engine, theme);
           await bar

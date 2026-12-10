@@ -33,7 +33,8 @@ import { test } from "./renderer-crash";
  *
  * Chromium by default; `OPENBOT_APP_ENGINES` selects Chromium, WebKit or both. With
  * OPENBOT_APP_SHOTS=<dir> it saves the panel, light and dark, with every Bot closed and with a
- * waiting one open, as bots-panel-arcs-<engine>-<theme>-<closed|open>.png.
+ * waiting one open, as bots-panel-arcs-<engine>-<theme>-<closed|open>.png. The same Bots, listed under
+ * Needs you in Home's panel, wear the same rim on the same whole orb.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
@@ -272,15 +273,20 @@ afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
 });
 
-/** The app opened on the Bots page, its panel beside it, every Bot listed and closed. */
+/**
+ * The app opened on the Bots page, its panel beside it, every Bot listed and closed; or, with `path`
+ * `/`, on home, with Home's panel beside it listing the Bots waiting on the person.
+ */
 async function open(
   browser: Browser,
   {
     theme = "light",
     reducedMotion = "no-preference",
+    path = "/bots",
   }: {
     theme?: "light" | "dark";
     reducedMotion?: "reduce" | "no-preference";
+    path?: "/bots" | "/";
   } = {},
 ): Promise<Page> {
   const page = await browser.newPage({
@@ -311,12 +317,10 @@ async function open(
     }
     return route.fulfill({ status: 404 });
   });
-  await page.goto(
-    `${ORIGIN}/?${new URLSearchParams({ path: "/bots", look: "orb" })}`,
-  );
+  await page.goto(`${ORIGIN}/?${new URLSearchParams({ path, look: "orb" })}`);
   await page.locator("[data-page]").waitFor();
   // Every Bot listed, and what waits on the person read: Research's arcs are on.
-  await orb(page, "Research")
+  await (path === "/" ? homeOrb(page, "Research") : orb(page, "Research"))
     .and(page.locator("[data-state=waiting]"))
     .waitFor();
   await page.mouse.move(900, 600);
@@ -343,6 +347,16 @@ function botRow(page: Page, name: string): Locator {
 /** A Bot's orb in its row. */
 function orb(page: Page, name: string): Locator {
   return botRow(page, name).locator(".bot-orb");
+}
+
+/** A Bot's orb in its row under Needs you, in Home's panel. */
+function homeOrb(page: Page, name: string): Locator {
+  return page
+    .locator('[data-slot="section-panel"]', {
+      has: page.getByRole("heading", { level: 2, name: "Home" }),
+    })
+    .getByRole("link", { name: new RegExp(`^${name}: `) })
+    .locator(".bot-orb");
 }
 
 type Rgb = [number, number, number];
@@ -931,3 +945,57 @@ describe.skipIf(!asked)(
     }, 120_000);
   },
 );
+
+/*
+ * Home's panel lists the Bots waiting on the person under Needs you, each drawn as the Bots panel
+ * draws a Bot that waits: its whole orb, with the bold rim round it. Its rows were the sidebar's
+ * menu button once, which sizes every picture inside it to an icon's 16px: each orb's picture sat
+ * small in the top left corner of its 24px rim (#2852).
+ */
+describe.skipIf(!asked)("a Bot waiting on the person, in Home's panel", () => {
+  test("on home, each Bot under Needs you has its whole orb inside its bold rim, as in the Bots panel, in light and dark", async () => {
+    for (const [engine, browser] of engines) {
+      for (const theme of THEMES) {
+        const page = await open(browser, { theme, path: "/" });
+        try {
+          for (const bot of BOTS.filter((each) => each.id !== "docs")) {
+            const target = homeOrb(page, bot.name);
+            // How far the orb's picture is from its circle, at each edge.
+            const fill = await target.evaluate((element) => {
+              const circle = element.getBoundingClientRect();
+              const picture = element
+                .querySelector("svg")
+                ?.getBoundingClientRect();
+              if (!picture) return null;
+              return [
+                picture.left - circle.left,
+                picture.top - circle.top,
+                circle.right - picture.right,
+                circle.bottom - picture.bottom,
+              ].map(Math.round);
+            });
+            expect({
+              engine,
+              theme,
+              fill,
+              ...(await calling(page, bot.name, target)),
+            }).toEqual({
+              engine,
+              theme,
+              fill: [0, 0, 0, 0],
+              name: bot.name,
+              rim: true,
+              heavier: true,
+              inside: true,
+              standsOut: true,
+            });
+          }
+          // Docs waits on nobody, so it isn't listed.
+          expect(await homeOrb(page, "Docs").count()).toBe(0);
+        } finally {
+          await page.close();
+        }
+      }
+    }
+  }, 120_000);
+});

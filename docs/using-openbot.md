@@ -6,10 +6,16 @@ Bot has, and where each part is set, is in [How OpenBot works](how-openbot-works
 
 ## Home
 
-Press OpenBot's orb at the top of the sidebar, or press **New conversation** (Shift+N; in OpenBot
-Desktop, ⌘⇧O on a Mac or Ctrl+Shift+O on Windows too). Home greets you and holds the message box.
-Write what you want and send it: OpenBot sends it to the Bot it is for. Type @ to choose the Bot
-yourself.
+Press **Home**, OpenBot's orb at the top of the sidebar, or press **New conversation** (Shift+N; in
+OpenBot Desktop, ⌘⇧O on a Mac or Ctrl+Shift+O on Windows too). Home greets you and holds the message
+box. Write what you want and send it: OpenBot sends it to the Bot it is for. Type @ to choose the
+Bot yourself.
+
+Beside it, Home's panel lists the Bots waiting on you under **Needs you**: each Bot with a question,
+an approval, a stalled hand-off or a task it can't go on with until you act, and how many, most
+first. Together they make the count on **Bots**. Press one to open the conversation it is waiting
+in, or its page when it isn't waiting in one. Press **Home** again to hide the panel, and again to
+show it.
 
 In the team edition, **Explore Bots** under the box shows up to four Bots shared with you. Press one
 to start a conversation with it. **All Bots** opens the Bots page, with the rest.
