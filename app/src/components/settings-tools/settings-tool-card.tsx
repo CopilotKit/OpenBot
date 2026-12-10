@@ -21,12 +21,24 @@ import {
   botSettingsApprovalBodies,
   botSettingsToolCards,
 } from "./settings-tool-cards-bots";
+import {
+  bugSettingsApprovalBodies,
+  bugSettingsToolCards,
+} from "./settings-tool-cards-bugs";
+import {
+  chiefOfStaffSettingsApprovalBodies,
+  chiefOfStaffSettingsToolCards,
+} from "./settings-tool-cards-chief-of-staff";
 import { coreSettingsToolCards } from "./settings-tool-cards-core";
 import { docsSettingsToolCards } from "./settings-tool-cards-docs";
 import {
   governanceSettingsApprovalBodies,
   governanceSettingsToolCards,
 } from "./settings-tool-cards-governance";
+import {
+  historySyncSettingsApprovalBodies,
+  historySyncSettingsToolCards,
+} from "./settings-tool-cards-history-sync";
 import { mineSettingsToolCards } from "./settings-tool-cards-mine";
 import { modelSettingsToolCards } from "./settings-tool-cards-model";
 import {
@@ -45,6 +57,7 @@ import {
   skillsSettingsApprovalBodies,
   skillsSettingsToolCards,
 } from "./settings-tool-cards-skills";
+import { usageSettingsToolCards } from "./settings-tool-cards-usage";
 
 /** Every settings card, by tool name. */
 const CARDS: Readonly<Record<string, SettingsToolCard>> = {
@@ -58,6 +71,10 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...botSettingsToolCards,
   ...governanceSettingsToolCards,
   ...mineSettingsToolCards,
+  ...chiefOfStaffSettingsToolCards,
+  ...usageSettingsToolCards,
+  ...historySyncSettingsToolCards,
+  ...bugSettingsToolCards,
   ...authoringSettingsToolCards,
 };
 
@@ -69,6 +86,9 @@ const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...skillsSettingsApprovalBodies,
   ...botSettingsApprovalBodies,
   ...governanceSettingsApprovalBodies,
+  ...chiefOfStaffSettingsApprovalBodies,
+  ...historySyncSettingsApprovalBodies,
+  ...bugSettingsApprovalBodies,
   ...authoringSettingsApprovalBodies,
 };
 

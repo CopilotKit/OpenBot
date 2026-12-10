@@ -10,6 +10,21 @@ what it changes and why.
 optional.** OpenBot is live. Anything a released app uses keeps working for 12 months, and a
 migration never breaks a running server. CI enforces most of it; the page says what and how.
 
+## Changes the server must serve
+
+`main` never gets ahead of what the OpenBot server serves. A pull request that changes the API spec
+(`api/`), or the routes and words of the app's screens (`app/src/`) that the server's guide to them
+points at, merges only once the server serves it.
+
+- **The check.** `server serves this commit` runs the server's own checks against the exact commit
+  the merge queue would merge, and against a pull request's own commit. A pull request that changes
+  neither area passes it in seconds.
+- **When it fails,** the server needs a change to serve yours. A maintainer opens that change and has
+  it name your pull request. The check then runs the two together. Queue your pull request again
+  once it passes. The server change lands right after yours.
+- **Never get around it** with an admin merge. A spec the server doesn't serve breaks every server
+  change that follows until the server catches up.
+
 ## The release note goes in the description, not in CHANGELOG.md
 
 `CHANGELOG.md` is written by the release, and by nothing else. Your pull request's description

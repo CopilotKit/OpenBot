@@ -447,7 +447,8 @@ describe("an app's page", () => {
         )[0] as HTMLElement,
       );
     await tick("Zephyr Ledger");
-    await tick("look_up_stock");
+    // The tool in words, never its stored name `look_up_stock`.
+    await tick("Look up stock");
     // Cleared, the search shows the first page again, and the Bot ticked is still named.
     await user.type(
       within(dialog).getByRole("textbox", { name: "Search Bots to grant to" }),

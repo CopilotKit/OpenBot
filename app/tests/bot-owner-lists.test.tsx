@@ -432,7 +432,8 @@ describe("an app's page, under Admin", () => {
     const names = switchNames(view);
     expect(new Set(names).size).toBe(names.length);
     expect(names).toContain(
-      `Let General Assistant, Person 000 (person0@example.com) call ${TOOL}`,
+      // The tool in words, as its page's title names it.
+      "Let General Assistant, Person 000 (person0@example.com) call Look up stock",
     );
   });
 

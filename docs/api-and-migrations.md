@@ -92,6 +92,10 @@ git show origin/main:api/asyncapi.yaml > /tmp/base-asyncapi.yaml
 bun run api:live:diff /tmp/base-asyncapi.yaml api/asyncapi.yaml
 ```
 
+A change to the spec also has to be served before it merges: CI's `server serves this commit` check
+holds it in the merge queue until the server serves it ([CONTRIBUTING.md, "Changes the server must
+serve"](../CONTRIBUTING.md#changes-the-server-must-serve)).
+
 CI's `API spec` job runs all of these, and also holds the spec to every release of the last 12
 months and to the 12-month window (`scripts/support-window.ts`). What each failure means, and the
 right fix: [api-versioning.md, "What CI enforces"](api-versioning.md#what-ci-enforces).
@@ -177,3 +181,4 @@ or a migration runs twice. Fix the change, never the list of releases.
       using. No merged migration is edited, renumbered or deleted.
 - [ ] `release-policy.json` names the right `database.to`, `database.from` and `fromVersions`.
 - [ ] CI's `API spec` job is green on the exact head.
+- [ ] CI's `server serves this commit` job is green, with the server change paired if it needs one.

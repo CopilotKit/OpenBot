@@ -460,6 +460,14 @@ it, so there memory has no screens, routes, tools or sources. Everything below i
   down with one press. The same holds for a Bot connected over AG-UI that calls OpenBot's memory
   tools. Every change to a person's memory, and every confirm and decline, is on the audit trail
   (`memory.*`), never with the memory's words.
+- **What a memory source can read.** A source reads one of a Bot's apps every 15 minutes. It is
+  picked from the kinds of records a person keeps in that app (emails, a channel's messages, the
+  issues assigned to them, a database's rows), never from the app's raw actions: each is offered
+  under its app with a readable name and a line saying what it brings in, written by hand for the
+  apps people connect most and found by a rule for the rest. An app's settings, accounts, diagnostics and build machinery, and web research
+  apps, offer none. The Memory page's Add source and a Bot's own `get_my_memories` and
+  `manage_memory` offer the same list, so any Bot, a connected AG-UI one included, can explain a
+  source and add one, with the channel, repository or search it needs.
 - **Only the person's own memories.** Every call names the person and asks for `user` scope with no
   project access, and project-scoped results are dropped, so one person's Bot never sees another
   person's memory.

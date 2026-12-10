@@ -1,15 +1,3 @@
-import {
-  IconHome,
-  IconLogout,
-  IconMessageCircle,
-  IconPin,
-  IconPinFilled,
-  IconPinnedOff,
-  IconPlus,
-  IconSearch,
-  IconTrash,
-  IconUsersGroup,
-} from "@/components/icons";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useRef, useState } from "react";
@@ -21,8 +9,22 @@ import {
 import { ChannelPagination } from "@/components/app-sidebar/channel-pagination";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
+import { MoveConversationDialog } from "@/components/channels/move-conversation-dialog";
 import { BrandName } from "@/components/edition/brand-name";
 import { navigationRender } from "@/components/edition/team-features-dialog";
+import {
+  IconArrowsExchange,
+  IconHome,
+  IconLogout,
+  IconMessageCircle,
+  IconPin,
+  IconPinFilled,
+  IconPinnedOff,
+  IconPlus,
+  IconSearch,
+  IconTrash,
+  IconUsersGroup,
+} from "@/components/icons";
 import {
   COMMAND_MENU_KEYS,
   openCommandMenu,
@@ -37,11 +39,13 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
+import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import {
   type ChannelSummary,
   channelListQueryOptions,
 } from "@/lib/channels/queries";
+import { useChangesConversationBots } from "@/lib/deployment/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import { loadFailureText, unavailableSaid } from "@/lib/load-failure";
 import { useNavigationItems } from "@/lib/navigation";
@@ -216,7 +220,7 @@ export function MenuSheet({ onClose }: { onClose: () => void }) {
 
 /**
  * One conversation, laid out as this look lists a side chat: its Bots' faces and title, then its actions as pills.
- * Pin and delete are the same two OpenBot offers on its sidebar row.
+ * Pin, Move to… and Delete are the same OpenBot offers on its sidebar row.
  */
 function ConversationRow({
   channel,
@@ -233,6 +237,14 @@ function ConversationRow({
   });
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
   const [confirming, setConfirming] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const movable = mayMoveConversation({
+    offered: useChangesConversationBots(),
+    botCount: channel.agentIds.length,
+    startedByYou: channel.canRename,
+    task: channel.task,
+  });
+  const botId = channel.agentIds[0];
   const group = channel.agentIds.length > 1;
   const unread = isUnread(channel, openId);
   const busy = channel.busy || (channel.work?.length ?? 0) > 0;
@@ -316,11 +328,29 @@ function ConversationRow({
         >
           {channel.pinned ? "Unpin" : "Pin"}
         </FuseButton>
+        {movable && botId ? (
+          <FuseButton
+            icon={IconArrowsExchange}
+            onClick={() => setMoving(true)}
+            small
+          >
+            Move to…
+          </FuseButton>
+        ) : null}
         <FuseButton icon={IconTrash} onClick={() => setConfirming(true)} small>
           Delete
         </FuseButton>
       </div>
       <ErrorNotice failure={setPinned.error} />
+      {movable && botId ? (
+        <MoveConversationDialog
+          botId={botId}
+          busy={busy}
+          channelId={channel.id}
+          onOpenChange={setMoving}
+          open={moving}
+        />
+      ) : null}
       <DeleteConversationDialog
         channelId={channel.id}
         leave={channel.id === openId ? () => navigate({ to: "/" }) : undefined}

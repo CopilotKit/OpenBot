@@ -136,6 +136,10 @@ your own machine. Every safeguard the team edition has applies here too:
 - Every folder chosen, every file read or changed and every command is in Activity.
 - Access ends when OpenBot stops, when the desktop app goes offline, or when you press **Revoke** or
   **Stop folder access**. Nothing is remembered across a restart.
+- A Bot can't give itself a folder, on purpose, so asked to, it says so and points you at **Choose
+  folder**. It can take one back or stop folder access when you ask, after you allow it on a card.
+  An OpenBot that runs on a server (OpenBot Cloud, or your company's) can't reach folders on your
+  computer at all, even from OpenBot Desktop, and a Bot there says that too.
 
 Only the desktop can open a folder. It hands the server a token minted on every Start
 (`OPENBOT_DESKTOP_HOST_TOKEN`), and its folder worker answers the server with it. A personal edition

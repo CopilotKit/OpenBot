@@ -8,9 +8,93 @@
  * Shared by the browser page and the test that serves its approvals, so the two say the same thing.
  */
 
+import { MEMORY_PROMPT } from "../src/components/imports/sources/memory-prompt";
+
+/** What ChatGPT answered to the memory prompt, pasted into the conversation. */
+const CHATGPT_PASTE = `\`\`\`
+## Instructions
+- Keep answers short, and lead with the answer.
+- Never use emoji.
+
+## Memories
+- My name is Dana Whitfield and I run operations at Northwind Freight.
+- I work from Rotterdam, and my team is spread across three time zones.
+- I'm planning the Q1 carrier review, due on 14 February.
+- I prefer meetings before 11am, and never on Fridays.
+- I use Notion for project plans and Google Sheets for the carrier scorecard.
+\`\`\``;
+
+/** Each memory in the answer, and whether Dana's memory already says it. */
+const BROUGHT = [
+  {
+    content:
+      "My name is Dana Whitfield and I run operations at Northwind Freight.",
+    known: false,
+  },
+  {
+    content:
+      "I work from Rotterdam, and my team is spread across three time zones.",
+    known: false,
+  },
+  {
+    content: "I'm planning the Q1 carrier review, due on 14 February.",
+    known: false,
+  },
+  {
+    content:
+      "I use Notion for project plans and Google Sheets for the carrier scorecard.",
+    known: false,
+  },
+  {
+    content: "I prefer meetings before 11am, and never on Fridays.",
+    known: true,
+  },
+];
+
+/** The preview of bringing it over, as the server words it (`manage_memory` `bring_over`). */
+const BRING_OVER = {
+  summary: "Add 4 memories and its instructions from ChatGPT",
+  before: { memories: [] },
+  after: {
+    memories: BROUGHT.filter((one) => !one.known).map((one) => one.content),
+    instructions: [
+      "Keep answers short, and lead with the answer.",
+      "Never use emoji.",
+    ],
+    bringOver: {
+      assistant: "ChatGPT",
+      memories: BROUGHT,
+      instructions: [
+        "Keep answers short, and lead with the answer.",
+        "Never use emoji.",
+      ],
+    },
+  },
+  changes: [
+    ...BROUGHT.filter((one) => !one.known).map((one) => ({
+      label: "Memory",
+      before: null,
+      after: one.content,
+    })),
+    {
+      label: "Standing instructions",
+      before: null,
+      after: "Keep answers short, and lead with the answer.\nNever use emoji.",
+    },
+  ],
+  affected:
+    "Every Bot of yours knows these from now on. You can change or forget any of them on Memory.",
+};
+
 export type Call = {
   id: string;
-  scene: "skills" | "delete" | "learning" | "organization" | "memory";
+  scene:
+    | "skills"
+    | "delete"
+    | "learning"
+    | "organization"
+    | "memory"
+    | "bring-over";
   ask: string;
   tool:
     | "manage_skills"
@@ -706,6 +790,70 @@ export const CALLS: Call[] = [
         { label: "Notion project pages", before: null, after: "Read by Atlas" },
       ],
       affected: "Only Atlas sees what it holds.",
+    }),
+  },
+  // Bring memory over from ChatGPT: the prompt, the pasted answer waiting, then added.
+  {
+    id: "call-bring-over-prompt",
+    scene: "bring-over",
+    ask: "Can you bring over what ChatGPT knows about me?",
+    tool: "manage_memory",
+    args: { action: "get_prompt" },
+    state: "done",
+    result: readResult({
+      kind: "memory",
+      action: "get_prompt",
+      memory: null,
+      source: null,
+      prompt: MEMORY_PROMPT,
+      screens: [
+        {
+          label: "Bring memory from another assistant",
+          path: "/memory/import",
+        },
+      ],
+      before: null,
+      after: null,
+      summary: "The memory prompt is on the card with a Copy button.",
+    }),
+  },
+  {
+    id: "call-bring-over-waiting",
+    scene: "bring-over",
+    ask: CHATGPT_PASTE,
+    tool: "manage_memory",
+    args: { action: "bring_over", answer: CHATGPT_PASTE, assistant: "chatgpt" },
+    change: BRING_OVER,
+    state: "waiting",
+  },
+  {
+    id: "call-bring-over-done",
+    scene: "bring-over",
+    ask: "Yes, add them.",
+    tool: "manage_memory",
+    args: { action: "bring_over", answer: CHATGPT_PASTE, assistant: "chatgpt" },
+    state: "done",
+    result: ranResult({
+      kind: "memory",
+      action: "bring_over",
+      memory: null,
+      source: null,
+      bringOver: {
+        ...BRING_OVER.after.bringOver,
+        kept: BROUGHT.filter((one) => !one.known).map((one, index) => ({
+          id: `mem-chatgpt-${index}`,
+          content: one.content,
+          enabled: true,
+          source: "ChatGPT",
+        })),
+        added: 4,
+        unchanged: 1,
+        skipped: 0,
+        instructionsOutcome: "added",
+        notes: [],
+      },
+      screens: [{ label: "Memory", path: "/memory" }],
+      ...BRING_OVER,
     }),
   },
 ];

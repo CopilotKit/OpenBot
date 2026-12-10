@@ -1,4 +1,10 @@
 import type { Message } from "@ag-ui/core";
+import {
+  approvalDetails,
+  connectorName,
+  readToolName,
+} from "@openbot/shared/tool-name";
+import { lowerFirst } from "@openbot/shared/tool-name-words";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,6 +28,38 @@ type InterruptedAgent = {
     onRunFailed?: () => void;
   }): { unsubscribe(): void };
 };
+
+/**
+ * What a call would be sent, as an approval card's lines ("Command: ls"), never as JSON. Arguments
+ * that aren't a JSON object stay as they came.
+ */
+function CallArguments({ args }: { args: string }) {
+  let lines: { label: string; value: string }[] | null = null;
+  try {
+    lines = approvalDetails(JSON.parse(args));
+  } catch {
+    lines = null;
+  }
+  if (lines === null)
+    return (
+      <p className="min-w-0 break-words font-mono text-muted-foreground text-xs">
+        {args}
+      </p>
+    );
+  if (lines.length === 0) return null;
+  return (
+    <dl className="min-w-0 text-muted-foreground text-xs">
+      {lines.map((line) => (
+        <div className="flex min-w-0 gap-1" key={line.label}>
+          <dt className="shrink-0">{line.label}:</dt>
+          <dd className="min-w-0 whitespace-pre-wrap break-words">
+            {line.value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 /**
  * What a Bot stopped its own run to ask, with the person's answer to it.
@@ -103,7 +141,10 @@ export function BotApprovalNotice({
         </p>
       )}
       {waiting.map((interrupt) => {
-        const call = interruptedCall(interrupt, agent.messages);
+        const found = interruptedCall(interrupt, agent.messages);
+        const call = found
+          ? { ...found, named: readToolName(found.name) }
+          : undefined;
         // What the Bot asks, in its own words. Not an error's: nothing here failed.
         const asked = interrupt.message;
         return (
@@ -116,11 +157,19 @@ export function BotApprovalNotice({
             {call ? (
               <>
                 <p>
-                  Use <span className="font-medium">{call.name}</span>
+                  {/*
+                   * In the words its step in the conversation uses ("Send email" on Gmail), never
+                   * the name it was offered as (`mcp__composio-gmail__GMAIL_SEND_EMAIL`).
+                   */}
+                  Use{" "}
+                  <span className="font-medium">
+                    {lowerFirst(call.named.label)}
+                  </span>
+                  {call.named.detail
+                    ? ` on ${connectorName(call.named.detail)}`
+                    : null}
                 </p>
-                <p className="min-w-0 break-words font-mono text-muted-foreground text-xs">
-                  {call.args}
-                </p>
+                <CallArguments args={call.args} />
               </>
             ) : asked ? (
               <p className="break-words">{asked}</p>

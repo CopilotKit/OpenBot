@@ -349,6 +349,11 @@ into the channel as an ordinary message from that Bot: it lights the recipients'
 way any other Bot message does, and it appears in the conversation transcript rather than anywhere
 separate, because as far as the channel is concerned, that is exactly what it is.
 
+When its creator moves that conversation to another Bot, the routine goes with it and runs as the
+new Bot from then on, as a scheduled task in ChatGPT belongs to its chat. A goal or a proactive check
+stays with its Bot, and reports into the person's conversation with that Bot instead. See
+[Moving a conversation to another Bot](how-openbot-works.md#moving-a-conversation-to-another-bot).
+
 ## Scope
 
 This ships the core: creating, listing, changing and deleting routines from chat; the schedule, the

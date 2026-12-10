@@ -21,6 +21,22 @@ In the code and the database a Bot is often a "coworker" or an "agent", and a co
 
 Package-provided Bots are public and ownerless. A Bot a person makes is owned by that person.
 
+## Start from a template
+
+The Bots page's **Templates** tab lists templates a new Bot can start from (`shared/bot-templates.ts`):
+each with what it does, what it still needs from you (such as your calendar and email apps), what to
+ask it, and the skills it brings. **Use template** opens New Bot filled in from it, and **Create Bot**
+makes an ordinary Bot: private to you, with the template's instructions as its role, and the
+template's skills saved as your own and offered on it. Nothing remembers which template a Bot came
+from.
+
+You can also ask a Bot for one ("make me a Bot from the Plan my day template"). It lists the templates
+for you, and a card shows the template and the Bot it will make, its name, instructions and skills,
+before anything is made. The Bot is made exactly as Create Bot makes it. A skill under the template's
+name that is somebody else's stays as it is, and the template's goes under the next free name, such
+as `/week-ahead-2`; a second Bot from the same template shares the skills the first one saved. Give
+the new Bot the apps it needs on its page afterwards.
+
 ## Standing role
 
 A remote Bot receives a system message derived from its name, title and role description:
