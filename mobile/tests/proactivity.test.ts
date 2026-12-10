@@ -229,13 +229,14 @@ describe("the Chief of Staff's schedule", () => {
       expect(merged).toContain(
         `{ minutes: ${schedule.minutes}, label: "${schedule.label}" }`,
       );
-    // What it is, with its default timing, is the web app's: both say shared/chief-of-staff-schedule.ts.
-    const setup = web("src", "components", "chief-of-staff", "setup.tsx");
-    expect(setup).toContain(
-      "export const WHAT_IT_IS = CHIEF_OF_STAFF_WHAT_IT_IS;",
-    );
+    // What it is, with its default timing, is the shared module's, and the web app's Schedule screen
+    // says the same default from it. How it works is the web page's own sentence.
     expect(WHAT_IT_IS).toBe(CHIEF_OF_STAFF_WHAT_IT_IS);
-    expect(setup).toContain(WHAT_IT_DOES);
+    expect(
+      web("src", "components", "chief-of-staff", "schedule-screen.tsx"),
+    ).toContain("CHIEF_OF_STAFF_DEFAULT_WORDS");
+    const page = web("src", "components", "chief-of-staff", "page-frame.tsx");
+    expect(page).toContain(`"${WHAT_IT_DOES}"`);
     expect(web("src", "lib", "routines", "merged.ts")).toContain(
       ON_CHIEF_OF_STAFF_SCHEDULE,
     );

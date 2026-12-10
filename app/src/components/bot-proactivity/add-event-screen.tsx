@@ -51,7 +51,7 @@ import { failureSaid } from "@/lib/load-failure";
 import { proactiveSettingsQueryOptions, watchedSubject } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
-import { wakeUpLine } from "./wakes-when";
+import { wakeUpLine } from "./wake-up-line";
 
 /** As long as the API takes it (`CreateEventWakeUpRequest.condition`). */
 const CONDITION_MAX = 500;

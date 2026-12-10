@@ -21,6 +21,7 @@ import { failureSaid } from "@/lib/load-failure";
 import type { ProactiveSetting } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
+import { wakeUpLine } from "./wake-up-line";
 
 /**
  * Wakes when: one row per app event that wakes the Bot between its scheduled looks, as Grok Bot lists
@@ -75,16 +76,6 @@ export function WakesWhenRows({
       ))}
     </>
   );
-}
-
-/** The event in plain words, then its condition, as one line: "A Gmail arrives · only if …". */
-export function wakeUpLine(
-  wakeUp: Pick<EventWakeUp, "eventName" | "condition">,
-) {
-  const condition = wakeUp.condition?.trim().replace(/\.$/, "");
-  if (!condition) return wakeUp.eventName;
-  const lowered = condition.charAt(0).toLowerCase() + condition.slice(1);
-  return `${wakeUp.eventName} · ${lowered.startsWith("only") ? lowered : `only if ${lowered}`}`;
 }
 
 function WakeUpRow({ wakeUp }: { wakeUp: EventWakeUp }) {

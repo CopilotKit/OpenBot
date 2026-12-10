@@ -256,7 +256,7 @@ function ReportsToSection({ agent }: { agent: AgentProfile }) {
     <PageSection title="Reports to">
       <PageRows>
         <Item
-          data-proactivity-setting="reports-to"
+          data-opens-setting="reports-to"
           render={
             <Link
               params={{ agentId: agent.id }}
@@ -436,7 +436,7 @@ function WhenItLooksSection({
     >
       <PageRows>
         <Item
-          data-proactivity-setting="schedule"
+          data-opens-setting="schedule"
           render={
             <Link
               params={{ agentId: agent.id }}
@@ -537,7 +537,7 @@ function LearnedSection({ agentId }: { agentId: string }) {
     <PageSection title="What it has learned">
       <PageRows>
         <Item
-          data-proactivity-setting="learned"
+          data-opens-setting="learned"
           render={
             <Link
               params={{ agentId }}

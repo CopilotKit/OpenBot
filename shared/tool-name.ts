@@ -170,6 +170,8 @@ const ROUTINES_SCREEN_TOOLS: Readonly<
     running: "Removing a check-in",
     done: "Removed a check-in",
   },
+  // Look now on the Chief of Staff's page, or Run now on any proactive check.
+  run_check_in: { running: "Starting a look", done: "Started a look" },
 };
 
 /**
@@ -632,6 +634,8 @@ function routinesAsk(tool: string, target: unknown): string | undefined {
       return name ? `change the check-in ${name}` : "change a check-in";
     case "delete_check_in":
       return name ? `remove the check-in ${name}` : "remove a check-in";
+    case "run_check_in":
+      return name ? `have ${name} look now` : "have a check-in look now";
     default:
       return undefined;
   }

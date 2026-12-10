@@ -7,12 +7,14 @@ Routines lists your routines and goals, with a row for each proactive Bot that o
 
 A Chief of Staff is one Bot of yours that hears from all your other Bots, reads your apps and keeps
 an eye on what is in flight in OpenBot, and brings you what needs you in one place: a morning brief
-at 8:00 your time on weekdays, then every 4 hours, or on the schedule you choose.
+at 8:00 your time on weekdays, then every 4 hours, or on the schedule you choose. It is first in the
+main menu, above Bots, with a count of what needs you.
 
 ## Turn proactivity on or off
 
-Proactivity has one switch for all your Bots: Settings → Notifications, **Proactivity from all your
-Bots**. On, your Bots check what they can read and tell you when something needs you, at most once an
+Proactivity has one switch for all your Bots: open **Chief of Staff** in the main menu, press
+**Settings**, and use **Proactivity from all your Bots**. Settings → Notifications has a row that says
+whether it is on and opens it. On, your Bots check what they can read and tell you when something needs you, at most once an
 hour. Off, none of them look, and each Bot's proactive checks are kept for when you turn it back on.
 
 In the team edition an admin sets proactivity for everybody, under Admin → Routines. When an admin
@@ -93,32 +95,33 @@ it would change before it changes it. Teaching a Bot what's worth raising follow
 before making changes**. Turning its proactivity back on asks you every time, and never happens from
 a routine, a goal or another Bot, because it lets the Bot look and raise things without being asked.
 
-## Your Chief of Staff is already there
+## Your Chief of Staff
 
-If you're allowed proactivity, you have a Chief of Staff. There is nothing to set up: it covers every
-Bot you use and reads every app you connected. The first time you open its page (Settings →
-Notifications, then its row), its first look starts in its own conversation, live. You can pause it
-whenever you like, but not remove it. It doesn't run while proactivity is off.
-
-## Set up a Chief of Staff
-
-Where your Chief of Staff's page still offers **Set up**:
-
-1. Open Settings → Notifications, and turn on **Proactivity from all your Bots**. A Chief of Staff
-   can't be set up, or run, while proactivity is off.
-2. Under **Chief of Staff**, press **Set up a Chief of Staff**.
-3. Under **Schedule**, choose **How often it looks**: **Every 4 hours** (the default), **Every
-   hour**, **Twice a day** or **Once a day**.
-4. Under **Bots it covers**, every Bot you use is listed and switched on. Turn off any it shouldn't
-   hear from. For each Bot it covers, choose **Reports to Chief of Staff** or **Reaches me
-   directly**. A Bot that reaches you directly still tells you itself.
-5. Press **Set up**. Its conversation opens, and its first look runs there while you watch.
+If you're allowed proactivity, you have a Chief of Staff. There is nothing to set up: open **Chief of
+Staff** in the main menu and it is there, covering every Bot you use, reading every app you
+connected, with a morning brief at 8:00 your time on weekdays, then every 4 hours. The first time
+you open it, its first look runs in its conversation while you watch. You can pause it whenever you
+like, but not remove it. While proactivity is off it doesn't look, and the page says who turned it
+off.
 
 New Bots you start using join switched on. A Bot shared with you counts once you have talked with
 it in the last 30 days.
 
+Its page has three tabs:
+
+- **Chat**: its conversation. Talk to it like any other Bot.
+- **Tasks**: one list of everything that needs your attention, most urgent first, with the same
+  count as the main menu: questions to answer, actions to allow, tasks to read and what your Bots
+  found. What can't wait is marked **Now** and is the only thing pushed to you; the rest waits for
+  your morning brief. Anything a Bot found has **Work on it**, **Useful**, **Not useful** and dismiss;
+  a task its Bot says looks finished has **Mark done** and **Not yet**. Then what your Bots are
+  working on, with what each is waiting on, then what is done, folded under **Show**.
+- **Made**: what it and its Bots finished for you, newest first. Each opens where it lives.
+
+At the top, **Last looked** and **Next at** say when it looks, and **Look now** has it look at once.
+
 Or ask any of your Bots in a conversation: "set up my Chief of Staff, but leave Finance out". It
-shows you who it will hear from on a card, and sets it up when you press Allow.
+shows you who it will hear from on a card, and makes the change when you press Allow.
 
 ## Ask a Bot to change it
 
@@ -146,13 +149,14 @@ conversation. Your Chief of Staff is yours alone; nobody else's Bot can read or 
 ## What a Chief of Staff does
 
 On its schedule, a morning brief at 8:00 your time on weekdays, then every 4 hours, unless you
-choose another, it has the Bots it covers look, drops what
-doesn't need you, and raises the rest in one place: the Bots page, under **Needs you**. It also looks when a Bot that reports to it raised something, at most once an hour.
+choose another, it has the Bots it covers look, drops what doesn't need you, and raises the rest in
+one place: its **Tasks** tab, under **Needs you**, also on the Bots page. It also looks when a Bot
+that reports to it raised something, at most once an hour.
 One look asks up to 8 Bots; the rest wait for the next.
 
 Its schedule is the one schedule for every Bot that reports to it: those Bots look when it runs,
 not on their own **How often**. A Bot's proactive check says **On your Chief of Staff's schedule**
-in its place, with **Change**, which opens the Chief of Staff's page. Changing the Chief of Staff's
+in its place, with **Change**, which opens the Chief of Staff's schedule. Changing the Chief of Staff's
 schedule changes it for all of them at once. A Bot that reaches you directly, a Bot it doesn't
 cover, and every Bot while you have no Chief of Staff keep their own schedule.
 
@@ -172,21 +176,38 @@ Its schedule, the Bots it covers, its apps and its instructions carry over to th
 
 ## Change your Chief of Staff
 
-Open Settings → Notifications and press your Chief of Staff's row. Its page has:
+Open **Chief of Staff** in the main menu and press **Settings**. Every proactivity choice for all
+your Bots is on this one screen:
 
-- **Open conversation**, to talk to it.
-- **Schedule**: **Pause**, a switch that stops it looking until you switch it off again (the Bots
-  that report to it then look on their own schedules), **How often it looks**, saved as soon as you
-  pick it, its **Last look**, and its **Next look**.
-- **Its Bot**: **Which Bot is your Chief of Staff**, **OpenBot's own** or one of your own Bots.
-- **Instructions**: how it decides what needs you and how it tells you. Open the row to change them
-  and press **Save**. Every save is kept under **History**, where **Use this** puts an older version
-  back in the box. **Reset to default** puts back OpenBot's own instructions, as a new version.
-- **Bots it covers**: each Bot's switch, and where it reports. Each change saves at once.
-- **Apps it reads**: each app you connected, with a switch. Each change saves at once. An app whose
-  connection was cut off says so; reconnect it in Apps for it to be read again.
-- **What it closed**: everything your Bots reported in the last 30 days, each marked **Raised** or
-  **Held back**, for every Bot or one.
+- **Bots**: each Bot you use, saying where it reports, with a switch for whether it covers it. Each
+  change saves at once. Press a Bot to open its own Proactivity tab, where **Reports to** changes
+  where it reports.
+- **Activity**: how many looks it ran today and this week. Press it for every look, newest first,
+  for every Bot or one: what woke it (its schedule, the morning brief, an app event, a Bot or Look
+  now), what it read in each app, what it cost and what came of it. An app event checked and not
+  woken says why, at no cost. **Held back** lists what it weighed and kept from you, each with
+  **Raise anyway**. What it raised is on its **Tasks** tab.
+- **What it closed**: what your Bots reported in the last 30 days, each **Raised** to you or **Held
+  back**, for every Bot or one.
+- **Proactivity**: the switch for all your Bots.
+- **When it looks**: **Pause**, a switch that stops it looking until you switch it off again (the
+  Bots that report to it then look on their own schedules). **Morning brief**, on or off, and the
+  time it comes each weekday morning. **Schedule** opens **How often it looks**: **Every 4 hours**
+  (the default), **Every hour**, **Twice a day** or **Once a day**, saved as soon as you pick it,
+  with its **Last look** and **Next look**. **Wakes when** lists the app events that wake it sooner,
+  and opens its own Proactivity page to add or change one.
+- **What it watches**: **Your apps** names the apps it reads and opens a screen with each app you
+  connected, with a switch. Each change saves at once. An app whose connection was cut off says so;
+  reconnect it in Apps for it to be read again. The Bots it hears from are under **Bots**.
+- **Reaching you**: **Where pings go** opens Settings → Notifications.
+- **How it works**: **Which Bot is your Chief of Staff**, **OpenBot's own** or one of your own Bots,
+  a Bot you connected included; its schedule, Bots, apps and instructions carry over. **Instructions**,
+  how it decides what needs you and how it tells you. Change them and press **Save**. Every save is
+  kept under **History**, where **Use this** puts an older version back in the box. **Reset to
+  default** puts back OpenBot's own instructions, as a new version. **What it has learned** opens
+  its own Proactivity page.
+- **Usage**: this week's looks by Bot and by what woke them, and how many app events were checked
+  without waking it, against its allowance of looks a day.
 
 A Chief of Staff set up before every 4 hours was the default, and still on every hour, moves to every
 4 hours once. One whose schedule you chose stays as you chose it, every hour included.

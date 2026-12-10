@@ -23,7 +23,8 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import type { ComponentType, ReactNode } from "react";
+import type { ReactNode } from "react";
+import { ChiefOfStaffSettingsPage } from "@/components/chief-of-staff/settings-page";
 import { BotNeedsYou, NeedsYouBoard } from "@/components/needs-you/board";
 import { RoutinesList } from "@/components/routines/routines-list";
 import { CheckInRoutePage } from "@/components/suggestions/check-in-page";
@@ -38,7 +39,6 @@ import type {
 } from "@/lib/enterprise/queries";
 import { queryClient } from "@/query-client";
 import { CheckInsPage } from "@/routes/_authed/admin/proactive";
-import { Route as NotificationsRoute } from "@/routes/_authed/settings/notifications";
 import { routeTree } from "@/routeTree.gen";
 import { PREFERENCES_PATH, preferencesResponse } from "./accounts-api";
 import { overviewResponse } from "./admin-settings-api";
@@ -336,10 +336,9 @@ async function screen(node: ReactNode, at = "/") {
   );
 }
 
-test("Settings → Notifications: the Proactivity section and its switch", async () => {
+test("the Chief of Staff's settings: the Proactivity section and its switch", async () => {
   serving();
-  const Page = NotificationsRoute.options.component as ComponentType;
-  const view = await screen(<Page />);
+  const view = await screen(<ChiefOfStaffSettingsPage />);
   expect(
     await view.findByRole("switch", { name: "Proactivity for all your Bots" }),
   ).toBeTruthy();

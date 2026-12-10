@@ -87,6 +87,9 @@ import { Route as AuthedAppCapabilitiesMemoryRouteImport } from './routes/_authe
 import { Route as AuthedAppCapabilitiesSkillsRouteImport } from './routes/_authed/_app/capabilities.skills'
 import { Route as AuthedAppChannelChannelIdRouteImport } from './routes/_authed/_app/channel/$channelId'
 import { Route as AuthedAppChannelNewRouteImport } from './routes/_authed/_app/channel/new'
+import { Route as AuthedAppChiefOfStaffIndexRouteImport } from './routes/_authed/_app/chief-of-staff.index'
+import { Route as AuthedAppChiefOfStaffMadeRouteImport } from './routes/_authed/_app/chief-of-staff.made'
+import { Route as AuthedAppChiefOfStaffTasksRouteImport } from './routes/_authed/_app/chief-of-staff.tasks'
 import { Route as AuthedAppConnectionsIndexRouteImport } from './routes/_authed/_app/connections.index'
 import { Route as AuthedAppConnectionsKeyRouteImport } from './routes/_authed/_app/connections.$key'
 import { Route as AuthedAppConnectionsNewRouteImport } from './routes/_authed/_app/connections.new'
@@ -155,6 +158,11 @@ import { Route as AuthedAppBotsAgentIdSharingRouteImport } from './routes/_authe
 import { Route as AuthedAppBotsAgentIdSkillsRouteImport } from './routes/_authed/_app/bots.$agentId.skills'
 import { Route as AuthedAppBotsTemplatesIndexRouteImport } from './routes/_authed/_app/bots.templates.index'
 import { Route as AuthedAppBotsTemplatesTemplateIdRouteImport } from './routes/_authed/_app/bots.templates.$templateId'
+import { Route as AuthedAppChiefOfStaffSettingsIndexRouteImport } from './routes/_authed/_app/chief-of-staff.settings.index'
+import { Route as AuthedAppChiefOfStaffSettingsActivityRouteImport } from './routes/_authed/_app/chief-of-staff.settings.activity'
+import { Route as AuthedAppChiefOfStaffSettingsAppsRouteImport } from './routes/_authed/_app/chief-of-staff.settings.apps'
+import { Route as AuthedAppChiefOfStaffSettingsInstructionsRouteImport } from './routes/_authed/_app/chief-of-staff.settings.instructions'
+import { Route as AuthedAppChiefOfStaffSettingsScheduleRouteImport } from './routes/_authed/_app/chief-of-staff.settings.schedule'
 import { Route as AuthedAppConnectionsBrowseArcadeRouteImport } from './routes/_authed/_app/connections.browse.arcade'
 import { Route as AuthedAppConnectionsBrowseComposioRouteImport } from './routes/_authed/_app/connections.browse.composio'
 import { Route as AuthedAppRoutinesCheckInsCheckInIdRouteImport } from './routes/_authed/_app/routines_.check-ins.$checkInId'
@@ -582,6 +590,24 @@ const AuthedAppChannelNewRoute = AuthedAppChannelNewRouteImport.update({
   path: '/channel/new',
   getParentRoute: () => AuthedAppRoute,
 } as any)
+const AuthedAppChiefOfStaffIndexRoute =
+  AuthedAppChiefOfStaffIndexRouteImport.update({
+    id: '/chief-of-staff/',
+    path: '/chief-of-staff/',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppChiefOfStaffMadeRoute =
+  AuthedAppChiefOfStaffMadeRouteImport.update({
+    id: '/chief-of-staff/made',
+    path: '/chief-of-staff/made',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppChiefOfStaffTasksRoute =
+  AuthedAppChiefOfStaffTasksRouteImport.update({
+    id: '/chief-of-staff/tasks',
+    path: '/chief-of-staff/tasks',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
 const AuthedAppConnectionsIndexRoute =
   AuthedAppConnectionsIndexRouteImport.update({
     id: '/connections/',
@@ -968,6 +994,36 @@ const AuthedAppBotsTemplatesTemplateIdRoute =
     path: '/bots/templates/$templateId',
     getParentRoute: () => AuthedAppRoute,
   } as any)
+const AuthedAppChiefOfStaffSettingsIndexRoute =
+  AuthedAppChiefOfStaffSettingsIndexRouteImport.update({
+    id: '/chief-of-staff/settings/',
+    path: '/chief-of-staff/settings/',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppChiefOfStaffSettingsActivityRoute =
+  AuthedAppChiefOfStaffSettingsActivityRouteImport.update({
+    id: '/chief-of-staff/settings/activity',
+    path: '/chief-of-staff/settings/activity',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppChiefOfStaffSettingsAppsRoute =
+  AuthedAppChiefOfStaffSettingsAppsRouteImport.update({
+    id: '/chief-of-staff/settings/apps',
+    path: '/chief-of-staff/settings/apps',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppChiefOfStaffSettingsInstructionsRoute =
+  AuthedAppChiefOfStaffSettingsInstructionsRouteImport.update({
+    id: '/chief-of-staff/settings/instructions',
+    path: '/chief-of-staff/settings/instructions',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppChiefOfStaffSettingsScheduleRoute =
+  AuthedAppChiefOfStaffSettingsScheduleRouteImport.update({
+    id: '/chief-of-staff/settings/schedule',
+    path: '/chief-of-staff/settings/schedule',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
 const AuthedAppConnectionsBrowseArcadeRoute =
   AuthedAppConnectionsBrowseArcadeRouteImport.update({
     id: '/connections/browse/arcade',
@@ -1198,6 +1254,8 @@ export interface FileRoutesByFullPath {
   '/capabilities/skills': typeof AuthedAppCapabilitiesSkillsRoute
   '/channel/$channelId': typeof AuthedAppChannelChannelIdRoute
   '/channel/new': typeof AuthedAppChannelNewRoute
+  '/chief-of-staff/made': typeof AuthedAppChiefOfStaffMadeRoute
+  '/chief-of-staff/tasks': typeof AuthedAppChiefOfStaffTasksRoute
   '/connections/$key': typeof AuthedAppConnectionsKeyRoute
   '/connections/new': typeof AuthedAppConnectionsNewRoute
   '/group/$channelId': typeof AuthedAppGroupChannelIdRoute
@@ -1245,6 +1303,7 @@ export interface FileRoutesByFullPath {
   '/agents/': typeof AuthedAppAgentsIndexRoute
   '/bots/': typeof AuthedAppBotsIndexRoute
   '/capabilities/': typeof AuthedAppCapabilitiesIndexRoute
+  '/chief-of-staff/': typeof AuthedAppChiefOfStaffIndexRoute
   '/connections/': typeof AuthedAppConnectionsIndexRoute
   '/invitations/': typeof AuthedAppInvitationsIndexRoute
   '/admin/components/': typeof AuthedAdminComponentsIndexRoute
@@ -1267,6 +1326,10 @@ export interface FileRoutesByFullPath {
   '/bots/$agentId/sharing': typeof AuthedAppBotsAgentIdSharingRoute
   '/bots/$agentId/skills': typeof AuthedAppBotsAgentIdSkillsRoute
   '/bots/templates/$templateId': typeof AuthedAppBotsTemplatesTemplateIdRoute
+  '/chief-of-staff/settings/activity': typeof AuthedAppChiefOfStaffSettingsActivityRoute
+  '/chief-of-staff/settings/apps': typeof AuthedAppChiefOfStaffSettingsAppsRoute
+  '/chief-of-staff/settings/instructions': typeof AuthedAppChiefOfStaffSettingsInstructionsRoute
+  '/chief-of-staff/settings/schedule': typeof AuthedAppChiefOfStaffSettingsScheduleRoute
   '/connections/browse/arcade': typeof AuthedAppConnectionsBrowseArcadeRoute
   '/connections/browse/composio': typeof AuthedAppConnectionsBrowseComposioRoute
   '/routines/check-ins/$checkInId': typeof AuthedAppRoutinesCheckInsCheckInIdRoute
@@ -1282,6 +1345,7 @@ export interface FileRoutesByFullPath {
   '/settings/providers/$provider/change': typeof AuthedSettingsProvidersProviderChangeRoute
   '/bots/$agentId/': typeof AuthedAppBotsAgentIdIndexRoute
   '/bots/templates/': typeof AuthedAppBotsTemplatesIndexRoute
+  '/chief-of-staff/settings/': typeof AuthedAppChiefOfStaffSettingsIndexRoute
   '/bots/$agentId/proactivity/learned': typeof AuthedAppBotsAgentIdProactivityLearnedRoute
   '/bots/$agentId/proactivity/reports-to': typeof AuthedAppBotsAgentIdProactivityReportsToRoute
   '/bots/$agentId/proactivity/schedule': typeof AuthedAppBotsAgentIdProactivityScheduleRoute
@@ -1367,6 +1431,8 @@ export interface FileRoutesByTo {
   '/capabilities/skills': typeof AuthedAppCapabilitiesSkillsRoute
   '/channel/$channelId': typeof AuthedAppChannelChannelIdRoute
   '/channel/new': typeof AuthedAppChannelNewRoute
+  '/chief-of-staff/made': typeof AuthedAppChiefOfStaffMadeRoute
+  '/chief-of-staff/tasks': typeof AuthedAppChiefOfStaffTasksRoute
   '/connections/$key': typeof AuthedAppConnectionsKeyRoute
   '/connections/new': typeof AuthedAppConnectionsNewRoute
   '/group/$channelId': typeof AuthedAppGroupChannelIdRoute
@@ -1414,6 +1480,7 @@ export interface FileRoutesByTo {
   '/agents': typeof AuthedAppAgentsIndexRoute
   '/bots': typeof AuthedAppBotsIndexRoute
   '/capabilities': typeof AuthedAppCapabilitiesIndexRoute
+  '/chief-of-staff': typeof AuthedAppChiefOfStaffIndexRoute
   '/connections': typeof AuthedAppConnectionsIndexRoute
   '/invitations': typeof AuthedAppInvitationsIndexRoute
   '/admin/components': typeof AuthedAdminComponentsIndexRoute
@@ -1436,6 +1503,10 @@ export interface FileRoutesByTo {
   '/bots/$agentId/sharing': typeof AuthedAppBotsAgentIdSharingRoute
   '/bots/$agentId/skills': typeof AuthedAppBotsAgentIdSkillsRoute
   '/bots/templates/$templateId': typeof AuthedAppBotsTemplatesTemplateIdRoute
+  '/chief-of-staff/settings/activity': typeof AuthedAppChiefOfStaffSettingsActivityRoute
+  '/chief-of-staff/settings/apps': typeof AuthedAppChiefOfStaffSettingsAppsRoute
+  '/chief-of-staff/settings/instructions': typeof AuthedAppChiefOfStaffSettingsInstructionsRoute
+  '/chief-of-staff/settings/schedule': typeof AuthedAppChiefOfStaffSettingsScheduleRoute
   '/connections/browse/arcade': typeof AuthedAppConnectionsBrowseArcadeRoute
   '/connections/browse/composio': typeof AuthedAppConnectionsBrowseComposioRoute
   '/routines/check-ins/$checkInId': typeof AuthedAppRoutinesCheckInsCheckInIdRoute
@@ -1451,6 +1522,7 @@ export interface FileRoutesByTo {
   '/settings/providers/$provider/change': typeof AuthedSettingsProvidersProviderChangeRoute
   '/bots/$agentId': typeof AuthedAppBotsAgentIdIndexRoute
   '/bots/templates': typeof AuthedAppBotsTemplatesIndexRoute
+  '/chief-of-staff/settings': typeof AuthedAppChiefOfStaffSettingsIndexRoute
   '/bots/$agentId/proactivity/learned': typeof AuthedAppBotsAgentIdProactivityLearnedRoute
   '/bots/$agentId/proactivity/reports-to': typeof AuthedAppBotsAgentIdProactivityReportsToRoute
   '/bots/$agentId/proactivity/schedule': typeof AuthedAppBotsAgentIdProactivityScheduleRoute
@@ -1542,6 +1614,8 @@ export interface FileRoutesById {
   '/_authed/_app/capabilities/skills': typeof AuthedAppCapabilitiesSkillsRoute
   '/_authed/_app/channel/$channelId': typeof AuthedAppChannelChannelIdRoute
   '/_authed/_app/channel/new': typeof AuthedAppChannelNewRoute
+  '/_authed/_app/chief-of-staff/made': typeof AuthedAppChiefOfStaffMadeRoute
+  '/_authed/_app/chief-of-staff/tasks': typeof AuthedAppChiefOfStaffTasksRoute
   '/_authed/_app/connections/$key': typeof AuthedAppConnectionsKeyRoute
   '/_authed/_app/connections/new': typeof AuthedAppConnectionsNewRoute
   '/_authed/_app/group/$channelId': typeof AuthedAppGroupChannelIdRoute
@@ -1589,6 +1663,7 @@ export interface FileRoutesById {
   '/_authed/_app/agents/': typeof AuthedAppAgentsIndexRoute
   '/_authed/_app/bots/': typeof AuthedAppBotsIndexRoute
   '/_authed/_app/capabilities/': typeof AuthedAppCapabilitiesIndexRoute
+  '/_authed/_app/chief-of-staff/': typeof AuthedAppChiefOfStaffIndexRoute
   '/_authed/_app/connections/': typeof AuthedAppConnectionsIndexRoute
   '/_authed/_app/invitations/': typeof AuthedAppInvitationsIndexRoute
   '/_authed/admin/components/': typeof AuthedAdminComponentsIndexRoute
@@ -1611,6 +1686,10 @@ export interface FileRoutesById {
   '/_authed/_app/bots/$agentId/sharing': typeof AuthedAppBotsAgentIdSharingRoute
   '/_authed/_app/bots/$agentId/skills': typeof AuthedAppBotsAgentIdSkillsRoute
   '/_authed/_app/bots/templates/$templateId': typeof AuthedAppBotsTemplatesTemplateIdRoute
+  '/_authed/_app/chief-of-staff/settings/activity': typeof AuthedAppChiefOfStaffSettingsActivityRoute
+  '/_authed/_app/chief-of-staff/settings/apps': typeof AuthedAppChiefOfStaffSettingsAppsRoute
+  '/_authed/_app/chief-of-staff/settings/instructions': typeof AuthedAppChiefOfStaffSettingsInstructionsRoute
+  '/_authed/_app/chief-of-staff/settings/schedule': typeof AuthedAppChiefOfStaffSettingsScheduleRoute
   '/_authed/_app/connections/browse/arcade': typeof AuthedAppConnectionsBrowseArcadeRoute
   '/_authed/_app/connections/browse/composio': typeof AuthedAppConnectionsBrowseComposioRoute
   '/_authed/_app/routines_/check-ins/$checkInId': typeof AuthedAppRoutinesCheckInsCheckInIdRoute
@@ -1626,6 +1705,7 @@ export interface FileRoutesById {
   '/_authed/settings/providers_/$provider_/change': typeof AuthedSettingsProvidersProviderChangeRoute
   '/_authed/_app/bots/$agentId/': typeof AuthedAppBotsAgentIdIndexRoute
   '/_authed/_app/bots/templates/': typeof AuthedAppBotsTemplatesIndexRoute
+  '/_authed/_app/chief-of-staff/settings/': typeof AuthedAppChiefOfStaffSettingsIndexRoute
   '/_authed/_app/bots/$agentId/proactivity_/learned': typeof AuthedAppBotsAgentIdProactivityLearnedRoute
   '/_authed/_app/bots/$agentId/proactivity_/reports-to': typeof AuthedAppBotsAgentIdProactivityReportsToRoute
   '/_authed/_app/bots/$agentId/proactivity_/schedule': typeof AuthedAppBotsAgentIdProactivityScheduleRoute
@@ -1715,6 +1795,8 @@ export interface FileRouteTypes {
     | '/capabilities/skills'
     | '/channel/$channelId'
     | '/channel/new'
+    | '/chief-of-staff/made'
+    | '/chief-of-staff/tasks'
     | '/connections/$key'
     | '/connections/new'
     | '/group/$channelId'
@@ -1762,6 +1844,7 @@ export interface FileRouteTypes {
     | '/agents/'
     | '/bots/'
     | '/capabilities/'
+    | '/chief-of-staff/'
     | '/connections/'
     | '/invitations/'
     | '/admin/components/'
@@ -1784,6 +1867,10 @@ export interface FileRouteTypes {
     | '/bots/$agentId/sharing'
     | '/bots/$agentId/skills'
     | '/bots/templates/$templateId'
+    | '/chief-of-staff/settings/activity'
+    | '/chief-of-staff/settings/apps'
+    | '/chief-of-staff/settings/instructions'
+    | '/chief-of-staff/settings/schedule'
     | '/connections/browse/arcade'
     | '/connections/browse/composio'
     | '/routines/check-ins/$checkInId'
@@ -1799,6 +1886,7 @@ export interface FileRouteTypes {
     | '/settings/providers/$provider/change'
     | '/bots/$agentId/'
     | '/bots/templates/'
+    | '/chief-of-staff/settings/'
     | '/bots/$agentId/proactivity/learned'
     | '/bots/$agentId/proactivity/reports-to'
     | '/bots/$agentId/proactivity/schedule'
@@ -1884,6 +1972,8 @@ export interface FileRouteTypes {
     | '/capabilities/skills'
     | '/channel/$channelId'
     | '/channel/new'
+    | '/chief-of-staff/made'
+    | '/chief-of-staff/tasks'
     | '/connections/$key'
     | '/connections/new'
     | '/group/$channelId'
@@ -1931,6 +2021,7 @@ export interface FileRouteTypes {
     | '/agents'
     | '/bots'
     | '/capabilities'
+    | '/chief-of-staff'
     | '/connections'
     | '/invitations'
     | '/admin/components'
@@ -1953,6 +2044,10 @@ export interface FileRouteTypes {
     | '/bots/$agentId/sharing'
     | '/bots/$agentId/skills'
     | '/bots/templates/$templateId'
+    | '/chief-of-staff/settings/activity'
+    | '/chief-of-staff/settings/apps'
+    | '/chief-of-staff/settings/instructions'
+    | '/chief-of-staff/settings/schedule'
     | '/connections/browse/arcade'
     | '/connections/browse/composio'
     | '/routines/check-ins/$checkInId'
@@ -1968,6 +2063,7 @@ export interface FileRouteTypes {
     | '/settings/providers/$provider/change'
     | '/bots/$agentId'
     | '/bots/templates'
+    | '/chief-of-staff/settings'
     | '/bots/$agentId/proactivity/learned'
     | '/bots/$agentId/proactivity/reports-to'
     | '/bots/$agentId/proactivity/schedule'
@@ -2058,6 +2154,8 @@ export interface FileRouteTypes {
     | '/_authed/_app/capabilities/skills'
     | '/_authed/_app/channel/$channelId'
     | '/_authed/_app/channel/new'
+    | '/_authed/_app/chief-of-staff/made'
+    | '/_authed/_app/chief-of-staff/tasks'
     | '/_authed/_app/connections/$key'
     | '/_authed/_app/connections/new'
     | '/_authed/_app/group/$channelId'
@@ -2105,6 +2203,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/agents/'
     | '/_authed/_app/bots/'
     | '/_authed/_app/capabilities/'
+    | '/_authed/_app/chief-of-staff/'
     | '/_authed/_app/connections/'
     | '/_authed/_app/invitations/'
     | '/_authed/admin/components/'
@@ -2127,6 +2226,10 @@ export interface FileRouteTypes {
     | '/_authed/_app/bots/$agentId/sharing'
     | '/_authed/_app/bots/$agentId/skills'
     | '/_authed/_app/bots/templates/$templateId'
+    | '/_authed/_app/chief-of-staff/settings/activity'
+    | '/_authed/_app/chief-of-staff/settings/apps'
+    | '/_authed/_app/chief-of-staff/settings/instructions'
+    | '/_authed/_app/chief-of-staff/settings/schedule'
     | '/_authed/_app/connections/browse/arcade'
     | '/_authed/_app/connections/browse/composio'
     | '/_authed/_app/routines_/check-ins/$checkInId'
@@ -2142,6 +2245,7 @@ export interface FileRouteTypes {
     | '/_authed/settings/providers_/$provider_/change'
     | '/_authed/_app/bots/$agentId/'
     | '/_authed/_app/bots/templates/'
+    | '/_authed/_app/chief-of-staff/settings/'
     | '/_authed/_app/bots/$agentId/proactivity_/learned'
     | '/_authed/_app/bots/$agentId/proactivity_/reports-to'
     | '/_authed/_app/bots/$agentId/proactivity_/schedule'
@@ -2715,6 +2819,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAppChannelNewRouteImport
       parentRoute: typeof AuthedAppRoute
     }
+    '/_authed/_app/chief-of-staff/': {
+      id: '/_authed/_app/chief-of-staff/'
+      path: '/chief-of-staff'
+      fullPath: '/chief-of-staff/'
+      preLoaderRoute: typeof AuthedAppChiefOfStaffIndexRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/chief-of-staff/made': {
+      id: '/_authed/_app/chief-of-staff/made'
+      path: '/chief-of-staff/made'
+      fullPath: '/chief-of-staff/made'
+      preLoaderRoute: typeof AuthedAppChiefOfStaffMadeRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/chief-of-staff/tasks': {
+      id: '/_authed/_app/chief-of-staff/tasks'
+      path: '/chief-of-staff/tasks'
+      fullPath: '/chief-of-staff/tasks'
+      preLoaderRoute: typeof AuthedAppChiefOfStaffTasksRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
     '/_authed/_app/connections/': {
       id: '/_authed/_app/connections/'
       path: '/connections'
@@ -3191,6 +3316,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAppBotsTemplatesTemplateIdRouteImport
       parentRoute: typeof AuthedAppRoute
     }
+    '/_authed/_app/chief-of-staff/settings/': {
+      id: '/_authed/_app/chief-of-staff/settings/'
+      path: '/chief-of-staff/settings'
+      fullPath: '/chief-of-staff/settings/'
+      preLoaderRoute: typeof AuthedAppChiefOfStaffSettingsIndexRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/chief-of-staff/settings/activity': {
+      id: '/_authed/_app/chief-of-staff/settings/activity'
+      path: '/chief-of-staff/settings/activity'
+      fullPath: '/chief-of-staff/settings/activity'
+      preLoaderRoute: typeof AuthedAppChiefOfStaffSettingsActivityRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/chief-of-staff/settings/apps': {
+      id: '/_authed/_app/chief-of-staff/settings/apps'
+      path: '/chief-of-staff/settings/apps'
+      fullPath: '/chief-of-staff/settings/apps'
+      preLoaderRoute: typeof AuthedAppChiefOfStaffSettingsAppsRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/chief-of-staff/settings/instructions': {
+      id: '/_authed/_app/chief-of-staff/settings/instructions'
+      path: '/chief-of-staff/settings/instructions'
+      fullPath: '/chief-of-staff/settings/instructions'
+      preLoaderRoute: typeof AuthedAppChiefOfStaffSettingsInstructionsRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/chief-of-staff/settings/schedule': {
+      id: '/_authed/_app/chief-of-staff/settings/schedule'
+      path: '/chief-of-staff/settings/schedule'
+      fullPath: '/chief-of-staff/settings/schedule'
+      preLoaderRoute: typeof AuthedAppChiefOfStaffSettingsScheduleRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
     '/_authed/_app/connections/browse/arcade': {
       id: '/_authed/_app/connections/browse/arcade'
       path: '/connections/browse/arcade'
@@ -3612,6 +3772,8 @@ interface AuthedAppRouteChildren {
   AuthedAppCapabilitiesSkillsRoute: typeof AuthedAppCapabilitiesSkillsRoute
   AuthedAppChannelChannelIdRoute: typeof AuthedAppChannelChannelIdRoute
   AuthedAppChannelNewRoute: typeof AuthedAppChannelNewRoute
+  AuthedAppChiefOfStaffMadeRoute: typeof AuthedAppChiefOfStaffMadeRoute
+  AuthedAppChiefOfStaffTasksRoute: typeof AuthedAppChiefOfStaffTasksRoute
   AuthedAppConnectionsKeyRoute: typeof AuthedAppConnectionsKeyRoute
   AuthedAppConnectionsNewRoute: typeof AuthedAppConnectionsNewRoute
   AuthedAppGroupChannelIdRoute: typeof AuthedAppGroupChannelIdRoute
@@ -3629,6 +3791,7 @@ interface AuthedAppRouteChildren {
   AuthedAppAgentsIndexRoute: typeof AuthedAppAgentsIndexRoute
   AuthedAppBotsIndexRoute: typeof AuthedAppBotsIndexRoute
   AuthedAppCapabilitiesIndexRoute: typeof AuthedAppCapabilitiesIndexRoute
+  AuthedAppChiefOfStaffIndexRoute: typeof AuthedAppChiefOfStaffIndexRoute
   AuthedAppConnectionsIndexRoute: typeof AuthedAppConnectionsIndexRoute
   AuthedAppInvitationsIndexRoute: typeof AuthedAppInvitationsIndexRoute
   AuthedAppBotsAgentIdAccessRoute: typeof AuthedAppBotsAgentIdAccessRoute
@@ -3647,6 +3810,10 @@ interface AuthedAppRouteChildren {
   AuthedAppBotsAgentIdSharingRoute: typeof AuthedAppBotsAgentIdSharingRoute
   AuthedAppBotsAgentIdSkillsRoute: typeof AuthedAppBotsAgentIdSkillsRoute
   AuthedAppBotsTemplatesTemplateIdRoute: typeof AuthedAppBotsTemplatesTemplateIdRoute
+  AuthedAppChiefOfStaffSettingsActivityRoute: typeof AuthedAppChiefOfStaffSettingsActivityRoute
+  AuthedAppChiefOfStaffSettingsAppsRoute: typeof AuthedAppChiefOfStaffSettingsAppsRoute
+  AuthedAppChiefOfStaffSettingsInstructionsRoute: typeof AuthedAppChiefOfStaffSettingsInstructionsRoute
+  AuthedAppChiefOfStaffSettingsScheduleRoute: typeof AuthedAppChiefOfStaffSettingsScheduleRoute
   AuthedAppConnectionsBrowseArcadeRoute: typeof AuthedAppConnectionsBrowseArcadeRoute
   AuthedAppConnectionsBrowseComposioRoute: typeof AuthedAppConnectionsBrowseComposioRoute
   AuthedAppRoutinesCheckInsCheckInIdRoute: typeof AuthedAppRoutinesCheckInsCheckInIdRoute
@@ -3654,6 +3821,7 @@ interface AuthedAppRouteChildren {
   AuthedAppRoutinesSchedulesRoutineIdRoute: typeof AuthedAppRoutinesSchedulesRoutineIdRoute
   AuthedAppBotsAgentIdIndexRoute: typeof AuthedAppBotsAgentIdIndexRoute
   AuthedAppBotsTemplatesIndexRoute: typeof AuthedAppBotsTemplatesIndexRoute
+  AuthedAppChiefOfStaffSettingsIndexRoute: typeof AuthedAppChiefOfStaffSettingsIndexRoute
   AuthedAppBotsAgentIdProactivityLearnedRoute: typeof AuthedAppBotsAgentIdProactivityLearnedRoute
   AuthedAppBotsAgentIdProactivityReportsToRoute: typeof AuthedAppBotsAgentIdProactivityReportsToRoute
   AuthedAppBotsAgentIdProactivityScheduleRoute: typeof AuthedAppBotsAgentIdProactivityScheduleRoute
@@ -3687,6 +3855,8 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppCapabilitiesSkillsRoute: AuthedAppCapabilitiesSkillsRoute,
   AuthedAppChannelChannelIdRoute: AuthedAppChannelChannelIdRoute,
   AuthedAppChannelNewRoute: AuthedAppChannelNewRoute,
+  AuthedAppChiefOfStaffMadeRoute: AuthedAppChiefOfStaffMadeRoute,
+  AuthedAppChiefOfStaffTasksRoute: AuthedAppChiefOfStaffTasksRoute,
   AuthedAppConnectionsKeyRoute: AuthedAppConnectionsKeyRoute,
   AuthedAppConnectionsNewRoute: AuthedAppConnectionsNewRoute,
   AuthedAppGroupChannelIdRoute: AuthedAppGroupChannelIdRoute,
@@ -3704,6 +3874,7 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppAgentsIndexRoute: AuthedAppAgentsIndexRoute,
   AuthedAppBotsIndexRoute: AuthedAppBotsIndexRoute,
   AuthedAppCapabilitiesIndexRoute: AuthedAppCapabilitiesIndexRoute,
+  AuthedAppChiefOfStaffIndexRoute: AuthedAppChiefOfStaffIndexRoute,
   AuthedAppConnectionsIndexRoute: AuthedAppConnectionsIndexRoute,
   AuthedAppInvitationsIndexRoute: AuthedAppInvitationsIndexRoute,
   AuthedAppBotsAgentIdAccessRoute: AuthedAppBotsAgentIdAccessRoute,
@@ -3723,6 +3894,14 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppBotsAgentIdSharingRoute: AuthedAppBotsAgentIdSharingRoute,
   AuthedAppBotsAgentIdSkillsRoute: AuthedAppBotsAgentIdSkillsRoute,
   AuthedAppBotsTemplatesTemplateIdRoute: AuthedAppBotsTemplatesTemplateIdRoute,
+  AuthedAppChiefOfStaffSettingsActivityRoute:
+    AuthedAppChiefOfStaffSettingsActivityRoute,
+  AuthedAppChiefOfStaffSettingsAppsRoute:
+    AuthedAppChiefOfStaffSettingsAppsRoute,
+  AuthedAppChiefOfStaffSettingsInstructionsRoute:
+    AuthedAppChiefOfStaffSettingsInstructionsRoute,
+  AuthedAppChiefOfStaffSettingsScheduleRoute:
+    AuthedAppChiefOfStaffSettingsScheduleRoute,
   AuthedAppConnectionsBrowseArcadeRoute: AuthedAppConnectionsBrowseArcadeRoute,
   AuthedAppConnectionsBrowseComposioRoute:
     AuthedAppConnectionsBrowseComposioRoute,
@@ -3733,6 +3912,8 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
     AuthedAppRoutinesSchedulesRoutineIdRoute,
   AuthedAppBotsAgentIdIndexRoute: AuthedAppBotsAgentIdIndexRoute,
   AuthedAppBotsTemplatesIndexRoute: AuthedAppBotsTemplatesIndexRoute,
+  AuthedAppChiefOfStaffSettingsIndexRoute:
+    AuthedAppChiefOfStaffSettingsIndexRoute,
   AuthedAppBotsAgentIdProactivityLearnedRoute:
     AuthedAppBotsAgentIdProactivityLearnedRoute,
   AuthedAppBotsAgentIdProactivityReportsToRoute:

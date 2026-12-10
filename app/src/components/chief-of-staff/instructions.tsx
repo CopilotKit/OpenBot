@@ -82,8 +82,8 @@ export function ChiefOfStaffInstructionsPage() {
   return (
     <PageShell
       backButton={{
-        label: "Chief of Staff",
-        linkProps: { to: "/settings/chief-of-staff" },
+        label: "Chief of Staff settings",
+        linkProps: { to: "/chief-of-staff/settings" },
       }}
       description="How your Chief of Staff decides what needs you, and how it tells you."
       learnMore="Every save is kept as a version. Reset to default puts back OpenBot's current instructions, as a new version, so you can always go back."
@@ -125,6 +125,7 @@ export function ChiefOfStaffInstructionsPage() {
           >
             <Textarea
               aria-label="Instructions"
+              data-proactivity-setting="chief-of-staff-instructions"
               className="min-h-80"
               disabled={busy}
               onChange={(event) => {

@@ -1916,3 +1916,122 @@ export const ListChiefOfStaffInFlightResponse = zod.object({
     .nullable()
     .describe("Pass as cursor for the next page; null on the last."),
 });
+
+/**
+ * Return one page of what the person's Chief of Staff and the Bots it covers finished for them, newest first: each artifact one of those Bots made in a conversation with the person, and that the person owns. A Bot the Chief of Staff no longer covers drops out of the list. A missing cursor starts at the first page and nextCursor null ends the list. Before the person has a Chief of Staff, the list is empty.
+ * @summary List what the Chief of Staff and its Bots made
+ */
+
+export const listChiefOfStaffMadePathPersonIdMax = 200;
+
+export const listChiefOfStaffMadePathPersonIdRegExp = new RegExp("\\S");
+
+export const ListChiefOfStaffMadeParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(listChiefOfStaffMadePathPersonIdMax)
+    .regex(listChiefOfStaffMadePathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const listChiefOfStaffMadeQueryLimitDefault = 50;
+export const listChiefOfStaffMadeQueryLimitMax = 100;
+
+export const listChiefOfStaffMadeQueryCursorMax = 4096;
+
+export const listChiefOfStaffMadeQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListChiefOfStaffMadeQueryParams = zod.object({
+  limit: zod
+    .int()
+    .min(1)
+    .max(listChiefOfStaffMadeQueryLimitMax)
+    .default(listChiefOfStaffMadeQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(1)
+    .max(listChiefOfStaffMadeQueryCursorMax)
+    .regex(listChiefOfStaffMadeQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const listChiefOfStaffMadeResponseNextCursorMax = 4096;
+
+export const listChiefOfStaffMadeResponseNextCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListChiefOfStaffMadeResponse = zod.object({
+  made: zod
+    .array(
+      zod
+        .object({
+          id: zod.string().describe("The entry's id, unique in the list."),
+          kind: zod
+            .string()
+            .describe(
+              "What an entry is. artifact is an artifact, opened at its own address. More kinds may follow; a client shows one it doesn't know by its title, and opens its conversation when it has one.",
+            ),
+          title: zod.string().describe("What it is called."),
+          botId: zod
+            .string()
+            .describe(
+              "The Bot that made it, the Chief of Staff or one it covers.",
+            ),
+          conversationId: zod
+            .string()
+            .nullable()
+            .describe("The conversation it was made in, when there is one."),
+          artifactId: zod
+            .string()
+            .nullable()
+            .describe(
+              "For an artifact, its id, which its address is built on. Null for any other kind.",
+            ),
+          artifactKind: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "What an artifact is, as the server answers it (see ArtifactKind). A later OpenBot may add a kind; show one you don't know as a page you can't open here.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "For an artifact, what kind of artifact it is. Null for any other kind.",
+            ),
+          madeAt: zod.iso
+            .datetime({ offset: true })
+            .describe(
+              "When it was last changed, which is when the list puts it.",
+            ),
+        })
+        .describe(
+          "One thing the Chief of Staff or a Bot it covers finished for the person.",
+        ),
+    )
+    .describe("Newest first."),
+  nextCursor: zod
+    .string()
+    .max(listChiefOfStaffMadeResponseNextCursorMax)
+    .regex(listChiefOfStaffMadeResponseNextCursorRegExp)
+    .nullable()
+    .describe(
+      "Pass as cursor for the next page; null on the last. Written in URL-safe base64.",
+    ),
+});

@@ -17,6 +17,8 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MorningBriefRow } from "@/components/chief-of-staff/morning-brief-row";
+import { ChiefOfStaffNavBadge } from "@/components/chief-of-staff/needs-you-count";
+import { ChiefOfStaffTasks } from "@/components/chief-of-staff/tasks-tab";
 import { NeedsYouStrip } from "@/components/needs-you/strip";
 import { MorningBriefCard } from "@/components/tasks-list/morning-brief-card";
 import type {
@@ -307,7 +309,7 @@ test("the morning brief's card says the day, what needs you with the step drafte
   ).toBe("/chief-of-staff/tasks");
 });
 
-test("the strip, the brief's card and the Tasks list count the same things as needing you, never a done one", async () => {
+test("the strip, the brief's card, the Tasks tab, the menu's count and the Tasks list count the same things as needing you, never a done one", async () => {
   // One list: three that need the person (one can't wait, one with a title too long for a line),
   // one a Bot is on, and one the person finished, which waits on nobody. More than the strip names.
   const LONG =
@@ -362,6 +364,8 @@ test("the strip, the brief's card and the Tasks list count the same things as ne
     <>
       <NeedsYouStrip />
       <MorningBriefCard briefId="brief_1" />
+      <ChiefOfStaffNavBadge />
+      <ChiefOfStaffTasks page={{ chiefOfStaff: null, off: null }} />
     </>,
   );
 
@@ -396,6 +400,41 @@ test("the strip, the brief's card and the Tasks list count the same things as ne
     ids: tasks.beingHandled.map((one) => one.id),
   });
   expect(part("Done")).toEqual({
+    count: tasks.done.length,
+    ids: tasks.done.map((one) => one.id),
+  });
+
+  // The Chief of Staff's count in the main menu: the same number.
+  const badge = view.container.querySelector(
+    "[data-chief-of-staff-badge]",
+  ) as HTMLElement;
+  expect(Number(badge.textContent)).toBe(tasks.needsYou.length);
+
+  // The Tasks tab: each section counts and lists the same entries, Done once it is shown.
+  fireEvent.click(view.getByRole("button", { name: "Show done tasks" }));
+  const section = (title: string) => {
+    const heading = [
+      ...view.container.querySelectorAll("[data-slot=page-section-title]"),
+    ].find((one) => one.firstChild?.textContent === title);
+    const region = heading?.closest("section") as HTMLElement;
+    return {
+      count: Number(
+        region.querySelector("[data-slot=page-section-count]")?.textContent,
+      ),
+      ids: [...region.querySelectorAll("[data-slot=task-list-entry]")].map(
+        (one) => one.getAttribute("data-entry"),
+      ),
+    };
+  };
+  expect(section("Needs you")).toEqual({
+    count: tasks.needsYou.length,
+    ids: tasks.needsYou.map((one) => one.id),
+  });
+  expect(section("Being handled")).toEqual({
+    count: tasks.beingHandled.length,
+    ids: tasks.beingHandled.map((one) => one.id),
+  });
+  expect(section("Done")).toEqual({
     count: tasks.done.length,
     ids: tasks.done.map((one) => one.id),
   });

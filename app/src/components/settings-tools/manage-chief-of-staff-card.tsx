@@ -2,7 +2,7 @@ import { diffLines } from "diff";
 import type { ReactNode } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { useBotSeeds } from "@/components/chief-of-staff/coverage-rows";
-import { lookWhen } from "@/components/chief-of-staff/overview";
+import { lookWhen } from "@/components/chief-of-staff/page-frame";
 import {
   APPS_TITLE,
   AppMark,
@@ -54,11 +54,11 @@ import {
  * `manage_chief_of_staff`, drawn: the person's Chief of Staff as its page shows it, what it raised or
  * held back, its instructions, and each change to it while it waits and once made.
  *
- * Each read is drawn in the page's own words and rows (chief-of-staff/overview.tsx): **Schedule**
- * with **Pause** and **How often it looks** (where the server sends them), **Last look** and **Next
- * look**, **Its Bot** (OpenBot's own, or the person's Bot that does the job), **Instructions**, **Bots
- * it covers** (each Bot's avatar, whose it is and where it reports), **Apps it reads** (each app's
- * mark, on or off, or cut off) and **What it closed** (each item's Bot, when, and
+ * Each read is drawn in the settings screen's own words and rows (chief-of-staff/settings-page.tsx):
+ * **Schedule** with **Pause** and **How often it looks** (where the server sends them), **Last look**
+ * and **Next look**, **Its Bot** (OpenBot's own, or the person's Bot that does the job),
+ * **Instructions**, **Bots it covers** (each Bot's avatar, whose it is and where it reports), **Apps
+ * it reads** (each app's mark, on or off, or cut off) and **What it closed** (each item's Bot, when, and
  * **Raised** or **Held back**). A change is the shared change card; a change to the instructions
  * shows the lines that change, not twenty thousand characters twice.
  *
@@ -168,7 +168,7 @@ const OFF_SAID: Record<"admin" | "person", { title: string; detail: string }> =
     person: {
       title: "You turned off proactivity.",
       detail:
-        "Turn it back on in Notifications for your Chief of Staff to run.",
+        "Turn it back on in your Chief of Staff's settings for it to run.",
     },
   };
 

@@ -17,9 +17,11 @@ import {
 import { queryClient } from "@/query-client";
 
 /**
- * The person's own switch for every one of their Bots' check-ins at once, the first section of
- * Settings → Notifications. Off stops every Bot's background checks for them before any model
- * call; each Bot's own check-in is kept, so turning this back on restores them as they were.
+ * The person's own switch for every one of their Bots' check-ins at once, on the Chief of Staff's
+ * settings. It moved there from Settings → Notifications, which keeps a row linking to it, in
+ * Proactivity 2: every proactivity choice in one place. Off stops every Bot's background checks for
+ * them before any model call; each Bot's own check-in is kept, so turning this back on restores them
+ * as they were.
  *
  * When an admin turned check-ins off for this person, the switch is off and cannot be changed, and
  * says who turned it off. Their own choice is kept underneath for when the admin turns it back on.
@@ -69,6 +71,7 @@ export function CheckInsSection() {
               <Switch
                 aria-label="Proactivity for all your Bots"
                 checked={on}
+                data-proactivity-setting="proactivity"
                 disabled={byAdmin || save.isPending}
                 onCheckedChange={(next) =>
                   save.mutate({ proactive: next ? "on" : "off" })
