@@ -134,7 +134,9 @@ export function SubtaskStep({
             </p>
           ) : null}
           {handedBack ? <HandedBack {...handedBack} /> : null}
-          {step.output ? <StepOutput output={step.output} /> : null}
+          {step.output ? (
+            <StepOutput output={step.output} stepId={step.id} />
+          ) : null}
           {steps.length ? (
             <ol className="space-y-2 text-sm">
               {foldRereads(steps).map((inner, _, rows) => (

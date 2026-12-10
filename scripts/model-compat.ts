@@ -327,6 +327,10 @@ export const PROVIDERS: readonly Provider[] = [
  */
 export const NOT_CHECKED: readonly { baseUrl: string; why: string }[] = [
   {
+    baseUrl: "https://openrouter.ai/api/v1",
+    why: "OpenRouter is a gateway in front of many providers, not a provider's own listing",
+  },
+  {
     baseUrl: "https://api.trustedrouter.com/v1",
     why: "TrustedRouter is a gateway in front of many providers, not a provider's own listing",
   },
@@ -857,6 +861,7 @@ async function prepare(harness: Harness, tag: string) {
 export const PYTHON_CLIENTS = [
   "claude-agent-sdk",
   "ag-ui-claude-sdk",
+  "ag-ui-crewai",
   "openai",
   "anthropic",
   "litellm",

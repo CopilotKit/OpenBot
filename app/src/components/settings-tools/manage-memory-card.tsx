@@ -10,6 +10,12 @@ import {
 } from "@/components/ui/item";
 import { CardRows, ChangeRows } from "./admin-card-parts";
 import { changeViewOf } from "./admin-tool-results";
+import {
+  BringOverProposal,
+  BringOverResult,
+  bringOverOf,
+  MemoryPromptBody,
+} from "./bring-memory-over-card";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
 import {
   SettingsChangeCard,
@@ -37,7 +43,9 @@ type Action =
   | "turn_on"
   | "add_source"
   | "sync_source"
-  | "remove_source";
+  | "remove_source"
+  | "get_prompt"
+  | "bring_over";
 
 const ACTIONS = new Set<string>([
   "update",
@@ -46,6 +54,8 @@ const ACTIONS = new Set<string>([
   "add_source",
   "sync_source",
   "remove_source",
+  "get_prompt",
+  "bring_over",
 ]);
 
 const actionOf = (value: unknown): Action | null =>
@@ -228,6 +238,12 @@ export function memoryTitle(action: Action | null, done: boolean): string {
       return done ? "Memory source reading now" : "Read a memory source now";
     case "remove_source":
       return done ? "Memory source removed" : "Remove a memory source";
+    case "get_prompt":
+      return "The memory prompt";
+    case "bring_over":
+      return done
+        ? "Memory brought over"
+        : "Bring memory from another assistant";
     default:
       return done ? "Memory changed" : "Change your memory";
   }
@@ -243,6 +259,8 @@ const LABELS: Partial<
     done: "Removed",
     refused: "Not removed",
   },
+  get_prompt: { running: "Getting it", done: "Ready to copy" },
+  bring_over: { running: "Adding", done: "Added", refused: "Not added" },
 };
 
 /** What a memory turned on or off means for the Bots. */
@@ -312,21 +330,28 @@ export function ManageMemoryCard({
   const source = sourceOf(output?.source);
   const link = state === "done" ? screenLinkOf(output?.screens) : undefined;
   const labels = action ? LABELS[action] : undefined;
+  // Bringing memory over: the prompt to copy, or what came over, each drawn as its screen draws it.
+  const prompt = text(output?.prompt);
+  const brought = bringOverOf(output?.bringOver);
+  const lead =
+    state !== "done" ? undefined : prompt ? (
+      <MemoryPromptBody prompt={prompt} />
+    ) : brought ? (
+      <BringOverResult brought={brought} />
+    ) : memory || source ? (
+      <MemoryBody
+        action={action}
+        change={output}
+        made
+        memory={memory}
+        source={source}
+      />
+    ) : undefined;
   return (
     <SettingsChangeCard
       change={null}
       icon={IconBrain}
-      lead={
-        state === "done" && (memory || source) ? (
-          <MemoryBody
-            action={action}
-            change={output}
-            made
-            memory={memory}
-            source={source}
-          />
-        ) : undefined
-      }
+      lead={lead}
       state={state}
       title={memoryTitle(action, state === "done")}
       {...(labels ? { stateLabels: labels } : {})}
@@ -353,6 +378,20 @@ export const ManageMemoryApproval: SettingsApprovalBody = ({
     sourceOf(record.source) ??
     sourceOf(after.source) ??
     sourceOf(before.source);
+  const brought = bringOverOf(record.bringOver) ?? bringOverOf(after.bringOver);
+  if (action === "bring_over" && brought) {
+    const view = changeViewOf(change);
+    return (
+      <div className="flex flex-col gap-3" data-skills-approval="manage_memory">
+        {change.summary ? <p className="text-sm">{change.summary}</p> : null}
+        <BringOverProposal brought={brought} />
+        <Reach
+          affected={view?.affected.summary ? view.affected : null}
+          made={false}
+        />
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-3" data-skills-approval="manage_memory">
       {/* The card's header says what it asks; the body starts with the change in a sentence. */}

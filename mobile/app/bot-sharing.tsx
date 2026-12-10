@@ -46,9 +46,16 @@ import { useBotContext } from "../src/use-bot-context";
 import { useLoad } from "../src/use-load";
 import { usePull } from "../src/use-pull";
 
-/** Where somebody it is published to starts a private conversation with it. */
-const botLink = (botId: string) =>
-  `${serverUrl}/channel/new?agent=${encodeURIComponent(botId)}`;
+/**
+ * Where somebody it is published to starts a private conversation with it, naming the organization
+ * the Bot is in so it opens there for somebody working in another of theirs. The same link as the web
+ * app's and the server's (shared/bot-link.ts `botLinkPath`); keep them alike.
+ */
+const botLink = (botId: string, organizationId?: string) => {
+  const query = new URLSearchParams({ agent: botId });
+  if (organizationId) query.set("organization", organizationId);
+  return `${serverUrl}/channel/new?${query.toString()}`;
+};
 
 /**
  * Who can use a Bot, as the web app's Sharing page: who it is published to (everyone in the
@@ -63,6 +70,8 @@ export default function BotSharingScreen() {
   const context = useBotContext(signedIn);
   const action = useAction();
   const bot = useLoad(queries.bot(botId), signedIn);
+  // The organization the Bot is in, which its link names.
+  const organizations = useLoad(queries.organizations(), signedIn).data;
   const value = bot.data?.bot;
   const published = useLoad(queries.botPublication(botId), signedIn);
   const [assigning, setAssigning] = useState(false);
@@ -180,7 +189,11 @@ export default function BotSharingScreen() {
                 <Button
                   size="sm"
                   variant="secondary"
-                  onPress={() => void Share.share({ message: botLink(botId) })}
+                  onPress={() =>
+                    void Share.share({
+                      message: botLink(botId, organizations?.currentId),
+                    })
+                  }
                 >
                   Share link
                 </Button>

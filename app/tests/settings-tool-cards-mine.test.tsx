@@ -203,6 +203,59 @@ test("revoking an API key waits on you with what stops, then says it was revoked
   expect(refused?.queryByText(/^Open /)).toBeNull();
 });
 
+test("a Bot's signed-in sites read as its Computer page's Signed in list, and signing out of one waits on you", async () => {
+  const view = draw("browser");
+  await view.findByText("Where Scout is signed in");
+  const [list, signedOut, refused] = cardsOf(view.container);
+  if (!list || !signedOut || !refused) throw new Error("missing a card");
+  // The list, under the section's own name, each site by its host and the day, as the page has it.
+  expect(
+    [...list.querySelectorAll("[data-section]")].map(
+      (section) => (section as HTMLElement).dataset.section,
+    ),
+  ).toEqual(["Signed in"]);
+  expect(
+    [...list.querySelectorAll("[data-own]")].map(
+      (row) => (row as HTMLElement).dataset.own,
+    ),
+  ).toEqual([
+    "https://github.com",
+    "https://carrier-portal.northwind-freight.example",
+    "https://admin.quarterly-reconciliation.northwind-freight.example",
+  ]);
+  const listed = within(list);
+  expect(listed.getByText("github.com")).toBeTruthy();
+  // A day from another year carries its year, as the page writes it.
+  expect(listed.getByText(/^Signed in .*2025$/)).toBeTruthy();
+  expect(
+    listed.getByText("Open Computer").closest("a")?.getAttribute("href"),
+  ).toBe("/bots/bot-scout/computer");
+
+  // Waiting: what goes, named for the Bot, asked every time.
+  const waiting = within(
+    await view.findByRole("region", { name: "Waiting for your approval" }),
+  );
+  expect(waiting.getByText("Sign Scout out of a site")).toBeTruthy();
+  expect(waiting.getByText("Scout's browser: github.com")).toBeTruthy();
+  expect(waiting.getByText("Signed in")).toBeTruthy();
+  expect(
+    waiting.queryByRole("radio", { name: "Always allow here" }),
+  ).toBeNull();
+
+  // Done: titled as the page's own button, with the Bot's Computer page one press away.
+  const done = within(signedOut);
+  expect(done.getByText("Sign out of github.com")).toBeTruthy();
+  expect(done.getAllByText("Signed out").length).toBe(2);
+  expect(
+    done.getByText("Open Computer").closest("a")?.getAttribute("href"),
+  ).toBe("/bots/bot-scout/computer");
+
+  // Refused in a routine: said in the server's words, nothing changed.
+  expect(within(refused).getByText("Sign out of a site")).toBeTruthy();
+  expect(within(refused).getByText("Not changed")).toBeTruthy();
+  expect(within(refused).queryByText(/^Open /)).toBeNull();
+});
+
 test("your organizations and invitations, joining one, and a refused leave", async () => {
   const view = draw("membership");
   await view.findByText("Your organizations");

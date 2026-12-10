@@ -61,6 +61,71 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bot-grants/read:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Bot grants]
+      operationId: readBotGrants
+      summary: Read what several Bots may use
+      description: >-
+        Return the first page of what each Bot named in the body was given, in
+        one request, for a screen that shows many Bots at once: each Bot's
+        page is the one listBotGrants answers with no cursor, with the same
+        kind and limit. A Bot whose list goes on past it carries a nextCursor
+        that listBotGrants takes for that Bot. Unlike listBotGrants it gives a
+        Bot nothing: it reads what each holds now. A Bot the caller can't use,
+        or that doesn't exist, is left out rather than refused, and the Bots
+        are in no particular order. The ids ride in the body because a hundred
+        of them would make an address longer than proxies carry. It writes
+        nothing and keeps no answer: sending it again with the same
+        Idempotency-Key reads the grants again.
+      security:
+        - webSession: []
+        - appOAuth: [bot-grants:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotGrantsRead'
+            examples:
+              skills:
+                value:
+                  botIds: [agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21, writer]
+                  kind: skill
+      responses:
+        '200':
+          description: The first page of what each Bot named may use.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotGrantsReadResult'
+              examples:
+                skills:
+                  $ref: '#/components/examples/BotGrantsReadExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/bots/{botId}/grants/batch-update:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -1317,6 +1382,58 @@ components:
           description: >-
             Pass as cursor for the next page. Null ends the list. Written in
             URL-safe base64, the only form the cursor parameter accepts.
+    BotGrantsRead:
+      type: object
+      additionalProperties: false
+      required: [botIds]
+      properties:
+        botIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: The Bots to read, by id, at most 100. Repeats count once.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: \S
+        kind:
+          $ref: '#/components/schemas/BotGrantKind'
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+          description: The most grants of each Bot, as listBotGrants's limit.
+    BotGrantsReadResult:
+      type: object
+      required: [bots]
+      properties:
+        bots:
+          type: array
+          description: One entry for each Bot named that the caller can use.
+          items:
+            $ref: '#/components/schemas/BotGrantsOfBot'
+    BotGrantsOfBot:
+      type: object
+      description: The first page of what one Bot may use.
+      required: [botId, grants, nextCursor]
+      properties:
+        botId:
+          type: string
+          minLength: 1
+        grants:
+          type: array
+          description: In order of their id, as listBotGrants lists them.
+          items:
+            $ref: '#/components/schemas/BotGrant'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as listBotGrants's cursor for this Bot, with the same kind, for
+            the rest of its list. Null ends it.
     BotGrantInput:
       type: object
       additionalProperties: false
@@ -1721,6 +1838,17 @@ components:
                 - oauth_client_missing
                 - token_missing
             - type: 'null'
+        cannotConnect:
+          description: >-
+            Why nobody can connect the app on this OpenBot, in words to show
+            the person, or null where it can be connected. Set for an app the
+            directory lists that this OpenBot can't connect, such as one that
+            signs in only once OpenBot is registered with it. state is then
+            disabled, and there is no step anybody can take: requestKind and
+            restrictedBy are null. A client shows this sentence and offers no
+            button. Absent from servers before this field: read absent as
+            null.
+          type: [string, 'null']
         accountHolder:
           description: >-
             Whose own account the actions use for this person: theirs, or on
@@ -1747,6 +1875,19 @@ components:
         givenByOwner:
           type: boolean
           description: Everything the Bot has of the app was given by its owner, who may take it back.
+        teammatesUse:
+          type: [string, 'null']
+          x-extensible-enum: [owner, own]
+          description: >-
+            On this Bot shared with teammates, whose account a teammate's use
+            of the app goes out on: owner, the Bot owner's own account (an
+            administrator gave this Bot the app and the owner has connected
+            it), or own, each teammate's own account, asked first. Null where
+            the app doesn't use a person's own account. Answered whether or not
+            the Bot is shared yet, so its owner can see it before sharing.
+            Absent from servers before this field: read absent as unknown and
+            say nothing. A later OpenBot may add values; read one you don't
+            know as unknown.
         needsConnect:
           type: boolean
           description: >-
@@ -1793,8 +1934,10 @@ components:
         needs something only an administrator can add, such as a key or an
         OAuth client. shared_account: the app uses the organization's shared
         account, which only an administrator connects or opens to more people.
-        A later OpenBot may add reasons; read one you don't know as an
-        administrator's step.
+        app_not_approved: the organization allows only the apps an
+        administrator approved, and this app nobody has added isn't one, so
+        adding it is an administrator's. A later OpenBot may add reasons; read
+        one you don't know as an administrator's step.
       x-extensible-enum:
         - bot_ownerless
         - bot_not_yours
@@ -1803,6 +1946,7 @@ components:
         - owner_apps_off
         - needs_admin_setup
         - shared_account
+        - app_not_approved
     BotAppPendingRequest:
       type: object
       required: [id, kind, createdAt]
@@ -2463,6 +2607,24 @@ components:
               title: Weekly report
               summary: Sums up the week's work.
         nextCursor: null
+    BotGrantsReadExample:
+      summary: The skills of two Bots, one of which has none.
+      value:
+        bots:
+          - botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            grants:
+              - id: skill:weekly-report
+                kind: skill
+                ref: weekly-report
+                action: null
+                skill:
+                  slug: weekly-report
+                  title: Weekly report
+                  summary: Sums up the week's work.
+            nextCursor: null
+          - botId: writer
+            grants: []
+            nextCursor: null
     BotGrantExample:
       summary: One Notion action, given.
       value:

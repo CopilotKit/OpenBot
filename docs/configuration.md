@@ -395,6 +395,36 @@ model:
 
 Most gateways publish a model list, which is the way to check a name before configuring it.
 
+### Gateways the AI provider picker names
+
+The AI provider picker (Settings, AI providers, and OpenBot Desktop's setup window) shows OpenAI,
+Anthropic, Google Gemini, xAI, OpenRouter and Any OpenAI-compatible endpoint first, and LiteLLM,
+TrustedRouter, Privatemode AI and Cloudflare under **Show more**. The named gateways are
+OpenAI-compatible endpoints with the address filled in, so a person pastes a key and nothing else;
+the connection keeps the gateway's name. Both lists come from `shared/ai-providers.ts`.
+
+| Provider | Address | Model when nobody picked | Key |
+| -------- | ------- | ------------------------ | --- |
+| OpenRouter | `https://openrouter.ai/api/v1` | `anthropic/claude-sonnet-5.5` | An OpenRouter API key, made at [openrouter.ai/keys](https://openrouter.ai/keys). |
+| LiteLLM | Your proxy's own address. The row starts at `http://localhost:4000/v1`, the proxy's default, and the address can be changed. | The model name your proxy's config gives. The row asks for it. | A LiteLLM [virtual key](https://docs.litellm.ai/docs/proxy/virtual_keys), where the proxy has a master key. Optional. |
+| TrustedRouter | `https://api.trustedrouter.com/v1` | `anthropic/claude-sonnet-5.5` | A TrustedRouter API key. |
+| Privatemode AI | `https://proxyless-api.privatemode.ai/v1` | `glm-latest` | A Privatemode AI API key. |
+
+OpenRouter names its models `vendor/model`, as its [model list](https://openrouter.ai/api/v1/models)
+gives them ([OpenRouter quickstart](https://openrouter.ai/docs/quickstart)). A LiteLLM proxy
+answers OpenAI's API under `/v1` on port 4000 ([LiteLLM proxy](https://docs.litellm.ai/docs/proxy/quick_start)),
+and its model names are the ones its config sets. On OpenBot Desktop a proxy on this machine
+(`localhost`) is reached from OpenBot's containers as the machine itself. On OpenBot Cloud a
+private address is refused, so the proxy needs an address the internet reaches.
+
+Without the picker, the same gateways are addressed the usual way:
+
+```sh
+OPENAI_BASE_URL=https://openrouter.ai/api/v1
+OPENAI_API_KEY=sk-or-...
+BOT_MODEL=anthropic/claude-sonnet-5.5
+```
+
 Two things are worth knowing before pointing a deployment at any gateway. Not every catalogue entry accepts tools, and a Bot without tool calling cannot drive its computer; the model list says which do. And a model that takes tools only through the Responses API (see the next paragraph) needs an endpoint that implements it, not only chat completions. `BOT_RESPONSES_API=true` is read only by the example Bots in `examples/langgraph-bot` and `examples/mastra-bot`, where it turns that API on for a model they do not recognize; the managed Bot and the built-in Bots do not read it.
 
 The built-in Bots call a gateway's Chat Completions API (`/chat/completions`), which every OpenAI-compatible endpoint serves, unless their model takes tools only through the Responses API: `gpt-5.6` and later, the `-pro` models and `gpt-5.3-codex`, under a gateway's `openai/` name too. For those they call `/responses`, which a gateway or a proxy in front of OpenAI also serves. `COPILOTKIT_OPENAI_API=responses` or `chat` picks one API for every model instead. When OpenBot picks `/responses` itself, the server logs `openai-api` once at start-up, naming the model; a value you set is never changed, `chat` included, and any other value is an error when a built-in Bot runs.

@@ -479,7 +479,7 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
 
       await page.getByRole("button", { name: "All", exact: true }).click();
       await page
-        .getByRole("textbox", { name: "Search artifacts" })
+        .getByRole("searchbox", { name: "Search artifacts" })
         .fill("plan");
       // The search reaches the address after its pause, then narrows the list. Waited for in that
       // order: "Shared with me" left one tile on screen a moment ago, which isn't the search's.
@@ -491,9 +491,11 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
           document.querySelectorAll("[data-slot=artifact-tile]").length === 1,
       );
       expect(new URL(page.url()).searchParams.get("q")).toBe("plan");
-      await page.getByRole("textbox", { name: "Search artifacts" }).fill("zzz");
+      await page
+        .getByRole("searchbox", { name: "Search artifacts" })
+        .fill("zzz");
       await page.getByText("No matches").waitFor();
-      await page.getByRole("textbox", { name: "Search artifacts" }).fill("");
+      await page.getByRole("searchbox", { name: "Search artifacts" }).fill("");
 
       await page.getByRole("combobox", { name: "Kind" }).click();
       await page.getByRole("option", { name: "Dashboard" }).click();

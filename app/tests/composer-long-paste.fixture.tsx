@@ -8,6 +8,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
+import { useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { ChannelChat } from "@/components/channels/channel-chat";
@@ -96,15 +97,22 @@ const conversationRoute = createRoute({
   ),
 });
 
-/** Home's box: no conversation yet, so its files wait in this tab until the message is sent. */
-const homeRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "home",
-  component: () => (
-    <div className="flex flex-1 items-center justify-center p-4">
+/**
+ * Home's box: no conversation yet, so its files wait in this tab until the message is sent. All of
+ * the page takes a dropped file, as Home's does.
+ */
+function HomePage() {
+  const page = useRef<HTMLDivElement>(null);
+  return (
+    <div
+      className="flex flex-1 items-center justify-center p-4"
+      data-testid="home-page"
+      ref={page}
+    >
       <Composer
         className="w-full max-w-3xl"
         draftKey="home"
+        dropArea={page}
         holdsFilesUntilSent
         onSubmit={async (draft) => {
           const files = await Promise.all(
@@ -120,7 +128,13 @@ const homeRoute = createRoute({
         }}
       />
     </div>
-  ),
+  );
+}
+
+const homeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "home",
+  component: HomePage,
 });
 
 const router = createRouter({

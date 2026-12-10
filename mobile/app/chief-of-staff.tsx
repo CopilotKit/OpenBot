@@ -5,6 +5,7 @@ import { ME, ORGANIZATION_ID } from "../src/api";
 import {
   setUpChiefOfStaff,
   updateChiefOfStaffCoverage,
+  updateChiefOfStaffSchedule,
 } from "../src/api/generated/chief-of-staff/chief-of-staff";
 import type {
   ChiefOfStaff,
@@ -12,7 +13,11 @@ import type {
   ChiefOfStaffCoveredBot,
 } from "../src/api/generated/model";
 import { authClient } from "../src/auth";
-import { CoverageRows, ProactivityOffNotice } from "../src/chief-of-staff";
+import {
+  CoverageRows,
+  ProactivityOffNotice,
+  ScheduleRow,
+} from "../src/chief-of-staff";
 import {
   EmptyState,
   Notice,
@@ -32,11 +37,12 @@ import {
 } from "../src/icons";
 import {
   closedLine,
+  EVERY_HOUR,
   firstLine,
   instructionsTitle,
   lastRunLine,
   NEW_BOTS_JOIN,
-  nextSweepLine,
+  nextLookLine,
   WHAT_IT_DOES,
   WHAT_IT_IS,
 } from "../src/proactivity";
@@ -68,7 +74,12 @@ export default function ChiefOfStaffScreen() {
       <Stack.Screen options={{ title: set?.name || "Chief of Staff" }} />
       <Notice message={state.error} />
       {state.data === undefined ? null : set ? (
-        <Overview chiefOfStaff={set} off={off} coverage={coverage} />
+        <Overview
+          chiefOfStaff={set}
+          off={off}
+          coverage={coverage}
+          refresh={state.refresh}
+        />
       ) : (
         <SetUp off={off} coverage={coverage} />
       )}
@@ -110,6 +121,7 @@ function SetUp({
   const [changes, setChanges] = useState<
     ReadonlyMap<string, ChiefOfStaffCoverageChange>
   >(new Map());
+  const [intervalMinutes, setIntervalMinutes] = useState<number>(EVERY_HOUR);
   const locked = off !== null || Boolean(action.busy);
   const bots = coverage.data ?? [];
 
@@ -140,8 +152,20 @@ function SetUp({
       const state = await setUpChiefOfStaff(ORGANIZATION_ID, ME, {
         coverage: [...changes.values()],
       });
-      readAgain(KINDS.needsYou);
       const made = state.chiefOfStaff;
+      /*
+       * The phone talks to OpenBots of many versions, and one from before schedules refuses a set-up that names one.
+       * So the schedule is set on its own, once the answer shows the server has one (`intervalMinutes`), and only
+       * when the person picked other than every hour, which is what set-up gives.
+       */
+      if (
+        made?.intervalMinutes !== undefined &&
+        intervalMinutes !== made.intervalMinutes
+      )
+        await updateChiefOfStaffSchedule(ORGANIZATION_ID, ME, {
+          intervalMinutes,
+        });
+      readAgain(KINDS.needsYou);
       if (made)
         router.replace({
           pathname: "/conversation",
@@ -154,6 +178,15 @@ function SetUp({
     <>
       <WhatItIs />
       <ProactivityOffNotice off={off} />
+      <Section title="Schedule">
+        <Rows iconless>
+          <ScheduleRow
+            minutes={intervalMinutes}
+            disabled={locked}
+            onPick={setIntervalMinutes}
+          />
+        </Rows>
+      </Section>
       <Section
         title={coverage.data ? `Bots it covers · ${on}` : "Bots it covers"}
       >
@@ -194,10 +227,13 @@ function Overview({
   chiefOfStaff,
   off,
   coverage,
+  refresh,
 }: {
   chiefOfStaff: ChiefOfStaff;
   off: string | null;
   coverage: CoverageLoad;
+  /** Read the Chief of Staff again, as its schedule was saved. */
+  refresh: () => Promise<void>;
 }) {
   const action = useAction();
   const instructions = useLoad(queries.chiefOfStaffInstructions());
@@ -231,6 +267,23 @@ function Overview({
     });
   const nameOf = (botId: string) =>
     bots.find((bot) => bot.botId === botId)?.name ?? "A Bot";
+  // The pick shows while it is saved, and what the server saved after.
+  const [picked, setPicked] = useState<number>();
+  const schedule = picked ?? chiefOfStaff.intervalMinutes;
+  const changeSchedule = (intervalMinutes: number) =>
+    void action.run("schedule", async () => {
+      setPicked(intervalMinutes);
+      try {
+        await updateChiefOfStaffSchedule(ORGANIZATION_ID, ME, {
+          intervalMinutes,
+        });
+        await refresh();
+        // The Bots that report to it look on this schedule: what shows their check-ins is read again too.
+        readAgain(KINDS.needsYou);
+      } finally {
+        setPicked(undefined);
+      }
+    });
 
   return (
     <>
@@ -249,8 +302,16 @@ function Overview({
         Open conversation
       </PrimaryButton>
       <ProactivityOffNotice off={off} />
-      <Section title="Each morning">
+      <Section title="Schedule">
         <Rows iconless>
+          {/* A server from before schedules sends no `intervalMinutes`: nothing to pick there. */}
+          {schedule === undefined ? null : (
+            <ScheduleRow
+              minutes={schedule}
+              disabled={off === "admin" || Boolean(action.busy)}
+              onPick={changeSchedule}
+            />
+          )}
           <Row
             title="Last look"
             description={
@@ -259,8 +320,8 @@ function Overview({
             }
           />
           <Row
-            title="Next morning sweep"
-            description={nextSweepLine(chiefOfStaff.nextSweepAt)}
+            title="Next look"
+            description={nextLookLine(chiefOfStaff.nextSweepAt)}
           />
         </Rows>
       </Section>

@@ -348,7 +348,11 @@ export function SettingsChangeCard({
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <p className="truncate font-medium text-sm">{title}</p>
+            {/* Wraps rather than cut off: a title like "Change which Bots your Chief of Staff
+                hears from" is the whole of what the card did, and a phone's chat column is narrow. */}
+            <p className="min-w-0 font-medium text-sm [overflow-wrap:anywhere]">
+              {title}
+            </p>
             <Badge tone={badge.tone}>{badge.label}</Badge>
           </div>
           {change?.summary ? (

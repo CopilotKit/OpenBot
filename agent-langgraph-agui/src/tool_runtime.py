@@ -10,7 +10,6 @@ import asyncio
 import json
 import logging
 import os
-import re
 from contextlib import aclosing
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -25,6 +24,7 @@ from langchain_core.messages import (
 )
 from langgraph.graph import END
 
+from .model_retries import sort_model_failure
 from .progress_reminder import out_of_sight
 from .progress_updates import ProgressLines, as_lines
 from .thought_signatures import from_thread, sealed_events, with_sealed_calls
@@ -47,6 +47,9 @@ class RunTools:
     # The server retries this run itself (`openbotSendOnce`): the model is asked once per step and
     # a failure is handed back, where the model's own client would have retried it twice first.
     send_once: bool = False
+    # Nobody watches this run (`openbotUnattended`: a routine, a task, a check-in), so a model call
+    # waits out a longer wait the provider asks for (shared/model-retry.json, longestAskedWaitMs).
+    unattended: bool = False
     # Gemini's thought signature for each call this run knows of, by call id: those the thread
     # carried as a call's `encryptedValue`, and those the model gave in this run
     # (thought_signatures.py).
@@ -119,15 +122,13 @@ def provider_refusal(error: BaseException) -> bool:
     return False
 
 
-# What the providers say when the money has run out, in any of their spellings: OpenAI's 429
-# `insufficient_quota` / `credit_balance_exhausted`, xAI's 403 "used all available credits or
-# reached its monthly spending limit", Anthropic's "credit balance is too low" and "usage limits",
-# Google's "exceeded your current quota". The server's `model-billing.ts` reads the same.
-BILLING = re.compile(
-    r"(no credits remaining|credit[_ ]balance|insufficient[_ ]quota|used all available credits"
-    r"|spending limit|exceeded your current quota|usage limits?|purchase (more )?credits)",
-    re.IGNORECASE,
-)
+# A refusal that needs the person to pay, as the one shared retry policy sorts it
+# (shared/model-retry.json): OpenAI's `insufficient_quota`, xAI's "used all available credits",
+# Anthropic's "credit balance is too low" and its spend cap, a 402. Not a daily quota, a limit that
+# resets, which goes to the server in the provider's own words and is said as a usage limit there;
+# and not Gemini's per-minute 429, which says "check your plan and billing details" for every limit
+# it has and is a throttle that passes (its QuotaFailure names the limit).
+BILLING_REASONS = frozenset({"spend", "billing"})
 
 
 def provider_name() -> str:
@@ -207,9 +208,10 @@ def billing_refusal(error: BaseException) -> str | None:
         return None
     if provider_category(error) not in (None, "billing_error"):
         return None
-    said = _provider_detail(error) or str(error)
-    if not BILLING.search(f"{said} {error}"):
+    sorted_answer = sort_model_failure(error)
+    if sorted_answer.cls != "needs_person" or sorted_answer.reason not in BILLING_REASONS:
         return None
+    said = _provider_detail(error) or str(error)
     name = provider_name()
     who = "your model provider" if name == "Your model provider" else name
     return (
@@ -422,6 +424,7 @@ class ToolAwareAgent(WholeThreadAgent):
             model=model,
             effort=effort,
             send_once=props.get("openbotSendOnce") is True,
+            unattended=props.get("openbotUnattended") is True,
             signatures=from_thread(input.messages or []),
         )
         # The maintained endpoint clones this subclass per request. ContextVar

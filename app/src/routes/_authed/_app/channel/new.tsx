@@ -53,6 +53,7 @@ import {
 } from "@/lib/load-failure";
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { useDraftModel, usePickedBotModel } from "@/lib/models/run-model";
+import { findBotOrganization } from "@/lib/organizations/link-organization";
 import {
   useAnyBotSkillCommands,
   useSkillCommands,
@@ -82,8 +83,16 @@ export const Route = createFileRoute("/_authed/_app/channel/new")({
    * search values are JSON-parsed, so a Bot id made of digits would otherwise arrive as a number
    * and the link would open an empty composer instead of the one it names.
    */
-  validateSearch: (search: Record<string, unknown>): { agent?: string } =>
-    searchTextEntry("agent", search.agent),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { agent?: string; organization?: string } => ({
+    ...searchTextEntry("agent", search.agent),
+    /*
+     * The organization a Bot's link names, left here by the signed-in gate only when it is not one
+     * of the person's (lib/organizations/link-organization.ts), so the page can say so.
+     */
+    ...searchTextEntry("organization", search.organization),
+  }),
   /*
    * Which new conversation this is. Every arrival here that this page did not make itself is a
    * fresh one: the + button (pressed once or many times), a Bot's profile link, Back to an earlier
@@ -106,9 +115,18 @@ export const Route = createFileRoute("/_authed/_app/channel/new")({
    * catches up, so a page keyed on the location remounted once with the new key and the old
    * `?agent=`, and handed the caret to the composer. Context commits with the search.
    */
-  beforeLoad: ({ location }) => {
+  beforeLoad: async ({ location, context, preload, search }) => {
     const composition = location.state.newConversation;
     if (!composition) {
+      /*
+       * A Bot link from before links named the Bot's organization opens in the organization of the
+       * person's where the server lets them open it, when that is not the one they work in
+       * (lib/organizations/link-organization.ts). On arrival only, and never on a hover.
+       */
+      if (!preload && search.agent && !search.organization)
+        await findBotOrganization(context.queryClient, search.agent).catch(
+          () => undefined,
+        );
       throw redirect({
         replace: true,
         search: location.search,
@@ -139,7 +157,7 @@ function RouteComponent() {
 }
 
 function NewConversation({ composition }: { composition: string }) {
-  const { agent } = Route.useSearch();
+  const { agent, organization: linkOrganization } = Route.useSearch();
   const queryClient = useQueryClient();
   const [creatingBot, setCreatingBot] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -217,7 +235,14 @@ function NewConversation({ composition }: { composition: string }) {
            * other failure is a load that can be retried, and says so.
            */
           detailFailure?.message === AGENT_NOT_FOUND
-          ? "This Bot isn't available to you. It may be unpublished or not shared with you."
+          ? linkOrganization
+            ? /*
+               * The link names the organization the Bot is in, and the person isn't in it: being
+               * shared a Bot isn't joining its organization, as on ChatGPT and Claude, where a
+               * workspace's GPT or project is shared with its members only.
+               */
+              "This Bot is in an organization you're not in. Ask whoever sent the link to invite you."
+            : "This Bot isn't available to you. It may be unpublished or not shared with you."
           : loadFailure(
               detailFailure,
               "Couldn't load that Bot. Try again in a moment.",
@@ -514,7 +539,7 @@ function NewConversation({ composition }: { composition: string }) {
          */
         agents={toAgentOptions(selected.length ? selected : profiles)}
         // The message is what the page is for, so the caret starts in it, with or without a Bot
-        // in To:. A Bot the URL names is waited for first (the composer is disabled until then).
+        // in To:. A Bot the URL names is waited for first (the caret comes once it is read).
         autoFocus
         // Commands must be loaded before the first channel message is sent.
         commands={recipients.length ? skillCommands : anyBotCommands}
@@ -544,7 +569,12 @@ function NewConversation({ composition }: { composition: string }) {
             />
           )
         }
-        disabled={Boolean(loadError) || waitingForUrlAgent}
+        /*
+         * Only a Bot that can't be loaded shuts the box. While a Bot the URL names is still being
+         * read, the box takes words as it does while a Bot works, and sending waits for it
+         * (`pending` below): a box switched off for that moment lost whatever was typed in it.
+         */
+        disabled={Boolean(loadError)}
         /*
          * NO BOT AT ALL: SENDING WAITS FOR ONE. The composer used to be disabled until To: had
          * somebody in it, and a disabled composer is a dead end: it took a paste but no typing, no
@@ -609,7 +639,7 @@ function NewConversation({ composition }: { composition: string }) {
             forgetSendingDraft(SENDING_FROM);
           }
         }}
-        pending={pending}
+        pending={pending || waitingForUrlAgent}
       />
     </div>
   );

@@ -338,7 +338,8 @@ describe.skipIf(!asked)("A conversation", () => {
         expect({
           ...pane,
           sideBySide: Math.round(pinBox.y) === Math.round(deleteBox.y),
-          oneWidth: Math.round(pinBox.width) === Math.round(deleteBox.width),
+          // To the pixel: a pane of a width the person can drag can be a fraction wide.
+          oneWidth: Math.abs(pinBox.width - deleteBox.width) <= 1,
         }).toEqual({
           width: 432,
           card: true,

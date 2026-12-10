@@ -140,6 +140,7 @@ import {
   keptTranscript,
   transcriptEra,
 } from "@/lib/copilot/kept-transcripts";
+import { holdLiveWindow } from "@/lib/copilot/live-window";
 import {
   askRunEnding,
   askRunGoing,
@@ -1026,6 +1027,21 @@ export function ChannelChat({
   useEffect(
     () => () => holdPartOfHistory(channel.threadId, false, historyHolder),
     [channel.threadId, historyHolder],
+  );
+  /*
+   * A CONVERSATION FOLLOWED LIVE KEEPS ITS OLDER STEPS' RESULTS SHORT: a long result a page of
+   * messages back is cut to what its line reads of it, and read back whole when its step is opened
+   * (`live-window.ts`). Where the server puts a run's left-out history back. A turn of 1,712 steps
+   * crashed the tab that followed it (the nightly soak).
+   */
+  useEffect(
+    () =>
+      holdLiveWindow(agent, {
+        allowed: () => pageSizeRef.current !== undefined,
+        threadId: channel.threadId,
+        agentId: runtimeAgentId,
+      }),
+    [agent, channel.threadId, runtimeAgentId],
   );
   /** How many messages of the older pages read so far could not be read: said with the newest's. */
   const olderUnreadable = useRef(0);

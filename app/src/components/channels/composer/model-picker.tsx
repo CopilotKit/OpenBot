@@ -1,5 +1,5 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { reconnectPath } from "@/components/channels/stopped-connection-notice";
 import {
   IconAlertTriangle,
@@ -389,6 +389,7 @@ function SearchRow({
             : cn(modelsColumn, "row-start-2", plus && "mr-11!")
         }
         placeholder="Search models"
+        search
         showTrigger={false}
       />
       {plus ? (
@@ -421,6 +422,25 @@ function SearchRow({
       ) : null}
     </>
   );
+}
+
+/**
+ * On a phone, where the "Thinking" levels sit under the models, what the two share the popup's
+ * height by: how tall the models are whole (`--models-height`, however many a search or the rail
+ * leaves), and how far down the popup they start (`--above-models`, under Auto, the tabs and the
+ * search). Set on the list, which both groups are in. CSS alone can't give each up to what it holds
+ * and the rest to the other: the grid sizes a row to its content without regard to the room.
+ *
+ * Measured as the group mounts and on every render of the picker after (a search, the rail, a
+ * pick), in the commit, before the frame is drawn, so it never shows unshared. Not by a
+ * ResizeObserver: the popup it resizes is watched by the popup's own positioning, and resizing it
+ * from one observer's callback reports "ResizeObserver loop completed" as a page error.
+ */
+function shareOnPhone(group: HTMLElement | null) {
+  const list = group?.closest<HTMLElement>("[role=listbox]");
+  if (!group || !list) return;
+  list.style.setProperty("--models-height", `${group.scrollHeight}px`);
+  list.style.setProperty("--above-models", `${group.offsetTop}px`);
 }
 
 /** What the trigger says while several connections have no default and nothing is picked. */
@@ -490,6 +510,14 @@ function Picker({
   useLayoutEffect(() => {
     if (open) setAlign(showValue ? "start" : composerAlign(trigger.current));
   }, [open, showValue]);
+  /** The models' group, measured for a phone's share of the height with the levels (`shareOnPhone`). */
+  const models = useRef<HTMLDivElement | null>(null);
+  const modelsGroup = useCallback((group: HTMLDivElement | null) => {
+    models.current = group;
+    shareOnPhone(group);
+  }, []);
+  // Every render: a search, the rail or a pick changes what the group holds.
+  useLayoutEffect(() => shareOnPhone(models.current));
   /** A choice was just picked: the close it asks for puts focus in the message box. */
   const picked = useRef(false);
   /*
@@ -841,6 +869,7 @@ function Picker({
                 )}
                 items={group.items}
                 key="models"
+                ref={modelsGroup}
               >
                 <ComboboxCollection>
                   {(choice: Choice) =>
@@ -919,6 +948,16 @@ function Picker({
                         rail ? "col-start-3" : "col-start-2",
                         "row-span-2 row-start-2 border-l",
                         "max-sm:col-span-full max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-4 max-sm:border-t max-sm:border-l-0",
+                        /*
+                         * Under the models, the two share the room left under the search (S). The
+                         * models keep what they hold, up to half of it (and their own 20rem); the
+                         * levels take the rest, and scroll in it, never under their heading and
+                         * two and a half levels. Drawn whole, a model that thinks at five levels
+                         * took that room and left the models one row, in what Safari leaves a
+                         * phone over the composer. Where all of it fits, nothing scrolls.
+                         * `--above-models` and `--models-height` are measured (`shareOnPhone`).
+                         */
+                        "max-sm:max-h-[max(8.5rem,calc(var(--available-height)-var(--above-models,0px)-min(var(--models-height,0px),20rem,calc((var(--available-height)-var(--above-models,0px))/2))))] max-sm:overscroll-contain",
                       ),
                 )}
                 items={group.items}

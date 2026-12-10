@@ -16,7 +16,7 @@ info:
 
     An organization can require its members to sign in through their company's identity provider. A member who hasn't is held out of it: every operation under its address answers 403 with the code SSO_REQUIRED (category permission, not retryable), whose detail tells them to sign in with their work email. getCompanySignIn alone still answers, and says which providers they can use.
 
-    Every signed-in operation can answer 429 with the code RATE_LIMITED (category rate_limit, retryable) when the caller, a person, an API key or an organization, asks faster than this OpenBot answers for it. Wait the whole seconds its Retry-After header gives, then try again.
+    Every signed-in operation can answer 429 with the code RATE_LIMITED (category rate_limit, retryable) when the caller, a person, an API key or an organization, asks faster than this OpenBot answers for it. Wait the whole seconds its Retry-After header gives, then try again. The limit is counted in fixed windows: a client asking steadily below it is never refused, however long it runs. An answer under /api/v2 that the limit counted says what is left of the caller's window in `X-RateLimit-Limit` (the requests the window lets through), `X-RateLimit-Remaining` (how many are left) and `X-RateLimit-Reset` (when it starts again, in seconds since the Unix epoch), and so does the 429 it refuses with. An OpenBot of several servers counts on each, so the numbers are the server's that answered.
 
     OpenBot's own apps name themselves on every request in the header `OpenBot-Client`: `<kind>/<version>`, where kind is web, desktop, mobile or recorder, such as `OpenBot-Client: desktop/1.1.0`. A header may name more than one, separated by spaces: OpenBot Desktop adds its own to the one its window's page sent. getDeployment says which API versions this OpenBot serves and the oldest release of each app it serves (minimumClients). Every other operation under /api/v2 refuses an app older than that with 400 and the code CLIENT_UPDATE_REQUIRED, whose problem names the app (client) and its minimum (minimumVersion) and whose detail tells the person to update OpenBot. When that minimum was raised because of a security problem in older releases, the problem also says security: true, and getDeployment lists it under securityMinimumClients. A program of your own need not send the header; without it nothing is refused for a version.
 
@@ -523,7 +523,7 @@ paths:
         - Audit events
       operationId: listAuditEvents
       summary: List audit events
-      description: 'Return one page of the organization''s audit trail, newest first, narrowed by the filters given. Each organization has its own trail, and an event is on the trail of the organization it happened in. What happens to the organization itself is on its trail too: organization.created, organization.renamed, organization.member_invited, organization.invitation_canceled, organization.member_joined, organization.member_removed, organization.member_role_changed and organization.deleted, and its teams: team.created, team.updated, team.deleted, team.member_added, team.member_role_changed, team.member_removed and team.models_changed (the models before and after, each null when the team set none). A run refused on its model is model.refused: its payload names the model (provider/model), its source, and the rule that refused it (organization or team); when the rule is team, teams lists the teams whose lists applied to the person then, each with its id and its name as it was then ({ id, name }). An event written before this has no teams. Each filter narrows the events, and a filter that takes several values separated by commas matches any of them. A value that names nothing in the trail matches no event rather than being refused. A missing cursor starts at the newest event and nextCursor null ends the list. A cursor belongs to the filters that made it, so changing a filter starts again without one; limit may change from page to page. Only an administrator of the organization may read its trail.'
+      description: 'Return one page of the organization''s audit trail, newest first, narrowed by the filters given. Each organization has its own trail, and an event is on the trail of the organization it happened in. What happens to the organization itself is on its trail too: organization.created, organization.renamed, organization.member_invited, organization.invitation_canceled, organization.member_joined, organization.member_removed, organization.member_role_changed and organization.deleted, and its teams: team.created, team.updated, team.deleted, team.member_added, team.member_role_changed, team.member_removed and team.models_changed (the models before and after, each null when the team set none). A run refused on its model is model.refused: its payload names the model (provider/model), its source, and the rule that refused it (organization or team); when the rule is team, teams lists the teams whose lists applied to the person then, each with its id and its name as it was then ({ id, name }). An event written before this has no teams. Each filter narrows the events, and a filter that takes several values separated by commas matches any of them. A value that names nothing in the trail matches no event rather than being refused. search narrows the events to those holding what was typed, over the whole trail and not only one page of it. A missing cursor starts at the newest event and nextCursor null ends the list. A cursor belongs to the filters that made it, so changing a filter starts again without one; limit may change from page to page. Only an administrator of the organization may read its trail.'
       security:
         - webSession: []
         - appOAuth:
@@ -549,6 +549,10 @@ paths:
         - $ref: '#/components/parameters/AuditRule'
         - $ref: '#/components/parameters/AuditFrom'
         - $ref: '#/components/parameters/AuditTo'
+        - $ref: '#/components/parameters/AuditSearch'
+        - $ref: '#/components/parameters/AuditOutcomes'
+        - $ref: '#/components/parameters/AuditStartedBy'
+        - $ref: '#/components/parameters/AuditNoBot'
       responses:
         '200':
           description: One page of audit events.
@@ -586,7 +590,7 @@ paths:
         - Audit events
       operationId: exportAuditEvents
       summary: Export audit events as CSV
-      description: 'Return every event the filters match, newest first, as one CSV file (RFC 4180): the same filters as listing audit events, without its paging, so the file and the list agree. The file holds at most 5,000 events; when more match, OpenBot-Export-Truncated says how many it holds, and narrowing the dates exports the rest. A cell a spreadsheet would run as a formula starts with an apostrophe. Each export is recorded on the trail. Only an administrator of the organization may export its trail.'
+      description: 'Return every event the filters match, newest first, as one CSV file (RFC 4180): the same filters as listing audit events, search included, without its paging, so the file and the list agree. The file holds at most 5,000 events; when more match, OpenBot-Export-Truncated says how many it holds, and narrowing the dates exports the rest. A cell a spreadsheet would run as a formula starts with an apostrophe. Each export is recorded on the trail. Only an administrator of the organization may export its trail.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -611,6 +615,10 @@ paths:
         - $ref: '#/components/parameters/AuditRule'
         - $ref: '#/components/parameters/AuditFrom'
         - $ref: '#/components/parameters/AuditTo'
+        - $ref: '#/components/parameters/AuditSearch'
+        - $ref: '#/components/parameters/AuditOutcomes'
+        - $ref: '#/components/parameters/AuditStartedBy'
+        - $ref: '#/components/parameters/AuditNoBot'
       responses:
         '200':
           description: The matching events as CSV, one header row and one row per event. The columns are id, createdAt, eventType, actorUserId, initiatorKind, initiatorId, targetType, targetId, decisionAllowed, decisionRule, bot, payload (the event's payload as JSON), credentialKind and credentialId. A server older than the last two leaves them out.
@@ -3489,6 +3497,15 @@ paths:
             type: string
             minLength: 2
             maxLength: 200
+        - name: match
+          in: query
+          description: 'What q is matched against. all, the default and what a server older than it always does, is the conversation''s name from its Bots, what it is called, the person''s first words in it and the last thing said in it. words leaves its Bots'' names out, so a conversation is found only by its own words: for a search that lists Bots beside conversations, where a Bot''s name would otherwise bring every conversation with it. Read only with q. A client sends words only where getDeployment says conversationSearchWords.'
+          schema:
+            type: string
+            enum:
+              - all
+              - words
+            default: all
         - name: botId
           in: query
           description: Only the conversations this Bot takes part in, one-Bot and group alike. A Bot the caller has no conversations with answers an empty page. Cannot be combined with q.
@@ -6541,7 +6558,7 @@ paths:
         - Apps
       operationId: listApps
       summary: List the apps added here
-      description: 'Return one page of the apps the organization has added for its Bots: the ones from OpenBot''s catalogue, the ones added from the app directory, and servers added by their address. Each organization has its own apps, and an app added in one is not in another. Each app comes with the actions it offers and the Bots that may use each one. Any member of the organization may read them. Ordered by title, ignoring case, then by id. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the apps the organization has added for its Bots: the ones from OpenBot''s catalogue, the ones added from the app directory, and servers added by their address. Each organization has its own apps, and an app added in one is not in another. Each app comes with the actions it offers and the Bots that may use each one. Any member of the organization may read them. A server added just for the person who added it (visibility private) is listed to that person alone, and to nobody else, admins included. Ordered by title, ignoring case, then by id. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -6584,7 +6601,7 @@ paths:
         - Apps
       operationId: createApp
       summary: Add an app
-      description: 'Add an app in one of two ways. With from=directory, add an entry of listAppDirectory: a catalogue entry, with the instance host or vault credential it needs, or an app from the wider directory. With from=address, add a server by its HTTPS address. The app is added for everyone in the organization. While the organization''s apps are open (getAppsSetting), any member may add one, in the same press that connects it; where they''re locked down only an administrator may, and anybody else is answered 403 PERMISSION_DENIED. Either way only an administrator gives a server a key that everyone''s Bots use (token), or adds an app that needs what only an administrator can enter. OpenBot asks a server added by its address how it is reached first. It refuses an address the MCP allowlist doesn''t approve, a server that needs a key nobody gave, and an address already added, naming that app in the problem''s appId. A server that signs each person in answers with signIn true, and each person then connects their own account. Answers 201 with the app. Adding a directory entry that is already added updates that app with what the request names, and answers it the same way. An entry listAppDirectory offers as a sign-in in place of its key (keyVersion) is added as that sign-in; with connectsWith key it is added with its key instead, as its own app, and each person then connects it with their key. A repeated request with the same Idempotency-Key and body returns the first result.'
+      description: 'Add an app in one of two ways. With from=directory, add an entry of listAppDirectory: a catalogue entry, with the instance host or vault credential it needs, or an app from the wider directory. With from=address, add a server by its HTTPS address. An app from the directory is added for everyone in the organization. A server added by its address is added for whoever its visibility names: just the person adding it and their Bots (private), or everyone in the organization (public). Only an administrator may add one for everyone; anybody else asking for public is answered 403 PERMISSION_DENIED. Left out, visibility is public for an administrator and private for anybody else. While the organization''s apps are open (getAppsSetting), any member may add one, in the same press that connects it; where they''re locked down only an administrator may, and anybody else is answered 403 PERMISSION_DENIED. Either way only an administrator gives a server a key that everyone''s Bots use (token), or adds an app that needs what only an administrator can enter. OpenBot asks a server added by its address how it is reached first. It refuses an address the MCP allowlist doesn''t approve, a server that needs a key nobody gave, and an address already added for everyone or by the caller, naming that app in the problem''s appId. Another person''s private server at the same address is never named, and doesn''t stop the add. A server that signs each person in answers with signIn true, and each person then connects their own account. Answers 201 with the app. Adding a directory entry that is already added updates that app with what the request names, and answers it the same way. An entry listAppDirectory offers as a sign-in in place of its key (keyVersion) is added as that sign-in; with connectsWith key it is added with its key instead, as its own app, and each person then connects it with their key. A repeated request with the same Idempotency-Key and body returns the first result.'
       security:
         - webSession: []
         - appOAuth:
@@ -6781,8 +6798,8 @@ paths:
       tags:
         - Apps
       operationId: updateApp
-      summary: Change who may give an app to a Bot, or give it to every Bot
-      description: 'Change who may give the app to a Bot: any Bot''s owner, for their own Bot (any), only an administrator (admin), or null for the default (AppOwnerGrants). Recorded on the audit trail. When owners stop deciding, the approvals to use the app''s shared account that their gifts made are withdrawn. What they gave stays, for an administrator to keep or take back. everyBot gives the app to every Bot in the organization, Bots made later included, or takes back what giving it to every Bot gave, with one row on the audit trail for the change. Only an administrator may.'
+      summary: Change who may give an app to a Bot, give it to every Bot, or change who it's for
+      description: 'visibility changes who a server added by its address is for. private makes it just the caller''s: every other person''s connection to it is ended, and it is taken from every Bot the caller doesn''t own. The person who added it may, and an administrator may for a server added for everyone; while the organization''s apps are locked down, only an administrator. public adds it for everyone in the organization, and only an administrator may. Changing who it''s for never removes it. Refused for any other app. Recorded on the audit trail. Change who may give the app to a Bot: any Bot''s owner, for their own Bot (any), only an administrator (admin), or null for the default (AppOwnerGrants). Recorded on the audit trail. When owners stop deciding, the approvals to use the app''s shared account that their gifts made are withdrawn. What they gave stays, for an administrator to keep or take back. everyBot gives the app to every Bot in the organization, Bots made later included, or takes back what giving it to every Bot gave, with one row on the audit trail for the change. Only an administrator may change ownerGrants or everyBot.'
       security:
         - webSession: []
         - appOAuth:
@@ -6806,6 +6823,10 @@ paths:
               everyBot:
                 value:
                   everyBot: true
+              justMe:
+                summary: Make a server added by its address just yours.
+                value:
+                  visibility: private
       responses:
         '200':
           description: The changed app.
@@ -6842,7 +6863,7 @@ paths:
         - Apps
       operationId: deleteApp
       summary: Remove an app
-      description: Remove an app for everybody in the organization. Every member's connection to it is ended, at the app's own service too, every Bot stops being able to use its actions, and a server's key is retired. Recorded on the audit trail. Removing can stop partway when the service behind the app doesn't answer. The app then stays, and removing it again is safe and finishes the job. Routines can't be removed. An administrator of the organization may. While the organization's apps are open, so may the member who added the app, as addedBy records them. Nobody else may.
+      description: 'Remove an app for everybody in the organization. Every member''s connection to it is ended, at the app''s own service too, every Bot stops being able to use its actions, and a server''s key is retired. Recorded on the audit trail. Removing can stop partway when the service behind the app doesn''t answer. The app then stays, and removing it again is safe and finishes the job. Routines can''t be removed. An administrator of the organization may. While the organization''s apps are open, so may the member who added the app, as addedBy records them. Nobody else may. A private server is removed only for the one person it is for, and only they may remove it, whether or not apps are locked down: it is not found for anybody else.'
       security:
         - webSession: []
         - appOAuth:
@@ -7130,6 +7151,12 @@ paths:
           description: Only the catalogue, or only the wider directory.
           schema:
             $ref: '#/components/schemas/AppDirectorySource'
+        - name: unavailable
+          in: query
+          description: Also list the directory's apps this OpenBot can't connect, after every other entry, each with cannotConnect saying why, so a screen can show them as not available here with no way to add them. Left out, they aren't listed, as before.
+          schema:
+            type: boolean
+            default: false
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -8317,6 +8344,64 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bot-grants/read:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Bot grants
+      operationId: readBotGrants
+      summary: Read what several Bots may use
+      description: 'Return the first page of what each Bot named in the body was given, in one request, for a screen that shows many Bots at once: each Bot''s page is the one listBotGrants answers with no cursor, with the same kind and limit. A Bot whose list goes on past it carries a nextCursor that listBotGrants takes for that Bot. Unlike listBotGrants it gives a Bot nothing: it reads what each holds now. A Bot the caller can''t use, or that doesn''t exist, is left out rather than refused, and the Bots are in no particular order. The ids ride in the body because a hundred of them would make an address longer than proxies carry. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the grants again.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - bot-grants:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotGrantsRead'
+            examples:
+              skills:
+                value:
+                  botIds:
+                    - agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                    - writer
+                  kind: skill
+      responses:
+        '200':
+          description: The first page of what each Bot named may use.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotGrantsReadResult'
+              examples:
+                skills:
+                  $ref: '#/components/examples/BotGrantsReadExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -25971,7 +26056,7 @@ paths:
         - Memory
       operationId: listMemorySourceTools
       summary: List what a Bot could read facts in from
-      description: 'Return one page of the read actions a Bot holds that can be a memory source for the caller: actions that only read and change nothing. The caller must be able to use the Bot. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the read actions a Bot holds that can be a memory source for the caller: actions that only read and change nothing, and that list or search the person''s own records (mail, messages, issues, pages, files, events), sorted by app, then by label. The caller must be able to use the Bot. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -31347,7 +31432,7 @@ paths:
         - Chief of Staff
       operationId: setUpChiefOfStaff
       summary: Set up a Chief of Staff
-      description: 'Make the person''s Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` applied. Refused while Proactivity is off for them.'
+      description: 'Make the person''s Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every hour unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied. Refused while Proactivity is off for them.'
       security:
         - webSession: []
         - appOAuth:
@@ -31487,6 +31572,64 @@ paths:
               examples:
                 answer:
                   $ref: '#/components/examples/ChiefOfStaffCoverageExample'
+        '400':
+          $ref: '#/components/responses/InvalidChiefOfStaff'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/ChiefOfStaffNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/schedule:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    patch:
+      tags:
+        - Chief of Staff
+      operationId: updateChiefOfStaffSchedule
+      summary: Change how often the Chief of Staff runs
+      description: 'Set the Chief of Staff''s schedule: how often it runs and has the Bots that report to it look. Those Bots look on this schedule, not their own, so this one change sets it for every one of them. A shorter schedule brings the next run forward; a longer one never pushes a run already due further out than the new schedule would.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateChiefOfStaffScheduleRequest'
+            examples:
+              request:
+                value:
+                  intervalMinutes: 240
+      responses:
+        '200':
+          description: The Chief of Staff, on its new schedule.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffState'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffStateExample'
         '400':
           $ref: '#/components/responses/InvalidChiefOfStaff'
         '401':
@@ -32888,6 +33031,32 @@ components:
       description: 'Events whose call was signed in in any of these ways, separated by commas: session, api-key or app-token. Events with none recorded match none of them.'
       schema:
         $ref: '#/components/schemas/AuditFilterText'
+    AuditSearch:
+      name: search
+      in: query
+      description: 'Events holding this text anywhere, ignoring case, matched as itself: the event''s stored names and ids (its type, what it was about, who or what started it and how they signed in), the words OpenBot''s apps say for what it did, every text its payload holds (an app, a tool, a page, a file, a command, a rule, a reason), its Bot''s name, and the name or address of the person it ran for. `_`, `-`, `.` and `/` in a stored name also read as spaces, so send email finds GMAIL_SEND_EMAIL. Leading and trailing spaces are ignored, and blank is no filter. It narrows the whole trail, not only the page an app has loaded. A server older than it ignores it, so an app sends it only where getDeployment says auditSearch.'
+      schema:
+        type: string
+        maxLength: 200
+        pattern: ^[^\x00]*$
+    AuditOutcomes:
+      name: outcome
+      in: query
+      description: 'Events that came out any of these ways, separated by commas, as Activity draws each row: refused (this OpenBot turned it away, or a person or an approval rule denied it), did-not-happen (it was allowed and then failed, stopped or never finished, or its change failed or could not be confirmed), or allowed (everything else). A value outside those matches nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets.'
+      schema:
+        $ref: '#/components/schemas/AuditFilterText'
+    AuditStartedBy:
+      name: startedBy
+      in: query
+      description: 'Events started in any of these ways, separated by commas, as Activity''s Started by says it: person, deployment, routine, responsibility, memory, handoff, directory or unknown. Like initiatorKind, except that a change OpenBot made itself and recorded before it said so (a configuration change whose actor is OpenBot, a component a build published) is deployment, not person, and any kind outside those is person. A value outside those matches nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets.'
+      schema:
+        $ref: '#/components/schemas/AuditFilterText'
+    AuditNoBot:
+      name: noBot
+      in: query
+      description: 'With true, also the events about no Bot: those that name no Bot that did it or that it was done to. With bot, an event matches either; alone, only the events about no Bot. False, or leaving it out, changes nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets.'
+      schema:
+        type: boolean
     AuditVocabularySince:
       name: since
       in: query
@@ -33890,6 +34059,24 @@ components:
         minLength: 1
         maxLength: 128
       example: req_5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+    RateLimitLimit:
+      description: How many requests the caller's window lets through on the server that answered. Sent on an answer under /api/v2 that the limit every signed-in operation has counted, and on the 429 it refuses with.
+      schema:
+        type: integer
+        minimum: 1
+      example: 40
+    RateLimitRemaining:
+      description: How many requests are left in the caller's window on the server that answered. 0 on the 429 it refuses with.
+      schema:
+        type: integer
+        minimum: 0
+      example: 39
+    RateLimitReset:
+      description: When the caller's window starts again, in seconds since the Unix epoch.
+      schema:
+        type: integer
+        minimum: 0
+      example: 1765324800
     PrivateRevalidate:
       description: 'The page is the caller''s alone. private, no-cache when the request sent If-None-Match or named a view: the caller''s own browser may keep the page only to ask with its ETag whether it changed. private, no-store otherwise, as every release before the ETag answered. The ETag, and the 304 to a request naming it, are the same either way, so a client sends If-None-Match itself from the ETag it holds rather than relying on the browser''s cache.'
       schema:
@@ -35376,9 +35563,18 @@ components:
         conversationBotChange:
           type: boolean
           description: Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId.
+        conversationSearchWords:
+          type: boolean
+          description: Whether listConversations takes match=words, finding a conversation by its own words and not by its Bots' names. An app's Bots search lists the conversations that match beside the Bots only where it is true. Absent from a server older than it, where that search finds Bots alone.
         midTurnMessages:
           type: boolean
           description: Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then.
+        auditSearch:
+          type: boolean
+          description: 'Whether listAuditEvents and exportAuditEvents take search, so text typed to search the audit trail is matched over the whole trail and the export holds the same events as the list. Absent from a server older than it, which ignores search: an app there searches only the events it has loaded, and its export is not searched.'
+        auditFacets:
+          type: boolean
+          description: 'Whether listAuditEvents and exportAuditEvents take outcome, startedBy and noBot, so the audit trail can be narrowed by how an event came out, what started it, and events about no Bot, over the whole trail, with the export holding the same events as the list. Absent from a server older than them, which ignores them: an app there narrows only the events it has loaded by these, and its export is not narrowed by them.'
         mobileConnections:
           type: boolean
           description: Whether an app's sign-in page can send the person back to OpenBot Mobile (returnTo mobile on connectApp), so the phone can connect their apps. Absent from a server older than it.
@@ -38852,11 +39048,13 @@ components:
         - cloudflare
         - trustedrouter
         - privatemode
+        - openrouter
+        - litellm
         - openai-compatible
-      description: 'The AI provider OpenBot''s Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openai-compatible: any server that speaks OpenAI''s API, at an address given. The list can grow: a client shows a provider it doesn''t know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.'
+      description: 'The AI provider OpenBot''s Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. openai-compatible: any server that speaks OpenAI''s API, at an address given. The list can grow: a client shows a provider it doesn''t know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.'
     AiConnectionLogin:
       type: string
-      description: 'How OpenBot signs in to the provider. plan: the person''s Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person''s xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.'
+      description: 'How OpenBot signs in to the provider. plan: the person''s Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, openai-compatible). oauth: the person''s xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.'
       enum:
         - plan
         - api-key
@@ -39078,7 +39276,7 @@ components:
             - type: 'null'
     AiConnectionProvider:
       type: string
-      description: 'The AI provider OpenBot''s Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openai-compatible: any server that speaks OpenAI''s API, at an address given.'
+      description: 'The AI provider OpenBot''s Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter, at its own address. litellm: a LiteLLM proxy, at the address given. openai-compatible: any server that speaks OpenAI''s API, at an address given.'
       enum:
         - openai
         - anthropic
@@ -39087,11 +39285,13 @@ components:
         - cloudflare
         - trustedrouter
         - privatemode
+        - openrouter
+        - litellm
         - openai-compatible
     AiConnectionInput:
       type: object
       additionalProperties: false
-      description: 'The connection to switch to. openai and anthropic take plan or api-key; xai takes endpoint or oauth; cloudflare takes oauth; google, trustedrouter, privatemode and openai-compatible take endpoint. Any other pair is refused: google with oauth is refused with the words of the problem sign-in-retired.'
+      description: 'The connection to switch to. openai and anthropic take plan or api-key; xai takes endpoint or oauth; cloudflare takes oauth; google, trustedrouter, privatemode, openrouter, litellm and openai-compatible take endpoint. Any other pair is refused: google with oauth is refused with the words of the problem sign-in-retired.'
       required:
         - provider
         - login
@@ -39386,6 +39586,12 @@ components:
         - any
         - admin
       description: 'Who may give the app to a Bot: any Bot''s owner, for their own Bot, or only an administrator. Unless an administrator chose, any Bot''s owner; where the organization''s apps are locked down, an administrator for any app that doesn''t run on each person''s own account.'
+    AppVisibilityAnswer:
+      type: string
+      x-extensible-enum:
+        - private
+        - public
+      description: 'Who the app is for, as the server answers it: just the person who added it and their Bots (private), or everyone in the organization (public). Every app from the catalogue or the directory is public. The list can grow: a client reads a value it doesn''t know as public.'
     AppTool:
       type: object
       description: One action an app offers.
@@ -39466,6 +39672,7 @@ components:
         - ownerGrantsChosen
         - everyBot
         - addedBy
+        - visibility
         - toolsRefreshedAt
         - lastError
         - skippedTools
@@ -39561,6 +39768,8 @@ components:
             - string
             - 'null'
           description: The email address of whoever added the app, where OpenBot knows it.
+        visibility:
+          $ref: '#/components/schemas/AppVisibilityAnswer'
         toolsRefreshedAt:
           type:
             - string
@@ -39639,6 +39848,12 @@ components:
           maxLength: 200
           pattern: \S
           description: The vault credential (createCredential) the app is reached with, for a catalogue entry reached with a key.
+    AppVisibility:
+      type: string
+      enum:
+        - private
+        - public
+      description: 'Who a server added by its address is for: just the person who added it and their Bots (private), or everyone in the organization (public). Only an administrator may make a server public. Left out when adding, public for an administrator and private for anybody else.'
     AddAppByAddress:
       type: object
       additionalProperties: false
@@ -39675,6 +39890,8 @@ components:
           maxLength: 100
           pattern: ^[!#$%&'*+.^_`|~0-9A-Za-z-]+$
           description: 'The header the key is sent in, for a server that reads its key from a header of its own, such as x-api-key, rather than Authorization. The key is sent in it as given, with no Bearer in front. Only with token. A header HTTP itself uses (Host, Content-Length, Cookie, Connection, Transfer-Encoding and the like) is refused. Absent, the key is sent as Authorization: Bearer.'
+        visibility:
+          $ref: '#/components/schemas/AppVisibility'
     CreateAppRequest:
       description: An entry of the app directory, or a server by its address.
       oneOf:
@@ -39776,6 +39993,8 @@ components:
         everyBot:
           type: boolean
           description: 'True gives the app to every Bot in the organization, and to every Bot made later. False takes back what giving it to every Bot gave. What a Bot was given any other way stays. Routines and OpenBot settings are every Bot''s already: true changes nothing, and false is refused.'
+        visibility:
+          $ref: '#/components/schemas/AppVisibility'
     AppToolPage:
       type: object
       required:
@@ -39993,6 +40212,11 @@ components:
             - string
             - 'null'
           description: The app it was added as, or null.
+        cannotConnect:
+          type:
+            - string
+            - 'null'
+          description: 'Why this OpenBot can''t connect the app, in words to show the person, or null where it can. Set only when the list was asked for with unavailable=true. Such an app can''t be added: show it as not available here, with this sentence and no button. Absent means null.'
         logo:
           type:
             - string
@@ -40538,7 +40762,7 @@ components:
           description: Who the account is at the app, such as an email address. Null where the app didn't say.
         label:
           type: string
-          description: What the person and their Bots call it, the identity or "account 2" where there is none.
+          description: What the person and their Bots call it, never a number or an id. The identity, such as "jordan (Acme)" or an email address; where the app named nobody, the app and the day it was connected, such as "Slack account connected Dec 9, 2026". Unique among the person's accounts at the app.
         isDefault:
           type: boolean
           description: Whether this is the account their Bots use when they name none.
@@ -40731,6 +40955,63 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    BotGrantsRead:
+      type: object
+      additionalProperties: false
+      required:
+        - botIds
+      properties:
+        botIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: The Bots to read, by id, at most 100. Repeats count once.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: \S
+        kind:
+          $ref: '#/components/schemas/BotGrantKind'
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+          description: The most grants of each Bot, as listBotGrants's limit.
+    BotGrantsOfBot:
+      type: object
+      description: The first page of what one Bot may use.
+      required:
+        - botId
+        - grants
+        - nextCursor
+      properties:
+        botId:
+          type: string
+          minLength: 1
+        grants:
+          type: array
+          description: In order of their id, as listBotGrants lists them.
+          items:
+            $ref: '#/components/schemas/BotGrant'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as listBotGrants's cursor for this Bot, with the same kind, for the rest of its list. Null ends it.
+    BotGrantsReadResult:
+      type: object
+      required:
+        - bots
+      properties:
+        bots:
+          type: array
+          description: One entry for each Bot named that the caller can use.
+          items:
+            $ref: '#/components/schemas/BotGrantsOfBot'
     BotGrantChanges:
       type: object
       additionalProperties: false
@@ -41076,7 +41357,7 @@ components:
           format: date-time
     AppRestriction:
       type: string
-      description: 'Why a step on an app is an administrator''s. bot_ownerless: nobody owns the Bot, as with a Bot shared with the whole organization, so only an administrator can give it apps. bot_not_yours: the Bot is somebody else''s, so its owner or an administrator gives it apps. app_admins_only: an administrator kept the app to administrators. apps_locked_down: the organization''s apps are locked down, so adding and giving apps are an administrator''s. owner_apps_off: an administrator''s rule, for the organization, a role or a team, stops this person giving apps to their own Bots. needs_admin_setup: the app needs something only an administrator can add, such as a key or an OAuth client. shared_account: the app uses the organization''s shared account, which only an administrator connects or opens to more people. A later OpenBot may add reasons; read one you don''t know as an administrator''s step.'
+      description: 'Why a step on an app is an administrator''s. bot_ownerless: nobody owns the Bot, as with a Bot shared with the whole organization, so only an administrator can give it apps. bot_not_yours: the Bot is somebody else''s, so its owner or an administrator gives it apps. app_admins_only: an administrator kept the app to administrators. apps_locked_down: the organization''s apps are locked down, so adding and giving apps are an administrator''s. owner_apps_off: an administrator''s rule, for the organization, a role or a team, stops this person giving apps to their own Bots. needs_admin_setup: the app needs something only an administrator can add, such as a key or an OAuth client. shared_account: the app uses the organization''s shared account, which only an administrator connects or opens to more people. app_not_approved: the organization allows only the apps an administrator approved, and this app nobody has added isn''t one, so adding it is an administrator''s. A later OpenBot may add reasons; read one you don''t know as an administrator''s step.'
       x-extensible-enum:
         - bot_ownerless
         - bot_not_yours
@@ -41085,6 +41366,7 @@ components:
         - owner_apps_off
         - needs_admin_setup
         - shared_account
+        - app_not_approved
     BotApp:
       type: object
       description: 'One app as it stands for the person asking, on one Bot. state is OpenBot''s: a client draws it and never works it out from the other fields.'
@@ -41165,6 +41447,11 @@ components:
                 - oauth_client_missing
                 - token_missing
             - type: 'null'
+        cannotConnect:
+          description: 'Why nobody can connect the app on this OpenBot, in words to show the person, or null where it can be connected. Set for an app the directory lists that this OpenBot can''t connect, such as one that signs in only once OpenBot is registered with it. state is then disabled, and there is no step anybody can take: requestKind and restrictedBy are null. A client shows this sentence and offers no button. Absent from servers before this field: read absent as null.'
+          type:
+            - string
+            - 'null'
         accountHolder:
           description: 'Whose own account the actions use for this person: theirs, or on somebody else''s shared Bot the owner''s, which only the owner can reconnect. Null where no person''s own account is used.'
           oneOf:
@@ -41188,6 +41475,14 @@ components:
         givenByOwner:
           type: boolean
           description: Everything the Bot has of the app was given by its owner, who may take it back.
+        teammatesUse:
+          type:
+            - string
+            - 'null'
+          x-extensible-enum:
+            - owner
+            - own
+          description: 'On this Bot shared with teammates, whose account a teammate''s use of the app goes out on: owner, the Bot owner''s own account (an administrator gave this Bot the app and the owner has connected it), or own, each teammate''s own account, asked first. Null where the app doesn''t use a person''s own account. Answered whether or not the Bot is shared yet, so its owner can see it before sharing. Absent from servers before this field: read absent as unknown and say nothing. A later OpenBot may add values; read one you don''t know as unknown.'
         needsConnect:
           type: boolean
           description: When state is owner_grantable, giving the app starts with connecting the person's own account. False otherwise.
@@ -43144,7 +43439,10 @@ components:
           type: integer
           minimum: 60
           maximum: 1440
-          description: How often it runs, in minutes.
+          description: How often it runs, in minutes. While `followsChiefOfStaff` is true, it runs on the Chief of Staff's schedule instead, and this is kept for when it no longer does.
+        followsChiefOfStaff:
+          type: boolean
+          description: 'True while its Bot reports to the person''s Chief of Staff: it runs when the Chief of Staff runs, on the Chief of Staff''s schedule, not every `intervalMinutes`, and `nextRunAt` is the Chief of Staff''s next run. False, or absent from a server that predates it, when it keeps its own schedule.'
         nextRunAt:
           type: string
           format: date-time
@@ -52882,12 +53180,20 @@ components:
           description: The action, as appId/toolName.
         title:
           type: string
+          description: 'The app''s name and the source''s, as "App: Source". A new source is called this unless the person names it.'
+        app:
+          type: string
+          description: 'The name of the app the source reads, such as GitHub, for grouping sources by app. An older server leaves it out: read the app from title, before its first ": ".'
+        label:
+          type: string
+          description: 'The source''s name without the app''s, such as Issues assigned to you. An older server leaves it out: read it from title, after its first ": ".'
         description:
           type: string
+          description: One plain sentence for a person saying what the source brings into memory, such as Open issues assigned to you, across your repositories. An older server sent the app's own description of the action.
         inputSchema:
           type: object
           additionalProperties: true
-          description: The JSON Schema of what the action is called with.
+          description: The JSON Schema of the settings a person fills in for this source, which the action is called with. Settings the person has no reason to set (paging, output detail) are left out, and the app's own default applies.
     MemorySourceToolPage:
       type: object
       required:
@@ -56357,7 +56663,12 @@ components:
             - string
             - 'null'
           format: date-time
-          description: 'When it next asks every covered Bot to look: each morning in the person''s time zone. Null while Proactivity is off.'
+          description: When it next runs on its schedule and has the Bots it covers look. Null while Proactivity is off.
+        intervalMinutes:
+          type: integer
+          minimum: 60
+          maximum: 1440
+          description: 'Its schedule: how often it runs, in minutes, as a check-in''s `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every hour unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.'
         covered:
           type: integer
           minimum: 0
@@ -56411,6 +56722,11 @@ components:
       type: object
       additionalProperties: false
       properties:
+        intervalMinutes:
+          type: integer
+          minimum: 60
+          maximum: 1440
+          description: How often it runs, in minutes. Left out, every hour. For a person who has one already, left out keeps its schedule.
         coverage:
           type: array
           maxItems: 500
@@ -56496,6 +56812,17 @@ components:
           description: Every Bot the person uses, as saved. Owned Bots first, then by name.
           items:
             $ref: '#/components/schemas/ChiefOfStaffCoveredBot'
+    UpdateChiefOfStaffScheduleRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - intervalMinutes
+      properties:
+        intervalMinutes:
+          type: integer
+          minimum: 60
+          maximum: 1440
+          description: 'How often it runs, in minutes: 60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day.'
     ChiefOfStaffInstructionsSource:
       type: string
       x-extensible-enum:
@@ -57986,6 +58313,12 @@ components:
           schema:
             type: integer
             minimum: 0
+        X-RateLimit-Limit:
+          $ref: '#/components/headers/RateLimitLimit'
+        X-RateLimit-Remaining:
+          $ref: '#/components/headers/RateLimitRemaining'
+        X-RateLimit-Reset:
+          $ref: '#/components/headers/RateLimitReset'
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
       content:
@@ -67898,6 +68231,7 @@ components:
             ownerGrantsChosen: null
             everyBot: false
             addedBy: sam.okafor@acme.com
+            visibility: private
             toolsRefreshedAt: '2026-11-14T09:05:00.000Z'
             lastError: null
             skippedTools: []
@@ -67926,6 +68260,7 @@ components:
             ownerGrantsChosen: admin
             everyBot: false
             addedBy: dana.whitfield@acme.com
+            visibility: public
             toolsRefreshedAt: '2026-11-14T09:00:00.000Z'
             lastError: null
             skippedTools: []
@@ -67964,6 +68299,7 @@ components:
         ownerGrantsChosen: null
         everyBot: false
         addedBy: sam.okafor@acme.com
+        visibility: private
         toolsRefreshedAt: '2026-11-14T09:05:00.000Z'
         lastError: null
         skippedTools: []
@@ -68025,6 +68361,7 @@ components:
         ownerGrantsChosen: admin
         everyBot: true
         addedBy: dana.whitfield@acme.com
+        visibility: public
         toolsRefreshedAt: '2026-11-14T09:00:00.000Z'
         lastError: null
         skippedTools: []
@@ -68296,6 +68633,24 @@ components:
               title: Weekly report
               summary: Sums up the week's work.
         nextCursor: null
+    BotGrantsReadExample:
+      summary: The skills of two Bots, one of which has none.
+      value:
+        bots:
+          - botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            grants:
+              - id: skill:weekly-report
+                kind: skill
+                ref: weekly-report
+                action: null
+                skill:
+                  slug: weekly-report
+                  title: Weekly report
+                  summary: Sums up the week's work.
+            nextCursor: null
+          - botId: writer
+            grants: []
+            nextCursor: null
     BotGrantChangesSavedExample:
       summary: Two reads turned on and a change turned off.
       value:
@@ -71499,8 +71854,10 @@ components:
       value:
         tools:
           - ref: google-drive/search_files
-            title: 'Google Drive: Search files'
-            description: Search the files in Google Drive.
+            title: 'Google Drive: Files'
+            app: Google Drive
+            label: Files
+            description: The files in your Google Drive.
             inputSchema:
               type: object
               properties:
@@ -72710,7 +73067,8 @@ components:
             itemsRaised: 1
             startedAt: '2026-12-08T08:00:02Z'
             finishedAt: '2026-12-08T08:01:40Z'
-          nextSweepAt: '2026-12-09T08:00:00Z'
+          nextSweepAt: '2026-12-08T09:00:00Z'
+          intervalMinutes: 60
           covered: 3
         'off': null
     ChiefOfStaffNotSetUpExample:

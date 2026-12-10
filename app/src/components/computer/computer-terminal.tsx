@@ -1,5 +1,6 @@
 import { lazy, Suspense, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
+import { statusFill } from "@/components/ui/status-tint";
 import { COMPUTER_REFUSED_LINE } from "@/lib/computers/access";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { ComputerControlButton } from "./computer-controls";
@@ -103,7 +104,7 @@ export function ComputerTerminal({ computerId }: { computerId: string }) {
             <div
               className={
                 driving
-                  ? "flex flex-col items-start gap-3 rounded-b-lg bg-warning/10 p-3"
+                  ? `flex flex-col items-start gap-3 rounded-b-lg p-3 ${statusFill.warning}`
                   : "flex flex-wrap items-center justify-between gap-2 px-3 pt-3 pb-1"
               }
             >

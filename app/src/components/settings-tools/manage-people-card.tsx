@@ -20,6 +20,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { invitationLink, roleName } from "@/lib/organizations/words";
+import { usePublicAppAddress } from "@/lib/public-address";
 import { relativeTime } from "@/lib/relative-time";
 import {
   type AdminCardState,
@@ -113,6 +114,7 @@ export function ManagePeopleCard({
 /** How the person invited hears of it: OpenBot emailed them, or here's the link to send. */
 function InvitationNote({ result }: { result: PeopleResult }) {
   const [copied, setCopied] = useState<boolean | null>(null);
+  const publicAddress = usePublicAppAddress();
   const email = result.person?.email;
   if (!email) return null;
   if (result.delivery === "emailed")
@@ -122,7 +124,7 @@ function InvitationNote({ result }: { result: PeopleResult }) {
       </p>
     );
   if (!result.invitationId) return null;
-  const link = invitationLink(result.invitationId);
+  const link = invitationLink(result.invitationId, publicAddress);
   return (
     <div className="space-y-1.5">
       <p className="text-muted-foreground text-sm">

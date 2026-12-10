@@ -23,6 +23,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { botsByIdQueryOptions } from "@/lib/agents/queries";
+import { mayMoveConversation } from "@/lib/channels/move";
 import { changeChannelBotMutationOptions } from "@/lib/channels/mutations";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { useChangesConversationBots } from "@/lib/deployment/queries";
@@ -48,9 +49,12 @@ export function useMayChangeBot(channelId: string, botCount: number): boolean {
         : undefined;
     },
   }).data;
-  return (
-    offered && botCount === 1 && row?.canRename !== false && row?.task !== true
-  );
+  return mayMoveConversation({
+    offered,
+    botCount,
+    startedByYou: row?.canRename,
+    task: row?.task,
+  });
 }
 
 /**

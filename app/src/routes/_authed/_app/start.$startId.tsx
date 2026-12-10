@@ -14,8 +14,10 @@ import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
 import {
   readPendingStart,
+  startDraftKey,
   startedChannelFor,
 } from "@/lib/channels/pending-start";
+import { useAttachmentLimits } from "@/lib/deployment/queries";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authed/_app/start/$startId")({
@@ -32,11 +34,14 @@ export const Route = createFileRoute("/_authed/_app/start/$startId")({
  * with the Bot's intro above the message (or its footprint, while a Bot is still being picked). A
  * hand-drawn copy put the message 48px higher than the conversation lands it, without the intro
  * above it or the scrollbar's gutter beside it, so the message jumped down and sideways the moment
- * the conversation replaced it. Everything here is read-only: the composer is disabled
- * because there is no channel yet for anything typed to go to.
+ * the conversation replaced it. The transcript is read-only. The composer is not: the person can
+ * keep typing while the Bot is picked, as ChatGPT lets them while its answer comes, and what they
+ * type is handed on to the conversation's box (`handDraftOn`). It used to be disabled, and anything
+ * typed in that second was lost.
  */
 function RouteComponent() {
   const { startId } = Route.useParams();
+  const attachmentLimits = useAttachmentLimits();
   // Read once: the start forgets itself when it is done, a beat before this screen is replaced, and
   // that must not redirect home in between. The message is made once too, so it keeps its identity.
   const [pending] = useState(() => readPendingStart(startId));
@@ -107,7 +112,17 @@ function RouteComponent() {
       </div>
       <ConversationView
         busy
-        disabled
+        /*
+         * The box is live, as a conversation's box is while its Bot works: what is typed, pasted or
+         * attached here is kept under the start's own name and goes on to the conversation's box
+         * once it is made (`useStartChannel`), with the caret. A turn is in flight, so nothing is
+         * sent from here; the person sends it, or queues it, from the conversation.
+         */
+        pending
+        starting
+        draftKey={startDraftKey(startId)}
+        holdsFilesUntilSent
+        attachmentLimits={attachmentLimits}
         intro={
           // The Bot's own intro when an `@` named it, and its footprint while one is being picked:
           // the conversation that replaces this has an intro above the message either way.
