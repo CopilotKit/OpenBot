@@ -244,6 +244,32 @@ export const PROVIDER_RETIRED = {
   connect: "Connect another AI",
 } as const;
 
+/**
+ * Where a provider's own account is topped up, for a connection the provider says is out of credit
+ * or over its spending limit: each provider's own billing page, as its docs link it (checked
+ * 2026-12-09). Claude Code sends a person out of credit to Anthropic's the same way ("Credit balance
+ * too low · Add funds: https://platform.claude.com/settings/billing", code.claude.com/docs/en/errors).
+ * A provider not listed here (a gateway, an address of the person's own) has no one page to send
+ * them to: the connection's page in Settings is the way on there.
+ */
+const BILLING_PAGES: Partial<Record<AiConnectionProvider, string>> = {
+  openai: "https://platform.openai.com/settings/organization/billing/overview",
+  anthropic: "https://platform.claude.com/settings/billing",
+  // aistudio.google.com/docs/billing: "the AI Studio Billing page", where prepay credits are bought.
+  google: "https://aistudio.google.com/billing",
+  // docs.grok.com/console/billing: "Purchase credits via Billing -> API spend management".
+  xai: "https://console.x.ai/team/default/billing",
+};
+
+/** The provider's own billing page, or null where there is no one page to send a person to. */
+export function billingPage(
+  provider: AiConnectionProviderAnswer | null | undefined,
+): string | null {
+  return provider
+    ? (BILLING_PAGES[provider as AiConnectionProvider] ?? null)
+    : null;
+}
+
 /** Whether a connection's provider is one OpenBot no longer offers (PROVIDER_RETIRED). */
 export function providerRetired(
   connection: { problem?: { code: string } | null } | null | undefined,

@@ -4306,12 +4306,12 @@ export function ChannelChat({
             /*
              * A run on a connection that stopped working is refused, so this is drawn under the
              * latest refusal as well as under `stopped`; it draws nothing unless the server says
-             * the conversation's connection stopped.
+             * the conversation's connection stopped. A Bot that takes no model pick (an agent
+             * connected over AG-UI) gets the same card when its run ended in the server's very
+             * sentence: OpenBot's gateway refuses its model calls in those words.
              */
             stoppedNotice={
-              runError?.code === BOT_KEY_REFUSED ||
-              ((runError !== null || refused.refusals.size > 0) &&
-                picksModel) ? (
+              runError !== null || refused.refusals.size > 0 ? (
                 <>
                   {/*
                    * The Bot's agent refused its key: the way to the key, under the turn, for
@@ -4320,17 +4320,17 @@ export function ChannelChat({
                   {runError?.code === BOT_KEY_REFUSED ? (
                     <BotKeyRefusedNotice botId={runtimeAgentId} />
                   ) : null}
-                  {(runError !== null || refused.refusals.size > 0) &&
-                  picksModel ? (
-                    <StoppedConnectionNotice
-                      channelId={channel.id}
-                      onChooseModel={() => openComposerModelPicker()}
-                      said={[
-                        ...(runError !== null ? [runError.message] : []),
-                        ...refused.refusals.values(),
-                      ]}
-                    />
-                  ) : null}
+                  <StoppedConnectionNotice
+                    channelId={channel.id}
+                    onChooseModel={
+                      picksModel ? () => openComposerModelPicker() : undefined
+                    }
+                    onlyWhenSaid={!picksModel}
+                    said={[
+                      ...(runError !== null ? [runError.message] : []),
+                      ...refused.refusals.values(),
+                    ]}
+                  />
                 </>
               ) : undefined
             }

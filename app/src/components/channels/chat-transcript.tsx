@@ -235,6 +235,7 @@ import { latestPlanPerTurn } from "./plan-turns";
 import { recoveredSteps } from "./recovered-steps";
 import { ResearchResults } from "./research-results";
 import { AttachedDiffButton } from "./sent-file-card";
+import { StoppedRowContext, type StoppedRowSlot } from "./stopped-row";
 import { TeamBotConsentCard } from "./team-bot-consent";
 import {
   MakeArtifactToolbar,
@@ -702,6 +703,15 @@ function Stopped({
    */
   const held = isHeld(reason);
   /*
+   * A card under the row that says the row's own sentence, with its way on, takes the row's place
+   * while it is drawn (stopped-row.tsx): the stopped AI connection's card is the refusal itself.
+   */
+  const [taken, setTaken] = useState(false);
+  const slot = useMemo<StoppedRowSlot>(
+    () => ({ said: reason.message, take: setTaken, onDismiss }),
+    [reason.message, onDismiss],
+  );
+  /*
    * Escape puts it down too, as it does a dialog: from its own buttons, or with nothing in
    * particular focused. Not from a field being typed in, nor from a menu or a dialog open over the
    * conversation, where Escape closes that.
@@ -793,8 +803,10 @@ function Stopped({
   );
   return notice ? (
     <div className="flex w-full flex-col items-start gap-2">
-      {row}
-      {notice}
+      {taken ? null : row}
+      <StoppedRowContext.Provider value={slot}>
+        {notice}
+      </StoppedRowContext.Provider>
     </div>
   ) : (
     row

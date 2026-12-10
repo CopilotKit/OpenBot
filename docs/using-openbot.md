@@ -88,6 +88,36 @@ this the same way for every Bot, built in or connected.
 A Bot that ends its turn with nothing at all to say is asked once to carry on. If it says nothing
 again, the turn ends with a notice that says so.
 
+## When your AI can't answer
+
+Your Bots run on an AI connection: your own, or your organization's (Settings, under **AI
+providers**). When the provider says something only you can fix, OpenBot stops starting work on
+that connection until it works again, so you aren't left with one failed answer after another:
+
+- the account is out of credit, or over a spending limit or a daily quota;
+- the key was turned down (wrong, revoked or expired);
+- the model the connection uses, or the address it calls, doesn't exist;
+- no AI is connected at all.
+
+A message you send then is refused before any Bot starts on it, and a card under it says which of
+these it is and what to do: **Add credit** (it opens your provider's billing page), **Fix your key**,
+**Choose a model that exists** or **Connect your AI**. On your organization's AI only an admin can
+fix it, and the card says so.
+
+Once you've fixed it with your provider, press **Check again** on the card. OpenBot makes one small
+call with the connection's own key and model. When it answers, the card says the connection works
+again, and you send your message again. OpenBot also checks by itself about every ten minutes, so a
+connection fixed while you're away starts working again without you. Adding a new model key in the
+Vault clears it at once.
+
+Routines on that connection wait: each run that comes due is refused before it starts, said once in
+its conversation, and never counted toward switching the routine off. They start again by themselves
+once the connection works. A passing rate limit is different: OpenBot waits it out and carries on,
+and nothing is refused.
+
+A Bot you connected at its own address that brings its own model isn't stopped by your connection.
+If it calls its model through OpenBot, those calls are refused in the same words.
+
 ## Open the canvas again
 
 When a Bot draws in the canvas, the conversation's header gets a canvas button beside the
