@@ -245,7 +245,8 @@ function literal(value: data.ExpressionData): Value {
 /**
  * Evaluates an expression as far as the context allows: a property the context does not hold is
  * unknown, and so is anything that depends on it, unless the rest decides it (`false && x` is false
- * whatever `x` is). Status functions read as on a run where everything so far passed.
+ * whatever `x` is). Status functions read as on a run where everything so far passed, except
+ * `failure()`, which is unknown: any push's jobs can fail.
  */
 export function evaluate(
   expression: string,
@@ -314,7 +315,10 @@ export function evaluate(
     }) => {
       const name = node.functionName.lexeme.toLowerCase();
       if (name === "always" || name === "success") return true;
-      if (name === "failure" || name === "cancelled") return false;
+      // Any job of a push can fail, so a job that runs on a failure may start: unknown, and so
+      // counted (a job that stops the run at a failure counted as a job a push can start).
+      if (name === "failure") return UNKNOWN;
+      if (name === "cancelled") return false;
       const args = node.args.map(visit);
       if (args.some((a) => a === UNKNOWN || a === TRUTHY)) return UNKNOWN;
       const text = (v: Value) => String(v ?? "").toLowerCase();
@@ -540,6 +544,7 @@ export function price(
 }
 
 const STATUS = /\b(always|cancelled|failure)\s*\(/i;
+const ON_FAILURE = /\bfailure\s*\(/i;
 
 /**
  * The jobs one push to a pull request from this repository can start, from the workflow files: a
@@ -587,11 +592,17 @@ export function pullRequestJobs(
       if (needed.some(([, r]) => r === "skipped") && !STATUS.test(condition))
         value = "skipped";
       else {
+        // A job that runs when something failed (`failure()`) can start on any push whose jobs
+        // can fail, which is every push: its needs' results are unknown to it, not success.
+        const onFailure = ON_FAILURE.test(condition);
         const context: Record<string, Value> = {
           ...pullRequestContext(repository),
           needs: whole(
             Object.fromEntries(
-              needed.map(([need, r]) => [need, { result: r }]),
+              needed.map(([need, r]) => [
+                need,
+                { result: onFailure ? UNKNOWN : r },
+              ]),
             ),
           ),
           ...(called ? {} : { inputs: whole({}) }),
