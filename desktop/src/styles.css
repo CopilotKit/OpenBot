@@ -2576,6 +2576,18 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
     background: color-mix(in srgb, var(--input) 30%, transparent);
   }
 
+  /*
+   * A destructive tint is twice light's in dark, as the app's status fills are (docs/design-system.md,
+   * "Status fills"): at light's strength over the dark grays a red comes out gray.
+   */
+  .local-alert {
+    background: color-mix(in srgb, var(--destructive) 12%, var(--card));
+  }
+
+  .blocker {
+    background: color-mix(in srgb, var(--destructive) 10%, var(--card));
+  }
+
   /* Marks are drawn for a white ground, so on a dark button they sit on a white tile of their own. */
   .button-mark {
     width: 20px;

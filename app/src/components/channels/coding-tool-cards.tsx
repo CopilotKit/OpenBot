@@ -14,6 +14,7 @@ import { type ReactNode, useState } from "react";
 import { Badge, GalleryFrame } from "@/components/gallery/frame";
 import { byPosition } from "@/components/gallery/positions";
 import { Button } from "@/components/ui/button";
+import { statusFill } from "@/components/ui/status-tint";
 import type { Look } from "@/lib/copilot/coding-calls";
 import { asText, cutOffStep, flaggedFailure } from "@/lib/plugins/tool-result";
 import { cn } from "@/lib/utils";
@@ -253,7 +254,7 @@ function diffRows(before: string, after: string): DiffRow[] {
 
 const ROW_TONES = {
   add: "bg-success/10",
-  del: "bg-destructive/10",
+  del: statusFill.destructive,
   same: "text-muted-foreground",
   gap: "text-muted-foreground",
 } as const;

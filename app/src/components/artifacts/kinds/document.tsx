@@ -9,6 +9,7 @@ import { IconAlertTriangle } from "@/components/icons";
 import type { ReactNode } from "react";
 import { MetricsCard, NoticeCard } from "@/components/gallery/cards";
 import { QuoteCard } from "@/components/gallery/quote";
+import { statusFill } from "@/components/ui/status-tint";
 import { cn } from "@/lib/utils";
 import { ArtifactChart } from "./chart";
 import { MermaidDiagram } from "./diagram";
@@ -33,7 +34,10 @@ function Prose({ children }: { children: string }) {
 function Unreadable({ name, line }: { name: string; line: number }) {
   return (
     <p
-      className="my-2 flex items-center gap-2 rounded-md bg-warning/10 px-3 py-2 text-sm"
+      className={cn(
+        "my-2 flex items-center gap-2 rounded-md px-3 py-2 text-sm",
+        statusFill.warning,
+      )}
       role="note"
     >
       <IconAlertTriangle

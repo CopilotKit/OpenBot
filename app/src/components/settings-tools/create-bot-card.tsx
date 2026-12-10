@@ -6,6 +6,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { statusInk } from "@/components/ui/status-tint";
 import { cn } from "@/lib/utils";
 import { CardLabel, CardRows } from "./admin-card-parts";
 import { BotCardFrame } from "./bot-card-frame";
@@ -141,7 +142,7 @@ function WhoCanSee({
           <ItemMedia
             className={cn(
               visibility === "public" &&
-                "bg-warning/10 text-warning ring-warning/30",
+                cn(statusInk.warning, "ring-warning/30"),
             )}
             variant="icon"
           >

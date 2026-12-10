@@ -26,6 +26,7 @@ import {
 import { AppLogo } from "./app-logo";
 import { cn } from "./cn";
 import { Icon } from "./icon";
+import { statusInk } from "./status-tint";
 import { Text } from "./text";
 
 /** Each kind of step's icon, the web app's (`KIND_ICONS` in tool-activity.tsx). */
@@ -272,7 +273,7 @@ export function DecisionCard({
           ) : null}
         </View>
         <View className="h-5 justify-center">
-          <View className="rounded-md bg-warning/10 px-1.5 py-0.5">
+          <View className={`rounded-md px-1.5 py-0.5 ${statusInk.warning}`}>
             <Text variant="caption" tone="warning" className="font-medium">
               Waiting on you
             </Text>

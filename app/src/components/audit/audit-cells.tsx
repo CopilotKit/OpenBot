@@ -21,6 +21,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { statusWash, statusWashHover } from "@/components/ui/status-tint";
 import {
   type AuditOutcome,
   changeOutcomeOf,
@@ -1690,8 +1691,8 @@ export const OUTCOME_MARK: Record<AuditOutcome, string> = {
 
 /** The faint tint on rows worth stopping at. Allowed rows stay plain. */
 export const OUTCOME_ROW: Record<AuditOutcome, string> = {
-  refused: "bg-destructive/5 hover:bg-destructive/10",
-  "did-not-happen": "bg-warning/5 hover:bg-warning/10",
+  refused: `${statusWash.destructive} ${statusWashHover.destructive}`,
+  "did-not-happen": `${statusWash.warning} ${statusWashHover.warning}`,
   allowed: "",
 };
 

@@ -1,6 +1,7 @@
 import { readToolName } from "@openbot/shared/tool-name";
 import { Component, type ReactNode } from "react";
 import { ArgumentsArrivingContext } from "@/components/gallery/streaming";
+import { statusWash } from "@/components/ui/status-tint";
 import { reportAppError } from "@/lib/error-reporting";
 
 /**
@@ -94,7 +95,9 @@ export class ToolRenderBoundary extends Component<
     if (this.state.failed) {
       if (this.props.fallback !== undefined) return this.props.fallback;
       return (
-        <p className="my-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+        <p
+          className={`my-2 rounded-lg border border-destructive/30 px-3 py-2 text-sm text-destructive ${statusWash.destructive}`}
+        >
           Couldn't show <span className="font-medium">{this.props.name}</span>.
           The rest of the conversation is fine.
         </p>

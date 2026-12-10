@@ -7,6 +7,7 @@ import {
 } from "@/components/icons";
 import { byPosition } from "@/components/gallery/positions";
 import { Button } from "@/components/ui/button";
+import { statusFill } from "@/components/ui/status-tint";
 import {
   type DiffFile,
   type DiffRow,
@@ -38,7 +39,7 @@ const DIFF_ROWS = 20;
 
 const ROW_TONES = {
   add: "bg-success/10",
-  del: "bg-destructive/10",
+  del: statusFill.destructive,
   same: "",
 } as const;
 

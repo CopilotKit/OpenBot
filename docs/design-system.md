@@ -163,13 +163,21 @@ with David on 2026-12-10.
   at 4.5:1 on the page, a card, a badge's tint over a muted row and a button's 25% fill.
 - **A badge keeps 10% in dark.** Its color is its words, and at 20% they fall under 4.5:1 on a muted
   row.
-- **A screen doesn't do this.** A screen that draws its own status tint stays on one class; use
-  `Alert` or `Badge` instead of a hand-drawn tint.
+- **A screen doesn't do this.** Use `Alert` or `Badge`. Where neither fits whole (a banner across a
+  panel, a row in a list, a line of a diff, a pill in a table), take the tint from
+  [`components/ui/status-tint.ts`](../app/src/components/ui/status-tint.ts): `statusFill` (the
+  alert's, 10% and 20%), `statusWash` (a marked row, 5% and 10%) or `statusInk` (the badge's words
+  on its 10%). Never write `bg-destructive/10` or its `dark:` strength in a screen. OpenBot Mobile
+  has the same in `mobile/src/components/status-tint.ts`, and OpenBot Desktop sets each tint's dark
+  strength in its stylesheet's dark block.
 
 [`tokens/tests/status-fill.test.ts`](../tokens/tests/status-fill.test.ts) holds each fill's hue
 within 30° of its color and at least as colorful as light's, with its words at 4.5:1;
 [`app/tests/status-fill-paint.test.tsx`](../app/tests/status-fill-paint.test.tsx) measures the same on
-what Chrome and WebKit paint.
+what Chrome and WebKit paint, a screen's notice in `statusFill` included;
+[`app/tests/status-tint-guard.test.ts`](../app/tests/status-tint-guard.test.ts) fails when a screen
+in the web app or OpenBot Mobile writes a status tint by hand, or OpenBot Desktop's stylesheet tints
+without a dark strength.
 
 ## The rest of the look
 
@@ -252,6 +260,7 @@ A change to a token or a primitive changes every screen, so it lands differently
 | [`app/tests/skins.test.ts`](../app/tests/skins.test.ts) | A skin sets every light token for dark too, sets none of the scheme's colors and no radius of its own, and draws each state apart from, and stronger than, the one before. |
 | [`app/tests/checkbox-contrast.test.tsx`](../app/tests/checkbox-contrast.test.tsx) | A checkbox's edge can be seen. |
 | [`tokens/tests/status-fill.test.ts`](../tokens/tests/status-fill.test.ts), [`app/tests/status-fill-paint.test.tsx`](../app/tests/status-fill-paint.test.tsx) | A destructive or warning fill reads as its color in light and dark, and its words read on it ([Status fills](#status-fills)). |
+| [`app/tests/status-tint-guard.test.ts`](../app/tests/status-tint-guard.test.ts) | No screen draws a destructive or warning tint of its own, in the web app, OpenBot Mobile or OpenBot Desktop. |
 
 ## Before you ask for a review
 
