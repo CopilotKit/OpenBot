@@ -462,7 +462,7 @@ test("a check-in whose Bot reports to the Chief of Staff looks on its schedule: 
   settings = [setting({ followsChiefOfStaff: true })];
   const details = page();
   const change = await details.findByRole("button", { name: "Change" });
-  expect(change.getAttribute("href")).toBe("/settings/chief-of-staff");
+  expect(change.getAttribute("href")).toBe("/chief-of-staff/settings/schedule");
   expect(details.queryByRole("combobox", { name: "How often" })).toBeNull();
   // The words the app's how-to guide names for this row.
   expect(
@@ -549,7 +549,7 @@ test("while the person has proactivity off for all their Bots, a check's row and
   const details = page();
   expect(
     await details.findByText(
-      "It looks again once you turn proactivity back on in Notifications.",
+      "It looks again once you turn proactivity back on in your Chief of Staff's settings.",
     ),
   ).toBeTruthy();
 });

@@ -25,7 +25,7 @@ export interface ChiefOfStaff {
    */
   nextSweepAt: string | null;
   /**
-   * Its schedule: how often it runs, in minutes, as a check-in's `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every hour unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.
+   * Its schedule: how often it runs, in minutes, as a check-in's `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every 4 hours unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.
    * @minimum 60
    * @maximum 1440
    */
@@ -35,4 +35,20 @@ export interface ChiefOfStaff {
    * @minimum 0
    */
   covered: number;
+  /**
+   * How many of the apps the person connected it reads now. Absent from a server that predates it.
+   * @minimum 0
+   */
+  apps?: number;
+  /** Whether the person paused it: it doesn't look until they start it again. Absent from a server that predates it. */
+  paused?: boolean;
+  /** Whether it has looked at least once. False for one a read made and nobody has opened yet: setting it up runs that first look live. Absent from a server that predates it. */
+  hasLooked?: boolean;
+  /** True when it is the Bot OpenBot made for the role, false when the person chose one of their own Bots, a connected one included. Absent from a server that predates it. */
+  builtIn?: boolean;
+  /**
+   * The Bot OpenBot made for the role, whether it holds the role now or is kept while another of the person's Bots does. A picker of which Bot is the Chief of Staff lists it once, as OpenBot's own, never again among the person's Bots. Null when there is none. Absent from a server that predates it.
+   * @nullable
+   */
+  builtInBotId?: string | null;
 }

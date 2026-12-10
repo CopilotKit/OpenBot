@@ -141,6 +141,7 @@
     "app/tests/trusted-types.test.ts": 84859,
     "app/tests/upload-in-parts-browser.test.tsx": 9914,
     "app/tests/web-push-browser.test.tsx": 34310,
+    "app/tests/wedged-run-socket-browser.test.tsx": 49000,
     "app/tests/what-if-handle-browser.test.tsx": 4997,
     "app/tests/work-folded-layout.test.tsx": 26818,
     "app/tests/workspace-snapshots-layout.test.tsx": 306

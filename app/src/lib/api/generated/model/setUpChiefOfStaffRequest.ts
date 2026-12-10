@@ -5,7 +5,7 @@ import type { ChiefOfStaffCoverageChange } from "./chiefOfStaffCoverageChange";
 
 export interface SetUpChiefOfStaffRequest {
   /**
-   * How often it runs, in minutes. Left out, every hour. For a person who has one already, left out keeps its schedule.
+   * How often it runs, in minutes. Left out, every 4 hours. For a person who has one already, left out keeps its schedule.
    * @minimum 60
    * @maximum 1440
    */

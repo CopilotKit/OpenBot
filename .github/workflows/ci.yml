@@ -881,6 +881,7 @@ jobs:
             app/tests/import-grok-steps-layout.test.tsx
             app/tests/import-repeat-presses-browser.test.tsx
             app/tests/import-screens-browser.test.tsx
+            app/tests/live-screen-phone-keyboard-browser.test.tsx
             app/tests/live-turn-memory.test.tsx
             app/tests/long-conversation-browser.test.tsx
             app/tests/long-names-layout.test.tsx
@@ -938,8 +939,10 @@ jobs:
             app/tests/roster-working.test.tsx
             app/tests/routine-run-now-layout.test.tsx
             app/tests/routines-tool-cards.test.tsx
+            app/tests/routines-welcome-layout.test.tsx
             app/tests/run-ended-unheard-layout.test.tsx
             app/tests/run-refused-browser.test.tsx
+            app/tests/schedule-clock-layout.test.tsx
             app/tests/search-clear-browser.test.tsx
             app/tests/section-strip-routines.test.tsx
             app/tests/select-long-names-layout.test.tsx
@@ -961,6 +964,7 @@ jobs:
             app/tests/settings-tool-cards-mine-layout.test.tsx
             app/tests/settings-tool-cards-organization-layout.test.tsx
             app/tests/settings-tool-cards-personal.test.tsx
+            app/tests/settings-tool-cards-proactivity-activity-layout.test.tsx
             app/tests/settings-tool-cards-proactivity-layout.test.tsx
             app/tests/settings-tool-cards-skills-layout.test.tsx
             app/tests/settings-tool-cards-usage-layout.test.tsx
@@ -986,7 +990,9 @@ jobs:
             app/tests/stopped-turn-return-browser.test.tsx
             app/tests/strip-version-layout.test.tsx
             app/tests/subtask-endings-layout.test.tsx
+            app/tests/tab-back.test.tsx
             app/tests/table-export-browser.test.tsx
+            app/tests/tasks-list-layout.test.tsx
             app/tests/team-connections-directory-layout.test.tsx
             app/tests/teams-presses-at-once-browser.test.tsx
             app/tests/token-usage-screens-layout.test.tsx
@@ -999,6 +1005,7 @@ jobs:
             app/tests/vault-delete-at-once-browser.test.tsx
             app/tests/voice-long-call-browser.test.ts
             app/tests/web-push-browser.test.tsx
+            app/tests/wedged-run-socket-browser.test.tsx
             app/tests/what-if-handle-browser.test.tsx
             app/tests/work-folded-layout.test.tsx
             app/tests/workspace-snapshots-layout.test.tsx

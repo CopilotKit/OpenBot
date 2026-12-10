@@ -221,6 +221,7 @@ import {
   StarIcon,
   StopCircleIcon,
   StopIcon,
+  Sun03Icon,
   SunMoonIcon,
   TableIcon,
   Tag01Icon,
@@ -508,6 +509,12 @@ export const IconCloudOff = defineIcon("cloud-off", CloudOffIcon);
 export const IconCloudUpload = defineIcon("cloud-upload", CloudUploadIcon);
 export const IconCode = defineIcon("code", SourceCodeIcon);
 export const IconCompass = defineIcon("compass", CompassIcon);
+/** The Chief of Staff's face on the strip while it is open: the dial filled, its needle cut out. */
+export const IconCompassFilled = defineCutFace(
+  "compass-filled",
+  CompassIcon,
+  [3],
+);
 export const IconCopy = defineIcon("copy", Copy01Icon);
 export const IconCornerDownLeft = defineIcon(
   "corner-down-left",
@@ -736,6 +743,8 @@ export const IconSquareCheck = defineIcon(
 export const IconStack2 = defineIcon("stack-2", Layers01Icon);
 export const IconStar = defineIcon("star", StarIcon);
 export const IconSubtask = defineIcon("subtask", HierarchySquare02Icon);
+/** The morning brief: its card in the Chief of Staff's conversation and its settings row. */
+export const IconSun = defineIcon("sun", Sun03Icon);
 export const IconSunMoon = defineIcon("sun-moon", SunMoonIcon);
 export const IconTable = defineIcon("table", TableIcon);
 export const IconTag = defineIcon("tag", Tag01Icon);

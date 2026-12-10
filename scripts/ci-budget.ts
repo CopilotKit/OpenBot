@@ -9,6 +9,13 @@
  * - `run`: the most any workflow's whole-run budget may be.
  * - `matrix legs`: for a matrix known only once the run starts (`fromJSON(...)`), the most legs it
  *   may start on a pull request, by `<workflow file>/<job id>`.
+ * - `pull request cost`: what one push to a pull request may cost, priced from the files with
+ *   each leg at its job's budget (`project`): its runner minutes and its minutes from first job to
+ *   last, for a push that starts every job it can (`most`) and for the jobs every push starts.
+ *   Fails the pull request (`bun scripts/ci-budget.ts`, and the test that runs `check`).
+ * - `ratchet`: the next, lower numbers and what must land first. A budget only comes down.
+ * A workflow's entry may also hold `runner minutes` (a steady run's, every job's added up) and
+ * `pull requests` (`run` and `runner minutes` for one push), held to by their medians.
  * Each workflow's entry holds its whole-run budget and each job's (scripts/ci-watch.ts). A workflow
  * that cannot meet the repository's limits yet names its own in `limits`, with `why`.
  *
@@ -31,6 +38,37 @@ export type Limits = {
   "slowest job": number;
   run: number;
   "matrix legs": Record<string, number>;
+  /**
+   * What one push to a pull request may cost, priced from the files (`project`): the runner minutes
+   * of every job it can start, each leg at its job's budget, and its minutes from the first job to
+   * the last along the slowest chain of `needs`. `most` is a push that starts everything it can;
+   * `every push` is the jobs that start whatever the push changes, the floor every pull request pays.
+   */
+  "pull request cost"?: Cost;
+  /** Where the budget steps down to, and when: the ratchet. Read by people, and held under the above. */
+  ratchet?: Ratchet;
+};
+
+export type Cost = {
+  "runner minutes": { most: number; "every push": number };
+  minutes: { most: number; "every push": number };
+  why: string;
+};
+
+/** The next, lower budget and what must land first; a budget only ever comes down. */
+export type Ratchet = {
+  why: string;
+  next: {
+    after: string;
+    "pull request cost": Omit<Cost, "why">;
+    "slowest job"?: number;
+    "time limit"?: number;
+    /** Each workflow's next whole-run budgets, by name. */
+    workflows?: Record<
+      string,
+      Partial<Pick<WorkflowBudget, "run" | "runner minutes" | "pull requests">>
+    >;
+  };
 };
 
 /** A workflow's own limits, where it cannot meet the repository's yet, and why. */
@@ -43,6 +81,10 @@ export type Override = {
 
 export type WorkflowBudget = {
   run: number;
+  /** The most runner minutes one steady run may take: every job's minutes on a runner, added up. */
+  "runner minutes"?: number;
+  /** A push to a pull request: its median minutes and runner minutes over its last pushes. */
+  "pull requests"?: { run: number; "runner minutes": number };
   jobs: Record<string, number>;
   limits?: Override;
 };
@@ -397,6 +439,18 @@ export function triggers(workflow: Workflow): string[] {
   return Object.keys((on as Record<string, unknown>) ?? {});
 }
 
+/** Whether a workflow starts on a pull request only when certain paths change. */
+export function filtered(workflow: Workflow): boolean {
+  const on = workflow.on;
+  if (!on || typeof on !== "object" || Array.isArray(on)) return false;
+  const trigger = (on as Record<string, unknown>).pull_request;
+  return (
+    !!trigger &&
+    typeof trigger === "object" &&
+    ("paths" in trigger || "paths-ignore" in trigger)
+  );
+}
+
 /** One job a push to a pull request can start, with how many legs and its time limit. */
 export type StartedJob = {
   /** The top-level workflow's name, which the budgets and the Actions API go by. */
@@ -408,9 +462,82 @@ export type StartedJob = {
   limit?: number;
   /** Whether it starts on every pull request, or only on some (its condition reads its run). */
   always: boolean;
+  /** Each leg's name as the Actions API gives it, or its wildcard where only the run knows it. */
+  names: string[];
+  /** Its runner minutes, every leg at its budget (see `price`). */
+  minutes: number;
+  /** Legs whose name has no budget: priced at the slowest a job may be. */
+  unpriced: string[];
 };
 
-export type Count = { jobs: StartedJob[]; problems: string[] };
+/** Minutes from the start of a push's first job to the end of its last, by top-level workflow. */
+export type Span = { most: number; "every push": number };
+
+export type Count = {
+  jobs: StartedJob[];
+  problems: string[];
+  spans: Record<string, Span>;
+};
+
+/**
+ * A leg's name as GitHub writes it: the job's `name` with its expressions filled in from the leg,
+ * or, with no `name`, its id followed by the leg's values. Where an expression cannot be read from
+ * the files (a matrix known only at run time), the name's wildcard, which its budget goes by.
+ */
+export function legName(
+  id: string,
+  job: WorkflowJob,
+  leg: Leg | undefined,
+  index: number,
+  total: number,
+  repository: string,
+): string {
+  const values = leg ? Object.values(leg).map(String) : [];
+  const raw =
+    job.name ??
+    (leg === undefined
+      ? `${id} (*)`
+      : values.length
+        ? `${id} (${values.join(", ")})`
+        : id);
+  if (leg === undefined) return legWildcard(raw);
+  const context = {
+    ...pullRequestContext(repository),
+    matrix: whole({ ...leg }),
+    strategy: whole({ "job-total": total, "job-index": index }),
+  };
+  let known = true;
+  const named = raw.replace(/\$\{\{([\s\S]*?)\}\}/g, (_, body: string) => {
+    const value = evaluate(body, context);
+    if (typeof value === "string" || typeof value === "number")
+      return String(value);
+    known = false;
+    return "";
+  });
+  return known ? named : legWildcard(raw);
+}
+
+/** A name's wildcard, or `*` where its bracket is inside an expression and names nothing. */
+function legWildcard(raw: string): string {
+  const expression = raw.indexOf(EXPRESSION);
+  const bracket = raw.indexOf(" (");
+  return expression >= 0 && expression < bracket ? "*" : wildcard(raw);
+}
+
+/**
+ * A leg's runner minutes: its budget in .github/ci-budgets.json (the most its median over recent
+ * runs may be, which CI watch holds it to), else the slowest any job may be.
+ */
+export function price(
+  file: BudgetFile,
+  workflow: string,
+  name: string,
+): { minutes: number; priced: boolean } {
+  const budget = budgetFor(file.workflows[workflow]?.jobs ?? {}, name);
+  return budget === undefined
+    ? { minutes: limitFor(file, workflow, "slowest job"), priced: false }
+    : { minutes: budget, priced: true };
+}
 
 const STATUS = /\b(always|cancelled|failure)\s*\(/i;
 
@@ -433,14 +560,20 @@ export function pullRequestJobs(
         Bun.YAML.parse(readFileSync(join(directory, name), "utf8")) as Workflow,
       ]),
   );
-  const count: Count = { jobs: [], problems: [] };
+  const count: Count = { jobs: [], problems: [], spans: {} };
+  /**
+   * Walks one workflow file's jobs; returns its span, from its first job's start to its last job's
+   * end along `needs`, every leg at its budget: for a push that starts everything it can, and for
+   * one that starts only the jobs every push starts.
+   */
   const walk = (
     name: string,
     workflow: string,
     times: number,
     called: boolean,
     sure: boolean,
-  ) => {
+    prefix: string,
+  ): Span => {
     const jobs = workflows.get(name)?.jobs ?? {};
     const state = new Map<string, Value>();
     const result = (id: string): Value => {
@@ -480,11 +613,15 @@ export function pullRequestJobs(
       state.set(id, value);
       return value;
     };
+    /** Each job's own minutes, the slowest leg's: for every job it can start, and for every push. */
+    const took = new Map<string, Span>();
     for (const [id, job] of Object.entries(jobs)) {
       const ran = result(id);
       if (ran === "skipped") continue;
+      const always = sure && ran === "success";
       const where = `${name}/${id}`;
       let legCount = 1;
+      let legList: (Leg | undefined)[] = [{}];
       const matrix = job.strategy?.matrix;
       if (runTimeMatrix(matrix)) {
         const cap = file.limits["matrix legs"][where];
@@ -493,26 +630,46 @@ export function pullRequestJobs(
             `${where}: its matrix is known only once the run starts, and .github/ci-budgets.json gives it no cap under "matrix legs".`,
           );
         } else legCount = cap;
+        legList = Array.from({ length: legCount }, () => undefined);
       } else if (matrix !== undefined) {
-        legCount = legs(matrix as Record<string, unknown>).length;
+        legList = legs(matrix as Record<string, unknown>);
+        legCount = legList.length;
       }
+      const names = legList.map(
+        (leg, index) =>
+          `${prefix}${legName(id, job, matrix === undefined ? {} : leg, index, legCount, repository)}`,
+      );
       // A workflow of this repository: `./.github/workflows/x.yml`, or `$/...`, the same by name.
       const local = /^[.$]\/\.github\/workflows\/(.+)$/.exec(job.uses ?? "");
       if (local?.[1]) {
-        walk(
+        const span = walk(
           local[1],
           workflow,
           times * legCount,
           true,
-          sure && ran === "success",
+          always,
+          // The called workflow's jobs are named after the calling job's leg: `app / app (...)`.
+          `${legCount === 1 ? names[0] : wildcard(`${prefix}${job.name ?? id}`)} / `,
         );
+        took.set(id, span);
         continue;
       }
+      const prices = names.map((leg) => ({
+        leg,
+        ...price(file, workflow, leg),
+      }));
+      const slowest = Math.max(...prices.map((p) => p.minutes));
+      took.set(id, { most: slowest, "every push": always ? slowest : 0 });
       const started: StartedJob = {
         workflow,
         where,
         legs: times * legCount,
-        always: sure && ran === "success",
+        always,
+        names,
+        minutes: times * prices.reduce((sum, p) => sum + p.minutes, 0),
+        unpriced: [
+          ...new Set(prices.filter((p) => !p.priced).map((p) => p.leg)),
+        ],
       };
       if (!job.uses) {
         const raw = job["timeout-minutes"];
@@ -539,12 +696,42 @@ export function pullRequestJobs(
       }
       count.jobs.push(started);
     }
+    // Each job ends when its slowest `needs` has ended and it has run; the workflow, when its last
+    // job has. A job left out (skipped on every pull request) takes no time.
+    const ends = new Map<string, Span>();
+    const end = (id: string): Span => {
+      const known = ends.get(id);
+      if (known) return known;
+      ends.set(id, { most: 0, "every push": 0 });
+      const needs = [jobs[id]?.needs ?? []].flat().filter((n) => n in jobs);
+      const own = took.get(id) ?? { most: 0, "every push": 0 };
+      const span: Span = { most: own.most, "every push": own["every push"] };
+      for (const need of needs) {
+        const before = end(need);
+        span.most = Math.max(span.most, before.most + own.most);
+        span["every push"] = Math.max(
+          span["every push"],
+          before["every push"] + own["every push"],
+        );
+      }
+      ends.set(id, span);
+      return span;
+    };
+    const last: Span = { most: 0, "every push": 0 };
+    for (const id of Object.keys(jobs)) {
+      const span = end(id);
+      last.most = Math.max(last.most, span.most);
+      last["every push"] = Math.max(last["every push"], span["every push"]);
+    }
+    return last;
   };
   for (const [name, workflow] of workflows) {
     const on = triggers(workflow);
     if (!on.includes("pull_request") && !on.includes("pull_request_target"))
       continue;
-    walk(name, workflow.name ?? `.github/workflows/${name}`, 1, false, true);
+    const label = workflow.name ?? `.github/workflows/${name}`;
+    // A workflow that starts only for some paths does not start on every push.
+    count.spans[label] = walk(name, label, 1, false, !filtered(workflow), "");
   }
   return count;
 }
@@ -556,10 +743,62 @@ export function total(count: Count, workflow?: string): number {
     .reduce((sum, job) => sum + job.legs, 0);
 }
 
+/** What one push to a pull request costs, priced from the files. */
+export type Projection = {
+  "runner minutes": { most: number; "every push": number };
+  minutes: { most: number; "every push": number };
+  /** Legs with no budget of their own, priced at the slowest a job may be. */
+  unpriced: string[];
+};
+
+const round = (n: number) => Math.round(n * 10) / 10;
+
+/**
+ * A push's cost: its runner minutes, every leg of every job it can start at its job's budget, and
+ * its minutes from first job to last, its slowest workflow's slowest chain of `needs` (workflows
+ * run side by side). Queue time is not in it: a budget is a job's own minutes on its runner, which
+ * the median CI watch holds it to is taken over.
+ */
+export function project(count: Count): Projection {
+  const spans = Object.values(count.spans);
+  return {
+    "runner minutes": {
+      most: round(count.jobs.reduce((sum, job) => sum + job.minutes, 0)),
+      "every push": round(
+        count.jobs
+          .filter((job) => job.always)
+          .reduce((sum, job) => sum + job.minutes, 0),
+      ),
+    },
+    minutes: {
+      most: round(Math.max(0, ...spans.map((s) => s.most))),
+      "every push": round(Math.max(0, ...spans.map((s) => s["every push"]))),
+    },
+    unpriced: [...new Set(count.jobs.flatMap((job) => job.unpriced))].sort(),
+  };
+}
+
+/** The projection against the file's `pull request cost`: what is over, one line each. */
+export function overCost(projection: Projection, file: BudgetFile): string[] {
+  const cost = file.limits["pull request cost"];
+  if (!cost) return [];
+  const problems: string[] = [];
+  for (const measure of ["runner minutes", "minutes"] as const)
+    for (const which of ["most", "every push"] as const) {
+      const projected = projection[measure][which];
+      const allowed = cost[measure][which];
+      if (projected > allowed)
+        problems.push(
+          `A push to a pull request ${which === "most" ? "that starts every job it can" : "that changes anything"} costs ${projected} ${measure === "minutes" ? "minutes from its first job to its last" : "runner minutes"}, over the budget of ${allowed} (each leg at its job's budget in .github/ci-budgets.json).`,
+        );
+    }
+  return problems;
+}
+
 /**
  * Everything over the limits, from the workflow files and the budgets alone: the jobs a push to a
- * pull request can start, any one's time limit, any job's or run's budget, and a workflow's own
- * limits that do not say why.
+ * pull request can start, any one's time limit, what a push costs, any job's or run's budget, and a
+ * workflow's own limits that do not say why.
  */
 export function check(
   directory: string,
@@ -567,7 +806,47 @@ export function check(
   file: BudgetFile,
 ): string[] {
   const count = pullRequestJobs(directory, repository, file);
-  const problems = [...count.problems];
+  const problems = [...count.problems, ...overCost(project(count), file)];
+  const ratchet = file.limits.ratchet;
+  const cost = file.limits["pull request cost"];
+  if (cost && !cost.why?.trim())
+    problems.push(`"pull request cost" does not say why.`);
+  if (ratchet && cost)
+    for (const measure of ["runner minutes", "minutes"] as const)
+      for (const which of ["most", "every push"] as const)
+        if (
+          ratchet.next["pull request cost"][measure][which] >
+          cost[measure][which]
+        )
+          problems.push(
+            `The ratchet's next ${measure} (${which}) is over today's: a budget only comes down.`,
+          );
+  if (ratchet && !ratchet.why?.trim())
+    problems.push(`The ratchet does not say why.`);
+  for (const [workflow, next] of Object.entries(
+    ratchet?.next.workflows ?? {},
+  )) {
+    const now = file.workflows[workflow];
+    const pairs: [string, number | undefined, number | undefined][] = [
+      ["run", next.run, now?.run],
+      ["runner minutes", next["runner minutes"], now?.["runner minutes"]],
+      [
+        "pull requests run",
+        next["pull requests"]?.run,
+        now?.["pull requests"]?.run,
+      ],
+      [
+        "pull requests runner minutes",
+        next["pull requests"]?.["runner minutes"],
+        now?.["pull requests"]?.["runner minutes"],
+      ],
+    ];
+    for (const [what, after, today] of pairs)
+      if (after !== undefined && (today === undefined || after > today))
+        problems.push(
+          `The ratchet's next ${workflow} ${what} (${after}) is over today's (${today ?? "none"}): a budget only comes down.`,
+        );
+  }
   const jobs = total(count);
   if (jobs > file.limits["pull request jobs"])
     problems.push(
@@ -599,6 +878,8 @@ export type Job = {
   name: string;
   run_attempt: number;
   conclusion: string | null;
+  /** When GitHub created the job, its `needs` done: it waits for a runner from then. */
+  created_at?: string | null;
   started_at: string | null;
   completed_at: string | null;
 };
@@ -635,6 +916,16 @@ export function steady(run: Run): boolean {
   );
 }
 
+/**
+ * A run whose whole-run cost is held to a budget: a steady one, and a pull request's own. A pull
+ * request's jobs are not each held (cold caches, a partial plan), but what one push costs is the
+ * thing a pull request's author waits for and the runners bill: its median over the last pushes
+ * is held to the workflow's `pull requests` budget.
+ */
+export function timed(run: Run): boolean {
+  return steady(run) || run.event === "pull_request";
+}
+
 function minutes(from: string | null, to: string | null): number | undefined {
   if (!from || !to) return undefined;
   return (Date.parse(to) - Date.parse(from)) / 60_000;
@@ -652,7 +943,7 @@ export function median(values: number[]): number {
 export type Sample = {
   run: number;
   minutes: number;
-  where: "merge queue" | "main";
+  where: "merge queue" | "main" | "pull requests";
   at: string;
 };
 
@@ -682,13 +973,25 @@ export function writeLedger(ledger: Ledger): string {
   return `<!-- ci-budget-ledger\n${JSON.stringify(ledger)}\n-->`;
 }
 
+/** Where a timed run ran, which names its whole-run keys: `(whole run <in>)`. */
+const IN: Record<Sample["where"], string> = {
+  "merge queue": "in the merge queue",
+  main: "on main",
+  "pull requests": "on pull requests",
+};
+
 /**
- * One steady run's samples: each job's slowest shard, the one the run waited for, from the attempt
- * that passed; and the whole run, from a first attempt that passed (a re-run's span counts the wait
- * between attempts).
+ * One timed run's samples: each job's slowest shard, the one the run waited for, from the attempt
+ * that passed (a steady run's only); and the whole run's minutes and runner minutes, from a first
+ * attempt that passed (a re-run's span counts the wait between attempts).
  */
 export function samplesOf(run: Run, jobs: Job[]): Map<string, Sample> {
-  const where = run.event === "merge_group" ? "merge queue" : "main";
+  const where: Sample["where"] =
+    run.event === "merge_group"
+      ? "merge queue"
+      : run.event === "pull_request"
+        ? "pull requests"
+        : "main";
   const sample = (took: number): Sample => ({
     run: run.id,
     minutes: Math.round(took * 100) / 100,
@@ -697,7 +1000,7 @@ export function samplesOf(run: Run, jobs: Job[]): Map<string, Sample> {
   });
   const slowest = new Map<string, number>();
   for (const job of jobs) {
-    if (job.conclusion !== "success") continue;
+    if (job.conclusion !== "success" || where === "pull requests") continue;
     const took = minutes(job.started_at, job.completed_at);
     if (took === undefined) continue;
     const key = jobKey(job.name);
@@ -709,25 +1012,84 @@ export function samplesOf(run: Run, jobs: Job[]): Map<string, Sample> {
     const ran = jobs.filter(
       (j) => j.run_attempt === 1 && j.conclusion !== "skipped",
     );
-    const starts = ran.map((j) => j.started_at).filter(Boolean) as string[];
-    const ends = ran.map((j) => j.completed_at).filter(Boolean) as string[];
-    if (starts.length && ends.length) {
-      const took = minutes(
-        starts.reduce((a, b) => (a < b ? a : b)),
-        ends.reduce((a, b) => (a > b ? a : b)),
-      );
-      // Main's runs and the merge queue's run different jobs (main's only build what the queue
-      // did not), so each is a run of its own shape, with its own median.
-      if (took !== undefined)
-        samples.set(
-          run.event === "merge_group"
-            ? "(whole run in the merge queue)"
-            : "(whole run on main)",
-          sample(took),
-        );
-    }
+    // Main's runs, the merge queue's and pull requests' run different jobs (main's only build what
+    // the queue did not, a pull request's only what its change needs), so each is a run of its own
+    // shape, with its own median.
+    const { busy, runner } = runMinutes(ran);
+    if (busy > 0) samples.set(`(whole run ${IN[where]})`, sample(busy));
+    if (runner > 0)
+      samples.set(`(runner minutes ${IN[where]})`, sample(runner));
   }
   return samples;
+}
+
+/** How close a job's creation must follow another's end to be the one it waited for. */
+const READY_WITHIN_MS = 5_000;
+
+/**
+ * A run's two costs, neither counting any wait for a runner. GitHub creates a job when the jobs it
+ * needs have ended (`created_at`) and starts it when a runner picks it up (`started_at`): the time
+ * between is queue, which `timeout-minutes` does not count either. `runner` is every job's minutes
+ * on its runner, added up. `busy` is the run's minutes from first job to last as they would have
+ * been with a runner always free: each job's queue is taken out of it and of every job after it in
+ * its chain (the job whose end it was created at, and so on back). A job read without `created_at`
+ * counts as having waited for nothing.
+ */
+export function runMinutes(jobs: Job[]): { busy: number; runner: number } {
+  type Timed = { created: number; started: number; completed: number };
+  const timed: Timed[] = jobs
+    .filter((j) => j.started_at && j.completed_at)
+    .map((j) => {
+      const started = Date.parse(j.started_at as string);
+      const created = j.created_at ? Date.parse(j.created_at) : started;
+      return {
+        created: Math.min(created, started),
+        started,
+        completed: Date.parse(j.completed_at as string),
+      };
+    })
+    .filter((j) => j.completed >= j.started)
+    .sort((a, b) => a.created - b.created || a.started - b.started);
+  if (!timed.length) return { busy: 0, runner: 0 };
+  const runner = timed.reduce((sum, j) => sum + (j.completed - j.started), 0);
+  // The queue each job's end carries: its own, and that of the job it waited for.
+  const carried = new Map<Timed, number>();
+  for (const job of timed) {
+    let before: Timed | undefined;
+    for (const other of timed)
+      if (
+        other !== job &&
+        carried.has(other) &&
+        other.completed <= job.created + READY_WITHIN_MS &&
+        (!before || other.completed > before.completed)
+      )
+        before = other;
+    carried.set(
+      job,
+      (before ? (carried.get(before) ?? 0) : 0) + (job.started - job.created),
+    );
+  }
+  const first = Math.min(...timed.map((j) => j.created));
+  const last = Math.max(
+    ...timed.map((j) => j.completed - (carried.get(j) ?? 0)),
+  );
+  return { busy: (last - first) / 60_000, runner: runner / 60_000 };
+}
+
+/** The budget a ledger key is held to: a job's, the whole run's, or the run's runner minutes. */
+export function allowedFor(
+  budget: WorkflowBudget | undefined,
+  key: string,
+): number | undefined {
+  if (!budget) return undefined;
+  const pull = key.endsWith(` ${IN["pull requests"]})`);
+  if (key.startsWith("(whole run"))
+    return pull ? budget["pull requests"]?.run : budget.run;
+  if (key.startsWith("(runner minutes"))
+    return pull
+      ? budget["pull requests"]?.["runner minutes"]
+      : budget["runner minutes"];
+  return budgetFor(budget.jobs, key);
 }
 
 /**
@@ -768,9 +1130,7 @@ export function measureLedger(
   if (!budget) return [];
   const measured: Measured[] = [];
   for (const [job, list] of Object.entries(ledger.jobs)) {
-    const allowed = job.startsWith("(whole run")
-      ? budget.run
-      : budgetFor(budget.jobs, job);
+    const allowed = allowedFor(budget, job);
     if (allowed === undefined || list.length < FEWEST) continue;
     measured.push({
       job,
@@ -789,7 +1149,7 @@ export function measure(
   budgets: Budgets,
 ): Measured[] {
   const ledger = recorded
-    .filter(({ run }) => run.name === workflow && steady(run))
+    .filter(({ run }) => run.name === workflow && timed(run))
     .sort((a, b) => a.run.created_at.localeCompare(b.run.created_at))
     .reduce<Ledger>((so, { run, jobs }) => fold(so, run, jobs), { jobs: {} });
   return measureLedger(workflow, ledger, budgets);
@@ -801,7 +1161,10 @@ export function measure(
  */
 export function warm(ledger: Ledger): boolean {
   return Object.entries(ledger.jobs).some(
-    ([key, list]) => key.startsWith("(whole run") && list.length >= FEWEST,
+    ([key, list]) =>
+      key.startsWith("(whole run") &&
+      !key.endsWith(` ${IN["pull requests"]})`) &&
+      list.length >= FEWEST,
   );
 }
 
@@ -814,4 +1177,34 @@ export function overBudget(measured: Measured[]): Measured[] {
 export function started(jobs: Job[]): number {
   return jobs.filter((j) => j.run_attempt === 1 && j.conclusion !== "skipped")
     .length;
+}
+
+/**
+ * `bun scripts/ci-budget.ts`: the pull request's own check of the budget, from its files alone
+ * (no API request, so it costs no one's rate limit): what a push costs and every limit it is over.
+ * Exits 1 when anything is over.
+ */
+if (import.meta.main) {
+  const root = join(import.meta.dir, "..");
+  const repository = process.env.GITHUB_REPOSITORY || "CopilotKit/OpenBot";
+  const file = readBudgets(root);
+  const directory = join(root, ".github/workflows");
+  const count = pullRequestJobs(directory, repository, file);
+  const cost = project(count);
+  const allowed = file.limits["pull request cost"];
+  console.log(
+    `A push to a pull request can start ${total(count)} jobs (budget ${file.limits["pull request jobs"]}).`,
+  );
+  for (const measure of ["runner minutes", "minutes"] as const)
+    console.log(
+      `${measure === "minutes" ? "Minutes, first job to last" : "Runner minutes"}: ${cost[measure].most} when it starts every job it can (budget ${allowed?.[measure].most ?? "none"}), ${cost[measure]["every push"]} on every push (budget ${allowed?.[measure]["every push"] ?? "none"}).`,
+    );
+  if (cost.unpriced.length)
+    console.log(
+      `Priced at the slowest a job may be, having no budget of their own: ${cost.unpriced.join(", ")}.`,
+    );
+  const problems = check(directory, repository, file);
+  for (const problem of problems)
+    console.log(`::error title=CI budget::${problem}`);
+  process.exit(problems.length ? 1 : 0);
 }

@@ -520,7 +520,7 @@ test("Only tell you for a Bot that reports to the Chief of Staff looks on its sc
   await user.type(await view.findByLabelText("What to do"), "Watch my inbox");
   await choose(view, user, "It should", "Only tell you");
   const change = await view.findByRole("button", { name: "Change" });
-  expect(change.getAttribute("href")).toBe("/settings/chief-of-staff");
+  expect(change.getAttribute("href")).toBe("/chief-of-staff/settings/schedule");
   expect(view.queryByRole("combobox", { name: "How often" })).toBeNull();
   await user.click(view.getByRole("button", { name: "Create routine" }));
   await waitFor(() => expect(writes()).not.toHaveLength(0));

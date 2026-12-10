@@ -1396,6 +1396,13 @@ components:
             step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a
             server older than it, where an app holds such a message until the
             turn ends and sends it then.
+        eventWakeUps:
+          type: boolean
+          description: >-
+            Whether an event from an app can wake a Bot's check-in
+            (createEventWakeUp and the rest of the Event wake-ups tag).
+            Absent from a server older than it, where a check-in only looks
+            on its schedule and an app offers no event wake-ups.
         auditSearch:
           type: boolean
           description: >-
@@ -1827,7 +1834,12 @@ components:
           type: integer
           minimum: 1
           maximum: 1440
-          description: How many check-ins each Bot may run for one person in a day.
+          description: >-
+            Looks per person per day: how many times, over any 24 hours, each
+            person's Chief of Staff, and each Bot on its own schedule, may look
+            for them. A Chief of Staff's round counts once, with every Bot that
+            looks on its schedule. Run now has as many again, so it never uses
+            a scheduled look.
         modelSelection:
           type: boolean
           deprecated: true

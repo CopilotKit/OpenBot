@@ -190,7 +190,7 @@ test("the answer another model gave after a refusal has OpenBot's note above it,
     view.getByRole("note", { name: "Note from OpenBot" }),
   );
   expect(note.textContent).toBe(NOTE);
-  expect(note.getAttribute("data-slot")).toBe("model-fallback");
+  expect(note.getAttribute("data-row")).toBe("model-fallback");
   // Above the answer, not under it.
   const answer = await waitFor(() =>
     view.getByText("Here is the port check script."),

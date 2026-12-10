@@ -1,10 +1,16 @@
-import { Redirect, useLocalSearchParams } from "expo-router";
+import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
 import { TextArea } from "heroui-native/text-area";
 import { TextField } from "heroui-native/text-field";
 import { type ReactNode, useEffect, useState } from "react";
-import { View } from "react-native";
-import { type ApprovalInbox, ME, ORGANIZATION_ID } from "../src/api";
+import { Pressable, View } from "react-native";
+import {
+  type ApprovalInbox,
+  type CheckInItem,
+  ME,
+  ORGANIZATION_ID,
+  type Task,
+} from "../src/api";
 import {
   decideApproval,
   respondToQuestion,
@@ -20,11 +26,12 @@ import {
   type PhoneDecision,
 } from "../src/approval-words";
 import { authClient } from "../src/auth";
-import { ItemRow, TaskRow } from "../src/check-ins";
+import { SwipeItemRow, TaskRow } from "../src/check-ins";
 import {
   BotOrb,
   cn,
   EmptyState,
+  Icon,
   ListRow,
   Notice,
   Refresh,
@@ -33,46 +40,94 @@ import {
   ScreenList,
   Text,
   Toggle,
+  UndoBar,
 } from "../src/components";
-import { IconBell } from "../src/icons";
+import { Badge } from "../src/gallery/frame";
+import {
+  IconBell,
+  IconChevronDown,
+  IconChevronRight,
+  IconListCheck,
+} from "../src/icons";
 import { pushTurnedOn, registerPush } from "../src/notifications";
 import { queries } from "../src/queries";
-import { useAction } from "../src/use-action";
+import {
+  NOTHING_NEEDS_YOU,
+  sectionHeading,
+  type TaskEntry,
+  type TaskSection,
+} from "../src/task-list";
 import { useLoad } from "../src/use-load";
+import { usePendingHides } from "../src/use-pending-hides";
 import { usePull } from "../src/use-pull";
+import { useTaskList } from "../src/use-task-list";
 
-/** The name over one kind of what waits, on the line the rows' words start on. */
-function Kind({ children }: { children: string }) {
-  return (
+/** The heading over one part of the list, with how many are in it, on the line the rows' words start on. */
+function Heading({
+  text,
+  folded,
+  onPress,
+}: {
+  text: string;
+  /** Done folds: pressed, it opens or closes. */
+  folded?: boolean;
+  onPress?: () => void;
+}) {
+  const words = (
     <Text
       variant="caption"
       tone="muted"
       accessibilityRole="header"
-      className="px-4 pt-6 pb-1 font-medium"
+      className="font-medium"
     >
-      {children}
+      {text}
     </Text>
+  );
+  if (!onPress) return <View className="px-4 pt-6 pb-1">{words}</View>;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded: !folded }}
+      accessibilityLabel={text}
+      onPress={onPress}
+      className="flex-row items-center gap-1 px-4 pt-6 pb-1 active:opacity-60"
+    >
+      {words}
+      <Icon
+        icon={folded ? IconChevronRight : IconChevronDown}
+        size={14}
+        color="accent-muted"
+      />
+    </Pressable>
   );
 }
 
 /**
- * Notifications: everything that waits on the person, and the switch that has this phone told. The switch is the
- * first row while this phone isn't told, and goes once it is: it is there to be turned on, and a phone turns its
- * notifications off in its own settings. Under it, by kind: what the person's Bots want to do and asked first about, each with only
- * the answers the server takes, and the questions they asked; what the Bots' check-ins found that the person
- * hasn't started or hidden; and the tasks started from those that wait on the person. Each is a row like a
- * chat's, under its Bot's orb. A notification opens it, at the approval or question it is about, which is
- * ringed. It was two places, the approval inbox and the Needs you tab.
+ * Tasks, the tab: everything that waits on the person and everything their Bots are doing for them, as the web app's
+ * Tasks tab lists it and Claude Duet's Tasks does (src/task-list.ts): Needs you (Now first), Being handled, and Done
+ * (today's, folded). Needs you holds what Bots asked to approve, each with only the answers the server takes; the
+ * questions they asked; what proactivity raised, each a card that swipes right to Work on it and left to hide it (with
+ * Undo), and keeps Useful and Not useful; and the tasks that wait on the person. Each is a row like a chat's, under its
+ * Bot's orb.
+ *
+ * The switch that has this phone told is the first row while it isn't, and goes once it is. A notification opens this
+ * tab at what it is about, ringed: an approval (`requestId`) or an item (`itemId`). It was Notifications, and before
+ * that the approval inbox and the Needs you tab.
  */
-export default function ApprovalsScreen() {
-  const { requestId } = useLocalSearchParams<{ requestId?: string }>();
+export default function TasksScreen() {
+  const { requestId, itemId } = useLocalSearchParams<{
+    requestId?: string;
+    itemId?: string;
+  }>();
   const { data: session, isPending } = authClient.useSession();
+  const signedIn = Boolean(session);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
   // Undefined until this phone has said, so the switch doesn't show for a moment on a phone that is told.
   const [pushOn, setPushOn] = useState<boolean>();
   const [turningOn, setTurningOn] = useState(false);
+  const [doneOpen, setDoneOpen] = useState(false);
   // Said as it is on this phone, not as it was before the app last started.
   useEffect(() => {
     void pushTurnedOn()
@@ -94,25 +149,28 @@ export default function ApprovalsScreen() {
       )
       .finally(() => setTurningOn(false));
   }
-  // The same reads as the tab's badge (../src/waiting-count.ts), so the two always agree: read again when the
-  // socket says what waits on the person changed, and on a pull.
-  const inbox = useLoad(queries.approvalInbox(), Boolean(session));
-  const action = useAction();
-  const items = useLoad(queries.checkIns(), Boolean(session));
-  const tasks = useLoad(queries.waitingTasks(), Boolean(session));
-  const pull = usePull(inbox.refresh, items.refresh, tasks.refresh);
+  // The same reads as the tab's badge (../src/waiting-count.ts), so the two always agree.
+  const tasks = useTaskList(signedIn);
+  const pull = usePull(...tasks.refreshes);
   // Each Bot by its name: the list carries only its id.
-  const bots = useLoad(queries.bots(), Boolean(session));
+  const bots = useLoad(queries.bots(), signedIn);
   const botName = (id: string) => bots.data?.find((bot) => bot.id === id)?.name;
   const botSeed = (id: string) =>
     bots.data?.find((bot) => bot.id === id)?.avatarSeed || id;
+
+  // An item swiped away is gone from the list at once, and sent once Undo has gone (../src/pending-hide.ts).
+  const { hides, waiting, hidden } = usePendingHides(
+    tasks.items.data?.map((item) => item.id),
+    setError,
+  );
   if (!session && !isPending) return <Redirect href="/" />;
+
   async function decide(id: string, decision: PhoneDecision) {
     setBusy(id);
     setError("");
     try {
       await decideApproval(ORGANIZATION_ID, ME, id, { decision });
-      await inbox.refresh();
+      await tasks.inbox.refresh();
     } catch (failure) {
       setError(
         failure instanceof Error
@@ -130,7 +188,7 @@ export default function ApprovalsScreen() {
       await respondToQuestion(ORGANIZATION_ID, ME, id, {
         response: answers[id] ?? "",
       });
-      await inbox.refresh();
+      await tasks.inbox.refresh();
     } catch (failure) {
       setError(
         failure instanceof Error
@@ -141,59 +199,281 @@ export default function ApprovalsScreen() {
       setBusy("");
     }
   }
-  const pending = inbox.data?.requests.filter(
-    (request) => request.status === "pending",
-  );
-  const questions = inbox.data?.questions ?? [];
-  const found = items.data ?? [];
-  const waiting = tasks.data ?? [];
-  const asked = (pending?.length ?? 0) + questions.length;
-  const read = Boolean(inbox.data && items.data && tasks.data);
-  const empty = read && !asked && !found.length && !waiting.length;
-  const problem =
-    error ||
-    action.error ||
-    inbox.error ||
-    items.error ||
-    tasks.error ||
-    undefined;
+
+  const list = tasks.list;
+  const shown = (section: TaskSection) =>
+    (list?.[section] ?? []).filter(
+      (entry) =>
+        !(
+          (entry.kind === "item" && hidden.has(entry.record.id)) ||
+          (entry.kind === "listed" &&
+            entry.record.kind === "item" &&
+            hidden.has(entry.record.sourceId))
+        ),
+    );
+  const needsYou = shown("needs_you");
+  const handled = shown("being_handled");
+  const done = shown("done");
+  const empty =
+    Boolean(list) && !needsYou.length && !handled.length && !done.length;
+  const problem = error || tasks.error || undefined;
+
   /*
-   * Everything that waits, in its order, as one virtualized list: only the rows near the screen are drawn, however
-   * many check-in items wait.
+   * Everything, in its order, as one virtualized list: only the rows near the screen are drawn, however many wait.
+   * Needs you's heading shows once anything else does, so the person sees it is empty rather than missing.
    */
-  const entries: Entry[] = [
-    ...(asked
-      ? [{ kind: "heading" as const, key: "h:asked", text: KIND_ASKED }]
-      : []),
-    ...(pending ?? []).map((request, index) => ({
-      kind: "approval" as const,
-      key: `a:${request.id}`,
-      request,
-      first: index === 0,
-    })),
-    ...questions.map((question, index) => ({
-      kind: "question" as const,
-      key: `q:${question.id}`,
-      question,
-      first: !pending?.length && index === 0,
-    })),
-    ...(found.length
-      ? [{ kind: "heading" as const, key: "h:found", text: KIND_FOUND }]
-      : []),
-    ...found.map((item) => ({
-      kind: "item" as const,
-      key: `i:${item.id}`,
-      item,
-    })),
-    ...(waiting.length
-      ? [{ kind: "heading" as const, key: "h:tasks", text: KIND_TASKS }]
-      : []),
-    ...waiting.map((task) => ({
-      kind: "task" as const,
-      key: `t:${task.id}`,
-      task,
-    })),
-  ];
+  const rows: Row[] = empty
+    ? []
+    : [
+        {
+          kind: "heading",
+          key: "h:needs_you",
+          text: sectionHeading("needs_you", needsYou.length),
+        },
+        ...(needsYou.length
+          ? needsYou.map((entry, index) => ({
+              kind: "entry" as const,
+              key: entry.key,
+              entry,
+              first: index === 0,
+            }))
+          : [{ kind: "none" as const, key: "none:needs_you" }]),
+        ...(handled.length
+          ? [
+              {
+                kind: "heading" as const,
+                key: "h:being_handled",
+                text: sectionHeading("being_handled", handled.length),
+              },
+              ...handled.map((entry, index) => ({
+                kind: "entry" as const,
+                key: entry.key,
+                entry,
+                first: index === 0,
+              })),
+            ]
+          : []),
+        ...(done.length
+          ? [
+              {
+                kind: "heading" as const,
+                key: "h:done",
+                text: sectionHeading("done", done.length),
+                fold: true,
+              },
+              ...(doneOpen
+                ? done.map((entry, index) => ({
+                    kind: "entry" as const,
+                    key: entry.key,
+                    entry,
+                    first: index === 0,
+                  }))
+                : []),
+            ]
+          : []),
+      ];
+
+  const renderEntry = (entry: TaskEntry, first: boolean) => {
+    if (entry.kind === "approval") {
+      const request = entry.record as Approval;
+      // In the web card's words: what the Bot wants to do, why it asks, and what would change.
+      const change = approvalChange(
+        request.action.target,
+        request.action.toolRef,
+      );
+      const details = change ? [] : approvalDetails(request.action.args);
+      const choices = approvalChoices(request.action);
+      // Allow once and Deny side by side (I did it myself and Don't do it for a hand-off); the standing answers,
+      // when the server takes them, quieter under them.
+      const lasting = (choice: PhoneDecision) =>
+        choice === "allow_always" || choice === "allow_conversation";
+      const main = choices.filter((choice) => !lasting(choice));
+      const standing = choices.filter(lasting);
+      const name = botName(request.action.botId);
+      return (
+        <Item
+          first={first}
+          highlighted={request.id === requestId}
+          seed={botSeed(request.action.botId)}
+          name={name ?? "Bot"}
+        >
+          {entry.speed === "now" ? <NowMark /> : null}
+          <Text variant="label">{approvalTitle(request.action, name)}</Text>
+          {approvalCaption(request.action) ? (
+            <Text tone="muted" className="text-sm leading-5">
+              {approvalCaption(request.action)}
+            </Text>
+          ) : null}
+          {change ? <ChangeRows change={change} /> : null}
+          {details.length > 0 ? (
+            <View className="mt-1 gap-1.5">
+              {details.map((line) => (
+                <View key={line.label} className="flex-row gap-3">
+                  <Text tone="muted" className="w-20 text-sm leading-5">
+                    {line.label}
+                  </Text>
+                  <Text className="flex-1 text-sm leading-5">{line.value}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+          {/* Only the answers the server takes: no "Always allow" where it always asks. */}
+          <View className="mt-2 flex-row gap-2">
+            {main.map((choice) => (
+              <Button
+                key={choice}
+                size="sm"
+                className="flex-1"
+                variant={choice === "deny" ? "secondary" : "primary"}
+                isDisabled={Boolean(busy)}
+                onPress={() => {
+                  void decide(request.id, choice);
+                }}
+              >
+                {decisionLabel(request.action, choice)}
+              </Button>
+            ))}
+          </View>
+          {standing.map((choice) => (
+            <Button
+              key={choice}
+              size="sm"
+              variant="ghost"
+              isDisabled={Boolean(busy)}
+              onPress={() => {
+                void decide(request.id, choice);
+              }}
+            >
+              {decisionLabel(request.action, choice)}
+            </Button>
+          ))}
+        </Item>
+      );
+    }
+    if (entry.kind === "question") {
+      const question = entry.record as Question;
+      return (
+        <Item
+          first={first}
+          highlighted={question.id === requestId}
+          seed={botSeed(question.botId)}
+          name={botName(question.botId) ?? "Bot"}
+        >
+          {entry.speed === "now" ? <NowMark /> : null}
+          <Text variant="caption" tone="muted">
+            {botName(question.botId) ?? "A Bot"} asks
+          </Text>
+          <Text variant="label">{question.question}</Text>
+          {question.why ? (
+            <Text tone="muted" className="text-sm leading-5">
+              {question.why}
+            </Text>
+          ) : null}
+          <View className="mt-2 gap-2">
+            <TextField>
+              <TextArea
+                accessibilityLabel="Your answer"
+                placeholder="Your answer"
+                value={answers[question.id] ?? ""}
+                onChangeText={(answer) =>
+                  setAnswers((current) => ({
+                    ...current,
+                    [question.id]: answer,
+                  }))
+                }
+              />
+            </TextField>
+            <Button
+              size="sm"
+              className="self-end"
+              isDisabled={Boolean(busy) || !answers[question.id]?.trim()}
+              onPress={() => {
+                void respond(question.id);
+              }}
+            >
+              {busy === question.id ? "Sending…" : "Send answer"}
+            </Button>
+          </View>
+        </Item>
+      );
+    }
+    if (entry.kind === "item") {
+      const item = entry.record as CheckInItem;
+      return (
+        <View>
+          {first ? null : <View className="ml-17 h-px bg-border" />}
+          <View
+            className={cn(
+              item.id === itemId &&
+                "mx-2 overflow-hidden rounded-lg border-2 border-focus",
+            )}
+          >
+            <SwipeItemRow
+              item={item}
+              botName={botName(item.botId) ?? "A Bot"}
+              seed={botSeed(item.botId)}
+              seedOf={botSeed}
+              now={entry.speed === "now"}
+              onHide={() => hides.hide({ id: item.id, title: item.title })}
+            />
+          </View>
+        </View>
+      );
+    }
+    if (entry.kind === "listed") {
+      // One the server lists that this phone holds no record of (a stalled hand-off, or a kind newer than this app):
+      // its own words, under the Bot that holds it, and the way to where it is worked on.
+      const said = entry.record;
+      const holder = said.bots?.[0];
+      const conversationId = said.conversationId;
+      return (
+        <Item
+          first={first}
+          highlighted={said.sourceId === itemId}
+          seed={holder?.avatarSeed || holder?.id || said.sourceId}
+          name={holder?.name ?? "Bot"}
+        >
+          {entry.speed === "now" ? <NowMark /> : null}
+          <Text variant="label">{said.title}</Text>
+          {said.detail ? (
+            <Text tone="muted" className="text-sm leading-5">
+              {said.detail}
+            </Text>
+          ) : null}
+          {conversationId ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="mt-2 self-start"
+              onPress={() =>
+                router.push({
+                  pathname: "/conversation",
+                  params: {
+                    channelId: conversationId,
+                    ...(holder ? { agentId: holder.id } : {}),
+                  },
+                })
+              }
+            >
+              Open
+            </Button>
+          ) : null}
+        </Item>
+      );
+    }
+    const task = entry.record as Task;
+    return (
+      <View>
+        {first ? null : <View className="ml-17 h-px bg-border" />}
+        <TaskRow
+          task={task}
+          botName={botName(task.botId) ?? "A Bot"}
+          seed={botSeed(task.botId)}
+        />
+      </View>
+    );
+  };
+
   return (
     <Screen>
       {/* Rows run the width of the screen, as the Chats and Bots lists do. */}
@@ -201,14 +481,14 @@ export default function ApprovalsScreen() {
         keyboardAware
         className="flex-1"
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerClassName="pt-2 pb-12"
+        contentContainerClassName="pt-2 pb-24"
         refreshControl={
           <Refresh refreshing={pull.refreshing} onRefresh={pull.onRefresh} />
         }
-        data={entries}
-        keyExtractor={(entry) => entry.key}
-        // Typed answers and the decision on its way redraw the rows they belong to.
-        extraData={`${busy}:${action.busy}:${JSON.stringify(answers)}:${bots.updatedAt}`}
+        data={rows}
+        keyExtractor={(row) => row.key}
+        // Typed answers, the decision on its way and a hide waiting redraw the rows they belong to.
+        extraData={`${busy}:${JSON.stringify(answers)}:${bots.updatedAt}:${[...hidden].join(",")}:${doneOpen}`}
         ListHeaderComponent={
           problem || pushOn === false ? (
             <View>
@@ -239,180 +519,55 @@ export default function ApprovalsScreen() {
         ListEmptyComponent={
           empty ? (
             <EmptyState
-              icon={IconBell}
-              title="Nothing needs you"
-              description="When a Bot asks you something or finds something for you, it shows up here."
+              icon={IconListCheck}
+              title={NOTHING_NEEDS_YOU}
+              description="When a Bot asks you something, finds something for you or works on something, it shows up here."
             />
           ) : undefined
         }
-        renderItem={({ item: entry }) => {
-          if (entry.kind === "heading") return <Kind>{entry.text}</Kind>;
-          if (entry.kind === "approval") {
-            const { request, first: firstOne } = entry;
-            // In the web card's words: what the Bot wants to do, why it asks, and what would change.
-            const change = approvalChange(
-              request.action.target,
-              request.action.toolRef,
-            );
-            const details = change ? [] : approvalDetails(request.action.args);
-            const choices = approvalChoices(request.action);
-            // Allow once and Deny side by side (I did it myself and Don't do it for a hand-off); the standing answers,
-            // when the server takes them, quieter under them.
-            const lasting = (choice: PhoneDecision) =>
-              choice === "allow_always" || choice === "allow_conversation";
-            const main = choices.filter((choice) => !lasting(choice));
-            const standing = choices.filter(lasting);
-            const name = botName(request.action.botId);
-            return (
-              <Item
-                first={firstOne}
-                highlighted={request.id === requestId}
-                seed={botSeed(request.action.botId)}
-                name={name ?? "Bot"}
-              >
-                <Text variant="label">
-                  {approvalTitle(request.action, name)}
-                </Text>
-                {approvalCaption(request.action) ? (
-                  <Text tone="muted" className="text-sm leading-5">
-                    {approvalCaption(request.action)}
-                  </Text>
-                ) : null}
-                {change ? <ChangeRows change={change} /> : null}
-                {details.length > 0 ? (
-                  <View className="mt-1 gap-1.5">
-                    {details.map((line) => (
-                      <View key={line.label} className="flex-row gap-3">
-                        <Text tone="muted" className="w-20 text-sm leading-5">
-                          {line.label}
-                        </Text>
-                        <Text className="flex-1 text-sm leading-5">
-                          {line.value}
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
-                ) : null}
-                {/* Only the answers the server takes: no "Always allow" where it always asks. */}
-                <View className="mt-2 flex-row gap-2">
-                  {main.map((choice) => (
-                    <Button
-                      key={choice}
-                      size="sm"
-                      className="flex-1"
-                      variant={choice === "deny" ? "secondary" : "primary"}
-                      isDisabled={Boolean(busy)}
-                      onPress={() => {
-                        void decide(request.id, choice);
-                      }}
-                    >
-                      {decisionLabel(request.action, choice)}
-                    </Button>
-                  ))}
-                </View>
-                {standing.map((choice) => (
-                  <Button
-                    key={choice}
-                    size="sm"
-                    variant="ghost"
-                    isDisabled={Boolean(busy)}
-                    onPress={() => {
-                      void decide(request.id, choice);
-                    }}
-                  >
-                    {decisionLabel(request.action, choice)}
-                  </Button>
-                ))}
-              </Item>
-            );
-          }
-          if (entry.kind === "question") {
-            const { question, first: firstOne } = entry;
-            return (
-              <Item
-                first={firstOne}
-                highlighted={question.id === requestId}
-                seed={botSeed(question.botId)}
-                name={botName(question.botId) ?? "Bot"}
-              >
-                <Text variant="caption" tone="muted">
-                  {botName(question.botId) ?? "A Bot"} asks
-                </Text>
-                <Text variant="label">{question.question}</Text>
-                {question.why ? (
-                  <Text tone="muted" className="text-sm leading-5">
-                    {question.why}
-                  </Text>
-                ) : null}
-                <View className="mt-2 gap-2">
-                  <TextField>
-                    <TextArea
-                      accessibilityLabel="Your answer"
-                      placeholder="Your answer"
-                      value={answers[question.id] ?? ""}
-                      onChangeText={(answer) =>
-                        setAnswers((current) => ({
-                          ...current,
-                          [question.id]: answer,
-                        }))
-                      }
-                    />
-                  </TextField>
-                  <Button
-                    size="sm"
-                    className="self-end"
-                    isDisabled={Boolean(busy) || !answers[question.id]?.trim()}
-                    onPress={() => {
-                      void respond(question.id);
-                    }}
-                  >
-                    {busy === question.id ? "Sending…" : "Send answer"}
-                  </Button>
-                </View>
-              </Item>
-            );
-          }
-          if (entry.kind === "item") {
-            const { item } = entry;
-            return (
-              <ItemRow
-                item={item}
-                botName={botName(item.botId) ?? "A Bot"}
-                seed={botSeed(item.botId)}
-                seedOf={botSeed}
+        renderItem={({ item: row }) => {
+          if (row.kind === "heading")
+            return row.fold ? (
+              <Heading
+                text={row.text}
+                folded={!doneOpen}
+                onPress={() => setDoneOpen((open) => !open)}
               />
+            ) : (
+              <Heading text={row.text} />
             );
-          }
-          const { task } = entry;
-          return (
-            <TaskRow
-              task={task}
-              botName={botName(task.botId) ?? "A Bot"}
-              seed={botSeed(task.botId)}
-            />
-          );
+          if (row.kind === "none")
+            return (
+              <Text tone="muted" className="px-4 py-3 text-sm">
+                {NOTHING_NEEDS_YOU}.
+              </Text>
+            );
+          return renderEntry(row.entry, row.first);
         }}
       />
+      {waiting ? (
+        <UndoBar
+          message={`Hidden: ${waiting.title}`}
+          onUndo={() => hides.undo()}
+        />
+      ) : null}
     </Screen>
   );
 }
 
-const KIND_ASKED = "Approvals and questions";
-const KIND_FOUND = "From proactivity";
-const KIND_TASKS = "Tasks";
-
 type Approval = NonNullable<ApprovalInbox["requests"]>[number];
 type Question = ApprovalInbox["questions"][number];
-type CheckInItem = Parameters<typeof ItemRow>[0]["item"];
-type WaitingTask = Parameters<typeof TaskRow>[0]["task"];
 
-/** One row of what waits on the person, in the order the screen shows them. */
-type Entry =
-  | { kind: "heading"; key: string; text: string }
-  | { kind: "approval"; key: string; request: Approval; first: boolean }
-  | { kind: "question"; key: string; question: Question; first: boolean }
-  | { kind: "item"; key: string; item: CheckInItem }
-  | { kind: "task"; key: string; task: WaitingTask };
+/** One row of the list, in the order the screen shows them. */
+type Row =
+  | { kind: "heading"; key: string; text: string; fold?: boolean }
+  | { kind: "none"; key: string }
+  | { kind: "entry"; key: string; entry: TaskEntry; first: boolean };
+
+/** It can't wait for the morning brief: the mark over an approval or a question the server says is Now, as an item's. */
+function NowMark() {
+  return <Badge tone="caution">Now</Badge>;
+}
 
 /**
  * One approval or question, as a chat's row: the Bot's orb, and what it asks beside it. A hairline

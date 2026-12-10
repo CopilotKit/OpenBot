@@ -7,6 +7,7 @@ import {
   type Icon,
   IconArrowsExchange,
   IconBrainFilled,
+  IconCompassFilled,
   IconLayoutCollageFilled,
   IconLogout,
 } from "@/components/icons";
@@ -56,6 +57,7 @@ import {
 import { COMPUTER_SECTION } from "@/lib/settings/computer-sections";
 import { BotsNavBadge } from "../bot-profile/attention";
 import { RecordingDot, useLiveRecording } from "../browser/browser-nav-item";
+import { ChiefOfStaffNavBadge } from "../chief-of-staff/needs-you-count";
 import { navigationRender } from "../edition/team-features-dialog";
 import {
   AccountMenu,
@@ -69,8 +71,8 @@ import { useSignOut } from "./use-sign-out";
 
 /**
  * Each section's faces on the strip. Five are the design's own drawings, an outline and a filled
- * face for the open one (components/icons/strip.tsx). Memory and Artifacts keep the icon the menu
- * gives them, and fill it the same way while open. Every section has a filled face to open to
+ * face for the open one (components/icons/strip.tsx). The Chief of Staff, Memory and Artifacts keep
+ * the icon the menu gives them, and fill it the same way while open. Every section has a filled face to open to
  * (tests/strip-faces.test.tsx).
  */
 export const STRIP_FACES: Partial<
@@ -80,6 +82,7 @@ export const STRIP_FACES: Partial<
     icon: IconStripConversations,
     openIcon: IconStripConversationsOpen,
   },
+  "chief-of-staff": { openIcon: IconCompassFilled },
   bots: { icon: IconStripBots, openIcon: IconStripBotsOpen },
   routines: { icon: IconStripRoutines, openIcon: IconStripRoutinesOpen },
   memory: { openIcon: IconBrainFilled },
@@ -176,7 +179,14 @@ function PageItem({ item }: { item: NavigationLink }) {
       active={section === item.id}
       // Kept open for a page no section owns, it is not that page: shown open, not said current.
       aria-current={page === item.id ? "page" : undefined}
-      end={recordingHere ? <RecordingDot {...recordingHere} /> : null}
+      end={
+        // The Chief of Staff carries the count of what is under its Needs you, as Bots does.
+        item.id === "chief-of-staff" ? (
+          <ChiefOfStaffNavBadge onIcon />
+        ) : recordingHere ? (
+          <RecordingDot {...recordingHere} />
+        ) : null
+      }
       icon={STRIP_FACES[item.id]?.icon ?? item.icon}
       label={item.label}
       openIcon={STRIP_FACES[item.id]?.openIcon}
