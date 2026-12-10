@@ -38,10 +38,7 @@ export function scheduleWords(
  * right now" — which is also what a run stuck open after repeated dispatch failures looks like from
  * here. Neither is a failure, so neither gets the destructive tone; only `status: "failed"` does.
  */
-export function lastRunLabel(
-  lastRun: RoutineRecord["lastRun"],
-  now: Date = new Date(),
-): {
+export function lastRunLabel(lastRun: RoutineRecord["lastRun"]): {
   text: string;
   className: string;
 } {
@@ -49,7 +46,7 @@ export function lastRunLabel(
     return { text: "Hasn't run yet", className: "text-muted-foreground" };
   if (lastRun.status === null)
     return { text: "Running now", className: "text-muted-foreground" };
-  const when = lastRun.at ? relativeTime(lastRun.at, now) : "recently";
+  const when = lastRun.at ? relativeTime(lastRun.at) : "recently";
   if (lastRun.status === "failed")
     return { text: `Failed ${when}`, className: "text-destructive" };
   if (lastRun.status === "skipped")
@@ -63,19 +60,4 @@ export function lastRunLabel(
   // success: the contract typing makes a fourth outcome a build-time error, and this is the runtime
   // fallback if that ever slips through.
   return { text: `Finished ${when}`, className: "text-muted-foreground" };
-}
-
-/**
- * What deleting a goal takes with it, as its page and its card on Routines ask. The server deletes
- * the routines that run it too; when they couldn't be read, the sentence says so without claiming
- * there are none.
- */
-export function goalDeleteWords(
-  routines: readonly RoutineRecord[] | undefined,
-): string {
-  if (routines === undefined)
-    return "It stops for good, with its runs and any schedules that run it.";
-  return routines.length > 0
-    ? "It stops for good, with its schedules and its runs."
-    : "It stops for good, with its runs.";
 }

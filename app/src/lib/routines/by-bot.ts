@@ -1,7 +1,6 @@
 import type { AgentProfile } from "@/lib/agents/queries";
 import { relativeTime } from "@/lib/relative-time";
 import { intervalLabel, type MergedRoutine, routineDoes } from "./merged";
-import { conversationOpens } from "./queries";
 import { lastRunLabel, scheduleWords } from "./words";
 
 export type RowTone = "running" | "warning" | "muted" | "normal";
@@ -11,13 +10,14 @@ export type RowFact = { text: string; tone: RowTone };
 
 type BotName = Pick<AgentProfile, "id" | "name" | "avatarSeed">;
 
-/** The Bot a row on the Routines page names, with its orb's seed. */
-export type RowBot = {
-  id: string;
+export type BotGroup = {
+  botId: string;
   name: string;
   seed: string;
+  hidden: boolean;
   /** Whether a Bot list knows this Bot; false for "A Bot", one only a row names. */
   known: boolean;
+  rows: MergedRoutine[];
 };
 
 /** Whether a row is working at this moment. A goal is running when a routine that runs it is. */
@@ -190,138 +190,42 @@ export function runningAndScheduled(
 }
 
 /**
- * Every row, each with its Bot, as the Routines page lists them: one list across the person's Bots,
- * in the five bands of `band`, ties kept in the order the rows came in. A Bot in `shown` or `hidden`
- * names its rows; any other Bot a row names (one shared with the person, or deleted) is "A Bot",
- * which the page reads on its own. Right after a hide or an unhide a Bot can be in both lists for a
- * moment: it is the same Bot either way.
+ * The rows as one group per Bot that has any: the Bots in `shown` first, in its order, then those in
+ * `hidden`, in its order, then any other Bot a row names, as "A Bot". Inside a group the rows run in
+ * five bands (see `band`); ties keep the order the rows came in.
  */
-export function routinesWithBots(
+export function routinesByBot(
   rows: readonly MergedRoutine[],
   shown: readonly BotName[],
   hidden: readonly BotName[],
-): { row: MergedRoutine; bot: RowBot }[] {
-  const bots = new Map<string, RowBot>(
-    [...hidden, ...shown].map((bot) => [
-      bot.id,
-      { id: bot.id, name: bot.name, seed: bot.avatarSeed, known: true },
-    ]),
-  );
-  return sortedRows(rows).map((row) => ({
-    row,
-    bot: bots.get(row.agentId) ?? {
-      id: row.agentId,
-      name: "A Bot",
-      seed: row.agentId,
-      known: false,
-    },
-  }));
-}
-
-/** How loudly a chip on a routine's card speaks: `muted` while the routine is switched off. */
-export type ChipTone = "normal" | "running" | "warning" | "muted";
-
-/**
- * One fact on a routine's card, as a chip: its conversation, its last run, its progress, its next
- * run. `conversation` is the conversation the chip opens, where it opens one.
- */
-export type RowChip = {
-  key: string;
-  text: string;
-  tone: ChipTone;
-  conversation?: string;
-};
-
-/** A routine's last run, as its chip says it: running, a warning, or quiet. */
-function lastRunChip(
-  lastRun: Parameters<typeof lastRunLabel>[0],
-  now: Date,
-): RowChip {
-  const status = lastRun?.status;
-  return {
-    key: "last-run",
-    text: lastRunLabel(lastRun, now).text,
-    tone:
-      lastRun !== null && status === null
-        ? "running"
-        : status === "failed" || status === "skipped"
-          ? "warning"
-          : "normal",
-  };
-}
-
-/** A check-in's last look, as its chip says it. */
-function lastCheckChip(
-  checkIn: Extract<MergedRoutine, { kind: "check-in" }>["checkIn"],
-  now: Date,
-): RowChip {
-  const run = checkIn.lastRun;
-  if (checkIn.lastStatus === "running" || run?.outcome === "running")
-    return { key: "last-run", text: "Running now", tone: "running" };
-  if (checkIn.lastStatus === "error" || run?.outcome === "failed")
-    return {
-      key: "last-run",
-      text: "Couldn't check last time",
-      tone: "warning",
-    };
-  if (!run)
-    return { key: "last-run", text: "Hasn't checked yet", tone: "normal" };
-  const when = relativeTime(run.startedAt, now);
-  return run.outcome === "skipped"
-    ? { key: "last-run", text: `Skipped ${when}`, tone: "warning" }
-    : { key: "last-run", text: `Checked ${when}`, tone: "normal" };
-}
-
-/**
- * The chips a routine's card carries after its Bot's, in this order: where it posts (a routine's
- * conversation), how its last run went (or a goal's progress), and when it runs next. A routine
- * that is switched off says the same, quietly; a warning stays a warning, since it still needs a
- * look. `on` is where the card's switch stands, which a press changes before the read does.
- */
-export function rowChips(
-  row: MergedRoutine,
-  on: boolean,
-  now: Date = new Date(),
-): RowChip[] {
-  const chips: RowChip[] = [];
-  switch (row.kind) {
-    case "routine": {
-      const { conversation } = row.routine;
-      if (conversation.gone)
-        chips.push({
-          key: "conversation",
-          text: "Conversation deleted",
-          tone: "warning",
-        });
-      else if (conversationOpens(row.routine))
-        chips.push({
-          key: "conversation",
-          text: conversation.title ?? "Untitled conversation",
-          tone: "normal",
-          conversation: conversation.id,
-        });
-      chips.push(lastRunChip(row.routine.lastRun, now));
-      break;
-    }
-    case "goal":
-      if (isRunning(row))
-        chips.push({ key: "last-run", text: "Running now", tone: "running" });
-      if (row.goal.progress && row.goal.status !== "completed")
-        chips.push({
-          key: "progress",
-          text: row.goal.progress,
-          tone: "normal",
-        });
-      break;
-    case "check-in":
-      chips.push(lastCheckChip(row.checkIn, now));
-      break;
-  }
-  const next = on ? nextRunWords(row, now) : null;
-  if (next) chips.push({ key: "next-run", text: next, tone: "normal" });
-  return on
-    ? chips
-    : chips.map((chip) =>
-        chip.tone === "warning" ? chip : { ...chip, tone: "muted" },
-      );
+): BotGroup[] {
+  const listed = new Set([...shown, ...hidden].map((bot) => bot.id));
+  const strays = [...new Set(rows.map((row) => row.agentId))]
+    .filter((botId) => !listed.has(botId))
+    .map((botId) => ({ id: botId, name: "A Bot", avatarSeed: botId }));
+  // Right after a hide or an unhide a Bot can be in both lists for a moment: it is one group, in
+  // the shown position.
+  const shownIds = new Set(shown.map((bot) => bot.id));
+  const ordered = [
+    ...shown.map((bot) => ({ bot, hidden: false, known: true })),
+    ...hidden
+      .filter((bot) => !shownIds.has(bot.id))
+      .map((bot) => ({ bot, hidden: true, known: true })),
+    ...strays.map((bot) => ({ bot, hidden: false, known: false })),
+  ];
+  return ordered.flatMap(({ bot, hidden, known }) => {
+    const mine = rows.filter((row) => row.agentId === bot.id);
+    return mine.length
+      ? [
+          {
+            botId: bot.id,
+            name: bot.name,
+            seed: bot.avatarSeed,
+            hidden,
+            known,
+            rows: sortedRows(mine),
+          },
+        ]
+      : [];
+  });
 }

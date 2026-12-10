@@ -15,43 +15,36 @@ stores on the server (routines, goals in `responsibilities`, proactive checks in
 settings), and the page reads all
 three and draws them together (`app/src/lib/routines/merged.ts`).
 
-**Routines in the main menu is a box and one list of cards.** Under its heading sits one
+**Routines in the main menu is a box and the routines grouped by Bot.** Under its heading sits one
 box (`RoutineBox`): say what a Bot should do and when in a sentence, and press Send or Enter. It is
 a taller rectangle, a few lines high, and it is Home's message box with only its `@` menu. Name the
 Bot with **@**; with no @, OpenBot picks the Bot as Home does (see [The box](#the-box)). Below the
-box are the person's routines, goals and proactive checks, every Bot's, one card each, in one list
-(`RoutineCards`, `app/src/components/routines/routine-card.tsx`). A page with no routine on it also
-offers three example sentences; pressing one only types it into the box. The page has the usual
-heading ("Give your Bots some work" while it is empty) and, once it has a routine, **New routine**
-beside it, for a routine the box can't say in a sentence. If one of the reads fails, the cards that
-did load stay and a line above them says which part is missing ("Couldn't load your goals").
+box are the person's routines, goals and proactive checks in one group per Bot (`BotGroupSection`). A page
+with no routine on it also offers three example sentences; pressing one only types it into the box.
+The page has the usual heading ("Give your Bots some work" while it is empty) and no New routine
+button: the box is how a routine is made. If one of
+the reads fails, the groups that did load stay and a line above them says which part is missing
+("Couldn't load your goals").
 
-**A card** has, from the top:
+A group is the Bot's orb, its name (a link to that Bot's own Routines page) and how many rows it has.
+Bots you have hidden come after the ones you haven't, and a Bot a row names that no list knows is
+drawn as "A Bot", without a link. A Bot that is in both lists for a moment after being hidden or
+unhidden is one group, in the shown position (`routinesByBot`, `app/src/lib/routines/by-bot.ts`).
+A Bot with nothing to show has no group.
 
-- An icon: a clock for a routine, a target for a goal, an eye for a proactive check; a spinner
-  while it is running, a pause mark while it is off.
-- Its name, which opens the record it came from: `/routines/schedules/<id>`, `/routines/goals/<id>`
-  or `/routines/check-ins/<id>` (the address keeps the API's name).
-- When it runs: a routine's schedule (with its time zone when that is not the reader's), a goal's
-  starts in words, or "Checks" and how often for a proactive check. **Paused** or, for a goal,
-  **Completed** comes first while it is off, and "Off for all your Bots" or "Turned off by your
-  admin" while proactivity is off for a proactive check (`cardWhen`).
-- What it does, in the person's own words: a routine's instruction, a goal's, what a proactive
-  check looks for. A routine named by its own instruction doesn't say it twice.
-- Its facts as chips (`rowChips`, `app/src/lib/routines/by-bot.ts`): its **Bot**, with its orb (a
-  link to that Bot's own Routines page); a routine's **conversation** (a link to it), or
-  "Conversation deleted"; how its **last run** went ("Hasn't run yet", "Running now", "Failed 3 days
-  ago"), or a proactive check's last look, or a goal's progress; and **when it runs next** ("Next
-  run in 3 days"). A Bot no list knows is "A Bot", without a link, until its own read says its name.
-  Running is blue, what went wrong last time is amber, and while it is off every other chip is
-  grey.
-- **Run now**, as its page runs it (switched off, it can't be run); **History**, its page at its
-  runs (a proactive check keeps none, so it has no History); and **Delete**, which asks first, as its
-  page does (a proactive check is **Removed**). A completed goal has no Run now.
-- Its on/off switch, at the top right.
+Each row is one line: an icon (a clock for a routine, a target for a goal, an eye for a proactive check,
+marked **Proactive**; a spinner while it is running, a pause mark while it is off), its name, and **one fact** about it. The
+fact is the first of these that applies (`rowFact`):
 
-The cards run in five bands (`band`, `routinesWithBots`), whichever Bot they belong to, and a tie
-keeps the order the lists came in:
+1. **Running now**, while it is working: a run that has started and not finished, or for a goal, one
+   of the routines that run it; for a proactive check, while it is checking.
+2. **What went wrong last time**, in amber: a failed or skipped run, "Its conversation was deleted",
+   or "Couldn't check last time" for a proactive check. A goal has none of its own.
+3. **Paused**, or for a goal **Completed**, dimmed.
+4. **When it starts**: a routine's schedule (with its time zone when that is not the reader's), a
+   goal's starts in words, or "Checks" and how often for a proactive check.
+
+Inside a group the rows run in five bands (`band`), and a tie keeps the order the lists came in:
 
 1. Running.
 2. Warning.
@@ -59,12 +52,19 @@ keeps the order the lists came in:
 4. On with no start: a goal that only runs when asked or when an event wakes it.
 5. Off: paused, or a goal that is completed.
 
-A Bot's own Routines page draws the same cards in the same order, without the Bot chip, since the
-page is the Bot's (`BotRoutines`); the pages its cards open come back to it. It has **New routine**
-too, and with nothing on it, "No routines for this Bot yet".
+A row opens the record it came from: `/routines/schedules/<id>`, `/routines/goals/<id>` or
+`/routines/check-ins/<id>` (the address keeps the API's name).
 
-A routine that runs a goal is not a card of its own: it is one of that goal's starts, so the goal's
-card carries it. The switch for proactivity
+A Bot's own Routines page keeps its rows, every one the same sentence in four parts:
+
+- **What** it is: the routine's instruction, the goal's title, or what the Bot's proactive check watches.
+- **Starts**: a routine's schedule; for a goal, the routines that run it and the events that wake
+  it, or when you ask; for a proactive check, at most once an hour.
+- **Does**: whether it acts, or only tells you.
+- **Until**: until you stop it, or, for a goal, the outcome that completes it.
+
+A routine that runs a goal is not a row of its own: it is one of that goal's starts, so the goal's
+row carries it. Rows that are working (on, active, not paused) come first. The switch for proactivity
 from all your Bots is not on Routines: it is **Proactivity**, the first section of Settings →
 Notifications (`CheckInsSection`), in every edition. In the team edition an admin turns proactivity
 on or off for everybody, and limits it, in Admin → Proactivity (under Routines in Admin's sidebar,
@@ -78,7 +78,7 @@ Old addresses redirect here: `/responsibilities` to Routines, and
 Three ways, and either of the first two writes a routine or a goal with the same store calls.
 
 - **The box**, on Routines in the main menu. See [The box](#the-box).
-- **New routine.** Routines and a Bot's Routines page have **New routine**, and the box's **Finish** opens it
+- **New routine.** A Bot's Routines page has **New routine**, and the box's **Finish** opens it
   when a sentence needs more; either opens one screen (`/routines/new`). It asks, in order: **Bot**,
   **What to do**, **It should** (Act for you or Only tell you), **Starts** (On a schedule, When
   something happens, or Now, once), **Done when** (optional), **Posts in**, and **Name**. It does

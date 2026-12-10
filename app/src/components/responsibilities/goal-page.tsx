@@ -70,7 +70,6 @@ import {
   type RoutineRecord,
   routinesQueryOptions,
 } from "@/lib/routines/queries";
-import { goalDeleteWords } from "@/lib/routines/words";
 import { queryClient } from "@/query-client";
 import { KIND_LABEL, Triggers } from "./triggers";
 import { useGoalRuns, useGoalTriggers } from "./use-goal-reads";
@@ -185,6 +184,18 @@ export function GoalRoutePage({
       read={goals}
     />
   );
+}
+
+/**
+ * What deleting a goal takes with it. The server deletes the routines that run it too; when they
+ * couldn't be read, the sentence says so without claiming there are none.
+ */
+function deleteWords(routines: readonly RoutineRecord[] | undefined): string {
+  if (routines === undefined)
+    return "It stops for good, with its runs and any schedules that run it.";
+  return routines.length > 0
+    ? "It stops for good, with its schedules and its runs."
+    : "It stops for good, with its runs.";
 }
 
 /**
@@ -355,7 +366,7 @@ export function GoalPage({
           </Item>
           <Separator />
           <DeleteRow
-            description={goalDeleteWords(routines)}
+            description={deleteWords(routines)}
             label={`Delete the goal ${goal.title}`}
             onClick={() => {
               remove.reset();
@@ -528,7 +539,7 @@ export function GoalPage({
           <DialogHeader>
             <DialogTitle>Delete "{goal.title}"?</DialogTitle>
             <DialogDescription>
-              {goalDeleteWords(routines)} You can't undo this.
+              {deleteWords(routines)} You can't undo this.
             </DialogDescription>
           </DialogHeader>
           {remove.error ? (
@@ -593,8 +604,7 @@ function runStatusClass(status: string) {
 function Runs({ goalId, channelId }: { goalId: string; channelId: string }) {
   const runs = useGoalRuns(goalId);
   return (
-    // History on the goal's card on Routines opens the page here.
-    <PageSection id="runs" title="Runs">
+    <PageSection title="Runs">
       {runs.isPending ? (
         <LoadingRows className="mt-4" label="Loading its runs" rows={2} />
       ) : runs.error ? (

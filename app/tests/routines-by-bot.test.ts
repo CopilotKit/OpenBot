@@ -5,10 +5,9 @@ import {
   isRunning,
   nextRunWords,
   type RowFact,
-  routinesWithBots,
-  rowChips,
   rowFact,
   rowName,
+  routinesByBot,
 } from "../src/lib/routines/by-bot";
 import type { MergedRoutine } from "../src/lib/routines/merged";
 import type { RoutineRecord } from "../src/lib/routines/queries";
@@ -270,62 +269,97 @@ describe("rowFact", () => {
   });
 });
 
-describe("routinesWithBots", () => {
+describe("routinesByBot", () => {
   const bot = (id: string, name: string) => ({
     id,
     name,
     avatarSeed: `seed-${id}`,
   });
-  const ids = (cards: { row: MergedRoutine }[]) =>
-    cards.map((card) => card.row.id);
-  const byBot = (rows: MergedRoutine[]) =>
-    routinesWithBots(rows, [bot("b1", "Bo")], []);
+  const ids = (rows: MergedRoutine[]) => rows.map((row) => row.id);
 
-  test("each row names its Bot: a shown or hidden one by its name, any other as A Bot", () => {
-    const cards = routinesWithBots(
-      [
-        routineRow("r1", { botId: "stray" }),
-        routineRow("r2", { botId: "h1" }),
-        routineRow("r3", { botId: "s1" }),
-      ],
-      [bot("s1", "Sam")],
+  test("Bots in shown come first in its order, then hidden, then the rest", () => {
+    const rows = [
+      routineRow("r1", { botId: "stray" }),
+      routineRow("r2", { botId: "h1" }),
+      routineRow("r3", { botId: "s2" }),
+      routineRow("r4", { botId: "s1" }),
+    ];
+    const groups = routinesByBot(
+      rows,
+      [bot("s1", "Sam"), bot("s2", "Sky")],
       [bot("h1", "Hal")],
     );
-    expect(cards.map(({ row, bot }) => [row.id, bot])).toEqual([
-      ["r1", { id: "stray", name: "A Bot", seed: "stray", known: false }],
-      ["r2", { id: "h1", name: "Hal", seed: "seed-h1", known: true }],
-      ["r3", { id: "s1", name: "Sam", seed: "seed-s1", known: true }],
+    expect(groups.map((group) => group.botId)).toEqual([
+      "s1",
+      "s2",
+      "h1",
+      "stray",
+    ]);
+    expect(groups.map((group) => group.hidden)).toEqual([
+      false,
+      false,
+      true,
+      false,
+    ]);
+    expect(groups.map((group) => group.name)).toEqual([
+      "Sam",
+      "Sky",
+      "Hal",
+      "A Bot",
+    ]);
+    expect(groups.map((group) => group.known)).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
+    expect(groups.map((group) => group.seed)).toEqual([
+      "seed-s1",
+      "seed-s2",
+      "seed-h1",
+      "stray",
     ]);
   });
 
-  test("a Bot in both lists names its rows once", () => {
-    const [card] = routinesWithBots(
-      [routineRow("r1", { botId: "s1" })],
+  test("a Bot in both lists is one group, in the shown position", () => {
+    const rows = [
+      routineRow("r1", { botId: "s1" }),
+      routineRow("r2", { botId: "h1" }),
+    ];
+    const groups = routinesByBot(
+      rows,
       [bot("s1", "Sam")],
-      [bot("s1", "Sam")],
+      [bot("h1", "Hal"), bot("s1", "Sam")],
     );
-    expect(card?.bot).toEqual({
-      id: "s1",
-      name: "Sam",
-      seed: "seed-s1",
-      known: true,
-    });
+    expect(groups.map((group) => group.botId)).toEqual(["s1", "h1"]);
+    expect(groups[0]).toMatchObject({ hidden: false, known: true });
+    expect(ids(groups[0]?.rows ?? [])).toEqual(["r1"]);
   });
 
-  test("one list across the Bots, by when each runs next, whichever Bot it is", () => {
-    const cards = routinesWithBots(
+  test("a Bot with no rows has no group", () => {
+    const groups = routinesByBot(
+      [routineRow("r1", { botId: "s1" })],
+      [bot("s1", "Sam"), bot("s2", "Sky")],
+      [bot("h1", "Hal")],
+    );
+    expect(groups.map((group) => group.botId)).toEqual(["s1"]);
+  });
+
+  test("a group holds its Bot's rows only", () => {
+    const groups = routinesByBot(
       [
-        routineRow("late", { botId: "s1", nextRunAt: "2999-01-03T09:00:00Z" }),
-        routineRow("early", { botId: "s2", nextRunAt: "2999-01-01T09:00:00Z" }),
-        routineRow("mid", { botId: "s1", nextRunAt: "2999-01-02T09:00:00Z" }),
+        routineRow("r1", { botId: "s1" }),
+        routineRow("r2", { botId: "s2" }),
+        checkInRow("c1", { botId: "s1" }),
       ],
       [bot("s1", "Sam"), bot("s2", "Sky")],
       [],
     );
-    expect(ids(cards)).toEqual(["early", "mid", "late"]);
+    expect(ids(groups[0].rows)).toEqual(["r1", "c1"]);
+    expect(ids(groups[1].rows)).toEqual(["r2"]);
   });
 
-  test("the five bands run in order", () => {
+  test("inside a group the five bands run in order", () => {
     const early = "2999-01-01T09:00:00.000Z";
     const mid = "2999-01-02T09:00:00.000Z";
     const late = "2999-01-03T09:00:00.000Z";
@@ -347,7 +381,8 @@ describe("routinesWithBots", () => {
       checkInRow("running", { lastStatus: "running", nextRunAt: late }),
       checkInRow("paused", { enabled: false, nextRunAt: early }),
     ];
-    expect(ids(byBot(rows))).toEqual([
+    const [group] = routinesByBot(rows, [bot("b1", "Bo")], []);
+    expect(ids(group.rows)).toEqual([
       "running",
       "failing",
       "early",
@@ -365,7 +400,8 @@ describe("routinesWithBots", () => {
       goalRow("g-off", [routine("r", { goalId: "g-off", enabled: false })]),
       routineRow("r-on"),
     ];
-    expect(ids(byBot(rows))).toEqual(["r-on", "g-off"]);
+    const [group] = routinesByBot(rows, [bot("b1", "Bo")], []);
+    expect(ids(group.rows)).toEqual(["r-on", "g-off"]);
   });
 
   test("ties keep the input order", () => {
@@ -376,112 +412,8 @@ describe("routinesWithBots", () => {
       routineRow("d", { enabled: false }),
       routineRow("e", { enabled: false }),
     ];
-    expect(ids(byBot(rows))).toEqual(["a", "b", "c", "d", "e"]);
-  });
-});
-
-describe("rowChips", () => {
-  const now = new Date("2026-12-01T09:00:00.000Z");
-  const said = (row: MergedRoutine, on = true) =>
-    rowChips(row, on, now).map(({ text, tone }) => [text, tone]);
-
-  test("a routine: its conversation, its last run, and when it runs next", () => {
-    expect(
-      said(routineRow("r1", { nextRunAt: "2026-12-01T12:00:00.000Z" })),
-    ).toEqual([
-      ["Standup", "normal"],
-      ["Hasn't run yet", "normal"],
-      ["Next run in 3 hours", "normal"],
-    ]);
-    // The conversation chip opens it.
-    expect(rowChips(routineRow("r1"), true, now)[0]?.conversation).toBe("c1");
-  });
-
-  test("a run open now is running, and says no next run", () => {
-    expect(
-      said(routineRow("r1", { lastRun: { at: null, status: null } })),
-    ).toEqual([
-      ["Standup", "normal"],
-      ["Running now", "running"],
-    ]);
-  });
-
-  test("a failed or skipped last run and a deleted conversation are warnings", () => {
-    expect(
-      said(
-        routineRow("r1", {
-          conversation: { id: "c1", name: null, title: null, gone: true },
-          lastRun: { at: "2026-11-30T09:00:00.000Z", status: "skipped" },
-          nextRunAt: "2026-12-02T09:00:00.000Z",
-        }),
-      ),
-    ).toEqual([
-      ["Conversation deleted", "warning"],
-      ["Skipped yesterday", "warning"],
-      ["Next run tomorrow", "normal"],
-    ]);
-  });
-
-  test("switched off, its chips are quiet, a warning stays a warning, and nothing runs next", () => {
-    expect(
-      said(
-        routineRow("r1", {
-          enabled: false,
-          lastRun: { at: "2026-11-30T09:00:00.000Z", status: "failed" },
-        }),
-        false,
-      ),
-    ).toEqual([
-      ["Standup", "muted"],
-      ["Failed yesterday", "warning"],
-    ]);
-  });
-
-  test("a routine with no conversation yet has no conversation chip", () => {
-    expect(
-      said(
-        routineRow("r1", {
-          conversation: {
-            id: "c1",
-            name: null,
-            title: null,
-            gone: false,
-            started: false,
-          },
-        }),
-      ).map(([text]) => text),
-    ).not.toContain("Untitled conversation");
-  });
-
-  test("a goal: running when a routine that runs it is, and its progress", () => {
-    expect(
-      said(
-        goalRow(
-          "g1",
-          [routine("r", { goalId: "g1", lastRun: { at: null, status: null } })],
-          { progress: "9 of 12 approved" },
-        ),
-      ),
-    ).toEqual([
-      ["Running now", "running"],
-      ["9 of 12 approved", "normal"],
-    ]);
-    expect(
-      said(goalRow("g2", [], { status: "completed", progress: "Done" }), false),
-    ).toEqual([]);
-  });
-
-  test("a check-in: how its last look went, and when it looks next", () => {
-    expect(
-      said(checkInRow("k1", { nextRunAt: "2026-12-01T10:00:00.000Z" })),
-    ).toEqual([
-      ["Hasn't checked yet", "normal"],
-      ["Next run in 1 hour", "normal"],
-    ]);
-    expect(said(checkInRow("k2", { lastStatus: "error" }))[0]).toEqual([
-      "Couldn't check last time",
-      "warning",
-    ]);
+    const [group] = routinesByBot(rows, [bot("b1", "Bo")], []);
+    expect(ids(group.rows)).toEqual(["a", "b", "c", "d", "e"]);
   });
 });
 

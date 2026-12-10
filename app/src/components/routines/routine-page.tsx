@@ -120,8 +120,7 @@ export function runStatusOf(status: string) {
 function RoutineRuns({ routine }: { routine: RoutineRecord }) {
   const runs = useRoutineRuns(routine.id);
   return (
-    // History on the routine's card on Routines opens the page here.
-    <PageSection id="runs" title="Runs">
+    <PageSection title="Runs">
       {runs.isPending ? (
         <LoadingRows className="mt-4" label="Loading its runs" rows={2} />
       ) : runs.error ? (

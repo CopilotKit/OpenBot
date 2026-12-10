@@ -11,9 +11,7 @@ import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
-import { Route as BotRoutinesRoute } from "@/routes/_authed/_app/bots.$agentId.routines";
 import { Route as RoutinesRoute } from "@/routes/_authed/_app/routines";
-import { Route as RoutineRoute } from "@/routes/_authed/_app/routines_.schedules.$routineId";
 import { ME_PATH, meBody, PREFERENCES_PATH } from "./accounts-api";
 import { answerBotsList, botPath, botResponse } from "./bots-api";
 import {
@@ -23,11 +21,9 @@ import {
 } from "./schedules-api";
 
 /**
- * Routines, the real pages, for routines-cards-browser.test.tsx to bundle and load in a browser:
- * the Routines page, a Bot's own Routines page and a routine's page, wired as the generated route
- * tree wires them. The server is this file's `fetch`: two Bots, each with one routine, the Personal
- * Assistant's on and Feedback Digest's paused. A run started is a run open on the routine, a delete
- * takes the routine off the list, and every write is kept in `window.writes` for the test to read.
+ * Routines, the real page, for routines-box-phone-browser.test.tsx to bundle and load in a browser:
+ * two Bots, each with one routine, so the page draws its box above its routines as it does for
+ * somebody who has some. The server is this file's `fetch`.
  */
 setCurrentOrganization("default");
 
@@ -171,11 +167,7 @@ const wire = (
     path,
     getParentRoute: () => rootRoute,
   } as never) as AnyRoute;
-const routeTree = rootRoute.addChildren([
-  wire(RoutinesRoute, "/routines"),
-  wire(BotRoutinesRoute, "/bots/$agentId/routines"),
-  wire(RoutineRoute, "/routines/schedules/$routineId"),
-]);
+const routeTree = rootRoute.addChildren([wire(RoutinesRoute, "/routines")]);
 const router = createRouter({
   history: createBrowserHistory(),
   context: { queryClient },

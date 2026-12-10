@@ -1,14 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
+import { AnimatePresence } from "motion/react";
 import { LoadingRows } from "@/components/layout/loading-rows";
 import { PageShell } from "@/components/layout/page-shell";
-import { NewRoutineButton } from "@/components/routines/new-routine-button";
+import { BotGroupSection } from "@/components/routines/bot-group";
 import { RoutineBox } from "@/components/routines/routine-box";
-import { RoutineCards } from "@/components/routines/routine-card";
+import { Unfold } from "@/components/routines/unfold";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
-import { routinesWithBots } from "@/lib/routines/by-bot";
+import { routinesByBot } from "@/lib/routines/by-bot";
 import { mergeRoutines } from "@/lib/routines/merged";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 
@@ -21,15 +22,12 @@ const EXAMPLES = [
 
 /**
  * The Routines page: one box that makes a routine from a sentence, then every routine the person
- * has, one card each, in one list across their Bots: running first, then the ones that need a
- * look, then by when each runs next. Each card names its Bot. The switch for every Bot's check-ins
- * is in Settings → Notifications.
+ * has grouped by Bot. The switch for every Bot's check-ins is in Settings → Notifications.
  *
- * Reads what `RoutinesList` reads (routines, goals, check-ins, and the shown and hidden Bots that
- * name the cards), so each card opens and changes its own record the way it always did. The
- * standard `PageShell` header, as every other page has, with New routine on its title row for the
- * routine the box can't say in a sentence, and the box as its first content. An empty page has no
- * button: its heading asks for a first routine, and the box with its examples is how it starts.
+ * Reads what `RoutinesList` reads (routines, goals, check-ins, and the shown and hidden Bots for
+ * the groups), so each row opens and changes its own record the way it always did. The standard
+ * `PageShell` header, as every other page has, with the box as its first content and no New routine
+ * button: the box is how a routine starts.
  */
 export function RoutinesHome() {
   const routines = useQuery(routinesQueryOptions());
@@ -43,12 +41,12 @@ export function RoutinesHome() {
     goals: goals.data ?? [],
     checkIns: checkIns.data ?? [],
   });
-  const cards = routinesWithBots(
+  const groups = routinesByBot(
     rows,
     shownBots.data ?? [],
     hiddenBots.data ?? [],
-  ).map(({ row, bot }) => ({ row, bot, botName: bot.name }));
-  // The Bots are waited for too: a card whose Bot is not read yet would name "A Bot".
+  );
+  // The Bots are waited for too: a row whose Bot is not read yet would be drawn under "A Bot".
   const pending =
     routines.isPending ||
     goals.isPending ||
@@ -65,7 +63,6 @@ export function RoutinesHome() {
 
   return (
     <PageShell
-      action={empty ? undefined : <NewRoutineButton />}
       description="Your Bots start these on their own: on a schedule, toward a goal, or when something happens."
       className={
         empty
@@ -79,8 +76,7 @@ export function RoutinesHome() {
         examples={empty ? EXAMPLES : undefined}
       />
 
-      {/* The list's own 12px under this makes the 36px between page sections. */}
-      <div className="mt-6">
+      <div className="mt-8">
         {/* One read failing leaves the others listed, and says which part is missing. */}
         {failed.length > 0 ? (
           <p className="mb-4 text-destructive text-sm" role="alert">
@@ -96,11 +92,18 @@ export function RoutinesHome() {
             )}
           </p>
         ) : null}
-        {/* Pending draws the list's shape; cards already read stay while they refetch. */}
+        {/* Pending draws the list's shape; rows already read stay while they refetch. */}
         {pending ? (
           <LoadingRows label="Loading your routines" />
         ) : (
-          <RoutineCards cards={cards} />
+          // A Bot's first routine opens its group; its last one removed folds it away.
+          <AnimatePresence initial={false}>
+            {groups.map((group) => (
+              <Unfold key={group.botId}>
+                <BotGroupSection group={group} />
+              </Unfold>
+            ))}
+          </AnimatePresence>
         )}
       </div>
     </PageShell>
