@@ -105,6 +105,11 @@ export function connectorCount(plugins: GrantedPlugins): number {
   return connectorTools(plugins).size;
 }
 
+/** The apps this Bot holds tools on, by name, for a summary that names them ("Gmail, Notion"). */
+export function connectorNames(plugins: GrantedPlugins): string[] {
+  return [...connectorTools(plugins).keys()].map(connectorName);
+}
+
 /**
  * A Bot's Apps page: your own apps it may use, one switch each, and every app it holds. Which other
  * Bots it may hand work to is on its Setup page (`components/bot-profile/setup.tsx`).

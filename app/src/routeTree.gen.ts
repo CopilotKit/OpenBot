@@ -149,6 +149,7 @@ import { Route as AuthedAppBotsAgentIdProactivityRouteImport } from './routes/_a
 import { Route as AuthedAppBotsAgentIdReachRouteImport } from './routes/_authed/_app/bots.$agentId.reach'
 import { Route as AuthedAppBotsAgentIdResponsibilitiesRouteImport } from './routes/_authed/_app/bots.$agentId.responsibilities'
 import { Route as AuthedAppBotsAgentIdRoutinesRouteImport } from './routes/_authed/_app/bots.$agentId.routines'
+import { Route as AuthedAppBotsAgentIdSettingsRouteImport } from './routes/_authed/_app/bots.$agentId.settings'
 import { Route as AuthedAppBotsAgentIdSetupRouteImport } from './routes/_authed/_app/bots.$agentId.setup'
 import { Route as AuthedAppBotsAgentIdSharingRouteImport } from './routes/_authed/_app/bots.$agentId.sharing'
 import { Route as AuthedAppBotsAgentIdSkillsRouteImport } from './routes/_authed/_app/bots.$agentId.skills'
@@ -167,6 +168,9 @@ import { Route as AuthedSettingsPersonalSkillsSlugRouteImport } from './routes/_
 import { Route as AuthedSettingsPersonalSkillsNewRouteImport } from './routes/_authed/settings/_personal/skills_.new'
 import { Route as AuthedSettingsPersonalVaultNewRouteImport } from './routes/_authed/settings/_personal/vault_.new'
 import { Route as AuthedSettingsProvidersProviderChangeRouteImport } from './routes/_authed/settings/providers_.$provider_.change'
+import { Route as AuthedAppBotsAgentIdProactivityLearnedRouteImport } from './routes/_authed/_app/bots.$agentId.proactivity_.learned'
+import { Route as AuthedAppBotsAgentIdProactivityReportsToRouteImport } from './routes/_authed/_app/bots.$agentId.proactivity_.reports-to'
+import { Route as AuthedAppBotsAgentIdProactivityScheduleRouteImport } from './routes/_authed/_app/bots.$agentId.proactivity_.schedule'
 import { Route as AuthedAppBotsAgentIdSetupFieldRouteImport } from './routes/_authed/_app/bots.$agentId.setup_.$field'
 import { Route as AuthedAppBotsAgentIdSetupKeyRouteImport } from './routes/_authed/_app/bots.$agentId.setup_.key'
 import { Route as AuthedAppConnectionsKeyBotsAgentIdRouteImport } from './routes/_authed/_app/connections.$key_.bots.$agentId'
@@ -175,6 +179,8 @@ import { Route as AuthedAppRoutinesSchedulesRoutineIdEditRouteImport } from './r
 import { Route as AuthedAdminPluginsKeyBotsAgentIdRouteImport } from './routes/_authed/admin/plugins/$key_.bots.$agentId'
 import { Route as AuthedAdminPluginsKeyToolsToolRouteImport } from './routes/_authed/admin/plugins/$key_.tools.$tool'
 import { Route as AuthedSettingsImportsImportIdProjectsBotIdRouteImport } from './routes/_authed/settings/imports_.$importId.projects.$botId'
+import { Route as AuthedAppBotsAgentIdProactivityEventsNewRouteImport } from './routes/_authed/_app/bots.$agentId.proactivity_.events.new'
+import { Route as AuthedAppBotsAgentIdProactivityFocusesNewRouteImport } from './routes/_authed/_app/bots.$agentId.proactivity_.focuses.new'
 
 const AuthedRoute = AuthedRouteImport.update({
   id: '/_authed',
@@ -926,6 +932,12 @@ const AuthedAppBotsAgentIdRoutinesRoute =
     path: '/bots/$agentId/routines',
     getParentRoute: () => AuthedAppRoute,
   } as any)
+const AuthedAppBotsAgentIdSettingsRoute =
+  AuthedAppBotsAgentIdSettingsRouteImport.update({
+    id: '/bots/$agentId/settings',
+    path: '/bots/$agentId/settings',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
 const AuthedAppBotsAgentIdSetupRoute =
   AuthedAppBotsAgentIdSetupRouteImport.update({
     id: '/bots/$agentId/setup',
@@ -1034,6 +1046,24 @@ const AuthedSettingsProvidersProviderChangeRoute =
     path: '/providers/$provider/change',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
+const AuthedAppBotsAgentIdProactivityLearnedRoute =
+  AuthedAppBotsAgentIdProactivityLearnedRouteImport.update({
+    id: '/bots/$agentId/proactivity_/learned',
+    path: '/bots/$agentId/proactivity/learned',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppBotsAgentIdProactivityReportsToRoute =
+  AuthedAppBotsAgentIdProactivityReportsToRouteImport.update({
+    id: '/bots/$agentId/proactivity_/reports-to',
+    path: '/bots/$agentId/proactivity/reports-to',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppBotsAgentIdProactivityScheduleRoute =
+  AuthedAppBotsAgentIdProactivityScheduleRouteImport.update({
+    id: '/bots/$agentId/proactivity_/schedule',
+    path: '/bots/$agentId/proactivity/schedule',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
 const AuthedAppBotsAgentIdSetupFieldRoute =
   AuthedAppBotsAgentIdSetupFieldRouteImport.update({
     id: '/bots/$agentId/setup_/$field',
@@ -1081,6 +1111,18 @@ const AuthedSettingsImportsImportIdProjectsBotIdRoute =
     id: '/imports_/$importId/projects/$botId',
     path: '/imports/$importId/projects/$botId',
     getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
+const AuthedAppBotsAgentIdProactivityEventsNewRoute =
+  AuthedAppBotsAgentIdProactivityEventsNewRouteImport.update({
+    id: '/bots/$agentId/proactivity_/events/new',
+    path: '/bots/$agentId/proactivity/events/new',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppBotsAgentIdProactivityFocusesNewRoute =
+  AuthedAppBotsAgentIdProactivityFocusesNewRouteImport.update({
+    id: '/bots/$agentId/proactivity_/focuses/new',
+    path: '/bots/$agentId/proactivity/focuses/new',
+    getParentRoute: () => AuthedAppRoute,
   } as any)
 
 export interface FileRoutesByFullPath {
@@ -1220,6 +1262,7 @@ export interface FileRoutesByFullPath {
   '/bots/$agentId/reach': typeof AuthedAppBotsAgentIdReachRoute
   '/bots/$agentId/responsibilities': typeof AuthedAppBotsAgentIdResponsibilitiesRoute
   '/bots/$agentId/routines': typeof AuthedAppBotsAgentIdRoutinesRoute
+  '/bots/$agentId/settings': typeof AuthedAppBotsAgentIdSettingsRoute
   '/bots/$agentId/setup': typeof AuthedAppBotsAgentIdSetupRoute
   '/bots/$agentId/sharing': typeof AuthedAppBotsAgentIdSharingRoute
   '/bots/$agentId/skills': typeof AuthedAppBotsAgentIdSkillsRoute
@@ -1239,6 +1282,9 @@ export interface FileRoutesByFullPath {
   '/settings/providers/$provider/change': typeof AuthedSettingsProvidersProviderChangeRoute
   '/bots/$agentId/': typeof AuthedAppBotsAgentIdIndexRoute
   '/bots/templates/': typeof AuthedAppBotsTemplatesIndexRoute
+  '/bots/$agentId/proactivity/learned': typeof AuthedAppBotsAgentIdProactivityLearnedRoute
+  '/bots/$agentId/proactivity/reports-to': typeof AuthedAppBotsAgentIdProactivityReportsToRoute
+  '/bots/$agentId/proactivity/schedule': typeof AuthedAppBotsAgentIdProactivityScheduleRoute
   '/bots/$agentId/setup/$field': typeof AuthedAppBotsAgentIdSetupFieldRoute
   '/bots/$agentId/setup/key': typeof AuthedAppBotsAgentIdSetupKeyRoute
   '/connections/$key/bots/$agentId': typeof AuthedAppConnectionsKeyBotsAgentIdRoute
@@ -1247,6 +1293,8 @@ export interface FileRoutesByFullPath {
   '/admin/plugins/$key/bots/$agentId': typeof AuthedAdminPluginsKeyBotsAgentIdRoute
   '/admin/plugins/$key/tools/$tool': typeof AuthedAdminPluginsKeyToolsToolRoute
   '/settings/imports/$importId/projects/$botId': typeof AuthedSettingsImportsImportIdProjectsBotIdRoute
+  '/bots/$agentId/proactivity/events/new': typeof AuthedAppBotsAgentIdProactivityEventsNewRoute
+  '/bots/$agentId/proactivity/focuses/new': typeof AuthedAppBotsAgentIdProactivityFocusesNewRoute
 }
 export interface FileRoutesByTo {
   '/': typeof AuthedAppIndexRoute
@@ -1383,6 +1431,7 @@ export interface FileRoutesByTo {
   '/bots/$agentId/reach': typeof AuthedAppBotsAgentIdReachRoute
   '/bots/$agentId/responsibilities': typeof AuthedAppBotsAgentIdResponsibilitiesRoute
   '/bots/$agentId/routines': typeof AuthedAppBotsAgentIdRoutinesRoute
+  '/bots/$agentId/settings': typeof AuthedAppBotsAgentIdSettingsRoute
   '/bots/$agentId/setup': typeof AuthedAppBotsAgentIdSetupRoute
   '/bots/$agentId/sharing': typeof AuthedAppBotsAgentIdSharingRoute
   '/bots/$agentId/skills': typeof AuthedAppBotsAgentIdSkillsRoute
@@ -1402,6 +1451,9 @@ export interface FileRoutesByTo {
   '/settings/providers/$provider/change': typeof AuthedSettingsProvidersProviderChangeRoute
   '/bots/$agentId': typeof AuthedAppBotsAgentIdIndexRoute
   '/bots/templates': typeof AuthedAppBotsTemplatesIndexRoute
+  '/bots/$agentId/proactivity/learned': typeof AuthedAppBotsAgentIdProactivityLearnedRoute
+  '/bots/$agentId/proactivity/reports-to': typeof AuthedAppBotsAgentIdProactivityReportsToRoute
+  '/bots/$agentId/proactivity/schedule': typeof AuthedAppBotsAgentIdProactivityScheduleRoute
   '/bots/$agentId/setup/$field': typeof AuthedAppBotsAgentIdSetupFieldRoute
   '/bots/$agentId/setup/key': typeof AuthedAppBotsAgentIdSetupKeyRoute
   '/connections/$key/bots/$agentId': typeof AuthedAppConnectionsKeyBotsAgentIdRoute
@@ -1410,6 +1462,8 @@ export interface FileRoutesByTo {
   '/admin/plugins/$key/bots/$agentId': typeof AuthedAdminPluginsKeyBotsAgentIdRoute
   '/admin/plugins/$key/tools/$tool': typeof AuthedAdminPluginsKeyToolsToolRoute
   '/settings/imports/$importId/projects/$botId': typeof AuthedSettingsImportsImportIdProjectsBotIdRoute
+  '/bots/$agentId/proactivity/events/new': typeof AuthedAppBotsAgentIdProactivityEventsNewRoute
+  '/bots/$agentId/proactivity/focuses/new': typeof AuthedAppBotsAgentIdProactivityFocusesNewRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -1552,6 +1606,7 @@ export interface FileRoutesById {
   '/_authed/_app/bots/$agentId/reach': typeof AuthedAppBotsAgentIdReachRoute
   '/_authed/_app/bots/$agentId/responsibilities': typeof AuthedAppBotsAgentIdResponsibilitiesRoute
   '/_authed/_app/bots/$agentId/routines': typeof AuthedAppBotsAgentIdRoutinesRoute
+  '/_authed/_app/bots/$agentId/settings': typeof AuthedAppBotsAgentIdSettingsRoute
   '/_authed/_app/bots/$agentId/setup': typeof AuthedAppBotsAgentIdSetupRoute
   '/_authed/_app/bots/$agentId/sharing': typeof AuthedAppBotsAgentIdSharingRoute
   '/_authed/_app/bots/$agentId/skills': typeof AuthedAppBotsAgentIdSkillsRoute
@@ -1571,6 +1626,9 @@ export interface FileRoutesById {
   '/_authed/settings/providers_/$provider_/change': typeof AuthedSettingsProvidersProviderChangeRoute
   '/_authed/_app/bots/$agentId/': typeof AuthedAppBotsAgentIdIndexRoute
   '/_authed/_app/bots/templates/': typeof AuthedAppBotsTemplatesIndexRoute
+  '/_authed/_app/bots/$agentId/proactivity_/learned': typeof AuthedAppBotsAgentIdProactivityLearnedRoute
+  '/_authed/_app/bots/$agentId/proactivity_/reports-to': typeof AuthedAppBotsAgentIdProactivityReportsToRoute
+  '/_authed/_app/bots/$agentId/proactivity_/schedule': typeof AuthedAppBotsAgentIdProactivityScheduleRoute
   '/_authed/_app/bots/$agentId/setup_/$field': typeof AuthedAppBotsAgentIdSetupFieldRoute
   '/_authed/_app/bots/$agentId/setup_/key': typeof AuthedAppBotsAgentIdSetupKeyRoute
   '/_authed/_app/connections/$key_/bots/$agentId': typeof AuthedAppConnectionsKeyBotsAgentIdRoute
@@ -1579,6 +1637,8 @@ export interface FileRoutesById {
   '/_authed/admin/plugins/$key_/bots/$agentId': typeof AuthedAdminPluginsKeyBotsAgentIdRoute
   '/_authed/admin/plugins/$key_/tools/$tool': typeof AuthedAdminPluginsKeyToolsToolRoute
   '/_authed/settings/imports_/$importId/projects/$botId': typeof AuthedSettingsImportsImportIdProjectsBotIdRoute
+  '/_authed/_app/bots/$agentId/proactivity_/events/new': typeof AuthedAppBotsAgentIdProactivityEventsNewRoute
+  '/_authed/_app/bots/$agentId/proactivity_/focuses/new': typeof AuthedAppBotsAgentIdProactivityFocusesNewRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -1719,6 +1779,7 @@ export interface FileRouteTypes {
     | '/bots/$agentId/reach'
     | '/bots/$agentId/responsibilities'
     | '/bots/$agentId/routines'
+    | '/bots/$agentId/settings'
     | '/bots/$agentId/setup'
     | '/bots/$agentId/sharing'
     | '/bots/$agentId/skills'
@@ -1738,6 +1799,9 @@ export interface FileRouteTypes {
     | '/settings/providers/$provider/change'
     | '/bots/$agentId/'
     | '/bots/templates/'
+    | '/bots/$agentId/proactivity/learned'
+    | '/bots/$agentId/proactivity/reports-to'
+    | '/bots/$agentId/proactivity/schedule'
     | '/bots/$agentId/setup/$field'
     | '/bots/$agentId/setup/key'
     | '/connections/$key/bots/$agentId'
@@ -1746,6 +1810,8 @@ export interface FileRouteTypes {
     | '/admin/plugins/$key/bots/$agentId'
     | '/admin/plugins/$key/tools/$tool'
     | '/settings/imports/$importId/projects/$botId'
+    | '/bots/$agentId/proactivity/events/new'
+    | '/bots/$agentId/proactivity/focuses/new'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -1882,6 +1948,7 @@ export interface FileRouteTypes {
     | '/bots/$agentId/reach'
     | '/bots/$agentId/responsibilities'
     | '/bots/$agentId/routines'
+    | '/bots/$agentId/settings'
     | '/bots/$agentId/setup'
     | '/bots/$agentId/sharing'
     | '/bots/$agentId/skills'
@@ -1901,6 +1968,9 @@ export interface FileRouteTypes {
     | '/settings/providers/$provider/change'
     | '/bots/$agentId'
     | '/bots/templates'
+    | '/bots/$agentId/proactivity/learned'
+    | '/bots/$agentId/proactivity/reports-to'
+    | '/bots/$agentId/proactivity/schedule'
     | '/bots/$agentId/setup/$field'
     | '/bots/$agentId/setup/key'
     | '/connections/$key/bots/$agentId'
@@ -1909,6 +1979,8 @@ export interface FileRouteTypes {
     | '/admin/plugins/$key/bots/$agentId'
     | '/admin/plugins/$key/tools/$tool'
     | '/settings/imports/$importId/projects/$botId'
+    | '/bots/$agentId/proactivity/events/new'
+    | '/bots/$agentId/proactivity/focuses/new'
   id:
     | '__root__'
     | '/_authed'
@@ -2050,6 +2122,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/bots/$agentId/reach'
     | '/_authed/_app/bots/$agentId/responsibilities'
     | '/_authed/_app/bots/$agentId/routines'
+    | '/_authed/_app/bots/$agentId/settings'
     | '/_authed/_app/bots/$agentId/setup'
     | '/_authed/_app/bots/$agentId/sharing'
     | '/_authed/_app/bots/$agentId/skills'
@@ -2069,6 +2142,9 @@ export interface FileRouteTypes {
     | '/_authed/settings/providers_/$provider_/change'
     | '/_authed/_app/bots/$agentId/'
     | '/_authed/_app/bots/templates/'
+    | '/_authed/_app/bots/$agentId/proactivity_/learned'
+    | '/_authed/_app/bots/$agentId/proactivity_/reports-to'
+    | '/_authed/_app/bots/$agentId/proactivity_/schedule'
     | '/_authed/_app/bots/$agentId/setup_/$field'
     | '/_authed/_app/bots/$agentId/setup_/key'
     | '/_authed/_app/connections/$key_/bots/$agentId'
@@ -2077,6 +2153,8 @@ export interface FileRouteTypes {
     | '/_authed/admin/plugins/$key_/bots/$agentId'
     | '/_authed/admin/plugins/$key_/tools/$tool'
     | '/_authed/settings/imports_/$importId/projects/$botId'
+    | '/_authed/_app/bots/$agentId/proactivity_/events/new'
+    | '/_authed/_app/bots/$agentId/proactivity_/focuses/new'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -3071,6 +3149,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAppBotsAgentIdRoutinesRouteImport
       parentRoute: typeof AuthedAppRoute
     }
+    '/_authed/_app/bots/$agentId/settings': {
+      id: '/_authed/_app/bots/$agentId/settings'
+      path: '/bots/$agentId/settings'
+      fullPath: '/bots/$agentId/settings'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdSettingsRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
     '/_authed/_app/bots/$agentId/setup': {
       id: '/_authed/_app/bots/$agentId/setup'
       path: '/bots/$agentId/setup'
@@ -3197,6 +3282,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsProvidersProviderChangeRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/_app/bots/$agentId/proactivity_/learned': {
+      id: '/_authed/_app/bots/$agentId/proactivity_/learned'
+      path: '/bots/$agentId/proactivity/learned'
+      fullPath: '/bots/$agentId/proactivity/learned'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdProactivityLearnedRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/bots/$agentId/proactivity_/reports-to': {
+      id: '/_authed/_app/bots/$agentId/proactivity_/reports-to'
+      path: '/bots/$agentId/proactivity/reports-to'
+      fullPath: '/bots/$agentId/proactivity/reports-to'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdProactivityReportsToRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/bots/$agentId/proactivity_/schedule': {
+      id: '/_authed/_app/bots/$agentId/proactivity_/schedule'
+      path: '/bots/$agentId/proactivity/schedule'
+      fullPath: '/bots/$agentId/proactivity/schedule'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdProactivityScheduleRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
     '/_authed/_app/bots/$agentId/setup_/$field': {
       id: '/_authed/_app/bots/$agentId/setup_/$field'
       path: '/bots/$agentId/setup/$field'
@@ -3252,6 +3358,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/settings/imports/$importId/projects/$botId'
       preLoaderRoute: typeof AuthedSettingsImportsImportIdProjectsBotIdRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/_app/bots/$agentId/proactivity_/events/new': {
+      id: '/_authed/_app/bots/$agentId/proactivity_/events/new'
+      path: '/bots/$agentId/proactivity/events/new'
+      fullPath: '/bots/$agentId/proactivity/events/new'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdProactivityEventsNewRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/bots/$agentId/proactivity_/focuses/new': {
+      id: '/_authed/_app/bots/$agentId/proactivity_/focuses/new'
+      path: '/bots/$agentId/proactivity/focuses/new'
+      fullPath: '/bots/$agentId/proactivity/focuses/new'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdProactivityFocusesNewRouteImport
+      parentRoute: typeof AuthedAppRoute
     }
   }
 }
@@ -3522,6 +3642,7 @@ interface AuthedAppRouteChildren {
   AuthedAppBotsAgentIdReachRoute: typeof AuthedAppBotsAgentIdReachRoute
   AuthedAppBotsAgentIdResponsibilitiesRoute: typeof AuthedAppBotsAgentIdResponsibilitiesRoute
   AuthedAppBotsAgentIdRoutinesRoute: typeof AuthedAppBotsAgentIdRoutinesRoute
+  AuthedAppBotsAgentIdSettingsRoute: typeof AuthedAppBotsAgentIdSettingsRoute
   AuthedAppBotsAgentIdSetupRoute: typeof AuthedAppBotsAgentIdSetupRoute
   AuthedAppBotsAgentIdSharingRoute: typeof AuthedAppBotsAgentIdSharingRoute
   AuthedAppBotsAgentIdSkillsRoute: typeof AuthedAppBotsAgentIdSkillsRoute
@@ -3533,11 +3654,16 @@ interface AuthedAppRouteChildren {
   AuthedAppRoutinesSchedulesRoutineIdRoute: typeof AuthedAppRoutinesSchedulesRoutineIdRoute
   AuthedAppBotsAgentIdIndexRoute: typeof AuthedAppBotsAgentIdIndexRoute
   AuthedAppBotsTemplatesIndexRoute: typeof AuthedAppBotsTemplatesIndexRoute
+  AuthedAppBotsAgentIdProactivityLearnedRoute: typeof AuthedAppBotsAgentIdProactivityLearnedRoute
+  AuthedAppBotsAgentIdProactivityReportsToRoute: typeof AuthedAppBotsAgentIdProactivityReportsToRoute
+  AuthedAppBotsAgentIdProactivityScheduleRoute: typeof AuthedAppBotsAgentIdProactivityScheduleRoute
   AuthedAppBotsAgentIdSetupFieldRoute: typeof AuthedAppBotsAgentIdSetupFieldRoute
   AuthedAppBotsAgentIdSetupKeyRoute: typeof AuthedAppBotsAgentIdSetupKeyRoute
   AuthedAppConnectionsKeyBotsAgentIdRoute: typeof AuthedAppConnectionsKeyBotsAgentIdRoute
   AuthedAppConnectionsKeyToolsToolRoute: typeof AuthedAppConnectionsKeyToolsToolRoute
   AuthedAppRoutinesSchedulesRoutineIdEditRoute: typeof AuthedAppRoutinesSchedulesRoutineIdEditRoute
+  AuthedAppBotsAgentIdProactivityEventsNewRoute: typeof AuthedAppBotsAgentIdProactivityEventsNewRoute
+  AuthedAppBotsAgentIdProactivityFocusesNewRoute: typeof AuthedAppBotsAgentIdProactivityFocusesNewRoute
 }
 
 const AuthedAppRouteChildren: AuthedAppRouteChildren = {
@@ -3592,6 +3718,7 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppBotsAgentIdResponsibilitiesRoute:
     AuthedAppBotsAgentIdResponsibilitiesRoute,
   AuthedAppBotsAgentIdRoutinesRoute: AuthedAppBotsAgentIdRoutinesRoute,
+  AuthedAppBotsAgentIdSettingsRoute: AuthedAppBotsAgentIdSettingsRoute,
   AuthedAppBotsAgentIdSetupRoute: AuthedAppBotsAgentIdSetupRoute,
   AuthedAppBotsAgentIdSharingRoute: AuthedAppBotsAgentIdSharingRoute,
   AuthedAppBotsAgentIdSkillsRoute: AuthedAppBotsAgentIdSkillsRoute,
@@ -3606,6 +3733,12 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
     AuthedAppRoutinesSchedulesRoutineIdRoute,
   AuthedAppBotsAgentIdIndexRoute: AuthedAppBotsAgentIdIndexRoute,
   AuthedAppBotsTemplatesIndexRoute: AuthedAppBotsTemplatesIndexRoute,
+  AuthedAppBotsAgentIdProactivityLearnedRoute:
+    AuthedAppBotsAgentIdProactivityLearnedRoute,
+  AuthedAppBotsAgentIdProactivityReportsToRoute:
+    AuthedAppBotsAgentIdProactivityReportsToRoute,
+  AuthedAppBotsAgentIdProactivityScheduleRoute:
+    AuthedAppBotsAgentIdProactivityScheduleRoute,
   AuthedAppBotsAgentIdSetupFieldRoute: AuthedAppBotsAgentIdSetupFieldRoute,
   AuthedAppBotsAgentIdSetupKeyRoute: AuthedAppBotsAgentIdSetupKeyRoute,
   AuthedAppConnectionsKeyBotsAgentIdRoute:
@@ -3613,6 +3746,10 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppConnectionsKeyToolsToolRoute: AuthedAppConnectionsKeyToolsToolRoute,
   AuthedAppRoutinesSchedulesRoutineIdEditRoute:
     AuthedAppRoutinesSchedulesRoutineIdEditRoute,
+  AuthedAppBotsAgentIdProactivityEventsNewRoute:
+    AuthedAppBotsAgentIdProactivityEventsNewRoute,
+  AuthedAppBotsAgentIdProactivityFocusesNewRoute:
+    AuthedAppBotsAgentIdProactivityFocusesNewRoute,
 }
 
 const AuthedAppRouteWithChildren = AuthedAppRoute._addFileChildren(

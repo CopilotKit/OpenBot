@@ -74,7 +74,14 @@ export function PausedNotice({ agentId }: { agentId: string }) {
  * and change it. Each Useful, Not useful, Hide and Work on it adds a line; every check-in of this Bot
  * reads it. Editable like ChatGPT's and Claude's memory, so a wrong lesson is one edit away.
  */
-export function LearnedNote({ agentId }: { agentId: string }) {
+export function LearnedNote({
+  agentId,
+  titled = true,
+}: {
+  agentId: string;
+  /** False on its own screen, whose title already names it. */
+  titled?: boolean;
+}) {
   const stored = useQuery(proactivityNoteQueryOptions(agentId));
   const save = useMutation(writeNoteMutationOptions(queryClient));
   const [draft, setDraft] = useState<string | null>(null);
@@ -109,8 +116,12 @@ export function LearnedNote({ agentId }: { agentId: string }) {
 
   return (
     <PageSection
-      description="What this Bot has learned is and isn't worth raising for you. It reads this every time it checks in. Change anything that's wrong."
-      title="What it has learned"
+      description={
+        titled
+          ? "What this Bot has learned is and isn't worth raising for you. It reads this every time it checks in. Change anything that's wrong."
+          : undefined
+      }
+      title={titled ? "What it has learned" : undefined}
     >
       {stored.isPending ? null : stored.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
