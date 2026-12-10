@@ -35,6 +35,7 @@ import {
   SHARDS,
   SUITE_RULE,
   testedCheckout,
+  WEBKIT_SHARDS,
 } from "./ci-changes";
 import type { CiRun } from "./release-ci-gate";
 
@@ -625,12 +626,15 @@ describe("a pull request push", () => {
     const file = "app/tests/selected.browser.test.ts";
     const run = `files=(\n  ${file}\n)\nbun test --parallel --shard="$TEST_SHARD" "\${files[@]}"`;
     const job = {
-      name: `app (real browser, ${expression("matrix.engine")}) (shard ${expression("matrix.shard")} of 3)`,
+      name: `app (real browser, ${expression("matrix.engine")}) (shard ${expression("matrix.shard")} of ${WEBKIT_SHARDS})`,
       if: "needs.changes.outputs.app_browser_webkit == 'true'",
       strategy: {
-        matrix: { engine: ["Chromium", "WebKit"], shard: [1, 2, 3] },
+        matrix: {
+          engine: ["Chromium", "WebKit"],
+          shard: Array.from({ length: WEBKIT_SHARDS }, (_, index) => index + 1),
+        },
       },
-      env: { TEST_SHARD: `${expression("matrix.shard")}/3` },
+      env: { TEST_SHARD: `${expression("matrix.shard")}/${WEBKIT_SHARDS}` },
       steps: [{ run }],
     };
     const cases = [
@@ -731,10 +735,11 @@ describe("a pull request push", () => {
     }
   });
 
-  test("the cross-browser baseline requires every engine's three successful shards", () => {
+  test("the cross-browser baseline requires every one of each engine's successful shards", () => {
     const checks = ["Chromium", "WebKit"].flatMap((engine) =>
-      [1, 2, 3].map(
-        (shard) => `app (real browser, ${engine}) (shard ${shard} of 3)`,
+      Array.from({ length: WEBKIT_SHARDS }, (_, index) => index + 1).map(
+        (shard) =>
+          `app (real browser, ${engine}) (shard ${shard} of ${WEBKIT_SHARDS})`,
       ),
     );
     for (const missing of [...checks, undefined]) {
@@ -839,7 +844,9 @@ describe("a pull request push", () => {
           c2: recovered
             ? ALL_CI
             : ALL_CI.filter(
-                (name) => name !== "app (real browser, WebKit) (shard 2 of 3)",
+                (name) =>
+                  name !==
+                  `app (real browser, WebKit) (shard 2 of ${WEBKIT_SHARDS})`,
               ),
           c1: ALL_CI,
         },
@@ -899,7 +906,9 @@ describe("a pull request push", () => {
       deps({
         passed: {
           c2: ALL_CI.filter(
-            (name) => name !== "app (real browser, WebKit) (shard 2 of 3)",
+            (name) =>
+              name !==
+              `app (real browser, WebKit) (shard 2 of ${WEBKIT_SHARDS})`,
           ),
           c1: ALL_CI,
         },
@@ -3135,21 +3144,25 @@ describe("the rules name the jobs the workflows run", () => {
     };
     const job = ci.jobs["app-browser-webkit"];
     expect(job.strategy?.matrix?.engine).toEqual(["Chromium", "WebKit"]);
-    expect(job.strategy?.matrix?.shard).toEqual([1, 2, 3]);
+    expect(job.strategy?.matrix?.shard).toEqual(
+      Array.from({ length: WEBKIT_SHARDS }, (_, index) => index + 1),
+    );
     expect(job.strategy?.["fail-fast"]).toBe(false);
     expect(job.name).toBe(
-      `app (real browser, ${expression("matrix.engine")}) (shard ${expression("matrix.shard")} of 3)`,
+      `app (real browser, ${expression("matrix.engine")}) (shard ${expression("matrix.shard")} of ${WEBKIT_SHARDS})`,
     );
-    expect(job.env?.TEST_SHARD).toBe(`${expression("matrix.shard")}/3`);
+    expect(job.env?.TEST_SHARD).toBe(
+      `${expression("matrix.shard")}/${WEBKIT_SHARDS}`,
+    );
     const rule = CI_RULES.find((rule) => rule.output === "app_browser_webkit");
-    expect(rule?.checks).toEqual([
-      "app (real browser, Chromium) (shard 1 of 3)",
-      "app (real browser, Chromium) (shard 2 of 3)",
-      "app (real browser, Chromium) (shard 3 of 3)",
-      "app (real browser, WebKit) (shard 1 of 3)",
-      "app (real browser, WebKit) (shard 2 of 3)",
-      "app (real browser, WebKit) (shard 3 of 3)",
-    ]);
+    expect(rule?.checks).toEqual(
+      ["Chromium", "WebKit"].flatMap((engine) =>
+        Array.from({ length: WEBKIT_SHARDS }, (_, index) => index + 1).map(
+          (shard) =>
+            `app (real browser, ${engine}) (shard ${shard} of ${WEBKIT_SHARDS})`,
+        ),
+      ),
+    );
     const clipboard = job.steps.find((step) =>
       step.run?.includes("copies with one press"),
     );

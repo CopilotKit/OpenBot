@@ -28,6 +28,7 @@ import {
   WINDOW,
   watchedBudgets,
 } from "./ci-budget";
+import { WEBKIT_SHARDS } from "./ci-changes";
 
 /**
  * CI's written budget (.github/ci-budgets.json) holds. On every pull request, from the workflow
@@ -128,8 +129,9 @@ describe("what a push to a pull request costs, priced from its files", () => {
   });
 
   test("a pull request that adds a browser engine to CI's matrix fails on its cost", () => {
-    // This repository's own workflows, with a third engine in the browser shards: three more legs
-    // at the shards' 8 minutes each, past the runner-minute budget.
+    // This repository's own workflows, with a third engine in the browser shards: one more leg per
+    // shard (WEBKIT_SHARDS), each at the slowest job's 8 minutes since a Firefox leg has no budget of
+    // its own, past the runner-minute budget.
     const tree = mkdtempSync(join(tmpdir(), "ci-budget-leg-"));
     try {
       cpSync(join(ROOT, ".github/workflows"), tree, { recursive: true });
@@ -149,7 +151,7 @@ describe("what a push to a pull request costs, priced from its files", () => {
       );
       const after = project(pullRequestJobs(tree, REPOSITORY, file));
       expect(after["runner minutes"].most).toBe(
-        before["runner minutes"].most + 24,
+        before["runner minutes"].most + WEBKIT_SHARDS * 8,
       );
       expect(
         check(tree, REPOSITORY, file).filter((p) =>
