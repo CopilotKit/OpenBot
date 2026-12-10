@@ -26,8 +26,8 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
-import { NeedsYouBoard } from "@/components/needs-you/board";
 import { DoneTasks, useNeedsYou } from "@/components/needs-you/needs-you";
+import { NeedsYouStrip } from "@/components/needs-you/strip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -205,10 +205,11 @@ export function BotRoster() {
   return (
     <>
       {/*
-       * What waits on the person, each thing under the Bot it came from and decided where it is.
-       * A Bot waiting on them stays in its own section below too, with its badge.
+       * What waits on the person, in one row that opens the Chief of Staff's Tasks tab, where the
+       * whole list is ranked and decided. A Bot waiting on them stays in its own section below too,
+       * with its badge.
        */}
-      <NeedsYouBoard />
+      <NeedsYouStrip />
       {searchBox}
       {/*
        * AVAILABLE BOTS FIRST, AND ONLY SECTIONS WITH BOTS IN THEM. An empty Yours used to sit above
