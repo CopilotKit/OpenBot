@@ -855,6 +855,7 @@ jobs:
             app/tests/connected-bot-mistakes-layout.test.tsx
             app/tests/conversation-access-ended.test.tsx
             app/tests/conversation-allowances-layout.test.tsx
+            app/tests/conversation-banners-layout.test.tsx
             app/tests/conversation-kept-browser.test.tsx
             app/tests/conversation-reopen-end.test.tsx
             app/tests/conversation-reply-toolbar-layout.test.tsx
