@@ -226,9 +226,9 @@ describe("the live window", () => {
     expect(withSettled(WHERE.threadId, held)).toBe(drawn);
     // A history read that puts older messages back on the agent draws each once, as the agent has it.
     const again = [...messages.slice(-KEPT_WHOLE - 10)];
-    expect(
-      withSettled(WHERE.threadId, again).map((one) => one.id),
-    ).toEqual(messages.map((one) => one.id));
+    expect(withSettled(WHERE.threadId, again).map((one) => one.id)).toEqual(
+      messages.map((one) => one.id),
+    );
     // As the turn goes on, what the agent holds stays a page or so, however long the turn.
     let holding = held;
     for (let at = SETTLE_FROM + 1; at <= SETTLE_FROM * 4; at += 1) {
