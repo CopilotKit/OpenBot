@@ -11,8 +11,8 @@ export type SettingsArea = "personal" | "admin";
  * but nothing on screen showed it (Tyler, #openbot-dogfooding, 2026-12-08), so it is drawn as one,
  * as Hugging Face's settings switch between your account and an organization's.
  *
- * Each side is a page of its own, with an address, drawn as the Bots page draws its tabs
- * (`BotsNavigation`): a tab that is a link, so it opens in a new window too.
+ * Each side is a page of its own, with an address, drawn as the Bots and Apps pages draw their tabs
+ * (`BotsNavigation`, `AppsNavigation`): a tab that is a link, so it opens in a new window too.
  *
  * Only for whoever the account menu offers Admin to, an admin. Anybody else, and anybody whose
  * role is still loading, gets no switch at all: not a lone Personal, not an Admin that leads

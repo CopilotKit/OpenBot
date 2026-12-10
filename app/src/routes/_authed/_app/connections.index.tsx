@@ -2,24 +2,21 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import * as React from "react";
 import {
+  AppsNavigation,
   AppsToolbar,
   browseAppsLink,
 } from "@/components/connections/apps-toolbar";
 import {
-  IconApps,
   IconBrandGoogleDrive,
   IconBrandNotion,
   IconCheck,
   IconChevronRight,
-  IconKey,
   IconLock,
   IconPlug,
   IconSearch,
 } from "@/components/icons";
 import {
-  PageAddButton,
   PageEmpty,
-  PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
@@ -47,7 +44,6 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
-import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   appSetupQueryOptions,
@@ -89,7 +85,6 @@ import {
 } from "@/lib/plugins/queries";
 import { loadFirstScreen } from "@/lib/route-data";
 import { searchTextEntry } from "@/lib/search-text";
-import { cn } from "@/lib/utils";
 
 /**
  * The services a Bot reads as you.
@@ -351,8 +346,8 @@ function RouteComponent() {
    * person stays here with the failure said, and the notice below is the way back to the list.
    */
   useReturnToReconnectList();
+  const browsing = view === "catalogue";
   const [search, setSearch] = React.useState("");
-  const [setupShown, setSetupShown] = React.useState(view === "catalogue");
   const apps = useQuery(appsQueryOptions());
   const catalogue = useQuery(catalogueQueryOptions());
   const setup = useQuery(appSetupQueryOptions());
@@ -490,34 +485,17 @@ function RouteComponent() {
       (row.mark.kind === "provider" &&
         links.data?.some((link) => link.provider === row.key)),
   );
-  /*
-   * ONE LIST, IN THREE PARTS, AS THE DESIGN DRAWS IT. What works for the person (on, connected, to
-   * reconnect, shared), then what one press connects, then what needs something typed first, folded
-   * behind its own button so the page leads with what can be used. A search looks through all three.
-   * `?view=catalogue`, where the apps to connect used to be a page of their own, opens it unfolded.
-   */
-  const matches = (row: ConnectionRow) =>
-    `${row.title} ${row.summary}`.toLocaleLowerCase().includes(query);
-  const byTitle = (a: ConnectionRow, b: ConnectionRow) =>
-    a.title.localeCompare(b.title);
-  const inUseKeys = new Set(connectionsInUse.map((row) => row.key));
-  const inUse = connectionsInUse
-    .filter(matches)
+  const matching = (browsing ? available : connectionsInUse)
+    .filter((row) =>
+      `${row.title} ${row.summary}`.toLocaleLowerCase().includes(query),
+    )
     .sort(
       (a, b) =>
         Number(b.state === "needs_reconnect") -
-          Number(a.state === "needs_reconnect") || byTitle(a, b),
+          Number(a.state === "needs_reconnect") ||
+        a.title.localeCompare(b.title),
     );
-  const notInUse = available.filter((row) => !inUseKeys.has(row.key));
-  const toConnect = notInUse
-    .filter((row) => !needsSetup(row) && matches(row))
-    .sort(byTitle);
-  const toSetUp = notInUse
-    .filter((row) => needsSetup(row) && matches(row))
-    .sort(byTitle);
-  const setupOpen = setupShown || query !== "";
-  const shown = [...inUse, ...toConnect, ...(setupOpen ? toSetUp : [])];
-  const total = inUse.length + toConnect.length + toSetUp.length;
+  const canBrowse = directoryAvailable || available.length > 0 || browsing;
   /*
    * The apps decide whether there is a list at all, and the account links only add to it: a failed
    * links read costs the GitHub and Slack rows and says so, not the whole page.
@@ -531,40 +509,37 @@ function RouteComponent() {
     capabilities.isPending ||
     // And on whether apps are open, so a slow read never draws the locked-down page and then opens it.
     open === undefined;
-  const listFailed = Boolean(appsError || connections.error);
-  /* The way to the directory's many more apps, as the last card of the list. */
-  const browse =
-    directoryAvailable && !loading && !listFailed ? (
-      <BrowseAppsCard mayAdd={mayAdd} provider={provider} />
-    ) : null;
   return (
     <PageShell
-      // The way to an app no list here has: somebody who may add one adds it by its address.
-      action={
-        mayAdd ? (
-          <PageAddButton link={{ to: "/connections/new" }}>
-            Add custom MCP
-          </PageAddButton>
-        ) : undefined
-      }
       className="@container"
       description={
-        mayAdd
-          ? "Add apps and connect your accounts so your Bots can use them."
-          : "Connect your accounts so your Bots can use them."
+        browsing
+          ? "Connect an app available on this OpenBot."
+          : "Manage the accounts your Bots can use."
       }
-      title="Apps"
+      title={browsing ? "Browse apps" : "Apps"}
     >
+      {canBrowse && (
+        <AppsNavigation
+          provider={directoryAvailable ? provider : null}
+          browsing={browsing}
+          mayAdd={mayAdd}
+        />
+      )}
       <AppsToolbar
+        narrow
+        search={search}
+        onSearch={setSearch}
         count={
-          // Counted once there is something to count: an empty page says so in words.
-          !loading && !listFailed && (total > 0 || query)
-            ? `${inUse.length} in use · ${total} in all`
+          !loading && !appsError && !connections.error
+            ? `${matching.length} ${matching.length === 1 ? "app" : "apps"}`
             : undefined
         }
-        narrow
-        onSearch={setSearch}
-        search={search}
+        // On the tabs' row when there are tabs; here when there are none.
+        mayAdd={mayAdd && !canBrowse}
+        placeholder={
+          browsing ? "Search available apps" : "Search your connections"
+        }
       />
       {/*
        * For `?connected=` only the failure is worth saying. A success needs no sentence: the row it
@@ -653,19 +628,29 @@ function RouteComponent() {
               ) : null}
             </div>
           </div>
-        ) : total === 0 && !query ? (
+        ) : matching.length > 0 ? (
+          <ConnectionGrid rows={matching} connectApp={connectApp} />
+        ) : query ? (
+          <PageEmpty icon={IconSearch} title="No matches">
+            Nothing matches “{search.trim()}”. Clear the search to see them all.
+          </PageEmpty>
+        ) : (
           <PageEmpty
             icon={IconPlug}
-            title="No connections yet"
+            title={browsing ? "No available apps" : "No connections yet"}
             action={
-              directoryAvailable ? (
+              !browsing && canBrowse ? (
                 <Button
-                  render={<Link {...browseAppsLink(provider)} />}
+                  render={
+                    <Link
+                      {...browseAppsLink(directoryAvailable ? provider : null)}
+                    />
+                  }
                   variant="outline"
                 >
                   Browse apps
                 </Button>
-              ) : personal ? (
+              ) : !canBrowse && personal ? (
                 <Button
                   render={<Link to="/settings/setup" />}
                   variant="outline"
@@ -675,43 +660,14 @@ function RouteComponent() {
               ) : undefined
             }
           >
-            {directoryAvailable
-              ? "Browse apps to connect your first account."
-              : personal
-                ? "Open Setup to configure apps for this OpenBot."
-                : "Apps show up here once an admin turns them on."}
+            {browsing
+              ? "Apps you can connect will appear here."
+              : canBrowse
+                ? "Browse apps to connect your first account."
+                : personal
+                  ? "Open Setup to configure apps for this OpenBot."
+                  : "Apps show up here once an admin turns them on."}
           </PageEmpty>
-        ) : (
-          <>
-            {shown.length === 0 ? (
-              <PageEmpty icon={IconSearch} title="No matches">
-                Nothing matches “{search.trim()}”. Clear the search to see them
-                all.
-              </PageEmpty>
-            ) : null}
-            {shown.length > 0 || browse ? (
-              <ConnectionGrid
-                browse={browse}
-                className={shown.length === 0 ? "mt-3" : undefined}
-                connectApp={connectApp}
-                rows={shown}
-              />
-            ) : null}
-            {!query && toSetUp.length > 0 ? (
-              <Button
-                aria-expanded={setupShown}
-                className="mt-3"
-                onClick={() => setSetupShown((was) => !was)}
-                size="sm"
-                // A button that looks like one, as the design team asked: it shows more of the list.
-                variant="secondary"
-              >
-                {setupShown
-                  ? "Hide apps that need setup"
-                  : `Show ${toSetUp.length} ${toSetUp.length === 1 ? "app that needs" : "apps that need"} setup`}
-              </Button>
-            ) : null}
-          </>
         )}
         {/*
          * OpenBot holding off (a move, a brief outage) is said once: when the list above already
@@ -733,70 +689,59 @@ function RouteComponent() {
         ) : null}
       </PageSection>
       {/*
-       * The rest of what a Bot signs in with, as the design names it. Both live in the Vault, under
-       * Settings, and each card opens its part of it. A member of a team keeps no keys of their own:
-       * an admin's are under Admin.
+       * The rest of what a Bot signs in with. Saved logins and keys live in the Vault, under
+       * Settings; this row is a way in from beside the apps that use them.
        */}
-      <PageSection title="Sign-ins and keys">
-        <PageRows>
-          <SignInsCard
-            description="Website logins you saved when signing a Bot in."
-            hash="logins"
-            icon={IconLock}
-            title="Saved logins"
-          />
-          {personal ? (
-            <>
-              <Separator />
-              <SignInsCard
-                description="API keys and tokens your apps and models use."
-                hash="keys"
-                icon={IconKey}
-                title="Keys"
-              />
-            </>
-          ) : null}
-        </PageRows>
-      </PageSection>
+      {!browsing && (
+        <PageSection>
+          <Item
+            className="flex-nowrap"
+            // A card, as the apps above it are.
+            variant="card"
+            render={<Link to="/settings/vault" />}
+            size="sm"
+          >
+            <ItemMedia variant="icon">
+              <IconLock aria-hidden="true" />
+            </ItemMedia>
+            <ItemContent>
+              <ItemTitle>Vault</ItemTitle>
+              <ItemDescription>
+                {personal
+                  ? "Your saved logins and the keys your apps and models use."
+                  : "Website logins you saved when signing a Bot in."}
+              </ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+            </ItemActions>
+          </Item>
+        </PageSection>
+      )}
     </PageShell>
   );
 }
 
-/** An app that needs something typed on its page before it works: folded behind its own button. */
-function needsSetup(row: ConnectionRow): boolean {
-  return row.state === "available" && row.action === "setup";
-}
-
 /**
- * Cards two across, as the design draws the apps: connections are apps you pick out by their mark,
- * so they are laid out as cards side by side rather than read down as a list. In the personal
- * edition, pressing a card that is not in use connects or adds it. `browse`, the way to the
- * directory, is the last card.
+ * Cards two across, 8px apart, as the design draws the apps: connections are apps you pick out by
+ * their mark, so they are laid out side by side rather than read down as a list. In the personal
+ * edition, pressing a card that is not in use connects or adds it.
  */
 function ConnectionGrid({
   rows,
   connectApp,
-  browse,
-  className,
 }: {
   rows: ConnectionRow[];
   connectApp: ReturnType<typeof useConnectApp>;
-  browse?: React.ReactNode;
-  className?: string;
 }) {
   /*
    * RECONNECT IS ONE PRESS: the app's page opens with its connect started (the sign-in, or the key
-   * form over a key the app didn't take), and the card stays here saying Connecting… until that page
+   * form over a key the app didn't take), and the tile stays here saying Connecting… until that page
    * can draw. It used to open the page as it was, where a second press began it.
    */
   const appPage = useOpenAppPage();
   return (
-    <div
-      className={cn(
-        "grid grid-cols-1 gap-2 @min-[36rem]:grid-cols-2",
-        className,
-      )}
-    >
+    <div className="grid grid-cols-1 gap-2 @min-[36rem]:grid-cols-2">
       {rows.map((row) => {
         // An app of the person's own to reconnect; a linked account (GitHub, Slack) opens its page.
         const reconnects =
@@ -823,7 +768,6 @@ function ConnectionGrid({
           />
         );
       })}
-      {browse}
     </div>
   );
 }
@@ -911,74 +855,6 @@ function ConnectionItem({
       </ItemContent>
       <ItemActions>
         <ConnectionStateLabel pending={pending} row={row} />
-      </ItemActions>
-    </Item>
-  );
-}
-
-/** The last card of the list: the directory, with more apps than any list here. */
-function BrowseAppsCard({
-  provider,
-  mayAdd,
-}: {
-  provider: ReturnType<typeof directoryProvider>;
-  mayAdd: boolean;
-}) {
-  return (
-    <Item
-      className="min-w-0 flex-nowrap"
-      data-testid="account-browse"
-      render={<Link {...browseAppsLink(provider)} />}
-      size="sm"
-      variant="card"
-    >
-      <ItemMedia aria-hidden variant="icon">
-        <IconApps />
-      </ItemMedia>
-      <ItemContent className="min-w-0">
-        <ItemTitle>Browse apps</ItemTitle>
-        <ItemDescription>
-          {mayAdd
-            ? "More apps you can connect."
-            : "More apps you can ask an admin for."}
-        </ItemDescription>
-      </ItemContent>
-      <ItemActions>
-        <IconChevronRight
-          aria-hidden
-          className="size-4 text-muted-foreground"
-        />
-      </ItemActions>
-    </Item>
-  );
-}
-
-/** A way into the Vault, at the part of it that holds what the card names. */
-function SignInsCard({
-  title,
-  description,
-  icon: Icon,
-  hash,
-}: {
-  title: string;
-  description: string;
-  icon: React.ComponentType<{ className?: string }>;
-  hash: string;
-}) {
-  return (
-    <Item render={<Link hash={hash} to="/settings/vault" />} size="sm">
-      <ItemMedia aria-hidden variant="icon">
-        <Icon />
-      </ItemMedia>
-      <ItemContent>
-        <ItemTitle>{title}</ItemTitle>
-        <ItemDescription>{description}</ItemDescription>
-      </ItemContent>
-      <ItemActions>
-        <IconChevronRight
-          aria-hidden
-          className="size-4 shrink-0 text-muted-foreground"
-        />
       </ItemActions>
     </Item>
   );

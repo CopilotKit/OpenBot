@@ -7,11 +7,11 @@ import { launchBrowserEngines } from "./browser-engines";
 import { test } from "./renderer-crash";
 
 /**
- * Apps as the design draws it: one page, no tabs. What works for the person comes first, then what
- * one press connects, then the apps that need setup, folded behind their own button; the directory
- * is the last card, and its page leads back here. A card says where it stands, or what pressing it
- * does, on its right. Sign-ins and keys opens each part of the Vault. A search looks through all of
- * it. On a phone a card's state stays on the card, beside its name.
+ * Apps, drawn as the design draws its cards, working as it always has: every app is a card, two to
+ * a row and 8px apart, with its mark on a tile, and where it stands (Connected, On) or what pressing
+ * it does (Connect) on its right, beside its name, where the tile used to say it on a strip under
+ * it. Pressing a card that connects still connects, in one press. On a phone the state stays on the
+ * card, beside the name.
  *
  * Rendered in a real browser, the real pages (apps-page-cards.fixture.tsx): what is under test is
  * what a person sees and presses. Only OpenBot's API is the fixture's.
@@ -154,54 +154,55 @@ function writes(page: Page): Promise<string[]> {
   );
 }
 
+/**
+ * Where a card's state or action sits against its name: to the right of it, overlapping its band
+ * of the card, and inside the card.
+ */
+async function beside(page: Page, key: string, state: string, name: string) {
+  const box = await card(page, key).boundingBox();
+  const what = await card(page, key)
+    .getByText(state, { exact: true })
+    .boundingBox();
+  const title = await card(page, key)
+    .getByText(name, { exact: true })
+    .boundingBox();
+  return (
+    box !== null &&
+    what !== null &&
+    title !== null &&
+    what.x > title.x + title.width &&
+    what.y < title.y + title.height + 24 &&
+    what.x + what.width <= box.x + box.width &&
+    what.y + what.height <= box.y + box.height
+  );
+}
+
 describe.skipIf(!asked)("Apps cards", () => {
-  test("one page: in use, then one press to connect, then setup folded, the directory last, with counts and Add custom MCP", async () => {
+  test("every app is a card, two to a row 8px apart, its state beside its name", async () => {
     for (const [engine, browser] of engines) {
       const page = await open(browser, "/connections");
       try {
         await card(page, "notion").waitFor();
-        const fold = page.getByRole("button", {
-          name: /apps? that needs? setup/,
-        });
-        const order = await page
-          .locator("[data-testid^=account-]")
-          .evaluateAll((cards) => cards.map((each) => each.dataset.testid));
-        const said = {
-          engine,
-          tabs: await page.getByRole("tab").count(),
-          order,
-          count: await page
-            .getByText(/^\d+ in use · \d+ in all$/)
-            .textContent(),
-          fold: await fold.getAttribute("aria-expanded"),
-          firecrawl: await card(page, "firecrawl").count(),
-          add: await page
-            .getByRole("button", { name: "Add custom MCP" })
-            .getAttribute("href"),
-        };
-        expect(said).toEqual({
-          engine,
-          tabs: 0,
-          order: [
-            "account-notion",
-            "account-parallel-search",
-            "account-exa",
-            "account-browse",
-          ],
-          count: "2 in use · 4 in all",
-          fold: "false",
-          firecrawl: 0,
-          add: "/connections/new",
-        });
-        // Shown, the one that needs setup joins the list, before the directory.
-        await fold.click();
-        await card(page, "firecrawl").waitFor();
+        const notion = await card(page, "notion").boundingBox();
+        const parallel = await card(page, "parallel-search").boundingBox();
         expect({
           engine,
-          fold: await fold.getAttribute("aria-expanded"),
+          sameRow:
+            notion !== null &&
+            parallel !== null &&
+            Math.abs(notion.y - parallel.y) < 1,
+          gap:
+            notion !== null && parallel !== null
+              ? Math.round(parallel.x - (notion.x + notion.width))
+              : null,
+          connected: await beside(page, "notion", "Connected", "Notion"),
+          on: await beside(page, "parallel-search", "On", "Parallel Search"),
         }).toEqual({
           engine,
-          fold: "true",
+          sameRow: true,
+          gap: 8,
+          connected: true,
+          on: true,
         });
       } finally {
         await page.close();
@@ -209,79 +210,20 @@ describe.skipIf(!asked)("Apps cards", () => {
     }
   }, 120_000);
 
-  test("a search looks through every app, the folded ones too", async () => {
+  test("Connect is on the card's right, and pressing the card still connects it in one press", async () => {
     for (const [engine, browser] of engines) {
-      const page = await open(browser, "/connections");
+      const page = await open(browser, "/connections?view=catalogue");
       try {
-        await card(page, "notion").waitFor();
-        await page
-          .getByRole("textbox", { name: "Search apps" })
-          .fill("scraping");
-        await card(page, "firecrawl").waitFor();
-        expect({
-          engine,
-          notion: await card(page, "notion").count(),
-          count: await page
-            .getByText(/^\d+ in use · \d+ in all$/)
-            .textContent(),
-        }).toEqual({ engine, notion: 0, count: "0 in use · 1 in all" });
-      } finally {
-        await page.close();
-      }
-    }
-  }, 120_000);
-
-  test("one press on an app to connect adds it, and its card then says it is on", async () => {
-    for (const [engine, browser] of engines) {
-      const page = await open(browser, "/connections");
-      try {
+        await card(page, "exa").waitFor();
+        const right = await beside(page, "exa", "Connect", "Exa Search");
         await card(page, "exa").click();
-        await card(page, "exa").getByText("On").waitFor();
-        expect({ engine, writes: await writes(page) }).toEqual({
+        await page.waitForFunction(
+          () => (window as unknown as { writes: string[] }).writes.length > 0,
+        );
+        expect({ engine, right, writes: await writes(page) }).toEqual({
           engine,
+          right: true,
           writes: [`POST ${APPS}`],
-        });
-      } finally {
-        await page.close();
-      }
-    }
-  }, 120_000);
-
-  test("Browse apps opens the directory, whose back button leads to Apps", async () => {
-    for (const [engine, browser] of engines) {
-      const page = await open(browser, "/connections");
-      try {
-        await page.getByTestId("account-browse").click();
-        await page
-          .getByRole("heading", { name: "Browse apps", level: 1 })
-          .waitFor();
-        expect({ engine, path: new URL(page.url()).pathname }).toEqual({
-          engine,
-          path: "/connections/browse/composio",
-        });
-        await page.getByRole("button", { name: "Apps", exact: true }).click();
-        await card(page, "notion").waitFor();
-        expect({ engine, path: new URL(page.url()).pathname }).toEqual({
-          engine,
-          path: "/connections",
-        });
-      } finally {
-        await page.close();
-      }
-    }
-  }, 120_000);
-
-  test("Sign-ins and keys opens each part of the Vault", async () => {
-    for (const [engine, browser] of engines) {
-      const page = await open(browser, "/connections");
-      try {
-        await page.getByRole("link", { name: /^Keys/ }).click();
-        await page.getByRole("heading", { name: "Vault" }).waitFor();
-        const at = new URL(page.url());
-        expect({ engine, path: at.pathname, hash: at.hash }).toEqual({
-          engine,
-          path: "/settings/vault",
-          hash: "#keys",
         });
       } finally {
         await page.close();
@@ -293,28 +235,15 @@ describe.skipIf(!asked)("Apps cards", () => {
     for (const [engine, browser] of engines) {
       const page = await open(browser, "/connections", 390);
       try {
-        const notion = card(page, "notion");
-        await notion.waitFor();
-        const box = await notion.boundingBox();
-        const state = await notion.getByText("Connected").boundingBox();
-        const name = await notion
-          .getByText("Notion", { exact: true })
-          .boundingBox();
-        const fits =
-          box !== null &&
-          state !== null &&
-          name !== null &&
-          state.x + state.width <= box.x + box.width &&
-          state.x > name.x &&
-          state.y < name.y + name.height + 24;
+        await card(page, "notion").waitFor();
         const overflow = await page.evaluate(
           () => document.documentElement.scrollWidth > window.innerWidth,
         );
-        expect({ engine, fits, overflow }).toEqual({
+        expect({
           engine,
-          fits: true,
-          overflow: false,
-        });
+          beside: await beside(page, "notion", "Connected", "Notion"),
+          overflow,
+        }).toEqual({ engine, beside: true, overflow: false });
       } finally {
         await page.close();
       }

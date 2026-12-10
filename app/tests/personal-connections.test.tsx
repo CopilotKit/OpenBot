@@ -264,13 +264,12 @@ const tile = (view: ReturnType<typeof draw>["view"], key: string) =>
 
 describe("Connections in the personal edition", () => {
   for (const edition of ["personal", "team"] as const) {
-    test(`an empty ${edition} account lists what it can connect on the page itself`, async () => {
-      const { view } = draw(edition);
-      // Nothing connected yet, and Notion to connect: on the one page, with no tab to find it on.
-      expect(await view.findByTestId("account-notion")).toBeTruthy();
-      expect(view.getByText(/^0 in use · \d+ in all$/)).toBeTruthy();
-      expect(view.queryByText("No connections yet")).toBeNull();
-      expect(view.queryByRole("tab")).toBeNull();
+    test(`an empty ${edition} account opens discovery separately`, async () => {
+      const { view, user } = draw(edition);
+      await view.findByText("No connections yet");
+      expect(view.queryByTestId("account-notion")).toBeNull();
+      await user.click(view.getByRole("tab", { name: "Browse apps" }));
+      await view.findByTestId("account-notion");
     });
 
     test(`${edition} shows reconnects before healthy accounts in one grid`, async () => {
@@ -279,7 +278,7 @@ describe("Connections in the personal edition", () => {
       expired = "notion";
       const { view } = draw(edition);
       await view.findByText("Reconnect");
-      expect(view.getByText(/^2 in use · \d+ in all$/)).toBeTruthy();
+      expect(view.getByText("2 apps")).toBeTruthy();
       expect(view.getByTestId("account-notion").nextElementSibling).toBe(
         view.getByTestId("account-google-drive"),
       );
@@ -308,13 +307,14 @@ describe("Connections in the personal edition", () => {
     expect(view.queryByTestId("account-routines")).toBeNull();
   });
 
-  test("Sign-ins and keys opens each part of the Vault", async () => {
+  test("links to the Vault, where saved logins and keys live", async () => {
     const { view } = draw("personal");
-    const logins = await view.findByRole("link", { name: /^Saved logins/ });
-    expect(logins.getAttribute("href")).toBe("/settings/vault#logins");
-    expect(view.getByRole("link", { name: /^Keys/ }).getAttribute("href")).toBe(
-      "/settings/vault#keys",
-    );
+    await view.findByText("No connections yet");
+    expect(
+      view.getByRole("link", { name: /^Vault/ }).getAttribute("href"),
+    ).toBe("/settings/vault");
+    expect(view.queryByRole("link", { name: /Saved logins/ })).toBeNull();
+    expect(view.queryByRole("link", { name: /^Keys/ })).toBeNull();
   });
 
   test("searching finds an app that needs setup", async () => {
@@ -350,10 +350,7 @@ describe("Connections in the personal edition", () => {
     const { view, user } = draw("personal", "/connections?view=catalogue");
     await user.click(await view.findByTestId("account-exa"));
     await waitFor(() => expect(writes).toEqual([`POST ${APPS_PATH}`]));
-    // It stays where it was, now in use: on.
-    await waitFor(() =>
-      expect(within(tile(view, "exa")).getByText("On")).toBeTruthy(),
-    );
+    await waitFor(() => expect(view.queryByTestId("account-exa")).toBeNull());
   });
 
   test("Set up opens the app's page, where its key is typed", async () => {
@@ -479,11 +476,7 @@ test("the team edition lists connected accounts", async () => {
   connected = ["notion"];
   const { view } = draw("team");
   expect(await view.findByTestId("account-notion")).toBeTruthy();
-  // A member keeps no keys of their own: an admin's are under Admin. Their saved logins are theirs.
-  expect(
-    view.getByRole("link", { name: /^Saved logins/ }).getAttribute("href"),
-  ).toBe("/settings/vault#logins");
-  expect(view.queryByRole("link", { name: /^Keys/ })).toBeNull();
+  expect(view.queryByText("Sign-ins and keys")).toBeNull();
   expect(view.queryByTestId("account-google-drive")).toBeNull();
   expect(view.queryByTestId("account-exa")).toBeNull();
 });
@@ -590,6 +583,6 @@ test("while the apps and your accounts load, the page draws tiles' shape and no 
   expect(view.queryByText("No connections yet")).toBeNull();
 
   release();
-  expect(await view.findByTestId("account-notion")).toBeTruthy();
+  expect(await view.findByText("No connections yet")).toBeTruthy();
   expect(view.queryByRole("status", { name: "Loading your apps" })).toBeNull();
 });

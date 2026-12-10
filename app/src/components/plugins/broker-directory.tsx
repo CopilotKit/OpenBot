@@ -6,10 +6,12 @@ import {
 } from "@tanstack/react-query";
 import { Link, type LinkOptions } from "@tanstack/react-router";
 import * as React from "react";
-import { AppsToolbar } from "@/components/connections/apps-toolbar";
+import {
+  AppsNavigation,
+  AppsToolbar,
+} from "@/components/connections/apps-toolbar";
 import { IconKey, IconPlug, IconSearch } from "@/components/icons";
 import {
-  PageAddButton,
   PageEmpty,
   PageRows,
   PageSection,
@@ -321,59 +323,61 @@ export function BrokerDirectory({
 
   return (
     <PageShell
-      // From Apps, where this is the last card of the list, it leads back there.
-      action={
-        discover && mode === "connect" ? (
-          <PageAddButton link={{ to: "/connections/new" }}>
-            Add custom MCP
-          </PageAddButton>
-        ) : undefined
-      }
       backButton={
         discover
-          ? { label: "Apps", linkProps: { to: "/connections" } }
+          ? undefined
           : { label: paths.pluginsLabel, linkProps: paths.plugins() }
       }
       description={description.page}
       title={directoryLabel}
     >
       {discover && (
-        <AppsToolbar
-          ref={toolbar}
-          // No line under the chips: they lead straight into Popular apps, as the design draws it.
-          ruled={false}
-          search={search}
-          onSearch={setSearch}
-          placeholder="Search the app directory"
-        >
-          {/*
-           * The chosen category is `secondary`, pressed: the filled main variant stays the
-           * title row's Add custom MCP, the page's one filled button.
-           */}
-          <fieldset
-            className="mt-2 flex flex-wrap gap-1.5"
-            aria-label="Categories"
+        <>
+          <AppsNavigation
+            browsing
+            mayAdd={mode === "connect"}
+            provider={provider}
+          />
+          <AppsToolbar
+            ref={toolbar}
+            // No line under the chips: they lead straight into Popular apps, as the design draws it.
+            ruled={false}
+            search={search}
+            onSearch={setSearch}
+            mayAdd={false}
+            placeholder="Search the app directory"
           >
-            {categories.map((name) => (
-              <Button
-                key={name}
-                size="xs"
-                variant={category === name ? "secondary" : "outline"}
-                aria-pressed={category === name}
-                onClick={() => choose(category === name ? null : name)}
-              >
-                {name}
-              </Button>
-            ))}
-            <Button
-              size="xs"
-              variant="outline"
-              render={<Link to="/connections" search={{ view: "catalogue" }} />}
+            {/*
+             * The chosen category is `secondary`, pressed: the filled main variant stays the
+             * tabs' Add custom MCP, the page's one filled button.
+             */}
+            <fieldset
+              className="mt-2 flex flex-wrap gap-1.5"
+              aria-label="Categories"
             >
-              Available here
-            </Button>
-          </fieldset>
-        </AppsToolbar>
+              {categories.map((name) => (
+                <Button
+                  key={name}
+                  size="xs"
+                  variant={category === name ? "secondary" : "outline"}
+                  aria-pressed={category === name}
+                  onClick={() => choose(category === name ? null : name)}
+                >
+                  {name}
+                </Button>
+              ))}
+              <Button
+                size="xs"
+                variant="outline"
+                render={
+                  <Link to="/connections" search={{ view: "catalogue" }} />
+                }
+              >
+                Available here
+              </Button>
+            </fieldset>
+          </AppsToolbar>
+        </>
       )}
       <PageSection
         className={discover ? "mt-4" : undefined}

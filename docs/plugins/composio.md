@@ -669,9 +669,9 @@ the refusal ends that. The card is drawn in the transcript, never folded into th
 `GET /api/v2/organizations/{organizationId}/bots/{botId}/apps` lists every app the Bot holds,
 including a grant whose app is gone; `.../bots/{botId}/apps/{appId}` answers for one app by key or
 by name, held or not.
-Both answer only for a Bot the person may use. Apps (`/connections`) lists only enabled apps, with
-the directory (**Browse apps**) as its last card: it is readable by anybody signed in, and while the
-organization's apps are open anybody may add what they find there.
+Both answer only for a Bot the person may use. Connections lists only enabled apps on its own tab;
+the directory (**Browse apps**) is readable by anybody signed in, and while the organization's apps
+are open anybody may add what they find there.
 
 ### Requesting access
 
