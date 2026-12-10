@@ -111,6 +111,11 @@ jobs:
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
           fetch-depth: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && '0' || '1' }}
           filter: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'blob:none' || '' }}
+      # A run that starts after the pull request's head already failed elsewhere stops here
+      # (.github/actions/stop-on-failure).
+      - uses: $/.github/actions/stop-on-failure
+        with:
+          at: start
       # The run API names the PR head, while these jobs test its merge with main. Keep the actual
       # checkout commit so a later merge group compares against the tree the jobs really tested.
       - name: Record the tested checkout
@@ -1211,8 +1216,11 @@ jobs:
           path: ${{ runner.temp }}/test-timings.json
           if-no-files-found: ignore
           retention-days: 14
-      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      # On a failure of its own, stops the pull request's checks at once
+      # (.github/actions/stop-on-failure). Not when a shard failed (it stopped them itself) or was
+      # cancelled (a newer push, or another job's stop): this job then fails because of it, and must
+      # not cancel the pull request's other checks as if a test had failed.
+      - if: failure() && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure')
         uses: $/.github/actions/stop-on-failure
 
   # The test files `changes` picked when the suite itself was not needed: the ones changed since the
@@ -1723,8 +1731,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bun scripts/release-note-check.ts
-      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      # On a failure of its own, stops the pull request's checks at once
+      # (.github/actions/stop-on-failure). It runs after jobs that failed too, and failure() counts
+      # theirs: those stopped the checks themselves, and one cancelled is no failure of this head's.
+      - if: failure() && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure')
         uses: $/.github/actions/stop-on-failure
 
   # One check for branch protection to require. A new job above is covered by this without anybody
@@ -1756,14 +1766,16 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           # What failed, one line per job, from this attempt's jobs (every page, slurped). A job that
-          # stopped its run at its first failure is recorded as cancelled, and so is every job it
-          # stopped, `changes` included, so the results above cannot say which job it was: it is
-          # the cancelled job with a failed step, and the first such is named as the one that
-          # stopped the run. Left out, as consequences of an earlier failure: a job that started
-          # after the stop (only always() jobs start on a cancelled run), and `tests` when a shard
-          # did not pass, since its check is that every shard passed. A job's full name is one line,
-          # never split at its commas ("format, lint, types"). A run cancelled with no failed job
-          # says so, so it is not mistaken for a stop (scripts/verify-failures.test.ts).
+          # stops its run at its first failure ends as failed and every job it stopped as cancelled,
+          # `changes` included, so the results above cannot say which job it was: it is the first
+          # job with a failed step in a run with cancelled jobs, named as the one that stopped the
+          # run. (Before Stop a run, the stopping job was recorded as cancelled too, so a cancelled
+          # job with a failed step is one, for a re-run of an older attempt.) Left out, as
+          # consequences of an earlier failure: a job that started after the stop (only always()
+          # jobs start on a cancelled run), and `tests` when a shard did not pass, since its check
+          # is that every shard passed. A job's full name is one line, never split at its commas
+          # ("format, lint, types"). A run cancelled with no failed job says so, so it is not
+          # mistaken for a stop (scripts/verify-failures.test.ts).
           NAME_FAILURES: |
             def line: "\(.name) failed at \"\(.failed_at.name)\"";
             [.[].jobs[]] as $jobs
@@ -1772,7 +1784,8 @@ jobs:
                | sort_by(.failed_at.completed_at)) as $failed
             | any($jobs[]; (.name | startswith("tests (shard ")) and .conclusion != "success" and .conclusion != "skipped") as $shard_down
             | [$failed[] | select(.name != "tests" or ($shard_down | not))] as $failed
-            | [$failed[] | select(.conclusion == "cancelled")] as $stoppers
+            | any($jobs[]; .conclusion == "cancelled" and (any(.steps[]?; .conclusion == "failure") | not)) as $stopped
+            | [$failed[] | select(.conclusion == "cancelled" or ($stopped and .conclusion == "failure"))] as $stoppers
             | if ($stoppers | length) > 0 then
                 $stoppers[0] as $stop
                 | "Stopped the run: \($stop | line). Its log shows why; the jobs it stopped are marked cancelled.",
@@ -1780,7 +1793,7 @@ jobs:
               elif ($failed | length) > 0 then
                 $failed[] | "Failed: \(line)."
               elif any($jobs[]; .conclusion == "cancelled") then
-                "No job failed: the run was cancelled from outside it, by a newer push, the merge queue or a person."
+                "No job failed: the run was cancelled from outside it, by a failure in another of the pull request's checks, a newer push, the merge queue or a person."
               else empty end
         run: |
           set -euo pipefail

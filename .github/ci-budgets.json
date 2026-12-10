@@ -89,7 +89,8 @@
       "core": 4,
       "live (images)": 8,
       "live (engines)": 8,
-      "app / app (*)": 17
+      "app / app (*)": 17,
+      "app failed, stop": 2
     }
   }
 }
