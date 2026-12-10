@@ -58,6 +58,7 @@ import {
   type ConnectionRow,
   catalogueToAddRows,
   connectionRows,
+  isYours,
   needsReconnecting,
   personalConnectionRows,
 } from "@/lib/connections/rows";
@@ -470,7 +471,8 @@ function RouteComponent() {
         links: links.data ?? [],
         providers: providers.data,
       });
-  const available = rows.filter((row) => row.state === "available");
+  // A server added by its address is never here: it is under Your apps whatever its state (`isYours`).
+  const available = rows.filter((row) => !isYours(row));
   if (openTeam)
     available.push(
       ...catalogueToAddRows({
@@ -481,7 +483,7 @@ function RouteComponent() {
     );
   const connectionsInUse = rows.filter(
     (row) =>
-      row.state !== "available" ||
+      isYours(row) ||
       (row.mark.kind === "provider" &&
         links.data?.some((link) => link.provider === row.key)),
   );
@@ -744,8 +746,11 @@ function ConnectionGrid({
     <div className="grid grid-cols-1 gap-2 @min-[36rem]:grid-cols-2">
       {rows.map((row) => {
         // An app of the person's own to reconnect; a linked account (GitHub, Slack) opens its page.
+        // A server added by its address that you haven't signed in to yet is the same one press:
+        // its page opens with the sign-in started.
         const reconnects =
-          row.state === "needs_reconnect" && row.mark.kind !== "provider";
+          (row.state === "needs_reconnect" && row.mark.kind !== "provider") ||
+          (row.added === true && row.notConnected === true);
         return (
           <ConnectionItem
             key={row.key}
@@ -928,7 +933,9 @@ function ConnectionStateLabel({
       {pending
         ? PENDING_LABEL[row.action ?? "connect"]
         : state === "needs_reconnect"
-          ? "Reconnect"
+          ? row.failing
+            ? "Try again"
+            : "Reconnect"
           : ACTION_LABEL[row.action ?? "connect"]}
     </span>
   );

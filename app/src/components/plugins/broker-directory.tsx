@@ -27,7 +27,6 @@ import {
 } from "@/components/plugins/use-directory-press";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -36,6 +35,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { myAppRequestsQueryOptions } from "@/lib/app-access/queries";
@@ -439,7 +439,7 @@ export function BrokerDirectory({
         ) : null}
 
         {!discover && (
-          <Input
+          <SearchInput
             aria-label="Search apps"
             className="mt-4"
             onChange={(event) => setSearch(event.target.value)}
@@ -573,12 +573,18 @@ export function BrokerDirectory({
                                 : "Added, not connected"}
                             </ItemDescription>
                           ) : null}
-                          <KeyNeededNote app={entry} />
-                          {entry.appId !== null ? null : (
-                            <CoverageNote app={entry} />
-                          )}
-                          {entry.appId !== null ? null : (
-                            <BreadthNote app={entry} />
+                          {entry.cannotConnect ? (
+                            <UnavailableNote said={entry.cannotConnect} />
+                          ) : (
+                            <>
+                              <KeyNeededNote app={entry} />
+                              {entry.appId !== null ? null : (
+                                <CoverageNote app={entry} />
+                              )}
+                              {entry.appId !== null ? null : (
+                                <BreadthNote app={entry} />
+                              )}
+                            </>
                           )}
                           {entry.keyVersion ? (
                             <KeyVersionLine
@@ -607,7 +613,19 @@ export function BrokerDirectory({
                            * app it already holds, and there is nothing on the row to suggest that
                            * would be harmless.
                            */}
-                          {state.kind === "addable" && mode === "request" ? (
+                          {entry.cannotConnect ? (
+                            /*
+                             * Listed so a person who looks for it learns why, with nothing to press:
+                             * no Connect and no Request, since neither can work here.
+                             */
+                            discover ? (
+                              <Badge variant="muted">Not available</Badge>
+                            ) : (
+                              <span className="text-muted-foreground text-xs">
+                                Not available
+                              </span>
+                            )
+                          ) : state.kind === "addable" && mode === "request" ? (
                             requested.has(slug) ? (
                               sent ? (
                                 <span
@@ -814,6 +832,19 @@ export function KeyNeededNote({ app }: { app: DirectoryApp }) {
     >
       <IconKey aria-hidden="true" className="size-3.5 shrink-0" />
       {line}
+    </p>
+  );
+}
+
+/**
+ * Why an app the directory lists can't be connected on this OpenBot, in the server's words, on a row
+ * that offers nothing to press. FOUND IN DOGFOODING (DocuSign): an app nobody here can connect was
+ * offered to connect, and the press was refused.
+ */
+export function UnavailableNote({ said }: { said: string }) {
+  return (
+    <p className="text-muted-foreground text-xs" data-testid="not-available">
+      {said}
     </p>
   );
 }

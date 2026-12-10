@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { statusFill } from "@/components/ui/status-tint";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -29,7 +30,8 @@ export function SharedComputersNotice({ className }: { className?: string }) {
   return (
     <p
       className={cn(
-        "rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm",
+        "rounded-md border border-warning/40 px-3 py-2 text-sm",
+        statusFill.warning,
         className,
       )}
       data-shared-computers-notice=""

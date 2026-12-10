@@ -427,9 +427,21 @@ describe("the primitives keep the look", () => {
     expect(inset.filter((name) => name.includes(":shadow-"))).toEqual([]);
   });
 
+  /*
+   * One exception, agreed with David on 2026-12-10 (docs/design-system.md, "Status fills"): a
+   * destructive or warning fill is 20% in dark, 25% under the pointer, as shadcn's dark fills are.
+   * At 10% over the dark blue-gray surfaces a red came out gray, and no red whose words still read
+   * could fix that alone. Only the fill's strength: never another color, never a screen.
+   */
+  const STATUS_FILL_IN_DARK = /^bg-(?:destructive|warning)\/(?:20|25)$/;
+
   test("no primitive overrides a color in dark: the token carries both", () => {
     const found = FILES.flatMap((file) =>
-      offences(source(file)).darkColor.map((name) => `${file}: ${name}`),
+      offences(source(file))
+        .darkColor.filter(
+          (name) => !STATUS_FILL_IN_DARK.test(name.split(":").at(-1) ?? ""),
+        )
+        .map((name) => `${file}: ${name}`),
     );
     expect(found).toEqual([]);
   });

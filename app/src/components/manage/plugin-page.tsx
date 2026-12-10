@@ -16,6 +16,10 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import {
+  AddedServerAudienceRow,
+  AddedServerDeleteRow,
+} from "@/components/manage/added-server-rows";
 import { AppToolRows } from "@/components/manage/app-tool-rows";
 import { BotRows } from "@/components/manage/bot-switch-rows";
 import { ORGANIZATION_SWITCH } from "@/components/manage/organization-app-switch";
@@ -24,6 +28,7 @@ import {
   reachWords,
   useRosterGlance,
 } from "@/components/manage/paged-bots";
+import { TurnAppOffDialog } from "@/components/manage/turn-app-off-dialog";
 import { AccessRequestsSection } from "@/components/plugins/access-requests";
 import { AccountModeDialog } from "@/components/plugins/account-mode-dialog";
 import {
@@ -56,7 +61,9 @@ import {
   ItemFooter,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
+import { statusWash } from "@/components/ui/status-tint";
 import { Switch } from "@/components/ui/switch";
 import { grantRoster } from "@/lib/agents/grant-roster";
 import { useBotListScope } from "@/lib/agents/list-scope";
@@ -85,7 +92,7 @@ import { vendorNameOf } from "@/lib/apps/vendor-name";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { disconnectedHere } from "@/lib/connections/disconnected-here";
-import { ALWAYS_ON_APP } from "@/lib/connections/rows";
+import { ALWAYS_ON_APP, failing } from "@/lib/connections/rows";
 import { storeMcpToken } from "@/lib/credentials/mutations";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
@@ -95,6 +102,7 @@ import {
   loadFailure,
 } from "@/lib/load-failure";
 import { atStart, useManagePaths } from "@/lib/manage-paths";
+import { SEARCH_MAX } from "@/lib/people/queries";
 import { useConsentTab } from "@/lib/plugins/consent-tab";
 import { signsInForDirectory } from "@/lib/plugins/directory-state";
 import {
@@ -120,7 +128,12 @@ import {
   botSharedAppsQueryOptions,
   describeApproval,
 } from "@/lib/plugins/shared-use";
-import { toolName } from "@/lib/plugins/tool-words";
+import {
+  byToolMatch,
+  toolInWords,
+  toolMatches,
+  toolName,
+} from "@/lib/plugins/tool-words";
 import {
   listsToolsOnceConnected,
   toolsListError,
@@ -148,6 +161,56 @@ function toggled(
   const next = new Set(set);
   if (!next.delete(member)) next.add(member);
   return next;
+}
+
+/**
+ * The grant dialog's tickboxes for one half of an app's tools: each named in words, with what it
+ * does in one sentence under it (`toolInWords`). They read as `GITHUB_ACTIONS_LIST_JOBS_FOR_…`, a
+ * column of hundreds of stored names nobody could choose between.
+ */
+function GrantToolChecks({
+  app,
+  tools,
+  selected,
+  onToggle,
+}: {
+  app: string;
+  tools: readonly { name: string; ref: string; description: string }[];
+  selected: ReadonlySet<string>;
+  onToggle: (ref: string) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      {tools.map((tool) => {
+        const { label, summary } = toolInWords(app, tool);
+        const id = `grant-tool-${tool.ref}`;
+        return (
+          <div className="flex items-start gap-2" key={tool.ref}>
+            <Checkbox
+              aria-describedby={summary ? `${id}-summary` : undefined}
+              checked={selected.has(tool.ref)}
+              className="mt-0.5"
+              id={id}
+              onCheckedChange={() => onToggle(tool.ref)}
+            />
+            <div className="min-w-0">
+              <label className="text-sm [overflow-wrap:anywhere]" htmlFor={id}>
+                {label}
+              </label>
+              {summary ? (
+                <p
+                  className="text-muted-foreground text-xs"
+                  id={`${id}-summary`}
+                >
+                  {summary}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 /** The ticked Bots with one toggled, as a new map so React sees the change. */
@@ -207,17 +270,16 @@ function BotApprovalText({
 }
 
 /**
- * An app's tools in the order its page lists them. In the personal edition, by the names the page
- * shows ("Get IMAP settings" under G), not by the stored names they arrive sorted by, which put it
- * under S as `GMAIL_SETTINGS_GET_IMAP`. Admin keeps the stored order beside the stored names.
+ * An app's tools in the order a list of them on its page shows them: by the names it shows ("Get
+ * IMAP settings" under G), not by the stored names they arrive sorted by, which put it under S as
+ * `GMAIL_SETTINGS_GET_IMAP`.
  */
 function listedTools<T extends { name: string }>(
   tools: readonly T[],
-  personalApp: string | null,
+  app: string,
 ): readonly T[] {
-  if (personalApp === null) return tools;
   return tools
-    .map((tool) => ({ tool, name: toolName(personalApp, tool.name) }))
+    .map((tool) => ({ tool, name: toolName(app, tool.name) }))
     .sort((a, b) => a.name.localeCompare(b.name))
     .map(({ tool }) => tool);
 }
@@ -397,6 +459,8 @@ export function PluginPage({
 
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
   const [error, setError] = useState<Failure | null>(null);
+  // The switch's off, asked first (`TurnAppOffDialog`).
+  const [turningOff, setTurningOff] = useState(false);
   const [dialog, setDialog] = useState<OpenDialog>(startAdd ?? null);
   /** Which way the mode-switch confirmation is asking, or null while it is closed. */
   const [modeTarget, setModeTarget] = useState<"personal" | "shared" | null>(
@@ -416,6 +480,8 @@ export function PluginPage({
   const [selectedRefs, setSelectedRefs] = useState<ReadonlySet<string>>(
     new Set(),
   );
+  /** What the grant dialog's list of tools is narrowed to: an app can offer hundreds. */
+  const [toolSearch, setToolSearch] = useState("");
   /**
    * How many of the chosen Bots a bulk grant has finished, or null when none is running.
    *
@@ -821,6 +887,23 @@ export function PluginPage({
   }, [signInOnArrival, startSignIn, key]);
 
   /*
+   * TRY AGAIN ON ARRIVAL, for a server added by its address with no account whose tools couldn't be
+   * read: its tile's Try again (`startConnect`) asks it once more, as Refresh tools below does.
+   */
+  const retryOnArrival =
+    startConnect &&
+    server?.source === "address" &&
+    !server.signIn &&
+    failing(server);
+  const retryStarted = useRef(false);
+  const { mutate: retryNow } = refresh;
+  useEffect(() => {
+    if (!retryOnArrival || retryStarted.current) return;
+    retryStarted.current = true;
+    retryNow(key);
+  }, [retryOnArrival, retryNow, key]);
+
+  /*
    * Nothing rather than a placeholder, so no sentence asserts anything while the fetch is open —
    * AND BOTH READS ARE WAITED FOR. `recorded`, `verified`, `verifiedAt`, `probe` and `checkable`
    * all come off the connections read and this gated on `plugins` alone, so a connections read
@@ -873,13 +956,28 @@ export function PluginPage({
     );
   }
 
-  const listed = server ? listedTools(server.tools, personal ? key : null) : [];
+  const listed = server ? listedTools(server.tools, key) : [];
   /* The grant dialog's two halves of the tool list, split by what a boundary would see. */
   const reads = server?.tools.filter((tool) => tool.effect !== "write") ?? [];
   const writes = server?.tools.filter((tool) => tool.effect === "write") ?? [];
   const chosenWrites = writes.filter((tool) =>
     selectedRefs.has(tool.ref),
   ).length;
+  /*
+   * The dialog's rows: each half narrowed by its search, in the order the page lists them. What is
+   * chosen is kept whatever the search shows, and the sentence over Grant counts all of it.
+   */
+  const shownTools = (tools: typeof reads) =>
+    byToolMatch(
+      key,
+      listedTools(
+        tools.filter((tool) => toolMatches(key, tool, toolSearch.trim())),
+        key,
+      ),
+      toolSearch,
+    );
+  const shownReads = shownTools(reads);
+  const shownWrites = shownTools(writes);
   /*
    * Under Admin any person's copy of a Bot could be the one ticked, so each says whose it is
    * (`labelWithOwner`). A person's own list names their Bots alone, as it always did.
@@ -955,6 +1053,15 @@ export function PluginPage({
                 </Button>
               </ItemActions>
             </Item>
+          ) : server.source === "address" ? (
+            /*
+             * A SERVER ADDED BY ITS ADDRESS HAS NO SWITCH. Off deleted it, nothing of it is kept to
+             * switch back on, and the switch read as a choice of who it was for. It has who it is
+             * for here, and Delete at the end of the list (`AddedServerRows`).
+             */
+            personal ? null : (
+              <AddedServerAudienceRow server={server} />
+            )
           ) : (
             <Item size="sm">
               <ItemContent>
@@ -974,14 +1081,25 @@ export function PluginPage({
                       ? `${title} on for your Bots`
                       : ORGANIZATION_SWITCH.label(title)
                   }
-                  checked={server !== undefined}
+                  checked={server !== undefined && !remove.isPending}
                   onCheckedChange={(next) => {
                     setError(null);
                     if (next) void add();
-                    else remove.mutate(key);
+                    // Off asks first: on again doesn't bring back the connections and tools it ends.
+                    else setTurningOff(true);
                   }}
                 />
               </ItemActions>
+              <TurnAppOffDialog
+                onCancel={() => setTurningOff(false)}
+                onTurnOff={() =>
+                  remove.mutate(key, { onSettled: () => setTurningOff(false) })
+                }
+                open={turningOff}
+                pending={remove.isPending}
+                personal={personal}
+                title={title}
+              />
             </Item>
           )}
 
@@ -1108,6 +1226,14 @@ export function PluginPage({
                */}
               <AppTeamGrantsRow appId={key} separator="before" title={title} />
             </>
+          ) : null}
+          {/* Last, under everything else about it; the only row in the personal edition. */}
+          {server?.source === "address" ? (
+            <AddedServerDeleteRow
+              onDeleted={() => navigate(paths.plugins())}
+              separator={personal ? undefined : "before"}
+              server={server}
+            />
           ) : null}
         </PageRows>
       </PageSection>
@@ -1737,6 +1863,7 @@ export function PluginPage({
                   onClick={() => {
                     setSelectedBots(new Map());
                     setSelectedRefs(new Set());
+                    setToolSearch("");
                     setGrantFailures([]);
                     setDialog("grant");
                   }}
@@ -2051,7 +2178,7 @@ export function PluginPage({
                */}
               {grantFailures.length > 0 ? (
                 <div
-                  className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm"
+                  className={`rounded-md border border-destructive/40 p-3 text-sm ${statusWash.destructive}`}
                   role="alert"
                 >
                   <p className="font-medium text-destructive">
@@ -2135,8 +2262,25 @@ export function PluginPage({
                   }}
                 </PagedBots>
               </fieldset>
+              {/*
+               * An app can offer hundreds of tools: a search over what each row says and its stored
+               * name (`toolMatches`), as the Tools list above has. Each row is the tool in words and
+               * what it does in one sentence, never its stored name.
+               */}
+              <SearchInput
+                aria-label="Search tools to grant"
+                maxLength={SEARCH_MAX}
+                onChange={(event) => setToolSearch(event.target.value)}
+                placeholder="Search tools"
+                value={toolSearch}
+              />
+              {shownReads.length === 0 && shownWrites.length === 0 ? (
+                <p className="text-muted-foreground text-sm">
+                  {`No tool matches "${toolSearch.trim()}".`}
+                </p>
+              ) : null}
               <div className="max-h-64 space-y-5 overflow-y-auto">
-                {reads.length > 0 ? (
+                {shownReads.length > 0 ? (
                   <fieldset
                     aria-labelledby="grant-reads-heading"
                     className="min-w-0"
@@ -2152,7 +2296,7 @@ export function PluginPage({
                         onClick={() =>
                           setSelectedRefs((previous) => {
                             const next = new Set(previous);
-                            for (const tool of reads) next.add(tool.ref);
+                            for (const tool of shownReads) next.add(tool.ref);
                             return next;
                           })
                         }
@@ -2163,30 +2307,17 @@ export function PluginPage({
                         Select all
                       </Button>
                     </div>
-                    <div className="space-y-2">
-                      {reads.map((tool) => (
-                        <div className="flex items-center gap-2" key={tool.ref}>
-                          <Checkbox
-                            checked={selectedRefs.has(tool.ref)}
-                            id={`grant-tool-${tool.ref}`}
-                            onCheckedChange={() =>
-                              setSelectedRefs((previous) =>
-                                toggled(previous, tool.ref),
-                              )
-                            }
-                          />
-                          <label
-                            className="min-w-0 font-mono text-xs [overflow-wrap:anywhere]"
-                            htmlFor={`grant-tool-${tool.ref}`}
-                          >
-                            {tool.name}
-                          </label>
-                        </div>
-                      ))}
-                    </div>
+                    <GrantToolChecks
+                      app={key}
+                      onToggle={(ref) =>
+                        setSelectedRefs((previous) => toggled(previous, ref))
+                      }
+                      selected={selectedRefs}
+                      tools={shownReads}
+                    />
                   </fieldset>
                 ) : null}
-                {writes.length > 0 ? (
+                {shownWrites.length > 0 ? (
                   <fieldset
                     aria-labelledby="grant-writes-heading"
                     className="min-w-0"
@@ -2202,7 +2333,7 @@ export function PluginPage({
                         onClick={() =>
                           setSelectedRefs((previous) => {
                             const next = new Set(previous);
-                            for (const tool of writes) next.add(tool.ref);
+                            for (const tool of shownWrites) next.add(tool.ref);
                             return next;
                           })
                         }
@@ -2213,27 +2344,14 @@ export function PluginPage({
                         Select all
                       </Button>
                     </div>
-                    <div className="space-y-2">
-                      {writes.map((tool) => (
-                        <div className="flex items-center gap-2" key={tool.ref}>
-                          <Checkbox
-                            checked={selectedRefs.has(tool.ref)}
-                            id={`grant-tool-${tool.ref}`}
-                            onCheckedChange={() =>
-                              setSelectedRefs((previous) =>
-                                toggled(previous, tool.ref),
-                              )
-                            }
-                          />
-                          <label
-                            className="min-w-0 font-mono text-xs [overflow-wrap:anywhere]"
-                            htmlFor={`grant-tool-${tool.ref}`}
-                          >
-                            {tool.name}
-                          </label>
-                        </div>
-                      ))}
-                    </div>
+                    <GrantToolChecks
+                      app={key}
+                      onToggle={(ref) =>
+                        setSelectedRefs((previous) => toggled(previous, ref))
+                      }
+                      selected={selectedRefs}
+                      tools={shownWrites}
+                    />
                   </fieldset>
                 ) : null}
               </div>

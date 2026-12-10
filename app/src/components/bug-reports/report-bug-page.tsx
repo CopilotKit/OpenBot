@@ -1,6 +1,13 @@
 import { useMutation } from "@tanstack/react-query";
-import { useLocation } from "@tanstack/react-router";
+import {
+  Link,
+  type LinkOptions,
+  type LinkProps,
+  useLocation,
+  useRouter,
+} from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
+import { messageHash } from "@/components/channels/landing-message";
 import {
   IconCircleCheck,
   IconFileText,
@@ -26,6 +33,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { toast } from "@/components/ui/toast";
 import type { BugReport } from "@/lib/api/generated/model";
 import { idempotencyKey } from "@/lib/api/request";
 import {
@@ -40,7 +48,9 @@ import {
   createBugReportMutationOptions,
 } from "@/lib/bug-reports/mutations";
 import { reportName } from "@/lib/bug-reports/words";
+import { useConversationBackLabel } from "@/lib/channels/conversation-name";
 import { useOffersBugReports } from "@/lib/deployment/queries";
+import { leaveFor, useBackTo } from "@/lib/history-trail";
 import { failureSaid } from "@/lib/load-failure";
 
 declare module "@tanstack/react-router" {
@@ -62,20 +72,52 @@ export const MAX_TEXT = 4000;
  * the form, under the title alone.
  *
  * Help carries the source page. The error screen also supplies a summary and a text attachment
- * that the person can inspect or remove before sending.
+ * that the person can inspect or remove before sending. A reply's report also carries the reply
+ * (`at`). With a source page, Back and Cancel go back to it, to the reply where there is one, and so
+ * does a sent report, with a toast saying it went.
  */
-export function ReportBugPage({ from }: { from?: string }) {
-  const create = useMutation(createBugReportMutationOptions());
+export function ReportBugPage({ at, from }: { at?: string; from?: string }) {
+  const router = useRouter();
+  /*
+   * The way back to where Report a bug was chosen: the Back bar, Cancel, and Send once it is sent.
+   * FOUND ON A DOGFOOD OF 1.2.14: opened from a reply, the screen had only Send report, and the
+   * person had to pick something in the sidebar to leave it. Each assistant has a report open over
+   * the conversation, closed by its X or Cancel, and the person is still at the reply after
+   * sending; a screen here (the layout skill, "Screens, Not Dialogs"), so it goes back to the reply.
+   */
+  // Only a page of this app: the address is the person's to edit, and Back must never leave it.
+  const back = isAppPath(from)
+    ? ({
+        to: from,
+        hash: at ? messageHash(at) : undefined,
+      } as unknown as LinkProps)
+    : undefined;
+  const backLabel = useBackLabel(from);
+  const create = useMutation({
+    ...createBugReportMutationOptions(),
+    onSuccess: (report) => {
+      if (!back) return;
+      // Said where the person is going back to, as the assistants say it: a toast, not a page.
+      toast.add({
+        type: "success",
+        title: sentHeading(report),
+        description: sentWords(report),
+      });
+      leaveFor(router, back as LinkOptions);
+    },
+  });
   const sourceError = useLocation({
     select: (location) => location.state.reportError,
   });
   const [anotherReport, setAnotherReport] = useState(false);
   const offered = useOffersBugReports();
-  const sent = create.data;
+  /* With somewhere to go back to, a sent report goes back there; the card is for a report opened on its own. */
+  const sent = back ? undefined : create.data;
   // Where reporting is off, the page doesn't invite a report the next line says can't be sent.
   const off = !offered && !sent;
   return (
     <PageShell
+      backButton={back ? { label: backLabel, linkProps: back } : undefined}
       description={
         off
           ? undefined
@@ -108,16 +150,13 @@ export function ReportBugPage({ from }: { from?: string }) {
             <IconCircleCheck className="mt-0.5 size-4 shrink-0 text-success" />
             <div className="flex flex-col gap-1">
               <h2 className="font-medium text-sm">{sentHeading(sent)}</h2>
-              <p className="text-muted-foreground text-sm">
-                {sent.issue
-                  ? `The OpenBot team will look into it. Its reference is ${sent.issue}.`
-                  : "The OpenBot team will look into it."}
-              </p>
+              <p className="text-muted-foreground text-sm">{sentWords(sent)}</p>
             </div>
           </div>
         </PageCard>
       ) : (
         <ReportForm
+          back={back}
           from={anotherReport && sourceError ? undefined : from}
           sourceError={anotherReport ? undefined : sourceError}
           onSend={(input) => create.mutate(input)}
@@ -139,13 +178,60 @@ function sentHeading(sent: BugReport): string {
     : `${reportName(sent.number)} is sent`;
 }
 
+function isAppPath(path: string | undefined): path is string {
+  return (
+    path?.startsWith("/") === true &&
+    !path.startsWith("//") &&
+    !path.includes("\\") &&
+    path !== "/report-a-bug"
+  );
+}
+
+function sentWords(sent: BugReport): string {
+  return sent.issue
+    ? `The OpenBot team will look into it. Its reference is ${sent.issue}.`
+    : "The OpenBot team will look into it.";
+}
+
+/**
+ * What the Back bar calls the page it goes back to: a conversation by its name, as the sidebar
+ * lists it; any other page, Back.
+ */
+function useBackLabel(from: string | undefined): string {
+  return useConversationBackLabel(from) ?? "Back";
+}
+
+/** Cancel: back where Report a bug was chosen, as the Back bar goes. */
+function CancelButton({ back }: { back: LinkProps }) {
+  const backTo = useBackTo(back as LinkOptions);
+  return (
+    <Button
+      render={(props) => (
+        <Link
+          {...back}
+          {...props}
+          onClick={(event) => {
+            backTo?.(event);
+            props.onClick?.(event);
+          }}
+        />
+      )}
+      variant="outline"
+    >
+      Cancel
+    </Button>
+  );
+}
+
 function ReportForm({
+  back,
   error,
   from,
   onSend,
   sending,
   sourceError,
 }: {
+  back: LinkProps | undefined;
   error: Error | null;
   from: string | undefined;
   onSend: (input: BugReportInput) => void;
@@ -195,9 +281,12 @@ function ReportForm({
     >
       <PageCard
         footer={
-          <Button disabled={sending} type="submit">
-            {sending ? "Sending…" : "Send report"}
-          </Button>
+          <>
+            {back ? <CancelButton back={back} /> : null}
+            <Button disabled={sending} type="submit">
+              {sending ? "Sending…" : "Send report"}
+            </Button>
+          </>
         }
       >
         <FieldGroup>

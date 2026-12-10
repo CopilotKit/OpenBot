@@ -163,8 +163,9 @@ function sentence(
   canAddAnother: boolean,
 ): string {
   /*
-   * An account the app names by no address is "account 2", which starts the sentence with a capital.
-   * FOUND IN THE LIVE JOURNEY: "account 2 is connected." An address is left as the app writes it.
+   * An account the app named nobody by is called by the app and the day it was connected ("Slack
+   * account connected Dec 9, 2026"), and starts the sentence with a capital whatever the app's name
+   * is spelled with. An address or a login is left as the app writes it.
    */
   const first =
     newest && newest.identity === null

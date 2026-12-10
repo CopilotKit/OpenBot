@@ -108,13 +108,14 @@ def _provider_app(seen):
 @pytest.fixture
 def provider():
     seen = []
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+    # Bound here and handed to the server, so the port is never free for another process.
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
     server = uvicorn.Server(
-        uvicorn.Config(_provider_app(seen), host="127.0.0.1", port=port, log_level="error")
+        uvicorn.Config(_provider_app(seen), log_level="error")
     )
-    thread = threading.Thread(target=server.run, daemon=True)
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
     thread.start()
     deadline = time.monotonic() + 10
     while not server.started and time.monotonic() < deadline:
@@ -122,6 +123,7 @@ def provider():
     yield f"http://127.0.0.1:{port}", seen
     server.should_exit = True
     thread.join(timeout=10)
+    listener.close()
 
 
 def _endpoint(model):

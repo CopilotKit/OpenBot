@@ -2186,27 +2186,54 @@ components:
           description: >-
             A CUSTOM event's name. Any Bot may send these, built in or
             connected, and an app ignores a name it doesn't know. OpenBot's
-            own: `openbot.reconnecting`, sent while the Bot waits to try a
-            model call again after its connection dropped (more than one may
-            come in a row, one per attempt); and `openbot.reconnected`, sent
-            when the call it tried again starts answering. The app shows
-            "Reconnecting…" on the turn's live line from the first until the
+            own: `openbot.reconnecting`, sent while the Bot waits to ask its
+            model again after a call didn't get through (a rate limit, an
+            overloaded provider, a dropped connection; more than one may come
+            in a row, one per attempt); and `openbot.reconnected`, sent when
+            the call it tried again starts answering. From the first until the
             second, or until any later event of the run that is not CUSTOM, or
-            until the run ends.
+            until the run ends, the app shows a retry countdown on the turn's
+            live line, "Retrying in 8s · attempt 2/10", read from the value's
+            `retryInMs`, `attempt` and `attempts` and counting down each
+            second to "Retrying now". Without a usable `retryInMs` it shows
+            "Reconnecting…", and without `attempt` and `attempts` it leaves
+            out the attempt. A later version may add the reason the Bot is
+            waiting; an app ignores a field it doesn't know. And
+            `openbot.model-fallback`, sent when the model declined a turn
+            (a provider's safety classifier refused it) and the turn is about
+            to be tried again on another model, the one the provider
+            recommends for the refusal's category: the app draws a note above
+            what the Bot says next, "Claude Opus 5.5 couldn't answer this, so
+            Claude Opus 4.8 answered instead.", and draws it again when the
+            conversation's events are replayed. Sent once, when the
+            conversation moves: with `forConversation` true, later messages
+            stay on the new model until the person picks a model, and the
+            note says so.
           examples:
             - openbot.reconnecting
             - openbot.reconnected
+            - openbot.model-fallback
         value:
           description: >-
             A CUSTOM event's value. For `openbot.reconnecting`, an object with
             `attempt` (the attempt it waits to make, counted from 1),
             `attempts` (the most it will make) and `retryInMs` (how long until
-            it tries). For `openbot.reconnected`, an empty object.
+            it tries). For `openbot.reconnected`, an empty object. For
+            `openbot.model-fallback`, an object with `from` (the model that
+            declined), `to` (the model the turn is tried again on) and,
+            where the provider named one, `category` (its word for why, such
+            as `cyber` or `bio`), and `forConversation` (true when the
+            conversation's later messages stay on `to` until the person picks
+            a model; absent from an OpenBot that moves only the one turn).
           examples:
             - attempt: 1
               attempts: 4
               retryInMs: 2000
             - {}
+            - from: claude-opus-5-5
+              to: claude-opus-4-8
+              category: cyber
+              forConversation: true
         metadata:
           type: object
           properties:

@@ -190,8 +190,10 @@ export const getListMemorySourceToolsResponseMock =
     tools: [
       {
         ref: "google-drive/search_files",
-        title: "Google Drive: Search files",
-        description: "Search the files in Google Drive.",
+        title: "Google Drive: Files",
+        app: "Google Drive",
+        label: "Files",
+        description: "The files in your Google Drive.",
         inputSchema: {
           type: "object",
           properties: { query: { type: "string" } },

@@ -1451,6 +1451,12 @@ const CLEAN_OUTPUT_LINES = [
  * every engine, so a milestone line written on its own stopped the work it reported on. Anthropic's
  * Opus 5.5 guide gives the fix in so many words: status notes are welcome, "but put them in the same
  * message as your next tool call".
+ *
+ * A CODE CHANGE IS SHOWN, NOT SENT. Sam's run (2026-12-09): a Bot working on a pull request wanted to
+ * show the person its change, wrote it out as a patch, renamed it .diff.txt and sent it as a file, so
+ * the person got a download they never asked for instead of the change. The conversation draws a
+ * fenced diff as a diff (added and removed lines tinted, a file's header and its counts), so the change
+ * goes in the reply, trimmed to what matters, with the Bot's words about it; a file only when asked.
  */
 const REPLY_LINES = [
   "Size each reply to the question, and lead with the answer. A yes-or-no question gets yes or no",
@@ -1475,6 +1481,9 @@ const REPLY_LINES = [
   "vendor names come from their email addresses, so check those.'",
   "This is about words, not components: a chart, table or card the answer calls for under the rules",
   "above is still drawn.",
+  "",
+  "Show a code change in the conversation as a fenced diff block, trimmed to what matters, and talk it",
+  "through. Send a patch or diff as a file only when the person asks for one.",
   "",
   ...COMPLETE_WORK_LINES,
   "",

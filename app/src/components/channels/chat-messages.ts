@@ -14,6 +14,7 @@ import {
 } from "@openbot/shared/orchestration";
 import { leftOutOfTranscript } from "@openbot/shared/tool-steps";
 import { classifyAttachment } from "@/lib/channels/attachments";
+import { readBack } from "@/lib/copilot/live-window";
 import { toolResultFailed, toolResultText } from "@/lib/plugins/tool-result";
 import { isEmptyCanvasSurface } from "./drawn-answers";
 
@@ -451,6 +452,23 @@ function isReadableMessage(message: unknown): message is Readonly<Message> {
  * `attachmentId`: it is a string, so a bare `typeof` admits it, and it names nothing. Two turns
  * carrying it collide on `":attachments"` exactly as two holes collide on `"undefined:attachments"`.
  */
+/**
+ * The id OpenBot's server gives a note it sends a Bot for its next run only: "Please continue." after
+ * an answer that came back empty, a turn carried on after it was cut off, work the Bot still owes.
+ * The server takes them out of what it stores and sends on (`SEND_BACK_ID_PREFIX` in the backend's
+ * `toolkit/src/send-back.ts`, the same string); the transcript never draws one that got through, so
+ * the person never reads words they didn't write as theirs.
+ */
+export const SEND_BACK_ID_PREFIX = "openbot-send-back:";
+
+/** Whether a message is OpenBot's note to the Bot, not something said in the conversation. */
+export function isSendBack(message: Readonly<Message>): boolean {
+  const { id } = message as { id?: unknown };
+  return message.role === "user" && typeof id === "string"
+    ? id.startsWith(SEND_BACK_ID_PREFIX)
+    : false;
+}
+
 function isDrawableMessage(message: Readonly<Message>): boolean {
   const { id } = message as { id?: unknown };
   return typeof id === "string" && id !== "";
@@ -477,7 +495,11 @@ export function toVisibleChatItems(
     // move the throw into the flatMap below rather than remove it.
     if (!isReadableMessage(message)) continue;
     if (isToolResult(message))
-      results.set(message.toolCallId, toolResultText(message.content));
+      results.set(
+        message.toolCallId,
+        // A result cut short here and read back whole as its step was opened (`live-window.ts`).
+        readBack(message.toolCallId) ?? toolResultText(message.content),
+      );
   }
 
   const visible = messages.flatMap((message): VisibleChatItem[] => {
@@ -503,6 +525,8 @@ export function toVisibleChatItems(
     // interpolation. See `isDrawableMessage` for why an unkeyable row is dropped rather than given
     // an id of our own.
     if (!isDrawableMessage(message)) return [];
+    // OpenBot's own note to the Bot for its next run, never the person's words (`isSendBack`).
+    if (isSendBack(message)) return [];
 
     if (message.role === "assistant") {
       const items: VisibleChatItem[] = [];

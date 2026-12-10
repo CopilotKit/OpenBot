@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useId, useState } from "react";
+import { OwnAccountsNotice } from "@/components/bot-profile/own-accounts-notice";
 import {
   IconChevronRight,
   IconShare,
@@ -54,6 +55,7 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { failureSaid } from "@/lib/load-failure";
 import { useOrganizationAudience } from "@/lib/organizations/queries";
+import { usePublicAppAddress } from "@/lib/public-address";
 import {
   assignTeamBotMutationOptions,
   publishTeamBotMutationOptions,
@@ -87,6 +89,7 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
   const me = useQuery(currentUserQueryOptions()).data;
   const unpublish = useMutation(unpublishTeamBotMutationOptions(queryClient));
   const audience = useOrganizationAudience();
+  const publicAddress = usePublicAppAddress();
   const [copied, setCopied] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const published = data.data?.find((bot) => bot.botId === agent.id);
@@ -121,6 +124,10 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
 
   return (
     <>
+      {/* Whose account its apps use for the people it reaches: its owner's and admins' to know. */}
+      {agent.mine || isOrganizationAdmin(me?.role) ? (
+        <OwnAccountsNotice botId={agent.id} className="mt-6" />
+      ) : null}
       <PageSection title="Published">
         {unpublish.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
@@ -170,7 +177,7 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
                 <Button
                   onClick={() =>
                     void navigator.clipboard
-                      .writeText(teamBotLink(agent.id))
+                      .writeText(teamBotLink(agent.id, publicAddress))
                       .then(() => setCopied(true))
                   }
                   size="sm"

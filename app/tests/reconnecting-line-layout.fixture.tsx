@@ -23,7 +23,7 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
  *
  * `?theme=dark` draws it in the dark theme.
  */
-type Step = "dropped" | "back" | "words" | "more" | "finished";
+type Step = "dropped" | "back" | "words" | "more" | "step" | "finished";
 type Page = Window & { __say: (step: Step) => void };
 const page = window as unknown as Page;
 setCurrentOrganization("default");
@@ -64,7 +64,7 @@ class DroppingBot extends AbstractAgent {
       this.say({
         type: EventType.CUSTOM,
         name: "openbot.reconnecting",
-        value: { attempt: 1, attempts: 4, retryInMs: 2000 },
+        value: { attempt: 2, attempts: 10, retryInMs: 8000 },
       });
     if (step === "back")
       this.say({
@@ -88,6 +88,25 @@ class DroppingBot extends AbstractAgent {
             : "Costs held flat.",
       });
       this.say({ type: EventType.TEXT_MESSAGE_END, messageId });
+    }
+    // A step the Bot took and its answer, as a run sends one: the turn folds into its work line.
+    if (step === "step") {
+      const toolCallId = "listed";
+      this.say({
+        type: EventType.TOOL_CALL_START,
+        toolCallId,
+        toolCallName: "list_files",
+        parentMessageId: "listing",
+      });
+      this.say({ type: EventType.TOOL_CALL_ARGS, toolCallId, delta: "{}" });
+      this.say({ type: EventType.TOOL_CALL_END, toolCallId });
+      this.say({
+        type: EventType.TOOL_CALL_RESULT,
+        messageId: "listed-answer",
+        toolCallId,
+        content: "3 files",
+        role: "tool",
+      });
     }
     if (step === "finished") {
       this.say({ type: EventType.RUN_FINISHED, ...this.ids });
