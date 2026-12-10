@@ -98,6 +98,8 @@ const COUNT = /^(\d+) (pass|fail|skip|todo|errors?)$/;
 export const UNNAMED = "(unnamed)";
 /** What bun says under such a failure when it was a hook that ran out of time. */
 const HOOK_TIMED_OUT = /^\^ a beforeEach\/afterEach hook timed out/;
+/** The header of bun's closing list of the tests that failed, were skipped or are to do. */
+const RECAP = /^\d+ tests? (?:failed|skipped|todo|marked todo):?$/;
 
 /**
  * The tests bun's console reporter names, and its closing counts. Each file's results follow a line
@@ -110,6 +112,11 @@ export function parseBunOutput(text: string, root = ""): BunRun {
   const tests: BunTest[] = [];
   const counts: BunRun["counts"] = {};
   let file = "";
+  // After a run of several files bun lists its failed and skipped tests again at the end ("1 tests
+  // failed:", "21 tests skipped:"), each once more as it already printed it. Those lines repeat
+  // results; they are not more of them (CI run 48646095832: one failing test named twice, against
+  // bun's count of one).
+  let recap = false;
   for (const raw of text.split("\n")) {
     const line = raw
       .replace(ANSI, "")
@@ -118,9 +125,15 @@ export function parseBunOutput(text: string, root = ""): BunRun {
     const header = FILE_HEADER.exec(line);
     if (header?.[1]) {
       file = `${prefix}${header[1].replace(/^\.\//, "")}`;
+      recap = false;
+      continue;
+    }
+    if (RECAP.test(line)) {
+      recap = true;
       continue;
     }
     const result = RESULT.exec(line);
+    if (result && recap) continue;
     if (result) {
       tests.push({
         file,
