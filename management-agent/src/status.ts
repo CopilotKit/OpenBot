@@ -12,6 +12,7 @@ import type { AgentCluster } from "./cluster";
 import { type AgentConfig, type ReadyAgent, upgradesOn } from "./config";
 import { type HelmRelease, ready } from "./flux";
 import { DEPLOYMENT, type Kube, POD, STATEFUL_SET } from "./kube";
+import type { PlatformReading } from "./platform";
 
 export const AGENT_VERSION = process.env.OPENBOT_AGENT_VERSION ?? "0.1.0";
 
@@ -95,7 +96,11 @@ export function chartVersionFromLabels(
   config: Pick<AgentConfig, "product">,
 ): string | undefined {
   const chart =
-    config.product.chart === "bundle" ? "openbot-bundle" : "openbot";
+    config.product.chart === "bundle"
+      ? "openbot-bundle"
+      : config.product.chart === "intelligence"
+        ? "intelligence"
+        : "openbot";
   const pattern = new RegExp(
     `^${chart}-(\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?)$`,
   );
@@ -121,6 +126,12 @@ export async function collectHeartbeat(options: {
     journal: string | null;
   };
   acceptedVersion: string | null;
+  /**
+   * Platform mode: what the agent read from the platform this heartbeat, and whether the service
+   * accepts the platform heartbeat (`PLATFORM_HEARTBEAT_HEADER`). The platform fields, `upgrades:
+   * "off"` and a heartbeat without `openbot` go only to a service that accepts them.
+   */
+  platform?: { reading: PlatformReading; accepted: boolean };
 }): Promise<Heartbeat> {
   const { config, kube } = options;
   const namespace = config.product.namespace;
@@ -129,7 +140,10 @@ export async function collectHeartbeat(options: {
     kube.list<Workload>(namespace, DEPLOYMENT).catch(() => []),
     kube.list<Workload>(namespace, STATEFUL_SET).catch(() => []),
     kube.list<Pod>(namespace, POD).catch(() => []),
-    readIdentity(config, options.cluster),
+    // A standalone Intelligence has no OpenBot server to ask: its identity is the platform's status.
+    config.product.chart === "intelligence"
+      ? Promise.resolve(null)
+      : readIdentity(config, options.cluster),
   ]);
   const imageDigests: Record<string, string> = {};
   for (const pod of pods) {
@@ -148,7 +162,7 @@ export async function collectHeartbeat(options: {
     .find((chart) => chart.startsWith("intelligence-"));
   const condition = release ? ready(release) : undefined;
   const history = release?.status?.history?.[0];
-  return {
+  const heartbeat: Heartbeat = {
     installId: config.installId,
     agentVersion: AGENT_VERSION,
     cloud: config.cloud,
@@ -201,4 +215,73 @@ export async function collectHeartbeat(options: {
     upgrades: upgradesOn(config) ? "on" : "not-set-up",
     sentAt: new Date().toISOString(),
   };
+  const platform = options.platform;
+  if (!platform?.accepted) {
+    // The shape every service accepts. A standalone Intelligence still names no OpenBot version.
+    if (config.product.chart === "intelligence" && heartbeat.openbot)
+      heartbeat.openbot = {
+        version: "unknown",
+        chartVersion: "none",
+        imageDigests: {},
+      };
+    return heartbeat;
+  }
+  return withPlatform(heartbeat, config, platform.reading, intelligenceChart);
+}
+
+/**
+ * The platform heartbeat: the platform's version and switch, the products on it, `upgrades: "off"`
+ * while the switch is off, and no `openbot` for a standalone Intelligence.
+ */
+export function withPlatform(
+  heartbeat: Heartbeat,
+  config: Pick<AgentConfig, "product" | "managedUpgrades">,
+  reading: PlatformReading,
+  intelligenceChart: string | undefined,
+): Heartbeat {
+  const status = reading.status;
+  const off = reading.upgrades !== "on";
+  const next: Heartbeat = {
+    ...heartbeat,
+    upgrades: !upgradesOn(config) ? "not-set-up" : off ? "off" : "on",
+  };
+  const intelligenceChartVersion = unknown(
+    status?.chartVersion ??
+      intelligenceChart?.slice("intelligence-".length) ??
+      undefined,
+  );
+  if (status)
+    next.platform = {
+      version: unknown(status.version),
+      chartVersion: intelligenceChartVersion,
+      lastAppliedMigration: status.lastAppliedMigration
+        ? clip(status.lastAppliedMigration, 512)
+        : null,
+      upgrades: off ? "off" : "on",
+      upgradesOffSince: off ? (status.management.changedAt ?? null) : null,
+      upgradesOffBy: off
+        ? clip(status.management.changedBy ?? "", 512) || null
+        : null,
+    };
+  const products: NonNullable<Heartbeat["products"]> = [];
+  if (config.product.chart === "intelligence") {
+    delete next.openbot;
+    if (status)
+      next.lastAppliedMigration = status.lastAppliedMigration
+        ? clip(status.lastAppliedMigration, 512)
+        : null;
+  } else if (next.openbot)
+    products.push({
+      product: "openbot",
+      version: next.openbot.version,
+      chartVersion: next.openbot.chartVersion,
+    });
+  if (status)
+    products.push({
+      product: "intelligence",
+      version: unknown(status.version),
+      chartVersion: intelligenceChartVersion,
+    });
+  next.products = products;
+  return next;
 }

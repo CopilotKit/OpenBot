@@ -218,3 +218,21 @@ versions), and keep your Flux off `openbot-system`, where the controllers it ins
 To stop managed upgrades again, `helm uninstall openbot-agent -n openbot-system` (OpenBot stays
 installed and upgradable with plain Helm), then set `management.agent.enabled=true` on the product
 release to have the default agent back, or `management.enabled=false` to opt out.
+
+## When Intelligence is the platform
+
+In an install of OpenBot and CopilotKit Intelligence together (the `openbot-bundle` chart), or of
+Intelligence alone, Intelligence is the platform and owns managed updates for the whole install. The
+update switch, the opt-out and the install's id live in Intelligence. The agent stays in
+`openbot-system` and keeps its name.
+
+- **The switch.** Admin → Managed updates changes Intelligence's switch. Off stops every upgrade,
+  security fixes included, and suspends the product's Flux HelmRelease the way a pause does. The
+  agent keeps reporting. On lets upgrades run again.
+- **When Intelligence does not answer**, the agent uses the switch it read last. If it never read
+  one, the switch is off.
+- **Disconnect** on either admin screen opts the install out on the platform. The agent then sends
+  nothing to CopilotKit and never enrols again.
+- **Upgrades of Intelligence** take a backup first when its database changes, then move the chart,
+  then wait until Intelligence reports the new version and migration. A failed upgrade stops in
+  `recovery-required`. Nothing is rolled back automatically.

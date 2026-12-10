@@ -13,6 +13,14 @@
  * It never rolls back by itself. A promotion that stops after the database may have changed ends
  * in `recovery-required`, which blocks every further upgrade until a person clears it.
  */
+
+import {
+  type IntelligenceManifest,
+  intelligenceIdentityMatches,
+  intelligenceNeedsBackup,
+  parseIntelligenceManifest,
+  planIntelligenceUpgrade,
+} from "../../shared/intelligence-manifest";
 import {
   identityMatches,
   imageParts,
@@ -32,6 +40,7 @@ import {
   type DesiredState,
   type HeldManifest,
   type MaintenanceWindow,
+  type PlatformStatus,
   ROLLBACK_REFUSED_REASON,
   readCommands,
   readDesiredState,
@@ -65,6 +74,11 @@ import {
   STATEFUL_SET,
 } from "./kube";
 import { internalStatusPins } from "./pins";
+import {
+  certificateRefused,
+  PlatformLink,
+  type PlatformReading,
+} from "./platform";
 import {
   type AgentJournal,
   agentUpgradeTarget,
@@ -172,6 +186,14 @@ export class ManagementAgent {
   /** The chart Flux last refused for its signature, and when: not checked again at once. */
   private refusedChart: { digest: string; at: number; message: string } | null =
     null;
+  /** Platform mode: Intelligence's internal status port (platform.ts); null otherwise. */
+  readonly platform: PlatformLink | null;
+  /** How CopilotKit's service last took this agent's certificate, for the platform report. */
+  private certificate: "ok" | "refused" | "none" = "none";
+  /** Whether the opt-out was logged, so it is said once rather than every minute. */
+  private optedOutSaid = false;
+  /** How often the agent asks the platform whether Intelligence has reached a release. */
+  intelligencePollMs = 5_000;
 
   constructor(
     private readonly agent: ReadyAgent,
@@ -191,6 +213,12 @@ export class ManagementAgent {
     );
     this.flux = new Flux(kube, config);
     this.cluster = new AgentCluster(kube, () => internalIdentity(config));
+    this.platform = config.platform
+      ? new PlatformLink(config.platform, this.store, this.log, this.clock)
+      : null;
+    // Named on every heartbeat, so the service records the install's shape (and signs the
+    // Intelligence chart for an Intelligence agent).
+    client.product = config.product.chart;
   }
 
   private get config() {
@@ -239,6 +267,7 @@ export class ManagementAgent {
     return (
       flux.helmRelease?.spec.suspend === true &&
       !state.suspendedByAgent &&
+      !state.suspendedBySwitch &&
       pinnedOf(flux.ociRepository) !== null
     );
   }
@@ -306,6 +335,31 @@ export class ManagementAgent {
     // The agent's own upgrade carries on across the restart it causes: before the heartbeat, so it
     // reports upgrading rather than a journal that blocks.
     this.resumeAgentUpgrade(view.journal);
+    // Platform mode: the switch, the opt-out and Intelligence's version, from the platform.
+    const platform = this.platform ? await this.platform.read() : null;
+    if (platform?.optedOut) {
+      // Disconnected on the platform: no heartbeat, no command, no upgrade, and never enrolled
+      // again (design 3.2). The platform still hears from the agent, so it shows the state.
+      if (!this.optedOutSaid)
+        this.log(
+          "the platform opted this install out: heartbeats and upgrades stopped",
+          { source: platform.source },
+        );
+      this.optedOutSaid = true;
+      await this.reportPlatform(platform, view.state);
+      return;
+    }
+    this.optedOutSaid = false;
+    if (platform) {
+      await this.applySwitch(platform, view);
+      view = await this.readView();
+      // Said in this heartbeat already: nothing moves while the switch is not on (design 3.1).
+      if (platform.upgrades !== "on" && !this.operation)
+        this.message =
+          platform.upgrades === "off"
+            ? "the platform's update switch is off: no upgrade installs, security fixes included"
+            : "the platform has no update switch value yet: waiting for its first";
+    }
     const heartbeat = await collectHeartbeat({
       config: this.config,
       kube: this.kube,
@@ -313,20 +367,113 @@ export class ManagementAgent {
       helmRelease: view.flux?.helmRelease ?? null,
       upgrade: this.upgradeStatus(view),
       acceptedVersion: view.state.accepted?.version ?? null,
+      ...(platform
+        ? {
+            platform: {
+              reading: platform,
+              accepted: this.client.platformHeartbeat,
+            },
+          }
+        : {}),
     });
-    const reply = await this.client.heartbeat(
-      heartbeat,
-      this.held?.sha256 ?? null,
-      // Only an agent that moves its own release asks for the release's agent chart.
-      this.agent.selfUpgrade?.config.chartVersion ?? null,
-    );
+    let reply: Awaited<ReturnType<ManagementClient["heartbeat"]>>;
+    try {
+      reply = await this.client.heartbeat(
+        heartbeat,
+        this.held?.sha256 ?? null,
+        // Only an agent that moves its own release asks for the release's agent chart.
+        this.agent.selfUpgrade?.config.chartVersion ?? null,
+      );
+    } catch (error) {
+      if (certificateRefused(error) && this.certificate !== "refused") {
+        this.certificate = "refused";
+        this.log("the service refused the install's certificate", {
+          error: String(error),
+        });
+      }
+      if (platform) await this.reportPlatform(platform, view.state);
+      throw error;
+    }
+    if (this.certificate !== "ok")
+      this.log("the service accepts the install's certificate", {});
+    this.certificate = "ok";
+    if (platform) await this.reportPlatform(platform, view.state);
     // The window and the pause come from the signed desired state too; with none, nothing moves.
     const signed = await this.signedDesired(reply.commands, view.desired);
     this.serviceWindow = signed?.window ?? null;
     this.servicePaused = signed?.paused ?? false;
     const handled = await this.handleCommands(reply.commands);
+    // The platform's switch is off (or has no first value yet): nothing moves (design 3.1).
+    if (platform && platform.upgrades !== "on") {
+      this.waitingWindow = false;
+      return;
+    }
     // A command may have changed the state or the HelmRelease (a pause, a resume): read again.
     await this.reconcile(signed, handled ? undefined : view);
+  }
+
+  /** The agent's report to the platform (design 2.4): what it runs and what it last applied. */
+  private async reportPlatform(platform: PlatformReading, state: AgentState) {
+    await this.platform?.report({
+      level: upgradesOn(this.config) ? "managed" : "report",
+      installId: this.config.installId,
+      paused: state.paused || this.servicePaused,
+      optedOut: platform.optedOut,
+      certificate: this.certificate,
+      databaseIdentity: platform.applied?.databaseIdentity ?? null,
+      revision: platform.applied?.revision ?? null,
+      upgrades: platform.applied?.upgrades ?? null,
+    });
+  }
+
+  /**
+   * The platform's switch on the product's HelmRelease, as a local pause does it (design 3.2): `off`
+   * suspends it, and `on` lifts a suspension the switch made, unless a pause, a person or a journal
+   * that blocks still holds it. Never while an upgrade runs: the switch stops the next one.
+   */
+  private async applySwitch(platform: PlatformReading, view: TickView) {
+    if (!upgradesOn(this.config) || this.operation || !view.flux?.helmRelease)
+      return;
+    const suspended = view.flux.helmRelease.spec.suspend === true;
+    if (platform.upgrades === "off") {
+      // Held by the switch even when a pause suspended it first, so a resume does not lift it.
+      // A person's suspension is theirs to lift, and stays untouched.
+      if (
+        suspended &&
+        (view.state.suspendedBySwitch || !view.state.suspendedByAgent)
+      )
+        return;
+      if (!suspended) await this.flux.setHelmReleaseSuspended(true);
+      await this.updateState((state) => {
+        state.suspendedBySwitch = true;
+      });
+      this.log("suspended the product: the platform's update switch is off", {
+        helmRelease: view.flux.helmRelease.metadata.name,
+        source: platform.source,
+        alreadySuspended: suspended,
+      });
+      return;
+    }
+    if (platform.upgrades !== "on" || !view.state.suspendedBySwitch) return;
+    const held =
+      view.state.paused ||
+      view.state.suspendedByAgent ||
+      journalBlocks(view.journal) ||
+      pinnedOf(view.flux.ociRepository) === null;
+    if (!held && suspended) await this.flux.setHelmReleaseSuspended(false);
+    await this.updateState((state) => {
+      state.suspendedBySwitch = false;
+    });
+    this.log(
+      held
+        ? "the platform's update switch is on; the product stays suspended for another reason"
+        : "resumed the product: the platform's update switch is on",
+      {
+        helmRelease: view.flux.helmRelease.metadata.name,
+        paused: view.state.paused,
+        journalBlocks: journalBlocks(view.journal),
+      },
+    );
   }
 
   /**
@@ -418,6 +565,10 @@ export class ManagementAgent {
       this.config.product.chart === "bundle"
         ? desired.charts.bundle
         : desired.charts.openbot;
+    if (!chart)
+      throw new Error(
+        `the desired state names no ${this.config.product.chart} chart`,
+      );
     return { manifest, digest: chart.digest };
   }
 
@@ -451,6 +602,10 @@ export class ManagementAgent {
     const desired = signed.desired;
     if (!desired) {
       this.message = null;
+      return;
+    }
+    if (this.config.product.chart === "intelligence") {
+      await this.reconcileIntelligence(desired, state, view.flux);
       return;
     }
     let candidate: { manifest: ReleaseManifest; digest: string };
@@ -1216,6 +1371,218 @@ export class ManagementAgent {
     }
   }
 
+  // --- a standalone Intelligence (design 2.5, v1) ----------------------------------------------
+
+  /**
+   * Moves a standalone Intelligence towards the signed desired state. Its upgrade manifest
+   * (shared/intelligence-manifest.ts) decides the upgrade path, the backup and the recovery; its
+   * internal status port, not an OpenBot server, says which release runs and how far it migrated.
+   */
+  private async reconcileIntelligence(
+    desired: DesiredState,
+    state: AgentState,
+    flux: FluxView | null,
+  ) {
+    const chart = desired.charts.intelligence;
+    let candidate: IntelligenceManifest;
+    try {
+      if (!chart)
+        throw new Error("the desired state names no Intelligence chart");
+      if (
+        (await releaseManifestDigest(desired.releaseManifest)) !==
+        desired.releaseManifestSha256
+      )
+        throw new Error(
+          "the release manifest does not match releaseManifestSha256",
+        );
+      candidate = parseIntelligenceManifest(
+        JSON.parse(desired.releaseManifest),
+      );
+      if (candidate.version !== desired.version)
+        throw new Error(
+          `the Intelligence manifest is ${candidate.version}, not ${desired.version}`,
+        );
+    } catch (error) {
+      this.message = `desired release refused: ${error instanceof Error ? error.message : error}`;
+      return;
+    }
+    const release: AcceptedRelease = {
+      version: desired.version,
+      manifest: desired.releaseManifest,
+      digest: chart.digest,
+    };
+    if (this.chartRefused(release.digest)) return;
+    if (state.accepted?.digest === release.digest) {
+      const pinned = flux
+        ? pinnedOf(flux.ociRepository)
+        : await this.flux.pinnedDigest();
+      this.message =
+        pinned === release.digest
+          ? null
+          : `Intelligence ${release.version} is accepted but Flux is pinned to ${pinned ?? "nothing"}: recover as the journal says`;
+      return;
+    }
+    if (
+      state.accepted &&
+      olderRelease(desired.version, state.accepted.version)
+    ) {
+      this.message = `downgrade to ${desired.version} refused: ${state.accepted.version} is installed`;
+      return;
+    }
+    if (candidate.upgrade.requiresDowntime) {
+      // Quiescing Intelligence's workloads is not part of v1: a person upgrades this release.
+      this.message = `Intelligence ${desired.version} declares downtime, which the agent does not run for Intelligence: upgrade it with Helm`;
+      return;
+    }
+    const current = state.accepted
+      ? parseIntelligenceManifest(JSON.parse(state.accepted.manifest))
+      : null;
+    if (current) {
+      const plan = planIntelligenceUpgrade(current, candidate);
+      if (!plan.allowed) {
+        const message = `upgrade to ${desired.version} refused: ${plan.reasons.join("; ")}`;
+        if (message !== this.message)
+          this.log("Intelligence promotion check refused", {
+            from: current.version,
+            to: candidate.version,
+            reasons: plan.reasons,
+          });
+        this.message = message;
+        return;
+      }
+    } else {
+      // Nothing accepted yet: take over the running Intelligence only when it already is this
+      // release, migrated (the promotion check the OpenBot server's /release gives for OpenBot).
+      const status = await this.platform?.status();
+      if (!status || !intelligenceIdentityMatches(status, candidate)) {
+        this.message = `the running Intelligence (${status?.version ?? "unknown"}) is not ${desired.version}, and the agent has no record of it to plan an upgrade from; set the desired version to the running one first`;
+        return;
+      }
+    }
+    if (!this.insideWindow()) {
+      this.waitingWindow = true;
+      this.operationTarget = desired.version;
+      this.message = `waiting for the maintenance window to upgrade Intelligence to ${desired.version}`;
+      return;
+    }
+    if (this.retryLater(release)) return;
+    this.start(desired.version, () =>
+      this.remembering(release, () =>
+        this.upgradeIntelligence(current, release, candidate),
+      ),
+    );
+  }
+
+  /**
+   * One Intelligence promotion: the chart's signature, a backup when the database changes (or the
+   * release's recovery is a restore), the pin, then Intelligence's own word that it runs the release
+   * and has migrated. A failure after the backup ends in `recovery-required`; nothing is rolled back
+   * (Intelligence's migrations run as a plain Job, so a Helm rollback would run old code on a new
+   * schema).
+   */
+  private async upgradeIntelligence(
+    current: IntelligenceManifest | null,
+    release: AcceptedRelease,
+    candidate: IntelligenceManifest,
+  ) {
+    await this.checkChart(release);
+    const operation = operationId(this.clock());
+    const backup =
+      current !== null && intelligenceNeedsBackup(current, candidate);
+    const journal = this.newJournal(
+      current?.version ?? "none",
+      candidate.version,
+      backup ? `intelligence-${operation}` : "none",
+    );
+    journal.recovery =
+      candidate.upgrade.recovery === "restore-backup"
+        ? `No automatic rollback. Restore the backup ${journal.backupReference} of Intelligence's database, put the previous Intelligence chart back, then remove journal.json from the agent's state ConfigMap.`
+        : "No automatic rollback. Restart the previous Intelligence release (its policy is restart-previous), then remove journal.json from the agent's state ConfigMap.";
+    try {
+      if (backup) {
+        journal.phase = "backing-up";
+        await this.saveJournal(journal);
+        this.log("backup started", {
+          to: candidate.version,
+          databases: ["intelligence"],
+          operation,
+        });
+        await runJob(
+          this.kube,
+          this.agent.jobs.backup,
+          operation,
+          this.config.backup.timeoutSeconds,
+        );
+        this.log("backup done", {
+          to: candidate.version,
+          reference: journal.backupReference,
+        });
+      }
+      journal.databaseMayHaveChanged = true;
+      journal.phase = "promoting";
+      await this.saveJournal(journal);
+      await this.flux.writePins({});
+      const token = await this.flux.pin(release.digest);
+      this.log("pinned Intelligence", {
+        to: candidate.version,
+        digest: release.digest,
+      });
+      await this.flux.waitForRelease(
+        release.digest,
+        PROMOTION_TIMEOUT_SECONDS,
+        token,
+      );
+      journal.phase = "verifying";
+      await this.saveJournal(journal);
+      await this.waitForIntelligence(candidate, PROMOTION_TIMEOUT_SECONDS);
+      await this.updateState((state) => {
+        state.previous = state.accepted;
+        state.accepted = release;
+        state.rolledBackFrom = null;
+        state.firstInstall = null;
+      });
+      journal.phase = "accepted";
+      await this.saveJournal(journal);
+    } catch (error) {
+      journal.error = error instanceof Error ? error.message : String(error);
+      journal.phase = journal.databaseMayHaveChanged
+        ? "recovery-required"
+        : "failed";
+      await this.saveJournal(journal);
+      if (journal.phase === "recovery-required")
+        this.log("recovery-required", {
+          to: candidate.version,
+          reason: journal.error,
+          backup: journal.backupReference,
+        });
+      throw error;
+    }
+  }
+
+  /** Waits until Intelligence's internal status reports `manifest`'s version and last migration. */
+  async waitForIntelligence(
+    manifest: IntelligenceManifest,
+    timeoutSeconds: number,
+  ) {
+    const deadline = this.clock().getTime() + timeoutSeconds * 1000;
+    let last: PlatformStatus | null = null;
+    while (true) {
+      last = (await this.platform?.status()) ?? null;
+      if (last && intelligenceIdentityMatches(last, manifest)) {
+        this.log("Intelligence promotion check passed", {
+          version: last.version,
+          lastAppliedMigration: last.lastAppliedMigration,
+        });
+        return last;
+      }
+      if (this.clock().getTime() >= deadline)
+        throw new Error(
+          `Intelligence did not report ${manifest.version} at migration ${manifest.compatibility.database.to} in time (it reports ${last?.version ?? "nothing"} at ${last?.lastAppliedMigration ?? "no migration"})`,
+        );
+      await Bun.sleep(this.intelligencePollMs);
+    }
+  }
+
   // --- commands ------------------------------------------------------------------------------
 
   /** Runs the reply's commands; says whether there were any. */
@@ -1318,6 +1685,8 @@ export class ManagementAgent {
         const { state, journal } = await this.store.read();
         if (
           state.suspendedByAgent &&
+          // The platform's switch off still holds it (design 3.2).
+          !state.suspendedBySwitch &&
           !journalBlocks(journal) &&
           (await this.flux.pinnedDigest())
         )

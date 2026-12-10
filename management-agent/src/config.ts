@@ -58,8 +58,23 @@ export const AgentConfig = z
     /** Seconds between heartbeats, before jitter. Absent: HEARTBEAT_INTERVAL_SECONDS (60). A test
      * cluster sets a few seconds so each step it waits on comes round sooner. */
     heartbeatIntervalSeconds: z.number().int().min(1).max(3600).optional(),
+    /**
+     * Platform mode (design "Intelligence platform: managed updates", 2.2 and 2.4): Intelligence owns
+     * management. The agent reads the update switch, the opt-out and Intelligence's version from its
+     * internal status port, and reports to it every heartbeat. Absent: OpenBot owns management, as
+     * before.
+     */
+    platform: z
+      .strictObject({
+        /** Intelligence's internal status port, without a path. */
+        statusUrl: z.url({ protocol: /^https?$/ }),
+        /** The projected service account token the agent proves itself with. */
+        tokenFile: z.string().startsWith("/"),
+      })
+      .optional(),
     product: z.strictObject({
-      chart: z.enum(["bundle", "openbot"]),
+      /** `intelligence`: a standalone Intelligence install, the platform alone (platform mode). */
+      chart: z.enum(["bundle", "openbot", "intelligence"]),
       releaseName: name,
       namespace: name,
       helmRelease: name,
@@ -123,7 +138,15 @@ export const AgentConfig = z
   .refine((config) => config.installId !== null || config.enrollment, {
     message: "installId is required unless enrollment is set",
     path: ["installId"],
-  });
+  })
+  .refine(
+    (config) => config.product.chart !== "intelligence" || config.platform,
+    {
+      message:
+        "product.chart intelligence needs platform: Intelligence is the platform",
+      path: ["platform"],
+    },
+  );
 export type AgentConfig = z.infer<typeof AgentConfig>;
 
 /**

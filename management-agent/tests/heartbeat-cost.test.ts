@@ -317,7 +317,7 @@ describe("a heartbeat's cost to the cluster", () => {
         expect.objectContaining({ name: "openbot", ready: true }),
       ]);
       expect(last?.pods).toHaveLength(12);
-      expect(Object.keys(last?.openbot.imageDigests ?? {}).length).toBe(12);
+      expect(Object.keys(last?.openbot?.imageDigests ?? {}).length).toBe(12);
     },
     TEST_TIMEOUT_MS,
   );
@@ -423,7 +423,7 @@ describe("a heartbeat's cost to the cluster", () => {
         "bun",
       ]);
       const last = fleet.heartbeats.at(-1);
-      expect(last?.openbot.version).toBe(published.version);
+      expect(last?.openbot?.version).toBe(published.version);
       expect(last?.lastAppliedMigration).toBe("0140_waste_audit");
     },
     TEST_TIMEOUT_MS,

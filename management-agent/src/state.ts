@@ -8,6 +8,8 @@
  *   journal.json  the last promotion, in the promotion tool's journal format
  *   desired.json  the last signed desired state accepted: its install, counter and signature, so a
  *                 replayed older one is refused after a restart too (readDesiredState)
+ *   platform.json the platform status last applied (platform mode): the update switch, the opt-out,
+ *                 the revision and database identity, with when it was read (platform.ts)
  *
  * A journal in any phase other than `accepted` or `failed` means a promotion stopped after it may
  * have changed the database. Nothing more is upgraded until a person has recovered and removed
@@ -30,6 +32,22 @@ const AcceptedDesired = z.strictObject({
 function parseDesired(value: string | undefined) {
   return value ? AcceptedDesired.parse(JSON.parse(value)) : null;
 }
+
+/**
+ * What the agent last read from the platform's internal status (platform mode), with when: used when
+ * the platform cannot be read (design 2.4). With none, the switch reads as off.
+ */
+export const PlatformCache = z.strictObject({
+  upgrades: z.enum(["on", "off"]).nullable(),
+  optedOut: z.boolean(),
+  revision: z.number().int().min(0),
+  databaseIdentity: z.string().min(1).max(512),
+  installId: z.uuid().nullable(),
+  changedBy: z.string().max(512).nullable(),
+  changedAt: z.string().max(64).nullable(),
+  readAt: z.string().max(64),
+});
+export type PlatformCache = z.infer<typeof PlatformCache>;
 
 const Release = z.strictObject({
   version: z.string(),
@@ -56,6 +74,11 @@ const State = z.strictObject({
    * the agent installs the desired release again rather than trying to adopt it.
    */
   firstInstall: z.string().nullable().default(null),
+  /**
+   * The agent suspended the product's HelmRelease because the platform's update switch is off
+   * (platform mode), so turning it on again lifts the suspension unless something else holds it.
+   */
+  suspendedBySwitch: z.boolean().default(false),
   handledCommands: z.array(z.string()).max(200),
 });
 export type AgentState = z.infer<typeof State>;
@@ -67,6 +90,7 @@ export const EMPTY_STATE: AgentState = {
   suspendedByAgent: false,
   rolledBackFrom: null,
   firstInstall: null,
+  suspendedBySwitch: false,
   handledCommands: [],
 };
 
@@ -168,6 +192,27 @@ export class StateStore {
           data: { "desired.json": value },
         });
       else await this.write({ "desired.json": value });
+    });
+  }
+
+  /** The platform status the agent last applied, or null when it never read one. */
+  async readPlatform(): Promise<PlatformCache | null> {
+    const value = (await this.data())["platform.json"];
+    if (!value) return null;
+    const parsed = PlatformCache.safeParse(JSON.parse(value));
+    return parsed.success ? parsed.data : null;
+  }
+
+  /** Keeps the platform status just applied: a merge patch of this one key, as `saveDesired`. */
+  savePlatform(cache: PlatformCache) {
+    return this.serialized(async () => {
+      const value = `${JSON.stringify(PlatformCache.parse(cache), null, 2)}\n`;
+      const map = await this.kube.get(this.namespace, CONFIG_MAP, this.name);
+      if (map)
+        await this.kube.patch(this.namespace, CONFIG_MAP, this.name, {
+          data: { "platform.json": value },
+        });
+      else await this.write({ "platform.json": value });
     });
   }
 
