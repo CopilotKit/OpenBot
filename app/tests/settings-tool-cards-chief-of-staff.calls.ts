@@ -617,5 +617,80 @@ export function cosApi(path: string): unknown {
     return { versions: VERSIONS, nextCursor: null };
   if (path.endsWith("/chief-of-staff/closed-items"))
     return { items: CLOSED, nextCursor: null };
+  if (path.endsWith("/people/me/proactivity/activity"))
+    return { looks: [ACTIVITY_LOOK], nextCursor: null };
+  if (path.endsWith("/people/me/proactivity/usage")) return USAGE;
+  if (path.endsWith("/people/me/morning-brief")) return MORNING_BRIEF;
+  if (path.endsWith("/event-wake-ups"))
+    return { eventWakeUps: [], nextCursor: null };
   return undefined;
 }
+
+const COS_BOT = { id: "cos", name: "Chief of Staff", avatarSeed: "cos-seed" };
+
+/**
+ * The same closed items as the Activity screen reads them (listProactivityActivity): the look that
+ * weighed them, raising one and holding back the rest, each held one under Held back.
+ */
+const ACTIVITY_LOOK = {
+  id: "run_cos",
+  kind: "look",
+  bot: COS_BOT,
+  chiefOfStaff: true,
+  checkInId: "chk_cos",
+  startedAt: ago(3),
+  finishedAt: ago(3),
+  wake: { source: "schedule", event: null, fromBots: [], inFlight: null },
+  round: null,
+  reads: { total: 12, apps: [{ app: "Gmail", count: 12 }] },
+  outcome: {
+    state: "raised",
+    raised: CLOSED.filter((entry) => entry.outcome === "raised").length,
+    heldBack: CLOSED.filter((entry) => entry.outcome === "held").length,
+    skipReason: null,
+    why: null,
+  },
+  looks: 1,
+  runNow: false,
+  heldBack: CLOSED.filter((entry) => entry.outcome === "held").map((entry) => ({
+    itemId: entry.item.id,
+    title: entry.item.title,
+    fromBot: {
+      id: entry.item.botId,
+      name: BOT_NAMES.get(entry.item.botId) ?? "A Bot",
+      avatarSeed: `${entry.item.botId}-seed`,
+    },
+    raisedAnyway: false,
+  })),
+};
+
+const USAGE = {
+  looksPerDay: 24,
+  timeZone: "Europe/London",
+  today: {
+    from: ago(10),
+    to: ago(0),
+    looks: 1,
+    checkedNotWoken: 0,
+    byBot: [],
+    byWake: [],
+  },
+  week: {
+    from: ago(168),
+    to: ago(0),
+    looks: 6,
+    checkedNotWoken: 0,
+    byBot: [],
+    byWake: [],
+  },
+};
+
+const MORNING_BRIEF = {
+  enabled: true,
+  time: "08:00",
+  timeZone: "Europe/London",
+  weekdays: [1, 2, 3, 4, 5],
+  nextAt: null,
+  lastAt: null,
+  lastBriefId: null,
+};

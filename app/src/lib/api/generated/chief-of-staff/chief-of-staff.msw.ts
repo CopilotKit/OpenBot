@@ -13,6 +13,7 @@ import type {
   ChiefOfStaffInFlightPage,
   ChiefOfStaffInstructionVersionPage,
   ChiefOfStaffInstructions,
+  ChiefOfStaffMadePage,
   ChiefOfStaffState,
   ChooseChiefOfStaffBotRequest,
   SetUpChiefOfStaffRequest,
@@ -314,6 +315,23 @@ export const getListChiefOfStaffInFlightResponseMock =
         taskId: null,
         conversationId: null,
         appId: "slack",
+      },
+    ],
+    nextCursor: null,
+  });
+
+export const getListChiefOfStaffMadeResponseMock =
+  (): ChiefOfStaffMadePage => ({
+    made: [
+      {
+        id: "artifact:Zk3d9aQm1tY2b8Xc4LpR0w",
+        kind: "artifact",
+        title: "Monday brief",
+        botId: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
+        conversationId: "5a1e9c3b-7d2f-4e8a-b6c0-2f9d1a4e8c73",
+        artifactId: "Zk3d9aQm1tY2b8Xc4LpR0w",
+        artifactKind: "document",
+        madeAt: "2026-12-08T08:01:40Z",
       },
     ],
     nextCursor: null,
@@ -833,6 +851,36 @@ export const getListChiefOfStaffInFlightMockHandler = (
     options,
   );
 };
+
+export const getListChiefOfStaffMadeMockHandler = (
+  overrideResponse?:
+    | ChiefOfStaffMadePage
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; personId: string }>
+        >[0],
+      ) => Promise<ChiefOfStaffMadePage> | ChiefOfStaffMadePage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; personId: string }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/chief-of-staff/made",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; personId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListChiefOfStaffMadeResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
 export const getChiefOfStaffMock = () => [
   getGetChiefOfStaffMockHandler(),
   getUpdateChiefOfStaffMockHandler(),
@@ -849,4 +897,5 @@ export const getChiefOfStaffMock = () => [
   getListChiefOfStaffAppsMockHandler(),
   getUpdateChiefOfStaffAppsMockHandler(),
   getListChiefOfStaffInFlightMockHandler(),
+  getListChiefOfStaffMadeMockHandler(),
 ];

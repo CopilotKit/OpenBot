@@ -10,6 +10,7 @@ import type {
   ChiefOfStaffInFlightPage,
   ChiefOfStaffInstructionVersionPage,
   ChiefOfStaffInstructions,
+  ChiefOfStaffMadePage,
   ChiefOfStaffState,
   ChooseChiefOfStaffBotRequest,
   ListChiefOfStaffAppsParams,
@@ -17,6 +18,7 @@ import type {
   ListChiefOfStaffCoverageParams,
   ListChiefOfStaffInFlightParams,
   ListChiefOfStaffInstructionVersionsParams,
+  ListChiefOfStaffMadeParams,
   SetUpChiefOfStaffRequest,
   UpdateChiefOfStaffAppsRequest,
   UpdateChiefOfStaffCoverageRequest,
@@ -654,6 +656,45 @@ export const listChiefOfStaffInFlight = async (
 ): Promise<ChiefOfStaffInFlightPage> => {
   return apiRequest<ChiefOfStaffInFlightPage>(
     getListChiefOfStaffInFlightUrl(organizationId, personId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListChiefOfStaffMadeUrl = (
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffMadeParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/chief-of-staff/made?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/chief-of-staff/made`;
+};
+
+/**
+ * Return one page of what the person's Chief of Staff and the Bots it covers finished for them, newest first: each artifact one of those Bots made in a conversation with the person, and that the person owns. A Bot the Chief of Staff no longer covers drops out of the list. A missing cursor starts at the first page and nextCursor null ends the list. Before the person has a Chief of Staff, the list is empty.
+ * @summary List what the Chief of Staff and its Bots made
+ */
+export const listChiefOfStaffMade = async (
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffMadeParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ChiefOfStaffMadePage> => {
+  return apiRequest<ChiefOfStaffMadePage>(
+    getListChiefOfStaffMadeUrl(organizationId, personId, params),
     {
       ...options,
       method: "GET",

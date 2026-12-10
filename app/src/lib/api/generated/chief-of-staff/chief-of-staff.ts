@@ -26,6 +26,7 @@ import type {
   ChiefOfStaffInFlightPage,
   ChiefOfStaffInstructionVersionPage,
   ChiefOfStaffInstructions,
+  ChiefOfStaffMadePage,
   ChiefOfStaffNotFoundResponse,
   ChiefOfStaffRefusedResponse,
   ChiefOfStaffState,
@@ -39,6 +40,7 @@ import type {
   ListChiefOfStaffCoverageParams,
   ListChiefOfStaffInFlightParams,
   ListChiefOfStaffInstructionVersionsParams,
+  ListChiefOfStaffMadeParams,
   OrganizationNotFoundResponse,
   OwnOnlyResponse,
   ResetChiefOfStaffInstructionsHeaders,
@@ -3191,6 +3193,270 @@ export function useListChiefOfStaffInFlight<
   queryKey: DataTag<QueryKey, TData, TError>;
 } {
   const queryOptions = getListChiefOfStaffInFlightQueryOptions(
+    organizationId,
+    personId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getListChiefOfStaffMadeUrl = (
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffMadeParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/chief-of-staff/made?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/chief-of-staff/made`;
+};
+
+/**
+ * Return one page of what the person's Chief of Staff and the Bots it covers finished for them, newest first: each artifact one of those Bots made in a conversation with the person, and that the person owns. A Bot the Chief of Staff no longer covers drops out of the list. A missing cursor starts at the first page and nextCursor null ends the list. Before the person has a Chief of Staff, the list is empty.
+ * @summary List what the Chief of Staff and its Bots made
+ */
+export const listChiefOfStaffMade = async (
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffMadeParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ChiefOfStaffMadePage> => {
+  return apiRequest<ChiefOfStaffMadePage>(
+    getListChiefOfStaffMadeUrl(organizationId, personId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListChiefOfStaffMadeQueryKey = (
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffMadeParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/people/${personId}/chief-of-staff/made`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListChiefOfStaffMadeQueryOptions = <
+  TData = Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffMadeParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListChiefOfStaffMadeQueryKey(organizationId, personId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listChiefOfStaffMade>>
+  > = ({ signal }) =>
+    listChiefOfStaffMade(organizationId, personId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      personId !== null &&
+      personId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListChiefOfStaffMadeQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listChiefOfStaffMade>>
+>;
+export type ListChiefOfStaffMadeQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | OwnOnlyResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useListChiefOfStaffMade<
+  TData = Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params: undefined | ListChiefOfStaffMadeParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+          TError,
+          Awaited<ReturnType<typeof listChiefOfStaffMade>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListChiefOfStaffMade<
+  TData = Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffMadeParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+          TError,
+          Awaited<ReturnType<typeof listChiefOfStaffMade>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListChiefOfStaffMade<
+  TData = Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffMadeParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List what the Chief of Staff and its Bots made
+ */
+
+export function useListChiefOfStaffMade<
+  TData = Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffMadeParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListChiefOfStaffMadeQueryOptions(
     organizationId,
     personId,
     params,

@@ -243,7 +243,7 @@ export function CheckInPage({
                   : off === "admin"
                     ? "It looks again once your admin turns proactivity back on."
                     : off === "self"
-                      ? "It looks again once you turn proactivity back on in Notifications."
+                      ? "It looks again once you turn proactivity back on in your Chief of Staff's settings."
                       : "It looks on its own, and tells you when something needs you."}
               </ItemDescription>
             </ItemContent>
@@ -304,7 +304,7 @@ export function CheckInPage({
               <ItemActions>
                 <Button
                   render={(props) => (
-                    <Link to="/settings/chief-of-staff" {...props} />
+                    <Link to="/chief-of-staff/settings/schedule" {...props} />
                   )}
                   size="sm"
                   variant="outline"

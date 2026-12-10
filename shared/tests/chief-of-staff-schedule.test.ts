@@ -122,10 +122,10 @@ describe("the Chief of Staff's default timing", () => {
   });
 
   test("the web app and the phone read the default from the shared module, not a copy of their own", async () => {
-    const setup = read("app/src/components/chief-of-staff/setup.tsx");
-    expect(setup).toContain(
-      "export const WHAT_IT_IS = CHIEF_OF_STAFF_WHAT_IT_IS;",
-    );
+    // The Chief of Staff's Schedule screen, where its schedule is picked, says the default.
+    expect(
+      read("app/src/components/chief-of-staff/schedule-screen.tsx"),
+    ).toContain("CHIEF_OF_STAFF_DEFAULT_WORDS");
     expect(read("app/src/lib/chief-of-staff/mutations.ts")).toContain(
       "DEFAULT_SCHEDULE_MINUTES = CHIEF_OF_STAFF_DEFAULT.intervalMinutes",
     );

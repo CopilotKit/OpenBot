@@ -32332,6 +32332,53 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/made:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Chief of Staff
+      operationId: listChiefOfStaffMade
+      summary: List what the Chief of Staff and its Bots made
+      description: 'Return one page of what the person''s Chief of Staff and the Bots it covers finished for them, newest first: each artifact one of those Bots made in a conversation with the person, and that the person owns. A Bot the Chief of Staff no longer covers drops out of the list. A missing cursor starts at the first page and nextCursor null ends the list. Before the person has a Chief of Staff, the list is empty.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of what was made.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffMadePage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffMadePageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/assistant-imports:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -58670,6 +58717,72 @@ components:
             - string
             - 'null'
           description: Pass as cursor for the next page; null on the last.
+    ChiefOfStaffMadeKind:
+      type: string
+      x-extensible-enum:
+        - artifact
+      description: What an entry is. artifact is an artifact, opened at its own address. More kinds may follow; a client shows one it doesn't know by its title, and opens its conversation when it has one.
+    ChiefOfStaffMade:
+      type: object
+      description: One thing the Chief of Staff or a Bot it covers finished for the person.
+      required:
+        - id
+        - kind
+        - title
+        - botId
+        - conversationId
+        - artifactId
+        - artifactKind
+        - madeAt
+      properties:
+        id:
+          type: string
+          description: The entry's id, unique in the list.
+        kind:
+          $ref: '#/components/schemas/ChiefOfStaffMadeKind'
+        title:
+          type: string
+          description: What it is called.
+        botId:
+          type: string
+          description: The Bot that made it, the Chief of Staff or one it covers.
+        conversationId:
+          type:
+            - string
+            - 'null'
+          description: The conversation it was made in, when there is one.
+        artifactId:
+          type:
+            - string
+            - 'null'
+          description: For an artifact, its id, which its address is built on. Null for any other kind.
+        artifactKind:
+          oneOf:
+            - $ref: '#/components/schemas/ArtifactKindAnswer'
+            - type: 'null'
+          description: For an artifact, what kind of artifact it is. Null for any other kind.
+        madeAt:
+          type: string
+          format: date-time
+          description: When it was last changed, which is when the list puts it.
+    ChiefOfStaffMadePage:
+      type: object
+      required:
+        - made
+        - nextCursor
+      properties:
+        made:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffMade'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page; null on the last. Written in URL-safe base64.
     ImportSourceInput:
       type: string
       enum:
@@ -76061,6 +76174,19 @@ components:
             taskId: null
             conversationId: null
             appId: slack
+        nextCursor: null
+    ChiefOfStaffMadePageExample:
+      summary: What the Chief of Staff and its Bots made.
+      value:
+        made:
+          - id: artifact:Zk3d9aQm1tY2b8Xc4LpR0w
+            kind: artifact
+            title: Monday brief
+            botId: agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e
+            conversationId: 5a1e9c3b-7d2f-4e8a-b6c0-2f9d1a4e8c73
+            artifactId: Zk3d9aQm1tY2b8Xc4LpR0w
+            artifactKind: document
+            madeAt: '2026-12-08T08:01:40Z'
         nextCursor: null
     AssistantImportPageExample:
       value:

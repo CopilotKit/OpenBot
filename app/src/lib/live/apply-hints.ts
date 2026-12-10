@@ -154,6 +154,8 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
       return [
         { queryKey: artifactKeys.lists() },
         { queryKey: ["artifacts", "sharing"] },
+        // The Chief of Staff's Made tab lists the artifacts its Bots made.
+        { queryKey: chiefOfStaffKeys.made },
       ];
     case "components":
       return [

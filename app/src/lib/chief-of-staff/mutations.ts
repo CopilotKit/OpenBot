@@ -13,11 +13,18 @@ import {
 import type {
   ChiefOfStaffAppChange,
   ChiefOfStaffCoverageChange,
+  RaisedHeldBackItem,
 } from "@/lib/api/generated/model";
+import { raiseHeldBackItem } from "@/lib/api/generated/proactivity-activity/proactivity-activity";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { channelKeys } from "@/lib/channels/queries";
 import { inBackground } from "@/lib/in-background";
-import { proactiveKeys } from "@/lib/proactive";
+import {
+  proactiveKeys,
+  type RunNowAnswer,
+  runProactiveNow,
+} from "@/lib/proactive";
+import { tasksListKeys } from "@/lib/tasks-list/queries";
 import {
   type ChiefOfStaffAnswer,
   type CoveredBot,
@@ -260,6 +267,38 @@ export const updateChiefOfStaffInstructionsMutationOptions = (
         fallback: INSTRUCTIONS_FALLBACK,
       }),
     onSuccess: withInstructions(queryClient),
+  });
+
+/**
+ * Look now: the Chief of Staff's own check-in run at once, as the header's Look now button asks. The
+ * server may skip it (one is already running, or it looked a moment ago); the answer says so in a
+ * sentence, which the page shows. Its state is read again behind the screen, so Last looked moves.
+ */
+export const lookNowMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationFn: (checkInId: string): Promise<RunNowAnswer> =>
+      runProactiveNow(checkInId),
+    onSuccess: () => refresh(queryClient),
+  });
+
+/**
+ * Raise anyway: an item the Chief of Staff weighed and held back comes to the person after all, as
+ * one of its own naming the Bot it came from, and the Chief of Staff learns they wanted it. Raising
+ * one already raised changes nothing. Activity and the Tasks list are read again behind the screen.
+ */
+export const raiseHeldBackMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationFn: (itemId: string): Promise<RaisedHeldBackItem> =>
+      raiseHeldBackItem(organizationId(), ME, itemId, once(), {
+        fallback: "Couldn't raise this. Try again.",
+      }),
+    onSuccess: () =>
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: chiefOfStaffKeys.activityAll,
+        }),
+        queryClient.invalidateQueries({ queryKey: tasksListKeys.all }),
+      ),
   });
 
 /** Put back OpenBot's current default instructions, as a new version in the history. */

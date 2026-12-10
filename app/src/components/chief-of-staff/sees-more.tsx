@@ -66,16 +66,23 @@ const firstLooksStarted = new Set<string>();
  * page load: leaving and coming back while that look runs starts no second one. Not while
  * proactivity is off for the person or they paused it.
  */
-export function useFirstLook(chiefOfStaff: Configured, off: string | null) {
+export function useFirstLook(
+  chiefOfStaff: Configured | null,
+  off: string | null,
+) {
   const firstLook = useMutation(firstLookMutationOptions(queryClient));
   const due =
-    chiefOfStaff.hasLooked === false && off === null && !chiefOfStaff.paused;
+    chiefOfStaff !== null &&
+    chiefOfStaff.hasLooked === false &&
+    off === null &&
+    !chiefOfStaff.paused;
+  const botId = chiefOfStaff?.botId ?? "";
   const { mutate } = firstLook;
   useEffect(() => {
-    if (!due || firstLooksStarted.has(chiefOfStaff.botId)) return;
-    firstLooksStarted.add(chiefOfStaff.botId);
+    if (!due || firstLooksStarted.has(botId)) return;
+    firstLooksStarted.add(botId);
     mutate();
-  }, [due, chiefOfStaff.botId, mutate]);
+  }, [due, botId, mutate]);
   return firstLook;
 }
 
@@ -151,6 +158,29 @@ export function ChooseBotSection({
   chiefOfStaff: Configured;
   off: string | null;
 }) {
+  return (
+    <PageSection
+      description="Any of your own Bots can do the job, including one you connected."
+      title="Its Bot"
+    >
+      <PageRows>
+        <ChooseBotRow chiefOfStaff={chiefOfStaff} off={off} />
+      </PageRows>
+    </PageSection>
+  );
+}
+
+/**
+ * The Bot chooser as one row, for a section that holds other rows too (the settings screen's How it
+ * works). Its failure is said in the row, under its description.
+ */
+export function ChooseBotRow({
+  chiefOfStaff,
+  off,
+}: {
+  chiefOfStaff: Configured;
+  off: string | null;
+}) {
   const id = useId();
   const bots = useQuery(agentListQueryOptions());
   const choose = useMutation(chooseChiefOfStaffBotMutationOptions(queryClient));
@@ -172,50 +202,44 @@ export function ChooseBotSection({
       : []),
   ];
   return (
-    <PageSection
-      description="Any of your own Bots can do the job, including one you connected."
-      title="Its Bot"
-    >
-      <PageRows>
-        <Item data-choose-bot-row size="sm">
-          <ItemContent>
-            <ItemTitle>
-              <label htmlFor={`${id}-bot`}>{WHICH_BOT_LABEL}</label>
-            </ItemTitle>
-            <ItemDescription>
-              Its schedule, Bots, apps and instructions carry over.
-            </ItemDescription>
-          </ItemContent>
-          <ItemActions>
-            <Select
-              disabled={off === "admin" || choose.isPending}
-              items={items}
-              onValueChange={(value) => {
-                if (value === null || value === shown) return;
-                choose.mutate(value === BUILT_IN ? null : String(value));
-              }}
-              value={shown}
-            >
-              <SelectTrigger className="max-w-44" id={`${id}-bot`} size="sm">
-                <SelectValue className="truncate" />
-              </SelectTrigger>
-              <SelectContent align="end" alignItemWithTrigger={false} sticky>
-                {items.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </ItemActions>
-        </Item>
-      </PageRows>
-      {choose.error ? (
-        <p className="mt-4 text-destructive text-sm" role="alert">
-          {failureSaid(choose.error)}
-        </p>
-      ) : null}
-    </PageSection>
+    <Item data-choose-bot-row size="sm">
+      <ItemContent>
+        <ItemTitle>
+          <label htmlFor={`${id}-bot`}>{WHICH_BOT_LABEL}</label>
+        </ItemTitle>
+        <ItemDescription>
+          Any of your own Bots, one you connected included. Its schedule, Bots,
+          apps and instructions carry over.
+        </ItemDescription>
+        {choose.error ? (
+          <p className="text-destructive text-sm" role="alert">
+            {failureSaid(choose.error)}
+          </p>
+        ) : null}
+      </ItemContent>
+      <ItemActions>
+        <Select
+          disabled={off === "admin" || choose.isPending}
+          items={items}
+          onValueChange={(value) => {
+            if (value === null || value === shown) return;
+            choose.mutate(value === BUILT_IN ? null : String(value));
+          }}
+          value={shown}
+        >
+          <SelectTrigger className="max-w-44" id={`${id}-bot`} size="sm">
+            <SelectValue className="truncate" />
+          </SelectTrigger>
+          <SelectContent align="end" alignItemWithTrigger={false} sticky>
+            {items.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </ItemActions>
+    </Item>
   );
 }
 

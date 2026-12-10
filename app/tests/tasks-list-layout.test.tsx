@@ -243,6 +243,9 @@ async function answer(
   if (path === CONVERSATIONS_PATH) return json(conversationPage([]));
   if (path === `${PEOPLE}/chief-of-staff`)
     return json({ chiefOfStaff: null, off: null });
+  // What wakes the Chief of Staff sooner, under its morning brief row: nothing yet.
+  if (path === `${ORGANIZATION}/check-ins/chk_cos/event-wake-ups`)
+    return json({ eventWakeUps: [] });
   const served =
     approvalInboxResponse(url, {}) ??
     answerScheduleLists(url, { method }, {}) ??
@@ -430,7 +433,7 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
     test(`the morning brief's row keeps its switch and time on the row at ${width}px`, async () => {
       for (const theme of themes) {
         const page = await open(
-          "/settings/chief-of-staff",
+          "/chief-of-staff/settings",
           theme,
           width,
           // Unstyled, a switch has no size yet: it is there before it is seen.
@@ -464,7 +467,7 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
           ).toEqual([]);
           /*
            * FOUND IN THIS TEST'S SCREENSHOTS at 390: the row's own `data-slot` took it out of
-           * PageRows' rows, so it sat indented from "How often it looks" above it, and its two
+           * PageRows' rows, so it sat indented from the row beside it, and its two
            * clamped lines cut "Next: Tomorrow…". It lines up with its neighbours and says it whole.
            */
           const left = (name: string) =>
@@ -473,10 +476,7 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
               .first()
               .evaluate((element) => element.getBoundingClientRect().left);
           expect(
-            Math.abs(
-              (await left("Morning brief")) -
-                (await left("How often it looks")),
-            ),
+            Math.abs((await left("Morning brief")) - (await left("Schedule"))),
           ).toBeLessThan(1);
           expect(
             await cut(

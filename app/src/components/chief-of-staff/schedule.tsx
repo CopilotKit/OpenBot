@@ -50,7 +50,9 @@ export function OnChiefOfStaffSchedule() {
         {ON_CHIEF_OF_STAFF_SCHEDULE}
       </p>
       <Button
-        render={(props) => <Link to="/settings/chief-of-staff" {...props} />}
+        render={(props) => (
+          <Link to="/chief-of-staff/settings/schedule" {...props} />
+        )}
         size="sm"
         variant="outline"
       >
