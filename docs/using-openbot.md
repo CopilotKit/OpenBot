@@ -1,7 +1,7 @@
 # Using OpenBot
 
-The everyday things: starting a conversation, writing to a Bot while it works, opening the canvas
-again, signing a Bot in to a site, moving around, reporting a bug, bringing your history over, and deleting your account. What a
+The everyday things: starting a conversation, finding a Bot or a conversation, writing to a Bot while it works, opening the canvas
+again and making it wider, signing a Bot in to a site, moving around, reporting a bug, bringing your history over, and deleting your account. What a
 Bot has, and where each part is set, is in [How OpenBot works](how-openbot-works.md).
 
 ## Home
@@ -13,6 +13,24 @@ yourself.
 
 In the team edition, **Explore Bots** under the box shows up to four Bots shared with you. Press one
 to start a conversation with it. **All Bots** opens the Bots page, with the rest.
+
+## Find a Bot or a conversation
+
+The search box at the top of the Bots panel (**Search Bots**), and the one on the Bots page, find
+both. Type two characters or more: the Bots whose name matches come first, then **Conversations**,
+the conversations of yours whose own words match: what each is called, your first message in it, or
+the last thing said in it. Each conversation names its Bot and shows where the words were found.
+Press one to open it. **Show more** lists more of them.
+
+A conversation is found by its own words, not because its Bot's name matches, the way a message
+search in Slack doesn't return every message in a channel whose name matches. Searching for a Bot's
+name lists the Bot, not every conversation you had with it. Only your own conversations are
+searched. Where your OpenBot doesn't offer it yet, the Bots search finds Bots alone, and the
+Conversations panel's own search still finds your conversations.
+
+A Bot can do the same search for you. Ask it, for example, "find the conversation where we talked
+about the Acme invoice", and it shows the Bots and the conversations that match in the chat, each
+opening when you press it.
 
 ## Write to a Bot while it works
 
@@ -33,11 +51,41 @@ sent when the turn ends.
 When a Bot stops to ask you before it uses a tool, see
 [Approvals, "When a Bot asks by itself"](approvals.md#when-a-bot-asks-by-itself).
 
+## When a Bot goes round in circles
+
+A Bot sometimes gets stuck: it calls the same thing again and again and gets the same answer, or its
+steps stop turning up anything new. OpenBot watches every Bot's turn for this, whatever Bot it is,
+built in or connected.
+
+- The first time, OpenBot tells the Bot it is repeating itself, so it can finish with what it has or
+  try another way.
+- If it goes on, OpenBot stops the turn. The Bot writes its answer from what it found, with no more
+  steps, and OpenBot adds a note under it saying why it stopped.
+
+To carry on, reply in the conversation: say what to try differently, or ask the Bot to carry on. Your
+reply starts a new turn. A routine or a task that nobody is watching also stops after 100 steps; see
+[Routines, "A run that stops by itself"](routines.md#a-run-that-stops-by-itself).
+
 ## Open the canvas again
 
 When a Bot draws in the canvas, the conversation's header gets a canvas button beside the
 Computer's. Press it (**Open canvas**) to bring the canvas back once its card has scrolled away,
 after a reload too.
+
+## Make the canvas wider or narrower
+
+The canvas, an artifact and the Computer open in a panel beside the conversation.
+Drag the line between the conversation and the panel to make the panel wider or narrower; both
+reflow as you drag. The conversation keeps at least 400 pixels and the panel 320.
+
+- **Double-click** the line to put the panel back at its usual width.
+- **From the keyboard**, press Tab until the line is focused, then use the left and right arrows.
+  Home and End take it as far as it goes either way.
+- The width is kept on this device for each kind of panel, after a reload too: widening the
+  Computer doesn't widen the canvas.
+
+On a window too narrow for both, the panel opens over the conversation instead, and has no line to
+drag.
 
 ## Sign a Bot in to a site
 
@@ -63,9 +111,17 @@ see which sites you signed a Bot in to, open the Bot's page, and under **Setting
 whenever you like. It doesn't sign the Bot out of Google or another account the site signed you in
 with. The list is there where your OpenBot gives Bots computers.
 
+You can also ask a Bot: "Which sites are you signed in to?" or "Sign Scout out of GitHub." It lists
+the sites in the conversation, and a sign-out shows you which sites go and waits for you to allow it,
+every time. A Bot never signs out on its own in a routine, a goal or a hand-off. Signing out of one
+site also signs it out of the other sites on the same domain (admin.example.com and www.example.com
+go together), and the card names each of them.
+
 ## Move around
 
-- **Back.** The back link at the top of a page goes back to where you came from. In OpenBot Desktop,
+- **Back.** The back link at the top of a page goes back to where you came from. A page you opened
+  from inside a conversation (a card's link, an answer's menu, a notice) has a back link named for
+  that conversation, and it takes you back there. In OpenBot Desktop,
   ⌘[ and ⌘] on a Mac, or Alt+← and Alt+→ on Windows, go back and forward, and so do your mouse's back
   and forward buttons.
 - **Keyboard shortcuts.** Settings → General lists every shortcut under **Keyboard shortcuts**, with
@@ -80,19 +136,58 @@ with. The list is there where your OpenBot gives Bots computers.
   | Show or hide the sidebar | ⌘B or Ctrl+B. |
   | Keyboard shortcuts | ⌘/ or Ctrl+/. |
 
-- **Settings and Admin.** An admin sees a **Personal** and **Admin** switch at the top of the Settings
-  and Admin sidebars. Personal is your own settings; Admin is the organization's.
+- **Settings and Admin.** The menu under your name lists **Settings** once, for an admin too. An
+  admin sees a **Personal** and **Admin** switch at the top of the Settings and Admin sidebars, and
+  reaches Admin by choosing **Settings**, then **Admin**. Personal is your own settings; Admin is the
+  organization's.
 
 ## Report a bug
 
 Press your picture at the bottom of the sidebar, open **Help**, and choose **Report a bug**. Under
 a Bot's answer, **Report a problem with this response** in its menu does the same, with that answer
 named. Say what went wrong and what you expected, add a screenshot if you have one, and press **Send
-report**.
+report**. You go back to where you were, at that answer if you reported one, and a note says the
+report went. Press **Cancel**, or the back link above the title, to go back without sending.
 
 The report goes to OpenBot by CopilotKit and nowhere else. OpenBot adds its version and recent errors
 itself. None of your messages are sent. Whoever runs your OpenBot can turn bug reporting off
 ([Configuration, "Bug reports"](configuration.md#bug-reports)); Report a bug is then not offered.
+
+You can also ask a Bot to report it for you, in the conversation where it went wrong ("report this as
+a bug"). The Bot writes what went wrong and what you expected, and a card shows you exactly what will
+be sent, and what OpenBot adds, before anything goes. It asks you every time, because the report
+leaves your organization. It goes the same way as the screen's report: to OpenBot by CopilotKit
+only, within the same ten reports an hour. A Bot can't send one from a routine or a goal, and where
+bug reporting is turned off it says so and sends nothing.
+
+## Save code changes to GitHub
+
+Any Bot can work on code in a GitHub repository and save what it changed, through your GitHub
+connection. Connect GitHub under **Apps** first; a private repository works if your GitHub account
+can open it. Ask in a conversation, for example "Rebase pull request 214 onto main and point it at
+main". The Bot can:
+
+- **Get a repository or a pull request onto its computer**: a branch, or a pull request with its
+  own commits, as a real git checkout, with the other branches you name beside it (`origin/main`),
+  so it can rebase onto them.
+- **Edit, commit and rebase there**, with git, as it would on any checkout.
+- **Save its commits to a branch on GitHub**, a new branch or one that is already there.
+- **Replace a branch after a rebase.** When the branch on GitHub has commits the Bot's history
+  doesn't, saving overwrites them. The Bot has to ask for this, and the card says how many commits
+  leave the branch and lists them before you answer.
+- **Open a pull request** for the branch, or **change an existing pull request's target branch**,
+  in the same save.
+
+Every save asks you first, on a card that shows the repository, the branch, each commit, the pull
+request change and every file with its lines added and removed. If the branch moved on GitHub after
+you said yes, nothing is saved, and the card says so. Getting code onto the
+Bot's computer is a read and doesn't ask.
+
+The Bot's computer never holds a GitHub sign-in. OpenBot reads the commits from the computer and
+writes them to GitHub as you, the same way GitHub's own tools do. So a Bot never asks you to sign
+it in to GitHub, or to push from a terminal yourself.
+
+It can't yet save to GitLab or Bitbucket.
 
 ## Bring your history from another assistant
 
@@ -101,6 +196,36 @@ Choose the assistant under **Import from**, follow its steps to ask it for your 
 zip file as it came. In the team edition, an admin can bring everyone's Claude Enterprise or ChatGPT
 Enterprise history in, and keep it up to date every hour, under Admin → Enterprise history. Each
 person sees only their own.
+
+Once a source is connected, an admin can also ask their Bot to sync it now, pause or resume the
+hourly sync, or disconnect it. Each change waits for the admin to approve it on a card, and only
+happens when an admin asked for it in a conversation, never from a routine or a hand-off.
+Disconnecting stops the sync and deletes the key; the conversations already brought in stay with
+their people. Connecting a source, or giving it a new key, is done on the screen, because the key
+never goes through a conversation.
+
+After an import, OpenBot reminds you every 30 days to import a fresh export. To stop it, turn off
+**Remind me to import again** under **Reminder** on Settings → Import, or ask your Bot to stop
+reminding you.
+
+In the team edition you can also bring over what another assistant knows about you. Open **Memory**
+and press **Bring memory from another assistant**: copy the prompt, paste it into a new chat in
+ChatGPT, Claude, Gemini or Grok, paste its whole answer back, and press **Add to memory**. Or ask
+your Bot to bring your memory over: it gives you the prompt to copy, takes the answer you paste,
+and shows you every memory it would add before you approve it. Adding the same answer again adds
+nothing twice.
+
+## See how many tokens your Bots used
+
+Settings → Usage shows the tokens your Bots used for you: the totals, a bar for each day, week or
+month, and which Bots and models used them, over the last 7, 30 or 90 days or 12 months. Days are
+UTC. **Export CSV** downloads the same days as a file. In the team edition an admin sees everyone's
+under Admin → Usage, by person, team, Bot or model.
+
+You can also ask your Bot, for example "How many tokens have I used this month?" or, as an admin,
+"How many tokens did each team use last month?". It shows the same numbers as the Usage page, as a
+card in the conversation with its own Export CSV. Only an admin's Bot can read the organization's
+usage, and a Bot shows usage only in a conversation of your own, never one other people read.
 
 ## Delete your account
 

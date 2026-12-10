@@ -91,6 +91,50 @@ const myBots = answered({
   total: 3,
 });
 
+// A search: the Bots that match, then the conversations that match by their own words.
+const botsSearch = answered({
+  bots: [
+    {
+      id: "bot-ledger",
+      name: "Ledger",
+      title: "Finance team's expenses Bot",
+      description: "",
+      avatarSeed: "ledger",
+      visibility: "public",
+      mine: false,
+      canChange: false,
+      pinned: false,
+      defaultModel: null,
+    },
+  ],
+  total: 1,
+  search: "invoice",
+  conversations: [
+    {
+      id: "conv-q3",
+      title: "Q3 hardware refresh",
+      botIds: ["bot-ledger"],
+      botNames: ["Ledger"],
+      group: false,
+      snippet:
+        "…once freight is added the Acme invoice for the Q3 hardware refresh comes in lower overall.",
+      lastMessageAt: "2026-12-01T10:00:00.000Z",
+      path: "/channel/conv-q3",
+    },
+    {
+      id: "conv-vendors",
+      title: "Vendor shortlist",
+      botIds: ["bot-ledger", "bot-scout"],
+      botNames: ["Ledger", "Scout"],
+      group: true,
+      snippet: "Northwind sent a corrected invoice this morning.",
+      lastMessageAt: "2026-11-28T16:20:00.000Z",
+      path: "/group/conv-vendors",
+    },
+  ],
+  moreConversations: true,
+});
+
 const organization = answered({
   organization: { id: "default", name: "Acme" },
   settings: {
@@ -270,6 +314,12 @@ const CALLS: {
   { part: "settings-done", tool: "get_my_settings", result: mySettings },
   { part: "settings-running", tool: "get_my_settings" },
   { part: "bots-done", tool: "get_my_bots", result: myBots },
+  {
+    part: "bots-search",
+    tool: "get_my_bots",
+    args: { search: "invoice" },
+    result: botsSearch,
+  },
   {
     part: "organization-done",
     tool: "get_organization_settings",

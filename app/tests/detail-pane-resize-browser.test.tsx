@@ -1,19 +1,20 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Browser, BrowserType, Page } from "playwright-core";
+import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
- * The panel beside a conversation can be made wider by dragging its edge, the Computer's and an artifact's alike.
+ * The panel beside a conversation (the Computer, an artifact, the canvas) is resized by dragging the line between
+ * them, and both sides reflow as it moves.
  *
  * Reported from OpenBot Desktop for the Mac, 8 Dec 2026: "I also can't expand the right sidebar", and then "can't
- * expand right sidebar for canvas either". The panel opened at a fixed width (the Computer's 360px, an artifact's
- * 560px) and nothing could change it, so the Bot's screen beside a conversation stayed small and an artifact stayed
- * cramped. Now its left edge drags, as the sidebar's does on the other side, and as a window splitter it takes the
- * arrow keys too. The width is kept for the kind of panel it is, across a reload.
+ * expand right sidebar for canvas either". The line between them is a window splitter now (shadcn's Resizable, on
+ * react-resizable-panels): dragged, with the keyboard, double-clicked back to where it opens, each side kept above
+ * its floor, and the width kept for the kind of panel it is, across a reload. On a phone the panel is still a sheet
+ * over the conversation, with no line to drag.
  *
  * The real `DetailPanel` with the app's stylesheet, bundled from detail-pane-resize.fixture.tsx, dragged with a real
  * mouse, in Chromium and in WebKit (Safari's, and OpenBot Desktop's Mac window's).
@@ -36,6 +37,10 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "https://openbot.test";
 const WINDOW = { width: 1600, height: 900 };
+const PHONE = { width: 390, height: 844 };
+/** The floors: the conversation stays readable, and so does the panel. */
+const MAIN_FLOOR = 400;
+const PANE_FLOOR = 320;
 
 async function bundle(): Promise<string> {
   const built = await Bun.build({
@@ -114,10 +119,29 @@ afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
 });
 
+/** A page of the fixture in a window this size, served from the fixture's bundle. */
+async function newPage(engine: string, viewport = WINDOW): Promise<Page> {
+  const browser = browsers.get(engine);
+  if (!browser) throw new Error(`no ${engine}`);
+  const context = await browser.newContext({ viewport });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => console.error(error));
+  await page.route(`${ORIGIN}/**`, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/view.js")
+      return route.fulfill({ contentType: "text/javascript", body: script });
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="en" class="light"><head><meta charset="utf-8"></head><body style="margin:0"><div id="root"></div><script type="module" src="/view.js"></script></body></html>`,
+    });
+  });
+  return page;
+}
+
 /** Load the panel page, styled as the app is. */
-async function load(page: Page, panel: "computer" | "artifact") {
-  await page.goto(`${ORIGIN}/?panel=${panel}`);
-  await page.locator('[data-slot="detail-pane"]').waitFor();
+async function load(page: Page, panel: "computer" | "artifact", more = "") {
+  await page.goto(`${ORIGIN}/?panel=${panel}${more}`);
+  await page.locator('[data-testid="conversation"]').waitFor();
   const classes = await page.evaluate(() =>
     [...document.querySelectorAll("[class]")].flatMap((element) => [
       ...element.classList,
@@ -130,14 +154,33 @@ async function load(page: Page, panel: "computer" | "artifact") {
 /** The panel's width and the conversation's, as drawn. */
 function widths(page: Page) {
   return page.evaluate(() => {
-    const pane = document.querySelector('[data-slot="detail-pane"]');
+    // The panel the pane is drawn in, as it shows: shut, it clips the pane to nothing.
+    const pane = document
+      .querySelector('[data-slot="detail-pane"]')
+      ?.closest("[data-panel]");
     const main = document.querySelector('[data-testid="conversation"]');
     return {
       pane: Math.round(pane?.getBoundingClientRect().width ?? 0),
       main: Math.round(main?.getBoundingClientRect().width ?? 0),
-      left: Math.round(pane?.getBoundingClientRect().left ?? 0),
     };
   });
+}
+
+/** The middle of the line between them, where a person grabs it. */
+async function middle(line: Locator) {
+  const box = await line.boundingBox();
+  if (!box) throw new Error("no line to drag");
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** Drag the line by `by` pixels (to the left is negative, and widens the panel), and let go. */
+async function drag(page: Page, line: Locator, by: number) {
+  const from = await middle(line);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + by, from.y, { steps: 8 });
+  await page.mouse.up();
+  await still(page);
 }
 
 describe.skipIf(!asked)("The panel beside a conversation", () => {
@@ -146,28 +189,15 @@ describe.skipIf(!asked)("The panel beside a conversation", () => {
       ["computer", 360],
       ["artifact", 560],
     ] as const) {
-      test(`the ${panel === "computer" ? "Computer" : "artifact"} panel is made wider by dragging its edge, and stays that wide, in ${engine}`, async () => {
-        const browser = browsers.get(engine);
-        if (!browser) throw new Error(`no ${engine}`);
-        const context = await browser.newContext({ viewport: WINDOW });
-        const page = await context.newPage();
-        page.on("pageerror", (error) => console.error(error));
-        await page.route(`${ORIGIN}/**`, (route) => {
-          const path = new URL(route.request().url()).pathname;
-          if (path === "/view.js")
-            return route.fulfill({
-              contentType: "text/javascript",
-              body: script,
-            });
-          return route.fulfill({
-            contentType: "text/html",
-            body: `<!doctype html><html lang="en" class="light"><head><meta charset="utf-8"></head><body style="margin:0"><div id="root"></div><script type="module" src="/view.js"></script></body></html>`,
-          });
-        });
+      const named = panel === "computer" ? "Computer" : "artifact";
+      test(`the ${named} panel and the conversation reflow as the line between them is dragged, each keeps its floor, and the width stays, in ${engine}`, async () => {
+        const page = await newPage(engine);
         try {
           await load(page, panel);
           const before = await widths(page);
           expect(before.pane).toBe(opens);
+          // The line is the pane's left edge, as it always was: the two fill the window between them.
+          expect(before.main + before.pane).toBe(WINDOW.width);
           if (shots) {
             mkdirSync(shots, { recursive: true });
             await page.screenshot({
@@ -178,30 +208,31 @@ describe.skipIf(!asked)("The panel beside a conversation", () => {
             });
           }
 
-          // Dragged 240px to the left, over the panel's own content (an artifact's frame, for an artifact).
-          const edge = page.getByRole("separator", {
+          // A window splitter, as a person using a screen reader or the keyboard finds it.
+          const line = page.getByRole("separator", {
             name: "Resize the panel",
           });
-          const box = await edge.boundingBox();
-          if (!box) throw new Error("no edge to drag");
-          const from = {
-            x: box.x + box.width / 2,
-            y: box.y + box.height / 2,
-          };
+          expect(await line.getAttribute("aria-orientation")).toBe("vertical");
+          expect(await line.getAttribute("aria-valuenow")).not.toBeNull();
+          expect(await line.getAttribute("aria-controls")).not.toBeNull();
+
+          // Dragged 240px to the left, over the panel's own content (an artifact's frame, for an artifact). Halfway,
+          // with the button still down, both sides have already moved: they reflow as it is dragged, not after.
+          const from = await middle(line);
           await page.mouse.move(from.x, from.y);
           await page.mouse.down();
           await page.mouse.move(from.x - 120, from.y, { steps: 6 });
+          const halfway = await widths(page);
+          expect(halfway.pane).toBe(opens + 120);
+          expect(halfway.main).toBe(before.main - 120);
           await page.mouse.move(from.x + 40, from.y, { steps: 4 });
           await page.mouse.move(from.x - 240, from.y, { steps: 8 });
           await page.mouse.up();
           await still(page);
           const after = await widths(page);
           expect(after.pane).toBe(opens + 240);
-          // The conversation gave up the room the panel took, and the two still fill the window.
+          // The conversation gave up the room the panel took.
           expect(after.main).toBe(before.main - 240);
-          expect(await edge.getAttribute("aria-valuenow")).toBe(
-            String(opens + 240),
-          );
           if (shots)
             await page.screenshot({
               path: join(
@@ -210,41 +241,134 @@ describe.skipIf(!asked)("The panel beside a conversation", () => {
               ),
             });
 
-          // Never so wide that the conversation is squeezed past its own floor.
-          await page.mouse.move(after.left + 4, from.y);
-          await page.mouse.down();
-          await page.mouse.move(10, from.y, { steps: 8 });
-          await page.mouse.up();
-          await still(page);
-          const widest = await widths(page);
-          expect(widest.main).toBeGreaterThanOrEqual(400);
-          expect(widest.pane + widest.main).toBe(WINDOW.width);
+          // Never so wide that the conversation is squeezed past its floor, nor so narrow the panel is.
+          await drag(page, line, -WINDOW.width);
+          expect((await widths(page)).main).toBe(MAIN_FLOOR);
+          await drag(page, line, WINDOW.width);
+          expect((await widths(page)).pane).toBe(PANE_FLOOR);
 
-          // The keyboard, as a window splitter: Home to its narrowest, and an arrow to the left widens it.
-          await edge.focus();
-          await page.keyboard.press("Home");
+          // A double-click puts it back where it opens.
+          const at = await middle(line);
+          await page.mouse.dblclick(at.x, at.y);
           await still(page);
-          expect((await widths(page)).pane).toBe(320);
+          expect((await widths(page)).pane).toBe(opens);
+
+          // The keyboard, as a window splitter: an arrow to the left widens the panel, to the right narrows it, and
+          // Home and End take it to the floors.
+          await line.focus();
           await page.keyboard.press("ArrowLeft");
           await still(page);
-          expect((await widths(page)).pane).toBe(336);
+          const wider = (await widths(page)).pane;
+          expect(wider).toBeGreaterThan(opens);
+          await page.keyboard.press("ArrowRight");
+          await page.keyboard.press("ArrowRight");
+          await still(page);
+          expect((await widths(page)).pane).toBeLessThan(opens);
+          await page.keyboard.press("End");
+          await still(page);
+          expect((await widths(page)).pane).toBe(PANE_FLOOR);
+          await page.keyboard.press("Home");
+          await still(page);
+          expect((await widths(page)).main).toBe(MAIN_FLOOR);
 
           // Kept across a reload, for this kind of panel.
+          await drag(page, line, -100);
+          const kept = (await widths(page)).pane;
           await page.reload();
           await load(page, panel);
-          expect((await widths(page)).pane).toBe(336);
+          expect((await widths(page)).pane).toBe(kept);
           // And only for this kind: the other opens at its own width.
-          await page.goto(
-            `${ORIGIN}/?panel=${panel === "computer" ? "artifact" : "computer"}`,
-          );
           await load(page, panel === "computer" ? "artifact" : "computer");
           expect((await widths(page)).pane).toBe(
             panel === "computer" ? 560 : 360,
           );
         } finally {
-          await context.close();
+          await page.context().close();
         }
       }, 60_000);
     }
+
+    test(`shut, the panel leaves the conversation the whole window, and it eases open to its width and shut again, in ${engine}`, async () => {
+      for (const window of [WINDOW, { width: 700, height: 900 }]) {
+        const page = await newPage(engine, window);
+        try {
+          await load(page, "computer", "&closed");
+          expect(await widths(page)).toEqual({ main: window.width, pane: 0 });
+          expect(
+            await page
+              .getByRole("separator", { name: "Resize the panel" })
+              .count(),
+          ).toBe(0);
+        } finally {
+          await page.context().close();
+        }
+      }
+      const page = await newPage(engine);
+      try {
+        await load(page, "computer", "&closed");
+        // Shut, nothing in the pane takes the keyboard: Tab from the conversation leaves the page.
+        const opener = page.getByRole("button", {
+          name: "Details",
+          exact: true,
+        });
+        await opener.focus();
+        await page.keyboard.press("Tab");
+        expect(
+          await page.evaluate(() =>
+            Boolean(
+              document.activeElement?.closest('[data-slot="detail-pane"]'),
+            ),
+          ),
+        ).toBe(false);
+        await opener.click();
+        await page.getByText("The Bot's screen").waitFor();
+        await still(page);
+        expect((await widths(page)).pane).toBe(360);
+        expect((await widths(page)).main).toBe(WINDOW.width - 360);
+        await page.getByRole("button", { name: "Close details" }).click();
+        await still(page);
+        expect(await widths(page)).toEqual({ main: WINDOW.width, pane: 0 });
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+
+    test(`a pane that turns into another kind takes that kind's width, and turning back gives the first its own again, in ${engine}`, async () => {
+      const page = await newPage(engine);
+      try {
+        await load(page, "artifact");
+        const line = page.getByRole("separator", { name: "Resize the panel" });
+        await drag(page, line, -200);
+        expect((await widths(page)).pane).toBe(760);
+        await page.getByRole("button", { name: "Show the Computer" }).click();
+        await still(page);
+        expect(await widths(page)).toEqual({
+          pane: 360,
+          main: WINDOW.width - 360,
+        });
+        await page.getByRole("button", { name: "Show the artifact" }).click();
+        await still(page);
+        expect((await widths(page)).pane).toBe(760);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+
+    test(`on a phone the panel is a sheet over the conversation, with no line to drag, in ${engine}`, async () => {
+      const page = await newPage(engine, PHONE);
+      try {
+        await load(page, "artifact");
+        await page.getByRole("dialog", { name: "Quarterly report" }).waitFor();
+        expect(
+          await page
+            .getByRole("separator", { name: "Resize the panel" })
+            .count(),
+        ).toBe(0);
+        // The conversation keeps the whole window under the sheet.
+        expect((await widths(page)).main).toBe(PHONE.width);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
   }
 });

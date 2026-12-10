@@ -18,6 +18,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useContext, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { statusWash } from "@/components/ui/status-tint";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { elapsed, useNow } from "@/lib/elapsed";
 import { type Failure, failureSaid } from "@/lib/load-failure";
@@ -594,10 +595,10 @@ export function TaskReport({
       className={cn(
         "w-full max-w-md rounded-xl border p-3",
         kind === "needs"
-          ? "border-warning/30 bg-warning/5"
+          ? cn("border-warning/30", statusWash.warning)
           : stopped
             ? "border-border bg-card"
-            : "border-destructive/30 bg-destructive/5",
+            : cn("border-destructive/30", statusWash.destructive),
         answered && "border-border bg-card opacity-80",
       )}
       data-kind={kind}

@@ -1,0 +1,453 @@
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { Page } from "playwright-core";
+import { compile } from "tailwindcss";
+import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { personBody } from "./accounts-api";
+import { botGrantsBody } from "./bot-grants-api";
+import { still } from "./page-still";
+
+/**
+ * A real conversation and Home's box, in a real browser, against a server on this machine that
+ * answers as the API, the runtime and the thread's gateway do.
+ *
+ * The page is `composer-long-paste.fixture.tsx`, bundled: the real conversation (`ChannelChat`), with
+ * the runtime client the app uses, and Home's box, the real composer as Home draws it. Shared by the
+ * real-browser tests of the message box: what a person pastes, drops and picks, and what a long
+ * paste becomes.
+ */
+
+const APP = join(import.meta.dir, "..");
+const ORGANIZATION = "/api/v2/organizations/default";
+export const BOT_ID = "general-assistant";
+export const CONVERSATION = "launch-conversation";
+const THREAD = "launch-thread";
+const BOT_PATH = `${ORGANIZATION}/bots/${BOT_ID}`;
+
+const BOT = {
+  ...getGetBotResponseMock().bot,
+  id: BOT_ID,
+  name: "General Assistant",
+  mine: true,
+  canManage: true,
+  systemOwned: false,
+  visibility: "private" as const,
+};
+
+type Send = (name: string, payload: unknown) => void;
+type Frame = [string | null, string | null, string, string, unknown];
+type Run = { id: string; events: unknown[]; over: boolean };
+
+export type StoredFile = { name: string; mimeType: string; bytes: Uint8Array };
+
+export type Scene = {
+  /** The person's last message in each run the runtime took. */
+  runs: unknown[];
+  current: Run | null;
+  listeners: Set<Send>;
+  stored: unknown[];
+  tokens: Set<string>;
+  /** Every file uploaded, by its stored id. */
+  files: Map<string, StoredFile>;
+  /** The name of each file uploaded, in the order it arrived. */
+  uploads: string[];
+  removals: string[];
+};
+
+const freshScene = (): Scene => ({
+  runs: [],
+  current: null,
+  listeners: new Set(),
+  stored: [],
+  tokens: new Set(),
+  files: new Map(),
+  uploads: [],
+  removals: [],
+});
+
+export type ConversationServer = {
+  origin: string;
+  /** What the server has seen since the last `reset`. */
+  scene: () => Scene;
+  reset: () => void;
+  stop: () => Promise<void>;
+};
+
+/**
+ * The server, started. Every run answers at once with `answer`. Uploads are kept whole, by the type
+ * the browser gave them, and served back the same way.
+ */
+export async function startConversationServer({
+  answer: answered,
+}: {
+  answer: string;
+}): Promise<ConversationServer> {
+  let scene = freshScene();
+  let origin = "";
+  let minted = 0;
+  let seq = 0;
+
+  /** A fresh join token, as the runtime hands one out on every run, connect and join-token ask. */
+  const credentials = () => {
+    minted += 1;
+    const joinToken = `join-token-${minted}`;
+    scene.tokens.add(joinToken);
+    return {
+      threadId: THREAD,
+      runId: scene.current?.id ?? null,
+      joinToken,
+      realtime: {
+        clientUrl: `${origin.replace("http", "ws")}/client`,
+        topic: `thread:${THREAD}`,
+      },
+    };
+  };
+
+  function emit(run: Run, fields: Record<string, unknown>) {
+    seq += 1;
+    const event = {
+      ...fields,
+      threadId: THREAD,
+      runId: run.id,
+      run_id: run.id,
+      metadata: { cpki_event_id: `event-${seq}`, cpki_event_seq: seq },
+    };
+    run.events.push(event);
+    if (scene.current === run)
+      for (const send of scene.listeners) send("ag_ui_event", event);
+  }
+
+  /** A run asked for: it answers at once. */
+  function start(input: {
+    runId: string;
+    messages: { id: string; role: string; content?: unknown }[];
+  }) {
+    const person = input.messages.filter((message) => message.role === "user");
+    scene.runs.push(person.at(-1)?.content);
+    const run: Run = { id: input.runId, events: [], over: false };
+    scene.current = run;
+    const messageId = `reply-${run.id}`;
+    scene.stored = [
+      ...person.slice(-1),
+      { id: messageId, role: "assistant", content: answered },
+    ];
+    setTimeout(() => {
+      emit(run, { type: "RUN_STARTED" });
+      emit(run, { type: "TEXT_MESSAGE_START", messageId, role: "assistant" });
+      emit(run, { type: "TEXT_MESSAGE_CONTENT", messageId, delta: answered });
+      emit(run, { type: "TEXT_MESSAGE_END", messageId });
+      emit(run, { type: "RUN_FINISHED" });
+      run.over = true;
+      for (const send of scene.listeners)
+        send("stream_idle", { latestEventId: `event-${seq}` });
+      scene.listeners.clear();
+    }, 150);
+  }
+
+  function joined(send: Send, params: Record<string, unknown>) {
+    const run = scene.current;
+    const mode = params.stream_mode === "run" ? "run" : "connect";
+    if (!run) {
+      send("replay_complete", { latestEventId: null });
+      send("stream_idle", { latestEventId: null });
+      return;
+    }
+    for (const event of run.events) send("ag_ui_event", event);
+    if (mode === "connect")
+      send("replay_complete", { latestEventId: `event-${seq}` });
+    if (run.over) {
+      send("stream_idle", { latestEventId: `event-${seq}` });
+      return;
+    }
+    scene.listeners.add(send);
+  }
+
+  const json = (body: unknown, status = 200) =>
+    Response.json(body, {
+      status,
+      headers: { "cache-control": "private, no-store" },
+    });
+
+  /** What the server answers at the API's and the runtime's addresses. */
+  async function answer(request: Request): Promise<Response | undefined> {
+    const path = new URL(request.url).pathname;
+    if (path === "/api/copilotkit/info")
+      return json({
+        version: "fixture",
+        agents: { [BOT_ID]: { description: "Fixture", capabilities: {} } },
+        mode: "intelligence",
+        intelligence: { wsUrl: `${origin.replace("http", "ws")}/client` },
+        telemetryDisabled: true,
+      });
+    if (path.endsWith("/connect")) {
+      if (!scene.current) return new Response(null, { status: 204 });
+      return json(credentials());
+    }
+    if (path.endsWith("/run")) {
+      start(await request.json());
+      return json(credentials());
+    }
+    const upload = path.match(/\/conversations\/([^/]+)\/attachments$/);
+    if (upload && request.method === "POST") {
+      const file = (await request.formData()).get("file") as File;
+      const id = `stored-${scene.files.size + scene.removals.length + 1}`;
+      scene.uploads.push(file.name);
+      const mimeType = file.type || "text/plain";
+      scene.files.set(id, {
+        name: file.name,
+        mimeType,
+        bytes: new Uint8Array(await file.arrayBuffer()),
+      });
+      return json({ id, name: file.name, mimeType, sizeBytes: file.size }, 201);
+    }
+    const attachment = path.match(/\/attachments\/([^/]+)$/);
+    if (attachment) {
+      const id = decodeURIComponent(attachment[1] ?? "");
+      if (request.method === "DELETE") {
+        scene.removals.push(id);
+        scene.files.delete(id);
+        return new Response(null, { status: 204 });
+      }
+      const file = scene.files.get(id);
+      if (!file) return json({ detail: "No such attachment." }, 404);
+      return new Response(new Blob([file.bytes as BlobPart]), {
+        headers: { "content-type": file.mimeType },
+      });
+    }
+    if (path === BOT_PATH) return json({ bot: BOT });
+    if (path === `${ORGANIZATION}/bots`)
+      return json({ bots: [BOT], nextCursor: null });
+    if (path === `${BOT_PATH}/grants`) return json(botGrantsBody());
+    if (path === `${BOT_PATH}/components`)
+      return json({ components: [], nextCursor: null });
+    if (path.startsWith(`${ORGANIZATION}/people/me/approval-modes/`))
+      return json({ asksEveryStep: false });
+    if (path === `${ORGANIZATION}/people/me/capabilities`)
+      return json({ capabilities: {}, enforced: false });
+    if (path === `${ORGANIZATION}/people/me`)
+      return json({
+        person: personBody({
+          id: "sam",
+          name: "Sam Rivera",
+          email: "sam.rivera@northwind.example",
+          role: "member",
+        }),
+        openbotVersion: "v1.2.14",
+      });
+    if (path === `${ORGANIZATION}/deployment`)
+      return json({
+        generativeUi: true,
+        selfHostBanner: false,
+        localEvaluation: false,
+        edition: "team",
+        authProviders: [],
+        ssoConfigured: false,
+        ssoRequired: false,
+      });
+    if (/\/conversations\/[^/]+\/(activity|signal-busy)$/.test(path))
+      return new Response(null, { status: 204 });
+    if (/\/conversations\/[^/]+\/voice-sessions$/.test(path))
+      return json({ sessions: [], nextCursor: null });
+    if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
+      return json({ refusedTurns: [], nextCursor: null });
+    if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
+      return json(
+        {
+          ...credentials(),
+          expiresAt: new Date(Date.now() + 30_000).toISOString(),
+          runId: scene.current && !scene.current.over ? scene.current.id : null,
+        },
+        201,
+      );
+    const ran = path.match(
+      new RegExp(
+        `^${ORGANIZATION}/conversations/${CONVERSATION}/runs/([^/]+)$`,
+      ),
+    );
+    if (ran)
+      return json({
+        run: {
+          id: decodeURIComponent(ran[1] ?? ""),
+          outcome: "succeeded",
+          endedAt: new Date().toISOString(),
+        },
+      });
+    if (/\/threads\/[^/]+\/messages$/.test(path))
+      return json({ messages: scene.stored });
+    return undefined;
+  }
+
+  const script = await bundle();
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  // The server and the thread's gateway in one: the page, the API, the runtime, and Phoenix's JSON.
+  const server = Bun.serve<{ open: boolean }>({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 0,
+    async fetch(request, bun) {
+      const url = new URL(request.url);
+      if (request.headers.get("upgrade") === "websocket") {
+        const token = url.searchParams.get("join_token") ?? "";
+        if (!scene.tokens.delete(token))
+          return new Response("forbidden", { status: 403 });
+        return bun.upgrade(request, { data: { open: true } })
+          ? undefined
+          : new Response("upgrade failed", { status: 400 });
+      }
+      const path = url.pathname;
+      if (path === "/conversation.js")
+        return new Response(script, {
+          headers: { "content-type": "text/javascript" },
+        });
+      const font = join(figtree, path.split("/").pop() ?? "");
+      if (path.startsWith("/files/") && existsSync(font))
+        return new Response(Bun.file(font));
+      if (path.startsWith("/api/"))
+        return (await answer(request)) ?? json({ detail: "Not found." }, 404);
+      const theme = url.searchParams.get("theme") ?? "light";
+      return new Response(
+        `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/conversation.js"></script></body></html>`,
+        { headers: { "content-type": "text/html" } },
+      );
+    },
+    websocket: {
+      close(socket) {
+        socket.data.open = false;
+      },
+      message(socket, message) {
+        const [joinRef, ref, topic, name, payload] = JSON.parse(
+          String(message),
+        ) as Frame;
+        socket.send(
+          JSON.stringify([
+            joinRef,
+            ref,
+            topic,
+            "phx_reply",
+            { status: "ok", response: {} },
+          ]),
+        );
+        if (name !== "phx_join") return;
+        const send: Send = (event, body) => {
+          if (socket.data.open && socket.readyState === 1)
+            socket.send(JSON.stringify([joinRef, null, topic, event, body]));
+        };
+        joined(send, (payload ?? {}) as Record<string, unknown>);
+      },
+    },
+  });
+  origin = `http://127.0.0.1:${server.port}`;
+  return {
+    origin,
+    scene: () => scene,
+    reset: () => {
+      scene = freshScene();
+    },
+    stop: () => server.stop(true),
+  };
+}
+
+/** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
+async function bundle(): Promise<string> {
+  const built = await Bun.build({
+    entrypoints: [join(import.meta.dir, "composer-long-paste.fixture.tsx")],
+    target: "browser",
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    plugins: [
+      {
+        name: "no-marks",
+        setup(build) {
+          build.onResolve({ filter: /^@\/lib\/marks$/ }, () => ({
+            path: "marks",
+            namespace: "no-marks",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "no-marks" }, () => ({
+            contents: "export const markFor = () => null;",
+            loader: "js",
+          }));
+        },
+      },
+    ],
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const script = built.outputs.find((output) => output.kind === "entry-point");
+  if (!script) throw new Error("bundle has no entry point");
+  return script.text();
+}
+
+/** The directory of an installed package, from the app or the repository root. */
+function packageDir(name: string): string {
+  const dir = [
+    join(APP, "node_modules", name),
+    join(APP, "..", "node_modules", name),
+  ].find(existsSync);
+  if (!dir) throw new Error(`no package ${name}`);
+  return dir;
+}
+
+/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
+function packageStylesheet(id: string): string {
+  const parts = id.split("/");
+  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+  const dir = packageDir(name);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const subpath = `.${id.slice(name.length)}`;
+  const entry = pkg.exports?.[subpath];
+  const file =
+    typeof entry === "string"
+      ? entry
+      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
+  return join(dir, file);
+}
+
+/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
+async function stylesheet(classes: string[]): Promise<string> {
+  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
+  const entry = join(APP, "src", "styles.css");
+  const compiler = await compile(readFileSync(entry, "utf8"), {
+    base: dirname(entry),
+    loadStylesheet: async (id, base) => {
+      const path =
+        id === "tailwindcss"
+          ? join(tailwind, "index.css")
+          : id.startsWith(".")
+            ? join(base, id)
+            : packageStylesheet(id);
+      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+    },
+  });
+  return compiler.build(classes);
+}
+
+/** The page as it looks, styled as the app's build styles it, saved as `<dir>/<name>.png`. */
+export async function shoot(page: Page, dir: string | undefined, name: string) {
+  if (!dir) return;
+  const classes = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((element) => [
+      ...element.classList,
+    ]),
+  );
+  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await still(page);
+  mkdirSync(dir, { recursive: true });
+  await page.screenshot({ path: join(dir, `${name}.png`) });
+}
+
+/** The message box. */
+export const box = (page: Page) =>
+  page.locator('[contenteditable="true"][aria-label="Message"]');
+
+/** What the box shows. */
+export const typed = async (page: Page) => (await box(page).innerText()) ?? "";
+
+/** Send is open once nothing is still uploading. */
+export async function sendable(page: Page) {
+  await page.waitForFunction(
+    () =>
+      !(
+        document.querySelector(
+          '[data-slot="composer-send"]',
+        ) as HTMLButtonElement | null
+      )?.disabled,
+  );
+}

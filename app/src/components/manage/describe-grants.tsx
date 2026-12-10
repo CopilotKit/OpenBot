@@ -44,6 +44,7 @@ import {
   approvalNamesNobody,
   type SharedUseApproval,
 } from "@/lib/plugins/shared-use";
+import { toolName } from "@/lib/plugins/tool-words";
 import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
 
@@ -116,6 +117,15 @@ export function replayWords(report: AppGrantReplay, appTitle: string): string {
   ].join("");
 }
 
+/**
+ * An action in the words every list of an app's tools uses ("Send email"), from its ref
+ * (`<app>/<tool>`), never its stored name (`GMAIL_SEND_EMAIL`).
+ */
+function actionWords(action: { ref: string; name: string }): string {
+  const slash = action.ref.indexOf("/");
+  return toolName(slash > 0 ? action.ref.slice(0, slash) : "", action.name);
+}
+
 /** One card of actions, a few at a time: a description can turn on thirty of them. */
 function ActionRows<T extends ChangedAction>({
   actions,
@@ -137,8 +147,8 @@ function ActionRows<T extends ChangedAction>({
           <React.Fragment key={action.ref}>
             <Item size="sm">
               <ItemContent className="min-w-0">
-                <ItemTitle className="line-clamp-none font-mono text-xs [overflow-wrap:anywhere]">
-                  {action.name}
+                <ItemTitle className="line-clamp-none [overflow-wrap:anywhere]">
+                  {actionWords(action)}
                 </ItemTitle>
                 <ItemDescription
                   className={
@@ -468,7 +478,7 @@ function RecentUse({
         <FieldDescription>
           {`Writes it has never used: ${report.addedUnusedWrites
             .slice(0, 5)
-            .map((action) => action.name)
+            .map(actionWords)
             .join(", ")}${
             report.addedUnusedWrites.length > 5
               ? ` and ${report.addedUnusedWrites.length - 5} more`

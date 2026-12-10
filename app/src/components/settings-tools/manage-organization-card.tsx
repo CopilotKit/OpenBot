@@ -19,6 +19,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { statusInk } from "@/components/ui/status-tint";
 import { AI_PROVIDERS, providerById } from "@/lib/ai-connection/providers";
 import { VAULT } from "@/lib/primitives";
 import type { SetupRow, SetupRowId } from "@/lib/setup/queries";
@@ -463,12 +464,10 @@ function pillOf(row: SetupCheckRow) {
   if (row.status === "ready")
     return { label: "Ready", tone: "bg-success/10 text-success" };
   if (row.status === "not_checked")
-    return { label: "Not checked", tone: "bg-warning/10 text-warning" };
+    return { label: "Not checked", tone: statusInk.warning };
   return {
     label: "Needs setup",
-    tone: row.required
-      ? "bg-destructive/10 text-destructive"
-      : "bg-warning/10 text-warning",
+    tone: row.required ? statusInk.destructive : statusInk.warning,
   };
 }
 

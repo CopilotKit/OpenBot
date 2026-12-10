@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   type CodeHighlighterPlugin,
+  type CustomRenderer,
   defaultRehypePlugins,
   defaultRemarkPlugins,
   type MathPlugin,
@@ -17,6 +18,7 @@ import {
   Streamdown,
   type StreamdownProps,
 } from "streamdown";
+import { DiffCodeBlock } from "@/components/channels/diff-view";
 import {
   IconFile,
   IconFileText,
@@ -35,6 +37,7 @@ import {
   TABLE_EXPORT_SKIP,
 } from "@/lib/markdown-table";
 import { hasMaths, withMathDelimiters } from "@/lib/maths";
+import { looksLikeUnifiedDiff } from "@/lib/unified-diff";
 import {
   NO_SLACK_NAMES,
   remarkSlackMentions,
@@ -419,6 +422,44 @@ function placeOf(file: LinkedFile): string {
     : file.name;
 }
 
+/** The text inside an HTML node, as written. */
+function textOf(node: HastNode & { value?: string }): string {
+  if (node.type === "text") return node.value ?? "";
+  return (node.children ?? []).map(textOf).join("");
+}
+
+/**
+ * A rehype plugin: a fenced block with no language whose text has a diff's shape (a `diff --git`
+ * line, a `---` line over a `+++` one, or a hunk's `@@` header: `looksLikeUnifiedDiff`) is read as a
+ * ```diff block, so it is drawn as the diff it is (`DiffCodeBlock`). A model labels most of its diffs;
+ * the rest, pasted from a terminal, arrive bare. A block that names any language keeps it.
+ */
+export function rehypeDiffFences() {
+  const visit = (node: HastNode, parent?: HastNode) => {
+    if (
+      node.type === "element" &&
+      node.tagName === "code" &&
+      parent?.tagName === "pre"
+    ) {
+      const classes = node.properties?.className;
+      const named = (Array.isArray(classes) ? classes : [classes]).some(
+        (name) => typeof name === "string" && name.startsWith("language-"),
+      );
+      if (!named && looksLikeUnifiedDiff(textOf(node)))
+        node.properties = {
+          ...node.properties,
+          className: [
+            ...(Array.isArray(classes) ? classes : classes ? [classes] : []),
+            "language-diff",
+          ],
+        };
+      return;
+    }
+    for (const child of node.children ?? []) visit(child, node);
+  };
+  return (tree: HastNode) => visit(tree);
+}
+
 /** The rehype plugins for a Bot's words, given the files its conversation was sent. */
 function botRehypePlugins(
   files: readonly LinkedFile[],
@@ -437,6 +478,8 @@ function botRehypePlugins(
         : []),
       rehypeSanitize,
       hardenWithoutMarker,
+      // After the sanitizer, which keeps only the language classes it knows.
+      rehypeDiffFences,
     ] as NonNullable<StreamdownProps["rehypePlugins"]>;
     rehypePluginsByFiles.set(key, plugins);
   }
@@ -629,7 +672,19 @@ let loadedCodePlugin: CodeHighlighterPlugin | undefined;
  * answers "not ready yet" to the first code block (Streamdown draws the plain code and waits for the
  * callback, exactly as it does while a grammar loads) and hands every call on once the plugin is in.
  */
-export const markdownPlugins: { code: CodeHighlighterPlugin } = {
+export const markdownPlugins: {
+  code: CodeHighlighterPlugin;
+  renderers: CustomRenderer[];
+} = {
+  /*
+   * A fenced diff is drawn as a diff (components/channels/diff-view.tsx), not as code coloured by
+   * Shiki's diff grammar: a header with the file and its +N −M, tinted rows, line numbers, a fold,
+   * Copy and Download. Keyed on the fence's language alone, whoever wrote it; an unlabelled fence with
+   * a diff's shape is labelled `diff` on the way in (`rehypeDiffFences`).
+   */
+  renderers: [
+    { language: ["diff", "patch", "udiff"], component: DiffCodeBlock },
+  ],
   code: {
     name: "shiki",
     type: "code-highlighter",

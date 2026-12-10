@@ -17,6 +17,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { statusInk } from "@/components/ui/status-tint";
 import { Switch } from "@/components/ui/switch";
 import { skillTitle } from "@/lib/learning/display";
 import { cn } from "@/lib/utils";
@@ -368,7 +369,7 @@ export function Reach({
       <CardRows>
         <Item data-reach={wide ? "everyone" : "some"} size="sm">
           <ItemMedia
-            className={cn(wide && "bg-warning/10 text-warning ring-warning/30")}
+            className={cn(wide && [statusInk.warning, "ring-warning/30"])}
             variant="icon"
           >
             {wide ? <IconWorld /> : <IconUsers />}

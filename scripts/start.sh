@@ -2,17 +2,26 @@
 #
 # Start the local OpenBot stack and verify each service answers as OpenBot.
 # Safe to rerun: matching services are left running, and unrelated port holders are reported.
+#
+# ONE STACK PER CHECKOUT, SIDE BY SIDE. What it starts, reuses and stops is this checkout's own
+# (scripts/stack-own.sh): the main checkout on the default ports (3010, 3001, ...) and in Compose's
+# own project, each `git worktree` on a block of ports and in a project of its own. Another
+# checkout's server, app, containers and Bot computers are never reused, restarted or stopped.
 
 # Before anything else, and before the `set` line below, which is itself bash-only: this file is
 # bash, and being read by `sh` used to end it with exit 1 and no output at all. See that file.
 . "$(dirname "$0")/require-bash.sh"
 # `holder`, `running` and `stop_matching`, which also work in Git Bash on Windows. See that file.
 . "$(dirname "$0")/processes.sh"
+# This checkout's slot, ports and name. See that file.
+. "$(dirname "$0")/stack-own.sh"
 
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
+# As lsof reports a process's directory, for telling this checkout's processes from another's.
+ROOT_REAL="$(pwd -P)"
 if [ -f "$ROOT/.openbot-update-journal.json" ]; then
   # Only the exact in-flight updater operation may start before acceptance. A normal startup
   # must not run source whose migration/activation was interrupted.
@@ -54,10 +63,37 @@ setting() {
     # `sh`, where the same code exits 1 in silence. The refusal at the top of this file now names
     # that, and this closes the trap underneath it — an absent key takes the default in either
     # shell, which is what the argument always promised.
-    value="$(grep -E "^$name=" "$ROOT/.env" | tail -1 | cut -d= -f2- | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/" || true)"
+    value="$(file_setting "$name")"
   fi
   printf '%s' "${value:-$fallback}"
 }
+# What `.env` alone says for a key, or nothing.
+file_setting() {
+  grep -E "^$1=" "$ROOT/.env" | tail -1 | cut -d= -f2- | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/" || true
+}
+
+# This checkout's slot, and from it its ports (scripts/stack-own.sh): the defaults for the main
+# checkout and for an OpenBot that is not a git checkout, a block of its own for each worktree. A
+# port the environment or .env names wins, except a .env line that only repeats a default port, as
+# a .env copied from the main checkout does.
+CHECKOUT="$(stack_own_checkout "$ROOT")"
+if ! SLOT="$(stack_own_local_slot "$ROOT" "$CHECKOUT")"; then
+  printf '\033[31m%s\033[0m\n' "Every slot for a local stack on this machine is held ($(stack_own_slots_dir)/local). Stop a stack you no longer need, or delete the worktrees you have finished with."
+  exit 1
+fi
+port() { stack_own_port_setting "${!1:-}" "$(file_setting "$1")" "$SLOT" "$2"; }
+# Off slot 0, each .env address on this machine at a default port (TRUSTED_ORIGINS at 3010, ...)
+# names the main checkout's stack, so it is moved to this slot's port and exported, and everything
+# below, the server's settings included (scripts/server-env.ts), reads the moved one.
+stack_own_export_moved "$ROOT/.env" "$SLOT"
+# A worktree's Compose project and Bot computer namespace are its own. Only the environment may name
+# others there: a .env line for either is the main checkout's, copied. The main checkout keeps
+# Compose's own project and the computers' default namespace, so its data is where it was.
+if [ "$CHECKOUT" = linked ]; then
+  COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-$(stack_own_name openbot "$ROOT" linked)}"
+  COMPUTER_NAMESPACE="${COMPUTER_NAMESPACE:-$COMPOSE_PROJECT_NAME}"
+  export COMPOSE_PROJECT_NAME COMPUTER_NAMESPACE
+fi
 
 # The tag of the OpenBot images the server, computer and supervisor run from:
 # backend-images.env, unless the environment or .env names another build. Compose reads it as
@@ -70,12 +106,16 @@ if [ -z "$OPENBOT_BACKEND_TAG" ]; then
 fi
 export OPENBOT_BACKEND_TAG
 
-APP_PORT="$(setting APP_PORT 3010)"
-SERVER_PORT="$(setting SERVER_PORT 3001)"
-COMPUTER_PORT="$(setting COMPUTER_PORT 4100)"
-LANGGRAPH_PORT="$(setting LANGGRAPH_PORT 4201)"
-LANGGRAPH_TS_PORT="$(setting LANGGRAPH_TS_PORT 4215)"
-SUPERVISOR_PORT="$(setting SUPERVISOR_PORT 4500)"
+APP_PORT="$(port APP_PORT app)"
+SERVER_PORT="$(port SERVER_PORT server)"
+COMPUTER_PORT="$(port COMPUTER_PORT computer)"
+LANGGRAPH_PORT="$(port LANGGRAPH_PORT langgraph)"
+LANGGRAPH_TS_PORT="$(port LANGGRAPH_TS_PORT langgraph_ts)"
+SUPERVISOR_PORT="$(port SUPERVISOR_PORT supervisor)"
+# The database's, which docker-compose.yml publishes. Exported, so Compose reads this one and never
+# a copied .env's.
+POSTGRES_PORT="$(port POSTGRES_PORT postgres)"
+export POSTGRES_PORT
 # Through `setting`, like every other key here, so `.env` counts as the comment above says and as
 # docs/configuration.md tells people to rely on. Read from the environment alone, `false` in `.env`
 # was ignored: the supervisor was still started and the server still told to use it.
@@ -282,12 +322,21 @@ identifies_as_openbot() {
 }
 
 require_free_or_ours() {
-  local port="$1" name="$2" who
+  local port="$1" name="$2" who where
   who="$(holder "$port")"
   [ -z "$who" ] && return 0
   if identifies_as_openbot "$port" "$name"; then
-    info "  $name: already up on $port ($who)"
-    return 0
+    # OpenBot, but whose? Only this checkout's own is reused. Another checkout's (a worktree on the
+    # same port) is that checkout's stack, and building on it would leave this one with a server or
+    # app it can neither stop nor trust to be its code.
+    if [ -n "$(port_pids_here "$port" "$ROOT_REAL")" ]; then
+      info "  $name: already up on $port ($who)"
+      return 0
+    fi
+    where="$(port_holder_directory "$port")"
+    red "  $name: port $port is held by another checkout's OpenBot${where:+, running from $where}: $who"
+    red "  Left it alone. Re-run with $(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')_PORT=<free port>, or stop that one from its own checkout."
+    exit 1
   fi
   red "  $name: port $port is held by something that is not OpenBot: $who"
   # `tr`, not `${name^^}`, which is bash 4. macOS ships bash 3.2, where that expansion is a "bad
@@ -358,15 +407,20 @@ log_of() {
   esac
 }
 
-# A server an earlier start ran on the host from source, by the command it was started with.
+# A server an earlier start of this checkout ran on the host from source, by the command it was
+# started with and the checkout it runs from. openbot-backend's `bun run stack` runs its server by
+# the same command line, from its own checkout, and is left running.
 stop_server_processes_for_restart() {
-  stop_matching "bun --env-file=../.env src/production-entry.ts"
-  stop_matching "bun --env-file=../.env src/index.ts"
+  stop_matching_here "bun --env-file=../.env src/production-entry.ts" "$ROOT_REAL"
+  stop_matching_here "bun --env-file=../.env src/index.ts" "$ROOT_REAL"
 }
 
 echo
 echo "OpenBot"
 echo "======="
+if [ "$SLOT" != 0 ]; then
+  info "  this checkout's own stack: slot $SLOT, app $APP_PORT, server $SERVER_PORT, database $POSTGRES_PORT"
+fi
 
 # Provision the installation's Composio project with the existing CLI sign-in, independently of
 # Learning. The helper preserves supplied keys and Arcade. The server is started with the resulting
@@ -417,9 +471,19 @@ loopback_relays() {
 }
 COMPUTER_LOOPBACK_RELAYS="$(setting COMPUTER_LOOPBACK_RELAYS "$(loopback_relays)")"
 export COMPUTER_LOOPBACK_RELAYS
+# The Compose project this checkout's services run in: a worktree's own (above), or Compose's own
+# for the main checkout.
+COMPOSE_PROJECT="$(docker compose config --format json 2>/dev/null | bun -e 'process.stdout.write(JSON.parse(await Bun.stdin.text()).name ?? "")' 2>/dev/null || true)"
+# A project another checkout started is that checkout's stack (two checkouts in folders of the same
+# name share Compose's default): `up` here would recreate its containers from this checkout's files.
+PROJECT_ELSEWHERE="$(stack_own_project_elsewhere "${COMPOSE_PROJECT:-openbot}" "$ROOT")"
+if [ -n "$PROJECT_ELSEWHERE" ]; then
+  red "Compose project '${COMPOSE_PROJECT:-openbot}' is the stack of another checkout, $PROJECT_ELSEWHERE, so this one left it alone."
+  red "Name one of this checkout's own in COMPOSE_PROJECT_NAME, then run this script again."
+  exit 1
+fi
 # Per-Bot computers on that network too, where the server can open them, or no supervisor at all.
 if [ "$ONE_COMPUTER_EACH" = "true" ]; then
-  COMPOSE_PROJECT="$(docker compose config --format json 2>/dev/null | bun -e 'process.stdout.write(JSON.parse(await Bun.stdin.text()).name ?? "")' 2>/dev/null || true)"
   COMPUTER_NETWORK="$(setting COMPUTER_NETWORK "${COMPOSE_PROJECT:-openbot}_default")"
   export COMPUTER_NETWORK
 else
@@ -572,10 +636,11 @@ info "2/4  Server"
 # that answers as OpenBot; anything else on the port is reported and left alone.
 if [ -z "$(docker compose ps -q server 2>/dev/null)" ]; then
   SERVER_HOLDER="$(holder "$SERVER_PORT")"
-  if [[ "$SERVER_HOLDER" == bun* ]] && identifies_as_openbot "$SERVER_PORT" server; then
+  if [[ "$SERVER_HOLDER" == bun* ]] && identifies_as_openbot "$SERVER_PORT" server \
+     && [ -n "$(port_pids_here "$SERVER_PORT" "$ROOT_REAL")" ]; then
     info "  server: stopping the one an earlier start ran on the host ($SERVER_HOLDER)"
     stop_server_processes_for_restart
-    stop_matching "bun worker/src/index.ts"
+    stop_matching_here "bun worker/src/index.ts" "$ROOT_REAL"
     sleep 1
   fi
   require_free_or_ours "$SERVER_PORT" server

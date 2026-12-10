@@ -4,15 +4,21 @@ import { Button } from "heroui-native/button";
 import { View } from "react-native";
 import type { ChiefOfStaffCoveredBot } from "./api/generated/model";
 import { BotOrb, Row, Rows, Section, Text, Toggle } from "./components";
+import { statusFill } from "./components/status-tint";
 import { Badge } from "./gallery/frame";
 import { IconHierarchy2, IconRoute } from "./icons";
 import { MenuRow } from "./menu-row";
 import {
+  coversLine,
   offLine,
   ROUTES,
   routeLabel,
+  SCHEDULE_REACHES,
+  SCHEDULES,
+  scheduleLabel,
   showsProactivityOn,
   usedLine,
+  WHAT_IT_IS,
 } from "./proactivity";
 import { queries } from "./queries";
 import { useLoad } from "./use-load";
@@ -42,13 +48,49 @@ export function ChiefOfStaffSection() {
             error
               ? error
               : set
-                ? `Covers ${covered === 1 ? "1 Bot" : `${covered} Bots`}. Brings you what needs you each morning.`
-                : "One Bot that hears from all your Bots and brings you what needs you, each morning."
+                ? coversLine(covered, set.intervalMinutes)
+                : WHAT_IT_IS
           }
           onPress={() => router.push("/chief-of-staff")}
         />
       </Rows>
     </Section>
+  );
+}
+
+/**
+ * How often the Chief of Staff looks, picked from the platform's own menu as where a Bot reports is: the row says the
+ * current schedule, and pressing it opens the four choices.
+ */
+export function ScheduleRow({
+  minutes,
+  disabled,
+  onPick,
+}: {
+  minutes: number;
+  disabled?: boolean;
+  onPick: (minutes: number) => void;
+}) {
+  return (
+    <MenuRow
+      title="How often it looks"
+      description={`${scheduleLabel(minutes)}. ${SCHEDULE_REACHES}`}
+      menuTitle="How often it looks"
+      disabled={disabled}
+      groups={[
+        {
+          choices: SCHEDULES.map((schedule) => ({
+            id: String(schedule.minutes),
+            title: schedule.label,
+            on: schedule.minutes === minutes,
+          })),
+        },
+      ]}
+      onPick={(id) => {
+        const picked = Number(id);
+        if (Number.isFinite(picked) && picked !== minutes) onPick(picked);
+      }}
+    />
   );
 }
 
@@ -62,7 +104,7 @@ export function ProactivityOffNotice({ off }: { off: string | null }) {
   return (
     <View
       accessibilityRole="alert"
-      className="gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2.5"
+      className={`gap-2 rounded-lg border border-warning/30 px-3 py-2.5 ${statusFill.warning}`}
     >
       <Text variant="label" className="text-sm">
         {said.title}

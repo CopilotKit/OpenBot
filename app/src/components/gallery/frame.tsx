@@ -1,4 +1,5 @@
 import { createContext, type ReactNode, useContext } from "react";
+import { statusInk } from "@/components/ui/status-tint";
 import { cn } from "@/lib/utils";
 
 /**
@@ -85,8 +86,8 @@ export type Tone = "neutral" | "positive" | "caution" | "negative";
 const TONES: Record<Tone, string> = {
   neutral: "bg-foreground/5 text-foreground/70",
   positive: "bg-success/10 text-success",
-  caution: "bg-warning/10 text-warning",
-  negative: "bg-destructive/10 text-destructive",
+  caution: statusInk.warning,
+  negative: statusInk.destructive,
 };
 
 export function Badge({

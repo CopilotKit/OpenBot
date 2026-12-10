@@ -136,6 +136,10 @@ your own machine. Every safeguard the team edition has applies here too:
 - Every folder chosen, every file read or changed and every command is in Activity.
 - Access ends when OpenBot stops, when the desktop app goes offline, or when you press **Revoke** or
   **Stop folder access**. Nothing is remembered across a restart.
+- A Bot can't give itself a folder, on purpose, so asked to, it says so and points you at **Choose
+  folder**. It can take one back or stop folder access when you ask, after you allow it on a card.
+  An OpenBot that runs on a server (OpenBot Cloud, or your company's) can't reach folders on your
+  computer at all, even from OpenBot Desktop, and a Bot there says that too.
 
 Only the desktop can open a folder. It hands the server a token minted on every Start
 (`OPENBOT_DESKTOP_HOST_TOKEN`), and its folder worker answers the server with it. A personal edition
@@ -161,7 +165,8 @@ browser runs there instead.
 ## What the app shows
 
 The main menu is **Bots**, **Routines**, **Skills**, **Artifacts** and **Apps**. Under your name are
-**Admin**, **OpenBot for Business** and **Settings**. Each of the eight things a Bot has is set in two
+**OpenBot for Business** and **Settings**, and Admin is reached from Settings, by the **Admin** side
+of the switch at the top of its sidebar. Each of the eight things a Bot has is set in two
 places, for one Bot on its page and for every Bot in the main menu or Settings. See
 [How OpenBot works](how-openbot-works.md).
 
@@ -171,7 +176,12 @@ connecting your account are the same decision when one person makes both:
 - It has two tabs, each with its own search. **Your apps** lists the apps your Bots use and your
   GitHub account. **Browse apps** lists every other app: **Connect** adds the app and goes straight
   to signing in (an app with no account is just turned on), and **Set up** opens the page of an app
-  that needs a key or an OAuth client typed first. **Add custom MCP** adds a server by its address.
+  that needs a key or an OAuth client typed first. **Add custom MCP** adds a server by its address,
+  and it is under **Your apps** from then on, whatever its state: **Connect** until you sign in to
+  it, **Needs attention** if it couldn't be reached ([MCP servers added by URL](plugins/mcp-by-url.md#where-it-shows-up)).
+  It asks nothing about who the server is for, since you are the only person. Its page has a
+  **Delete** button in place of an on and off switch, which asks first; to use the server again
+  after deleting it, add it again ([Deleting it](plugins/mcp-by-url.md#deleting-it)).
   Routines is not listed: it is on for every Bot and has its own page in the main menu.
 - Connecting an app gives **every Bot every tool** it lists, including the ones that change things.
   Ordinary changes just happen. Deleting, sending, sharing, posting and paying ask first in the
@@ -207,7 +217,7 @@ groups: **You** (General, Notifications, Vault, Usage where the server counts to
 Components gallery).
 Settings → Computer is the computer your Bots share with its Reset, the folders on this computer
 they may read, what OpenBot runs here (inside OpenBot Desktop), and the browsers signed in to the
-Recorder. Activity is the trail of everything your Bots did. Beside Admin, **OpenBot for Business**
+Recorder. Activity is the trail of everything your Bots did. Beside Settings, **OpenBot for Business**
 opens a list of what the team edition adds. An old `/settings/plugins/...`, `/capabilities/...`,
 `/settings/skills/...` or `/settings/learning` address opens the same page where it is now. There is no Sharing, Visibility, Isolated, or Reaching you, which are
 all about other people, other computers or Slack and Teams.

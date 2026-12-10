@@ -118,8 +118,35 @@ export function readToolName(given: string, running = false): ToolName {
       : undefined;
     if (words) return { label: running ? words.running : words.done };
   }
+  // OpenBot settings' tools that act on another service, named for what they do there.
+  if (rawServer === SETTINGS_APP) {
+    const tool = rest.join("__");
+    const words = Object.hasOwn(SETTINGS_ELSEWHERE_TOOLS, tool)
+      ? SETTINGS_ELSEWHERE_TOOLS[tool]
+      : undefined;
+    if (words) return { label: running ? words.running : words.done };
+  }
   return appToolName(rawServer ?? "", rest.join("__"));
 }
+
+/**
+ * OpenBot settings' tools that work on another service through the person's own connection to it,
+ * named for the moment and for afterwards: "Saving code to GitHub", "Saved code to GitHub". Read as
+ * any app's tool they said "Save code to github" beside "OpenBot settings", which names neither
+ * GitHub nor the settings they don't change.
+ */
+const SETTINGS_ELSEWHERE_TOOLS: Readonly<
+  Record<string, { running: string; done: string }>
+> = {
+  get_code_from_github: {
+    running: "Getting code from GitHub",
+    done: "Got code from GitHub",
+  },
+  save_code_to_github: {
+    running: "Saving code to GitHub",
+    done: "Saved code to GitHub",
+  },
+};
 
 /** The key of OpenBot's own Routines app (`ALWAYS_ON_APP` on the server). */
 const ROUTINES_APP = "routines";
@@ -351,8 +378,18 @@ function settingsAsk(
         typeof change?.app?.name === "string" ? change.app.name.trim() : "";
       return app ? `add ${app} as an app` : "add an MCP server as an app";
     }
+    case "create_bot":
+      return createBotAsk(args, target);
+    case "write_skill":
+      return writeSkillAsk(target);
+    case "save_code_to_github":
+      return saveCodeAsk(args, target);
+    case "get_code_from_github":
+      return "get code from GitHub";
     case "manage_bot":
-      return manageBotAsk(asked, botNamed(target));
+      return manageBotAsk(asked, botNamed(target), templateNamed(target));
+    case "report_a_bug":
+      return "send a bug report to OpenBot by CopilotKit";
     case "share_bot":
       return shareBotAsk(asked, botNamed(target));
     case "update_organization_settings":
@@ -430,6 +467,7 @@ function settingsAsk(
           add_source: `let ${bot || "a Bot"} learn from an app`,
           sync_source: "read a memory source now",
           remove_source: "remove a memory source",
+          bring_over: "bring your memory over from another assistant",
         }[String(asked)] ?? "change your memory"
       );
     }
@@ -471,13 +509,17 @@ function settingsAsk(
     }
     case "manage_my_connections": {
       // A Bot's browser by the name its preview gives (`change.bot`).
-      if (asked === "reset_bot_browser") {
+      if (asked === "reset_bot_browser" || asked === "sign_out_of_site") {
         const change =
           target && typeof target === "object"
             ? (target as { change?: { bot?: { name?: unknown } } }).change
             : undefined;
         const name =
           typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+        if (asked === "sign_out_of_site")
+          return name
+            ? `sign ${name} out of a site`
+            : "sign a Bot out of a site";
         return name ? `reset ${name}'s browser` : "reset a Bot's browser";
       }
       return (
@@ -505,6 +547,24 @@ function settingsAsk(
           leave_organization: "leave this organization",
           create_organization: "make a new organization",
         }[String(asked)] ?? "change which organizations you're in"
+      );
+    case "manage_chief_of_staff":
+      return (
+        {
+          set_up: "set up your Chief of Staff",
+          change_coverage: "change which Bots your Chief of Staff hears from",
+          change_instructions: "change your Chief of Staff's instructions",
+          reset_instructions: "reset your Chief of Staff's instructions",
+        }[String(asked)] ?? "change your Chief of Staff"
+      );
+    case "manage_enterprise_history":
+      return (
+        {
+          sync_now: "sync enterprise history now",
+          pause: "pause the hourly enterprise history sync",
+          resume: "resume the hourly enterprise history sync",
+          disconnect: "disconnect enterprise history",
+        }[String(asked)] ?? "change your organization's enterprise history"
       );
     case "manage_app_for_org":
       return (
@@ -578,12 +638,31 @@ function botNamed(target: unknown): string {
 }
 
 /**
- * What `manage_bot` asks to do, as the Bot page's Manage section says it: "delete Scout", "pin
- * Scout to your list". A preview with no Bot's name says "a Bot".
+ * The template a new Bot is made from, by the name its preview gives (`change.after.template`), or
+ * "" for none.
  */
-function manageBotAsk(action: unknown, name: string): string {
+function templateNamed(target: unknown): string {
+  const change =
+    target && typeof target === "object"
+      ? (target as { change?: { after?: { template?: { name?: unknown } } } })
+          .change
+      : undefined;
+  const name = change?.after?.template?.name;
+  return typeof name === "string" ? name.trim() : "";
+}
+
+/**
+ * What `manage_bot` asks to do, as the Bot page's Manage section says it: "delete Scout", "pin
+ * Scout to your list". A preview with no Bot's name says "a Bot". A new Bot from a template, as the
+ * Templates tab says it: "make a new Bot from the Plan my day template".
+ */
+function manageBotAsk(action: unknown, name: string, template = ""): string {
   const bot = name || "a Bot";
   switch (action) {
+    case "from_template":
+      return template
+        ? `make a new Bot from the ${template} template`
+        : "make a new Bot from a template";
     case "pause":
       return `pause ${bot} for you`;
     case "resume":
@@ -606,9 +685,106 @@ function manageBotAsk(action: unknown, name: string): string {
       return `let ${bot} hand work to another Bot`;
     case "stop_handoff":
       return `stop ${bot} handing work to another Bot`;
+    // A Bot's Proactivity page, as it says it: what it has learned, Useful and Not useful, Turn back on.
+    case "read_proactivity":
+      return `read ${name ? `${name}'s` : "a Bot's"} proactivity`;
+    case "teach_proactivity":
+      return `teach ${bot} what's worth raising`;
+    case "rate_raised":
+      return `tell ${bot} whether what it raised was useful`;
+    case "turn_proactivity_back_on":
+      return `turn ${name ? `${name}'s` : "a Bot's"} proactivity back on`;
     default:
       return `change ${bot}`;
   }
+}
+
+/**
+ * What `create_bot` asks to do, as the New Bot sheet does it: "make a new Bot, CEO talks", by the
+ * name its preview gives (`change.after.bot`), or the one asked for. A saved rule names none.
+ */
+function createBotAsk(args: unknown, target: unknown): string {
+  const change =
+    target && typeof target === "object"
+      ? (target as { change?: { after?: { bot?: { name?: unknown } } } }).change
+      : undefined;
+  const previewed = change?.after?.bot?.name;
+  const asked =
+    args && typeof args === "object"
+      ? (args as { name?: unknown }).name
+      : undefined;
+  const name =
+    typeof previewed === "string" && previewed.trim()
+      ? previewed.trim()
+      : typeof asked === "string"
+        ? asked.trim()
+        : "";
+  return name ? `make a new Bot, ${name}` : "make a new Bot";
+}
+
+/**
+ * What `write_skill` asks to do, as its preview says it: "write a new skill, /weekly-report" when
+ * there is no skill of the person's by that command (`change.before.skill` is null), "change your
+ * skill /weekly-report" when there is. A saved rule, or a preview with no skill, says "write a skill".
+ */
+function writeSkillAsk(target: unknown): string {
+  const change =
+    target && typeof target === "object"
+      ? (
+          target as {
+            change?: {
+              before?: { skill?: unknown };
+              after?: { skill?: { slug?: unknown } };
+            };
+          }
+        ).change
+      : undefined;
+  const slug =
+    typeof change?.after?.skill?.slug === "string"
+      ? change.after.skill.slug.trim().replace(/^\//, "")
+      : "";
+  if (!slug || !change?.before || !("skill" in change.before))
+    return "write a skill";
+  return change.before.skill
+    ? `change your skill /${slug}`
+    : `write a new skill, /${slug}`;
+}
+
+/**
+ * What `save_code_to_github` asks to do: "save code to fix/login on GitHub", by the branch its plan
+ * names (`change.after.branch`) or the one asked for. A save that moves the branch off commits on
+ * GitHub says so in the title too, since those commits leave the branch: "…, replacing its history".
+ * The plan says it (`change.after.replaces`); before there is one, asking for it (`replaceHistory`)
+ * does. A saved rule names no branch: "save code to GitHub".
+ */
+function saveCodeAsk(args: unknown, target: unknown): string {
+  const plan =
+    target && typeof target === "object"
+      ? (
+          target as {
+            change?: { after?: { branch?: unknown; replaces?: unknown } };
+          }
+        ).change?.after
+      : undefined;
+  const asked =
+    args && typeof args === "object"
+      ? (args as { branch?: unknown; replaceHistory?: unknown })
+      : {};
+  const branch =
+    typeof plan?.branch === "string" && plan.branch.trim()
+      ? plan.branch.trim()
+      : typeof asked.branch === "string"
+        ? asked.branch.trim()
+        : "";
+  const replaces = plan
+    ? Boolean(plan.replaces)
+    : asked.replaceHistory === true;
+  const where = branch
+    ? `save code to ${branch} on GitHub`
+    : "save code to GitHub";
+  return replaces
+    ? `${where}, replacing ${branch ? "its" : "a branch's"} history`
+    : where;
 }
 
 /** What `share_bot` asks to do, as the Bot's Sharing page says it: "publish Scout". */

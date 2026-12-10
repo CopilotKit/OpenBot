@@ -11,7 +11,8 @@ import {
 import { createRoot } from "react-dom/client";
 import { PageShell } from "@/components/layout/page-shell";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { followHistory } from "@/lib/history-trail";
+import { channelQueryOptions } from "@/lib/channels/queries";
+import { followHistory, useOpensFromHere } from "@/lib/history-trail";
 import { AppHotkeys } from "@/lib/hotkeys/app-hotkeys";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -55,6 +56,42 @@ function Page({
   );
 }
 
+/**
+ * One conversation, drawn as the app's conversation route frames it (`useOpensFromHere` around its
+ * pane), with what a conversation opens pages by: a card's link to a Bot's page, a notice's link to a
+ * page with a Back of its own (Setup), and a whole page load (Reconnect's kind). Beside it, outside
+ * the pane, the sidebar's way to the same Bot.
+ */
+function Conversation() {
+  const opensFromHere = useOpensFromHere();
+  return (
+    <div className="flex">
+      <nav aria-label="Sidebar" className="flex flex-col gap-2 p-8">
+        <Link params={{ agentId: "research" }} to="/bots/$agentId">
+          Research Bot in the sidebar
+        </Link>
+      </nav>
+      <div className="contents" onClickCapture={opensFromHere}>
+        <Page title="Research">
+          <Link to="/settings">Settings</Link>
+          <Link params={{ agentId: "research" }} to="/bots/$agentId">
+            Open Research Bot
+          </Link>
+          <Link params={{ agentId: "research" }} to="/bots/$agentId/setup">
+            Add a key
+          </Link>
+          <a href="/memory">Open Memory</a>
+        </Page>
+      </div>
+    </div>
+  );
+}
+
+// The conversation's name, as OpenBot has it from the sidebar's list: what its Back is called.
+queryClient.setQueryData(channelQueryOptions("c-1").queryKey, {
+  name: "Research",
+} as never);
+
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
@@ -81,21 +118,28 @@ const router = createRouter({
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/channel/$channelId",
-      component: () => (
-        <Page title="Research">
-          <Link to="/settings">Settings</Link>
-        </Page>
-      ),
+      component: Conversation,
     }),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/bots/$agentId",
+      // A Bot's page, which has no Back of its own: it is a place in the sidebar.
       component: () => (
-        <Page title="Research Bot">
+        <PageShell title="Research Bot">
+          <p data-page="Research Bot">What it does.</p>
           <Link params={{ agentId: "research" }} to="/bots/$agentId/setup">
             Setup
           </Link>
-        </Page>
+        </PageShell>
+      ),
+    }),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/memory",
+      component: () => (
+        <PageShell title="Memory">
+          <p data-page="Memory">What your Bots remember.</p>
+        </PageShell>
       ),
     }),
     createRoute({

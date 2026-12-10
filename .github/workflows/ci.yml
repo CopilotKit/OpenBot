@@ -175,6 +175,10 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run format:check
       - run: bun run lint
+      # Every server a test starts listens on 127.0.0.1, port 0: one on every address or a fixed
+      # port can be answered by another process on a busy machine.
+      - name: Servers in tests listen on 127.0.0.1, port 0
+        run: bun scripts/test-servers-on-loopback.ts
       - run: bun run typecheck
       # Desktop is not a root workspace; its test files still belong to its TypeScript project.
       - run: bun install --frozen-lockfile
@@ -540,7 +544,6 @@ jobs:
             app/tests/bot-screen-record-layout.test.tsx
             app/tests/boundaries-screens-layout.test.tsx
             app/tests/checkbox-contrast.test.tsx
-            app/tests/chief-of-staff-layout.test.tsx
             app/tests/compact-avatar-layout.test.tsx
             app/tests/composer-bot-switcher-layout.test.tsx
             app/tests/composer-dictation-notice-layout.test.tsx
@@ -564,6 +567,7 @@ jobs:
             app/tests/organization-menu-names.test.tsx
             app/tests/playground-component-in-chat.test.tsx
             app/tests/skins-window-buttons.test.tsx
+            app/tests/status-fill-paint.test.tsx
             app/tests/task-report-chip.test.tsx
             app/tests/team-grants-screens-layout.test.tsx
             app/tests/team-models-screens-layout.test.tsx
@@ -796,6 +800,7 @@ jobs:
             app/tests/artifact-kinds-browser.test.tsx
             app/tests/artifact-page-stays-in-frame-browser.test.ts
             app/tests/artifact-page-storage-browser.test.ts
+            app/tests/artifact-panel-resize-browser.test.tsx
             app/tests/artifact-sharing-screens-layout.test.tsx
             app/tests/artifact-sign-in-refusal-browser.test.tsx
             app/tests/artifact-tool-cards-browser.test.tsx
@@ -811,6 +816,7 @@ jobs:
             app/tests/boot-screen.test.ts
             app/tests/bot-browser-sign-ins-layout.test.tsx
             app/tests/bot-file-links-browser.test.tsx
+            app/tests/bot-link-organization-browser.test.tsx
             app/tests/bot-long-instructions-layout.test.tsx
             app/tests/bot-not-synced-browser.test.tsx
             app/tests/bot-owner-lists-layout.test.tsx
@@ -828,9 +834,11 @@ jobs:
             app/tests/canvas-colour-read.test.tsx
             app/tests/card-after-steps-layout.test.tsx
             app/tests/carry-on-carried-turn-browser.test.tsx
+            app/tests/chief-of-staff-layout.test.tsx
             app/tests/chunk-recovery.test.tsx
             app/tests/command-card-layout.test.tsx
             app/tests/component-bots-layout.test.tsx
+            app/tests/composer-add-files-browser.test.tsx
             app/tests/composer-dictate-again.test.tsx
             app/tests/composer-dictation-caret.test.tsx
             app/tests/composer-dictation-language.test.tsx
@@ -856,6 +864,7 @@ jobs:
             app/tests/desktop-versions.test.tsx
             app/tests/desktop-window-sign-in.test.tsx
             app/tests/detail-pane-resize-browser.test.tsx
+            app/tests/diff-in-chat-browser.test.ts
             app/tests/failed-send-alone-browser.test.tsx
             app/tests/failed-send-browser.test.tsx
             app/tests/finished-run-no-stopped-notice-browser.test.tsx
@@ -870,6 +879,7 @@ jobs:
             app/tests/import-grok-steps-layout.test.tsx
             app/tests/import-repeat-presses-browser.test.tsx
             app/tests/import-screens-browser.test.tsx
+            app/tests/live-turn-memory.test.tsx
             app/tests/long-conversation-browser.test.tsx
             app/tests/long-names-layout.test.tsx
             app/tests/long-turn-reopen.test.tsx
@@ -877,7 +887,9 @@ jobs:
             app/tests/member-rows-long-names.test.tsx
             app/tests/memory-imported-origin-browser.test.tsx
             app/tests/memory-show-more-browser.test.tsx
+            app/tests/memory-sources-picker-browser.test.tsx
             app/tests/model-picker-touch.test.tsx
+            app/tests/move-conversation-layout.test.tsx
             app/tests/move-to-cloud-settings.test.tsx
             app/tests/moved-apps-reconnect.test.tsx
             app/tests/moved-elsewhere.test.tsx
@@ -888,6 +900,7 @@ jobs:
             app/tests/offer-model-choice-card-layout.test.tsx
             app/tests/offline-conversation-layout.test.tsx
             app/tests/older-safari-build.test.ts
+            app/tests/one-card-per-artifact-browser.test.tsx
             app/tests/one-press-connect-layout.test.tsx
             app/tests/organization-held-actions.test.tsx
             app/tests/organization-held-recovery.test.tsx
@@ -911,6 +924,7 @@ jobs:
             app/tests/queued-send-busy-browser.test.tsx
             app/tests/queued-send-locked-browser.test.tsx
             app/tests/reached-as-the-person-browser.test.tsx
+            app/tests/readable-actions-layout.test.tsx
             app/tests/reconnecting-line-layout.test.tsx
             app/tests/recovered-step-issues-browser.test.tsx
             app/tests/refusals-said-browser.test.tsx
@@ -923,6 +937,7 @@ jobs:
             app/tests/routines-tool-cards.test.tsx
             app/tests/run-ended-unheard-layout.test.tsx
             app/tests/run-refused-browser.test.tsx
+            app/tests/search-clear-browser.test.tsx
             app/tests/section-strip-routines.test.tsx
             app/tests/select-long-names-layout.test.tsx
             app/tests/select-scrolls-layout.test.tsx
@@ -932,14 +947,21 @@ jobs:
             app/tests/settings-admin-switch-browser.test.tsx
             app/tests/settings-switches-at-once-browser.test.tsx
             app/tests/settings-tool-cards-admin-layout.test.tsx
+            app/tests/settings-tool-cards-authoring-layout.test.tsx
             app/tests/settings-tool-cards-bots-layout.test.tsx
+            app/tests/settings-tool-cards-chief-of-staff-layout.test.tsx
             app/tests/settings-tool-cards-core.test.tsx
             app/tests/settings-tool-cards-docs.test.tsx
+            app/tests/settings-tool-cards-github-layout.test.tsx
             app/tests/settings-tool-cards-governance-layout.test.tsx
+            app/tests/settings-tool-cards-history-sync-layout.test.tsx
             app/tests/settings-tool-cards-mine-layout.test.tsx
             app/tests/settings-tool-cards-organization-layout.test.tsx
             app/tests/settings-tool-cards-personal.test.tsx
+            app/tests/settings-tool-cards-proactivity-layout.test.tsx
             app/tests/settings-tool-cards-skills-layout.test.tsx
+            app/tests/settings-tool-cards-usage-layout.test.tsx
+            app/tests/shared-bot-whose-account-layout.test.tsx
             app/tests/sidebar-current-row.test.tsx
             app/tests/sidebar-long-roster.test.tsx
             app/tests/sidebar-window-buttons.test.tsx
@@ -949,6 +971,7 @@ jobs:
             app/tests/sign-in-returns-there.test.tsx
             app/tests/sign-in-take-over-layout.test.tsx
             app/tests/sign-in-with-apple-layout.test.tsx
+            app/tests/single-settings-account-menu-browser.test.tsx
             app/tests/skills-upload-layout.test.tsx
             app/tests/slider-look.test.tsx
             app/tests/staging-icon-browser.test.ts
@@ -958,6 +981,7 @@ jobs:
             app/tests/stopped-turn-dismiss-browser.test.tsx
             app/tests/stopped-turn-return-browser.test.tsx
             app/tests/strip-version-layout.test.tsx
+            app/tests/subtask-endings-layout.test.tsx
             app/tests/table-export-browser.test.tsx
             app/tests/team-connections-directory-layout.test.tsx
             app/tests/teams-presses-at-once-browser.test.tsx
@@ -1533,6 +1557,111 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
+  # The OpenBot server serves this commit: the API spec it would merge, and the screens' routes and
+  # words the server's guide to them points at. The server's own checks run against the exact commit
+  # the merge queue would merge (or a pull request's), with any server change named as landing with
+  # it, and this waits for their answer. A commit that changes neither the spec nor the app's source
+  # passes in seconds. A pull request that does needs its server change paired with it first, or this
+  # fails and the queue holds it (CONTRIBUTING.md, "Changes the server must serve"). So main never gets
+  # ahead of what the server serves.
+  #
+  # Only in the merge queue and on pull requests from this repository: a fork's run gets no secrets,
+  # and the queue checks it there. It runs once SERVER_CHECK_APP_CLIENT_ID is set; until then it says
+  # so and passes. A few API requests a run: one to start the server's check, and one each 20 seconds
+  # while it runs.
+  server:
+    name: server serves this commit
+    if: >-
+      github.event_name == 'merge_group' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    # A standard runner: it starts the check elsewhere and waits.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30 # seconds when the spec and the app's source are unchanged; minutes when not
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
+    env:
+      CLIENT_ID: ${{ vars.SERVER_CHECK_APP_CLIENT_ID }}
+    steps:
+      # Only the action its last step uses.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/stop-on-failure
+          sparse-checkout-cone-mode: false
+      - name: Switched on
+        id: on
+        run: |
+          if [ -z "$CLIENT_ID" ]; then
+            echo "::warning title=Server check off::SERVER_CHECK_APP_CLIENT_ID is not set, so nothing checks that the server serves this commit."
+            echo "on=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          fi
+      - id: token
+        if: steps.on.outputs.on == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SERVER_CHECK_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SERVER_CHECK_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ secrets.SERVER_CHECK_REPOSITORY }}
+          permission-actions: write
+      - name: The server's checks, on this commit
+        id: check
+        if: steps.on.outputs.on == 'true'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          SERVER_REPOSITORY: ${{ github.repository_owner }}/${{ secrets.SERVER_CHECK_REPOSITORY }}
+          CANDIDATE: ${{ github.event_name == 'merge_group' && github.event.merge_group.head_sha || github.sha }}
+          BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          REQUEST: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          run_id="$(gh api -X POST "repos/$SERVER_REPOSITORY/actions/workflows/openbot-candidate.yml/dispatches" \
+            -f ref=main -f "inputs[candidate]=$CANDIDATE" -f "inputs[base]=$BASE" \
+            -f "inputs[openbot_prs]=$PULL_REQUEST" -f "inputs[request]=$REQUEST" \
+            -F return_run_details=true --jq .workflow_run_id)"
+          if [[ ! "$run_id" =~ ^[0-9]+$ ]]; then
+            echo "::error::The server's check did not start."
+            exit 1
+          fi
+          echo "run=$run_id" >> "$GITHUB_OUTPUT"
+          echo "The server's check for $CANDIDATE is run $run_id."
+          while :; do
+            sleep 20
+            state="$(gh api "repos/$SERVER_REPOSITORY/actions/runs/$run_id" --jq '"\(.status) \(.conclusion // "")"')" \
+              || { echo "Could not read the run; trying again."; continue; }
+            [ "${state%% *}" = completed ] && break
+          done
+          conclusion="${state#* }"
+          echo "The server's check: $conclusion."
+          if [ "$conclusion" != success ]; then
+            {
+              echo "## The server does not serve this commit yet"
+              echo
+              echo "This commit changes the API spec, or routes and words of the app's screens that the"
+              echo "server's guide to them points at, and the server's checks fail against it."
+              echo "Pair this pull request with the server change that serves it, then queue it again:"
+              echo "CONTRIBUTING.md, \"Changes the server must serve\". Maintainers: the server's check is run $run_id."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=The server does not serve this commit yet::Pair this pull request with the server change that serves it (CONTRIBUTING.md, \"Changes the server must serve\"). The server's check is run $run_id ($conclusion)."
+            exit 1
+          fi
+      # A newer push or the queue cancelling this run stops the server's check too.
+      - name: Stop the server's check
+        if: cancelled() && steps.check.outputs.run != ''
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          SERVER_REPOSITORY: ${{ github.repository_owner }}/${{ secrets.SERVER_CHECK_REPOSITORY }}
+          RUN: ${{ steps.check.outputs.run }}
+        run: gh api -X POST "repos/$SERVER_REPOSITORY/actions/runs/$RUN/cancel" > /dev/null || true
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
+
   # CHANGELOG.md is the release's, and a pull request's note is in its description, under
   # `## Changelog` (scripts/release-note-check.ts): this fails a pull request that changes
   # CHANGELOG.md, other than the release's own, one with no note, and one that deprecates part of
@@ -1592,7 +1721,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5 # usually seconds
     if: always()
-    needs: [changes, release-note, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles]
+    needs: [changes, release-note, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles, server]
     permissions:
       contents: read
       # To name the jobs that failed. A job that stopped its run at its first failure is recorded

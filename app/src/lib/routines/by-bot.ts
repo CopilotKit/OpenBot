@@ -1,6 +1,6 @@
 import type { AgentProfile } from "@/lib/agents/queries";
 import { relativeTime } from "@/lib/relative-time";
-import { intervalLabel, type MergedRoutine, routineDoes } from "./merged";
+import { checkInWhen, type MergedRoutine, routineDoes } from "./merged";
 import { lastRunLabel, scheduleWords } from "./words";
 
 export type RowTone = "running" | "warning" | "muted" | "normal";
@@ -105,10 +105,7 @@ export function rowFact(
     case "goal":
       return { text: goalStarts ?? "", tone: "normal" };
     case "check-in":
-      return {
-        text: `Checks ${intervalLabel(row.checkIn.intervalMinutes).toLowerCase()}`,
-        tone: "normal",
-      };
+      return { text: checkInWhen(row.checkIn), tone: "normal" };
   }
 }
 

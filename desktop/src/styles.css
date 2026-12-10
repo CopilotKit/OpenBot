@@ -769,6 +769,23 @@ button.text-link.change-provider {
   margin: 0;
 }
 
+/* The rows after Show more, in the list's own column and spacing. */
+fieldset.picker.providers > .more-providers {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+}
+
+fieldset.picker.providers > .more-providers[hidden] {
+  display: none;
+}
+
+/* Show more, and then Show less: a text link under the last row, at the rows' left edge. */
+fieldset.picker.providers > button.text-link.show-more-providers {
+  align-self: flex-start;
+  margin: 4px 0 0;
+}
+
 /*
  * A tile carries its own ink and undoes a button's size and centring, so it reads as a row of text
  * whatever element draws it. Drawn as the app's outline `Item`: 16px in, 12px between mark and text.
@@ -2525,7 +2542,7 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
     --secondary: oklch(0.253 0.016 252.4);
     --muted: oklch(0.33 0.015 252.3);
     --muted-foreground: oklch(0.719 0.012 252.1);
-    --destructive: oklch(0.829 0.092 13.4);
+    --destructive: oklch(0.77 0.135 22);
     --success: oklch(0.782 0.1307 173);
     --border: oklch(0.314 0.017 251.8);
     --input: oklch(0.314 0.017 251.8);
@@ -2557,6 +2574,18 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
   .field input,
   .field .input-group {
     background: color-mix(in srgb, var(--input) 30%, transparent);
+  }
+
+  /*
+   * A destructive tint is twice light's in dark, as the app's status fills are (docs/design-system.md,
+   * "Status fills"): at light's strength over the dark grays a red comes out gray.
+   */
+  .local-alert {
+    background: color-mix(in srgb, var(--destructive) 12%, var(--card));
+  }
+
+  .blocker {
+    background: color-mix(in srgb, var(--destructive) 10%, var(--card));
   }
 
   /* Marks are drawn for a white ground, so on a dark button they sit on a white tile of their own. */

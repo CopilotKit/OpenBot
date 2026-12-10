@@ -17,11 +17,8 @@ import { useState } from "react";
 import { GalleryFrame, UnboxedFrames } from "@/components/gallery/frame";
 import { IconFilterOff, IconSearch } from "@/components/icons";
 import { Button } from "@/components/ui/button";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   Select,
   SelectContent,
@@ -87,17 +84,17 @@ function FilterControl({
 }) {
   if (filter.type === "search") {
     return (
-      <InputGroup className="w-full @xl:w-56">
+      <SearchInput
+        aria-label={filter.label}
+        className="w-full @xl:w-56"
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={filter.label}
+        value={value}
+      >
         <InputGroupAddon>
           <IconSearch aria-hidden="true" />
         </InputGroupAddon>
-        <InputGroupInput
-          aria-label={filter.label}
-          onChange={(event) => onChange(event.target.value)}
-          placeholder={filter.label}
-          value={value}
-        />
-      </InputGroup>
+      </SearchInput>
     );
   }
   const options = filterOptions(content, filter);

@@ -7,15 +7,27 @@ import { RefusalSaid } from "@/components/plugins/refusal-said";
 import { Button } from "@/components/ui/button";
 import {
   Field,
+  FieldContent,
   FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
+  FieldLegend,
+  FieldSet,
+  FieldTitle,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import type { AppVisibility } from "@/lib/api/generated/model";
+import {
+  AUDIENCE_MEANS,
+  type AddedServerAudience,
+  audienceLabel,
+} from "@/lib/apps/added-server";
 import {
   type AddServerByUrlOutcome,
   addServerByUrlMutationOptions,
+  setAppVisibilityMutationOptions,
   setHostTokenMutationOptions,
 } from "@/lib/apps/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
@@ -28,7 +40,10 @@ import { setEnterpriseSettingMutationOptions } from "@/lib/enterprise/mutations"
 import { enterpriseOverviewQueryOptions } from "@/lib/enterprise/queries";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { type AdminName, withAdmins } from "@/lib/organizations/admin-names";
-import { useOrganizationAdmins } from "@/lib/organizations/queries";
+import {
+  useCurrentOrganizationName,
+  useOrganizationAdmins,
+} from "@/lib/organizations/queries";
 import { useConsentTab } from "@/lib/plugins/consent-tab";
 import {
   type AddServerFormValues,
@@ -98,15 +113,34 @@ export function AddServerPage({
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
   const personal = capabilities?.edition === "personal";
   /*
-   * A server is added for everyone in the organization. Locked down, only an admin adds one; with
-   * apps open (the organization's switch) anybody does. Its key is always an admin's to give: a key
-   * typed here would be every Bot's, so a member's would become everybody's. Personal: the one
-   * person. Read as allowed until the role and the switch are known, so the form doesn't flash away;
-   * the server refuses anybody else whatever is drawn.
+   * Locked down, only an admin adds a server; with apps open (the organization's switch) anybody
+   * does. Its key is always an admin's to give: a key typed here would be every Bot's, so a
+   * member's would become everybody's. Personal: the one person. Read as allowed until the role and
+   * the switch are known, so the form doesn't flash away; the server refuses anybody else whatever
+   * is drawn.
    */
   const open = useAppsOpen();
   const mayGiveKey = personal || isOrganizationAdmin(me?.role);
   const mayAdd = mayGiveKey || me === undefined || open !== false;
+  /*
+   * WHO IT IS FOR, asked in the team edition: just the person adding it, or everyone in the
+   * organization. Just me unless they choose otherwise, and only an admin is offered everyone, as
+   * only an admin publishes a connector to the whole organization in Claude, ChatGPT, Cursor and
+   * Gemini Enterprise. A member is told it's just for them, with no choice drawn. The personal
+   * edition has one person: nothing is asked and nothing is sent.
+   */
+  const offersEveryone = !personal && isOrganizationAdmin(me?.role);
+  const [audience, setAudience] = useState<AddedServerAudience>("private");
+  const organizationName = useCurrentOrganizationName();
+  const visibility: AppVisibility | undefined =
+    capabilities === undefined || personal
+      ? undefined
+      : offersEveryone
+        ? audience
+        : "private";
+  const setVisibility = useMutation(
+    setAppVisibilityMutationOptions(queryClient),
+  );
   /*
    * Reached as the person asking, through the app OpenBot is part of: an admin's, where the
    * deployment can (`hostTokenApps`). Added at an id of its own (replaceApp), which doesn't ask the
@@ -197,6 +231,28 @@ export function AddServerPage({
         });
         return;
       }
+      /*
+       * Added at an id of its own (replaceApp), which doesn't take who it is for: made just the
+       * admin's next, where they chose Just me.
+       */
+      if (visibility === "private") {
+        try {
+          await setVisibility.mutateAsync({
+            serverId: server.id,
+            visibility: "private",
+          });
+        } catch (thrown) {
+          setRefusal({
+            added: false,
+            error: failureOf(
+              thrown,
+              "Couldn't change who it's for. Try again.",
+            ),
+            serverId: server.id,
+          });
+          return;
+        }
+      }
       await added(server.id);
       return;
     }
@@ -207,6 +263,7 @@ export function AddServerPage({
       url: value.url.trim(),
       ...(token ? { token } : {}),
       ...(tokenHeader ? { tokenHeader } : {}),
+      ...(visibility ? { visibility } : {}),
     });
     if (!outcome.added) {
       consent.drop();
@@ -261,7 +318,8 @@ export function AddServerPage({
     add.isPending ||
     connect.isPending ||
     approve.isPending ||
-    addAsPerson.isPending;
+    addAsPerson.isPending ||
+    setVisibility.isPending;
 
   if (!mayAdd)
     return (
@@ -269,7 +327,7 @@ export function AddServerPage({
         <PageCard>
           <p className="text-sm" data-testid="add-server-admin-only">
             {withAdmins(
-              "Only an admin can add a server, because it's added for everyone in the organization. Ask an admin to add it.",
+              "Only an admin can add a server. Ask an admin to add it.",
               admins,
             )}
           </p>
@@ -389,6 +447,56 @@ export function AddServerPage({
                 );
               }}
             </form.Field>
+            {personal ||
+            capabilities === undefined ||
+            me === undefined ? null : offersEveryone ? (
+              <FieldSet>
+                {/* Sized as the form's other labels (Label: 12px, medium, one line). */}
+                <FieldLegend
+                  className="leading-none data-[variant=label]:text-xs"
+                  variant="label"
+                >
+                  Who it's for
+                </FieldLegend>
+                <RadioGroup
+                  aria-label="Who it's for"
+                  className="grid gap-2 sm:grid-cols-2"
+                  onValueChange={(next) =>
+                    setAudience(next === "public" ? "public" : "private")
+                  }
+                  value={audience}
+                >
+                  {(["private", "public"] as const).map((choice) => (
+                    <FieldLabel
+                      htmlFor={`add-server-audience-${choice}`}
+                      key={choice}
+                    >
+                      <Field orientation="horizontal">
+                        <RadioGroupItem
+                          id={`add-server-audience-${choice}`}
+                          value={choice}
+                        />
+                        <FieldContent>
+                          <FieldTitle>
+                            {audienceLabel(choice, organizationName)}
+                          </FieldTitle>
+                          <FieldDescription>
+                            {AUDIENCE_MEANS[choice]}
+                          </FieldDescription>
+                        </FieldContent>
+                      </Field>
+                    </FieldLabel>
+                  ))}
+                </RadioGroup>
+              </FieldSet>
+            ) : (
+              <p
+                className="text-muted-foreground text-sm"
+                data-testid="add-server-just-you"
+              >
+                It's added just for you. Only you and your Bots can use it.
+              </p>
+            )}
             {mayMarkHostToken ? (
               <form.Field name="hostTokenEndpoint">
                 {(field) => {

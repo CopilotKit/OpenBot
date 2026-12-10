@@ -3220,11 +3220,16 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         const presets: [RegExp, string, boolean][] = [
           [/^Google Gemini/, "Google Gemini API key", false],
           [/^xAI/, "xAI API key", true],
+          [/^OpenRouter/, "OpenRouter API key", false],
           [/^TrustedRouter/, "TrustedRouter API key", false],
           [/^Privatemode AI/, "Privatemode AI API key", false],
         ];
         for (const [name, label, tabs] of presets) {
           const row = chooser.getByRole("button", { name });
+          // TrustedRouter and Privatemode AI are behind Show more, after the six shown first.
+          const more = chooser.getByRole("button", { name: "Show more" });
+          if ((await row.count()) === 0 && (await more.count()) > 0)
+            await more.click();
           await row.click();
           if (tabs)
             await chooser.getByRole("tab", { name: "Use an API key" }).click();
@@ -3249,6 +3254,13 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
             login: "endpoint",
             baseUrl: "https://api.x.ai/v1",
             model: "grok-4.7",
+            apiKey: "sk-typed-key",
+          },
+          {
+            provider: "openrouter",
+            login: "endpoint",
+            baseUrl: "https://openrouter.ai/api/v1",
+            model: "anthropic/claude-sonnet-5.5",
             apiKey: "sk-typed-key",
           },
           {

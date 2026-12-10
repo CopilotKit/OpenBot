@@ -7,6 +7,7 @@ import {
   IconKey,
   IconLock,
   IconPlug,
+  IconWorld,
 } from "@/components/icons";
 import {
   AppInitial,
@@ -30,7 +31,8 @@ import { SettingsReadCard } from "./settings-read-card";
  * A `list` is the person's own screens in the conversation, one section each, in the words and rows
  * those screens use: Apps, an app's accounts, AI providers' Your AI, API keys, the Vault's keys and
  * saved logins, and Computer's connected browsers and folders. Only labels: the server sends no
- * key, token or password, and nothing here asks for one. A change is the shared change card, titled
+ * key, token or password, and nothing here asks for one. `list_sign_ins` is a Bot's Computer page's
+ * Signed in list, and `sign_out_of_site` its Sign out. A change is the shared change card, titled
  * as the screen's own button names the act ("Disconnect Gmail", "Revoke an API key"), with what goes
  * and what it ends, and the screen it lives on. Live and after a reload, from the same output.
  */
@@ -80,6 +82,8 @@ type Browser = {
   lastUsedAt?: string | null;
 };
 type Folder = { id: string; folder: string; botId?: string; botName: string };
+/** A site a person signed a Bot's browser in to, as the Bot's Computer page lists it. */
+type SignIn = { site: string; host?: string; signedInAt?: string };
 type Done = { kind: string; label: string; detail?: string | null };
 
 export type ConnectionsOutput = {
@@ -93,6 +97,7 @@ export type ConnectionsOutput = {
   savedLogins?: SavedLogin[];
   browsers?: Browser[];
   folders?: Folder[];
+  signIns?: { bot: { id: string; name: string }; sites: SignIn[] };
   done?: Done;
   screen?: { label: string; path: string };
 };
@@ -172,6 +177,12 @@ const ACT: Record<
     title: () => "Clear your OpenBot browser",
     icon: IconBrowser,
     done: "Cleared",
+  },
+  // As the Bot's Computer page's button names it: "Sign out of github.com".
+  sign_out_of_site: {
+    title: (label) => (label ? `Sign out of ${label}` : "Sign out of a site"),
+    icon: IconWorld,
+    done: "Signed out",
   },
 };
 
@@ -398,6 +409,80 @@ function ConnectionsList({
   );
 }
 
+/** A site's host, as the Bot's Computer page names it: `admin.example.com`. */
+function hostOf(site: string): string {
+  try {
+    return new URL(site).host || site;
+  } catch {
+    return site;
+  }
+}
+
+/**
+ * The day a site was signed in to, as the Bot's Computer page writes it: "Dec 8", with the year when
+ * it isn't this year. Null for a date that doesn't parse, so the row leaves it out.
+ */
+function signedInDay(iso: string | undefined, now = new Date()): string | null {
+  if (!iso) return null;
+  const when = new Date(iso);
+  if (Number.isNaN(when.getTime())) return null;
+  return when.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    ...(when.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+  });
+}
+
+/**
+ * `list_sign_ins`: the Bot's Computer page's Signed in list in the conversation, row for row: the
+ * site's host and the day, under the section's own name, and the page one press away.
+ */
+function SignInsList({
+  output,
+  state,
+  reason,
+}: {
+  output: ConnectionsOutput;
+  state: SettingsToolCardProps["state"];
+  reason?: string;
+}) {
+  const signIns = output.signIns;
+  const name = signIns?.bot.name;
+  const link: SettingsScreenLink | undefined = output.screen
+    ? { to: output.screen.path, label: openScreen(output.screen.label) }
+    : undefined;
+  return (
+    <SettingsReadCard
+      caption={output.summary ?? "The sites a Bot stays signed in to."}
+      icon={IconWorld}
+      state={state}
+      title={name ? `Where ${name} is signed in` : "Where a Bot is signed in"}
+      {...(link ? { link } : {})}
+      {...(reason ? { reason } : {})}
+    >
+      {signIns ? (
+        <OwnSection
+          empty={`No sites yet. When you sign ${name ?? "this Bot"} in to a site, it shows here.`}
+          title="Signed in"
+        >
+          {signIns.sites.map((signIn) => {
+            const day = signedInDay(signIn.signedInAt);
+            return (
+              <OwnRow
+                description={day ? `Signed in ${day}` : undefined}
+                id={signIn.site}
+                key={signIn.site}
+                media={<IconWorld />}
+                title={signIn.host ?? hostOf(signIn.site)}
+              />
+            );
+          })}
+        </OwnSection>
+      ) : null}
+    </SettingsReadCard>
+  );
+}
+
 /** A browser's last use, as Computer's Connected browsers says it. */
 function browserUse(browser: Browser): string {
   if (browser.recording) return "recording now";
@@ -448,6 +533,14 @@ export function ManageMyConnectionsCard({
   if (action === "list")
     return (
       <ConnectionsList
+        output={read}
+        state={state}
+        {...(reason ? { reason } : {})}
+      />
+    );
+  if (action === "list_sign_ins")
+    return (
+      <SignInsList
         output={read}
         state={state}
         {...(reason ? { reason } : {})}

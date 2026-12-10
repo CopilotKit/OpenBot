@@ -9,9 +9,15 @@ import {
   hasAuditFilters,
 } from "@openbot/shared/audit-filters";
 import { auditTypeWords } from "@openbot/shared/audit-words";
-import { connectorName, humanise } from "@openbot/shared/tool-name";
-import { IconChevronDown, IconCirclePlus, IconX } from "@/components/icons";
+import {
+  appToolName,
+  connectorName,
+  humanise,
+} from "@openbot/shared/tool-name";
 import { type ReactElement, type ReactNode, useState } from "react";
+import { botChoice, personChoice } from "@/components/filters/choices";
+import { PagedPicker } from "@/components/filters/paged-picker";
+import { IconChevronDown, IconCirclePlus, IconX } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -46,10 +52,8 @@ import {
   type AuditVocabulary,
   auditVocabularyBotPagesQueryOptions,
 } from "@/lib/audit/queries";
-import { organizationMemberPagesQueryOptions } from "@/lib/organizations/queries";
-import { botChoice, personChoice } from "@/components/filters/choices";
-import { PagedPicker } from "@/components/filters/paged-picker";
 import { loadFailure } from "@/lib/load-failure";
+import { organizationMemberPagesQueryOptions } from "@/lib/organizations/queries";
 import { DELETED_USER, isDeletedUser } from "@/lib/people/deleted-user";
 
 /**
@@ -262,6 +266,18 @@ function appName(key: string, names: Names): string {
   );
 }
 
+/**
+ * A tool in the words its Activity row uses, from the app the trail says it is on: "Send email",
+ * not "Gmail send email" (the app's prefix) or `GMAIL_SEND_EMAIL`. With no app known, its words.
+ */
+function toolWords(
+  tool: string,
+  vocabulary: AuditVocabulary | undefined,
+): string {
+  const app = vocabulary?.tools.find((entry) => entry.tool === tool)?.app;
+  return app ? appToolName(app, tool).label : humanise(tool);
+}
+
 function personName(id: string, names: Names): string {
   if (isDeletedUser(id)) return DELETED_USER;
   const person = names.vocabulary?.people.find((entry) => entry.id === id);
@@ -304,7 +320,7 @@ export function chipText(
     case "app":
       return `App: ${some((filters.app ?? []).map((key) => appName(key, names)))}`;
     case "tool":
-      return `Tool: ${some((filters.tool ?? []).map(humanise))}`;
+      return `Tool: ${some((filters.tool ?? []).map((tool) => toolWords(tool, names.vocabulary)))}`;
     case "effect":
       return `Effect: ${AUDIT_EFFECT_WORDS[filters.effect as AuditEffect] ?? filters.effect}`;
     case "intent":
@@ -483,7 +499,7 @@ function FilterOptions({
         ]),
       ];
       return shown.length
-        ? shown.map((tool) => tick("tool", tool, humanise(tool)))
+        ? shown.map((tool) => tick("tool", tool, toolWords(tool, vocabulary)))
         : loading;
     }
     case "effect":

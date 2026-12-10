@@ -5105,7 +5105,7 @@ var ACCEPTED_FILE_TYPES = [
     mimeType: "text/plain",
     kind: "text",
     name: "text",
-    extensions: ["txt", "text", "log"]
+    extensions: ["txt", "text", "log", "ini", "cfg", "conf"]
   },
   {
     mimeType: "text/markdown",
@@ -5125,10 +5125,86 @@ var ACCEPTED_FILE_TYPES = [
     kind: "text",
     name: "HTML",
     extensions: ["html", "htm"]
-  }
+  },
+  {
+    mimeType: "text/x-diff",
+    kind: "text",
+    name: "diff",
+    extensions: ["diff", "patch"]
+  },
+  {
+    mimeType: "text/tab-separated-values",
+    kind: "text",
+    name: "TSV",
+    extensions: ["tsv"]
+  },
+  {
+    mimeType: "text/yaml",
+    kind: "text",
+    name: "YAML",
+    extensions: ["yaml", "yml"]
+  },
+  {
+    mimeType: "application/toml",
+    kind: "text",
+    name: "TOML",
+    extensions: ["toml"]
+  },
+  { mimeType: "text/plain", kind: "text", name: "XML", extensions: ["xml"] },
+  {
+    mimeType: "application/x-sql",
+    kind: "text",
+    name: "SQL",
+    extensions: ["sql"]
+  },
+  {
+    mimeType: "text/x-python",
+    kind: "text",
+    name: "Python",
+    extensions: ["py", "pyi"]
+  },
+  {
+    mimeType: "text/plain",
+    kind: "text",
+    name: "JavaScript",
+    extensions: ["js", "jsx", "mjs", "cjs"]
+  },
+  {
+    mimeType: "application/typescript",
+    kind: "text",
+    name: "TypeScript",
+    extensions: ["ts", "tsx", "mts", "cts"]
+  },
+  { mimeType: "text/x-golang", kind: "text", name: "Go", extensions: ["go"] },
+  { mimeType: "text/x-rust", kind: "text", name: "Rust", extensions: ["rs"] },
+  {
+    mimeType: "text/x-java-source",
+    kind: "text",
+    name: "Java",
+    extensions: ["java"]
+  },
+  { mimeType: "text/x-ruby", kind: "text", name: "Ruby", extensions: ["rb"] },
+  { mimeType: "text/x-c", kind: "text", name: "C", extensions: ["c", "h"] },
+  {
+    mimeType: "text/x-c++",
+    kind: "text",
+    name: "C++",
+    extensions: ["cpp", "cc", "cxx", "hpp", "hh"]
+  },
+  { mimeType: "text/x-csharp", kind: "text", name: "C#", extensions: ["cs"] },
+  { mimeType: "text/x-php", kind: "text", name: "PHP", extensions: ["php"] },
+  {
+    mimeType: "application/x-sh",
+    kind: "text",
+    name: "shell script",
+    extensions: ["sh", "bash", "zsh"]
+  },
+  { mimeType: "text/plain", kind: "text", name: "CSS", extensions: ["css"] }
 ];
 function mimeTypesOf(kind) {
-  return ACCEPTED_FILE_TYPES.filter((type) => type.kind === kind).map((type) => type.mimeType);
+  return [
+    ...new Set(ACCEPTED_FILE_TYPES.filter((type) => type.kind === kind).map((type) => type.mimeType))
+  ];
 }
 var ACCEPTED_IMAGE_MIME = mimeTypesOf("image");
 var ACCEPTED_TEXT_MIME = mimeTypesOf("text");
@@ -5358,6 +5434,8 @@ var NAMES = {
   dnd: "DND",
   dns: "DNS",
   gdpr: "GDPR",
+  github: "GitHub",
+  gitlab: "GitLab",
   gpg: "GPG",
   graphql: "GraphQL",
   html: "HTML",
@@ -5553,8 +5631,24 @@ function readToolName(given, running = false) {
     if (words)
       return { label: running ? words.running : words.done };
   }
+  if (rawServer === SETTINGS_APP) {
+    const tool = rest.join("__");
+    const words = Object.hasOwn(SETTINGS_ELSEWHERE_TOOLS, tool) ? SETTINGS_ELSEWHERE_TOOLS[tool] : undefined;
+    if (words)
+      return { label: running ? words.running : words.done };
+  }
   return appToolName(rawServer ?? "", rest.join("__"));
 }
+var SETTINGS_ELSEWHERE_TOOLS = {
+  get_code_from_github: {
+    running: "Getting code from GitHub",
+    done: "Got code from GitHub"
+  },
+  save_code_to_github: {
+    running: "Saving code to GitHub",
+    done: "Saved code to GitHub"
+  }
+};
 var ROUTINES_APP = "routines";
 var ROUTINES_SCREEN_TOOLS = {
   run_routine: { running: "Starting a routine", done: "Started a routine" },
@@ -5608,6 +5702,7 @@ function connectorName(server) {
     return own;
   return wordsOf(brokeredApp(server) ?? server).map((word) => word[0]?.toUpperCase() + word.slice(1)).join(" ");
 }
+var SETTINGS_APP = "openbot-settings";
 var INTERNAL_ARGS = new Set([
   "ref",
   "snapshotId",
