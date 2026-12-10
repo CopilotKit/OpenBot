@@ -1,5 +1,5 @@
-import { IconBell } from "@/components/icons";
 import { useState } from "react";
+import { IconBell } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -28,7 +28,8 @@ export function notifyPromptAnswered(): boolean {
   }
 }
 
-function remember() {
+/** Keep this browser's answer, so the offer isn't made again (Your preferences makes it too). */
+export function markNotifyPromptAnswered() {
   try {
     localStorage.setItem(NOTIFY_PROMPT_KEY, new Date().toISOString());
   } catch {
@@ -59,7 +60,7 @@ export function NotifyPrompt() {
   const notNow = (
     <Button
       onClick={() => {
-        remember();
+        markNotifyPromptAnswered();
         setDismissed(true);
       }}
       size="sm"
@@ -109,7 +110,7 @@ export function NotifyPrompt() {
           <Button
             disabled={pending}
             onClick={() => {
-              remember();
+              markNotifyPromptAnswered();
               turnOn(({ failed }) => {
                 // A prompt closed without an answer leaves the browser at "default": hide it anyway.
                 if (!failed || failed.message === NOT_ALLOWED)
