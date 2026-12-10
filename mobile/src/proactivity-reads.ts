@@ -1,38 +1,13 @@
 /**
- * What Proactivity 2 adds to the API, the calls themselves. DRAFT, as ./proactivity-contracts.ts says, which reads each
- * answer: S3's events, S6's looks, and S5's morning brief and apps. Each moves to the generated client as its spec
- * lands, as S4's Tasks list has.
+ * The Chief of Staff's Proactivity 2 writes, made by hand. DRAFT, as ./proactivity-contracts.ts says: S5's morning
+ * brief and apps, until `api/openapi/chief-of-staff.yaml` has them and they move to the generated client, as the Tasks
+ * list, event wake-ups and the activity log have.
  */
 import { ME, ORGANIZATION_ID } from "./api";
 import { apiRequest } from "./api/request";
-import {
-  type Look,
-  looksOf,
-  type WakeEvent,
-  wakeEventsOf,
-} from "./proactivity-contracts";
 
 const base = `/api/v2/organizations/${encodeURIComponent(ORGANIZATION_ID)}`;
 const me = `${base}/people/${ME}`;
-
-/** S3: the events a check wakes on. */
-export async function readWakeEvents(checkInId: string): Promise<WakeEvent[]> {
-  return wakeEventsOf(
-    await apiRequest<unknown>(
-      `${base}/check-ins/${encodeURIComponent(checkInId)}/events`,
-    ),
-  );
-}
-
-/** S6: a Bot's recent looks, newest first. */
-export async function readLooks(botId: string): Promise<Look[]> {
-  return looksOf(
-    await apiRequest<unknown>(
-      `${me}/proactivity-activity?${new URLSearchParams({ botId, limit: "20" })}`,
-    ),
-    botId,
-  );
-}
 
 /** S5: switch the morning brief on or off. */
 export function updateMorningBrief(enabled: boolean): Promise<unknown> {

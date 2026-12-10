@@ -39,9 +39,11 @@ import {
   getConversation,
   listConversations,
 } from "./api/generated/conversations/conversations";
+import { listEventWakeUps } from "./api/generated/event-wake-ups/event-wake-ups";
 import type { ConversationSummary } from "./api/generated/model";
 import { getModelCatalogue } from "./api/generated/models/models";
 import { getPerson } from "./api/generated/people/people";
+import { listProactivityActivity } from "./api/generated/proactivity-activity/proactivity-activity";
 import { getRoutine, listRoutines } from "./api/generated/routines/routines";
 import {
   getTask,
@@ -52,7 +54,6 @@ import { loadDestinations, loadPublished } from "./bot-context";
 import { SEARCH_PAGE, searchText } from "./conversation-search";
 import { type LoadPages, PAGE_SIZE } from "./load-pages";
 import type { NewestLoad } from "./newest-pages";
-import { readLooks, readWakeEvents } from "./proactivity-reads";
 import { WAITS_ON_YOU, waitingTasks } from "./tasks";
 
 /** The kinds of data the socket names, and the first part of every key that holds one. */
@@ -90,6 +91,9 @@ export function notOffered(error: unknown, known: readonly string[] = []) {
  * phone's own rule, and the badge still says the server's count of the whole list.
  */
 const TASK_LIST_PAGE = 100;
+
+/** How many of a Bot's looks its Proactivity screen lists, newest first, in one page. */
+const RECENT_LOOKS = 20;
 
 /** How long the Bots' list is shown as it is when a screen opens on it: the socket says when it changes. */
 const BOTS_FRESH_MS = 10 * 60_000;
@@ -396,15 +400,34 @@ export const queries = {
       }
     },
   }),
-  /** The app events one check wakes on (S3). Read only where the server offers them. */
-  wakeEvents: (checkInId: string) => ({
-    queryKey: [...KINDS.needsYou, "wakeEvents", checkInId],
-    queryFn: () => readWakeEvents(checkInId),
+  /**
+   * The app events one check wakes on (listEventWakeUps), oldest first: one page holds a check's at most 20. Asked only
+   * where `deployment.eventWakeUps` is true, as an OpenBot from before them has no such address.
+   */
+  eventWakeUps: (checkInId: string) => ({
+    queryKey: [...KINDS.needsYou, "eventWakeUps", checkInId],
+    queryFn: async () =>
+      (await listEventWakeUps(ORGANIZATION_ID, checkInId)).eventWakeUps,
   }),
-  /** One Bot's recent looks (S6). Read only where the server offers them. */
+  /**
+   * One Bot's recent looks (listProactivityActivity), newest first. Null on an OpenBot from before the activity log,
+   * which doesn't have the address: its screen then leaves Recent looks off.
+   */
   looks: (botId: string) => ({
     queryKey: [...KINDS.needsYou, "looks", botId],
-    queryFn: () => readLooks(botId),
+    queryFn: async () => {
+      try {
+        return (
+          await listProactivityActivity(ORGANIZATION_ID, ME, {
+            botId,
+            limit: RECENT_LOOKS,
+          })
+        ).looks;
+      } catch (error) {
+        if (notOffered(error, ["ORGANIZATION_NOT_FOUND"])) return null;
+        throw error;
+      }
+    },
   }),
   /** One Bot's routines: asked of the server by Bot, and kept to it here for an OpenBot older than the filter. */
   botRoutines: (botId: string) => ({

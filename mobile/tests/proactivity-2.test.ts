@@ -8,19 +8,22 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
-import type { TaskListPage } from "../src/api/generated/model";
+import type {
+  EventWakeUpList,
+  ProactivityActivityPage,
+  ProactivityLook,
+  TaskListPage,
+} from "../src/api/generated/model";
 import { notificationDestination } from "../src/links";
 import { createPendingHides, UNDO_MS } from "../src/pending-hide";
-import { proactiveLine, watchesLine } from "../src/proactivity";
 import {
-  appsOf,
   lookLine,
-  looksOf,
-  morningBriefOf,
-  wakeEventLine,
-  wakeEventsOf,
-  wokeByWords,
-} from "../src/proactivity-contracts";
+  proactiveLine,
+  wakeUpLine,
+  wakeWords,
+  watchesLine,
+} from "../src/proactivity";
+import { appsOf, morningBriefOf } from "../src/proactivity-contracts";
 import {
   buildTaskList,
   needsYouCount,
@@ -218,36 +221,22 @@ describe("the Tasks tab lists what the web app's Tasks tab lists", () => {
     expect(needsYouCount({ ...list, counts: undefined })).toBe(3);
   });
 
-  test("the server's other answers are read tolerantly: an entry it can't read is dropped, never the list", () => {
-    expect(
-      looksOf(
-        { looks: [{ id: "l1", at: at(9), reads: [{ app: "Gmail" }] }, {}] },
-        "bot_sales",
-      ),
-    ).toEqual([
-      {
-        id: "l1",
-        botId: "bot_sales",
-        at: at(9),
-        wokeBy: "other",
-        wokeByLabel: undefined,
-        outcome: "other",
-        raised: 0,
-        why: undefined,
-        cost: 0,
-        reads: [],
-      },
-    ]);
-    expect(wakeEventsOf({ events: [{ id: "e1" }] })).toEqual([
-      { id: "e1", app: "", event: "", condition: "", enabled: true },
-    ]);
-  });
-
-  test("the list is read through the generated client, an OpenBot from before it is not an error, and the badge is the tab's", () => {
+  test("the list, event wake-ups and looks are read through the generated client, and an OpenBot from before them is not an error", () => {
     const queries = source("src", "queries.ts");
     expect(queries).toContain("listTaskListEntries(ORGANIZATION_ID, ME");
-    expect(queries).toContain('notOffered(error, ["ORGANIZATION_NOT_FOUND"])');
-    expect(source("src", "proactivity-reads.ts")).not.toContain("task-list");
+    expect(queries).toContain("listEventWakeUps(ORGANIZATION_ID, checkInId)");
+    expect(queries).toContain("listProactivityActivity(ORGANIZATION_ID, ME");
+    for (const read of ["serverTaskList: ()", "looks: (botId"]) {
+      const from = queries.indexOf(read);
+      expect(from).toBeGreaterThan(-1);
+      expect(queries.slice(from, from + 900)).toContain(
+        'notOffered(error, ["ORGANIZATION_NOT_FOUND"])',
+      );
+    }
+    // What is still made by hand is the Chief of Staff's writes alone, until S5's spec lands.
+    const byHand = source("src", "proactivity-reads.ts");
+    for (const gone of ["task-list", "/events", "proactivity-activity"])
+      expect(byHand).not.toContain(gone);
     expect(source("src", "waiting-count.ts")).toContain("needsYouCount(");
     const tabs = source("app", "(tabs)", "_layout.tsx");
     expect(tabs).toContain(
@@ -425,12 +414,91 @@ describe("a Bot's Proactivity at a phone's size", () => {
     const places = titles.map((title) => screen.indexOf(title));
     for (const place of places) expect(place).toBeGreaterThan(-1);
     expect([...places].sort((a, b) => a - b)).toEqual(places);
-    // Events and looks are asked of a server only where it offers them.
-    expect(screen).toContain('offers(deployment.data, "proactivityEvents")');
-    expect(screen).toContain('offers(deployment.data, "proactivityActivity")');
+    // Event wake-ups are asked of a server only where it offers them; looks are left off where it has none.
+    expect(screen).toContain("deployment.data?.eventWakeUps === true");
+    expect(screen).toContain("if (looks.data === null");
   });
 
-  test("says its status, what it watches, its events and its looks in plain words", () => {
+  /** One spec file's named example, as the server answers it. */
+  const example = <T>(file: string, name: string): T =>
+    parse(
+      readFileSync(
+        join(import.meta.dir, "..", "..", "api", "openapi", file),
+        "utf8",
+      ),
+    ).components.examples[name].value;
+
+  test("says the spec's own event wake-ups and looks in plain words", () => {
+    const wakeUps = example<EventWakeUpList>(
+      "proactivity-events.yaml",
+      "EventWakeUpListExample",
+    ).eventWakeUps.map(wakeUpLine);
+    expect(wakeUps).toEqual([
+      {
+        title: "A new email arrives in Gmail",
+        description: "Only if it's a customer complaint.",
+      },
+      {
+        title: "A pull request is opened on GitHub",
+        description: "Every time",
+      },
+    ]);
+
+    const looks = example<ProactivityActivityPage>(
+      "proactivity-activity.yaml",
+      "ProactivityActivityPageExample",
+    ).looks;
+    expect(looks.map((look) => wakeWords(look.wake))).toEqual([
+      "On its schedule",
+      "On its schedule",
+      "Gmail: A new email",
+    ]);
+    expect(looks.map((look) => lookLine(look).description)).toEqual([
+      "Raised 1 · 1 look",
+      // A Bot's look in the Chief of Staff's round costs nothing more.
+      "Raised 3 · Read Gmail 5, Google Calendar 2 · No cost",
+      // An event checked and not woken says what it was and why, and cost nothing.
+      `From Acme: Our holiday hours · It didn't match "Only if it's a customer complaint". · No cost`,
+    ]);
+  });
+
+  test("a wake-up or look from a newer server still reads", () => {
+    const look: ProactivityLook = {
+      id: "l1",
+      kind: "something_new",
+      bot: { id: "b", name: "Inbox", avatarSeed: "b" },
+      chiefOfStaff: false,
+      startedAt: at(9),
+      finishedAt: at(9),
+      wake: { source: "a_new_source" },
+      round: null,
+      reads: { total: 4, apps: [] },
+      outcome: {
+        state: "a_new_state",
+        raised: 0,
+        heldBack: 0,
+        skipReason: null,
+        why: null,
+      },
+      looks: 0,
+      heldBack: [],
+    };
+    expect(wakeWords(look.wake)).toBe("Woken");
+    expect(lookLine(look).description).toBe("Looked · 4 reads · No cost");
+    expect(
+      wakeUpLine({
+        eventName: " ",
+        condition: null,
+        enabled: false,
+        waitingForSecret: true,
+      }),
+    ).toEqual({
+      title: "An app event",
+      description: "Every time · Off · Waiting for its signing secret",
+    });
+  });
+
+  test("says its status and what it watches in plain words", () => {
     expect(proactiveLine(false, false, 60)).toBe(
       "Off. It doesn't look until you turn it on.",
     );
@@ -440,37 +508,6 @@ describe("a Bot's Proactivity at a phone's size", () => {
     expect(watchesLine({ subject: " ", focus: "" })).toEqual({
       title: "Everything it can read",
     });
-    expect(
-      wakeEventLine({
-        id: "e1",
-        app: "Gmail",
-        event: "An email arrives",
-        condition: "It's a customer complaint",
-        enabled: true,
-      }),
-    ).toEqual({
-      title: "Gmail: An email arrives",
-      description: "Only if it's a customer complaint",
-    });
-    expect(wokeByWords({ wokeBy: "event", wokeByLabel: "Gmail" })).toBe(
-      "Event: Gmail",
-    );
-    expect(wokeByWords({ wokeBy: "something_new" })).toBe("Woken");
-    expect(
-      lookLine({
-        id: "l1",
-        botId: "b",
-        at: at(9),
-        wokeBy: "schedule",
-        outcome: "raised",
-        raised: 2,
-        cost: 1,
-        reads: [
-          { app: "Gmail", count: 14 },
-          { app: "Slack", count: 3 },
-        ],
-      }),
-    ).toBe("Raised 2 · Read Gmail 14, Slack 3 · 1 look");
   });
 });
 

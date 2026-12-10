@@ -17,7 +17,10 @@ import type {
   ChiefOfStaffCoveredBot,
   ChiefOfStaffInstructionsSource,
   ChiefOfStaffOffBy,
+  EventWakeUp,
   LastCheckIn,
+  ProactivityLook,
+  ProactivityWake,
 } from "./api/generated/model";
 import { momentWhen, shortWhen } from "./when";
 
@@ -435,4 +438,104 @@ export function versionSource(source: ChiefOfStaffInstructionsSource | string) {
       : source === "reset"
         ? "Reset to default"
         : "Saved";
+}
+
+/**
+ * One event that wakes a check (listEventWakeUps), as its row says it: the event in the server's plain words ("A new
+ * email arrives in Gmail"), and under it the person's condition as they wrote it, or that every such event wakes it.
+ */
+export function wakeUpLine(
+  wakeUp: Pick<
+    EventWakeUp,
+    "eventName" | "condition" | "enabled" | "waitingForSecret"
+  >,
+): { title: string; description: string } {
+  return {
+    title: wakeUp.eventName.trim() || "An app event",
+    description: [
+      wakeUp.condition?.trim() || "Every time",
+      wakeUp.enabled ? null : "Off",
+      wakeUp.waitingForSecret ? "Waiting for its signing secret" : null,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  };
+}
+
+/** What woke a look (listProactivityActivity), in a phrase. A source this app doesn't know reads as "Woken". */
+export function wakeWords(wake: ProactivityWake): string {
+  switch (wake.source) {
+    case "schedule":
+      return "On its schedule";
+    case "brief":
+      return "Morning brief";
+    case "event":
+      return wake.event
+        ? [wake.event.app, wake.event.name].filter(Boolean).join(": ")
+        : "An app event";
+    case "bot_report": {
+      const names = (wake.fromBots ?? []).map((bot) => bot.name);
+      return names.length
+        ? `Report from ${names.join(", ")}`
+        : "A Bot's report";
+    }
+    case "in_flight":
+      return wake.inFlight?.title?.trim() || "Something in flight changed";
+    case "run_now":
+      return "Run now";
+    default:
+      return "Woken";
+  }
+}
+
+/** How a look came out, in a phrase. A state this app doesn't know reads as "Looked". */
+function outcomeWords({ outcome }: ProactivityLook): string {
+  const why = outcome.why?.trim();
+  switch (outcome.state) {
+    case "running":
+      return "Looking now";
+    case "quiet":
+      return "Nothing needed you";
+    case "raised":
+      return `Raised ${outcome.raised}`;
+    case "held_back":
+      return outcome.heldBack ? `Held back ${outcome.heldBack}` : "Held back";
+    case "skipped":
+      return why ? `Skipped: ${why}` : "Skipped";
+    case "failed":
+      return why ? `Couldn't finish: ${why}` : "Couldn't finish";
+    case "not_woken":
+      return why || "Didn't match, so it didn't look";
+    default:
+      return "Looked";
+  }
+}
+
+/** A look's row: when and what woke it, then what the event was, how it came out, what it read and what it cost. */
+export function lookLine(look: ProactivityLook): {
+  title: string;
+  description: string;
+} {
+  const read = look.reads.apps.length
+    ? `Read ${look.reads.apps.map((one) => `${one.app} ${one.count}`).join(", ")}`
+    : look.reads.total
+      ? `${look.reads.total} reads`
+      : null;
+  const cost =
+    look.looks === 0
+      ? "No cost"
+      : look.looks === 1
+        ? "1 look"
+        : `${look.looks} looks`;
+  return {
+    title: `${momentWhen(look.startedAt)} · ${wakeWords(look.wake)}`,
+    description: [
+      look.wake.event?.summary?.trim() || null,
+      outcomeWords(look),
+      read,
+      cost,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  };
 }

@@ -628,8 +628,8 @@ export const TEMPORARY: Temporary[] = [
     file: "mobile/src/proactivity-reads.ts",
     what: "/api/v2/organizations/{}",
     rule: "temporary",
-    why: "OpenBot Mobile's reads of Proactivity 2's wake events, looks, morning brief and apps, written against the build doc's draft contracts before their specs land, and asked only where deployment offers them (the Tasks list already reads through the generated client)",
+    why: "OpenBot Mobile's writes of the Chief of Staff's morning brief and apps, written against the build doc's draft contract before S5's spec lands (the Tasks list, event wake-ups and the activity log already go through the generated client)",
     until:
-      "S3, S5 and S6's specs (proactivity-events.yaml, chief-of-staff.yaml, proactivity-activity.yaml) land in proactivity-2 and these calls move to the generated client",
+      "S5's additions to chief-of-staff.yaml land in proactivity-2 and these calls move to the generated client",
   },
 ];

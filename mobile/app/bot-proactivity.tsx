@@ -35,28 +35,22 @@ import { MenuRow } from "../src/menu-row";
 import {
   closedLine,
   followsChiefOfStaff,
+  lookLine,
   ON_CHIEF_OF_STAFF_SCHEDULE,
   proactiveLine,
   ROUTES,
   routeLabel,
   SCHEDULES,
   scheduleLabel,
+  wakeUpLine,
   watchesLine,
 } from "../src/proactivity";
-import {
-  lookLine,
-  offers,
-  type WakeEvent,
-  wakeEventLine,
-  wokeByWords,
-} from "../src/proactivity-contracts";
 import { KINDS, queries } from "../src/queries";
 import { readAgain } from "../src/query-client";
 import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
 import { usePendingHides } from "../src/use-pending-hides";
 import { usePull } from "../src/use-pull";
-import { momentWhen } from "../src/when";
 
 /** How often a Bot with no check yet looks once turned on: the server's own default, once a day. */
 const FIRST_INTERVAL = 1440;
@@ -74,8 +68,8 @@ const FIRST_INTERVAL = 1440;
  * - What it has learned: the note it reads on every look, on a screen of its own.
  * - Recent looks: when it looked, what woke it, what came of it and what it cost.
  *
- * A section whose part this OpenBot doesn't have is left off: the events, and the looks, where `deployment` doesn't
- * offer them; Reports to where there is no Chief of Staff.
+ * A section whose part this OpenBot doesn't have is left off: the events where `deployment.eventWakeUps` isn't true,
+ * the looks where the server has no activity log, and Reports to where there is no Chief of Staff.
  */
 export default function BotProactivityScreen() {
   const { botId = "" } = useLocalSearchParams<{ botId: string }>();
@@ -120,8 +114,7 @@ export default function BotProactivityScreen() {
   const interval = own[0]?.intervalMinutes;
   const isChiefOfStaff = chiefOfStaff.data?.chiefOfStaff?.botId === botId;
   const covered = coverage.data?.find((one) => one.botId === botId);
-  const showEvents = offers(deployment.data, "proactivityEvents");
-  const showLooks = offers(deployment.data, "proactivityActivity");
+  const showEvents = deployment.data?.eventWakeUps === true;
   const open = (items.data ?? []).filter((item) => !hidden.has(item.id));
 
   const changed = async () => {
@@ -395,7 +388,7 @@ export default function BotProactivityScreen() {
             </Rows>
           </Section>
         ) : null}
-        {showLooks ? <RecentLooks botId={botId} /> : null}
+        {signedIn ? <RecentLooks botId={botId} /> : null}
       </ScrollScreen>
       {waiting ? (
         <UndoBar
@@ -407,19 +400,22 @@ export default function BotProactivityScreen() {
   );
 }
 
-/** The app events one check wakes on (S3), a row each: "Gmail: An email arrives", and its condition under it. */
+/**
+ * The app events one check wakes on (listEventWakeUps), a row each: "A new email arrives in Gmail", and the person's
+ * condition under it.
+ */
 function WakesWhen({ check }: { check: CheckIn }) {
-  const events = useLoad(queries.wakeEvents(check.id));
-  if (events.error) return <Notice message={events.error} />;
-  const list: WakeEvent[] = events.data ?? [];
+  const wakeUps = useLoad(queries.eventWakeUps(check.id));
+  if (wakeUps.error) return <Notice message={wakeUps.error} />;
+  const list = wakeUps.data ?? [];
   if (!list.length) return null;
   return (
     <Rows>
-      {list.map((event) => {
-        const said = wakeEventLine(event);
+      {list.map((wakeUp) => {
+        const said = wakeUpLine(wakeUp);
         return (
           <Row
-            key={event.id}
+            key={wakeUp.id}
             icon={IconBolt}
             title={said.title}
             description={said.description}
@@ -430,22 +426,30 @@ function WakesWhen({ check }: { check: CheckIn }) {
   );
 }
 
-/** Its recent looks (S6), newest first: when, what woke it, and what came of it with what it cost. */
+/**
+ * Its recent looks (listProactivityActivity), newest first: when, what woke it, and what came of it with what it cost.
+ * Left off on an OpenBot from before the activity log, which answers null, and until the first answer.
+ */
 function RecentLooks({ botId }: { botId: string }) {
   const looks = useLoad(queries.looks(botId));
+  if (looks.data === null || (looks.data === undefined && !looks.error))
+    return null;
   return (
     <Section title="Recent looks">
       <Notice message={looks.error} />
       {looks.data?.length ? (
         <Rows>
-          {looks.data.map((look) => (
-            <Row
-              key={look.id}
-              icon={IconHistory}
-              title={`${momentWhen(look.at)} · ${wokeByWords(look)}`}
-              description={lookLine(look)}
-            />
-          ))}
+          {looks.data.map((look) => {
+            const said = lookLine(look);
+            return (
+              <Row
+                key={look.id}
+                icon={IconHistory}
+                title={said.title}
+                description={said.description}
+              />
+            );
+          })}
         </Rows>
       ) : looks.data ? (
         <Text tone="muted" className="px-1 text-sm">
