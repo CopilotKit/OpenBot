@@ -1,4 +1,12 @@
 import { declinedByPerson } from "@openbot/shared/approval-outcomes";
+import { withoutOpenBotNotes } from "@openbot/shared/openbot-notes";
+
+/**
+ * A result without the notes OpenBot wrote onto it for the model ("Already fetched earlier in this
+ * run…" above a read answered again, the run guard's "[OpenBot: you are repeating yourself]…" after
+ * a step's result). Shared with OpenBot Mobile; see `shared/openbot-notes.ts`.
+ */
+export { withoutOpenBotNotes };
 
 /**
  * What the server puts in front of a refused call's reason.
@@ -44,16 +52,18 @@ const OTHER_PART = "Returned a file.";
  * text block: Read on a picture or a PDF, or an MCP tool that answered in several parts. Everything
  * that reads a result here reads text, and one `.trim()` on a list took the whole conversation down.
  *
- * A string is kept exactly as it came, so a refusal marker or a JSON envelope still reads the same.
+ * A string is kept as it came, so a refusal marker or a JSON envelope still reads the same, less the
+ * notes OpenBot wrote onto it for the model ({@link withoutOpenBotNotes}): every card and step reads
+ * its result through here, live and after a reload, so none of them reads a note as the answer.
  * A list becomes its text parts, a paragraph each, with a short line for each picture, document or
  * other part in its place. Anything else (an object, a number, `null`) is shown as JSON. The live
  * stream and a stored history both come through here, so they draw the same.
  */
 export function toolResultText(content: unknown): string | undefined {
   if (content === undefined) return undefined;
-  if (typeof content === "string") return content;
+  if (typeof content === "string") return withoutOpenBotNotes(content);
   if (Array.isArray(content)) {
-    return (
+    return withoutOpenBotNotes(
       content
         .map((part): string => {
           if (typeof part !== "object" || part === null) return jsonOf(part);
@@ -65,7 +75,7 @@ export function toolResultText(content: unknown): string | undefined {
         })
         .filter((line) => line !== "")
         // A blank line between parts: the result is drawn as markdown, which runs single lines together.
-        .join("\n\n")
+        .join("\n\n"),
     );
   }
   return jsonOf(content);
@@ -80,9 +90,15 @@ function jsonOf(value: unknown): string {
   }
 }
 
-/** A result as text whatever it arrived as. A string is returned untouched. */
+/**
+ * A result as text whatever it arrived as, without OpenBot's notes to the model. Every reader below
+ * starts here, so one handed a result that did not come through {@link toolResultText} reads it the
+ * same.
+ */
 function textOf(value: unknown): string {
-  return typeof value === "string" ? value : (toolResultText(value) ?? "");
+  return typeof value === "string"
+    ? withoutOpenBotNotes(value)
+    : (toolResultText(value) ?? "");
 }
 
 /**

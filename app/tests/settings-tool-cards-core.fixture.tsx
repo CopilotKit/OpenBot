@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import { SettingsToolCall } from "@/components/settings-tools/settings-tool-card";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { answerTeamBots } from "./bots-api";
 
 /**
  * The cards OpenBot settings' read tools draw (`get_my_settings`, `get_my_bots`,
@@ -21,7 +22,9 @@ setCurrentOrganization("default");
 queryClient.setDefaultOptions({
   queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
 });
-window.fetch = (async () =>
+// Nothing is published, so who can use each Bot is its visibility (`useBotSharing`).
+window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+  answerTeamBots(input, init, []) ??
   new Response("{}", { status: 404 })) as unknown as typeof fetch;
 
 /** A read's output as the server hands it to the model: its line, then the envelope. */

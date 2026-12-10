@@ -7,8 +7,26 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { agentQueryOptions } from "@/lib/agents/queries";
+import { SHARING_TAG, useBotSharing } from "@/lib/agents/sharing";
 import { shownSubtitle } from "@/lib/agents/subtitle";
 import { loadFailure } from "@/lib/load-failure";
+
+/** Who can use it, as the conversation's header says it (`useBotSharing`). */
+function SharingTag({
+  agent,
+}: {
+  agent: { id: string; visibility: "public" | "private" };
+}) {
+  const sharing = useBotSharing(agent);
+  if (sharing === undefined)
+    return <Skeleton className="h-5 w-16 rounded-full" />;
+  if (sharing === null) return null;
+  return (
+    <Badge data-sharing={sharing} variant="secondary">
+      {SHARING_TAG[sharing]}
+    </Badge>
+  );
+}
 
 function ProfileSkeleton() {
   return (
@@ -87,9 +105,7 @@ export function AgentProfile({
         </div>
 
         <div className="flex flex-wrap justify-center gap-1.5">
-          <Badge variant="secondary">
-            {profile.visibility === "private" ? "Private" : "Public"}
-          </Badge>
+          <SharingTag agent={profile} />
           {profile.systemOwned ? (
             <Badge variant="secondary">System owned</Badge>
           ) : null}

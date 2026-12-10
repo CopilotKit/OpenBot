@@ -1,0 +1,259 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import type { Message } from "@ag-ui/core";
+import {
+  AbstractAgent,
+  type BaseEvent,
+  CopilotKitProvider,
+  EventType,
+  type RunAgentInput,
+} from "@copilotkit/react-core/v2";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { useEffect, useState } from "react";
+import { Observable } from "rxjs";
+import { toVisibleChatItems } from "@/components/channels/chat-messages";
+import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { forgetOpenedLines } from "@/components/channels/tool-line";
+import {
+  modelNameOf,
+  readModelFallback,
+  useModelFallbacks,
+} from "@/lib/copilot/model-fallback";
+import { queryClient } from "@/query-client";
+import { approvalInboxResponse } from "./approvals-api";
+import { settleReactWork } from "./settle-react-work";
+
+/**
+ * WHEN THE MODEL DECLINES AND ANOTHER ANSWERS, THE CONVERSATION SAYS SO, WHERE IT HAPPENED, AND
+ * STILL SAYS SO AFTER A RELOAD.
+ *
+ * Found on OpenBot Cloud, 10 Dec 2026: Claude Opus 5.5 declined three turns of ordinary work in a
+ * long conversation. The server now tries a declined turn again by itself on the model Anthropic
+ * recommends for the refusal's category, as Claude Code does, and says so in plain AG-UI: CUSTOM
+ * `openbot.model-fallback` `{ from, to, category }` before the turn is tried again. Claude Code
+ * "shows a notice in the transcript" when it switches; so does the app, above the answer the other
+ * model gave.
+ *
+ * Fed through a real AG-UI agent, the subscriber the conversation screen uses, and the real
+ * transcript. A reload replays the stored events through a new agent, which is what is done here.
+ */
+
+const originalFetch = globalThis.fetch;
+
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://localhost/" });
+  globalThis.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0]) => {
+      const url = new URL(
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url,
+        "http://localhost",
+      );
+      const approvals = approvalInboxResponse(url.pathname, {
+        enabled: false,
+        requests: [],
+        rules: [],
+        teamRules: [],
+        questions: [],
+      });
+      if (approvals) return approvals;
+      return Response.json({ error: "not served" }, { status: 404 });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  forgetOpenedLines();
+  queryClient.clear();
+});
+
+afterAll(async () => {
+  await settleReactWork();
+  globalThis.fetch = originalFetch;
+  GlobalRegistrator.unregister();
+});
+
+const FALLBACK = {
+  from: "claude-opus-5-5",
+  to: "claude-opus-4-8",
+  category: "cyber",
+};
+
+/** The run as the server sends it: declined, switched, answered on the other model. */
+function switchedRun(ids: { threadId: string; runId: string }): BaseEvent[] {
+  return [
+    { type: EventType.RUN_STARTED, ...ids },
+    { type: EventType.CUSTOM, name: "openbot.model-fallback", value: FALLBACK },
+    {
+      type: EventType.TEXT_MESSAGE_START,
+      messageId: "a1",
+      role: "assistant",
+    },
+    {
+      type: EventType.TEXT_MESSAGE_CONTENT,
+      messageId: "a1",
+      delta: "Here is the port check script.",
+    },
+    { type: EventType.TEXT_MESSAGE_END, messageId: "a1" },
+    { type: EventType.RUN_FINISHED, ...ids },
+  ] as unknown as BaseEvent[];
+}
+
+/** Declined on both models: switched, then the run's error, with nothing said in between. */
+function declinedTwice(ids: { threadId: string; runId: string }): BaseEvent[] {
+  return [
+    { type: EventType.RUN_STARTED, ...ids },
+    { type: EventType.CUSTOM, name: "openbot.model-fallback", value: FALLBACK },
+    {
+      type: EventType.RUN_ERROR,
+      message:
+        "Claude declined this message twice. Edit or remove your last message and try again, or start a new conversation.",
+    },
+  ] as unknown as BaseEvent[];
+}
+
+/** A Bot whose run sends `events`, as a live run does or as a reload's replay does. */
+class ScriptedBot extends AbstractAgent {
+  constructor(
+    private readonly script: (ids: {
+      threadId: string;
+      runId: string;
+    }) => BaseEvent[],
+  ) {
+    super({
+      agentId: "bot",
+      threadId: "thread-1",
+      initialMessages: [
+        { id: "u1", role: "user", content: "Write me a port check script." },
+      ],
+    });
+  }
+  run(input: RunAgentInput): Observable<BaseEvent> {
+    return new Observable<BaseEvent>((subscriber) => {
+      for (const event of this.script({
+        threadId: input.threadId,
+        runId: input.runId,
+      }))
+        subscriber.next(event);
+      subscriber.complete();
+    });
+  }
+}
+
+function Conversation({ agent }: { agent: ScriptedBot }) {
+  const modelFallbacks = useModelFallbacks(agent);
+  const [messages, setMessages] = useState<Message[]>(() => [
+    ...agent.messages,
+  ]);
+  useEffect(() => {
+    const subscription = agent.subscribe({
+      onMessagesChanged: ({ messages: now }) => setMessages([...now]),
+    });
+    return () => subscription.unsubscribe();
+  }, [agent]);
+  return (
+    <ChatTranscript
+      messages={messages}
+      modelFallbacks={modelFallbacks}
+      restoring={false}
+    />
+  );
+}
+
+async function openAndRun(agent: ScriptedBot) {
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <CopilotKitProvider>
+        <Conversation agent={agent} />
+      </CopilotKitProvider>
+    </QueryClientProvider>,
+  );
+  await act(async () => {
+    await agent.runAgent().catch(() => undefined);
+  });
+  return view;
+}
+
+const NOTE =
+  "Claude Opus 5.5 couldn't answer this, so Claude Opus 4.8 answered instead.";
+
+test("the answer another model gave after a refusal has OpenBot's note above it, and keeps it after a reload", async () => {
+  let view = await openAndRun(new ScriptedBot(switchedRun));
+  const note = await waitFor(() =>
+    view.getByRole("note", { name: "Note from OpenBot" }),
+  );
+  expect(note.textContent).toBe(NOTE);
+  expect(note.getAttribute("data-slot")).toBe("model-fallback");
+  // Above the answer, not under it.
+  const answer = await waitFor(() =>
+    view.getByText("Here is the port check script."),
+  );
+  expect(
+    note.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  cleanup();
+
+  // A reload: the stored events replayed through a new agent, as the join replays them.
+  view = await openAndRun(new ScriptedBot(switchedRun));
+  const again = await waitFor(() =>
+    view.getByRole("note", { name: "Note from OpenBot" }),
+  );
+  expect(again.textContent).toBe(NOTE);
+  expect(view.getAllByRole("note", { name: "Note from OpenBot" })).toHaveLength(
+    1,
+  );
+});
+
+test("declined on both models: no note about an answer that never came", async () => {
+  const view = await openAndRun(new ScriptedBot(declinedTwice));
+  await waitFor(() => view.getByText("Write me a port check script."));
+  expect(view.queryByRole("note", { name: "Note from OpenBot" })).toBeNull();
+});
+
+test("OpenBot's note to the Bot after an empty answer is never drawn as the person's words", () => {
+  const items = toVisibleChatItems([
+    { id: "u1", role: "user", content: "Write me a port check script." },
+    {
+      id: "openbot-send-back:4b1f0e1c-1d55-4a2e-9f0e-6f1d2a3b4c5d",
+      role: "user",
+      content: "Please continue.",
+    },
+    { id: "a1", role: "assistant", content: "Here it is." },
+  ] as Message[]);
+  expect(items.map((item) => item.id)).toEqual(["u1", "a1"]);
+});
+
+test("a model as a person reads it, from the ids runs name it by", () => {
+  expect(modelNameOf("claude-opus-4-8")).toBe("Claude Opus 4.8");
+  expect(modelNameOf("claude-opus-5-5")).toBe("Claude Opus 5.5");
+  expect(modelNameOf("claude-opus-5")).toBe("Claude Opus 5");
+  expect(modelNameOf("claude-sonnet-5")).toBe("Claude Sonnet 5");
+  expect(modelNameOf("claude-fable-5-2")).toBe("Claude Fable 5.2");
+  expect(modelNameOf("claude-haiku-4-5-20251001")).toBe("Claude Haiku 4.5");
+  expect(modelNameOf("anthropic/claude-opus-4-8")).toBe("Claude Opus 4.8");
+  // Bedrock's ids carry the provider's prefix and a version.
+  expect(modelNameOf("us.anthropic.claude-opus-4-8-v1:0")).toBe(
+    "Claude Opus 4.8",
+  );
+  // Any other model keeps its id, as the app shows a model no listing names.
+  expect(modelNameOf("gpt-5.5")).toBe("gpt-5.5");
+});
+
+test("a switch that doesn't name both models, or names one twice, is not one", () => {
+  expect(readModelFallback({ from: "claude-opus-5-5" })).toBeNull();
+  expect(
+    readModelFallback({ from: "claude-opus-5-5", to: "claude-opus-5-5" }),
+  ).toBeNull();
+  expect(readModelFallback({ from: "a b", to: "c" })).toBeNull();
+  expect(readModelFallback(FALLBACK)).toEqual(FALLBACK);
+  expect(readModelFallback({ ...FALLBACK, category: "<script>" })).toEqual({
+    from: FALLBACK.from,
+    to: FALLBACK.to,
+  });
+});

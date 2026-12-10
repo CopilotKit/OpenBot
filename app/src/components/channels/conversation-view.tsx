@@ -51,6 +51,7 @@ import {
   onTurnFinishedAway,
   turnsGoingAway,
 } from "@/lib/channels/turns-finished-away";
+import type { ModelFallback } from "@/lib/copilot/model-fallback";
 import type { Retrying } from "@/lib/copilot/reconnecting";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import type { Failure } from "@/lib/load-failure";
@@ -87,6 +88,7 @@ export function ConversationView({
   onDismissStopped,
   working,
   reconnecting = null,
+  modelFallbacks,
   stoppable,
   queueWhileBusy = false,
   queueKey,
@@ -174,6 +176,8 @@ export function ConversationView({
   working?: ReactNode;
   /** The Bot is waiting to ask its model again; see the transcript's `reconnecting`. */
   reconnecting?: Retrying | null;
+  /** Answers given on another model after a refusal; see the transcript's `modelFallbacks`. */
+  modelFallbacks?: ReadonlyMap<string, ModelFallback>;
   /**
    * There is a run for Stop to abort, which is a narrower fact than `pending` and is the honest one
    * to draw a Stop button from. Defaults to `pending` for a caller with no gap between the two.
@@ -953,6 +957,7 @@ export function ConversationView({
           {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
           working={working}
           reconnecting={reconnecting}
+          {...(modelFallbacks ? { modelFallbacks } : {})}
         />
       </div>
       {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}

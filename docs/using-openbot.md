@@ -66,6 +66,24 @@ To carry on, reply in the conversation: say what to try differently, or ask the 
 reply starts a new turn. A routine or a task that nobody is watching also stops after 100 steps; see
 [Routines, "A run that stops by itself"](routines.md#a-run-that-stops-by-itself).
 
+## When the model declines to answer
+
+A model's safety checks sometimes decline a message, even an ordinary one: Claude's flag some
+cybersecurity and biology work, and OpenAI's and Gemini's have filters of their own. OpenBot handles
+this the same way for every Bot, built in or connected.
+
+- OpenBot drops the part of the answer the model wrote before it declined, so it never stays in the
+  conversation and makes the next turn decline too.
+- It tries your message once more by itself. Where the model's provider recommends another model
+  for that kind of request (Anthropic does for Claude), it tries that model, and a note above the
+  answer says so: "Claude Opus 5.5 couldn't answer this, so Claude Opus 4.8 answered instead."
+- If the second try declines too, the turn ends with a notice saying why, in the provider's own
+  words where it gave any. Edit or remove your last message and try again, or start a new
+  conversation.
+
+A Bot that ends its turn with nothing at all to say is asked once to carry on. If it says nothing
+again, the turn ends with a notice that says so.
+
 ## Open the canvas again
 
 When a Bot draws in the canvas, the conversation's header gets a canvas button beside the

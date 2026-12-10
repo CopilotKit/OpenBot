@@ -39,6 +39,7 @@ export interface CheckIn {
    * @nullable
    */
   lastRunAt: string | null;
+  /** How its last run went. stopped is a run OpenBot ended before the Bot finished looking (`lastRun.stopReason` says why, `lastError` in words); it is not a success. An app reads a value it doesn't know as nothing to say. */
   lastStatus: string;
   /**
    * What stopped its last run, or null.

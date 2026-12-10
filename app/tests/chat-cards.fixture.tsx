@@ -13,9 +13,9 @@ import {
 import { createRoot } from "react-dom/client";
 import { AppAccessCard } from "@/components/channels/app-access-card";
 import { TranscriptAttachments } from "@/components/channels/chat-transcript";
-import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import { GALLERY as CARDS } from "@/components/gallery/cards";
 import { GALLERY as CHARTS } from "@/components/gallery/charts";
+import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import { TaskCard } from "@/components/tasks/task-thread";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { authKeys } from "@/lib/auth/queries";
@@ -31,7 +31,7 @@ import { botPath, botResponse } from "./bots-api";
 /**
  * The cards a conversation draws, on a page of their own for chat-cards.test.tsx to bundle and load
  * in a browser, in the transcript's column: three a Bot draws (progress, figures, a record), the
- * starter tasks above the box, a task the Bot started in each of three states, an app to connect
+ * starter tasks above the box, a task the Bot started in each of four states, an app to connect
  * and one that is ready, and the files a person sent. The server is this page: every read is answered at
  * the API's address and in its shape. `?theme=dark` draws it dark.
  */
@@ -99,6 +99,13 @@ const TASKS: Record<string, ReturnType<typeof task>> = {
     title: "Show the component gallery",
     status: "ready_for_review",
     lastActivityAt: ago(60),
+  }),
+  // One OpenBot stopped before its Bot finished: paused, its badge says why.
+  stopped: task("stopped", {
+    title: "Sort this week's receipts",
+    status: "stopped",
+    stopReason: "step_limit",
+    lastActivityAt: ago(120),
   }),
 };
 

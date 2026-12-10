@@ -146,6 +146,10 @@ import type { CardPlace } from "@/lib/copilot/carry-on";
 import { foreignCodingCall } from "@/lib/copilot/coding-calls";
 import { onReadBack, readBackCount } from "@/lib/copilot/live-window";
 import {
+  type ModelFallback,
+  modelFallbackLine,
+} from "@/lib/copilot/model-fallback";
+import {
   type Retrying,
   retryingAnnouncement,
   useRetryingLine,
@@ -376,7 +380,14 @@ type ChatTranscriptProps = {
    * last. `null` or absent: it isn't waiting.
    */
   reconnecting?: Retrying | null;
+  /**
+   * Turns the model declined that the Bot answered on another model instead (`useModelFallbacks`),
+   * by the ids of what it said after the switch: a notice says so above the first of them.
+   */
+  modelFallbacks?: ReadonlyMap<string, ModelFallback>;
 };
+
+const NO_FALLBACKS: ReadonlyMap<string, ModelFallback> = new Map();
 
 /** One shared empty array, so a screen without a queue does not hand down a new one per render. */
 /** A long conversation's older messages, read a page at a time as the person scrolls back. */
@@ -822,6 +833,39 @@ function RunGuardNotice({ text }: { text: string }) {
       <ItemContent className="min-w-0">
         <ItemDescription className="line-clamp-none text-foreground text-sm">
           {text}
+        </ItemDescription>
+      </ItemContent>
+    </Item>
+  );
+}
+
+/**
+ * OpenBot's note above an answer the Bot gave on another model, because the model it runs on
+ * declined the turn (`lib/copilot/model-fallback.ts`): "Claude Opus 5.5 couldn't answer this, so
+ * Claude Opus 4.8 answered instead." Claude Code shows the same notice in its transcript when it
+ * switches a declined request to Anthropic's recommended fallback model
+ * (https://code.claude.com/docs/en/model-config#automatic-model-fallback).
+ *
+ * The app's notice, as `RunGuardNotice` draws it: one outlined row, its icon in the media tile, the
+ * sentence in the foreground. Muted ink, not a warning: nothing failed, and the answer is below it.
+ */
+function ModelFallbackNotice({ fallback }: { fallback: ModelFallback }) {
+  return (
+    <Item
+      aria-label="Note from OpenBot"
+      className="w-full bg-card"
+      data-slot="model-fallback"
+      data-testid="model-fallback-notice"
+      role="note"
+      size="sm"
+      variant="outline"
+    >
+      <ItemMedia variant="icon">
+        <IconArrowsExchange className="text-muted-foreground" />
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemDescription className="line-clamp-none text-foreground text-sm">
+          {modelFallbackLine(fallback)}
         </ItemDescription>
       </ItemContent>
     </Item>
@@ -3386,6 +3430,7 @@ export function ChatTranscript({
   onDismissStopped,
   working,
   reconnecting = null,
+  modelFallbacks = NO_FALLBACKS,
 }: ChatTranscriptProps) {
   // Drawn again when a step's result cut short here has been read back whole (`live-window.ts`).
   useSyncExternalStore(onReadBack, readBackCount);
@@ -3990,7 +4035,52 @@ export function ChatTranscript({
     ? undefined
     : items.findLast((item) => refusedUnder.has(item.id))?.id;
 
-  const rowContent = (item: TranscriptItem, index: number, expanded = false) =>
+  /*
+   * Where each model switch is said: above the first row that came after it, a turn's words or its
+   * first call. One notice per switch, though its ids name both a message and the calls in it.
+   */
+  const fallbackAbove = new Map<string, ModelFallback>();
+  if (modelFallbacks.size > 0) {
+    const placed = new Set<ModelFallback>();
+    const said = (id: string | undefined) =>
+      id === undefined ? undefined : modelFallbacks.get(id);
+    for (const item of items) {
+      const step =
+        item.kind === "tools"
+          ? item.steps[0]
+          : item.kind === "tool"
+            ? item
+            : undefined;
+      const fallback =
+        item.kind === "text" && item.role === "assistant"
+          ? said(item.id)
+          : step
+            ? (said(step.toolCall.id) ?? said(step.messageId))
+            : undefined;
+      if (!fallback || placed.has(fallback)) continue;
+      placed.add(fallback);
+      fallbackAbove.set(item.id, fallback);
+    }
+  }
+
+  const rowContent = (
+    item: TranscriptItem,
+    index: number,
+    expanded = false,
+  ) => {
+    const fallback = fallbackAbove.get(item.id);
+    const body = rowBody(item, index, expanded);
+    return fallback ? (
+      <div className="flex w-full flex-col gap-3">
+        <ModelFallbackNotice fallback={fallback} />
+        {body}
+      </div>
+    ) : (
+      body
+    );
+  };
+
+  const rowBody = (item: TranscriptItem, index: number, expanded = false) =>
     item.kind === "tools" || item.kind === "tool" ? (
       <SpeakerIndent
         speaker={

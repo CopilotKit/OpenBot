@@ -2,16 +2,17 @@ import { useQuery } from "@tanstack/react-query";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SHARING_TAG, useBotSharing } from "@/lib/agents/sharing";
 import { shownSubtitle } from "@/lib/agents/subtitle";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 
 /**
- * The top of a conversation with one Bot: its orb, its name, what it does, and who can see it.
+ * The top of a conversation with one Bot: its orb, its name, what it does, and who can use it.
  *
- * Drawn from the Bot's profile, with visibility shown only in the team edition. It is the first
- * thing in the transcript's scroll content and scrolls away with it. As the design's chat draws
- * it: a 64px orb beside the name and two lines of what it does, with no card and no halo (Home's
- * field is the app's one decoration, docs/app-guidelines.md).
+ * Drawn from the Bot's profile, with who can use it (`useBotSharing`) shown only in the team edition.
+ * It is the first thing in the transcript's scroll content and scrolls away with it. As the design's
+ * chat draws it: a 64px orb beside the name and two lines of what it does, with no card and no halo
+ * (Home's field is the app's one decoration, docs/app-guidelines.md).
  */
 export function ConversationIntro({
   agent,
@@ -27,6 +28,7 @@ export function ConversationIntro({
 }) {
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
+  const sharing = useBotSharing(agent);
   const about = [
     agent.title && shownSubtitle(agent.title),
     agent.roleDescription,
@@ -54,11 +56,14 @@ export function ConversationIntro({
             {about}
           </p>
         ) : null}
-        {personal ? null : (
-          <Badge className="mt-2" variant="secondary">
-            {agent.visibility === "public" ? "Public" : "Private"}
+        {personal ? null : sharing ? (
+          <Badge className="mt-2" data-sharing={sharing} variant="secondary">
+            {SHARING_TAG[sharing]}
           </Badge>
-        )}
+        ) : sharing === undefined ? (
+          // Who can use it waits for the Team Bots list: never "Private" on a published Bot.
+          <Skeleton className="mt-2 h-5 w-16 rounded-full" />
+        ) : null}
       </div>
     </div>
   );

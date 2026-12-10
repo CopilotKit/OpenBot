@@ -232,7 +232,7 @@ describe.skipIf(!asked)("The cards in a conversation", () => {
           const label = one("li span", progress);
 
           const needs = one('[data-slot="task-card"]', part("task-needs"));
-          const tile = needs.querySelector("span[aria-hidden]") as HTMLElement;
+          const tile = one('[data-slot="task-state-icon"]', needs);
           const goTo = [...needs.querySelectorAll("a")].find((link) =>
             link.textContent?.includes("Go to thread"),
           );

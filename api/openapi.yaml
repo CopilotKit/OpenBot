@@ -22447,7 +22447,7 @@ paths:
         - Sign-in requests
       operationId: listSignInRequests
       summary: List a person's open sign-in requests
-      description: 'Return one page of the sign-in requests a person''s Bots are waiting on: the ones still open (pending, code_required or taken_over) and not yet expired, newest first. Never a credential. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the sign-in requests a person''s Bots are waiting on: the ones still open (pending, code_required, approval_required or taken_over) and not yet expired, newest first. Never a credential. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -22708,6 +22708,65 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/check:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/SignInRequestId'
+    post:
+      tags:
+        - Sign-in requests
+      operationId: checkSignIn
+      summary: Look again at a sign-in waiting on the person
+      description: 'Once the request is approval_required, read the Bot''s page again: after the person approved the sign-in on their phone or opened the link the site emailed, the request moves on to signed_in, or to code_required if the site now asks for a code. With link, that link is opened in the Bot''s browser first, only when it is on the site being signed in to. Still waiting leaves the request as it is.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - sign-in-requests:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckSignInRequest'
+            examples:
+              example:
+                value:
+                  link: https://www.example.com/checkpoint/verify?token=abc
+      responses:
+        '200':
+          description: The request as this left it.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInRequestEnvelope'
+              examples:
+                example:
+                  $ref: '#/components/examples/SignInRequestExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SignInForbidden'
+        '404':
+          $ref: '#/components/responses/SignInRequestNotFound'
+        '409':
+          $ref: '#/components/responses/SignInRequestConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/use-saved:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -22777,7 +22836,7 @@ paths:
         - Sign-in requests
       operationId: takeOverSignIn
       summary: Sign in by hand instead
-      description: Hand the person the Bot's browser so they sign in themselves, from a request that is pending or waiting on a verification code. The request becomes taken_over and names the control request that hands the browser over.
+      description: Hand the person the Bot's browser so they sign in themselves, from a request that is pending, waiting on a verification code, or waiting on the person's approval. The request becomes taken_over and names the control request that hands the browser over.
       security:
         - webSession: []
         - appOAuth:
@@ -35621,6 +35680,22 @@ components:
         botBrowserSignIns:
           type: boolean
           description: Whether this OpenBot lists the sites a person signed a Bot's browser in to, and signs it out of one (listBotBrowserSignIns, signOutOfBotBrowserSite). Absent from a server older than it, where neither is offered.
+        goalEventSources:
+          type: array
+          description: 'The event sources whose events this OpenBot matches to a goal''s subscriptions: what a screen may offer under "When something happens". Events from any other source reach a goal only through a trigger registered on it (createGoalTrigger), or not at all, so a subscription to one never wakes the goal. Absent from a server older than it, where only github is matched.'
+          items:
+            type: string
+            x-extensible-enum:
+              - manual
+              - slack
+              - github
+              - schedule
+              - connector
+              - webhook
+              - linear
+              - sentry
+              - pagerduty
+              - email
         computerStepsByReference:
           type: boolean
           description: 'Whether a computer step (runComputerStep) may be sent by reference: its run, its call and the call''s arguments, without the conversation, which the server reads from what it kept of the run. Absent or false, send the whole conversation, as an OpenBot from before this answers any other body with VALIDATION_ERROR.'
@@ -35885,7 +35960,7 @@ components:
           description: True locks the organization's apps down, false opens them (AppsSetting).
         takeBackWhatOpenGave:
           type: boolean
-          description: 'Sent with lockedDown true: also take back what OpenBot gave Bots by itself while the organization was open, which is a person''s connected apps on their own Bots and the apps that need no sign-in on every Bot. What an administrator or a Bot''s owner gave by hand stays. Recorded on the audit trail. Ignored with lockedDown false: open apps would give it all again.'
+          description: 'Sent with lockedDown true: also take back what OpenBot gave Bots by itself while the organization was open, which is a person''s connected apps on their own Bots and the apps that need no sign-in on every Bot. What an administrator or a Bot''s owner gave by hand stays, and so does every action left on a Bot whose actions on an app they changed by hand, such as through batchUpdateBotGrants. Recorded on the audit trail. Ignored with lockedDown false: open apps would give it all again.'
     InactiveComputersStopped:
       type: object
       required:
@@ -38772,6 +38847,7 @@ components:
         - resolved
         - failed
         - ready_for_review
+        - stopped
       description: A status listTasks is asked for, one of the values TaskStatus answers.
     TaskStatus:
       type: string
@@ -38781,7 +38857,15 @@ components:
         - resolved
         - failed
         - ready_for_review
-      description: 'Where a task stands: waiting on the person, being worked on, marked done, failed, or finished and ready to read.'
+        - stopped
+      description: 'Where a task stands: waiting on the person, being worked on, marked done, failed, finished and ready to read, or stopped by OpenBot before its Bot finished (`stopReason` says why; a reply in its conversation carries it on). An app reads a value it doesn''t know as nothing to say.'
+    RunStopReason:
+      type: string
+      x-extensible-enum:
+        - step_limit
+        - repeating
+        - no_progress
+      description: 'Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot''s last steps kept turning up nothing new. An app reads a value it doesn''t know as stopped for a reason it can''t name.'
     TaskSteer:
       type: object
       description: What the person told a task directly in its conversation, as its card says it in the conversation that started the task.
@@ -38885,11 +38969,16 @@ components:
           description: The conversation a delegated task was asked for in, where its result is said.
         status:
           $ref: '#/components/schemas/TaskStatus'
+        stopReason:
+          oneOf:
+            - $ref: '#/components/schemas/RunStopReason'
+            - type: 'null'
+          description: Why OpenBot stopped its turn, while its status is stopped. Null otherwise, and absent from a server that predates it.
         failure:
           type:
             - string
             - 'null'
-          description: Why its turn could not finish, while it is failed.
+          description: Why its turn could not finish, while it is failed, or why OpenBot stopped it, in one sentence for the person, while it is stopped.
         failedAt:
           type:
             - string
@@ -41482,7 +41571,7 @@ components:
           x-extensible-enum:
             - owner
             - own
-          description: 'On this Bot shared with teammates, whose account a teammate''s use of the app goes out on: owner, the Bot owner''s own account (an administrator gave this Bot the app and the owner has connected it), or own, each teammate''s own account, asked first. Null where the app doesn''t use a person''s own account. Answered whether or not the Bot is shared yet, so its owner can see it before sharing. Absent from servers before this field: read absent as unknown and say nothing. A later OpenBot may add values; read one you don''t know as unknown.'
+          description: 'On this Bot shared with teammates, whose account a teammate''s use of the app goes out on. own: each teammate''s own account, asked first, which is what servers from 1.2.15 answer for every app on a person''s own account. owner: the Bot owner''s own account, kept for older servers, which answered it where an administrator gave the Bot the app and its owner had connected it; current servers never answer it. Null where the app doesn''t use a person''s own account. Answered whether or not the Bot is shared yet, so its owner can see it before sharing. Absent from servers before this field: read absent as unknown and say nothing. A later OpenBot may add values; read one you don''t know as unknown.'
         needsConnect:
           type: boolean
           description: When state is owner_grantable, giving the app starts with connecting the person's own account. False otherwise.
@@ -42918,7 +43007,13 @@ components:
             - failed
             - skipped
             - waiting
-          description: How it ended, or null while it is still open. Only failed is a failure.
+            - stopped
+          description: How it ended, or null while it is still open. Only failed is a failure. stopped is a run OpenBot ended before the Bot finished (`stopReason` says why); it is not a success. An app reads a value it doesn't know as nothing to say.
+        stopReason:
+          oneOf:
+            - $ref: '#/components/schemas/RunStopReason'
+            - type: 'null'
+          description: Why OpenBot stopped it, while `status` is stopped. Null otherwise, and absent from a server that predates it.
         at:
           type:
             - string
@@ -43290,7 +43385,8 @@ components:
             - failed
             - skipped
             - waiting
-          description: running until it ends; waiting while it waits on the person, for an approval or an answer.
+            - stopped
+          description: running until it ends; waiting while it waits on the person, for an approval or an answer. stopped is a run OpenBot ended before the Bot finished, at the step limit of a run nobody watches or because the Bot kept repeating itself (`stopReason`); what the Bot got done is in the conversation, and a reply there carries it on. It is not a success. An app reads a value it doesn't know as nothing to say, and shows `error`.
         startedAt:
           type: string
           format: date-time
@@ -43305,7 +43401,12 @@ components:
           type:
             - string
             - 'null'
-          description: Why it failed or was skipped, or null.
+          description: Why it failed, was skipped or was stopped, in one sentence for the person, or null.
+        stopReason:
+          oneOf:
+            - $ref: '#/components/schemas/RunStopReason'
+            - type: 'null'
+          description: Why OpenBot stopped it, while `status` is stopped. Null otherwise, and absent from a server that predates it.
         source:
           type: string
           enum:
@@ -43362,7 +43463,7 @@ components:
             - raised
             - failed
             - skipped
-          description: quiet found nothing; raised opened at least one item; skipped never looked.
+          description: quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).
         trigger:
           type: string
           enum:
@@ -43373,11 +43474,16 @@ components:
           oneOf:
             - $ref: '#/components/schemas/CheckInSkipReason'
             - type: 'null'
+        stopReason:
+          oneOf:
+            - $ref: '#/components/schemas/RunStopReason'
+            - type: 'null'
+          description: Why OpenBot stopped it before the Bot finished looking, or null when it was not stopped. A stopped check-in could not finish, so its outcome is failed, `why` says in words that OpenBot stopped it, and `itemsRaised` counts what it raised before it stopped; an app that reads this shows it as stopped, not as a failure. Absent from a server that predates it.
         why:
           type:
             - string
             - 'null'
-          description: One sentence on why it was skipped or could not finish, or null.
+          description: One sentence on why it was skipped, could not finish or was stopped, or null.
         itemsRaised:
           type: integer
           minimum: 0
@@ -43460,6 +43566,8 @@ components:
             - running
             - succeeded
             - error
+            - stopped
+          description: How its last run went. stopped is a run OpenBot ended before the Bot finished looking (`lastRun.stopReason` says why, `lastError` in words); it is not a success. An app reads a value it doesn't know as nothing to say.
         lastError:
           type:
             - string
@@ -44069,7 +44177,7 @@ components:
     GoalSubscription:
       type: object
       additionalProperties: false
-      description: A kind of event that wakes the goal.
+      description: A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.
       required:
         - source
         - eventType
@@ -44325,6 +44433,8 @@ components:
             - succeeded
             - failed
             - skipped
+            - stopped
+          description: stopped is a run OpenBot ended before the Bot finished (`stopReason` says why, `error` in words); it is not a success. An app reads a value it doesn't know as nothing to say, and shows `error`.
         replyText:
           type:
             - string
@@ -44334,7 +44444,12 @@ components:
           type:
             - string
             - 'null'
-          description: Why it failed or was skipped, or null.
+          description: Why it failed, was skipped or was stopped, in one sentence for the person, or null.
+        stopReason:
+          oneOf:
+            - $ref: '#/components/schemas/RunStopReason'
+            - type: 'null'
+          description: Why OpenBot stopped it, while `status` is stopped. Null otherwise, and absent from a server that predates it.
         waiting:
           oneOf:
             - type: object
@@ -50965,12 +51080,36 @@ components:
         - pending
         - filling
         - code_required
+        - approval_required
         - taken_over
         - signed_in
         - failed
         - cancelled
         - expired
-      description: 'Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. signed_in, failed, cancelled and expired are final.'
+      description: 'Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. approval_required: the site took the password and waits for the person to act outside the Bot''s browser, by opening a link it emailed or approving the sign-in on their phone (challenge says which). signed_in, failed, cancelled and expired are final.'
+    SignInChallenge:
+      type: object
+      description: The extra step a site asked for after the password, read from the page itself. Never a code or a link.
+      required:
+        - kind
+        - channel
+      properties:
+        kind:
+          type: string
+          x-extensible-enum:
+            - code
+            - link
+            - approve
+          description: 'code: a one-time code to type. link: a sign-in link sent by email, to open. approve: a request to approve on another device.'
+        channel:
+          type:
+            - string
+            - 'null'
+          x-extensible-enum:
+            - email
+            - sms
+            - app
+          description: 'Where the site sent it, when the page says: email, a text message (sms), or an authenticator or the site''s own app (app).'
     SignInRequest:
       type: object
       description: A Bot's request to be signed in to a website, as the private form shows it. Never a credential.
@@ -51071,6 +51210,11 @@ components:
         passwordManager:
           type: boolean
           description: Whether the person may save a login and use a saved one.
+        challenge:
+          description: While code_required or approval_required, the step the site asked for. Null otherwise, and absent from a server older than this.
+          oneOf:
+            - $ref: '#/components/schemas/SignInChallenge'
+            - type: 'null'
     SignInRequestPage:
       type: object
       required:
@@ -51155,6 +51299,16 @@ components:
           maxLength: 64
           writeOnly: true
           description: The verification code the site sent. Good once, and never saved.
+    CheckSignInRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        link:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          writeOnly: true
+          description: The sign-in link the site emailed, to open in the Bot's browser. Only a link on the site being signed in to is opened. Never saved.
     UseSavedLoginRequest:
       type: object
       additionalProperties: false
@@ -71378,6 +71532,7 @@ components:
             - id: 7b1d6f0e-3c2a-4b5d-8e9f-0a1b2c3d4e5f
               username: sam@example.com
           passwordManager: true
+          challenge: null
     SavedLoginPageLast:
       summary: One saved login.
       value:
