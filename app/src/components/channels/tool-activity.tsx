@@ -610,22 +610,40 @@ function appDetail(detail: string, appId: string, appName: AppName): string {
  * EACH STEP READ ONCE FOR AS LONG AS IT STAYS THE SAME. Every draw of a turn's line reads every step
  * of it (`WorkLine`), and a turn of 1,700 steps was read again in full at every event, its results
  * decoded and its tools named each time (the nightly soak's sampling profile). A step is read again
- * only when its call, its result, or what it is read with changes. Kept by call id, the oldest let
- * go first past {@link DETAILS_KEPT}.
+ * only when its call, its result, or what it is read with changes. Kept by call id for each way of
+ * reading it (the folder names, the app names, whether its turn is going), so the line and the rows
+ * that read the same step differently never put each other's out. The oldest let go first past
+ * {@link DETAILS_KEPT}.
  */
-const detailsKept = new Map<
-  string,
-  {
-    name: string;
-    args: string;
-    result: string | undefined;
-    folders: FolderNames;
-    live: boolean;
-    appName: AppName;
-    details: StepDetails;
-  }
+type KeptDetails = {
+  name: string;
+  args: string;
+  result: string | undefined;
+  details: StepDetails;
+};
+const detailsKept = new WeakMap<
+  FolderNames,
+  WeakMap<AppName, Map<string, KeptDetails>>
 >();
 const DETAILS_KEPT = 8_192;
+
+/** The steps read with these folder and app names, by whether their turn is going and their call. */
+function keptFor(
+  folders: FolderNames,
+  appName: AppName,
+): Map<string, KeptDetails> {
+  let byApps = detailsKept.get(folders);
+  if (!byApps) {
+    byApps = new WeakMap();
+    detailsKept.set(folders, byApps);
+  }
+  let kept = byApps.get(appName);
+  if (!kept) {
+    kept = new Map();
+    byApps.set(appName, kept);
+  }
+  return kept;
+}
 
 function detailsOf(
   step: ToolItem,
@@ -633,33 +651,24 @@ function detailsOf(
   live = true,
   appName: AppName = connectorName,
 ): StepDetails {
-  const known = detailsKept.get(step.id);
+  const kept = keptFor(folders, appName);
+  const key = `${live ? "live" : "over"}\u0000${step.id}`;
+  const known = kept.get(key);
   const { name, arguments: args } = step.toolCall.function;
   if (
     known &&
     known.name === name &&
     known.args === args &&
-    known.result === step.result &&
-    known.folders === folders &&
-    known.live === live &&
-    known.appName === appName
+    known.result === step.result
   )
     return known.details;
   const details = readDetails(step, folders, live, appName);
-  detailsKept.delete(step.id);
-  if (detailsKept.size >= DETAILS_KEPT) {
-    const oldest = detailsKept.keys().next().value;
-    if (oldest !== undefined) detailsKept.delete(oldest);
+  kept.delete(key);
+  if (kept.size >= DETAILS_KEPT) {
+    const oldest = kept.keys().next().value;
+    if (oldest !== undefined) kept.delete(oldest);
   }
-  detailsKept.set(step.id, {
-    name,
-    args,
-    result: step.result,
-    folders,
-    live,
-    appName,
-    details,
-  });
+  kept.set(key, { name, args, result: step.result, details });
   return details;
 }
 
