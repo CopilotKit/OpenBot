@@ -462,7 +462,8 @@ describe.skipIf(!asked)("Bots on the strip", () => {
           .filter({
             has: page.getByRole("heading", { name: "Yours", exact: true }),
           })
-          .locator('[data-slot="item-title"]');
+          // Each Bot is a card, a link to its page; its name is the card's title.
+          .locator('a[href^="/bots/"] [title]');
         await botsPageSection(page, "Yours").waitFor();
         // Newest first: Research Bot was made after Notes Bot.
         expect(await yours.allTextContents()).toEqual([
@@ -501,7 +502,7 @@ describe.skipIf(!asked)("Bots on the strip", () => {
                   (heading) => heading.textContent === "Yours",
                 ),
               )
-              ?.querySelector('[data-slot="item-title"]')?.textContent ===
+              ?.querySelector('a[href^="/bots/"] [title]')?.textContent ===
             "Expense Review",
           undefined,
           { timeout: 1_500 },
