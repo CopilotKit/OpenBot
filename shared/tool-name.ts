@@ -1677,6 +1677,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     running: "Reading what your Bots found",
     done: "Read what your Bots found",
   },
+  // What is under way for the person: tasks finished, failed or stalled, approvals waiting, failed runs
+  // and broken app connections (`openbot_read_in_flight`, offered where the tool above is).
+  openbot_read_in_flight: {
+    running: "Reading what's under way",
+    done: "Read what's under way",
+  },
   [DELEGATE_TOOL]: { running: "Starting a task", done: "Started a task" },
   [FOLLOW_UP_TOOL]: {
     running: "Telling a task more",

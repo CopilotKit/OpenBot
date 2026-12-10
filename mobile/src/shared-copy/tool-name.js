@@ -5905,6 +5905,10 @@ var OWN_TOOLS = {
     running: "Reading what your Bots found",
     done: "Read what your Bots found"
   },
+  openbot_read_in_flight: {
+    running: "Reading what's under way",
+    done: "Read what's under way"
+  },
   [DELEGATE_TOOL]: { running: "Starting a task", done: "Started a task" },
   [FOLLOW_UP_TOOL]: {
     running: "Telling a task more",
