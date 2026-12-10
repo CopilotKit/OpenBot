@@ -832,6 +832,7 @@ jobs:
             app/tests/chunk-recovery.test.tsx
             app/tests/command-card-layout.test.tsx
             app/tests/component-bots-layout.test.tsx
+            app/tests/composer-add-files-browser.test.tsx
             app/tests/composer-dictate-again.test.tsx
             app/tests/composer-dictation-caret.test.tsx
             app/tests/composer-dictation-language.test.tsx
