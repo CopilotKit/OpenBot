@@ -23,7 +23,6 @@ import { useSidebar } from "@/components/ui/sidebar";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { desktopConnectionQueryOptions } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
-import { appConfig } from "@/lib/generated/application-config";
 import { formatHotkey, getHotkey, hotkeyCombos } from "@/lib/hotkeys/hotkeys";
 import {
   isNavigationLink,
@@ -36,6 +35,7 @@ import {
 } from "@/lib/organizations/queries";
 import {
   CONVERSATIONS,
+  HOME,
   type SectionId,
   sectionHasPanel,
   useOpenSection,
@@ -62,29 +62,36 @@ const STRIP_NAMES: Partial<Record<string, string>> = {
   [CONVERSATIONS]: "Chats",
 };
 
-/** OpenBot's orb at the top of the strip. It goes home, as the product's name did. */
+/**
+ * OpenBot's orb, first on the strip, named Home. It goes home, as the product's name did, and home is
+ * a section like the others, with a panel: on home the orb is drawn open, as a section's icon is, and
+ * Home's panel is beside the strip. It presses as Bots' icon does: away from home it goes there with
+ * the panel beside it, and on home it brings Home's panel back over another section's, or hides it
+ * and shows it again.
+ */
 function HomeOrb() {
   return (
-    <Link
-      aria-label={appConfig.brand.productName}
-      className="flex size-9 items-center justify-center rounded-full outline-hidden ring-sidebar-ring focus-visible:ring-2"
+    <PanelItem
+      id={HOME}
+      label="Home"
+      mark={
+        <span aria-hidden="true">
+          <AgentOrb size="28px" />
+        </span>
+      }
       to="/"
-    >
-      <div aria-hidden="true">
-        <AgentOrb size="28px" />
-      </div>
-    </Link>
+    />
   );
 }
 
 /**
- * A section with a panel (Conversations, Bots). Conversations' icon opens its panel without leaving
- * the page. A section with a page of its own (Bots, `to`) opens that page with its panel beside it,
- * as Claude's Projects and ChatGPT's GPTs open their full page while the sidebar keeps the short
- * list: the Bots page is the one place that says which Bots are yours, shared with you or included
- * with OpenBot, and the strip was the main menu's only way there that was missing. On the section
- * that is already open, on its own page, with its panel showing, the icon hides the panel, and
- * shows it again.
+ * A section with a panel (Home, Conversations, Bots). Conversations' icon opens its panel without
+ * leaving the page. A section with a page of its own (Home, Bots, `to`) opens that page with its
+ * panel beside it, as Claude's Projects and ChatGPT's GPTs open their full page while the sidebar
+ * keeps the short list: the Bots page is the one place that says which Bots are yours, shared with
+ * you or included with OpenBot, and the strip was the main menu's only way there that was missing. On
+ * the section that is already open, on its own page, with its panel showing, the icon hides the
+ * panel, and shows it again.
  *
  * In a narrow window the sheet holds the strip and the panel together: Conversations switches the
  * panel and the sheet stays; Bots is a link, so the sheet closes on the page it opens, as it does for
@@ -94,12 +101,15 @@ function PanelItem({
   id,
   label,
   icon,
+  mark,
   end,
   to,
 }: {
   id: SectionId;
   label: string;
-  icon: Icon;
+  icon?: Icon;
+  /** Drawn in place of an icon: Home's orb. */
+  mark?: ReactNode;
   end?: ReactNode;
   to?: string;
 }) {
@@ -119,6 +129,7 @@ function PanelItem({
       end={end}
       icon={icon}
       label={label}
+      mark={mark}
       onClick={() => {
         // A narrow window's sheet shows the strip and the panel together: nothing to fold.
         if (!isMobile) setOpen(current && !away ? !open : true);
@@ -310,10 +321,10 @@ function StripAccount() {
 }
 
 /**
- * The app's strip: the orb, Conversations, the main menu's destinations in the shared list's order
- * (`lib/navigation.ts`), and the account at the foot, with the release the server runs under it on
- * OpenBot Cloud. Conversations switches the panel and leaves the page alone; Bots opens its page with
- * its panel beside it; any other opens its page.
+ * The app's strip: Home (the orb), Conversations, the main menu's destinations in the shared list's
+ * order (`lib/navigation.ts`), and the account at the foot, with the release the server runs under it
+ * on OpenBot Cloud. Home opens home with its panel beside it; Conversations switches the panel and
+ * leaves the page alone; Bots opens its page with its panel beside it; any other opens its page.
  */
 export function SectionStrip() {
   const navigation = useNavigationItems();
@@ -325,8 +336,8 @@ export function SectionStrip() {
           <StripVersion />
         </>
       }
-      header={<HomeOrb />}
     >
+      <HomeOrb />
       <PanelItem
         icon={IconMessages}
         id={CONVERSATIONS}
