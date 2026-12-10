@@ -77,7 +77,8 @@ const GROWTH_BYTES = 40 * 1024 ** 2;
  * Every event a step sends (its call, arguments, end and result) has the SDK copy the conversation
  * the agent holds, so a step costs what that conversation weighs, several times over, and drawing
  * the transcript read every step's result again. With the older results cut short, about 20 MiB a
- * step over an eighth of the turn. Holding every result whole, an eighth of the soak's turn (10 meetings of
+ * step over an eighth of the turn and 50 over the whole of it on CI's runners (each kept opening
+ * 600 characters). Holding every result whole, 158 to 160 MiB a step over the whole turn, and an eighth of the soak's turn (10 meetings of
  * 20 parts) allocated 79 MiB a step on average and 16 GiB in all, and every step costs more than the
  * one before: the garbage that took the soak's tab past what it may use.
  */

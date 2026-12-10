@@ -47,7 +47,7 @@ export const KEPT_WHOLE = HISTORY_PAGE;
 export const SHORTEN_FROM = 4_000;
 
 /** How much of a cut result's opening is kept: past what any line reads of it, and a few lines. */
-export const KEPT_OPENING = 600;
+export const KEPT_OPENING = 300;
 
 /**
  * Steps whose results are never cut: what the computer and the person's folders answered, whose
