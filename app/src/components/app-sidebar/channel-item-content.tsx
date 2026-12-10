@@ -1,6 +1,8 @@
 import { ChannelAvatar, useOneOrb } from "@/components/channels/avatar";
 import { IconPinFilled } from "@/components/icons";
 import { ImportedFromMark } from "@/components/imports/imported-from";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { useTouchTyping } from "@/hooks/use-touch-typing";
 import type { ConversationView } from "@/lib/settings/conversation-view";
 import type { MessageListEmphasis } from "@/lib/settings/message-list";
 
@@ -79,6 +81,13 @@ export function ChannelItemContent({
 }) {
   // Whether the row's orb says it is unread: one Bot's orb, drawn (a compact row under its Bot has none).
   const oneOrb = useOneOrb(participantIds);
+  /*
+   * On a phone or in a narrow window (a finger the only pointer, or the sidebar a sheet) the one-line
+   * row is taller, and its orb a size up with it. Both read every time: a hook is never skipped.
+   */
+  const touch = useTouchTyping();
+  const narrow = useIsMobile();
+  const larger = touch || narrow;
   const onOrb = oneOrb && (view !== "compact" || avatar);
   // Under its Bot (a compact row with no avatar), the bold title alone says it.
   const underItsBot = view === "compact" && !avatar;
@@ -147,7 +156,7 @@ export function ChannelItemContent({
             <ChannelAvatar
               participantIds={participantIds}
               routine={routine}
-              size={20}
+              size={larger ? 24 : 20}
               typing={busy}
               waiting={unread}
             />
@@ -192,8 +201,9 @@ export function ChannelItemContent({
           </span>
         ) : (
           <>
+            {/* A size up on a phone or in a narrow window, as the row is taller there (channel.tsx). */}
             <span
-              className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-normal"}`}
+              className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] pointer-coarse:text-base max-md:text-base pointer-coarse:leading-6 max-md:leading-6 ${unread ? "font-semibold" : "font-normal"}`}
               title={title}
             >
               {displayedTitle}

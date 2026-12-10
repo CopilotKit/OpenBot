@@ -272,7 +272,11 @@ export function CanvasButton({
     <Button
       aria-expanded={open}
       aria-label={open ? "Close canvas" : "Open canvas"}
-      className={open ? "bg-foreground/5" : undefined}
+      // 40px on a phone or in a narrow window, as the header's other buttons are.
+      className={cn(
+        "pointer-coarse:size-10 max-md:size-10 pointer-coarse:[&_svg]:size-5! max-md:[&_svg]:size-5!",
+        open && "bg-foreground/5",
+      )}
       onClick={() => onOpenChange(!open)}
       size="icon"
       variant="ghost"

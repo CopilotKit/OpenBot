@@ -24,8 +24,8 @@ import { pathOf } from "./schedules-api";
  *
  * Bots now goes to the Bots page and shows the Bots panel beside it, as Claude's Projects and
  * ChatGPT's GPTs open their full page while the sidebar keeps the short list. In a narrow window,
- * where the strip and the panel are a sheet over the page, it goes to the page and the sheet closes,
- * as any page the sheet opens does; opened again, the sheet shows the Bots panel.
+ * where the strip and the panel are a sheet over the page, it switches the sheet to the Bots panel
+ * and the sheet stays open, as Chats does: on a phone the sheet is where the list is pressed for.
  *
  * Drawn in a real browser, in the app's real frame with its real strip, panels and roster, because
  * what a press on the strip reaches is what is at stake: the address, the page's sections, and the
@@ -603,7 +603,7 @@ describe.skipIf(!asked)("Bots on the strip", () => {
         }
       }, 30_000);
 
-    test(`in a narrow window's sheet, goes to the Bots page and closes the sheet, which opens again on the Bots panel, in ${engine} at ${NARROW}px`, async () => {
+    test(`in a narrow window's sheet, shows the Bots panel and the sheet stays open over the same page, in ${engine} at ${NARROW}px`, async () => {
       const page = await open("/routines", engine, NARROW);
       try {
         await page.getByRole("button", { name: "Show sidebar" }).click();
@@ -617,15 +617,14 @@ describe.skipIf(!asked)("Bots on the strip", () => {
         await style(page);
         await shot(page, "narrow-before", engine, NARROW);
         await stripSection(sheet, "Bots").click();
+        // The sheet is the list's place on a phone: Bots switches it there, as Chats does.
+        await botsPanel(sheet).waitFor();
         await shot(page, "narrow-pressed", engine, NARROW);
-        await page.waitForURL(`${ORIGIN}/bots`, { timeout: 3_000 });
-        await sheet.waitFor({ state: "hidden" });
-        await botsPageSection(page, "Shared with you").waitFor();
-        await shot(page, "narrow-after", engine, NARROW);
-        // Opened again, the sheet is on the Bots panel: the quick list is a press away.
-        await page.getByRole("button", { name: "Show sidebar" }).click();
-        await botsPanel(page.getByRole("dialog")).waitFor();
-        await shot(page, "narrow-sheet-again", engine, NARROW);
+        expect({
+          engine,
+          path: new URL(page.url()).pathname,
+          sheet: await sheet.isVisible(),
+        }).toEqual({ engine, path: "/routines", sheet: true });
       } finally {
         await page.close();
       }

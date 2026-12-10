@@ -4451,6 +4451,7 @@ export function ChatTranscript({
                   </MessageScrollerContent>
                 </TranscriptViewport>
                 <MessageScrollerButton
+                  className="pointer-coarse:size-10 max-md:size-10"
                   onClick={(event) => {
                     // Ours, not the scroller's: it would scroll before it had been told to follow again.
                     event.preventDefault();

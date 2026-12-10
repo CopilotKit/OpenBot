@@ -40,7 +40,8 @@ import { settleReactWork } from "./settle-react-work";
  * In a narrow window (under 768px) the sidebar is a sheet over the page. Picking a conversation in
  * it opened that conversation behind the sheet, and the sheet stayed open until the person clicked
  * outside it, so it looked as if nothing had happened. Every way out of the sheet to a page closes
- * it; typing in its search field or opening its menus keeps it open.
+ * it; switching its list (Chats, Bots), typing in its search field or opening its menus keeps it
+ * open.
  */
 
 class OfflineWebSocket extends EventTarget {
@@ -254,36 +255,27 @@ test.each([
 );
 
 /*
- * Bots opens the Bots page, as every page the sheet opens does, and the sheet closes on it. Opened
- * again, the sheet is on the Bots panel, so the quick list is still a press away.
+ * Bots in the sheet shows the Bots panel there, as Chats shows its own, and the sheet stays open
+ * over the same page: on a phone the list is what it is pressed for, not the Bots page.
  */
-test("picking Bots in the narrow sheet closes it on the Bots page, and the sheet opens again on the Bots panel", async () => {
+test("picking Bots, then Chats, in the narrow sheet shows each panel there and leaves the sheet open on the same page", async () => {
   const app = renderNarrowApp();
   const sheet = await app.openSheet();
-  await app.user.click(within(sheet).getByRole("link", { name: /^Bots/ }));
-  await app.sheetCloses();
-  expect(app.router.state.location.pathname).toBe("/bots");
-  const again = await app.openSheet();
+  await app.user.click(within(sheet).getByRole("button", { name: /^Bots/ }));
   expect(
-    await within(again).findByRole("heading", { level: 2, name: "Bots" }),
+    await within(sheet).findByRole("heading", { level: 2, name: "Bots" }),
   ).toBeTruthy();
-});
-
-test("picking Chats in the narrow sheet shows the Conversations panel there and leaves the sheet open", async () => {
-  const app = renderNarrowApp();
-  const sheet = await app.openSheet();
-  await app.user.click(within(sheet).getByRole("link", { name: /^Bots/ }));
-  await app.sheetCloses();
-  const again = await app.openSheet();
-  await app.user.click(within(again).getByRole("button", { name: "Chats" }));
+  expect(app.view.getByRole("dialog", { name: "Sidebar" })).toBeTruthy();
+  expect(app.router.state.location.pathname).toBe("/channel/models");
+  await app.user.click(within(sheet).getByRole("button", { name: "Chats" }));
   expect(
-    await within(again).findByRole("heading", {
+    await within(sheet).findByRole("heading", {
       level: 2,
       name: "Conversations",
     }),
   ).toBeTruthy();
   expect(app.view.getByRole("dialog", { name: "Sidebar" })).toBeTruthy();
-  expect(app.router.state.location.pathname).toBe("/bots");
+  expect(app.router.state.location.pathname).toBe("/channel/models");
 });
 
 test("Settings in the account menu closes the sheet and opens Settings", async () => {

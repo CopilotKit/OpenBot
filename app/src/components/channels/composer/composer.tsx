@@ -2485,7 +2485,7 @@ export function Composer({
       size="icon"
       type="button"
     >
-      <IconWaveform className="size-4" />
+      <IconWaveform className="size-4 pointer-coarse:size-5 max-md:size-5" />
     </Button>
   ) : (
     <Button
@@ -2502,7 +2502,7 @@ export function Composer({
           data-testid="composer-sending"
         />
       ) : (
-        <IconArrowUp className="size-3.5" />
+        <IconArrowUp className="size-3.5 pointer-coarse:size-5 max-md:size-5" />
       )}
     </Button>
   );
@@ -2679,7 +2679,12 @@ export function Composer({
                 value={shownValue}
               />
             </div>
-            <div className="mt-2 flex items-center justify-between gap-2">
+            {/*
+             * On a phone or in a narrow window, every button in this row (attach, the model,
+             * dictate, send) is at least 40px, a fingertip's size; in a wide window with a mouse
+             * they keep their own.
+             */}
+            <div className="mt-2 flex items-center justify-between gap-2 pointer-coarse:[&_button]:min-h-10 max-md:[&_button]:min-h-10 pointer-coarse:[&_button]:min-w-10 max-md:[&_button]:min-w-10">
               <div className="flex min-w-0 items-center gap-1">
                 {attachmentsEnabled ? (
                   <Button
@@ -2785,7 +2790,8 @@ export function Composer({
               </div>
             </div>
 
-            <div className="flex items-center justify-between">
+            {/* At least 40px on a phone or in a narrow window, as in the other layout's row above. */}
+            <div className="flex items-center justify-between pointer-coarse:[&_button]:min-h-10 max-md:[&_button]:min-h-10 pointer-coarse:[&_button]:min-w-10 max-md:[&_button]:min-w-10">
               {attachmentsEnabled ? (
                 <Button
                   aria-label="Attach a file"

@@ -253,7 +253,13 @@ function Sidebar({
           onClick={(event) => {
             if (followsLinkHere(event)) setOpenMobile(false);
           }}
-          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
+          /*
+           * The Sheet's own `w-3/4` would set its width (it outranks `w-(--sidebar-width)`). The
+           * sidebar's sheet is the screen less 48px instead, up to 24rem: it holds the strip as well
+           * as the list, so the list's 16px names need the room (the sizes a phone and a narrow window
+           * get), and 48px of page, a fingertip, stays beside it to tap closed.
+           */
+          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden data-[side=left]:w-[min(24rem,calc(100%-3rem))] data-[side=right]:w-[min(24rem,calc(100%-3rem))]"
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,

@@ -244,11 +244,18 @@ describe.skipIf(!asked)("the strip on a page no section owns", () => {
           const page = await open(engine, "/bots", theme, width);
           try {
             const account = await showStrip(page, width);
-            // On Bots: Bots is the open section, and its page is the one said current.
+            /*
+             * On Bots: Bots is the open section, and its page is the one said current. In a phone's
+             * sheet Bots switches the list there, as Chats does, so it is pressed, not a page's link.
+             */
             const onBots = await strip(page);
             expect(named(onBots, "open")).toEqual(["Bots"]);
-            expect(named(onBots, "current")).toEqual(["Bots"]);
-            expect(named(onBots, "pressed")).toEqual([]);
+            expect(named(onBots, "current")).toEqual(
+              width < 768 ? [] : ["Bots"],
+            );
+            expect(named(onBots, "pressed")).toEqual(
+              width < 768 ? ["Bots"] : [],
+            );
 
             // Invitations is in the organization's switcher, the account menu's organization row
             // (#2644): it lists the invitations waiting, and this person has one.

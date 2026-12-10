@@ -50,6 +50,7 @@ import { EASE_OUT } from "@/lib/motion";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { loadFirstScreen } from "@/lib/route-data";
 import { taskListQueryOptions } from "@/lib/tasks/queries";
+import { cn } from "@/lib/utils";
 
 const chatSearchSchema = z.object({
   settings: z.boolean().optional(),
@@ -270,8 +271,12 @@ function RouteComponent() {
         >
           <div className="flex flex-col">
             <div
-              // A container, so what sits beside the name can give way to it when the header is narrow.
-              className="@container/conversation-header min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2"
+              /*
+               * A container, so what sits beside the name can give way to it when the header is
+               * narrow. On a phone or in a narrow window its buttons are 40px, and the bar gives up
+               * padding for them, so it stays 48px tall.
+               */
+              className="@container/conversation-header min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2 pointer-coarse:py-1 max-md:py-1"
               data-slot="conversation-header"
             >
               {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
@@ -326,7 +331,10 @@ function RouteComponent() {
                   <Button
                     aria-label="Task details"
                     aria-pressed={isShowingDetails}
-                    className={isShowingDetails ? "bg-foreground/5" : undefined}
+                    className={cn(
+                      "pointer-coarse:size-10 max-md:size-10 pointer-coarse:[&_svg]:size-5! max-md:[&_svg]:size-5!",
+                      isShowingDetails && "bg-foreground/5",
+                    )}
                     onClick={() => show(isShowingDetails ? null : "details")}
                     variant="ghost"
                     size="icon"
@@ -349,7 +357,10 @@ function RouteComponent() {
                 <Button
                   aria-label="This conversation's Bot"
                   aria-pressed={isSettingsOpen}
-                  className={isSettingsOpen ? "bg-foreground/5" : undefined}
+                  className={cn(
+                    "pointer-coarse:size-10 max-md:size-10 pointer-coarse:[&_svg]:size-5! max-md:[&_svg]:size-5!",
+                    isSettingsOpen && "bg-foreground/5",
+                  )}
                   disabled={agentId === undefined}
                   onClick={() => show(isSettingsOpen ? null : "settings")}
                   variant="ghost"

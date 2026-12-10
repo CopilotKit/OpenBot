@@ -109,6 +109,19 @@
 }
 
 /*
+ * On a phone or in a narrow window, the buttons under a reply (Copy, Response options, Make this an
+ * artifact) are at least 40px, a fingertip's size, as the message box's are, wherever a reply is
+ * drawn: a conversation, the Bot chat page. The chat kit draws that row, so its buttons are sized
+ * here, by the hook it gives it.
+ */
+@media (pointer: coarse), (width < 48rem) {
+  [data-testid="copilot-assistant-toolbar"] button {
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+  }
+}
+
+/*
  * Maths a Bot writes, drawn by KaTeX (lib/math-plugin.ts). KaTeX's own fonts set the formula, as
  * maths is set everywhere, and it takes the colour of the words around it, so it follows the theme
  * with them. KaTeX draws a formula at 1.21 times the text round it; at the chat's size that stood a
