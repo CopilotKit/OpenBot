@@ -25,8 +25,8 @@ import { CardLabel } from "./admin-card-parts";
 import { OwnSection } from "./own-rows";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
 import {
-  type SettingsChangeState,
   SettingsChangeCard,
+  type SettingsChangeState,
   settingsChangeOf,
 } from "./settings-change-card";
 import { SettingsReadCard } from "./settings-read-card";

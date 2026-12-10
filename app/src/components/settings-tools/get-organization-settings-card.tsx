@@ -1,5 +1,5 @@
-import { IconBuilding } from "@/components/icons";
 import { HOST_LABELS } from "@/components/approvals/rules";
+import { IconBuilding } from "@/components/icons";
 import type { SettingsToolCardProps } from "./registry";
 import {
   NotSet,
