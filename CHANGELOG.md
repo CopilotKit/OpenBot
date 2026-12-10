@@ -8,6 +8,311 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.2.15
+
+**Before upgrading.**
+
+- **Twenty-one migrations and no downtime.** The database goes from `0241_bot_browser_sign_ins_backfill`,
+  where 1.2.14 left it, to `0262_chief_of_staff_why`. Every one leaves a database that 1.2.14's
+  server still works against, so servers roll one by one and 1.2.14 keeps serving while they do:
+  - `0242_assistant_imports`: four new tables for imports from other assistants.
+  - `0243_personal_memories_imported_index`: a new unique index on personal memories, built
+    concurrently, for memories brought in by an import.
+  - `0244_skill_files`: a new table for the files of an uploaded or imported skill.
+  - `0245_import_sync_connections`: two new tables for Claude Enterprise and ChatGPT Enterprise
+    history sync.
+  - `0246_import_sync_members_without_account`: a new column, with a constant default, on those
+    connections.
+  - `0247_free_runs_count_completed`: two new columns on free-run takes, so a free run counts once
+    it completes. Past counts don't move and nothing is backfilled.
+  - `0248_mcp_servers_private_to`: a new nullable column on servers added by their address, for
+    the person a server is just for. Every existing server stays everyone's.
+  - `0249_chief_of_staff_schedule_set_at`: a new nullable column on the Chief of Staff, for when its
+    schedule was last set.
+  - `0250_ai_connections_openrouter_litellm`: the allowed AI providers gain `openrouter` and
+    `litellm` on the four AI connection tables.
+  - `0251_bot_run_ending_and_reason`: two new nullable columns on Bot runs, for how each run ended
+    and why it failed.
+  - `0252_sign_in_challenges`: two new nullable columns on sign-in requests, and a new
+    `approval_required` status, for the step a site asks for after the password.
+  - `0253_schedule_runs_stopped`: a new nullable column and a new `stopped` status on routine and
+    goal runs, for a run OpenBot stopped.
+  - `0254_ai_connections_bedrock`: the allowed AI providers gain `bedrock` on the four AI
+    connection tables.
+  - `0255_event_wake_ups`: three new tables and a nullable column on triggers, for a Bot woken by
+    something that happens in an app.
+  - `0256_tasks_list_speed_morning_brief`: two new tables for the morning brief, and five nullable
+    columns for the Tasks list.
+  - `0257_chief_of_staff_sees_more`: a new table for the Chief of Staff's apps, and three new
+    columns on the Chief of Staff, nullable or with a constant default.
+  - `0258_proactivity_activity`: six new nullable columns, for what woke each look and what it
+    read and cost, and for when a person chose their Chief of Staff's schedule.
+  - `0259_chief_of_staff_every_four_hours`: a backfill. A Chief of Staff still on the hourly
+    default moves to every 4 hours; a schedule the person chose is kept. Safe to run twice.
+  - `0260_morning_briefs_forced_isolation`: the morning brief's tables are held to their
+    organization for every login.
+  - `0261_chief_of_staff_holders`: a new table for which Bot held the Chief of Staff role and
+    when, and two backfills, each safe to run twice: one open stretch for every Chief of Staff, and
+    items OpenBot's own Chief of Staff raised that a switch of Bot wrongly closed as held back are
+    open again.
+  - `0262_chief_of_staff_why`: a new nullable column, for why a Chief of Staff held back an item.
+
+  No earlier release reads the new tables or columns. Each migration takes its locks for a moment
+  only and gives up after five seconds rather than stall reads. As for every upgrade that changes
+  the database, take a backup first: recovery is restoring it.
+- **Every Chief of Staff moves to every 4 hours.** A Chief of Staff set up before 1.2.15 looked once
+  each morning. After the upgrade it looks every 4 hours, after a morning brief at 8:00 on weekdays,
+  and the Bots that report to it look on its schedule instead of their own. A Bot set to reach the
+  person directly keeps its own. Each look is a model run, so a Chief of Staff and its Bots can now
+  use up to 6 times as much a day. To keep it slower, choose another schedule on its page. A
+  schedule chosen there is never reset.
+
+**Conversations.**
+
+- **Fixed: a small picture a Bot made sat in the corner of an empty frame.** Every picture a Bot makes now scales to fit its card, centred, tiny to huge and wide to tall, and a very tall one keeps its name, size and Download button in view.
+- **Fixed: a card a Bot drew for you was hidden inside its folded steps.** Once a Bot finished, a card it drew for you (such as the step-by-step guide with its link to the screen) sat inside the closed "worked through N steps" line, so you saw only the words pointing at it. Now the card stays where it was drawn, and only the steps fold.
+- **Added: a long paste is attached to the message.** Pasting 4,000 characters or more into the message box adds it as a "Pasted text" file, instead of filling the box. The Bot still reads all of it. Press the file to put the text back in the box and edit it, or remove it with its ×. Shorter pastes are typed as before.
+- **Fixed: on a phone, the model picker left one row for the models.** With a model that thinks at several levels, the Thinking levels under the model list took most of the picker in a phone browser, and the list showed about one model. Now the models keep several rows and the levels scroll under them; where everything fits, nothing changes.
+- **The canvas, an artifact or the Computer beside a conversation resizes like a split view.** Drag the line between them and both reflow as you drag. Double-click the line to put the panel back at its usual width. From the keyboard, Tab to the line and use the arrows. The width is remembered on each device for each kind of panel.
+- **An artifact shows once in a reply.** A Bot that makes an artifact and then reads it back or changes it in the same reply now shows one card for it, at its newest version, instead of a card for each step.
+- **New: code changes show as diffs in the conversation.** A diff in a reply, a `.diff` or `.patch` file a Bot sends, and a patch you attach show as a diff, with the files, line numbers, added and removed lines, and Copy and Download.
+- **Changed: Bots show a code change in the conversation.** A Bot shows its change as a diff in its reply and talks it through, and sends a patch file only when you ask for one.
+- **New: attach and receive developer files.** `.diff`, `.patch`, TSV, YAML, TOML, XML, SQL, Python, JavaScript, TypeScript, Go, Rust, Java, Ruby, C, C++, C#, PHP, shell scripts, CSS, and `.ini`, `.cfg` and `.conf` files. They are read as text and download as files.
+- **OpenBot's note on a run it stopped shows as its own notice.** When OpenBot stops a Bot that is going round in circles, or a run that reached its step limit, the note sits under the Bot's answer as a notice, not as part of the Bot's reply.
+- **Fixed: Report a bug had no way back.** Opened from a Bot's answer, it now has Back and Cancel, and returns you to that answer, including after you send it, with a note that it went.
+- **Fixed: pages opened from a conversation had no way back to it.** A page opened from a card, an answer's menu or a notice now has a back link named for the conversation. Connect your AI returns to the conversation once your AI is connected.
+- **New: Move a conversation to another Bot.** Choose **Move to…** on a conversation, or ask any Bot to "move this conversation to the Sales Bot" (or name another conversation) and press the card it shows. The new Bot gets everything said so far and answers with its own instructions, apps and memory. Routines set in the conversation go with it.
+- **Fixed: a conversation too long for a small model now carries on.** When the model refuses it as too long, OpenBot summarizes the earlier messages and keeps the latest one whole, the way Claude does, on OpenBot's own engines and every Bot connected to it.
+- **Fixed: a model that limits how long an answer can be.** OpenBot asks again with an answer the model takes, instead of ending the run.
+- **Changed: when a model is too small for a Bot, OpenBot says so.** If a Bot's instructions and tools alone don't fit the model, or a plan's tokens-per-minute limit is lower than one request, the message names the numbers and says to choose another model or raise the plan, instead of saying the latest message is too long.
+- **Fixed: pasting files into the message box typed their names instead of attaching them.** Files copied in Finder or Explorer, and an image copied from a web page, now attach when pasted, however many there are.
+- **Fixed: a file dropped on the conversation, or anywhere on Home, was ignored.** Let go anywhere on the page, a file is attached to the message, as it is when dropped on the box.
+- **Fixed: a file pasted where files can't be attached disappeared without a word.** It's now named with the reason, as a dropped file already was.
+- **Changed: while a Bot waits to ask its model again, its line says "Retrying in 8s · attempt 2/10"** and counts down, in place of "Reconnecting…".
+- **Fixed: what you typed while OpenBot picked a Bot was lost.** The message box stays live on "Picking a Bot" and while a new conversation is made. What you type, paste or attach there is in the conversation's box when it opens, with your cursor, and is sent only when you send it.
+- **Fixed: a tab following a very long turn ran out of memory and crashed.** While a Bot works through hundreds of steps, the conversation keeps the results of its older steps short and reads one back whole when you open its step.
+- **Fixed: subtasks a stopped turn left behind said "Didn't finish".** Each subtask now says how it ended. Stopped if it was working, Not started if it never began, Interrupted if OpenBot restarted mid-step, and Didn't finish only when the subtask itself failed.
+- **A card no longer shows "This didn't work" for a call that worked** when the Bot asked for the same thing twice.
+- **Fixed: a card above the message box covered the end of the Bot's answer.** A card that comes in over the message box, such as Get notified, now leaves the end of the answer in view, on a phone or a laptop.
+- **Fixed: a stray dash in the margin beside a short conversation.** The marks for moving between turns now show from three turns.
+- **Fixed: when a model declined a message, you were left with a vague card.** OpenBot now tries once more by itself, with the refused partial answer dropped, on Anthropic's recommended fallback model where there is one, and says so above the answer. If it declines again, you're told why, in plain words, and what to do.
+- **Fixed: after a model declined and another model answered, your next message went back to the model that declined.** The conversation now stays on the model that answered, as Claude Code does. The note says so once, and the model picker shows it. Pick any model to switch back.
+- **New: a card that says how to get your AI working again.** When your AI provider says your account is out of credit, your key is wrong or your model doesn't exist, the message is refused before a Bot starts on it, with a card that names the fix (Add credit, Fix your key, Choose a model that exists, Connect your AI) and Check again once you've fixed it.
+- **A run whose connection hangs ends within seconds.** When the connection that carries a run's events stays open but passes nothing (a wedged port forward or proxy), the conversation now notices within about 12 seconds and reads the run back, where it used to show "Thinking" for 30 seconds to over a minute.
+- **A run that fails while the page can't hear it says why.** The turn now ends with the reason the server kept, such as the model provider's refusal, instead of "The Bot stopped before it finished".
+
+**Web app and OpenBot Desktop.**
+
+- **Fixed: a page that is slow to open no longer leaves the last page on screen.** Pressing New conversation from Skills, or any other page, used to change the address while the old page stayed up until the new one loaded. After a second, the page area now shows that the page is opening.
+
+**Import.**
+
+- **Added: Import from ChatGPT, Claude, Grok, Grok Bot and any assistant's memory.** Settings → Import brings conversations, projects, Bots, memory and custom instructions over, and importing again later adds only what's new.
+- **Added: Skill upload.** A SKILL.md, a folder or a zip becomes a skill on the Skills page.
+- **Added: History sync for Claude Enterprise and ChatGPT Enterprise.** An admin connects the workspace once under Admin, and each member's conversations come in every hour.
+- **Fixed: the steps for ChatGPT, Claude and Grok now match each provider's own help pages.** ChatGPT exports can take up to 7 days, and an account with only a phone number gets a text. Claude's download link may work only once, and a Primary Owner exports from Organization settings. Grok's steps no longer promise an email, and its entry lists files and projects too.
+- **Fixed: a whole organization's Claude export is refused on the personal Import screen.** It holds every member's chats, so importing it would have put them all in one person's account. The screen now says so and points an admin to Admin, Enterprise history, which brings each member's chats to their own account. Claude's import steps say the same.
+
+**OpenBot Desktop.**
+
+- **Fixed: authorizing an app's action no longer gets lost if you look back at OpenBot mid-sign-in.** On deployments that authorize each action on its own, if you looked back at OpenBot while still signing in to the app in your browser, OpenBot missed the sign-in when you finished: the Bot's card kept asking you to connect, and the action stayed unauthorized. Now it's finished when you come back, and the Bot carries on.
+- **Fixed: a page artifact opened in the browser and left the viewer empty.** Connected to an OpenBot elsewhere, such as OpenBot Cloud, on macOS, a Page artifact now shows in the viewer and in the Artifacts list.
+- **Fixed: a page artifact could open a site in the browser by sending its own frame there.** On macOS and Linux, a page whose script moved itself to another site opened that site in the person's browser. Now the page is stopped in place and the viewer says why, as on the web. Links the person clicks still open in the browser.
+- **Fixed: links in a downloaded or copied table opened this computer.** A link to a page of OpenBot in a chat table, downloaded as CSV or Markdown or copied, is now written on your OpenBot's address, such as my.open.bot, so anyone you send it to can open it. The same goes for Copy link on a Bot, invitation links, and webhook addresses.
+
+**Managed upgrades.**
+
+- **Changed: the agent upgrades itself with each release.** A managed install's `openbot-agent` release now moves to the release's agent chart inside the window, before OpenBot does. The chart is signature-checked like the product's, and the upgrade runs `helm upgrade --reset-then-reuse-values` with your values kept. A failed agent upgrade is put back by Helm and stops in recovery-required. Set `selfUpgrade.enabled=false` to keep the agent where you installed it. An agent installed before this release needs one manual `helm upgrade openbot-agent --reset-then-reuse-values` to start doing this.
+- **Changed: management commands are bound to their install.** The management agent runs a command only if the command names its own install under CopilotKit's signature. It remembers every command it ran until that command expires, so no command runs twice.
+
+**Artifacts.**
+
+- **Changed: a page opens a link only when the person clicks it.** A page's script can no longer open a site by itself (as it loads, or with a click it fires itself). Links the person clicks open as before.
+
+**Imports.**
+
+- **Fixed: a Bot asked about a reply from an imported conversation asked the person to share it.** In a conversation brought over from another assistant, a Bot now answers questions about the earlier replies as its own.
+
+**API.**
+
+- **Added: `orderBy=newest` on listing Bots.** The Bot made last comes first. Leaving `orderBy` out lists Bots as before.
+- **Added: `search` on `listAuditEvents` and `exportAuditEvents`**, and **`auditSearch`** on the deployment answer, which says a server takes it.
+- **Added: `outcome`, `startedBy` and `noBot` on `listAuditEvents` and `exportAuditEvents`**, and **`auditFacets`** on the deployment answer, which says a server takes them.
+- **Added: `match=words` on listConversations**, which finds a conversation by its own words and not by its Bots' names, and `conversationSearchWords` on getDeployment, which says the server offers it.
+- **`createApp` (from an address) and `updateApp` take an optional `visibility`, and every app answers its `visibility`.** Left out when adding, a server is everyone's for an admin and just the caller's for anybody else.
+- **`updateChiefOfStaffSchedule` sets how often the Chief of Staff runs.** `setUpChiefOfStaff` takes an optional `intervalMinutes`, the Chief of Staff answers its `intervalMinutes`, and every check-in answers `followsChiefOfStaff`.
+- A client asking steadily below OpenBot's per-caller limit is never refused: the limit counts in fixed windows. Answers the limit counts, and its 429s, now say what is left of the caller's window in `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`.
+- `AiConnectionProvider` and `AiConnectionProviderAnswer` gain `openrouter` and `litellm`, each taken with the `endpoint` login.
+- **`readBotGrants` reads the first page of up to 100 Bots' grants in one request** (`POST /api/v2/organizations/{organizationId}/bot-grants/read`), each with its own cursor for `listBotGrants`. `listBotGrants` is unchanged.
+- **Added: `app` and `label` on `MemorySourceTool`.** Both optional; `description` is now a sentence for a person.
+- **Added: `teammatesUse` on a Bot's app.** Says whether a teammate using a shared Bot's app goes out on the Bot owner's own account (`owner`) or on their own account, asked first (`own`). Clients that don't know it ignore it.
+- **Changed: what `teammatesUse` answers.** Servers from this release answer `own` for every app on a person's own account; `owner` is no longer answered.
+- **New: `checkAiConnection` and `checkPersonalAiConnection`,** and the AI connection problems `out-of-credit`, `model-not-found` and `not-connected`.
+- `AiConnectionProvider` and `AiConnectionProviderAnswer` gain `bedrock`, taken with the `endpoint` login.
+- A Bot's screen socket can tell a viewer where the page's text fields are: `hello.fields`, and a new `fields` message each way. Additive: a viewer that never asks sees no change.
+
+**Docs.**
+
+- **Added: Proactivity and the Chief of Staff, and Using OpenBot.** Every Bot answers questions about the Chief of Staff, a Bot's Proactivity, Home, writing to a Bot while it works, signing a Bot in and out of sites, the shortcuts, Report a bug and deleting an account from OpenBot's own docs.
+
+**Admin.**
+
+- **Admin's proactivity page is called Proactivity.** It was titled Routines in Admin's sidebar and on the page, though it holds only proactivity's switch, its daily limit and how it went. It is still under Routines, at the same address.
+- **Enterprise history.** Once Claude Enterprise or ChatGPT Enterprise is connected, an admin can ask their Bot to sync now, pause or resume the hourly sync, or disconnect a source. Each change waits for your approval. Connecting a source still happens on the screen, because the key never goes through a conversation.
+
+**Bots.**
+
+- **Fixed: a Bot you just made is at the top of Yours on the Bots page.** Yours and Shared with you list the newest first.
+- **Added: Search Bots finds conversations too.** In the Bots panel and on the Bots page, the conversations whose words match are listed under the Bots that match, each with its Bot and the words found, and open with one press. A Bot can find them for you as well.
+- **The CrewAI Bot is a CrewAI Agent.** A Bot on the CrewAI engine now answers through CrewAI's conversational Agent (`Agent(conversational=True)`), served by ag-ui-crewai's conversational mode. Before, it called the model directly from a one-step CrewAI Flow. The Bot's role, the whole thread and OpenBot's tools reach it as they did, and its replies still arrive whole rather than word by word. CrewAI now calls OpenAI, Anthropic and Google models through their own SDKs, and any other model through LiteLLM as before.
+- **Fixed: a Bot on a ChatGPT plan has its prompt cached.** On the LangGraph (Python) engine signed in to a ChatGPT plan (self-hosted and OpenBot Desktop), every model call of a conversation now carries one session, so the plan's backend reads the repeated part of the prompt from its cache instead of processing it again on every step. That makes answers faster and uses less of the plan's limits.
+- **New: any Bot can make you a new Bot or write a skill.** Ask in a conversation; the Bot shows a card with what it will make, and nothing is made until you approve it.
+- **Ask any Bot to do what OpenBot's screens do.** Every job that used to get "not yet" from a Bot now works when you ask, and each change shows what will change on a card before anything happens.
+- **Chief of Staff.** Ask a Bot to set up your Chief of Staff, change which Bots it hears from or its instructions, or show what it raised or held back. Each change asks you first, every time.
+- **A Bot's Proactivity.** Ask "only tell me about invoices over $1,000" or "that newsletter wasn't useful", and your Bot adds it to what that Bot has learned is worth raising. Turning a paused Bot's proactivity back on asks you first, every time.
+- **A Bot's computer.** Ask a Bot which sites its browser is signed in to, or to sign it out of one; a sign-out shows which sites go and waits for you, every time. Asking for a folder on an OpenBot that runs on a server now says it's kept from Bots on purpose.
+- **Usage.** Ask a Bot how many tokens you used, or, as an admin, the organization's, as a card that matches the Usage page, with Export CSV.
+- **Import and memory.** Ask a Bot to stop reminding you to import again. In the team edition, ask it to bring over what ChatGPT, Claude, Gemini or Grok knows about you: it gives you the prompt, takes the answer you paste and shows every memory it would add before you approve.
+- **Templates and bug reports.** Ask a Bot to make you a new Bot from a template, or to report a bug; the bug report card shows exactly what is sent, every time, and it goes to OpenBot by CopilotKit only.
+- **Fixed: a Bot on Gemini was told it was out of credit when it only hit a per-minute limit.** It now waits the time Google asks for and carries on.
+- **Changed: a Bot rides out a provider's rate limit.** It asks again up to ten times, waiting as long as the provider asks, and a routine or task waits up to five minutes. A daily or spend limit is never retried and is said at once.
+- **Fixed: a model that took five minutes to start answering ended the run.** It is asked again once.
+- **Fixed: a Bot on the LangGraph engines whose model connection kept breaking while it wrote a step took minutes to carry on.** It now carries on from where it was at once.
+- **Fixed: a Bot shared with you said it wasn't available when you opened its link from another of your organizations.** Its link now opens it in the organization it's in, and links already sent find it too. A link to an organization you aren't in says so.
+- New: every Bot has a Proactivity tab that holds how it watches and reports.
+- New: a Bot can wake when something happens in your apps, only when it matches what you described in plain words.
+- **Fixed: Gemini replies in CrewAI Bots.** Compatible Gemini models can complete a reply when Google sends answer text and token usage in the same streamed chunk.
+
+**Activity.**
+
+- **Fixed: Search events now searches every event, and Export CSV holds what you searched for.** The search used to cover only the events on screen, and the export ignored it. Both now ask OpenBot for the same search over the whole trail, so the count, "No matches" and the downloaded file agree.
+- **Fixed: Outcome, Bot and Started by now filter every event, and Export CSV holds what they show.** These filters used to cover only the events on screen, and the export ignored them. Now OpenBot answers them over the whole trail, so the table, its count and the downloaded file agree. Their menus list every Bot and every outcome, not only those on screen.
+- **Fixed: a subtask its turn's stop ended reads Stopped**, not "Didn't finish".
+- New: every look is listed, with what woke it, what it read, what came of it and what it cost.
+
+**Apps.**
+
+- **Fixed: turning off a server added by its address removed it at once.** Its "On for everyone" (or "on for your Bots") switch now asks first, "Remove <name> for everyone?", and keeps the server until you confirm. Such a server can't be switched back on once removed.
+- **Fixed: a server added by its address that signs each person in was missing from Apps until you signed in to it.** It is now under Your apps straight away, Not connected with Connect, and one press starts the sign-in.
+- **Changed: a server added by its address whose tools couldn't be read is kept,** under Your apps as Needs attention, with Try again on its page.
+- **A custom MCP server is just yours unless an admin adds it for everyone.** Add custom MCP asks who the server is for. Just me is the default, and only an admin can choose everyone in the organization.
+- **Delete a server added by its address with its Delete button.** It asks first and says who loses the server. Turning a server off never deletes it.
+- **Turning an app off for everyone asks first.** It says that everyone's connection ends and every Bot loses the app's tools, and that turning it back on doesn't bring those back.
+- **Changed: an app's actions are named in words everywhere you choose them.** A Bot's apps, granting tools, skills, What would happen, Activity and approvals on the phone name each action in words, with a short explanation where you choose, and long lists are searchable.
+- **Fixed: a card no longer offers to connect an app nobody can connect here.** For an app like DocuSign, whose company allows sign-ins only through apps registered with it, the card says so in the company's name and shows no button. Bots say the same.
+- **New: Browse apps lists the apps that aren't available here.** Search for one and it says why, marked **Not available**, with nothing to press.
+- **Fixed: where only approved apps are allowed, an app nobody approved offers Request access** instead of a Connect that was refused.
+- **Fixed: a second account at an app showed as "account 2".** Every connected account now shows who and where it is, such as "jordan (CopilotKit)" or an email address. An app that doesn't say shows the day it was connected instead.
+- **Fixed: a Bot said Outlook couldn't send its draft, and went to Outlook on the web.** Wherever a
+  mail app's draft action is offered (Gmail, Outlook, Microsoft 365, AgentMail, Nylas), the action
+  that sends the draft now comes with it, so the Bot sends from the app. Sending still asks you
+  first.
+
+**Settings.**
+
+- **The account menu lists Settings once.** An admin's menu under their name no longer lists Admin beside Settings. Choose **Settings**, then **Admin** at the top of its sidebar. Every Admin address still opens as before.
+- **Fixed: Settings sent a request that always failed in the personal edition.** Opening Settings on OpenBot on your own computer asked for a company sign-in that edition doesn't have, and the request failed every time. Settings no longer asks there.
+
+**Fixed.**
+
+- **A long turn followed while it runs no longer crashes the tab.** A conversation whose Bot is taking thousands of steps used to keep every step on the page, out of sight, until the browser killed the tab, and a reload into the running turn did the same. The steps are now drawn once the turn's line is opened, as they already were for a finished turn.
+- **A Bot published to everyone no longer says "Private".** The top of its conversation, its panel and the Bots card say who can use it: Private, Shared, or Everyone in the organization.
+- **The consent card in a conversation now says "shared Bots"** instead of "Team Bots".
+
+**Chief of Staff.**
+
+- **Your Chief of Staff looks every 4 hours, or on the schedule you choose.** Pick every hour, every 4 hours, twice a day or once a day on its page. It used to look once each morning.
+- **The Bots that report to it look on its schedule.** One change sets it for all of them. A Bot that reaches you directly keeps its own schedule.
+- New: the Chief of Staff has its own page, first in the sidebar, with Chat, Tasks and Made. Everyone has one from the start.
+- New: a morning brief at 8:00 your time on weekdays, then a look every 4 hours. Only what can't wait is pushed to you.
+
+**Connecting your AI.**
+
+- **The AI provider list leads with the providers most people use.** Connecting AI in Settings or in OpenBot Desktop's setup now shows OpenAI, Anthropic, Google Gemini, xAI, OpenRouter and Any OpenAI-compatible endpoint first. LiteLLM, TrustedRouter and Privatemode AI are under Show more.
+- **OpenRouter and LiteLLM are named providers.** OpenRouter asks only for your OpenRouter API key. LiteLLM starts at your proxy's default address and asks for the model it serves; its key is optional. Each shows its own logo.
+- **Amazon Bedrock is a named AI provider.** It is under Show more in Settings, in OpenBot Desktop's setup and on OpenBot Mobile. Pick your AWS Region and paste an Amazon Bedrock API key; your Bots run on the models your account can call in that Region.
+- **Every provider is named and shown as its owner does.** OpenAI and Anthropic show their own official logos. Google Gemini, Grok and Amazon Bedrock are shown by name, since their owners don't offer a logo for this use.
+- **xAI is now Grok in the provider list.** Your connection keeps working as before; only its name changes. Import's Grok rows show their name without a logo.
+- **OpenBot Mobile lists every provider the web app does,** in the same order with Show more, including OpenRouter, LiteLLM and Amazon Bedrock.
+
+**Fixes.**
+
+- **The home page no longer gets refused in an organization with many Bots.** It read each Bot's skills in a request of its own, all at once, and a person with 50 Bots was told "You're sending more requests than OpenBot can take at once". It now reads them together, and the web app keeps at most 12 requests in flight to OpenBot at a time.
+
+**Memory.**
+
+- **Fixed: Add source listed hundreds of an app's raw actions.** What to read now offers what each app can keep a Bot up to date with, grouped by app, in plain words with a line saying what it brings in, and you can search it.
+
+**Bots and code**
+
+- **New: Bots save code changes to GitHub through your GitHub connection.** Ask a Bot to change code in a repository, including a private one. It gets the code onto its computer, makes the change, and saves it as commits on a branch. It can also rebase, open a pull request, or change a pull request's target branch. It shows you the commits, the files and the change, and asks before every save. If a save replaces a branch's history, the card says so. The Bot's computer never holds a GitHub sign-in.
+
+**Running OpenBot from a checkout.**
+
+- **Changed: several checkouts can run side by side.** `scripts/start.sh` and `scripts/stop.sh` now start, reuse and stop only what runs from their own checkout. Each `git worktree` gets its own ports and Compose project, printed when it starts. Your main checkout keeps the ports it had (3010 and 3001).
+
+**Search.**
+
+- **Every search box clears with one press.** An × appears in every search and filter box once something is typed: Bots, conversations, Apps, Skills, Memory, Teams, People, pickers and admin lists. Pressing it, or Escape, empties the box and shows the whole list again. In a dialog or picker, the first Escape clears and the next one closes. On OpenBot Mobile, clearing a search now keeps the keyboard up.
+
+**Look.**
+
+- **Fixed: red and amber boxes turned gray in dark mode.** Delete confirmations, destructive cards, the "replaces history" card when saving to GitHub, warnings, and destructive buttons and menu items now show red or amber in dark mode, as they do in light. On the web, OpenBot Desktop and OpenBot Mobile.
+- **Fixed: red and amber notices on many screens turned gray in dark mode.** Failure and offline notices, error bands, flagged Activity and What-if rows, diff deletions, slide callouts and OpenBot Desktop's failure cards now show red or amber in dark mode, as they do in light.
+
+**Admins.**
+
+- **Fixed: locking apps down with "take back what OpenBot gave" keeps what you trimmed by hand.** If you changed which actions a Bot has on an app OpenBot gave it, the actions you kept now stay.
+
+**Changed.**
+
+- **A shared Bot no longer reaches its owner's accounts for other people.** It uses each person's own account at a Personal app, whoever gave it the app, and asks them the first time. A Shared app still uses the organization's shared account.
+
+**Added.**
+
+- **The Sharing page says which apps people use on their own accounts,** in the web app, OpenBot Desktop and OpenBot Mobile.
+- **Allow on a shared Bot's Apps page** lets a person allow their own account before their first message.
+
+**Routines.**
+
+- **Fixed: "When something happens" offered sources that could never start a goal.** New routine offered Connected app and Slack, and a goal set up with either never woke. It now offers only the sources OpenBot receives events from (GitHub today), and says that Slack, Linear, Sentry, PagerDuty, email and webhooks start a goal through a trigger on its page.
+- **Fixed: a goal said it started on events that never come.** A goal set up earlier to wait on a connected app's or Slack's events no longer lists them as what starts it, and its page says what to do instead.
+
+**Private sign-in.**
+
+- **Fixed: pressing Sign in while the Bot's browser was on another page left you stuck.** The Bot's browser now goes to the site's sign-in page by itself, including the Microsoft or Google sign-in a site uses (Outlook on the web, for one), and your login goes in there. A sign-in it can't reach is handed to you to finish by hand.
+- **Fixed: a refused login was shown twice in the sign-in window.** It now shows once, above the buttons.
+- When a site asks for a verification code, an emailed sign-in link or an approval on your phone after your password, the private sign-in now asks you for that step instead of stopping.
+
+**Everyone.**
+
+- **Fixed: voice calls no longer end at 15 minutes.** A call carries on for as long as you talk. Behind the scenes it moves to a fresh connection before the voice service's own limit, and you hear no break. A dropped connection reconnects with the conversation intact.
+- **Fixed: typing and footsteps no longer interrupt a voice call.** Background noise is filtered out before the Bot decides you're speaking.
+
+**Routines, tasks and checks.**
+
+- **A run OpenBot stopped shows as stopped, not succeeded.** When a run nobody is watching reaches its 100 steps, or a Bot keeps repeating itself, its routine, goal, task or check says it stopped, why, and how to carry on.
+- **A check that stopped says so where checks are shown.** On Routines, the check's own page, Proactivity and the Chief of Staff.
+
+**Computers.**
+
+- Taking over a Bot's browser on a phone or tablet now brings up the keyboard when you tap a text field on its page, so you can type, paste and delete there.
+
+**Web app.**
+
+- **Changed: artifacts look like the rest of OpenBot.** A document's tables are light and show every row, its text is set like a reply, and a dashboard is drawn without a box around every chart and figure. Artifacts already made look this way when opened; pages keep the look they were built with.
+- **Changed: a table a Bot draws in a conversation is lighter.** No inner box, filled heading or stripes; sort arrows show on hover.
+- **Changed: a table's and a code block's Copy and Download show on hover.** On a touch screen they always show.
+
+**OpenBot Mobile.**
+
+- New: Notifications is now Tasks. Swipe a card to dismiss or accept it, and an urgent push opens the right item.
+- Find recent chats in activity order, pin them from the chat list, and set a model's thinking level from the composer. Inline code and file links are easier to read.
+
+**Proactivity.**
+
+- A check-in OpenBot stopped says so, and why, on the Bot's Proactivity tab.
+
 ## 1.2.14
 
 **Before upgrading.**
