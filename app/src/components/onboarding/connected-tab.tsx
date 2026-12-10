@@ -1,9 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { useRouterState } from "@tanstack/react-router";
-import { type ReactNode, useEffect } from "react";
+import { useRouter, useRouterState } from "@tanstack/react-router";
+import { type ReactNode, useEffect, useState } from "react";
 import { currentUserQueryOptions, needsOnboarding } from "@/lib/auth/queries";
 import { useConfirmReturnedConnection } from "@/lib/plugins/confirm-returned";
-import { forgetConnectReturn } from "@/lib/plugins/connect-return";
+import {
+  forgetConnectReturn,
+  heldConnectReturnPath,
+} from "@/lib/plugins/connect-return";
+import { signsInInThisWindow } from "@/lib/plugins/consent-tab";
 import { Stage } from "./stage";
 
 const SAID = {
@@ -24,10 +28,25 @@ export function ConnectedTab() {
   const match = /^\/connections\/([^/]+)$/.exec(location.pathname);
   const app = match ? decodeURIComponent(match[1]) : null;
   const { state } = useConfirmReturnedConnection(app);
-  // Done with: a reload of this tab goes to onboarding, as any other page does.
+  const router = useRouter();
+  // Where onboarding was, read before the note is dropped.
+  const [back] = useState(heldConnectReturnPath);
   useEffect(() => {
-    if (state !== "confirming") forgetConnectReturn();
-  }, [state]);
+    if (state === "confirming") return;
+    // Done with: a reload of this tab goes to onboarding, as any other page does.
+    forgetConnectReturn();
+    /*
+     * A HOME SCREEN WEB APP HAS ONE WINDOW, and the sign-in ran in it: there is no tab to close,
+     * so it goes back to onboarding, which reads the connection again. A tab opened for the
+     * sign-in closes itself once connected, back to onboarding's tab. Where the browser won't let
+     * it, the sentence says to close it.
+     */
+    if (signsInInThisWindow()) {
+      if (back) router.history.replace(back);
+      return;
+    }
+    if (state === "connected") window.close();
+  }, [state, back, router]);
   return (
     <Stage>
       <h1 aria-live="polite" className="text-xl font-medium">

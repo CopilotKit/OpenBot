@@ -66,6 +66,25 @@ export function forgetConnectReturn(): void {
 }
 
 /**
+ * Where the press this tab's sign-in came from was made, without dropping the note: one of
+ * OpenBot's own pages, never another site's.
+ */
+export function heldConnectReturnPath(): string | null {
+  try {
+    const text = sessionStorage.getItem(KEY);
+    if (text === null) return null;
+    const { path } = JSON.parse(text) as Partial<Note>;
+    return typeof path === "string" &&
+      path.startsWith("/") &&
+      !path.startsWith("//")
+      ? path
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The app this tab was opened for the sign-in of, without dropping the note: the onboarding gate
  * asks it to let that app's page through while onboarding is open (`onboardingLetsThrough`).
  */

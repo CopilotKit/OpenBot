@@ -180,6 +180,62 @@ test("the sign-in's page is let through while onboarding is open, confirms, and 
   expect(app.page.queryByText("The app's page")).toBeNull();
 });
 
+/** As a Home Screen web app on an iPhone: one window, where the sign-in ran. */
+function asHomeScreenApp(): () => void {
+  const agent = Object.getOwnPropertyDescriptor(navigator, "userAgent");
+  Object.defineProperty(navigator, "userAgent", {
+    configurable: true,
+    value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)",
+  });
+  Object.defineProperty(navigator, "standalone", {
+    configurable: true,
+    value: true,
+  });
+  return () => {
+    if (agent) Object.defineProperty(navigator, "userAgent", agent);
+    else delete (navigator as { userAgent?: string }).userAgent;
+    delete (navigator as { standalone?: boolean }).standalone;
+  };
+}
+
+test("in a Home Screen web app the one window goes back to onboarding once connected, never told to close", async () => {
+  const restore = asHomeScreenApp();
+  try {
+    serveOnboarding("cloud-member");
+    openedFor("composio-gmail");
+    const app = openApp("/connections/composio-gmail");
+    await waitFor(
+      () =>
+        expect(app.router.state.location.href).toBe("/onboarding?step=apps"),
+      { timeout: 3_000 },
+    );
+    expect(
+      app.page.queryByText("Connected. You can close this tab."),
+    ).toBeNull();
+  } finally {
+    restore();
+  }
+});
+
+test("a tab opened for the sign-in closes itself once connected, back to onboarding's tab", async () => {
+  const close = window.close;
+  let closed = 0;
+  window.close = () => {
+    closed += 1;
+  };
+  try {
+    serveOnboarding("cloud-member");
+    openedFor("composio-gmail");
+    const app = openApp("/connections/composio-gmail");
+    await app.page.findByText("Connected. You can close this tab.", undefined, {
+      timeout: 3_000,
+    });
+    await waitFor(() => expect(closed).toBe(1));
+  } finally {
+    window.close = close;
+  }
+});
+
 test("a failed sign-in says so, and stays", async () => {
   serveOnboarding("cloud-member");
   const app = openApp("/connections?connected=failed");
