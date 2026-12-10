@@ -25,7 +25,7 @@ export interface ChiefOfStaff {
    */
   nextSweepAt: string | null;
   /**
-   * Its schedule: how often it runs, in minutes, as a check-in's `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every hour unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.
+   * Its schedule: how often it runs, in minutes, as a check-in's `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every 4 hours unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.
    * @minimum 60
    * @maximum 1440
    */

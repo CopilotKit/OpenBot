@@ -45,6 +45,7 @@ export * from "./notification-settings/notification-settings";
 export * from "./organization-settings/organization-settings";
 export * from "./organizations/organizations";
 export * from "./people/people";
+export * from "./proactivity-activity/proactivity-activity";
 export * from "./product-events/product-events";
 export * from "./reactions/reactions";
 export * from "./recorder/recorder";
