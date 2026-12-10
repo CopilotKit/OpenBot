@@ -98,6 +98,16 @@ let paused = false;
 /** Whether an admin lets this person's Bots be proactive, as the check-ins list answers. */
 let allowed = true;
 let eventWakeUps = true;
+/** The person's Chief of Staff, or null for none. */
+let chief: Record<string, unknown> | null = null;
+/** What the Chief of Staff closed of what the person's Bots raised, newest first. */
+let closed: {
+  item: Record<string, unknown> & { botId: string };
+  outcome: "raised" | "held";
+  raisedAsItemId: string | null;
+  why: string | null;
+  closedAt: string;
+}[] = [];
 const sent: { method: string; path: string; body: unknown }[] = [];
 
 /** The person's latest Gmail messages, as the server reads them for a Test. */
@@ -151,7 +161,19 @@ function serving() {
     if (path === PREFERENCES_PATH)
       return Response.json({ proactive: "on", skin: "openbot" });
     if (path === CHIEF_OF_STAFF_PATH)
-      return Response.json({ chiefOfStaff: null, off: null });
+      return Response.json({ chiefOfStaff: chief, off: null });
+    if (path === `${CHIEF_OF_STAFF_PATH}/coverage`)
+      return Response.json({ coverage: [], nextCursor: null });
+    if (path === `${CHIEF_OF_STAFF_PATH}/closed-items`) {
+      // The server's rule: with botId, only that Bot's, every outcome.
+      const botId = new URL(String(input), "http://x").searchParams.get(
+        "botId",
+      );
+      return Response.json({
+        items: closed.filter((one) => !botId || one.item.botId === botId),
+        nextCursor: null,
+      });
+    }
     if (path === NOTE_PATH) {
       if (method === "PATCH") note = String(body.content).trim();
       return Response.json({
@@ -250,6 +272,8 @@ beforeEach(() => {
   paused = false;
   allowed = true;
   eventWakeUps = true;
+  chief = null;
+  closed = [];
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
     selfHostBanner: false,
@@ -276,6 +300,7 @@ async function draw(node: ReactNode, at = `/bots/${BOT}/proactivity`) {
       )),
       page("/bots/$agentId", () => null),
       page("/bots/$agentId/settings", () => null),
+      page("/chief-of-staff/tasks", () => null),
     ]),
   });
   await router.load();
@@ -394,6 +419,98 @@ test("while an admin has proactivity off, the tab says so first, never that it p
   await view.findByText(/Nothing learned yet|thing learned/);
   expect(view.queryByText("Proactivity is paused")).toBeNull();
   expect(view.queryByRole("button", { name: "Turn back on" })).toBeNull();
+});
+
+/*
+ * Found on the end-to-end box: a Bot's What it raised listed only what the Chief of Staff held back.
+ * The item it raised at 10:11, which the Chief of Staff took up and raised to the person as a Now
+ * item, was missing: the list kept only held-back outcomes. Everything the Bot raised shows, each
+ * with its fate.
+ */
+test("What it raised lists everything the Bot raised with its fate: raised to you opens Tasks, held back says why", async () => {
+  checks = [
+    {
+      id: "check-1",
+      botId: BOT,
+      conversationId: "own-inbox",
+      subject: "",
+      focus: "",
+      enabled: true,
+      intervalMinutes: 60,
+    },
+  ];
+  chief = {
+    botId: "cos",
+    name: "Chief of Staff",
+    conversationId: "conv_cos",
+    checkInId: "chk_cos",
+    createdAt: now,
+    lastRun: null,
+    nextSweepAt: now,
+    intervalMinutes: 240,
+    covered: 1,
+  };
+  const reported = (id: string, title: string) => ({
+    id,
+    botId: BOT,
+    checkInId: "check-1",
+    status: "superseded",
+    deliveredAt: now,
+    resolvedAt: now,
+    title,
+    detail: `${title}.`,
+    sourceApp: "Gmail",
+    sourceRef: null,
+    sourceLink: null,
+    pingId: null,
+    createdAt: now,
+    feedback: null,
+  });
+  closed = [
+    {
+      item: reported("ab952ba0", "Two pull requests wait on your review"),
+      outcome: "raised",
+      raisedAsItemId: "d14a6b53",
+      why: null,
+      closedAt: now,
+    },
+    {
+      item: reported("held-1", "A newsletter changed its sending day"),
+      outcome: "held",
+      raisedAsItemId: null,
+      why: "Only for information, and nothing to do.",
+      closedAt: now,
+    },
+    {
+      // Another Bot's: never on this Bot's tab.
+      item: { ...reported("other-1", "Renew the domain"), botId: "sales" },
+      outcome: "raised",
+      raisedAsItemId: "d14a6b54",
+      why: null,
+      closedAt: now,
+    },
+  ];
+  serving();
+  const { view } = await draw(<ProactivityTab agent={AGENT} />);
+
+  // Red before: only held-back outcomes were listed, so the item the Chief of Staff took up was missing.
+  const raised = await view.findByRole("link", {
+    name: /Two pull requests wait on your review/,
+  });
+  expect(raised.getAttribute("href")).toBe("/chief-of-staff/tasks");
+  expect(raised.getAttribute("data-row")).toBe("raised-to-you");
+
+  const held = (
+    await view.findByText("A newsletter changed its sending day")
+  ).closest("[data-row]");
+  expect(held?.getAttribute("data-row")).toBe("held-back");
+  expect(
+    within(held as HTMLElement).getByText(
+      "Only for information, and nothing to do.",
+      { exact: false },
+    ),
+  ).toBeTruthy();
+  expect(view.queryByText("Renew the domain")).toBeNull();
 });
 
 test("What it has learned opens on its own screen, where the person rewrites it", async () => {

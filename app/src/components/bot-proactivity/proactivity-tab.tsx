@@ -467,8 +467,10 @@ function WhenItLooksSection({
 }
 
 /**
- * What it raised: its open items, with Work on it, Useful, Not useful and dismiss, as on the Bots
- * page; then what the Chief of Staff held back of what it raised, for a Bot that reports to it.
+ * What it raised, each with its fate: its open items, with Work on it, Useful, Not useful and
+ * dismiss, as on the Bots page; then, for a Bot that reports to the Chief of Staff, everything the
+ * Chief of Staff closed of what it raised in the last 30 days, newest first: raised to the person
+ * (opening Tasks, where it is) or held back, with why. Every outcome, as What it closed lists it.
  */
 function RaisedSection({
   agent,
@@ -486,14 +488,17 @@ function RaisedSection({
   const open = (suggestions.data ?? []).filter(
     (suggestion) => suggestion.botId === agent.id,
   );
-  const held = (closed.data ?? []).filter((one) => one.outcome === "held");
+  const weighed = closed.data ?? [];
   return (
-    <PageSection count={open.length || undefined} title="What it raised">
+    <PageSection
+      count={open.length + weighed.length || undefined}
+      title="What it raised"
+    >
       {suggestions.isPending ? null : suggestions.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {failureSaid(suggestions.error)}
         </p>
-      ) : open.length === 0 && held.length === 0 ? (
+      ) : open.length === 0 && weighed.length === 0 ? (
         <p className="mt-2 text-muted-foreground text-sm">
           Nothing it raised is waiting on you.
         </p>
@@ -512,21 +517,40 @@ function RaisedSection({
               />
             </Fragment>
           ))}
-          {held.map((one, index) => (
+          {weighed.map((one, index) => (
             <Fragment key={one.item.id}>
               {open.length > 0 || index > 0 ? <Separator /> : null}
-              <Item data-row="held-back" size="sm">
-                <ItemContent>
-                  <ItemTitle className="text-muted-foreground">
-                    {one.item.title}
-                  </ItemTitle>
-                  <ItemDescription>
-                    Held back by your Chief of Staff ·{" "}
-                    {relativeTime(one.closedAt)}
-                  </ItemDescription>
-                  <HeldWhy why={one.why} />
-                </ItemContent>
-              </Item>
+              {one.outcome === "raised" ? (
+                <Item
+                  data-row="raised-to-you"
+                  render={<Link to="/chief-of-staff/tasks" />}
+                  size="sm"
+                >
+                  <ItemContent>
+                    <ItemTitle>{one.item.title}</ItemTitle>
+                    <ItemDescription>
+                      Raised to you by your Chief of Staff ·{" "}
+                      {relativeTime(one.closedAt)}
+                    </ItemDescription>
+                  </ItemContent>
+                  <ItemActions>
+                    <IconChevronRight className="size-4 text-muted-foreground" />
+                  </ItemActions>
+                </Item>
+              ) : (
+                <Item data-row="held-back" size="sm">
+                  <ItemContent>
+                    <ItemTitle className="text-muted-foreground">
+                      {one.item.title}
+                    </ItemTitle>
+                    <ItemDescription>
+                      Held back by your Chief of Staff ·{" "}
+                      {relativeTime(one.closedAt)}
+                    </ItemDescription>
+                    <HeldWhy why={one.why} />
+                  </ItemContent>
+                </Item>
+              )}
             </Fragment>
           ))}
         </PageRows>

@@ -206,6 +206,9 @@ async function open(
     await page
       .getByText("Held back by your Chief of Staff", { exact: false })
       .waitFor();
+    await page
+      .getByText("Raised to you by your Chief of Staff", { exact: false })
+      .waitFor();
   }
   const classes = await page.evaluate(() => [
     ...new Set(
