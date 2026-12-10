@@ -38,6 +38,9 @@ const PAIRS: [Token, Layer[], number][] = [
   ["warning", ["card"], TEXT],
   ["in-progress", ["background"], TEXT],
   ["in-progress", ["card"], TEXT],
+  // A conversation's "Working" in the sidebar's panel, on its row and on the row's fill when the row
+  // is open or under the pointer.
+  ["in-progress", ["sidebar-accent", "background"], TEXT],
   ["sidebar-foreground", ["sidebar"], TEXT],
   ["sidebar-primary-foreground", ["sidebar-primary"], TEXT],
   ["sidebar-accent-foreground", ["sidebar-accent", "sidebar"], TEXT],
@@ -72,6 +75,8 @@ const PAIRS: [Token, Layer[], number][] = [
   ["ring", ["popover"], NON_TEXT],
   ["ring", ["muted"], NON_TEXT],
   ["sidebar-ring", ["sidebar"], NON_TEXT],
+  // The bar in the notch that marks what is open, and the dots, on the window.
+  ["window-foreground", ["window"], TEXT],
 ];
 
 function color(mode: Mode, layer: Layer): Rgb {

@@ -2,6 +2,10 @@ import { buttonVariants } from "@/components/ui/button";
 import { needsCard, usePlan } from "@/lib/plan/queries";
 import { blockedNotice, cardAction } from "@/lib/plan/words";
 import { cn } from "@/lib/utils";
+import {
+  bannerClassName,
+  bannerLinkClassName,
+} from "@/components/layout/banner";
 
 /**
  * A slim bar over every page while Bots can't run until a card is added or updated: the free trial
@@ -23,17 +27,16 @@ export function PlanBanner() {
   return (
     <aside
       aria-label="Plan"
-      className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
+      className={cn("flex flex-wrap items-center gap-x-2", bannerClassName)}
     >
       <p className="text-foreground" role="status">
         {said}
       </p>
       {plan.addCardUrl ? (
         <a
-          // Foreground, not the link variant's primary, which is a mid grey on the dark bar.
           className={cn(
             buttonVariants({ size: "sm", variant: "link" }),
-            "px-0 text-foreground underline",
+            bannerLinkClassName,
           )}
           href={plan.addCardUrl}
         >

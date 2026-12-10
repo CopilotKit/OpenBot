@@ -13,7 +13,7 @@ import { test } from "./renderer-crash";
  * REPORTED (2026-12-08, Chrome): on Skills, open Chats on the strip and press New conversation.
  * The address became /channel/new, but the Skills page stayed on screen, ten seconds later too.
  *
- * Every page the strip opens is checked the same way, and home: open the page, open Chats, press
+ * Every page the strip opens is checked the same way, and home: open the page, open Conversations, press
  * New conversation, and the new conversation's To: line is what the page shows, at the address
  * it names. As Claude's, ChatGPT's and Gemini's New chat does from anywhere in the app.
  *
@@ -199,10 +199,10 @@ const PAGES = [
 describe.skipIf(!asked)("New conversation from every page", () => {
   for (const { from, name, ...rest } of PAGES) {
     const heading = "heading" in rest ? rest.heading : undefined;
-    test(`from ${name} (${from}), Chats then New conversation opens a new conversation`, async () => {
+    test(`from ${name} (${from}), Conversations then New conversation opens a new conversation`, async () => {
       const page = await open(from);
       try {
-        const chats = stripItem(page, "Chats");
+        const chats = stripItem(page, "Conversations");
         // The app's own code is late the first time too.
         await chats.waitFor({ timeout: PAGE_CODE_MS * 3 });
         if (heading)
@@ -213,7 +213,7 @@ describe.skipIf(!asked)("New conversation from every page", () => {
         await style(page);
         await still(page);
         // The Conversations panel, where New conversation is: open on home already, and on every
-        // other page opened by Chats beside the page, which it leaves alone.
+        // other page opened by Conversations beside the page, which it leaves alone.
         const create = page
           .locator('[data-slot="section-panel"]')
           .locator('a[aria-label="New conversation"]');

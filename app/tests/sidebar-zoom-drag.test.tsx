@@ -397,9 +397,10 @@ describe.skipIf(!asked)("the sidebar's edge at any zoom", () => {
       for (const [engine, browser] of engines) {
         const page = await open(browser, shape, ZOOMED);
         try {
-          // 360px by default, which is more than two-fifths of the zoomed window.
+          // 308px by default, which fits in two-fifths of the zoomed window (dragged out, below, it
+          // stops at two-fifths).
           expect(await measured(page)).toMatchObject({
-            width: ZOOMED_MOST,
+            width: Math.min(308, ZOOMED_MOST),
             window: ZOOMED.width,
           });
           await shot(page, `${engine}-${shape.name}-zoomed`);
@@ -530,6 +531,129 @@ describe.skipIf(!asked)("the sidebar's edge at any zoom", () => {
           expect(await measured(page)).toMatchObject({ width: 307 });
           await drag(page, -400);
           expect(await measured(page)).toMatchObject({ width: shape.floor });
+        } finally {
+          await page.close();
+        }
+      }
+    }, 120_000);
+
+    /*
+     * THE SIDEBAR AND THE PAGE MEET AS ONE SLAB. The design drew the window dipping between their
+     * corners where the two touch, cut into both by masks; it no longer does (Figma's Sidebar,
+     * 2026-12-10). Where they touch there is nothing of the window between them and the page's edge
+     * is the line between the two; each keeps its rounded corners on the window's side, the
+     * sidebar's on the left and the page's on the right. Open, the corners where they touch are
+     * square. Folded down to the strip, the page rounds them as the open panel does beside the
+     * strip, and the strip's color fills what the curve leaves (a shadow of `sidebar` a corner
+     * wide, under the strip), not the window. Read from the shells' own sidebar and page.
+     */
+    test(`${shape.name}: the sidebar and the page meet as one slab, nothing of the window between them`, async () => {
+      for (const [engine, browser] of engines) {
+        const page = await open(browser, shape, WIDE);
+        try {
+          const states = shape.strip
+            ? (["expanded", "collapsed"] as const)
+            : (["expanded"] as const);
+          for (const state of states) {
+            if (state === "collapsed") {
+              await page.keyboard.press("ControlOrMeta+b");
+              await page
+                .locator('[data-slot="sidebar"][data-state="collapsed"]')
+                .waitFor();
+            }
+            const seen = await page.evaluate(() => {
+              const probe = document.createElement("div");
+              probe.style.backgroundColor = "var(--sidebar)";
+              document.body.append(probe);
+              const sidebar = getComputedStyle(probe).backgroundColor;
+              probe.remove();
+              const corners = (element: HTMLElement) => {
+                const style = getComputedStyle(element);
+                return {
+                  topLeft: style.borderTopLeftRadius,
+                  topRight: style.borderTopRightRadius,
+                  bottomRight: style.borderBottomRightRadius,
+                  bottomLeft: style.borderBottomLeftRadius,
+                  mask:
+                    style.maskImage ||
+                    style.getPropertyValue("-webkit-mask-image") ||
+                    "none",
+                };
+              };
+              const slab = document.querySelector(
+                '[data-slot="sidebar-inner"]',
+              ) as HTMLElement;
+              const inset = document.querySelector(
+                '[data-slot="sidebar-inset"]',
+              ) as HTMLElement;
+              const touch =
+                inset.getBoundingClientRect().left -
+                slab.getBoundingClientRect().right;
+              return {
+                sidebar: corners(slab),
+                page: {
+                  ...corners(inset),
+                  line: getComputedStyle(inset).borderLeftWidth,
+                  under:
+                    getComputedStyle(inset).boxShadow ===
+                    `${sidebar} -12px 0px 0px 0px`
+                      ? "sidebar"
+                      : getComputedStyle(inset).boxShadow,
+                },
+                gap: Math.round(touch * 2) / 2,
+                // The open panel beside the strip, the second level: its corners on the strip's side.
+                panel: (() => {
+                  const second = document.querySelector<HTMLElement>(
+                    '[data-slot="section-panel"]:not([hidden])',
+                  );
+                  if (!second || !second.getBoundingClientRect().width)
+                    return null;
+                  const style = getComputedStyle(second);
+                  return {
+                    topLeft: style.borderTopLeftRadius,
+                    bottomLeft: style.borderBottomLeftRadius,
+                  };
+                })(),
+              };
+            });
+            await shot(page, `${engine}-${shape.name}-slabs-${state}`);
+            expect({ engine, state, ...seen }).toEqual({
+              engine,
+              state,
+              sidebar: {
+                topLeft: "12px",
+                topRight: "0px",
+                bottomRight: "0px",
+                bottomLeft: "12px",
+                mask: "none",
+              },
+              page:
+                state === "collapsed"
+                  ? {
+                      topLeft: "12px",
+                      topRight: "12px",
+                      bottomRight: "12px",
+                      bottomLeft: "12px",
+                      mask: "none",
+                      line: "1px",
+                      under: "sidebar",
+                    }
+                  : {
+                      topLeft: "0px",
+                      topRight: "12px",
+                      bottomRight: "12px",
+                      bottomLeft: "0px",
+                      mask: "none",
+                      line: "1px",
+                      under: "none",
+                    },
+              gap: 0,
+              panel:
+                shape.strip && state === "expanded"
+                  ? { topLeft: "12px", bottomLeft: "12px" }
+                  : null,
+            });
+          }
         } finally {
           await page.close();
         }

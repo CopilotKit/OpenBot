@@ -244,6 +244,17 @@ describe.skipIf(!asked)("Settings and Admin show which one you're in", () => {
           "Admin",
           "General",
         ]);
+        /*
+         * The menu's title and the switch share a row: "Settings" at its left, the switch at its
+         * right (the designer, 2026-12-10). A title over the switch pushed it down a row.
+         */
+        const titleRow = sidebar(page).locator(
+          '[data-slot="menu-sidebar-header"]',
+        );
+        expect({
+          title: await titleRow.getByRole("heading").allTextContents(),
+          tabs: await titleRow.getByRole("tab").allTextContents(),
+        }).toEqual({ title: ["Settings"], tabs: ["Personal", "Admin"] });
 
         await tab(page, "Admin").click();
         expect(await on(page, "Admin overview")).toBe("/admin");

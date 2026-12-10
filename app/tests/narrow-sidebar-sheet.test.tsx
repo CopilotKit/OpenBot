@@ -269,13 +269,15 @@ test("picking Bots in the narrow sheet closes it on the Bots page, and the sheet
   ).toBeTruthy();
 });
 
-test("picking Chats in the narrow sheet shows the Conversations panel there and leaves the sheet open", async () => {
+test("picking Conversations in the narrow sheet shows the Conversations panel there and leaves the sheet open", async () => {
   const app = renderNarrowApp();
   const sheet = await app.openSheet();
   await app.user.click(within(sheet).getByRole("link", { name: /^Bots/ }));
   await app.sheetCloses();
   const again = await app.openSheet();
-  await app.user.click(within(again).getByRole("button", { name: "Chats" }));
+  await app.user.click(
+    within(again).getByRole("button", { name: "Conversations" }),
+  );
   expect(
     await within(again).findByRole("heading", {
       level: 2,

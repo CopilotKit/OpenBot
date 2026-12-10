@@ -77,7 +77,7 @@ export function PageShell({
    * The screens with a Back link already drew exactly this bar, so for them nothing changes; what
    * changed is that a sidebar is now reason enough on its own, because the toggle has to sit at the
    * pane's left edge in both states and the prose column is centred — a control inside it would be
-   * 400px from the edge it belongs to on a wide screen. Drawing it with neither would be a 56px
+   * 400px from the edge it belongs to on a wide screen. Drawing it with neither would be a 48px
    * band holding nothing, which reads as a layout bug rather than as chrome.
    *
    * The question is whether the toggle will DRAW, not whether a sidebar exists: it hides itself on
@@ -119,33 +119,43 @@ export function PageShell({
    * goes back to it instead, so it comes back as it was left and Forward still returns here.
    */
   const backTo = useBackTo(backButton?.linkProps as LinkOptions | undefined);
+  /*
+   * The bar is the design's top bar with Back in it (Figma's Topbar): 48px, filled with the sidebar's
+   * color and with a line under it, across the whole page, as the banners over it are. Its controls
+   * keep the page's column (`max-w-7xl`).
+   */
   const barRow = bar ? (
-    <div className="max-w-7xl w-full h-14 flex items-center gap-1 px-3">
-      {showToggle ? <SidebarToggle /> : null}
-      {!backButton ? null : backButton.disabled ? (
-        <Button className={backClass} disabled variant="ghost">
-          <IconChevronLeft />
-          {backLabel}
-        </Button>
-      ) : (
-        <Button
-          className={backClass}
-          variant="ghost"
-          render={(props) => (
-            <Link
-              {...backButton.linkProps}
-              {...props}
-              onClick={(event) => {
-                backTo?.(event);
-                props.onClick?.(event);
-              }}
-            />
-          )}
-        >
-          <IconChevronLeft />
-          {backLabel}
-        </Button>
-      )}
+    <div
+      className="h-12 w-full shrink-0 border-b border-border bg-sidebar"
+      data-slot="page-bar"
+    >
+      <div className="max-w-7xl w-full h-full flex items-center gap-1 px-3">
+        {showToggle ? <SidebarToggle /> : null}
+        {!backButton ? null : backButton.disabled ? (
+          <Button className={backClass} disabled variant="ghost">
+            <IconChevronLeft />
+            {backLabel}
+          </Button>
+        ) : (
+          <Button
+            className={backClass}
+            variant="ghost"
+            render={(props) => (
+              <Link
+                {...backButton.linkProps}
+                {...props}
+                onClick={(event) => {
+                  backTo?.(event);
+                  props.onClick?.(event);
+                }}
+              />
+            )}
+          >
+            <IconChevronLeft />
+            {backLabel}
+          </Button>
+        )}
+      </div>
     </div>
   ) : null;
 

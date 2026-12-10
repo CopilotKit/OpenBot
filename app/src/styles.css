@@ -138,8 +138,9 @@
  * desktop marks the page (`data-desktop-titlebar`) and makes the sidebar's header the drag handle.
  * It draws the buttons 20px in, on the middle of the header's row (`TRAFFIC_LIGHTS` in the
  * desktop's main.rs), so in Admin and Settings the row starts to their right: Back to app shares
- * one line with them. The app's sidebar has no such header: its strip and panel start below the
- * buttons instead (`Strip`, `SectionPanel`). With the sidebar collapsed, or in a window too narrow
+ * one line with them. The app's sidebar has no such header: the buttons have a row of their own
+ * across its top, which its strip and panel start below (`Strip`, `SectionPanel`). With the sidebar
+ * collapsed, or in a window too narrow
  * for one beside the page (where it is a sheet over the page), the buttons are over the main column,
  * so that moves down below them. The main column is the shell's own `<main>`; the primitive's
  * `SidebarInset`, which an earlier rule aimed at, is used by no shell. Outside the desktop nothing
@@ -576,6 +577,121 @@
 }
 .dark .orb-pattern {
   opacity: calc(var(--empty-pattern-opacity) * 0.6);
+}
+
+/*
+ * The window the shells (the app's, Settings', Admin's) lay the sidebar and the page on, under
+ * `SidebarShell`: `--window`, set by its class there, with dots over it. The dots are read entirely
+ * from the `--window-pattern*` tokens in theme.css, as the empty-state pattern is: the tile is a
+ * mask over a flat fill of `--window-foreground`, at `--window-pattern-opacity`. They sit under
+ * everything in the shell, and show at the window's edges and in the seam between the two.
+ */
+.window-pattern {
+  position: relative;
+  isolation: isolate;
+}
+.window-pattern::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--window-foreground);
+  opacity: var(--window-pattern-opacity);
+  mask-image: var(--window-pattern);
+  mask-repeat: repeat;
+}
+/*
+ * The notch beside what is open in a sidebar (`SelectionNotch`): the window bulging into the
+ * sidebar's slab, cut to the design's outline (a bell 14 by 52, each half one curve, traced from
+ * Figma's Navigation item) and filled as the window is, with its dots. The dots start 2px left of the
+ * notch: the slab starts 8px in from the window's corner, where the window's own dots start, so the
+ * notch's fall on the same columns as the window's beside it; the strip's rows sit on the same 6px
+ * steps, so they fall on the same rows too.
+ */
+.selection-notch {
+  background-color: var(--window);
+  clip-path: path("M0 0C0 11.9 14 17.3 14 26C14 34.7 0 40.1 0 52Z");
+}
+.selection-notch::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-color: var(--window-foreground);
+  opacity: var(--window-pattern-opacity);
+  mask-image: var(--window-pattern);
+  mask-position: -2px 0;
+  mask-repeat: repeat;
+}
+
+/*
+ * Where the sidebar meets the page the two slabs touch and read as one: the page's edge is the line
+ * between them, and the corners there are square, as the design's Sidebar draws them (the window no
+ * longer dips between the two). Each slab keeps its rounded corners on the window's side only: the
+ * sidebar's on the left, the page's on the right. Folded down to the strip, the page takes the
+ * place the panel has while the sidebar is open, the second level beside the strip, and rounds its
+ * corners on the strip's side as the panel does, with the strip's color under them, not the window
+ * (the designer, 2026-12-10). Only a sidebar laid on the window as a slab (`SIDEBAR_SLAB`, which
+ * marks its container `sidebar-slab`) meets the page so; one folded away (Settings, Admin) leaves
+ * the page its own corners. On a narrow window the sidebar is a sheet, and none of this applies.
+ */
+.window-pattern > [data-slot="sidebar-inset"] {
+  border-width: 0;
+}
+@media (width >= 48rem) {
+  /*
+   * Folded down to the strip, the slab is the strip's width and the page meets it, as it does the
+   * open sidebar: the primitive leaves room for a margin on both sides of an inset strip.
+   */
+  .window-pattern
+    > .peer[data-collapsible="icon"]:has(> .sidebar-slab)
+    > [data-slot="sidebar-gap"],
+  .window-pattern > .peer[data-collapsible="icon"] > .sidebar-slab {
+    width: calc(var(--sidebar-width-icon) + 8px);
+  }
+  .window-pattern
+    > .peer[data-collapsible="icon"]:has(> .sidebar-slab)
+    ~ [data-slot="sidebar-inset"] {
+    margin-left: 0;
+  }
+  .window-pattern
+    > .peer[data-state="expanded"]:has(> .sidebar-slab)
+    ~ [data-slot="sidebar-inset"],
+  .window-pattern
+    > .peer[data-collapsible="icon"]:has(> .sidebar-slab)
+    ~ [data-slot="sidebar-inset"] {
+    border-left-width: 1px;
+  }
+  .window-pattern
+    > .peer[data-state="expanded"]:has(> .sidebar-slab)
+    ~ [data-slot="sidebar-inset"] {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+  }
+  /*
+   * Folded, the page keeps its rounded corners on the strip's side, and a shadow of the strip's
+   * color a corner wide lies to its left: the strip's slab covers it (it is drawn above the page),
+   * except in the two corners, where it fills what the curve leaves with the strip's color. Drawn
+   * outside the page, so the page's own clipping doesn't cut it, and under the strip, so the edge
+   * that unfolds the sidebar stays on top.
+   */
+  .window-pattern
+    > .peer[data-collapsible="icon"]:has(> .sidebar-slab)
+    ~ [data-slot="sidebar-inset"] {
+    box-shadow: calc(-1 * var(--radius)) 0 0 0 var(--sidebar);
+  }
+  .window-pattern
+    > .peer[data-state="expanded"]
+    > .sidebar-slab
+    > [data-slot="sidebar-inner"],
+  .window-pattern
+    > .peer[data-collapsible="icon"]
+    > .sidebar-slab
+    > [data-slot="sidebar-inner"] {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
 }
 
 /*

@@ -12,7 +12,7 @@ import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { BotsPanel } from "@/components/app-sidebar/bots-panel";
 import { ConversationsPanel } from "@/components/app-sidebar/conversations-panel";
 import { SectionPanel } from "@/components/layout/section-panel";
-import { SidebarShell } from "@/components/layout/sidebar-shell";
+import { SIDEBAR_SLAB, SidebarShell } from "@/components/layout/sidebar-shell";
 import { Strip, StripItem } from "@/components/layout/strip";
 import { SettingsSidebar } from "@/components/settings/settings-sidebar";
 import {
@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
 /**
@@ -73,7 +74,11 @@ function AppShaped({ panel }: { panel: ReactNode }) {
       className="h-svh overflow-hidden"
       panel={{ available: true, reveal: () => {} }}
     >
-      <Sidebar className="overflow-hidden" collapsible="icon" variant="inset">
+      <Sidebar
+        className={cn("overflow-hidden", SIDEBAR_SLAB)}
+        collapsible="icon"
+        variant="inset"
+      >
         <div className="flex h-full min-h-0 flex-row">
           <Strip>
             <StripItem active icon={IconMessages} label="Conversations" />
@@ -94,7 +99,7 @@ function OnePanel({ sidebar }: { sidebar?: ReactNode }) {
   return (
     <SidebarShell className="h-svh overflow-hidden">
       {sidebar ?? (
-        <Sidebar variant="inset">
+        <Sidebar className={SIDEBAR_SLAB} variant="inset">
           <Rows />
           <SidebarRail />
         </Sidebar>

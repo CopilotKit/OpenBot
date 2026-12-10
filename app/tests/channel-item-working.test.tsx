@@ -44,7 +44,9 @@ test("a conversation whose Bot is working says Working where its age goes", () =
   const view = row(true);
   const status = view.container.querySelector("[data-slot=status]");
   expect(status?.textContent).toBe("Working");
-  expect(status?.className).toContain("text-muted-foreground");
+  // Work under way, in its color, as the design draws it; not the age's muted gray.
+  expect(status?.className).toContain("text-in-progress");
+  expect(status?.className).not.toContain("text-muted-foreground");
   // On the name's line, at its right: no line of its own.
   expect(status?.parentElement?.textContent).toContain("Personal Assistant");
   // The age is still said, not drawn.
@@ -76,12 +78,9 @@ test("once the Bot is done, the age comes back and the status goes", () => {
   expect(view.getByText("2m")).toBeTruthy();
 });
 
-test("the age shows on hover or focus with a mouse, and at rest on touch and in the narrow sheet", () => {
+test("the age is always shown, at rest as on hover", () => {
   const view = row(false);
   const names = view.getByText("2m").className.split(" ");
-  expect(names).toContain("sr-only");
-  expect(names).toContain("group-hover/row:not-sr-only");
-  expect(names).toContain("group-focus-visible/row:not-sr-only");
-  expect(names).toContain("pointer-coarse:not-sr-only");
-  expect(names).toContain("max-md:not-sr-only");
+  expect(names).not.toContain("sr-only");
+  expect(names).toContain("text-muted-foreground");
 });

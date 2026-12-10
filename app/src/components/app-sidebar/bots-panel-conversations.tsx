@@ -20,9 +20,12 @@ import {
   workStatus,
 } from "./conversations-panel";
 
-/** The rows that are not a conversation: Show more and Retry, as under an open Bot. */
+/**
+ * The rows that are not a conversation: Show more and Retry, drawn as under an open Bot
+ * (`BOT_LIST_ACTION_ROW`): the rows' gutter and the row's whole tint under the pointer.
+ */
 const ACTION_ROW =
-  "w-full justify-start px-2.5 font-normal text-muted-foreground text-sm";
+  "w-full justify-start pr-3 pl-1.5 font-normal text-muted-foreground text-sm hover:bg-sidebar-accent";
 
 /**
  * The conversations the Bots panel's search found, under the Bots it found (`useBotsConversationSearch`).
@@ -56,11 +59,11 @@ export function BotsPanelConversations({
   return (
     <section
       aria-labelledby={labelId}
-      className="mt-2 flex flex-col gap-px"
+      className="mt-2 flex flex-col gap-1"
       data-slot="bots-search-conversations"
     >
       <SidebarGroupLabel
-        className="px-2.5"
+        className="px-1.5"
         id={labelId}
         render={(props) => <h3 {...props} />}
       >
@@ -69,12 +72,12 @@ export function BotsPanelConversations({
       {!settled || results.isPending ? (
         <p
           role="status"
-          className="px-2.5 py-1.5 text-muted-foreground text-xs"
+          className="px-1.5 py-1.5 text-muted-foreground text-xs"
         >
           Searching…
         </p>
       ) : !results.data ? (
-        <div className="flex items-center gap-2 px-2.5 py-1">
+        <div className="flex items-center gap-2 px-1.5 py-1">
           <p
             role="alert"
             className="min-w-0 flex-1 text-muted-foreground text-xs"
@@ -132,7 +135,7 @@ export function BotsPanelConversations({
               {results.isFetchNextPageError ? (
                 <p
                   role="alert"
-                  className="px-2.5 py-1 text-muted-foreground text-xs"
+                  className="px-1.5 py-1 text-muted-foreground text-xs"
                 >
                   {loadFailure(results.error, "Couldn't load more results.")}
                 </p>

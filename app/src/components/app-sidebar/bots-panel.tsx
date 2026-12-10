@@ -72,7 +72,7 @@ const HeldReads = createContext<(botId: string, held: unknown) => void>(
 
 /** The rows under a Bot that are not a conversation: New conversation, and Show more. */
 const BOT_LIST_ACTION_ROW =
-  "w-full justify-start px-2.5 font-normal text-muted-foreground text-sm";
+  "w-full justify-start pr-3 pl-1.5 font-normal text-muted-foreground text-sm hover:bg-sidebar-accent";
 
 /**
  * One Bot's latest conversations, under its row: {@link BOT_CONVERSATIONS_PAGE} at a time, read from
@@ -189,7 +189,7 @@ function BotConversations({ botId }: { botId: string }) {
  * Bot's press, which covers the rest of the row.
  */
 const BOT_ROW_SQUARE =
-  "relative flex size-9 shrink-0 items-center justify-center rounded-lg bg-transparent text-muted-foreground outline-hidden ring-sidebar-ring transition-colors hover:bg-foreground/5 hover:text-sidebar-foreground focus-visible:ring-2";
+  "relative flex size-9 shrink-0 items-center justify-center rounded-md bg-transparent text-muted-foreground outline-hidden ring-sidebar-ring transition-colors hover:bg-sidebar-accent/50 hover:text-sidebar-foreground focus-visible:ring-2";
 
 /** How the gear and a Bot's conversations come and go: the app's entrance (lib/motion.ts). */
 const BOT_MOTION = { duration: ENTRANCE_SECONDS, ease: EASE_OUT } as const;
@@ -234,14 +234,14 @@ function BotRow({
        * space around it included; only the gear sits above it.
        */}
       <div
-        className="group/bot-row relative flex h-9 items-center gap-0.5 rounded-lg pr-2.5 transition-colors hover:bg-foreground/5"
+        className="group/bot-row relative flex h-9 items-center gap-0.5 rounded-md transition-colors hover:bg-sidebar-accent"
         data-slot="bot-row"
       >
         <ContextMenu>
           <ContextMenuTrigger className="min-w-0 flex-1">
             <button
               aria-expanded={expanded}
-              className="flex h-9 w-full min-w-0 items-center gap-2.5 rounded-lg pl-2.5 text-left text-sm outline-hidden ring-sidebar-ring after:absolute after:inset-0 after:rounded-lg focus-visible:ring-2"
+              className="flex h-9 w-full min-w-0 items-center gap-2 rounded-md pl-1.5 text-left font-medium text-sm outline-hidden ring-sidebar-ring after:absolute after:inset-0 after:rounded-md focus-visible:ring-2"
               onClick={expanded ? onClose : onOpen}
               type="button"
             >
@@ -336,6 +336,12 @@ function BotRow({
       <AnimatePresence initial={false}>
         {expanded ? (
           <motion.div
+            /*
+             * 6px wider on the right, into the panel's 12px gutter, with its rows where they were: a
+             * pinned row's pin hangs 5.5px past the row's edge (`ChannelPin`), and the block clips
+             * what it holds, so without the room the pin was cut in half.
+             */
+            className="-mr-1.5 pr-1.5"
             animate={{
               height: "auto",
               opacity: 1,
@@ -356,7 +362,8 @@ function BotRow({
             transition={BOT_MOTION}
           >
             {/*
-             * The line stops short of the next Bot's orb, which sits right under it otherwise.
+             * The line stops short of the next Bot's orb, which sits right under it otherwise. It
+             * keeps to the orb's left of centre as the row's 6px gutter moves the orb.
              *
              * Its rows are drawn even while they are out of sight: a conversation row skips drawing
              * off screen (`content-visibility: auto`, channel.tsx) and then stands at a placeholder
@@ -364,7 +371,7 @@ function BotRow({
              * its rows and snapped back. A Bot lists a few at a time; drawing them costs nothing.
              */}
             <div
-              className="mb-2 ml-5 border-sidebar-border border-l pl-1.5 [&_[data-slot=bot-conversation-row]]:[content-visibility:visible]"
+              className="mb-2 ml-4 border-sidebar-border border-l pl-1.5 [&_[data-slot=bot-conversation-row]]:[content-visibility:visible]"
               data-slot="bot-conversations"
             >
               {/*
@@ -403,12 +410,13 @@ function BotRow({
  * Explore Gems at the top of its Gems, Microsoft 365 Copilot's All agents in its Agents pane, Glean's
  * Agents and then Create agent.
  *
- * Selected while the library is the page, as a conversation's row is while it is open.
+ * Selected while the library is the page, as a conversation's row is while it is open. Its box, gap,
+ * gutter, corner, 4px below it and hover are a Bot's row's, so it reads as the first row of the list.
  */
 function TemplatesRow() {
   return (
     <Link
-      className="mb-px flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-sm outline-hidden ring-sidebar-ring transition-colors hover:bg-foreground/5 focus-visible:ring-2 data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:hover:bg-sidebar-accent"
+      className="mb-1 flex h-9 shrink-0 items-center gap-2 rounded-md pr-3 pl-1.5 text-sm outline-hidden ring-sidebar-ring transition-colors hover:bg-sidebar-accent focus-visible:ring-2 data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground"
       data-slot="bots-templates"
       search={{}}
       to="/bots/templates"
@@ -490,7 +498,7 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
       actions={
         <Button
           aria-label="New Bot"
-          className="hover:bg-foreground/5"
+          className="hover:bg-sidebar-accent/50"
           render={(props) => (
             <Link {...props} search={{ new: true }} to="/bots" />
           )}
@@ -504,10 +512,11 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
       hidden={hidden}
       title="Bots"
     >
-      <SidebarContent className="scroll-fade-b px-2 pb-2">
+      {/* The panel's 12px gutter, as the Conversations panel keeps it. */}
+      <SidebarContent className="scroll-fade-b px-3 pt-2 pb-2">
         <SearchInput
           aria-label="Search Bots"
-          className="bg-background text-sm"
+          className="h-8 text-sm"
           onChange={(event) => setSearch(event.target.value)}
           placeholder={
             searchesConversations
@@ -520,17 +529,17 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
             <IconSearch />
           </InputGroupAddon>
         </SearchInput>
-        <div className="h-2 shrink-0" />
+        <div className="h-3 shrink-0" />
         <TemplatesRow />
         {bots.isPending ? (
           <p
             role="status"
-            className="px-2.5 py-1.5 text-muted-foreground text-xs"
+            className="px-1.5 py-1.5 text-muted-foreground text-xs"
           >
             Loading…
           </p>
         ) : !bots.data ? (
-          <div className="px-2.5 py-2">
+          <div className="px-1.5 py-2">
             <p role="alert" className="mb-1 text-muted-foreground text-xs">
               {loadFailure(
                 bots.error,
@@ -549,19 +558,19 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
         ) : shown.length === 0 ? (
           term ? (
             noBotsLine ? (
-              <p className="px-2.5 py-2 text-muted-foreground text-xs">
+              <p className="px-1.5 py-2 text-muted-foreground text-xs">
                 {noBotsLine}
               </p>
             ) : null
           ) : (
-            <p className="px-2.5 py-2 text-muted-foreground text-xs">
+            <p className="px-1.5 py-2 text-muted-foreground text-xs">
               No Bots yet. Make one with New Bot.
             </p>
           )
         ) : (
           <HeldReads.Provider value={reportHeld}>
             {held !== undefined ? (
-              <div className="flex items-center gap-2 px-2.5 pb-1">
+              <div className="flex items-center gap-2 px-1.5 pb-1">
                 <p
                   role="alert"
                   className="min-w-0 flex-1 text-muted-foreground text-xs"
@@ -581,7 +590,7 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
                 </Button>
               </div>
             ) : null}
-            <ul className="flex flex-col gap-px">
+            <ul className="flex flex-col gap-1">
               {shown.map((bot) => (
                 <BotRow
                   bot={bot}

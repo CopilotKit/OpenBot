@@ -25,7 +25,7 @@ import type { ConversationView } from "@/lib/settings/conversation-view";
 import type { MessageListEmphasis } from "@/lib/settings/message-list";
 import { useTypedReveal } from "@/lib/typed-reveal";
 import { cn } from "@/lib/utils";
-import { ChannelItemContent } from "./channel-item-content";
+import { ChannelItemContent, ChannelPin } from "./channel-item-content";
 
 /**
  * Memoized roster row. `use-channel-events` preserves unchanged row identity, and
@@ -124,7 +124,8 @@ export const Channel = memo(function Channel({
   return (
     <>
       <ContextMenu>
-        <ContextMenuTrigger>
+        {/* Places the pin on the row's corner (`ChannelPin`). */}
+        <ContextMenuTrigger className="relative">
           <Link
             // Two or more Bots is a group conversation, which has its own shared transcript.
             to={
@@ -136,12 +137,13 @@ export const Channel = memo(function Channel({
             data-slot={slot}
             type="button"
             className={cn(
-              // `group/row`: with a mouse, the row's age shows while the pointer or the keyboard is on it.
-              "group/row flex flex-row px-2.5 gap-2 items-center w-full not-data-[status=active]:hover:bg-foreground/5 rounded-lg [content-visibility:auto]",
+              // `group/row`: what a row shows on hover or focus. A row under the pointer takes the tint
+              // the open one has, the whole of it, as the design draws both.
+              "group/row flex flex-row pl-1.5 pr-3 gap-2 items-center w-full hover:bg-sidebar-accent rounded-md [content-visibility:auto]",
               view === "compact"
                 ? detail
-                  ? "py-1.5 [contain-intrinsic-size:auto_3.75rem]"
-                  : "py-1.5 [contain-intrinsic-size:auto_2rem]"
+                  ? "py-1.5 [contain-intrinsic-size:auto_4rem]"
+                  : "py-1.5 [contain-intrinsic-size:auto_2.25rem]"
                 : "py-2 [contain-intrinsic-size:auto_3.25rem]",
             )}
             activeProps={{
@@ -160,13 +162,13 @@ export const Channel = memo(function Channel({
               unread={unread}
               routine={routine}
               importedFrom={importedFrom}
-              pinned={pinned}
               revealing={revealed.typing}
               view={view}
               avatar={avatar}
               detail={detail}
             />
           </Link>
+          {pinned ? <ChannelPin /> : null}
         </ContextMenuTrigger>
         <ContextMenuContent>
           <ContextMenuItem

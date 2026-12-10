@@ -7,7 +7,7 @@
  * with a light and a dark value (docs/app-guidelines.md).
  *
  * The names are shadcn's, so a stock shadcn theme drops in, plus `success`, `warning`,
- * `in-progress` and the empty-state pattern's color.
+ * `in-progress`, the empty-state pattern's color and the window the sidebar and the page lie on.
  *
  * A color is never renamed or removed. A customer's theme (brand.yaml's `skin.stylesheet`) sets
  * these names, and a theme that sets one the scheme no longer has would quietly stop working. Change
@@ -45,7 +45,11 @@ export const MEANING = {
   "chart-4": "A chart's fourth series.",
   "chart-5": "A chart's fifth series.",
   "empty-pattern-color": "The pattern behind an empty state.",
-  sidebar: "The frame: the sidebar, and the window edge it shares a tint with.",
+  window:
+    "The window the sidebar and the page lie on: its edges around the two.",
+  "window-foreground": "What is drawn on the window: its dots.",
+  sidebar:
+    "The frame: the sidebar, the strip and the row of the window's buttons.",
   "sidebar-foreground": "Text in the sidebar.",
   "sidebar-primary": "The main action in the sidebar.",
   "sidebar-primary-foreground": "Text on the sidebar's main action.",
@@ -60,13 +64,13 @@ export type Token = keyof typeof MEANING;
 export type Palette = Record<Token, string>;
 
 /*
- * Three surfaces, darkest to lightest: the frame (the sidebar's tint, which the window edge shares),
- * the panel the page sits in, and the white cards on it. The values are the light mode of the
- * Figma UI Kit's `Semantic` collection (2026-12-03): a neutral near-white panel, blue-gray fills on
- * Tailwind slate's hues, and a near-black blue for text and the main action. Secondary and accent
- * are one pale blue; muted is a step deeper and is the frame's tint too. CopilotKit's lavender is
- * kept for what it marks: the ring is the kit's lavender, and the selected sidebar row is a lilac
- * tint.
+ * Four surfaces, darkest to lightest: the window, dark in light too, which the sidebar and the page
+ * lie on; the frame (the sidebar's tint); the panel the page sits in; and the white cards on it.
+ * The values are the light mode of the Figma UI Kit's `Semantic` collection (2026-12-03): a neutral
+ * near-white panel, blue-gray fills on Tailwind slate's hues, and a near-black blue for text, the
+ * main action and the window. Secondary and accent are one pale blue; muted is a step deeper and
+ * is the frame's tint too. CopilotKit's lavender is kept for what it marks: the ring is the kit's
+ * lavender, and the selected sidebar row is a lilac tint.
  */
 const light: Palette = {
   background: "oklch(0.985 0 0)",
@@ -113,6 +117,9 @@ const light: Palette = {
   "chart-4": "oklch(0.5 0.2 18)",
   "chart-5": "oklch(0.6 0.2 286)",
   "empty-pattern-color": "oklch(0.746 0.117 279.9)",
+  // The design's window, #0B121A, with its dots in white.
+  window: "oklch(0.179 0.02 252.2)",
+  "window-foreground": "oklch(1 0 0)",
   sidebar: "oklch(0.936 0.009 264.5)",
   "sidebar-foreground": "oklch(0.179 0.02 252.2)",
   "sidebar-primary": "oklch(0.179 0.02 252.2)",
@@ -124,9 +131,11 @@ const light: Palette = {
 };
 
 /*
- * The same three surfaces on a near-black blue-gray ground, from the dark mode of the same
- * `Semantic` collection: the frame darkest, the cards lightest. Every gray sits on one hue, 252,
- * with a faint tint: slate's own dark leans indigo, which reads as purple.
+ * The same surfaces on a near-black blue-gray ground, from the dark mode of the same `Semantic`
+ * collection: the frame darkest, the cards lightest. Every gray sits on one hue, 252, with a faint
+ * tint: slate's own dark leans indigo, which reads as purple. The window is the one out of that
+ * order: the design lifts it above the slabs here, a violet-gray (#4A4E66, the one gray with a tint
+ * of its own in dark), so the dark slabs stand out on it.
  * The fills are lighter than the cards, as shadcn's dark fills are, so a button or badge never
  * reads as a hole: secondary a step above the card, muted and accent a step above that.
  */
@@ -167,6 +176,9 @@ const dark: Palette = {
   "chart-4": "oklch(0.6 0.2 18)",
   "chart-5": "oklch(0.76 0.128 286)",
   "empty-pattern-color": "oklch(0.832 0.085 281.4)",
+  // The design's window, #4A4E66, with its dots in the text's color.
+  window: "oklch(0.43 0.04 277.2)",
+  "window-foreground": "oklch(0.962 0.011 252.1)",
   sidebar: "oklch(0.113 0.011 251.8)",
   "sidebar-foreground": "oklch(0.962 0.011 252.1)",
   "sidebar-primary": "oklch(0.962 0.011 252.1)",

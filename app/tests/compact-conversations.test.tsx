@@ -131,7 +131,7 @@ test("while its Bot works, a compact row says so where its time goes, and stays 
   const view = compactRow({ busy: true });
   const status = view.container.querySelector("[data-slot=status]");
   expect(status?.textContent).toBe("Working");
-  expect(status?.className).toContain("text-muted-foreground");
+  expect(status?.className).toContain("text-in-progress");
   // Beside the title on its one line, not under it.
   const title = view.getByText("Trip budget for Lisbon");
   expect(status?.parentElement).toBe(title.parentElement);
@@ -140,30 +140,29 @@ test("while its Bot works, a compact row says so where its time goes, and stays 
   expect(idle.container.querySelector("[data-slot=status]")).toBeNull();
 });
 
-test("a compact row keeps the unread dot and the pin", () => {
-  const view = compactRow({ unread: true, pinned: true });
+test("a compact row keeps the unread dot", () => {
+  const view = compactRow({ unread: true });
   expect(view.container.querySelector("[data-slot=unread-dot]")).not.toBeNull();
-  expect(view.container.querySelector("[data-slot=pinned]")).not.toBeNull();
-  const plain = compactRow({ unread: false, pinned: false });
+  const plain = compactRow({ unread: false });
   expect(plain.container.querySelector("[data-slot=unread-dot]")).toBeNull();
-  expect(plain.container.querySelector("[data-slot=pinned]")).toBeNull();
 });
 
 /*
  * Reported with a screenshot: on a pinned row the pin came after the unread dot and pushed it out of
- * the column the other rows' dots are in. The dot is last, in a place kept on every row; the pin is
- * before it.
+ * the column the other rows' dots are in. The dot is last, in a place kept on every row. The pin is
+ * no longer in the line at all: it hangs on the row's corner (`ChannelPin`, sidebar-long-roster's
+ * browser test).
  */
-test("the unread dot is last in its row, in a place kept when nothing is unread, and the pin is before it", () => {
-  const pinned = compactRow({ unread: true, pinned: true });
-  const dot = pinned.container.querySelector("[data-slot=unread-dot]");
+test("the unread dot is last in its row, in a place kept when nothing is unread", () => {
+  const unread = compactRow({ unread: true });
+  const dot = unread.container.querySelector("[data-slot=unread-dot]");
   expect(dot?.parentElement?.lastElementChild).toBe(dot);
-  expect(dot?.previousElementSibling?.getAttribute("data-slot")).toBe("pinned");
+  expect(unread.container.querySelector("[data-slot=pinned]")).toBeNull();
 
-  const read = compactRow({ unread: false, pinned: true });
-  const place = read.container.querySelector("[data-slot=pinned]")
-    ?.nextElementSibling as HTMLElement;
-  expect(place.getAttribute("aria-hidden")).toBe("true");
+  const read = compactRow({ unread: false });
+  const place = read.container.querySelector(
+    "[aria-hidden=true].size-2",
+  ) as HTMLElement;
   expect(place.className).toContain("size-2");
   expect(place.parentElement?.lastElementChild).toBe(place);
 });
@@ -175,16 +174,16 @@ test("the unread dot is last in its row, in a place kept when nothing is unread,
  */
 test("where Bots are orbs, an unread conversation's orb wears the arcs and its row has no dot", () => {
   for (const view of ["compact", "detailed"] as const) {
-    const unread = compactRow({ unread: true, pinned: true, view }, "orb");
+    const unread = compactRow({ unread: true, view }, "orb");
     const orb = unread.container.querySelector(".bot-orb") as HTMLElement;
     expect({ view, state: orb.dataset.state }).toEqual({
       view,
       state: "waiting",
     });
     expect(unread.container.querySelector("[data-slot=unread-dot]")).toBeNull();
-    // The pin ends the line: no place kept for a dot after it.
-    const pin = unread.container.querySelector("[data-slot=pinned]");
-    expect(pin?.parentElement?.lastElementChild).toBe(pin);
+    // The age ends the line: no place kept for a dot after it.
+    const age = unread.container.querySelector("[data-slot=last-used]");
+    expect(age?.parentElement?.lastElementChild).toBe(age);
     unread.unmount();
 
     const read = compactRow({ unread: false, view }, "orb");

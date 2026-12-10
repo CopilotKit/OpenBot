@@ -690,7 +690,7 @@ describe.skipIf(!asked)(
 
     /*
      * In the Conversations panel a conversation with something new in it has the arcs on its Bot's
-     * orb, at the panel's 20px, in place of the dot at its row's end; one read to its last reply has
+     * orb, at the panel's 24px, in place of the dot at its row's end; one read to its last reply has
      * none.
      */
     test("in the Conversations panel, an unread conversation's orb wears the arcs in place of the dot, in light and dark; a read one's has none", async () => {
@@ -698,7 +698,7 @@ describe.skipIf(!asked)(
         for (const theme of THEMES) {
           const page = await open(browser, { theme });
           try {
-            await page.getByRole("button", { name: /^Chats/ }).click();
+            await page.getByRole("button", { name: /^Conversations/ }).click();
             const conversations = page.locator('[data-slot="section-panel"]', {
               has: page.getByRole("heading", {
                 level: 2,
@@ -721,7 +721,7 @@ describe.skipIf(!asked)(
             );
             expect(
               await unread.evaluate((element) => element.clientWidth),
-            ).toBe(20);
+            ).toBe(24);
             expect({
               engine,
               theme,
@@ -765,7 +765,7 @@ describe.skipIf(!asked)(
         for (const theme of THEMES) {
           const page = await open(browser, { theme });
           try {
-            await page.getByRole("button", { name: /^Chats/ }).click();
+            await page.getByRole("button", { name: /^Conversations/ }).click();
             const conversations = page.locator('[data-slot="section-panel"]', {
               has: page.getByRole("heading", {
                 level: 2,

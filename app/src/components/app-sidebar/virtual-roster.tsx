@@ -128,15 +128,25 @@ const TOP_ITEMS = 52;
 /** How far below the top the pages held have to start for the top to be read on its own. */
 const JUMP_FROM_ROWS = 150;
 
-/** A row's height before it is measured: what `ChannelItemContent` draws in each view, and its gap. */
+/**
+ * The space between two lines, as the roster drawn in full has it: its groups' `gap-1`
+ * (conversations-panel.tsx).
+ */
+const LINE_GAP = 4;
+
+/** A line's height before it is measured: what `ChannelItemContent` draws in each view. */
 function estimateFor(item: RosterItem | undefined, view: ConversationView) {
   if (!item) return 0;
-  if (item.kind === "label") return item.spaced ? 39 : 32;
+  if (item.kind === "label") return item.spaced ? 36 : 32;
   if (item.kind === "more") return 56;
-  return view === "compact" ? 32 : 53;
+  return view === "compact" ? 36 : 53;
 }
 
-/** Where a page that was let go of will be: the rows' shapes, quiet, until it is read again. */
+/**
+ * Where a page that was let go of will be: the rows' shapes, quiet, until it is read again. Each is
+ * the size of the row it stands for (channel.tsx), its orb in the orb's place, so nothing moves when
+ * the page comes back.
+ */
 function GapRow({ view, index }: { view: ConversationView; index: number }) {
   const widths = ["w-3/5", "w-4/5", "w-1/2", "w-2/3", "w-3/4"];
   const width = widths[index % widths.length];
@@ -144,10 +154,10 @@ function GapRow({ view, index }: { view: ConversationView; index: number }) {
     return (
       <div
         aria-hidden="true"
-        className="flex w-full flex-row items-center gap-2 rounded-lg px-2.5 py-1.5"
+        className="flex w-full flex-row items-center gap-2 rounded-md py-1.5 pr-3 pl-1.5"
         data-slot="roster-gap"
       >
-        <Skeleton className="size-5 shrink-0 rounded-full" />
+        <Skeleton className="size-6 shrink-0 rounded-full" />
         <div className="flex h-5 min-w-0 flex-1 items-center">
           <Skeleton className={cn("h-3.5", width)} />
         </div>
@@ -156,7 +166,7 @@ function GapRow({ view, index }: { view: ConversationView; index: number }) {
   return (
     <div
       aria-hidden="true"
-      className="flex w-full flex-row items-center gap-2 rounded-lg px-2.5 py-2"
+      className="flex w-full flex-row items-center gap-2 rounded-md py-2 pr-3 pl-1.5"
       data-slot="roster-gap"
     >
       <Skeleton className="size-8 shrink-0 rounded-full" />
@@ -274,7 +284,7 @@ export function VirtualRoster({
      * page error while scrolling.
      */
     useAnimationFrameWithResizeObserver: true,
-    gap: 1,
+    gap: LINE_GAP,
     paddingEnd: 8,
     scrollMargin,
     rangeExtractor,
@@ -358,9 +368,10 @@ export function VirtualRoster({
         return (
           <div
             className={cn(
-              "absolute top-0 left-0 w-full px-2",
-              // The Pinned group's own bottom padding, less the 1px gap every line has.
-              item.kind === "label" && item.spaced && "pt-[7px]",
+              // In the panel's gutter, which the scroller keeps, as the rows drawn in full are.
+              "absolute top-0 left-0 w-full",
+              // The Pinned group's own 8px bottom padding, less the gap every line has.
+              item.kind === "label" && item.spaced && "pt-1",
             )}
             data-index={one.index}
             key={one.key}
@@ -368,7 +379,7 @@ export function VirtualRoster({
             style={{ transform: `translateY(${one.start - scrollMargin}px)` }}
           >
             {item.kind === "label" ? (
-              <SidebarGroupLabel className="px-2.5">
+              <SidebarGroupLabel className="px-1.5">
                 {item.label}
               </SidebarGroupLabel>
             ) : item.kind === "row" ? (

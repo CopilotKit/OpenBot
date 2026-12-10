@@ -207,7 +207,8 @@ test("a recording puts a red dot named for it on Skills, ticking while it record
   expect(skills.contains(dot)).toBe(true);
   expect(dots(footer)).toHaveLength(1);
 
-  // Hovered, the tooltip says what the dot's name says, even with the sidebar open.
+  // Hovered, the tooltip names the section and, under it, says what the dot's name says, even with
+  // the sidebar open.
   const user = userEvent.setup({ document });
   await user.hover(skills);
   await waitFor(() =>
@@ -216,7 +217,7 @@ test("a recording puts a red dot named for it on Skills, ticking while it record
         (tooltip) => tooltip.textContent,
       ),
     ).toEqual([
-      expect.stringMatching(/^Recording: Submit the receipt, 1:2\d$/),
+      expect.stringMatching(/^SkillsRecording: Submit the receipt, 1:2\d$/),
     ]),
   );
   await user.unhover(skills);

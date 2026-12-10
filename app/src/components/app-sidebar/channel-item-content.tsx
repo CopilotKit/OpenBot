@@ -9,16 +9,15 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
  *
  * `view` picks the row's shape. Detailed (the default here) is two lines: the Bot's name and its
  * marks, then the title. Compact is one line, as Claude's sidebar lists chats: a small avatar and
- * the title, then the pin and the unread dot at the right. It draws no Bot name, and says it to a
+ * the title, then the age and the unread dot at the right. It draws no Bot name, and says it to a
  * screen reader.
  *
  * A conversation with something new in it, unread, has its title in bold, and its Bot's orb is
  * bolded too (`BotOrb`'s state `waiting`), as a Bot waiting on the person is in the Bots panel. Where
  * there is no lone orb to bold (a group's avatar, a face, a row under its Bot with no avatar),
  * the row ends in the unread dot instead. The dot has a place of its own at the row's end, kept
- * empty on such a row with nothing unread, so every row's dot is in one column, and the pin and the
- * age line up before it. The pin used to come after the dot, and on a pinned row pushed it out of
- * the column. A row whose orb says it keeps no place for a dot. A row under its Bot in the Bots
+ * empty on such a row with nothing unread, so every row's dot is in one column, and the age lines up
+ * before it. A row whose orb says it keeps no place for a dot. A row under its Bot in the Bots
  * panel, which has no orb, says it with its bold title alone, as its Bot's bold name says it above
  * it, and keeps no place for a dot either.
  *
@@ -26,16 +25,20 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
  * drawn inside its Bot's orb (`BotOrb`'s `startedBy`), so a routine's conversations read apart from
  * the person's own at a glance. Like the bold rim it needs a lone orb, and draws nothing elsewhere.
  *
- * A conversation imported from another assistant has a small import mark before the pin, saying
- * where it came from on hover and to a screen reader ("Imported from ChatGPT").
+ * A conversation imported from another assistant has a small import mark before its age, saying
+ * where it came from on hover and to a screen reader ("Imported from ChatGPT"). Before the age, not
+ * after it, so an imported row's age ends in the same column as every other row's.
  *
- * While its Bot works, the row says what the Bot is doing at the right, in place of the age and in
- * the age's muted style: `status`, or "Working" while `busy`. No line is added, so a row keeps its
- * height when a Bot starts or stops and the rows under it don't move.
+ * While its Bot works, the row says what the Bot is doing at the right, in place of the age, in
+ * `in-progress`, as the design draws it: `status`, or "Working" while `busy`. It is work under way
+ * with no outcome yet, which is what that color means. No line is added, so a row keeps its height
+ * when a Bot starts or stops and the rows under it don't move.
  *
- * The age (the time since the conversation was last used) shows while the pointer is on the row or
- * the row has keyboard focus (`group/row` on the row's link). Where there is no hover, a touch
- * screen or the narrow window's sheet, it shows at rest. A screen reader always reads it.
+ * The age (the time since the conversation was last used) is always shown, at the row's right, as
+ * short as it can be said ("16h", "1d"), so the list reads as a timeline at a glance.
+ *
+ * A pinned conversation's pin is not in this line: it hangs on the row's corner (`ChannelPin`), so a
+ * pinned row's age ends where every other row's does.
  */
 export function ChannelItemContent({
   participantIds,
@@ -49,7 +52,6 @@ export function ChannelItemContent({
   unread = false,
   routine = false,
   importedFrom,
-  pinned = false,
   revealing = false,
   view = "detailed",
   avatar = true,
@@ -67,9 +69,8 @@ export function ChannelItemContent({
   unread?: boolean;
   /** Whether a routine spoke last and nobody has written since: a clock in the orb. */
   routine?: boolean;
-  /** The assistant an imported conversation came from ("ChatGPT"): a small import mark before the pin. */
+  /** The assistant an imported conversation came from ("ChatGPT"): a small import mark before the age. */
   importedFrom?: string;
-  pinned?: boolean;
   revealing?: boolean;
   view?: ConversationView;
   /** False where the row sits under its Bot already (the Bots panel), so the orb is not said twice. */
@@ -91,28 +92,18 @@ export function ChannelItemContent({
     ) : (
       <span aria-hidden="true" className="size-2 shrink-0" />
     );
-  const pin = pinned ? (
-    <IconPinFilled
-      className="size-3 shrink-0 text-muted-foreground"
-      data-slot="pinned"
-    />
-  ) : null;
   const imported = importedFrom ? (
     <ImportedFromMark importedFrom={{ sourceName: importedFrom }} />
   ) : null;
   /*
-   * The age is for the row a person is looking at, so with a mouse it waits for the pointer or the
-   * keyboard. A touch screen (`pointer-coarse`) and the sheet below 768px (`max-md`) have no hover,
-   * so there it shows at rest. Out of sight it stays readable to a screen reader (`sr-only`).
-   *
-   * While the Bot works, its status takes the age's place, muted like the age and always shown. The
-   * age is then only said, not drawn.
+   * While the Bot works, its status takes the age's place, in `in-progress`. The age is then only
+   * said, not drawn.
    */
   const statusText = status ?? (busy ? "Working" : undefined);
   const time = statusText ? (
     <>
       <span
-        className="min-w-0 max-w-2/5 shrink truncate whitespace-nowrap text-xs text-muted-foreground"
+        className="min-w-0 max-w-2/5 shrink truncate whitespace-nowrap text-xs text-in-progress"
         data-slot="status"
         title={statusText}
       >
@@ -126,7 +117,7 @@ export function ChannelItemContent({
     </>
   ) : lastMessageAt ? (
     <span
-      className="sr-only shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground group-hover/row:not-sr-only group-focus-visible/row:not-sr-only pointer-coarse:not-sr-only max-md:not-sr-only"
+      className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground"
       data-slot="last-used"
     >
       {lastMessageAt}
@@ -147,7 +138,7 @@ export function ChannelItemContent({
             <ChannelAvatar
               participantIds={participantIds}
               routine={routine}
-              size={20}
+              size={24}
               typing={busy}
               waiting={unread}
             />
@@ -171,15 +162,14 @@ export function ChannelItemContent({
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="flex min-w-0 items-center gap-2">
               <span
-                className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-normal"}`}
+                className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-medium"}`}
                 title={title}
               >
                 {displayedTitle}
                 {caret}
               </span>
-              {time}
               {imported}
-              {pin}
+              {time}
               {unreadDot}
             </span>
             <span
@@ -193,15 +183,14 @@ export function ChannelItemContent({
         ) : (
           <>
             <span
-              className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-normal"}`}
+              className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-medium"}`}
               title={title}
             >
               {displayedTitle}
               {caret}
             </span>
-            {time}
             {imported}
-            {pin}
+            {time}
             {unreadDot}
           </>
         )}
@@ -231,9 +220,8 @@ export function ChannelItemContent({
           >
             {name}
           </span>
-          {time}
           {imported}
-          {pin}
+          {time}
           {unreadDot}
         </div>
         <div
@@ -245,5 +233,25 @@ export function ChannelItemContent({
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * A pinned conversation's pin, on its row's top-right corner and half outside it, as the design
+ * draws it (Figma's Conversations sidebar item): a 12px pin in a 16px place, 6px above the row and
+ * 5.5px past its right edge, in the muted text's color. Out of the row's line, so a pinned row's age
+ * ends where every other row's does; drawn beside the row's link rather than in it, since the link
+ * clips what it paints to its own box (`content-visibility`). The row's parent places it
+ * (`relative`). It takes no pointer, so a press on it is the row's.
+ */
+export function ChannelPin() {
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute -top-1.5 -right-[5.5px] flex size-4 items-center justify-center"
+      data-slot="pinned"
+    >
+      <IconPinFilled className="size-3 text-muted-foreground" />
+    </span>
   );
 }

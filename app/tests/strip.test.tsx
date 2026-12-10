@@ -108,7 +108,7 @@ test("a section's panel has its title as a heading, with its actions beside it",
   expect(view.getByText("rows")).toBeTruthy();
 });
 
-test("each section's name is written under its icon, and read out once", () => {
+test("each section's name is read out once and shown in a tooltip, not under its icon", () => {
   const view = inSidebar(
     <Strip>
       <StripItem icon={IconMessages} label="Conversations" />
@@ -117,24 +117,25 @@ test("each section's name is written under its icon, and read out once", () => {
   const button = view.getByRole("button", { name: "Conversations" });
   const label = button.querySelector('[data-slot="strip-label"]');
   expect(label?.textContent).toBe("Conversations");
-  expect(label?.className).not.toContain("sr-only");
-  expect(label?.className).toContain("text-xs");
-  expect(button.querySelector(".sr-only")).toBeNull();
+  expect(label?.className).toContain("sr-only");
+  expect(button.querySelectorAll(".sr-only")).toHaveLength(1);
+  expect(button.hasAttribute("data-base-ui-tooltip-trigger")).toBe(true);
 });
 
-test("each section's icon sits in a square, the account's size", () => {
+test("each section's icon sits in a circle, the account's size", () => {
   const view = inSidebar(
     <Strip>
       <StripItem icon={IconMessages} label="Conversations" />
     </Strip>,
   );
   const button = view.getByRole("button", { name: "Conversations" });
-  const square = button.querySelector('[data-slot="strip-icon"]');
-  expect(square?.className.split(" ")).toContain("size-9");
-  expect(square?.className).not.toMatch(/\b[hw]-\d/);
+  const circle = button.querySelector('[data-slot="strip-icon"]');
+  expect(circle?.className.split(" ")).toContain("size-10");
+  expect(circle?.className.split(" ")).toContain("rounded-full");
+  expect(circle?.className).not.toMatch(/\b[hw]-\d/);
 });
 
-test("an item with nothing more to say than its name has no tooltip", () => {
+test("every section has a tooltip with its name, and more under it when there is more to say", () => {
   const view = inSidebar(
     <Strip>
       <StripItem icon={IconBolt} label="Bots" render={<a href="/bots" />} />
@@ -148,6 +149,6 @@ test("an item with nothing more to say than its name has no tooltip", () => {
   );
   const bots = view.getByRole("link", { name: "Bots" });
   const skills = view.getByRole("link", { name: "Skills" });
-  expect(bots.hasAttribute("data-base-ui-tooltip-trigger")).toBe(false);
+  expect(bots.hasAttribute("data-base-ui-tooltip-trigger")).toBe(true);
   expect(skills.hasAttribute("data-base-ui-tooltip-trigger")).toBe(true);
 });

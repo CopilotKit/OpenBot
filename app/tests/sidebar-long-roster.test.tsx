@@ -68,6 +68,16 @@ function roster(total: number, pinned: number, now: number) {
       canRename: true,
       task: false,
       work: [],
+      // A pinned row and a row under the pins came from ChatGPT: each has the import mark.
+      ...(n === 1 || n === 4
+        ? {
+            importedFrom: {
+              source: "chatgpt",
+              sourceName: "ChatGPT",
+              importedAt: at,
+            },
+          }
+        : {}),
     };
   });
 }
@@ -515,6 +525,274 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
         await page.close();
       }
     }
+  }, 240_000);
+
+  /*
+   * THE LONG LIST LOOKS AS THE SHORT ONE DOES. Found merging main into the redesigned sidebar: the
+   * virtualized roster laid its lines out to the old look (8px in from the panel's gutter, 1px
+   * apart, its labels and placeholders with the old padding and a 20px orb), while the rows drawn in
+   * full are in the gutter, 4px apart, 36px tall with a 24px orb. Once a second page loaded, every
+   * row moved. So the top of a long roster, drawn virtualized, must sit where the top of a short one,
+   * drawn in full, does: each label and row in the same place, at the same size. And a placeholder
+   * for a page let go of is the size of the row it stands for, so nothing moves when it is read again.
+   */
+  for (const view of ["compact", "detailed"] as const)
+    test(`drawn virtualized, the roster's lines sit where they do drawn in full, and a placeholder is a row's size (${view})`, async () => {
+      /** The roster's first lines, labels and rows, where they sit in the scroller and how big. */
+      const layout = (page: Page) =>
+        scroller(page).evaluate((root) => {
+          const box = root.getBoundingClientRect();
+          return [
+            ...root.querySelectorAll<HTMLElement>(
+              '[data-sidebar="group-label"], a[href^="/channel/"]',
+            ),
+          ]
+            .map((line) => {
+              const at = line.getBoundingClientRect();
+              return {
+                line:
+                  line.getAttribute("href") ?? line.textContent?.trim() ?? "",
+                top: Math.round(at.top - box.top + root.scrollTop),
+                left: Math.round(at.left - box.left),
+                width: Math.round(at.width),
+                height: Math.round(at.height),
+              };
+            })
+            .sort((a, b) => a.top - b.top)
+            .slice(0, 12);
+        });
+      for (const [engine, browser] of engines) {
+        const short = await open(browser, { total: 50, view });
+        let full: Awaited<ReturnType<typeof layout>> = [];
+        try {
+          await still(short.page);
+          full = await layout(short.page);
+          await shot(short.page, `${engine}-${view}-50-drawn-in-full`);
+        } finally {
+          await short.page.close();
+        }
+        expect(full.map((one) => one.line).slice(0, 5)).toEqual([
+          "Pinned",
+          "/channel/p0",
+          "/channel/p1",
+          "/channel/p2",
+          "Recents",
+        ]);
+
+        const { page, server } = await open(browser, { total: 10_000, view });
+        try {
+          // A second page: drawn virtualized from here, with the top still held.
+          await scrollDown(page, server, 100);
+          await scroller(page).evaluate((root) => {
+            root.scrollTop = 0;
+          });
+          await still(page);
+          const lines = await layout(page);
+          await shot(page, `${engine}-${view}-10000-virtualized`);
+          expect({ engine, lines }).toEqual({
+            engine,
+            lines: full,
+          });
+
+          // Past the pages held, so the top is let go of and its rows are placeholders.
+          await scrollDown(page, server, 1_050);
+          // The first placeholder drawn, measured the moment it is in the page: in sight, its page
+          // is read again at once and it goes.
+          const placeholder = await scroller(page).evaluate(async (root) => {
+            const measure = () => {
+              const gap = root.querySelector<HTMLElement>(
+                '[data-slot="roster-gap"]',
+              );
+              if (!gap) return null;
+              const box = root.getBoundingClientRect();
+              const at = gap.getBoundingClientRect();
+              return {
+                left: Math.round(at.left - box.left),
+                width: Math.round(at.width),
+                height: Math.round(at.height),
+              };
+            };
+            const seen = new Promise<ReturnType<typeof measure>>((done) => {
+              const observer = new MutationObserver(() => {
+                const found = measure();
+                if (!found) return;
+                observer.disconnect();
+                done(found);
+              });
+              observer.observe(root, { childList: true, subtree: true });
+              setTimeout(() => {
+                observer.disconnect();
+                done(null);
+              }, 20_000);
+            });
+            for (let step = 0; step < 400 && root.scrollTop > 0; step++) {
+              if (measure()) break;
+              root.scrollTop -= 400;
+              await new Promise((done) => requestAnimationFrame(done));
+            }
+            return measure() ?? seen;
+          });
+          const row = full.find((one) => one.line === "/channel/c0");
+          expect(row).toBeDefined();
+          expect({ engine, placeholder }).toEqual({
+            engine,
+            placeholder: row
+              ? { left: row.left, width: row.width, height: row.height }
+              : null,
+          });
+          noPageErrors(server);
+        } finally {
+          await page.close();
+        }
+      }
+    }, 240_000);
+
+  /*
+   * A PINNED ROW'S AGE ENDS WHERE EVERY OTHER ROW'S DOES. Reported with a screenshot: the pin sat in
+   * the row's line after the age, so a pinned row's age stood a pin's width left of the others' and
+   * the column of ages had a step in it. The design hangs the pin on the row's top-right corner, half
+   * outside it: a 16px place 6px above the row and 5.5px past its right edge. Measured in the real
+   * panel: every row's age ends at the same distance from its row's right edge, and a pinned row's pin
+   * is on its corner, whole: nothing that clips what it paints cuts it (the row's link clips to its
+   * own box, `content-visibility`, so a pin inside the link would be cut).
+   *
+   * An imported conversation's mark (#3210) came after the age, which put the same step back: it
+   * stands before the age, so an imported row's age ends in the column too.
+   */
+  for (const view of ["compact", "detailed"] as const)
+    test(`a pinned row's pin hangs on its corner, and every row's age ends in one column (${view})`, async () => {
+      for (const [engine, browser] of engines) {
+        const { page, server } = await open(browser, { total: 50, view });
+        try {
+          await still(page);
+          await shot(page, `${engine}-${view}-pins`);
+          const rows = await scroller(page).evaluate((root) => {
+            const half = (n: number) => Math.round(n * 2) / 2;
+            /** Whether an ancestor that clips what it paints cuts this box. */
+            const cut = (element: HTMLElement) => {
+              const at = element.getBoundingClientRect();
+              for (
+                let up = element.parentElement;
+                up && up !== document.body;
+                up = up.parentElement
+              ) {
+                const style = getComputedStyle(up);
+                const clips =
+                  style.overflowX !== "visible" ||
+                  style.overflowY !== "visible" ||
+                  style.contentVisibility === "auto" ||
+                  /paint|strict|content/.test(style.contain);
+                if (!clips) continue;
+                const box = up.getBoundingClientRect();
+                if (
+                  at.left < box.left ||
+                  at.right > box.right ||
+                  at.top < box.top ||
+                  at.bottom > box.bottom
+                )
+                  return true;
+              }
+              return false;
+            };
+            return [
+              ...root.querySelectorAll<HTMLElement>('a[href^="/channel/"]'),
+            ]
+              .slice(0, 8)
+              .map((row) => {
+                const box = row.getBoundingClientRect();
+                const age = row
+                  .querySelector('[data-slot="last-used"]')
+                  ?.getBoundingClientRect();
+                const mark = row
+                  .querySelector('[data-slot="imported-from"]')
+                  ?.getBoundingClientRect();
+                const pin = row.parentElement?.querySelector<HTMLElement>(
+                  ':scope > [data-slot="pinned"]',
+                );
+                const at = pin?.getBoundingClientRect();
+                return {
+                  row: row.getAttribute("href") ?? "",
+                  ageFromEdge: age ? half(box.right - age.right) : null,
+                  markBeforeAge: mark && age ? mark.right <= age.left : null,
+                  pin:
+                    pin && at
+                      ? {
+                          above: half(box.top - at.top),
+                          past: half(at.right - box.right),
+                          size: half(at.width),
+                          cut: cut(pin),
+                        }
+                      : null,
+                };
+              });
+          });
+          expect(rows.map((one) => one.row).slice(0, 4)).toEqual([
+            "/channel/p0",
+            "/channel/p1",
+            "/channel/p2",
+            "/channel/c0",
+          ]);
+          const edge = rows[0]?.ageFromEdge;
+          expect(edge).not.toBeNull();
+          expect({ engine, rows }).toEqual({
+            engine,
+            rows: rows.map((one) => ({
+              row: one.row,
+              ageFromEdge: edge ?? null,
+              markBeforeAge:
+                one.row === "/channel/p1" || one.row === "/channel/c1"
+                  ? true
+                  : null,
+              pin: one.row.startsWith("/channel/p")
+                ? { above: 6, past: 5.5, size: 16, cut: false }
+                : null,
+            })),
+          });
+          noPageErrors(server);
+        } finally {
+          await page.close();
+        }
+      }
+    }, 240_000);
+
+  /*
+   * THE ROW UNDER THE POINTER TAKES THE OPEN ROW'S TINT, ALL OF IT. The design fills a hovered row
+   * with `sidebar-accent`, the fill of the open conversation; the panel drew half of it, which read
+   * as almost nothing. Measured in the real panel, light and dark: the hovered row's fill is the
+   * token itself, as this engine resolves it.
+   */
+  test("the row under the pointer is filled with the whole of the sidebar's accent", async () => {
+    for (const [engine, browser] of engines)
+      for (const theme of ["light", "dark"] as const) {
+        const { page, server } = await open(browser, { total: 50, theme });
+        try {
+          await still(page);
+          const row = page.locator('a[href="/channel/c1"]');
+          const at = await row.boundingBox();
+          await page.mouse.move(
+            (at?.x ?? 0) + (at?.width ?? 0) / 2,
+            (at?.y ?? 0) + (at?.height ?? 0) / 2,
+            { steps: 4 },
+          );
+          await still(page);
+          const fills = await row.evaluate((element) => {
+            const probe = document.createElement("span");
+            probe.style.backgroundColor = "var(--sidebar-accent)";
+            document.body.append(probe);
+            const accent = getComputedStyle(probe).backgroundColor;
+            probe.remove();
+            return { row: getComputedStyle(element).backgroundColor, accent };
+          });
+          expect({ engine, theme, fill: fills.row }).toEqual({
+            engine,
+            theme,
+            fill: fills.accent,
+          });
+          noPageErrors(server);
+        } finally {
+          await page.close();
+        }
+      }
   }, 240_000);
 
   // The screens a person sees, for the eye: short and long, deep, pinned, search, light and dark,

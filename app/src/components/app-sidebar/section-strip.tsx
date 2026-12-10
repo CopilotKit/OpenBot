@@ -6,9 +6,23 @@ import { BrandName } from "@/components/edition/brand-name";
 import {
   type Icon,
   IconArrowsExchange,
+  IconBrainFilled,
+  IconCompassFilled,
+  IconLayoutCollageFilled,
   IconLogout,
-  IconMessages,
 } from "@/components/icons";
+import {
+  IconStripApps,
+  IconStripAppsOpen,
+  IconStripBots,
+  IconStripBotsOpen,
+  IconStripConversations,
+  IconStripConversationsOpen,
+  IconStripRoutines,
+  IconStripRoutinesOpen,
+  IconStripSkills,
+  IconStripSkillsOpen,
+} from "@/components/icons/strip";
 import { Strip, StripItem } from "@/components/layout/strip";
 import { openNewOrganization } from "@/components/organizations/new-organization-dialog";
 import { OrganizationMenuItems } from "@/components/organizations/organization-menu";
@@ -56,11 +70,25 @@ import { HelpMenu } from "./help-menu";
 import { useSignOut } from "./use-sign-out";
 
 /**
- * The strip's own short names, where a section's name is too long to sit under its icon in a narrow
- * strip. Only the strip says them: the panel or page each opens keeps its full name.
+ * Each section's faces on the strip. Five are the design's own drawings, an outline and a filled
+ * face for the open one (components/icons/strip.tsx). The Chief of Staff, Memory and Artifacts keep
+ * the icon the menu gives them, and fill it the same way while open. Every section has a filled face to open to
+ * (tests/strip-faces.test.tsx).
  */
-const STRIP_NAMES: Partial<Record<string, string>> = {
-  [CONVERSATIONS]: "Chats",
+export const STRIP_FACES: Partial<
+  Record<SectionId, { icon?: Icon; openIcon: Icon }>
+> = {
+  [CONVERSATIONS]: {
+    icon: IconStripConversations,
+    openIcon: IconStripConversationsOpen,
+  },
+  "chief-of-staff": { openIcon: IconCompassFilled },
+  bots: { icon: IconStripBots, openIcon: IconStripBotsOpen },
+  routines: { icon: IconStripRoutines, openIcon: IconStripRoutinesOpen },
+  memory: { openIcon: IconBrainFilled },
+  skills: { icon: IconStripSkills, openIcon: IconStripSkillsOpen },
+  artifacts: { openIcon: IconLayoutCollageFilled },
+  connections: { icon: IconStripApps, openIcon: IconStripAppsOpen },
 };
 
 /** OpenBot's orb at the top of the strip. It goes home, as the product's name did. */
@@ -68,7 +96,7 @@ function HomeOrb() {
   return (
     <Link
       aria-label={appConfig.brand.productName}
-      className="flex size-9 items-center justify-center rounded-full outline-hidden ring-sidebar-ring focus-visible:ring-2"
+      className="flex size-10 items-center justify-center rounded-full outline-hidden ring-sidebar-ring focus-visible:ring-2"
       to="/"
     >
       <div aria-hidden="true">
@@ -118,8 +146,9 @@ function PanelItem({
       // Kept open over a page no section owns, or opened over another's, it is not that page.
       aria-current={to !== undefined && page === id ? "page" : undefined}
       end={end}
-      icon={icon}
+      icon={STRIP_FACES[id]?.icon ?? icon}
       label={label}
+      openIcon={STRIP_FACES[id]?.openIcon}
       onClick={() => {
         // A narrow window's sheet shows the strip and the panel together: nothing to fold.
         if (!isMobile) setOpen(current && !away ? !open : true);
@@ -158,8 +187,9 @@ function PageItem({ item }: { item: NavigationLink }) {
           <RecordingDot {...recordingHere} />
         ) : null
       }
-      icon={item.icon}
-      label={STRIP_NAMES[item.id] ?? item.label}
+      icon={STRIP_FACES[item.id]?.icon ?? item.icon}
+      label={item.label}
+      openIcon={STRIP_FACES[item.id]?.openIcon}
       /*
        * Already on its page, the link goes nowhere, so the page cannot hand the strip back: a
        * panel opened over it (Bots on Routines) kept its icon lit and Routines could not be chosen.
@@ -336,9 +366,9 @@ export function SectionStrip() {
       header={<HomeOrb />}
     >
       <PanelItem
-        icon={IconMessages}
+        icon={IconStripConversations}
         id={CONVERSATIONS}
-        label={STRIP_NAMES[CONVERSATIONS] ?? "Conversations"}
+        label="Conversations"
       />
       {navigation
         .filter(isNavigationLink)
@@ -351,7 +381,7 @@ export function SectionStrip() {
               icon={item.icon}
               id={item.id}
               key={item.id}
-              label={STRIP_NAMES[item.id] ?? item.label}
+              label={item.label}
               to={item.to}
             />
           ) : (

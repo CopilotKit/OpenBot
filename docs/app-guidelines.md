@@ -18,13 +18,17 @@ one of the rules below is not merged.
 The scheme is the set of tokens in [`tokens/src/scheme.ts`](../tokens/src/scheme.ts), each with a
 light and a dark value and what it means: `background`, `foreground`, `card`, `popover`, `primary`,
 `secondary`, `muted`, `accent`, `destructive`, `success`, `warning`, `in-progress`, `border`,
-`input` and `ring`, and the chart and sidebar sets.
+`input` and `ring`, the `window` the sidebar and the page lie on, and the chart and sidebar sets.
 
 The grays are quiet blue-grays, the neutrals of the design's UI kit. In light each sits on one of
 Tailwind slate's hues with a fainter tint, and the panel is a near-white with none; in dark every
 gray sits on one hue, 252, with a faint tint, since slate's own dark leans indigo and reads purple.
-CopilotKit's lavender marks only what it means: the `ring`, the selected sidebar row
-(`sidebar-accent`) and the empty pattern. `tokens/tests/slate.test.ts` holds both.
+The one exception is the dark window, the design's violet-gray, lifted above the slabs on it.
+CopilotKit's lavender marks only what it means: the `ring`, the selected sidebar row and the row
+under the pointer (`sidebar-accent`, the whole of it for both, as the design draws them), the
+circle under the pointer on the sidebar's strip (the same: the strip marks its open section with a
+notch, not a fill) and the empty pattern.
+`tokens/tests/slate.test.ts` holds both.
 
 - **Only the tokens.** No color value in a screen or a component: no hex, no `rgb()`, no `oklch()`.
   No class from Tailwind's palette either (`bg-blue-500`, `text-amber-600`). Write `bg-background`,
@@ -380,14 +384,15 @@ changes, for every screen at once, in a change agreed first.
    (9.6px), cards and the page's panel `rounded-lg` (12px), menus, tooltips, dialogs and the
    message box `rounded-xl` (16.8px), round things `rounded-full`. `rounded-none` squares a part
    off. No other step and no corner of its own (`rounded-[20px]`).
-4. **Surfaces.** The frame (`sidebar`), the panel the page sits in (`background`), cards on it
-   (`card`). A card has a hairline border in light and in dark. Every line (`border`, a field's
-   `input`, the sidebar's `sidebar-border`) is one opaque gray, the design's `Lines/border`:
-   #E7E7E8 in light and #2B323A in dark, about 1.24:1 against a card in light and 1.38:1 in dark,
-   fainter on a gray fill. That is a field's edge at rest: under the pointer it darkens to
-   `foreground/30`. An invalid field keeps its surface and takes a `destructive` edge, with no fill,
-   and a read-only one a `muted` fill. A line is never the only cue of a control: a checkbox's edge
-   is `muted-foreground`.
+4. **Surfaces.** The window the sidebar and the page lie on (`window`, with its dots: dark in light,
+   a violet-gray above the slabs in dark), the frame (`sidebar`), the panel the page sits in
+   (`background`), cards on it (`card`). A card has a hairline border in light and in dark. Every
+   line (`border`, a field's `input`, the sidebar's `sidebar-border`) is one opaque gray, the
+   design's `Lines/border`: #E7E7E8 in light and #2B323A in dark, about 1.24:1 against a card in
+   light and 1.38:1 in dark, fainter on a gray fill. That is a field's edge at rest: under the
+   pointer it darkens to `foreground/30`. An invalid field keeps its surface and takes a
+   `destructive` edge, with no fill, and a read-only one a `muted` fill. A line is never the only
+   cue of a control: a checkbox's edge is `muted-foreground`.
 5. **Shadows.** A shadow says how far something floats, as Linear draws it, and Tailwind's own
    steps only:
    - none for everything in the page: the panel, cards, rows, fields, the sidebar;
@@ -413,7 +418,10 @@ changes, for every screen at once, in a change agreed first.
    is the only control that glows.
 9. **Icons.** Hugeicons' free set, at their usual sizes, imported from `components/icons` and never
    from the set itself. The line is the set's own 1.5, which every glyph carries. An icon that
-   needs another line says why in a comment.
+   needs another line says why in a comment. The sidebar strip's five section icons are the one
+   exception: the design's own drawings (`components/icons/strip.tsx`), in the text's color, filled
+   for the open section. The Chief of Staff, Memory and Artifacts keep the set's glyphs there,
+   filled the same way.
 10. **Widths** come from `PageShell`. A screen sets no `max-w-*` of its own without a comment.
 11. **Cards.** A card is `PageCard`, for a form, or `Card` (`components/ui/card.tsx`), for one
     thing such as a Bot's tile. A list of rows is not a card: it is `PageRows`. No screen draws a

@@ -1,5 +1,4 @@
 import { Link } from "@tanstack/react-router";
-import { SidebarGroup } from "@/components/ui/sidebar";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useNavigationItems } from "@/lib/navigation";
 
@@ -22,36 +21,37 @@ export type SettingsArea = "personal" | "admin";
  * sidebar is as it was.
  *
  * In the list, not the header: the header keeps the app sidebar's height (see admin-sidebar.tsx).
+ * It sits on the menu's title row, at the right of "Settings" (`MenuSidebarPanel`'s `action`), as
+ * the designer drew it (2026-12-10), and goes under the title where the sidebar is too narrow for
+ * the two side by side.
  */
 export function SettingsAreaSwitch({ area }: { area: SettingsArea }) {
   const navigation = useNavigationItems();
   if (!navigation.some((item) => item.id === "admin")) return null;
   return (
-    <SidebarGroup className="pt-0">
-      <nav aria-label="Settings or Admin">
-        <Tabs value={area}>
-          {/*
-           * The track takes the fill these sidebars give their chosen row. The list's own `muted`
-           * is the sidebar's color in light, so on the sidebar the track would not show.
-           */}
-          <TabsList className="w-full bg-foreground/5">
-            <TabsTrigger
-              nativeButton={false}
-              render={<Link to="/settings" />}
-              value="personal"
-            >
-              Personal
-            </TabsTrigger>
-            <TabsTrigger
-              nativeButton={false}
-              render={<Link to="/admin" />}
-              value="admin"
-            >
-              Admin
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-      </nav>
-    </SidebarGroup>
+    <nav aria-label="Settings or Admin" className="shrink-0">
+      <Tabs value={area}>
+        {/*
+         * The list's own `muted` track: the menu lies on the page's level (`background`), where
+         * it shows, as the Bots and Apps pages' tabs do.
+         */}
+        <TabsList>
+          <TabsTrigger
+            nativeButton={false}
+            render={<Link to="/settings" />}
+            value="personal"
+          >
+            Personal
+          </TabsTrigger>
+          <TabsTrigger
+            nativeButton={false}
+            render={<Link to="/admin" />}
+            value="admin"
+          >
+            Admin
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+    </nav>
   );
 }

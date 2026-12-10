@@ -251,9 +251,9 @@ function strip(page: Page) {
 }
 
 /** Click a section's icon on the strip, then move the pointer off it so no tooltip stays. */
-async function choose(page: Page, name: "Chats" | "Bots" | "Routines") {
+async function choose(page: Page, name: "Conversations" | "Bots" | "Routines") {
   const item =
-    name === "Chats"
+    name === "Conversations"
       ? strip(page).getByRole("button", { name, exact: true })
       : strip(page).getByRole("link", { name, exact: true });
   await item.click();
@@ -325,7 +325,7 @@ const ON_BOTS: Seen = {
 };
 
 /** Conversations' panel opened over Routines, which stays the page (and so is still said current). */
-const CHATS_OVER_ROUTINES: Seen = {
+const CONVERSATIONS_OVER_ROUTINES: Seen = {
   routinesLit: false,
   routinesCurrent: "page",
   botsLit: false,
@@ -404,12 +404,16 @@ describe.skipIf(!asked)("Routines on the strip", () => {
     for (const [engine, browser] of engines) {
       const page = await open(browser, "/routines");
       try {
-        await choose(page, "Chats");
+        await choose(page, "Conversations");
         expect({
           engine,
-          step: "Chats",
-          ...(await settled(page, CHATS_OVER_ROUTINES)),
-        }).toEqual({ engine, step: "Chats", ...CHATS_OVER_ROUTINES });
+          step: "Conversations",
+          ...(await settled(page, CONVERSATIONS_OVER_ROUTINES)),
+        }).toEqual({
+          engine,
+          step: "Conversations",
+          ...CONVERSATIONS_OVER_ROUTINES,
+        });
         await choose(page, "Routines");
         expect({
           engine,
@@ -449,7 +453,7 @@ describe.skipIf(!asked)("Routines on the strip", () => {
         for (const theme of ["light", "dark"] as const) {
           const page = await open(browser, "/routines", theme);
           try {
-            await choose(page, "Chats");
+            await choose(page, "Conversations");
             await choose(page, "Bots");
             await choose(page, "Routines");
             await still(page);
