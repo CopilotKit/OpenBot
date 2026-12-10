@@ -20,7 +20,7 @@
  * bearer token as app-api does.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type DesiredState,
@@ -124,6 +124,8 @@ function agent(
   statusUrl: string,
   chart: "bundle" | "intelligence",
   activation?: "always" | "when-product-is-platform",
+  backupKind: "command" | "rds-snapshot" = "command",
+  set = false,
 ): ReadyAgent {
   const config = AgentConfig.parse({
     managementUrl: url,
@@ -154,8 +156,24 @@ function agent(
         valuesFrom: [],
       },
     },
-    backup: { kind: "command", timeoutSeconds: 900 },
+    backup: { kind: backupKind, timeoutSeconds: 900 },
     stateConfigMap: "openbot-agent-state",
+    ...(set
+      ? {
+          set: {
+            products: [
+              {
+                name: "openbot",
+                releaseName: "openbot",
+                namespace: "openbot",
+                helmRelease: "openbot-member",
+                ociRepository: "openbot-member",
+                pinsConfigMap: "openbot-member-pins",
+              },
+            ],
+          },
+        }
+      : {}),
     supportBundle: { pvc: "openbot-support-bundles" },
   }) as ReadyAgent["config"];
   return {
@@ -188,8 +206,18 @@ async function cluster(
       order.push(`job:${object.metadata.name}`);
       object.status = { succeeded: 1 };
     }
+    if (
+      object.kind === "HelmRelease" &&
+      request.verb === "patch" &&
+      (request.body as { spec?: { suspend?: boolean } })?.spec?.suspend ===
+        true &&
+      object.metadata.name !== "product"
+    )
+      order.push(`hold:${object.metadata.name}`);
     if (object.kind === "OCIRepository" && request.verb === "patch") {
-      const digest = (object.spec as { ref?: { digest?: string } }).ref?.digest;
+      // A pin: the patch itself names a digest (bringing the settings back does not).
+      const digest = (request.body as { spec?: { ref?: { digest?: string } } })
+        ?.spec?.ref?.digest;
       if (
         digest &&
         !digest.startsWith("sha256:000") &&
@@ -206,7 +234,8 @@ async function cluster(
     )
       return;
     const digest = (
-      api.object("OCIRepository", "openbot-system", "product")?.spec as {
+      api.object("OCIRepository", "openbot-system", object.metadata.name)
+        ?.spec as {
         ref?: { digest?: string };
       }
     )?.ref?.digest;
@@ -240,9 +269,10 @@ function managed(
   kube: Kube,
   statusUrl: string,
   chart: "bundle" | "intelligence" = "bundle",
+  backupKind: "command" | "rds-snapshot" = "command",
 ) {
   const logs: { message: string; fields?: Record<string, unknown> }[] = [];
-  const ready = agent(statusUrl, chart);
+  const ready = agent(statusUrl, chart, undefined, backupKind);
   const client = new ManagementClient(url, ready.credentials);
   const management = new ManagementAgent(
     ready,
@@ -683,6 +713,268 @@ describe("the managed agent beside a bundle turns platform mode on by itself", (
       expect(
         logs.filter((entry) => entry.message.startsWith("platform mode waits")),
       ).toHaveLength(1);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe("Intelligence's backup target", () => {
+  async function migrating(database: PlatformStatus["database"] | undefined) {
+    fleet.platformHeartbeat = true;
+    fleet.unsignedDesired = null;
+    const { fake, statusUrl } = platform();
+    if (database) fake.status.database = database;
+    const { api, kube, order } = await cluster();
+    // 0.17.0 accepted already, so 0.18.0 migrates and needs a backup.
+    api.put({
+      apiVersion: "v1",
+      kind: "ConfigMap",
+      metadata: { name: "openbot-agent-state", namespace: "openbot-system" },
+      data: {
+        "state.json": JSON.stringify({
+          accepted: {
+            version: "0.17.0",
+            manifest: (
+              await intelligenceRelease("0.17.0", {
+                from: [],
+                migration: "0041_learning",
+                fromMigrations: [],
+                chart: "1",
+              })
+            ).releaseManifest,
+            digest: `sha256:${"1".repeat(64)}`,
+          },
+          previous: null,
+          paused: false,
+          suspendedByAgent: false,
+          rolledBackFrom: null,
+          firstInstall: null,
+          handledCommands: [],
+        }),
+      },
+    });
+    const { management, logs } = managed(
+      kube,
+      statusUrl,
+      "intelligence",
+      "rds-snapshot",
+    );
+    fleet.desired = await intelligenceRelease("0.18.0", {
+      from: ["0.17.0"],
+      migration: "0042_platform_management",
+      fromMigrations: ["0041_learning"],
+      chart: "2",
+    });
+    await management.tick();
+    await management.settle();
+    const journal = JSON.parse(
+      api.object("ConfigMap", "openbot-system", "openbot-agent-state")?.data?.[
+        "journal.json"
+      ] ?? "{}",
+    );
+    return { journal, order, logs };
+  }
+
+  test(
+    "an Intelligence that does not report its database is not backed up or upgraded",
+    async () => {
+      const { journal, order, logs } = await migrating(undefined);
+      expect(journal.phase).toBe("recovery-required");
+      expect(journal.error).toContain(
+        "Intelligence (0.17.0) does not report its database",
+      );
+      expect(journal.recovery).toContain("Nothing was changed");
+      // No backup Job, no pin.
+      expect(order).toEqual([]);
+      expect(logs.some((entry) => entry.message === "recovery-required")).toBe(
+        true,
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "one that does is checked against the cloud's description of the backup target",
+    async () => {
+      const { journal, order } = await migrating({
+        host: "intelligence-db.example.internal",
+        instanceConnectionName: null,
+      });
+      // This agent's chart gives it no backup-target Job: the check is reached and refuses, again
+      // before anything is touched.
+      expect(journal.phase).toBe("recovery-required");
+      expect(journal.error).toContain("no backup-target Job");
+      expect(order).toEqual([]);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe("a set: Intelligence and OpenBot, two releases, moved together", () => {
+  const PUBLISHED = readFileSync(
+    join(
+      import.meta.dir,
+      "../../shared/fixtures/releases/published-v1.1.0.json",
+    ),
+    "utf8",
+  );
+  function openbotManifest(version: string, migration: string) {
+    const manifest = JSON.parse(PUBLISHED);
+    manifest.version = version;
+    manifest.compatibility.database.to = migration;
+    return JSON.stringify(manifest);
+  }
+
+  async function setUp(failIntelligence: boolean) {
+    fleet.platformHeartbeat = true;
+    fleet.unsignedDesired = null;
+    const { fake, statusUrl } = platform();
+    let target: { version: string; migration: string } | null = null;
+    const { api, kube, order } = await cluster({
+      onRelease: () => {
+        if (target && !failIntelligence) {
+          fake.status.version = target.version;
+          fake.status.lastAppliedMigration = target.migration;
+        }
+      },
+    });
+    const old = await intelligenceRelease("0.17.0", {
+      from: [],
+      migration: "0041_learning",
+      fromMigrations: [],
+      chart: "1",
+    });
+    const openbotOld = openbotManifest("1.1.0", "0200_old");
+    // OpenBot runs, installed by the set before: its Flux objects at the old chart, not suspended.
+    api.put({
+      apiVersion: "source.toolkit.fluxcd.io/v1",
+      kind: "OCIRepository",
+      metadata: { name: "openbot-member", namespace: "openbot-system" },
+      spec: { ref: { digest: `sha256:${"a".repeat(64)}` }, suspend: false },
+    });
+    api.put({
+      apiVersion: "helm.toolkit.fluxcd.io/v2",
+      kind: "HelmRelease",
+      metadata: { name: "openbot-member", namespace: "openbot-system" },
+      spec: { suspend: false },
+    });
+    api.put({
+      apiVersion: "v1",
+      kind: "ConfigMap",
+      metadata: { name: "openbot-agent-state", namespace: "openbot-system" },
+      data: {
+        "state.json": JSON.stringify({
+          accepted: {
+            version: "0.17.0",
+            manifest: old.releaseManifest,
+            digest: `sha256:${"1".repeat(64)}`,
+          },
+          previous: null,
+          paused: false,
+          suspendedByAgent: false,
+          rolledBackFrom: null,
+          firstInstall: null,
+          setAccepted: {
+            openbot: {
+              version: "1.1.0",
+              manifest: openbotOld,
+              digest: `sha256:${"a".repeat(64)}`,
+            },
+          },
+          handledCommands: [],
+        }),
+      },
+    });
+    const logs: { message: string; fields?: Record<string, unknown> }[] = [];
+    const ready = agent(statusUrl, "intelligence", undefined, "command", true);
+    const management = new ManagementAgent(
+      ready,
+      kube,
+      new ManagementClient(url, ready.credentials),
+      (message, fields) => logs.push({ message, fields }),
+    );
+    management.intelligencePollMs = 20;
+    const next = await intelligenceRelease("0.18.0", {
+      from: ["0.17.0"],
+      migration: "0042_platform_management",
+      fromMigrations: ["0041_learning"],
+      chart: "2",
+    });
+    const openbotNext = openbotManifest("1.2.0", "0201_new");
+    fleet.desired = {
+      ...next,
+      members: [
+        {
+          product: "openbot",
+          name: "openbot",
+          version: "1.2.0",
+          releaseManifestSha256: await releaseManifestDigest(openbotNext),
+          releaseManifest: openbotNext,
+          chart: {
+            ref: "oci://registry.example.test/charts/openbot",
+            digest: `sha256:${"b".repeat(64)}`,
+          },
+        },
+      ],
+    };
+    target = { version: "0.18.0", migration: "0042_platform_management" };
+    if (failIntelligence) management.intelligencePollMs = 20;
+    return { api, management, order, logs, fake };
+  }
+
+  test(
+    "one backup, OpenBot held, Intelligence first and waited for, then OpenBot released",
+    async () => {
+      const { api, management, order, logs } = await setUp(false);
+      await management.tick();
+      await management.settle();
+      expect(fleet.products.at(-1)).toBe("set");
+      expect(order).toEqual([
+        expect.stringMatching(/^job:backup-/),
+        "hold:openbot-member",
+        `pin:sha256:${"2".repeat(64)}`,
+        `pin:sha256:${"b".repeat(64)}`,
+      ]);
+      const state = stateOf(api);
+      expect(state.accepted.version).toBe("0.18.0");
+      expect(state.setAccepted.openbot.version).toBe("1.2.0");
+      const messages = logs.map((entry) => entry.message);
+      expect(messages).toEqual(
+        expect.arrayContaining([
+          "backup started",
+          "pin held: product suspended at its old digest",
+          "pinned Intelligence",
+          "Intelligence promotion check passed",
+          "pin released: product resumed at the set's digest",
+          "set accepted",
+        ]),
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "Intelligence never reports the target: recovery-required, OpenBot still held at its old chart",
+    async () => {
+      const { api, management, order } = await setUp(true);
+      const waiting = management.waitForIntelligence.bind(management);
+      // Intelligence's wait, cut short for the test: it never reaches the target.
+      management.waitForIntelligence = (manifest) => waiting(manifest, 1);
+      await management.tick();
+      await management.settle();
+      const journal = JSON.parse(
+        api.object("ConfigMap", "openbot-system", "openbot-agent-state")
+          ?.data?.["journal.json"] ?? "{}",
+      );
+      expect(journal.phase).toBe("recovery-required");
+      expect(journal.error).toContain("intelligence:");
+      expect(journal.warnings.at(-1)).toContain("held openbot");
+      expect(order).not.toContain(`pin:sha256:${"b".repeat(64)}`);
+      expect(
+        api.object("HelmRelease", "openbot-system", "openbot-member")?.spec
+          .suspend,
+      ).toBe(true);
+      expect(stateOf(api).setAccepted.openbot.version).toBe("1.1.0");
     },
     TIMEOUT_MS,
   );

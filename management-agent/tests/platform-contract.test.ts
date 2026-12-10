@@ -27,6 +27,10 @@ import {
   PLATFORM_HEARTBEAT_HEADER,
   PlatformAgentReport,
   PlatformStatus,
+  readDesiredState,
+  releaseManifestDigest,
+  signDesiredState,
+  toBase64,
   UPGRADES,
 } from "../../shared/management-contract";
 
@@ -291,5 +295,62 @@ describe("the Intelligence upgrade manifest", () => {
         parsed,
       ),
     ).toBe(false);
+  });
+});
+
+describe("a set's members in the signed desired state", () => {
+  test("their manifests are bound by their signed digests: a changed one is refused", async () => {
+    const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+      "sign",
+      "verify",
+    ])) as CryptoKeyPair;
+    const publicKey = toBase64(
+      new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)),
+    );
+    const manifest = '{"product":"openbot"}';
+    const now = new Date();
+    const signed = await signDesiredState(
+      {
+        kind: "desired-state",
+        installId,
+        counter: 1,
+        issuedAt: now.toISOString(),
+        expiresAt: new Date(now.getTime() + 60_000).toISOString(),
+        desired: {
+          version: "0.18.0",
+          releaseManifestSha256: await releaseManifestDigest("{}"),
+          releaseManifest: "{}",
+          charts: { intelligence: { ref: "oci://x/intelligence", digest } },
+          members: [
+            {
+              product: "openbot",
+              name: "openbot",
+              version: "1.2.0",
+              releaseManifestSha256: await releaseManifestDigest(manifest),
+              releaseManifest: manifest,
+              chart: { ref: "oci://x/openbot", digest },
+            },
+          ],
+        },
+        window: { weekday: 0, startUtc: "00:00", hours: 168 },
+        paused: false,
+      },
+      pair.privateKey,
+    );
+    const read = (value: unknown) =>
+      readDesiredState([value], { publicKey, installId, last: null, now });
+    expect((await read(signed)).ok).toBe(true);
+    const tampered = structuredClone(signed);
+    if (tampered.desired?.members?.[0])
+      tampered.desired.members[0].releaseManifest = '{"product":"other"}';
+    expect(await read(tampered)).toEqual({
+      ok: false,
+      reason:
+        "the release manifest of set member openbot does not match its signed digest",
+    });
+    // Only an agent that runs sets is sent them.
+    const desired = DesiredState.parse(signed.desired);
+    expect(forAgentProduct(desired, "intelligence").members).toBeUndefined();
+    expect(forAgentProduct(desired, "set").members).toHaveLength(1);
   });
 });

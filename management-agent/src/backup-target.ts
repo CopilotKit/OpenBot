@@ -383,6 +383,12 @@ export async function confirmBackupTarget(options: {
   timeoutSeconds: number;
   identity: ReleaseIdentity | null;
   resolve?: Resolve;
+  /**
+   * Where the product says which database it uses, for the refusal's words: OpenBot's `/release`
+   * (the default), or Intelligence's internal status. With `platform`, no version exemption applies:
+   * every Intelligence that is upgraded this way reports its database or is refused.
+   */
+  reportedBy?: "release" | "platform";
 }): Promise<Confirmation> {
   const { kube, kind, template } = options;
   if (kind === "none")
@@ -393,14 +399,20 @@ export async function confirmBackupTarget(options: {
   if (kind === "command")
     return { verified: true, message: "backup.kind=command is not checked" };
   const product = productDatabase(options.identity);
-  if (!product && predatesDatabaseIdentity(options.identity?.version))
+  if (
+    !product &&
+    options.reportedBy !== "platform" &&
+    predatesDatabaseIdentity(options.identity?.version)
+  )
     return {
       verified: false,
       message: `backup target not verified: server predates the check (${options.identity?.version} is older than ${DATABASE_IDENTITY_SINCE}, the first release that reports its database); the backup is of ${VALUES_KEY[kind]} as configured`,
     };
   if (!product)
     throw new BackupTargetRefused(
-      `the running server (${options.identity?.version ?? "unknown version"}) does not report its database on /release, so ${VALUES_KEY[kind]} cannot be confirmed as the database it uses`,
+      options.reportedBy === "platform"
+        ? `Intelligence (${options.identity?.version ?? "unknown version"}) does not report its database on its internal status, so ${VALUES_KEY[kind]} cannot be confirmed as the database it uses`
+        : `the running server (${options.identity?.version ?? "unknown version"}) does not report its database on /release, so ${VALUES_KEY[kind]} cannot be confirmed as the database it uses`,
       false,
     );
   if (!template)

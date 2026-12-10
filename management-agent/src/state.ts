@@ -79,6 +79,8 @@ const State = z.strictObject({
    * (platform mode), so turning it on again lifts the suspension unless something else holds it.
    */
   suspendedBySwitch: z.boolean().default(false),
+  /** A set's members as last accepted, by name (set-upgrade.ts). */
+  setAccepted: z.record(z.string(), Release).default({}),
   handledCommands: z.array(z.string()).max(200),
 });
 export type AgentState = z.infer<typeof State>;
@@ -91,6 +93,7 @@ export const EMPTY_STATE: AgentState = {
   rolledBackFrom: null,
   firstInstall: null,
   suspendedBySwitch: false,
+  setAccepted: {},
   handledCommands: [],
 };
 

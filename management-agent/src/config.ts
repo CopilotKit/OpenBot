@@ -142,6 +142,29 @@ export const AgentConfig = z
       timeoutSeconds: z.number().int().min(60).max(86_400),
     }),
     stateConfigMap: name,
+    /**
+     * A SET (design 2.5, v2), with product.chart intelligence: the products installed on this
+     * Intelligence, each its own Helm release the agent moves with it, Intelligence first. Each
+     * gets its own OCIRepository and HelmRelease in the agent's namespace, installed as the deployer
+     * in its own namespace (the chart's `product.setNamespaces`).
+     */
+    set: z
+      .strictObject({
+        products: z
+          .array(
+            z.strictObject({
+              name,
+              releaseName: name,
+              namespace: name,
+              helmRelease: name,
+              ociRepository: name,
+              pinsConfigMap: name,
+            }),
+          )
+          .min(1)
+          .max(4),
+      })
+      .optional(),
     supportBundle: z.strictObject({ pvc: name }),
   })
   .refine((config) => config.installId !== null || config.enrollment, {

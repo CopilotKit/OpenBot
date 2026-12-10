@@ -239,6 +239,35 @@ export const DesiredState = z.strictObject({
         (charts.openbot !== undefined && charts.bundle !== undefined),
       "charts names the Intelligence chart, or both OpenBot charts",
     ),
+  /**
+   * A SET (design 2.5, v2): the products installed on this Intelligence, each its own Helm release,
+   * moved together with it. The desired state's own version, manifest and `charts.intelligence` are
+   * Intelligence's; each member is a product, with its own release manifest (bound by its signed
+   * SHA-256, as the desired state's own) and chart. The agent backs up once, holds every member,
+   * moves Intelligence, waits for it, then each member. Sent only to an agent whose heartbeat names
+   * the product `set` (`AGENT_PRODUCT_HEADER`).
+   */
+  members: z
+    .array(
+      z.strictObject({
+        product: z.literal("openbot"),
+        /** The member's name in the agent's config (`set.products[].name`). */
+        name: z
+          .string()
+          .regex(/^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$/)
+          .max(63),
+        version: text,
+        releaseManifestSha256: sha256Hex,
+        releaseManifest: z
+          .string()
+          .min(2)
+          .max(256 * 1024),
+        chart: ChartRef,
+      }),
+    )
+    .min(1)
+    .max(4)
+    .optional(),
 });
 export type DesiredState = z.infer<typeof DesiredState>;
 
@@ -252,7 +281,10 @@ export const AGENT_PRODUCT_HEADER = "openbot-agent-product";
 /** The product a heartbeat names in `AGENT_PRODUCT_HEADER`, or null when it names none it knows. */
 export function agentProduct(header: string | null | undefined) {
   const value = header?.trim();
-  return value === "intelligence" || value === "bundle" || value === "openbot"
+  return value === "intelligence" ||
+    value === "bundle" ||
+    value === "openbot" ||
+    value === "set"
     ? value
     : null;
 }
@@ -260,11 +292,21 @@ export function agentProduct(header: string | null | undefined) {
 /** The desired state as it goes to one agent: without `charts.intelligence` unless it named it. */
 export function forAgentProduct<
   T extends { charts: DesiredState["charts"] } | null,
->(desired: T, product: "intelligence" | "bundle" | "openbot" | null): T {
-  if (!desired || product === "intelligence" || !desired.charts.intelligence)
-    return desired;
-  const { intelligence: _intelligence, ...charts } = desired.charts;
-  return { ...desired, charts };
+>(
+  desired: T,
+  product: "intelligence" | "bundle" | "openbot" | "set" | null,
+): T {
+  if (!desired) return desired;
+  let next = desired as T & { members?: unknown };
+  // A set goes only to an agent that runs sets.
+  if (product !== "set" && "members" in next && next.members !== undefined) {
+    const { members: _members, ...rest } = next;
+    next = rest as typeof next;
+  }
+  if (product === "intelligence" || product === "set") return next;
+  if (!next.charts.intelligence) return next;
+  const { intelligence: _intelligence, ...charts } = next.charts;
+  return { ...next, charts };
 }
 
 /**
@@ -478,6 +520,17 @@ export function canonicalDesiredState(
   const { signature: _signature, ...unsigned } = value as SignedDesiredState;
   if (!unsigned.desired) return canonicalSigned(unsigned);
   const { releaseManifest: _manifest, ...desired } = unsigned.desired;
+  // A set's members' manifests are bound by their own signed digests, as the desired state's own.
+  if (desired.members)
+    return canonicalSigned({
+      ...unsigned,
+      desired: {
+        ...desired,
+        members: desired.members.map(
+          ({ releaseManifest: _text, ...member }) => member,
+        ),
+      },
+    });
   return canonicalSigned({ ...unsigned, desired });
 }
 
@@ -686,6 +739,15 @@ export async function readDesiredState(
       ok: false,
       reason: "the release manifest does not match its signed digest",
     };
+  for (const member of signed.desired?.members ?? [])
+    if (
+      (await releaseManifestDigest(member.releaseManifest)) !==
+      member.releaseManifestSha256
+    )
+      return {
+        ok: false,
+        reason: `the release manifest of set member ${member.name} does not match its signed digest`,
+      };
   if (signed.installId !== options.installId)
     return {
       ok: false,
@@ -1049,6 +1111,19 @@ export const PlatformStatus = z.strictObject({
   instanceId: z.uuid().nullable(),
   /** What this Intelligence release provides to the products installed on it. */
   capabilities: z.array(text).max(256),
+  /**
+   * The database Intelligence's app-api is connected to, as OpenBot's `/release` reports its own:
+   * its host (or address), and the Cloud SQL instance connection name when it connects through a
+   * Cloud SQL socket. Never credentials or the URL. The agent confirms its backup target against
+   * it before an Intelligence upgrade that migrates. Optional: absent from an Intelligence that does
+   * not report it, and then a migrating upgrade with a cloud backup kind is refused.
+   */
+  database: z
+    .strictObject({
+      host: z.string().max(512).nullable(),
+      instanceConnectionName: z.string().max(512).nullable(),
+    })
+    .optional(),
   management: z.strictObject({
     upgrades: z.enum(PLATFORM_SWITCH).nullable(),
     optedOut: z.boolean(),
