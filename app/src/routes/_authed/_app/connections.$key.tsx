@@ -794,7 +794,7 @@ function AppConnectionPage({
             appKey={key}
             onConnect={brokeredAccount.connect}
             pending={brokeredAccount.connecting}
-            reason="failed"
+            reason="unfinished"
           />
         ) : null}
 

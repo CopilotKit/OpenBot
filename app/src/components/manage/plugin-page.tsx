@@ -1016,7 +1016,7 @@ export function PluginPage({
           className="mb-6"
           onConnect={brokeredAccount.connect}
           pending={brokeredAccount.connecting}
-          reason="failed"
+          reason="unfinished"
         />
       ) : null}
 

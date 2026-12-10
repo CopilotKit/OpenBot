@@ -1,10 +1,5 @@
 import { IconAlertTriangle } from "@/components/icons";
-import {
-  Alert,
-  AlertAction,
-  AlertDescription,
-  AlertTitle,
-} from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { keyedLookup } from "@/lib/lookup";
 
@@ -18,7 +13,11 @@ import { keyedLookup } from "@/lib/lookup";
  * page's mouth. A Map, because the key comes off a URL and a plain object would answer `toString`.
  * A code this build does not know draws the plain failure.
  */
-export type ConnectRefusal = "declined" | "needs_admin" | "failed";
+export type ConnectRefusal =
+  | "declined"
+  | "needs_admin"
+  | "failed"
+  | "unfinished";
 
 const REFUSALS: ReadonlyMap<string, ConnectRefusal> = new Map([
   ["declined", "declined"],
@@ -45,6 +44,11 @@ export function connectRefusalWords(
     return {
       title: `${app} needs your organization's approval.`,
       description: `Ask whoever manages your organization's ${app} accounts to approve OpenBot, then connect again.`,
+    };
+  if (reason === "unfinished")
+    return {
+      title: `${app} didn't connect.`,
+      description: `Nothing was saved. If ${app} said your organization has to approve it, ask whoever manages your ${app} accounts first, then connect again.`,
     };
   return {
     title: `${app} didn't connect.`,
@@ -84,12 +88,13 @@ export function ConnectRefusedNotice({
     >
       <IconAlertTriangle />
       <AlertTitle>{words.title}</AlertTitle>
-      <AlertDescription>{words.description}</AlertDescription>
-      <AlertAction>
+      {/* Stacked under the words, so a narrow window never squeezes the sentence beside it. */}
+      <AlertDescription className="flex flex-col items-start gap-2">
+        <span>{words.description}</span>
         <Button disabled={pending} onClick={onConnect} size="sm">
           Connect again
         </Button>
-      </AlertAction>
+      </AlertDescription>
     </Alert>
   );
 }
