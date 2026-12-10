@@ -5,7 +5,8 @@ import { cn } from "@/lib/utils";
 /**
  * Onboarding's words, coming in one by one: each rises 20px out of a 12px blur, 0.05s after the
  * one before, in 0.6s. `speed` 0.5 is half that pace (the AI sentence). A screen reader reads the
- * sentence whole from `aria-label`; the words themselves are hidden from it.
+ * sentence whole (a heading's `aria-label`, a paragraph's screen-reader text); the words
+ * themselves are hidden from it.
  *
  * `text` may hold icon tokens, `[name]`, drawn from `icons` like a word and left out of the label.
  * With "reduce motion" every word is there at once and `onDone` comes on the first frame.
@@ -65,8 +66,18 @@ export function TextEffect({
   }, [reduce, total]);
 
   const Tag = as;
+  /*
+   * READ WHOLE, WHATEVER THE ELEMENT. A heading is named by its label. A paragraph can't carry one
+   * (screen readers skip it there), so it holds the sentence as text only they read, inside it:
+   * inside a `<del>`, that text is read as deleted too.
+   */
+  const heading = as !== "p";
   return (
-    <Tag aria-label={label} className={cn("text-pretty", className)}>
+    <Tag
+      aria-label={heading ? label : undefined}
+      className={cn("text-pretty", className)}
+    >
+      {heading ? null : <span className="sr-only">{label}</span>}
       {parts.map((part, index) => {
         const token = TOKEN.exec(part);
         const content = token ? (

@@ -16,6 +16,11 @@ afterEach(cleanup);
 /** The page, read when asked: `screen` binds to a document before this file registers one. */
 const page = () => within(document.body);
 
+/** The element a screen reader reads as `sentence`: a heading by its label, a paragraph by its text. */
+const readAs = (sentence: string): HTMLElement =>
+  page().queryByLabelText(sentence) ??
+  (page().getByText(sentence).parentElement as HTMLElement);
+
 afterAll(async () => {
   await settleReactWork();
   GlobalRegistrator.unregister();
@@ -25,13 +30,20 @@ test("splits the sentence into words and reads it whole", () => {
   render(
     <TextEffect text="Bring your own AI, we won't restrict your usage." />,
   );
-  const line = page().getByLabelText(
-    "Bring your own AI, we won't restrict your usage.",
-  );
+  const line = readAs("Bring your own AI, we won't restrict your usage.");
   expect(line.querySelectorAll("[data-word]").length).toBe(9);
   for (const word of line.querySelectorAll("[data-word]")) {
     expect(word.getAttribute("aria-hidden")).toBe("true");
   }
+});
+
+test("a sentence that isn't a heading is read from text inside it, since a paragraph can't carry a label", () => {
+  render(<TextEffect text="Your data stays on this computer." />);
+  const line = document.querySelector("p");
+  expect(line?.hasAttribute("aria-label")).toBe(false);
+  const read = page().getByText("Your data stays on this computer.");
+  expect(read.className).toContain("sr-only");
+  expect(line?.contains(read)).toBe(true);
 });
 
 test("draws icon tokens inline and leaves them out of the label", () => {
@@ -41,7 +53,7 @@ test("draws icon tokens inline and leaves them out of the label", () => {
       icons={{ routines: <svg data-testid="i" /> }}
     />,
   );
-  expect(page().getByLabelText("create routines")).toBeTruthy();
+  expect(readAs("create routines")).toBeTruthy();
   expect(page().getByTestId("i")).toBeTruthy();
 });
 
@@ -126,6 +138,6 @@ test("an icon token may carry the sentence's last stop", () => {
       icons={{ proactive: <svg data-testid="p" /> }}
     />,
   );
-  expect(page().getByLabelText("work on your behalf.")).toBeTruthy();
+  expect(readAs("work on your behalf.")).toBeTruthy();
   expect(page().getByTestId("p")).toBeTruthy();
 });

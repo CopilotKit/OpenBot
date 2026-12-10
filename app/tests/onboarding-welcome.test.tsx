@@ -116,7 +116,7 @@ test("a first agreement: the welcome, the struck line, the card, then the promis
   const box = await view.findByRole("checkbox", {
     name: "I agree to the Terms of Service and Acceptable Use Policy",
   });
-  const promise = await view.findByLabelText(PROMISE);
+  const promise = await view.findByText(PROMISE);
   // In this order on the page.
   const order = [heading, struck, box, promise];
   for (let i = 1; i < order.length; i++) {
@@ -169,16 +169,16 @@ test("Welcome on OpenBot Desktop says the data stays on this computer", async ()
   serveOnboarding("desktop");
   const view = open("/onboarding?step=welcome");
   await view.findByRole("heading", { level: 1, name: "Welcome to OpenBot" });
-  await view.findByLabelText("Your data stays on this computer.");
+  await view.findByText("Your data stays on this computer.");
   expect(
-    view.queryByLabelText("Your data stays on your company's servers."),
+    view.queryByText("Your data stays on your company's servers."),
   ).toBeNull();
 });
 
 test("Welcome on a company's OpenBot says the data stays on its servers, and Continue moves on", async () => {
   serveOnboarding("company-admin");
   const view = open("/onboarding?step=welcome");
-  await view.findByLabelText("Your data stays on your company's servers.");
+  await view.findByText("Your data stays on your company's servers.");
   fireEvent.click(await view.findByRole("button", { name: "Continue" }));
   await waitFor(() =>
     expect((view.router.state.location.search as { step?: string }).step).toBe(
