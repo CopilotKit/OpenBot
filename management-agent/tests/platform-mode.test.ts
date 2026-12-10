@@ -739,24 +739,33 @@ describe("the managed agent beside a bundle turns platform mode on by itself", (
       expect(fake.reports).toEqual([]);
       expect(helmRelease(api)?.spec.suspend).not.toBe(false);
 
-      // The bundle now renders in platform mode.
+      // The bundle now renders in platform mode, but its Intelligence does not serve the platform
+      // yet (one from before it): still not platform mode, so the switch is not read as off.
       server([
         { name: "OPENBOT_MANAGEMENT_ENABLED", value: "true" },
         { name: "OPENBOT_MANAGEMENT_AGENT", value: "platform" },
       ]);
+      fake.down = true;
+      await management.tick();
+      await management.tick();
+      expect(fleet.heartbeats.at(-1)?.upgrades).toBe("on");
+      expect(fleet.heartbeats.at(-1)?.platform).toBeUndefined();
+      // Then the platform answers: platform mode, and its switch applies.
+      fake.down = false;
       await management.tick();
       expect(fleet.heartbeats.at(-1)?.upgrades).toBe("off");
       expect(fake.reports.length).toBeGreaterThan(0);
       expect(logs.map((entry) => entry.message)).toEqual(
         expect.arrayContaining([
           "platform mode waits: the product release does not render in platform mode yet",
-          "platform mode on: the product release renders in platform mode",
+          "platform mode waits: the product release renders in platform mode, but the platform does not answer yet",
+          "platform mode on: the product release renders in platform mode, and the platform answers",
         ]),
       );
-      // Said once each, not every minute.
+      // Each said once, not every minute.
       expect(
         logs.filter((entry) => entry.message.startsWith("platform mode waits")),
-      ).toHaveLength(1);
+      ).toHaveLength(2);
     },
     TIMEOUT_MS,
   );

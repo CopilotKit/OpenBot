@@ -196,6 +196,10 @@ export class ManagementAgent {
   private certificate: "ok" | "refused" | "none" = "none";
   /** Whether platform mode applied at the last heartbeat (`platformActive`); null before the first. */
   private platformOn: boolean | null = null;
+  /** Whether the product release rendered in platform mode at the last heartbeat. */
+  private platformRendered: boolean | null = null;
+  /** Whether the platform has answered this agent once: from then on its kept switch applies. */
+  private platformAnswered = false;
   /** The version of the last signed desired state read: the report's `targetVersion`. */
   private desiredVersion: string | null = null;
   /** The state the last reconcile read: what a set it starts moves from. */
@@ -444,20 +448,36 @@ export class ManagementAgent {
       .catch(() => null);
     // Unreadable: keep what it was, so a blip neither turns it on nor off.
     if (deployments === null) return this.platformOn;
-    const on = productIsPlatform(deployments, this.config.product.releaseName);
-    if (on !== this.platformOn)
+    const rendered = productIsPlatform(
+      deployments,
+      this.config.product.releaseName,
+    );
+    // And the platform answers (now, or once before: its switch is kept). A bundle whose
+    // Intelligence does not serve the platform yet must not be read as a switch that is off, which
+    // would hold the very upgrade that brings a platform that does.
+    const answered =
+      rendered &&
+      (this.platformAnswered ||
+        (await this.store.readPlatform().catch(() => null)) !== null ||
+        (await this.platform?.status()) != null);
+    if (answered) this.platformAnswered = true;
+    const on = rendered && answered;
+    if (on !== this.platformOn || rendered !== this.platformRendered)
       this.log(
         on
-          ? "platform mode on: the product release renders in platform mode"
-          : this.platformOn === null
-            ? "platform mode waits: the product release does not render in platform mode yet"
-            : "platform mode off: the product release no longer renders in platform mode",
+          ? "platform mode on: the product release renders in platform mode, and the platform answers"
+          : rendered
+            ? "platform mode waits: the product release renders in platform mode, but the platform does not answer yet"
+            : this.platformOn
+              ? "platform mode off: the product release no longer renders in platform mode"
+              : "platform mode waits: the product release does not render in platform mode yet",
         {
           release: this.config.product.releaseName,
           namespace: this.config.product.namespace,
         },
       );
     this.platformOn = on;
+    this.platformRendered = rendered;
     return on;
   }
 
