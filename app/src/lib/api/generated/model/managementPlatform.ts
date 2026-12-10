@@ -3,10 +3,10 @@
  */
 
 /**
- * Present where OpenBot runs on CopilotKit Intelligence as its platform, which owns managed updates for the whole install. Absent otherwise.
+ * Present where OpenBot's backend looks after managed updates for the whole install. Absent otherwise.
  */
 export interface ManagementPlatform {
-  /** Intelligence's update switch. Absent before its first value (the agent's first report). A later OpenBot may add a value; read one you don't know as absent. */
+  /** The backend's update switch. Absent before its first value (the agent's first report). A later OpenBot may add a value; read one you don't know as absent. */
   upgrades?: string;
   /**
    * Who last changed the switch.
@@ -22,6 +22,6 @@ export interface ManagementPlatform {
   reason?: string;
   /** True while the switch is off, so security fixes will not install. */
   securityFixesBlocked: boolean;
-  /** Where OpenBot's one-time handoff of its own management record to Intelligence stands. pending is shown as "Waiting for OpenBot's handoff". A later OpenBot may add a value; read one you don't know as absent. */
+  /** Where OpenBot's one-time handoff of its own management record to the backend stands. pending is shown as "Waiting for OpenBot's handoff". A later OpenBot may add a value; read one you don't know as absent. */
   handoff?: string;
 }

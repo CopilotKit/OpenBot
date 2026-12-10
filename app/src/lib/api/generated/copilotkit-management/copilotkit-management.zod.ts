@@ -35,7 +35,7 @@ export const GetManagementEnrollmentResponse = zod
     state: zod
       .string()
       .describe(
-        "not-connected: nothing is under way. waiting-for-approval: the code is waiting for somebody to approve it at verificationUri. waiting-for-agent: approved, and waiting for the management agent to be installed with helmCommand and to report in. connected: the agent reports in. connecting: OpenBot is connecting by itself, by its licence, and the management agent its chart installed is collecting its one-time token and reporting in for the first time; nobody needs to do anything. opted-out: an administrator disconnected OpenBot, so it doesn't connect by itself; starting a connection turns managed updates back on. waiting-for-handoff: where Intelligence owns managed updates, OpenBot has not yet handed its own management record to Intelligence. A later OpenBot may add a state; read one you don't know as not connected.",
+        "not-connected: nothing is under way. waiting-for-approval: the code is waiting for somebody to approve it at verificationUri. waiting-for-agent: approved, and waiting for the management agent to be installed with helmCommand and to report in. connected: the agent reports in. connecting: OpenBot is connecting by itself, by its licence, and the management agent its chart installed is collecting its one-time token and reporting in for the first time; nobody needs to do anything. opted-out: an administrator disconnected OpenBot, so it doesn't connect by itself; starting a connection turns managed updates back on. waiting-for-handoff: where the backend looks after managed updates, OpenBot has not yet handed its own management record to it. A later OpenBot may add a state; read one you don't know as not connected.",
       ),
     userCode: zod
       .string()
@@ -142,7 +142,7 @@ export const GetManagementEnrollmentResponse = zod
           .string()
           .optional()
           .describe(
-            "Intelligence's update switch. Absent before its first value (the agent's first report). A later OpenBot may add a value; read one you don't know as absent.",
+            "The backend's update switch. Absent before its first value (the agent's first report). A later OpenBot may add a value; read one you don't know as absent.",
           ),
         changedBy: zod
           .string()
@@ -167,12 +167,12 @@ export const GetManagementEnrollmentResponse = zod
           .string()
           .optional()
           .describe(
-            "Where OpenBot's one-time handoff of its own management record to Intelligence stands. pending is shown as \"Waiting for OpenBot's handoff\". A later OpenBot may add a value; read one you don't know as absent.",
+            "Where OpenBot's one-time handoff of its own management record to the backend stands. pending is shown as \"Waiting for OpenBot's handoff\". A later OpenBot may add a value; read one you don't know as absent.",
           ),
       })
       .optional()
       .describe(
-        "Present where OpenBot runs on CopilotKit Intelligence as its platform, which owns managed updates for the whole install. Absent otherwise.",
+        "Present where OpenBot's backend looks after managed updates for the whole install. Absent otherwise.",
       ),
     lastError: zod
       .string()
@@ -236,7 +236,7 @@ export const StartManagementEnrollmentResponse = zod
     state: zod
       .string()
       .describe(
-        "not-connected: nothing is under way. waiting-for-approval: the code is waiting for somebody to approve it at verificationUri. waiting-for-agent: approved, and waiting for the management agent to be installed with helmCommand and to report in. connected: the agent reports in. connecting: OpenBot is connecting by itself, by its licence, and the management agent its chart installed is collecting its one-time token and reporting in for the first time; nobody needs to do anything. opted-out: an administrator disconnected OpenBot, so it doesn't connect by itself; starting a connection turns managed updates back on. waiting-for-handoff: where Intelligence owns managed updates, OpenBot has not yet handed its own management record to Intelligence. A later OpenBot may add a state; read one you don't know as not connected.",
+        "not-connected: nothing is under way. waiting-for-approval: the code is waiting for somebody to approve it at verificationUri. waiting-for-agent: approved, and waiting for the management agent to be installed with helmCommand and to report in. connected: the agent reports in. connecting: OpenBot is connecting by itself, by its licence, and the management agent its chart installed is collecting its one-time token and reporting in for the first time; nobody needs to do anything. opted-out: an administrator disconnected OpenBot, so it doesn't connect by itself; starting a connection turns managed updates back on. waiting-for-handoff: where the backend looks after managed updates, OpenBot has not yet handed its own management record to it. A later OpenBot may add a state; read one you don't know as not connected.",
       ),
     userCode: zod
       .string()
@@ -343,7 +343,7 @@ export const StartManagementEnrollmentResponse = zod
           .string()
           .optional()
           .describe(
-            "Intelligence's update switch. Absent before its first value (the agent's first report). A later OpenBot may add a value; read one you don't know as absent.",
+            "The backend's update switch. Absent before its first value (the agent's first report). A later OpenBot may add a value; read one you don't know as absent.",
           ),
         changedBy: zod
           .string()
@@ -368,12 +368,12 @@ export const StartManagementEnrollmentResponse = zod
           .string()
           .optional()
           .describe(
-            "Where OpenBot's one-time handoff of its own management record to Intelligence stands. pending is shown as \"Waiting for OpenBot's handoff\". A later OpenBot may add a value; read one you don't know as absent.",
+            "Where OpenBot's one-time handoff of its own management record to the backend stands. pending is shown as \"Waiting for OpenBot's handoff\". A later OpenBot may add a value; read one you don't know as absent.",
           ),
       })
       .optional()
       .describe(
-        "Present where OpenBot runs on CopilotKit Intelligence as its platform, which owns managed updates for the whole install. Absent otherwise.",
+        "Present where OpenBot's backend looks after managed updates for the whole install. Absent otherwise.",
       ),
     lastError: zod
       .string()
@@ -422,8 +422,8 @@ export const CancelManagementEnrollmentHeader = zod.object({
 export const CancelManagementEnrollmentResponse = zod.void();
 
 /**
- * Where OpenBot runs on CopilotKit Intelligence as its platform (the bundle, with `global.platformManagement.enabled`), managed updates belong to Intelligence, for the whole install. This turns them on or off there, and answers where managed updates now stand, with `platform` saying who changed them and when. Off stops every upgrade, security fixes included, so it needs a reason, which Intelligence keeps in its audit trail with the administrator who changed it. Turning them off without a reason answers 409 with the code MANAGEMENT_REFUSED, and nothing changes. Intelligence out of reach answers 502, and nothing changes. Where Intelligence does not own managed updates (`platform` absent from getManagementEnrollment), it answers 404 with the code MANAGEMENT_UNAVAILABLE. Only an administrator of the organization `default` may change it.
- * @summary Turn managed updates on or off, where CopilotKit Intelligence owns them
+ * Where OpenBot's backend looks after managed updates for the whole install (the bundle, with `global.platformManagement.enabled`), this turns them on or off there, and answers where managed updates now stand, with `platform` saying who changed them and when. Off stops every upgrade, security fixes included, so it needs a reason, which the backend keeps in its audit trail with the administrator who changed it. Turning them off without a reason answers 409 with the code MANAGEMENT_REFUSED, and nothing changes. The backend out of reach answers 502, and nothing changes. Where the backend does not look after managed updates (`platform` absent from getManagementEnrollment), it answers 404 with the code MANAGEMENT_UNAVAILABLE. Only an administrator of the organization `default` may change it.
+ * @summary Turn managed updates on or off, where OpenBot's backend looks after them
  */
 
 export const SetManagementUpdatesParams = zod.object({
@@ -465,7 +465,9 @@ export const SetManagementUpdatesBody = zod
         "Why, in a sentence a person reads in the audit trail. Needed to turn them off; optional to turn them on.",
       ),
   })
-  .describe("Turn managed updates on or off, where Intelligence owns them.");
+  .describe(
+    "Turn managed updates on or off, where OpenBot's backend looks after them.",
+  );
 
 export const setManagementUpdatesResponseUserCodeRegExp = new RegExp(
   "^[A-Z0-9]{4}-[A-Z0-9]{4}$",
@@ -485,7 +487,7 @@ export const SetManagementUpdatesResponse = zod
     state: zod
       .string()
       .describe(
-        "not-connected: nothing is under way. waiting-for-approval: the code is waiting for somebody to approve it at verificationUri. waiting-for-agent: approved, and waiting for the management agent to be installed with helmCommand and to report in. connected: the agent reports in. connecting: OpenBot is connecting by itself, by its licence, and the management agent its chart installed is collecting its one-time token and reporting in for the first time; nobody needs to do anything. opted-out: an administrator disconnected OpenBot, so it doesn't connect by itself; starting a connection turns managed updates back on. waiting-for-handoff: where Intelligence owns managed updates, OpenBot has not yet handed its own management record to Intelligence. A later OpenBot may add a state; read one you don't know as not connected.",
+        "not-connected: nothing is under way. waiting-for-approval: the code is waiting for somebody to approve it at verificationUri. waiting-for-agent: approved, and waiting for the management agent to be installed with helmCommand and to report in. connected: the agent reports in. connecting: OpenBot is connecting by itself, by its licence, and the management agent its chart installed is collecting its one-time token and reporting in for the first time; nobody needs to do anything. opted-out: an administrator disconnected OpenBot, so it doesn't connect by itself; starting a connection turns managed updates back on. waiting-for-handoff: where the backend looks after managed updates, OpenBot has not yet handed its own management record to it. A later OpenBot may add a state; read one you don't know as not connected.",
       ),
     userCode: zod
       .string()
@@ -592,7 +594,7 @@ export const SetManagementUpdatesResponse = zod
           .string()
           .optional()
           .describe(
-            "Intelligence's update switch. Absent before its first value (the agent's first report). A later OpenBot may add a value; read one you don't know as absent.",
+            "The backend's update switch. Absent before its first value (the agent's first report). A later OpenBot may add a value; read one you don't know as absent.",
           ),
         changedBy: zod
           .string()
@@ -617,12 +619,12 @@ export const SetManagementUpdatesResponse = zod
           .string()
           .optional()
           .describe(
-            "Where OpenBot's one-time handoff of its own management record to Intelligence stands. pending is shown as \"Waiting for OpenBot's handoff\". A later OpenBot may add a value; read one you don't know as absent.",
+            "Where OpenBot's one-time handoff of its own management record to the backend stands. pending is shown as \"Waiting for OpenBot's handoff\". A later OpenBot may add a value; read one you don't know as absent.",
           ),
       })
       .optional()
       .describe(
-        "Present where OpenBot runs on CopilotKit Intelligence as its platform, which owns managed updates for the whole install. Absent otherwise.",
+        "Present where OpenBot's backend looks after managed updates for the whole install. Absent otherwise.",
       ),
     lastError: zod
       .string()

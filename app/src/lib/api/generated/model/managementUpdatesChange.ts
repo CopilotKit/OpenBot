@@ -4,7 +4,7 @@
 import type { ManagementUpdatesChangeUpgrades } from "./managementUpdatesChangeUpgrades";
 
 /**
- * Turn managed updates on or off, where Intelligence owns them.
+ * Turn managed updates on or off, where OpenBot's backend looks after them.
  */
 export interface ManagementUpdatesChange {
   /** on lets upgrades install in the maintenance window. off stops them, security fixes included. */

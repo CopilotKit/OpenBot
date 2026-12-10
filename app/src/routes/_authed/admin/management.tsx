@@ -96,7 +96,7 @@ const UPGRADES_NOT_SET_UP = "Needs a one-time setup in the cluster.";
 
 /** Platform mode: Intelligence takes over OpenBot's own management record once, as OpenBot starts. */
 const HANDOFF_WAIT =
-  "CopilotKit Intelligence, the platform this OpenBot runs on, now looks after managed updates. OpenBot is handing over its own connection. This page updates itself.";
+  "OpenBot's backend now looks after managed updates for the whole install. OpenBot is handing over its own connection to it. This page updates itself.";
 const OFF_WARNING =
   "Security fixes will not install while managed updates are off.";
 
@@ -282,8 +282,8 @@ export function ManagementPage() {
 }
 
 /**
- * Platform mode: CopilotKit Intelligence owns managed updates for the whole install, and this is its
- * switch. Off stops every upgrade, security fixes included, so it asks for a reason first, which
+ * Platform mode: the backend (Intelligence) owns managed updates for the whole install, and this is
+ * its switch. Off stops every upgrade, security fixes included, so it asks for a reason first, which
  * Intelligence keeps in its audit trail with who changed it.
  */
 function PlatformSwitch({
