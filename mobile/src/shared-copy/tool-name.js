@@ -6920,10 +6920,13 @@ function sayScheduleIn(schedule, clock = {}) {
 }
 var ALREADY_FETCHED_OPENING = "Already fetched earlier in this run";
 var STEER_MARK = "[OpenBot: you are repeating yourself]";
+var UNSEEN_CARD_OPENING = "No card is shown to the person for this.";
 var ALREADY_FETCHED = /^\s*Already fetched earlier in this run\b[^\n]*\n*/;
 var STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
-function withoutNotes(text) {
-  return text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "");
+var UNSEEN_CARD_NOTE = /\s*No card is shown to the person for this\.[^\n]*\s*$/;
+function withoutNotes(text, card = true) {
+  const outer = text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "");
+  return card ? outer.replace(UNSEEN_CARD_NOTE, "") : outer;
 }
 function encodedString(text) {
   const trimmed = text.trim();
@@ -6937,17 +6940,17 @@ function encodedString(text) {
   }
 }
 function withoutOpenBotNotes(text) {
-  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK))
+  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK) && !text.includes(UNSEEN_CARD_OPENING))
     return text;
   const whole = encodedString(text);
   if (whole !== undefined) {
     const inner = withoutNotes(whole);
     return inner === whole ? text : JSON.stringify(inner);
   }
-  const outer = withoutNotes(text);
+  const outer = withoutNotes(text, false);
   const after = encodedString(outer);
   if (after === undefined)
-    return outer;
+    return withoutNotes(outer);
   const inner = withoutNotes(after);
   return inner === after ? outer : JSON.stringify(inner);
 }
