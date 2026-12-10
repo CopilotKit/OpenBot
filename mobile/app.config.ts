@@ -34,7 +34,7 @@ const criticalUpdate = (
 export const SPLASH = {
   orbWidth: 112,
   light: "#fafafa",
-  dark: "#0b121a",
+  dark: "#101011",
 } as const;
 /**
  * Firebase's settings for the Android app, which Android needs to get a push token. A build on EAS
