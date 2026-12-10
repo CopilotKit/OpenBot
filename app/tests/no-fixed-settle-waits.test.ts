@@ -23,6 +23,10 @@ const TESTS = import.meta.dir;
 
 /** File, under app/tests: the most fixed waits it may hold, and why they are fixed. */
 const ALLOWED: Record<string, { most: number; why: string }> = {
+  "sign-in-steps-layout.test.tsx": {
+    most: 1,
+    why: "proves the approval step stops looking at the Bot's page once the sign-in has moved on",
+  },
   "admin-history-sync-layout.test.tsx": {
     most: 1,
     why: "proves the key and workspace filled the way a browser's autofill fills them send nothing until Connect is pressed",
