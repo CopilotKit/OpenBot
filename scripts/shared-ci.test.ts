@@ -24,7 +24,7 @@ import {
   rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fakeGitHub, OWN, ownRun, type Step, stepEnv } from "./fake-gh-runs";
 
 const ROOT = join(import.meta.dir, "..");
@@ -36,7 +36,13 @@ const shared = JSON.parse(read(".github/shared-ci.json")) as {
   workflows: string[];
   actions: string[];
   scripts: string[];
+  modules: string[];
+  pending?: Record<string, number>;
 };
+/** The modules on this tree: a pending one is listed before its pull request lands. */
+const modules = shared.modules.filter(
+  (path) => existsSync(join(ROOT, path)) || !(path in (shared.pending ?? {})),
+);
 
 type Inputs = Record<string, Record<string, unknown>>;
 type Workflow = {
@@ -60,6 +66,7 @@ const sharedFiles = [
   ...shared.workflows.map(workflowPath),
   ...shared.actions.map(actionPath),
   ...shared.scripts,
+  ...modules,
 ];
 
 describe("every shared piece is here, and works from another repository", () => {
@@ -71,6 +78,45 @@ describe("every shared piece is here, and works from another repository", () => 
         exists: true,
       });
   });
+
+  test("a module not on this tree is pending, with the pull request that adds it", () => {
+    for (const path of shared.modules) {
+      const here = existsSync(join(ROOT, path));
+      const pull = shared.pending?.[path];
+      expect({ path, ok: here || Number.isInteger(pull) }).toEqual({
+        path,
+        ok: true,
+      });
+    }
+    // Pending names only modules.
+    for (const path of Object.keys(shared.pending ?? {}))
+      expect(shared.modules).toContain(path);
+  });
+
+  test.each(modules)(
+    "%s imports only packages, Node and Bun, and other shared pieces, so it runs from a submodule",
+    (path) => {
+      const text = read(path);
+      const shareable = new Set([...shared.scripts, ...shared.modules]);
+      const local = [
+        ...text.matchAll(
+          /(?:^|\n)\s*(?:import|export)[^"'`]*?from\s+["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g,
+        ),
+      ]
+        .map((match) => match[1] ?? match[2] ?? "")
+        .filter((specifier) => specifier.startsWith("."))
+        .map((specifier) =>
+          relative(
+            ROOT,
+            resolve(ROOT, dirname(path), specifier).replace(/(\.ts)?$/, ".ts"),
+          ),
+        )
+        .filter((target) => !shareable.has(target));
+      // A module importing a file of this repository that is not shared would break in the
+      // caller the day that file changes shape; share it too, or don't import it.
+      expect({ path, unshared: local }).toEqual({ path, unshared: [] });
+    },
+  );
 
   test.each(shared.workflows)(
     "%s is callable with the inputs its dispatch takes, and checks nothing out",
