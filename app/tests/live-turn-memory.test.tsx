@@ -138,10 +138,17 @@ function connectorResult(body: string): string {
 }
 
 /**
- * The turn's runs: the person's ask, then each meeting's transcript read part by part and a DM to its
- * organizer, which stops the run for the approval; the next run starts with the DM's result.
+ * How the person answered the DMs, as the soak's two conversations do: each allowed once (a run for
+ * each meeting), or the first allowed for the conversation (one run for all the rest).
  */
-function turnRuns(): Stored[][] {
+type Decision = "once" | "conversation";
+
+/**
+ * The turn's runs: the person's ask, then each meeting's transcript read part by part and a DM to its
+ * organizer, which stops the run for the approval; the next run starts with the DM's result. With the
+ * first DM allowed for the conversation, the rest of the turn is that next run.
+ */
+function turnRuns(decision: Decision): Stored[][] {
   const runs: Stored[][] = [];
   let calls = 0;
   let run: Stored[] = [
@@ -186,6 +193,18 @@ function turnRuns(): Stored[][] {
       recipient: `organizer${m + 1}@example.com`,
       text: `Notes from Weekly sync ${m + 1}: decisions and action items are in the transcript.`,
     });
+    // Allowed for the conversation at the first DM: every later one goes at once, in the same run.
+    if (decision === "conversation" && m > 0) {
+      run.push({
+        id: `r${calls}`,
+        role: "tool",
+        toolCallId: dm,
+        content: connectorResult(
+          JSON.stringify({ ok: true, channel: `D${m + 1}` }),
+        ),
+      });
+      continue;
+    }
     runs.push(run);
     run = [
       {
@@ -311,8 +330,8 @@ const thread = {
   olderReads: 0,
 };
 
-function reset() {
-  const runs = turnRuns();
+function reset(decision: Decision = "once") {
+  const runs = turnRuns(decision);
   thread.runs = runEvents(runs);
   thread.events = [];
   thread.messages = [];
@@ -360,7 +379,7 @@ function approve(index: number) {
  * events at a step's pace, then idle. Its approval is `completed` once it has ended, and the next
  * DM's is decided (as the person on their phone does at once).
  */
-async function carryOn(index: number) {
+async function carryOn(index: number, drawn?: () => Promise<void>) {
   const sent = thread.runs[index] ?? [];
   thread.live = `${THREAD}-run-${index}`;
   // Its start, then the rest once the page following the turn has joined it (as in the soak, where
@@ -371,8 +390,10 @@ async function carryOn(index: number) {
   while (thread.open.size === 0 && Date.now() < joined) await Bun.sleep(100);
   for (const [at, one] of rest.entries()) {
     await emit(one);
-    // Ten steps a second, five times the soak's Bots: each step is about seven events.
-    if (at % 7 === 6) await Bun.sleep(100);
+    // Ten steps a second, five times the soak's Bots: each step is about seven events. Or, as a
+    // real Bot's steps come, each one drawn before the next (`drawn`).
+    if (one.completes?.role === "tool" && drawn) await drawn();
+    else if (!drawn && at % 7 === 6) await Bun.sleep(100);
   }
   thread.live = null;
   const latest = thread.events.at(-1)?.metadata as { cpki_event_id: string };
@@ -1136,6 +1157,94 @@ describe.skipIf(!asked)(
         clearInterval(watch);
         await devtools.detach().catch(() => {});
         await fresh?.close().catch(() => {});
+        await page.close().catch(() => {});
+      }
+    }, 900_000);
+
+    /*
+     * THE SOAK'S OTHER CONVERSATION, AND THE PACE OF A REAL BOT. The test above sends ten steps a
+     * second, so the page drew a batch of steps at once, and what a draw costs was shared between
+     * them; and every run of it is short. The soak's tab following the conversation whose first DM was
+     * allowed for the conversation (one run of 1,650 steps after it) still allocated 258 MiB a step
+     * with the older results cut short: each step drawn on its own, and its sampling profile split
+     * between the SDK copying everything the agent held at every event and the transcript reading
+     * every step's result again at every draw. Here each step is drawn before the next comes, in one
+     * long run, and a step is held to the same budget.
+     */
+    test("one long run, each step drawn as it comes, costs no more a step as it goes", async () => {
+      if (!browser) throw new Error("no browser");
+      reset("conversation");
+      storeFirstRun();
+      const page = await browser.newPage({
+        viewport: { width: 390, height: 844 },
+      });
+      let crashed = "";
+      page.on("crash", () => {
+        crashed = "The page crashed following the turn.";
+      });
+      page.on("pageerror", (error) =>
+        console.error(`page: ${String(error).slice(0, 400)}`),
+      );
+      const devtools = await page.context().newCDPSession(page);
+      let peak = rendererBytes();
+      const watch = setInterval(() => {
+        peak = Math.max(peak, rendererBytes());
+      }, 500);
+      try {
+        await page.goto(`${origin()}/channel/${CONVERSATION}`);
+        await page.waitForSelector("[data-message-id]", { timeout: 60_000 });
+        await Bun.sleep(1_500);
+        await devtools.send("HeapProfiler.startSampling", {
+          samplingInterval: 256 * 1024,
+          includeObjectsCollectedByMajorGC: true,
+          includeObjectsCollectedByMinorGC: true,
+        });
+        const started = Date.now();
+        // Each step drawn before the next: a frame after its events have come in.
+        const drawn = () =>
+          page.evaluate(
+            () =>
+              new Promise<void>((done) =>
+                requestAnimationFrame(() => setTimeout(done, 0)),
+              ),
+          );
+        const behind = `The page had not followed the run after ${FOLLOW_MS / 60_000} minutes: it can't keep up with the turn.`;
+        let late: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          carryOn(1, drawn),
+          new Promise<never>((_, reject) => {
+            late = setTimeout(() => reject(new Error(behind)), FOLLOW_MS);
+          }),
+        ]).finally(() => clearTimeout(late));
+        expect(crashed).toBe("");
+        await answerShown(page, ANSWER, 60_000);
+        const askShown = await page.evaluate(
+          () => document.querySelector('[data-message-id="ask"]') !== null,
+        );
+        const allocated = await allocations(devtools);
+        const steps = thread.messages.filter(
+          (message) => message.role === "tool",
+        ).length;
+        const held = await liveHeap(devtools);
+        if (shots) {
+          mkdirSync(shots, { recursive: true });
+          await page.screenshot({
+            path: join(shots, "live-turn-memory-one-run.png"),
+          });
+        }
+        const firstStep = await openFirstStep(page);
+        console.log(
+          `followed one run of ${steps} steps, each drawn, in ${Math.round((Date.now() - started) / 1000)} s: allocated ${mib(allocated)} (${mib(allocated / Math.max(steps, 1))} a step); JavaScript held ${mib(held)} after its answer; renderer peak ${mib(peak)}`,
+        );
+        expect(allocated / Math.max(steps, 1)).toBeLessThan(STEP_BYTES);
+        expect(peak).toBeLessThan(PEAK_BYTES);
+        expect(held).toBeLessThan(LIVE_HEAP_BYTES);
+        // Drawn as it always was, the person's ask on it, and an old step opened reads its result whole.
+        expect(askShown).toBe(true);
+        expect(firstStep).toEqual({ whole: true, cut: false });
+      } finally {
+        clearInterval(watch);
+        await devtools.detach().catch(() => {});
         await page.close().catch(() => {});
       }
     }, 900_000);
