@@ -96,7 +96,7 @@ export const getListSignInRequestsUrl = (
 };
 
 /**
- * Return one page of the sign-in requests a person's Bots are waiting on: the ones still open (pending, code_required or taken_over) and not yet expired, newest first. Never a credential. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the sign-in requests a person's Bots are waiting on: the ones still open (pending, code_required, approval_required or taken_over) and not yet expired, newest first. Never a credential. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's open sign-in requests
  */
 export const listSignInRequests = async (
@@ -1434,7 +1434,7 @@ export const getTakeOverSignInUrl = (
 };
 
 /**
- * Hand the person the Bot's browser so they sign in themselves, from a request that is pending or waiting on a verification code. The request becomes taken_over and names the control request that hands the browser over.
+ * Hand the person the Bot's browser so they sign in themselves, from a request that is pending, waiting on a verification code, or waiting on the person's approval. The request becomes taken_over and names the control request that hands the browser over.
  * @summary Sign in by hand instead
  */
 export const takeOverSignIn = async (
