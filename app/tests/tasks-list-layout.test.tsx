@@ -387,10 +387,7 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
           });
           // The count and the Now badge are read whole; only the names under them may be cut.
           expect(
-            await cut(
-              page,
-              "[data-slot=needs-you-strip] [data-slot=item-title]",
-            ),
+            await cut(page, "[data-needs-you-strip] [data-slot=item-title]"),
           ).toEqual([]);
           /*
            * FOUND IN THIS TEST'S SCREENSHOTS at 1440: the names ran to two clamped lines and cut

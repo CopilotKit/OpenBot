@@ -81,7 +81,8 @@ function StripRow({
   return (
     <Item
       aria-label={`${title}. Open Tasks`}
-      data-slot="needs-you-strip"
+      // Its own mark: an Item keeps its slot, so the list it sits in styles it.
+      data-needs-you-strip=""
       render={<Link to={TASKS_TAB as never} />}
       size="sm"
       variant="outline"
