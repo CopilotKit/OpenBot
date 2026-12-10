@@ -7,7 +7,12 @@ import {
 import type * as React from "react";
 import { IconChevronLeft, IconPlus } from "@/components/icons";
 import { useConversationBackLabel } from "@/lib/channels/conversation-name";
-import { isOutsideApp, useBackTo, useOpenedFrom } from "@/lib/history-trail";
+import {
+  isOutsideApp,
+  tabCameFrom,
+  useBackTo,
+  useOpenedFrom,
+} from "@/lib/history-trail";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
 import {
@@ -66,7 +71,7 @@ export function PageShell({
 }) {
   // `wide` is the prose column made wider: its class comes after the column's own, and wins.
   const className = width === "wide" ? cn(WIDE_COLUMN, given) : given;
-  const backButton = useBackToOpener(ownBackButton);
+  const backButton = useBackToOpener(useBackToTab(ownBackButton));
   /*
    * The bar carries the toggle and the Back link, and is drawn when it has at least one of them.
    * The screens with a Back link already drew exactly this bar, so for them nothing changes; what
@@ -178,6 +183,22 @@ type BackButton = {
   label: string;
   disabled?: boolean;
 };
+
+/**
+ * A Back to one tab of a page drawn as tabs (a Bot's, the Chief of Staff's) goes to the tab the
+ * screen was opened from, keeping its own label: from a Bot's Settings tab, a Bot's Skills goes back
+ * to Settings, not to Overview, the tab its Back names. See `tabCameFrom` in lib/history-trail.ts,
+ * which says why. Through the history when that tab is the step before, as every Back here does
+ * (`useBackTo`), so it comes back as it was left; opened from anywhere else, the tab it names.
+ */
+function useBackToTab(own: BackButton | undefined): BackButton | undefined {
+  const router = useRouter({ warn: false });
+  if (!router || !own || own.disabled) return own;
+  const ownPath = router.buildLocation(own.linkProps as never).pathname;
+  const cameFrom = tabCameFrom(router, ownPath);
+  if (!cameFrom || cameFrom === ownPath) return own;
+  return { ...own, linkProps: { to: cameFrom } as unknown as LinkProps };
+}
 
 /**
  * A page opened from inside a conversation goes back to it: its Back bar names the conversation
