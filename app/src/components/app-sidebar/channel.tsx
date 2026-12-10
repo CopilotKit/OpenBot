@@ -139,14 +139,14 @@ export const Channel = memo(function Channel({
               // `group/row`: with a mouse, the row's age shows while the pointer or the keyboard is on it.
               "group/row flex flex-row px-2.5 gap-2 items-center w-full not-data-[status=active]:hover:bg-foreground/5 rounded-lg [content-visibility:auto]",
               /*
-               * Where a finger is the pointer (`pointer-coarse`), a one-line row is 44px tall, the
-               * smallest a fingertip lands on surely, as the phone's own lists are. A two-line row is
-               * taller than that already.
+               * On a phone or in a narrow window (`pointer-coarse`, `max-md`: a finger the pointer,
+               * or the sidebar a sheet), a one-line row is 44px tall, the smallest a fingertip lands on
+               * surely, as the phone's own lists are. A two-line row is taller than that already.
                */
               view === "compact"
                 ? detail
                   ? "py-1.5 [contain-intrinsic-size:auto_3.75rem]"
-                  : "py-1.5 [contain-intrinsic-size:auto_2rem] pointer-coarse:min-h-11 pointer-coarse:[contain-intrinsic-size:auto_2.75rem]"
+                  : "py-1.5 [contain-intrinsic-size:auto_2rem] pointer-coarse:min-h-11 max-md:min-h-11 pointer-coarse:[contain-intrinsic-size:auto_2.75rem] max-md:[contain-intrinsic-size:auto_2.75rem]"
                 : "py-2 [contain-intrinsic-size:auto_3.25rem]",
             )}
             activeProps={{

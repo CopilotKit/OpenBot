@@ -254,11 +254,11 @@ function Sidebar({
             if (followsLinkHere(event)) setOpenMobile(false);
           }}
           /*
-           * The Sheet's own `w-3/4` sets its width (it outranks `w-(--sidebar-width)`). Where a finger
-           * is the pointer, the sheet is about 320px instead, at most 85% of the screen, so the
-           * sidebar's 16px names fit and some page stays beside it to tap closed.
+           * The Sheet's own `w-3/4` would set its width (it outranks `w-(--sidebar-width)`). The
+           * sidebar's sheet is about 320px instead, at most 85% of the screen, so its 16px names fit
+           * (the sizes a phone and a narrow window get) and some page stays beside it to tap closed.
            */
-          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden pointer-coarse:data-[side=left]:w-[min(20rem,85%)] pointer-coarse:data-[side=right]:w-[min(20rem,85%)]"
+          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden data-[side=left]:w-[min(20rem,85%)] data-[side=right]:w-[min(20rem,85%)]"
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,

@@ -86,9 +86,10 @@ function HomeOrb() {
  * that is already open, on its own page, with its panel showing, the icon hides the panel, and
  * shows it again.
  *
- * In a narrow window the sheet holds the strip and the panel together: Conversations switches the
- * panel and the sheet stays; Bots is a link, so the sheet closes on the page it opens, as it does for
- * every page, and opens again on the Bots panel.
+ * On a phone or in a narrow window the sheet holds the strip and the panel together, and each
+ * section's icon switches the panel while the sheet stays open: Bots too, which shows the Bots list
+ * rather than going to the Bots page under a closed sheet, a second tap away from the list it was
+ * pressed for. The Bots page stays a Bot's page's way back.
  */
 function PanelItem({
   id,
@@ -108,9 +109,11 @@ function PanelItem({
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
+  // In the sheet the section's page is not opened from here: its panel is, and the sheet stays.
+  const goesTo = isMobile ? undefined : to;
   const current = section === id;
   // Away from its page, the press goes there, and the panel opens beside it however it was left.
-  const away = to !== undefined && pathname !== to;
+  const away = goesTo !== undefined && pathname !== goesTo;
   return (
     <StripItem
       active={current}
@@ -130,7 +133,7 @@ function PanelItem({
          */
         show(id);
       }}
-      render={to === undefined ? undefined : <Link to={to} />}
+      render={goesTo === undefined ? undefined : <Link to={goesTo} />}
     />
   );
 }

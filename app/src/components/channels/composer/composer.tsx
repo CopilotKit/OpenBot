@@ -2680,10 +2680,11 @@ export function Composer({
               />
             </div>
             {/*
-             * Where a finger is the pointer, every button in this row (attach, the model, dictate,
-             * send) is at least 40px, a fingertip's size; with a mouse they keep their own.
+             * On a phone or in a narrow window, every button in this row (attach, the model,
+             * dictate, send) is at least 40px, a fingertip's size; in a wide window with a mouse
+             * they keep their own.
              */}
-            <div className="mt-2 flex items-center justify-between gap-2 pointer-coarse:[&_button]:min-h-10 pointer-coarse:[&_button]:min-w-10">
+            <div className="mt-2 flex items-center justify-between gap-2 pointer-coarse:[&_button]:min-h-10 max-md:[&_button]:min-h-10 pointer-coarse:[&_button]:min-w-10 max-md:[&_button]:min-w-10">
               <div className="flex min-w-0 items-center gap-1">
                 {attachmentsEnabled ? (
                   <Button
@@ -2789,8 +2790,8 @@ export function Composer({
               </div>
             </div>
 
-            {/* At least 40px under a finger, as in the other layout's row above. */}
-            <div className="flex items-center justify-between pointer-coarse:[&_button]:min-h-10 pointer-coarse:[&_button]:min-w-10">
+            {/* At least 40px on a phone or in a narrow window, as in the other layout's row above. */}
+            <div className="flex items-center justify-between pointer-coarse:[&_button]:min-h-10 max-md:[&_button]:min-h-10 pointer-coarse:[&_button]:min-w-10 max-md:[&_button]:min-w-10">
               {attachmentsEnabled ? (
                 <Button
                   aria-label="Attach a file"

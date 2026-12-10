@@ -273,10 +273,10 @@ function RouteComponent() {
             <div
               /*
                * A container, so what sits beside the name can give way to it when the header is
-               * narrow. Where a finger is the pointer, its buttons are 40px (`pointer-coarse:size-10`)
-               * and the bar gives up padding for them, so it stays 48px tall.
+               * narrow. On a phone or in a narrow window its buttons are 40px, and the bar gives up
+               * padding for them, so it stays 48px tall.
                */
-              className="@container/conversation-header min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2 pointer-coarse:py-1"
+              className="@container/conversation-header min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2 pointer-coarse:py-1 max-md:py-1"
               data-slot="conversation-header"
             >
               {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
@@ -332,7 +332,7 @@ function RouteComponent() {
                     aria-label="Task details"
                     aria-pressed={isShowingDetails}
                     className={cn(
-                      "pointer-coarse:size-10",
+                      "pointer-coarse:size-10 max-md:size-10",
                       isShowingDetails && "bg-foreground/5",
                     )}
                     onClick={() => show(isShowingDetails ? null : "details")}
@@ -358,7 +358,7 @@ function RouteComponent() {
                   aria-label="This conversation's Bot"
                   aria-pressed={isSettingsOpen}
                   className={cn(
-                    "pointer-coarse:size-10",
+                    "pointer-coarse:size-10 max-md:size-10",
                     isSettingsOpen && "bg-foreground/5",
                   )}
                   disabled={agentId === undefined}

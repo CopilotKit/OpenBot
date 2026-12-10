@@ -18,6 +18,8 @@ import {
 } from "react";
 import { SidebarGroupLabel } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { useTouchTyping } from "@/hooks/use-touch-typing";
 import {
   type ChannelSummary,
   channelKeys,
@@ -128,12 +130,19 @@ const TOP_ITEMS = 52;
 /** How far below the top the pages held have to start for the top to be read on its own. */
 const JUMP_FROM_ROWS = 150;
 
-/** A row's height before it is measured: what `ChannelItemContent` draws in each view, and its gap. */
-function estimateFor(item: RosterItem | undefined, view: ConversationView) {
+/**
+ * A row's height before it is measured: what `ChannelItemContent` draws in each view, and its gap.
+ * On a phone or in a narrow window (`larger`) a one-line row is 44px (channel.tsx).
+ */
+function estimateFor(
+  item: RosterItem | undefined,
+  view: ConversationView,
+  larger: boolean,
+) {
   if (!item) return 0;
   if (item.kind === "label") return item.spaced ? 39 : 32;
   if (item.kind === "more") return 56;
-  return view === "compact" ? 32 : 53;
+  return view === "compact" ? (larger ? 44 : 32) : 53;
 }
 
 /** Where a page that was let go of will be: the rows' shapes, quiet, until it is read again. */
@@ -144,10 +153,11 @@ function GapRow({ view, index }: { view: ConversationView; index: number }) {
     return (
       <div
         aria-hidden="true"
-        className="flex w-full flex-row items-center gap-2 rounded-lg px-2.5 py-1.5"
+        // As tall as the row it stands for, which is 44px on a phone or in a narrow window.
+        className="flex w-full flex-row items-center gap-2 rounded-lg px-2.5 py-1.5 pointer-coarse:min-h-11 max-md:min-h-11"
         data-slot="roster-gap"
       >
-        <Skeleton className="size-5 shrink-0 rounded-full" />
+        <Skeleton className="size-5 shrink-0 rounded-full pointer-coarse:size-6 max-md:size-6" />
         <div className="flex h-5 min-w-0 flex-1 items-center">
           <Skeleton className={cn("h-3.5", width)} />
         </div>
@@ -227,6 +237,8 @@ export function VirtualRoster({
   const list = useRef<HTMLDivElement>(null);
   const [scrollMargin, setScrollMargin] = useState(0);
   const focused = useRef<number | null>(null);
+  const touch = useTouchTyping();
+  const narrow = useIsMobile();
 
   // Where the list starts in the scroller: under the search box.
   useLayoutEffect(() => {
@@ -264,7 +276,7 @@ export function VirtualRoster({
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => scrollRoot.current,
-    estimateSize: (index) => estimateFor(items[index], view),
+    estimateSize: (index) => estimateFor(items[index], view, touch || narrow),
     getItemKey: (index) => items[index]?.key ?? index,
     overscan: 12,
     /*

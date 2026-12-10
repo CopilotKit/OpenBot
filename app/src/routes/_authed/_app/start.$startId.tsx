@@ -91,7 +91,7 @@ function RouteComponent() {
   return (
     <div className="flex flex-col flex-1 min-h-0">
       <div
-        className="min-h-12 border-b border-border sticky top-0 flex flex-row flex-wrap items-center justify-between px-3 py-2 gap-2 pointer-coarse:py-1"
+        className="min-h-12 border-b border-border sticky top-0 flex flex-row flex-wrap items-center justify-between px-3 py-2 gap-2 pointer-coarse:py-1 max-md:py-1"
         data-slot="conversation-header"
       >
         <div className="flex min-w-0 items-center gap-1.5">

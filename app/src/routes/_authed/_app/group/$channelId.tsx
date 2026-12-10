@@ -97,7 +97,7 @@ function GroupBody({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div
-        className="sticky top-0 flex min-h-12 flex-row items-center gap-1.5 border-b border-border px-3 py-2 pointer-coarse:py-1"
+        className="sticky top-0 flex min-h-12 flex-row items-center gap-1.5 border-b border-border px-3 py-2 pointer-coarse:py-1 max-md:py-1"
         data-slot="conversation-header"
       >
         <SidebarToggle />

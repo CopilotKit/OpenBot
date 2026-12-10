@@ -817,14 +817,17 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
 
   /*
    * On a phone the sidebar's rows were a mouse's size: a conversation 32px tall, a Bot 36px, New
-   * conversation 28px, the gear 36px, the words 14px. Where a finger is the pointer (`pointer:
-   * coarse`) each is 44px, the smallest a fingertip lands on surely (Apple's 44pt, WCAG's 44px), the
-   * words a size up, a conversation's orb too; the toggle that brings the sidebar back is 40px, as
-   * the buttons in a conversation's top bar are. The sheet is about 320px, not three quarters of the
-   * screen (295px on an iPhone 15), so the larger names fit. With a mouse every one keeps its size,
-   * in a narrow window, where the sidebar is the same sheet, as in a wide one.
+   * conversation 28px, the gear 36px, the words 14px. On a phone or in a narrow window (a finger the
+   * pointer, or the sidebar a sheet) each is 44px, the smallest a fingertip lands on surely (Apple's
+   * 44pt, WCAG's 44px), the words a size up, a conversation's orb too; the toggle that brings the
+   * sidebar back is 40px, as the buttons in a conversation's top bar are. The sheet is about 320px,
+   * not three quarters of the screen (295px on an iPhone 15), so the larger names fit. In a wide
+   * window with a mouse every one keeps its size.
+   *
+   * Bots on the strip, in the sheet, switches it to the Bots list and the sheet stays open over the
+   * same page, as Chats does; in a wide window it goes to the Bots page with the list beside it.
    */
-  test("on a phone, the sidebar's rows, the gear and its buttons are a fingertip's size, the sheet a little wider, and a tap does what a press does; with a mouse they keep their size", async () => {
+  test("on a phone or in a narrow window, the sidebar's rows, the gear and its buttons are a fingertip's size, the sheet a little wider, a tap does what a press does, and Bots keeps the sheet open on its list; in a wide window they keep their size", async () => {
     const FINGER = {
       bot: 44,
       botName: "16px",
@@ -848,6 +851,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
     for (const [engine, browser] of engines) {
       for (const device of ["phone", "narrow window", "wide window"] as const) {
         const touch = device === "phone";
+        // The sheet, on a phone or in a narrow window: the sizes a finger gets.
         const sheet = device !== "wide window";
         const page = await open(
           browser,
@@ -874,8 +878,8 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           }).toEqual({
             engine,
             device,
-            // A phone: 20rem, under 85% of either phone's screen. A window: three quarters of 400px.
-            sheet: touch ? "320" : sheet ? "300" : null,
+            // 20rem, under 85% of either phone's screen and of a 400px window.
+            sheet: sheet ? "320" : null,
           });
 
           await press(botLink(page, "Chief of Staff"));
@@ -885,7 +889,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           expect({ engine, device, sizes: await sidebarSizes(page) }).toEqual({
             engine,
             device,
-            sizes: touch ? FINGER : MOUSE,
+            sizes: sheet ? FINGER : MOUSE,
           });
 
           // A conversation's row opens it; in the sheet, the sheet closes over it.
@@ -906,7 +910,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           }).toEqual({
             engine,
             device,
-            toggle: touch ? "40×40" : sheet ? "32×32" : null,
+            toggle: sheet ? "40×40" : null,
           });
 
           // Chats lists the same conversation, one line, at the same height, its avatar a size up.
@@ -939,9 +943,36 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           }).toEqual({
             engine,
             device,
-            chats: touch
+            chats: sheet
               ? { row: 44, avatar: 24, title: "16px" }
               : { row: 32, avatar: 20, title: "14px" },
+          });
+
+          // Bots on the strip: in the sheet, the Bots list, the sheet open over the same page.
+          await press(
+            page
+              .getByRole("navigation", { name: "Sections" })
+              .locator('[data-slot="strip-label"]')
+              .getByText("Bots", { exact: true })
+              .filter({ visible: true })
+              .first(),
+          );
+          if (sheet) {
+            await panel(page).getByText("Knowledge").waitFor();
+            await still(page);
+          } else await page.locator('[data-page="/bots"]').waitFor();
+          expect({
+            engine,
+            device,
+            page: (await where(page)).page,
+            sheet: await page
+              .locator('[data-slot="sidebar"][data-mobile="true"]')
+              .count(),
+          }).toEqual({
+            engine,
+            device,
+            page: sheet ? "/channel/c-1" : "/bots",
+            sheet: sheet ? 1 : 0,
           });
         } finally {
           await page.close();
