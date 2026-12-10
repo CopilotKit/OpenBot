@@ -991,6 +991,7 @@ jobs:
             app/tests/trusted-types.test.ts
             app/tests/upload-in-parts-browser.test.tsx
             app/tests/vault-delete-at-once-browser.test.tsx
+            app/tests/voice-long-call-browser.test.ts
             app/tests/web-push-browser.test.tsx
             app/tests/what-if-handle-browser.test.tsx
             app/tests/work-folded-layout.test.tsx

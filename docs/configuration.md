@@ -525,12 +525,18 @@ does not imply realtime voice support.
 Calls require HTTPS or localhost, microphone permission, and browser audio playback. You can mute,
 minimize, or end the call. Joining is silent: the agent waits for you to speak. Mute affects only
 your microphone; you can still hear the agent. The compact widget shows both participants, with
-optional live captions in call settings. Speaking interrupts audio playback. Agent actions already started
+optional live captions in call settings. Speaking interrupts audio playback. With OpenAI, background
+noise such as typing and footsteps is filtered out before the provider decides someone is speaking
+(`far_field` noise reduction), so it doesn't interrupt; the browser's own noise suppression is on
+for every provider. Agent actions already started
 continue until completion or the stop button in chat is pressed; hanging up does not undo work.
 A second agent request while the thread is busy is refused with an explanation rather than run
 concurrently. Existing typed-message queuing remains available. Switching channels or leaving the
-page ends the call, and calls do not automatically reconnect or repeat actions. The browser ends
-calls after fifteen minutes; this is a UX limit, not an enforceable provider spending quota.
+page ends the call. A call has no time limit of its own. A provider session does (OpenAI Realtime:
+60 minutes), so after 50 minutes, at a pause, the call moves to a new provider session that is
+handed what was said, and the person hears no break. A session that drops reconnects the same
+way; the call ends only if that fails. Actions are never repeated. A call too long to save as one
+transcript is saved in parts while it goes on.
 
 Configuration enables the voice call button but does not prove provider/model availability. Connection
 failures appear in the widget while text chat remains available. The call endpoint verifies channel
