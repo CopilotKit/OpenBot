@@ -333,6 +333,23 @@ export const GetModelChoiceResponse = zod
       .describe(
         "The connection the conversation's next run would use (the choice's, or the default with no choice) when it is connected but can't run now, and why; or, with no choice and no default, that a default has to be chosen (connection null, code no-default). Null when it can run. A client shows this after a refused run instead of reading the refusal's words.",
       ),
+    fallback: zod
+      .object({
+        from: zod.string().describe("The model that declined, by id."),
+        to: zod
+          .string()
+          .describe("The model the conversation runs on now, by id."),
+        category: zod
+          .string()
+          .optional()
+          .describe(
+            "The provider's word for why it declined, such as `cyber` or `bio`, where it named one.",
+          ),
+      })
+      .optional()
+      .describe(
+        "The model this conversation moved to after the model it ran on declined a message (a provider's safety classifier refused it), the one the provider recommends for the refusal's category. Later messages stay on it until the person picks a model, which puts the conversation back on what they pick. Absent while the conversation runs on its choice or its default.",
+      ),
   })
   .describe(
     "The model and thinking effort a person chose for one conversation. Null model: the default model. Null effort: none is sent, so the model thinks on its own default.",
@@ -493,6 +510,23 @@ export const ReplaceModelChoiceResponse = zod
       .optional()
       .describe(
         "The connection the conversation's next run would use (the choice's, or the default with no choice) when it is connected but can't run now, and why; or, with no choice and no default, that a default has to be chosen (connection null, code no-default). Null when it can run. A client shows this after a refused run instead of reading the refusal's words.",
+      ),
+    fallback: zod
+      .object({
+        from: zod.string().describe("The model that declined, by id."),
+        to: zod
+          .string()
+          .describe("The model the conversation runs on now, by id."),
+        category: zod
+          .string()
+          .optional()
+          .describe(
+            "The provider's word for why it declined, such as `cyber` or `bio`, where it named one.",
+          ),
+      })
+      .optional()
+      .describe(
+        "The model this conversation moved to after the model it ran on declined a message (a provider's safety classifier refused it), the one the provider recommends for the refusal's category. Later messages stay on it until the person picks a model, which puts the conversation back on what they pick. Absent while the conversation runs on its choice or its default.",
       ),
   })
   .describe(

@@ -1472,6 +1472,7 @@ export * from "./modelChoiceDefaultModel";
 export * from "./modelChoiceForbiddenResponse";
 export * from "./modelChoiceInput";
 export * from "./modelFailedResponse";
+export * from "./modelFallback";
 export * from "./modelKey";
 export * from "./modelKeyNotFoundResponse";
 export * from "./modelKeyProvider";

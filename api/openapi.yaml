@@ -37336,6 +37336,8 @@ components:
           oneOf:
             - $ref: '#/components/schemas/StoppedAiConnection'
             - type: 'null'
+        fallback:
+          $ref: '#/components/schemas/ModelFallback'
     ModelChoiceInput:
       type: object
       additionalProperties: false
@@ -39262,6 +39264,22 @@ components:
           description: The connection's id. Null when there is no default connection to name (no-default).
         problem:
           $ref: '#/components/schemas/AiConnectionProblem'
+    ModelFallback:
+      type: object
+      description: The model this conversation moved to after the model it ran on declined a message (a provider's safety classifier refused it), the one the provider recommends for the refusal's category. Later messages stay on it until the person picks a model, which puts the conversation back on what they pick. Absent while the conversation runs on its choice or its default.
+      required:
+        - from
+        - to
+      properties:
+        from:
+          type: string
+          description: The model that declined, by id.
+        to:
+          type: string
+          description: The model the conversation runs on now, by id.
+        category:
+          type: string
+          description: The provider's word for why it declined, such as `cyber` or `bio`, where it named one.
     AiConnectionSaved:
       type: object
       description: A connection with a key still kept in the vault, which can be used again without pasting the key (useSavedKey). Never the key.

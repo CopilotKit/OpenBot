@@ -714,6 +714,7 @@ export * from "./modelChoiceDefaultModel";
 export * from "./modelChoiceForbiddenResponse";
 export * from "./modelChoiceInput";
 export * from "./modelFailedResponse";
+export * from "./modelFallback";
 export * from "./modelNotConfiguredResponse";
 export * from "./modelOption";
 export * from "./modelPicker";

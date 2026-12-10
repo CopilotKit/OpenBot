@@ -77,6 +77,10 @@ this the same way for every Bot, built in or connected.
 - It tries your message once more by itself. Where the model's provider recommends another model
   for that kind of request (Anthropic does for Claude), it tries that model, and a note above the
   answer says so: "Claude Opus 5.5 couldn't answer this, so Claude Opus 4.8 answered instead."
+- On a Bot whose model OpenBot runs, the conversation then stays on that model, as Claude Code
+  stays on it for the session, and the model picker shows it. To go back, pick a model in the
+  picker, the one that declined included. A Bot you connected runs its own model, so OpenBot tries
+  your message again on that model instead.
 - If the second try declines too, the turn ends with a notice saying why, in the provider's own
   words where it gave any. Edit or remove your last message and try again, or start a new
   conversation.

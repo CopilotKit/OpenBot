@@ -32,13 +32,13 @@ import { ChannelWorkRows } from "@/components/channels/channel-work";
 import { attachmentModality } from "@/components/channels/chat-messages";
 import { toAgentOptions } from "@/components/channels/composer";
 import {
-  forgetFirstMessage,
-  putBackFirstMessage,
-} from "@/components/channels/composer/kept-first-message";
-import {
   BotSwitcher,
   useMayChangeBot,
 } from "@/components/channels/composer/bot-switcher";
+import {
+  forgetFirstMessage,
+  putBackFirstMessage,
+} from "@/components/channels/composer/kept-first-message";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
@@ -141,6 +141,7 @@ import {
   transcriptEra,
 } from "@/lib/copilot/kept-transcripts";
 import { holdLiveWindow } from "@/lib/copilot/live-window";
+import { useModelFallbacks } from "@/lib/copilot/model-fallback";
 import {
   askRunEnding,
   askRunGoing,
@@ -159,7 +160,6 @@ import {
   watchQuietRun,
 } from "@/lib/copilot/quiet-run";
 import { realtimeTrouble } from "@/lib/copilot/realtime-trouble";
-import { useModelFallbacks } from "@/lib/copilot/model-fallback";
 import { useReconnecting } from "@/lib/copilot/reconnecting";
 import {
   repairUnansweredToolCalls,
@@ -212,7 +212,10 @@ import {
 } from "@/lib/desktop/connection-lost";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
-import { modelCatalogueQueryOptions } from "@/lib/models/queries";
+import {
+  conversationModelQueryOptions,
+  modelCatalogueQueryOptions,
+} from "@/lib/models/queries";
 import { useConversationModel } from "@/lib/models/run-model";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
@@ -877,8 +880,14 @@ export function ChannelChat({
   // The Bot waiting to try its model again, said on the turn's live line (`reconnecting.ts`).
   const reconnecting = useReconnecting(agent);
   // A turn the model declined that the Bot answered on another model, said above that answer.
-  // Subscribed here, before the join below starts, so a reload's replay draws it again.
-  const modelFallbacks = useModelFallbacks(agent);
+  // Subscribed here, before the join below starts, so a reload's replay draws it again. A move that
+  // holds for the conversation is read again by the picker, so it shows the model the next message
+  // runs on, and picking any other puts the conversation back on it.
+  const modelFallbacks = useModelFallbacks(agent, () => {
+    void queryClient.invalidateQueries({
+      queryKey: conversationModelQueryOptions(channel.id).queryKey,
+    });
+  });
 
   /**
    * First-message seed from the compose screen. It is taken once per mount and retained until the
