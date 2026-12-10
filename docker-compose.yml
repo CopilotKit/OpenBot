@@ -915,3 +915,5 @@ volumes:
   artifacts-data:
   agent-workspace:
   agent-profiles:
+
+# Probe for the fast path; not for merge.
