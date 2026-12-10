@@ -596,8 +596,13 @@ function Fullscreen({
                   </button>
                 </div>
                 {/* `relative` for the same reason as the table's own scroller: see `MarkdownTable`. */}
-                {/* The heading stays in view on the view's own ground, so the rows pass under it, not through it. */}
-                <div className="relative flex-1 overflow-auto p-4 pt-0 [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 [&_thead]:bg-background">
+                {/*
+                 * The heading stays in view on the view's own ground, so the rows pass under it, not
+                 * through it. The ground is its cells', clipped to their padding: the line under the
+                 * heading is a border it shares with the rows, and WebKit drew a ground that reached
+                 * it over its upper half, so the line read half as thick as Chromium drew it.
+                 */}
+                <div className="relative flex-1 overflow-auto p-4 pt-0 [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 [&_th]:bg-background [&_th]:bg-clip-padding">
                   <table
                     className={cn(
                       "w-full divide-y divide-border tabular-nums",
