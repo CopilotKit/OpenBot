@@ -2071,6 +2071,15 @@ export const TranscriptBotFiles = memo(function TranscriptBotFiles({
  * LEFT edge, under the person's own right-aligned bubble, reading as though the Bot had sent them.
  * `Bubble` escapes this because it carries its own `group-data-[align=end]/message:self-end`.
  */
+/**
+ * A file in a message, as the design draws one: a 240px bubble in the person's own colour with the
+ * file's icon, its name over its kind and size, and its buttons at the end. A grid, so the icon and
+ * the buttons, which sit in one row of their own in the markup, take the ends of the line and the
+ * words the middle.
+ */
+const FILE_TILE =
+  "grid w-60 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 rounded-lg bg-secondary p-3";
+
 function AttachmentTiles({
   attachments,
   className,
@@ -2095,7 +2104,7 @@ function AttachmentTiles({
 }
 
 /**
- * One tile in that row, and all three shapes are the same size on purpose.
+ * One tile in that row, and all three shapes are the same width on purpose.
  *
  * A document used to draw as a `ToolLine`, which was the right call while an attachment was a row
  * of its own: that component is one line for one thing a Bot did, and a filename beside a label is
@@ -2140,15 +2149,15 @@ function NotInExportTile({
   const name = filename ?? "Untitled file";
   return (
     <div
-      className="flex h-32 w-44 flex-col justify-between rounded-xl border border-border border-dashed bg-muted/40 p-3"
+      className="flex w-60 items-center gap-2 rounded-lg border border-border border-dashed p-3"
       role="note"
     >
       <FileTypeIcon
-        className="size-6 text-muted-foreground"
+        className="size-6 shrink-0 text-muted-foreground"
         mimeType={claimedTypeOfName(name)}
       />
-      <div className="min-w-0">
-        <p className="truncate font-medium text-sm" title={filename}>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm" title={filename}>
           {name}
         </p>
         <p className="line-clamp-2 text-muted-foreground text-xs">
@@ -2213,10 +2222,10 @@ function StoredAttachmentTile({ attachment }: { attachment: SentAttachment }) {
        * name — is what says the file is gone when the reader reaches it.
        */
       <div
-        className="flex min-h-32 w-44 flex-col justify-center gap-2 rounded-xl border border-destructive border-dashed p-3 text-destructive"
+        className="flex w-60 items-center gap-2 rounded-lg border border-destructive border-dashed p-3 text-destructive"
         role="note"
       >
-        <IconAlertTriangle className="size-6" />
+        <IconAlertTriangle className="size-6 shrink-0" />
         <p className="text-sm [overflow-wrap:anywhere]">
           {unavailableSentence(filename)}
         </p>
@@ -2236,17 +2245,17 @@ function StoredAttachmentTile({ attachment }: { attachment: SentAttachment }) {
       ? kindLabel(attachment.mimeType, name)
       : undefined;
     return (
-      <div className="flex h-32 w-44 flex-col justify-between rounded-xl border border-border bg-muted/40 p-3">
-        <div className="flex items-start justify-between gap-2">
+      <div className={FILE_TILE}>
+        <div className="contents">
           <FileTypeIcon
-            className="size-6 text-muted-foreground"
+            className="col-start-1 row-start-1 size-6"
             mimeType={
               isDiffFile(name, attachment.mimeType)
                 ? "text/x-diff"
                 : attachment.mimeType
             }
           />
-          <div className="flex gap-1">
+          <div className="col-start-3 row-start-1 flex gap-1">
             {/* A diff opens as the change itself; the tile is too small to draw one. */}
             {isDiffFile(name, attachment.mimeType) ? (
               <AttachedDiffButton
@@ -2273,9 +2282,9 @@ function StoredAttachmentTile({ attachment }: { attachment: SentAttachment }) {
             </Button>
           </div>
         </div>
-        <div className="min-w-0">
+        <div className="col-start-2 row-start-1 min-w-0">
           {/* `title` because the tile is fixed-width and a long name is cut, not wrapped. */}
-          <p className="truncate font-medium text-sm" title={filename}>
+          <p className="truncate text-sm" title={filename}>
             {name}
           </p>
           {/*
@@ -2326,7 +2335,7 @@ function StoredAttachmentTile({ attachment }: { attachment: SentAttachment }) {
     <AttachmentLightbox filename={filename} url={address}>
       <img
         alt={filename ? `Attachment: ${filename}` : "Attachment"}
-        className="size-32 rounded-xl object-cover"
+        className="h-50 w-60 rounded-lg object-cover"
         decoding="async"
         onError={() => setFailedToLoad(true)}
         src={address}
@@ -2370,10 +2379,10 @@ function PictureFileTile({
   const name = filename ?? "Untitled file";
   const kind = facts?.mimeType ? kindLabel(facts.mimeType, name) : "Image";
   return (
-    <div className="flex h-32 w-44 flex-col justify-between rounded-xl border border-border bg-muted/40 p-3">
-      <div className="flex items-start justify-between gap-2">
-        <IconPhoto aria-hidden className="size-6 text-muted-foreground" />
-        <div className="flex gap-1">
+    <div className={FILE_TILE}>
+      <div className="contents">
+        <IconPhoto aria-hidden className="col-start-1 row-start-1 size-6" />
+        <div className="col-start-3 row-start-1 flex gap-1">
           {openable ? (
             <AttachmentLightbox
               filename={name}
@@ -2400,9 +2409,9 @@ function PictureFileTile({
           </Button>
         </div>
       </div>
-      <div className="min-w-0">
+      <div className="col-start-2 row-start-1 min-w-0">
         {/* `title` because the tile is fixed-width and a long name is cut, not wrapped. */}
-        <p className="truncate font-medium text-sm" title={name}>
+        <p className="truncate text-sm" title={name}>
           {name}
         </p>
         <p className="truncate text-muted-foreground text-xs">

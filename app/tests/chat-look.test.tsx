@@ -143,14 +143,14 @@ async function style(page: Page) {
       ...element.classList,
     ]);
   });
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  // CopilotKit's stylesheet, as main.tsx loads it: the Copy row under a message is the SDK's toolbar.
+  // CopilotKit's stylesheet, as main.tsx loads it: before the app's, so the app's classes win.
   await page.addStyleTag({
     content: readFileSync(
       Bun.resolveSync("@copilotkit/react-core/v2/styles.css", APP),
       "utf8",
     ),
   });
+  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
 }
 
 const browsers = new Map<string, Browser>();

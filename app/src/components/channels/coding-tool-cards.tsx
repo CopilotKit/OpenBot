@@ -14,6 +14,7 @@ import { type ReactNode, useState } from "react";
 import { Badge, GalleryFrame } from "@/components/gallery/frame";
 import { byPosition } from "@/components/gallery/positions";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { statusFill } from "@/components/ui/status-tint";
 import type { Look } from "@/lib/copilot/coding-calls";
 import { asText, cutOffStep, flaggedFailure } from "@/lib/plugins/tool-result";
@@ -106,23 +107,23 @@ function CodingFrame({
   children?: ReactNode;
 }) {
   return (
-    <section
-      aria-label={label}
-      className="my-1.5 flex w-full min-w-0 flex-col gap-2 rounded-xl border border-border bg-sidebar p-2"
-    >
-      <header className="flex h-8 min-w-0 items-center gap-2 px-1 text-xs">
-        <span aria-hidden className="shrink-0 text-muted-foreground">
-          {icon}
-        </span>
-        <span className="min-w-0 flex-1 truncate font-mono">{title}</span>
-        {aside}
-      </header>
-      {children ? (
-        <div className="min-w-0 overflow-hidden rounded-md border border-border bg-background">
-          {children}
-        </div>
-      ) : null}
-    </section>
+    <Card className="my-1.5 w-full min-w-0 p-2">
+      <section aria-label={label} className="flex min-w-0 flex-col gap-2">
+        {/* The design's code module, as the terminal's block (computer/terminal-block.tsx). */}
+        <header className="flex h-12 min-w-0 items-center gap-3 px-3 text-sm">
+          <span aria-hidden className="shrink-0 text-muted-foreground">
+            {icon}
+          </span>
+          <span className="min-w-0 flex-1 truncate font-mono">{title}</span>
+          {aside}
+        </header>
+        {children ? (
+          <div className="min-w-0 overflow-hidden rounded-lg border border-border bg-background">
+            {children}
+          </div>
+        ) : null}
+      </section>
+    </Card>
   );
 }
 

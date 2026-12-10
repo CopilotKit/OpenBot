@@ -369,7 +369,7 @@ function FormEntry({
               Couldn't send your answers. Try again.
             </p>
           )}
-          <div className="flex justify-end border-t border-border pt-3">
+          <div className="flex justify-end">
             <Button type="submit" size="sm" disabled={sending || !respond}>
               {sending ? "Sending…" : (args.submitLabel ?? "Submit answers")}
             </Button>

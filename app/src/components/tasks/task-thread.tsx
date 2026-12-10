@@ -17,9 +17,10 @@ import {
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useContext, useState } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
-import { statusWash } from "@/components/ui/status-tint";
+import { statusInk, statusWash } from "@/components/ui/status-tint";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { elapsed, useNow } from "@/lib/elapsed";
 import { type Failure, failureSaid } from "@/lib/load-failure";
@@ -72,38 +73,54 @@ function cardState(
   return "working";
 }
 
+/**
+ * Each state's words, icon and colour: the badge that says where the task stands, and the tile its
+ * icon sits on, tinted as the badge is (the design's task card).
+ */
 const STATE: Record<
   CardState,
-  { label: string; icon: typeof IconProgress; dot: string; text: string }
+  {
+    label: string;
+    icon: typeof IconProgress;
+    badge: "in-progress" | "warning" | "success" | "destructive" | "muted";
+    tile: string;
+    /** The state's words where they stand as a line: a report's link, a thread's row. */
+    text: string;
+  }
 > = {
   working: {
     label: "Working",
     icon: IconProgress,
-    dot: "animate-pulse bg-success",
+    badge: "in-progress",
+    tile: "bg-muted text-foreground",
     text: "text-muted-foreground",
   },
   needs: {
     label: "Needs you",
     icon: IconHandStop,
-    dot: "bg-warning",
+    badge: "warning",
+    tile: statusInk.warning,
     text: "text-warning",
   },
   done: {
     label: TASK_DONE_LABEL,
     icon: IconCircleCheck,
-    dot: "bg-success",
+    badge: "success",
+    tile: "bg-success/10 text-success",
     text: "text-success",
   },
   failed: {
     label: TASK_FAILED_LABEL,
     icon: IconAlertTriangle,
-    dot: "bg-destructive",
+    badge: "destructive",
+    tile: statusInk.destructive,
     text: "text-destructive",
   },
   stopped: {
     label: TASK_STOPPED_LABEL,
     icon: IconPlayerStop,
-    dot: "bg-muted-foreground",
+    badge: "muted",
+    tile: "bg-muted text-muted-foreground",
     text: "text-muted-foreground",
   },
 };
@@ -150,12 +167,13 @@ function tryingAgain(at: number, now: number): ReactNode {
 /**
  * How long a working task has been at it, and when a task last did something, kept right while the
  * conversation stays open: a long task that says nothing is seen to be alive, or seen to have gone
- * quiet. Counted every second while it works, and every half minute otherwise.
+ * quiet. Counted every second while it works, and every half minute otherwise. The first follows
+ * the state in its badge; the second is the line under the title.
  *
  * A task waiting to try again says that and when in place of its last activity, which would read
  * as a task gone quiet. `now` is the card's clock, so the line and the card change together.
  */
-function TaskTimes({
+function TaskElapsed({
   task,
   state,
   now,
@@ -164,45 +182,45 @@ function TaskTimes({
   state: CardState;
   now: number;
 }) {
-  const working = state === "working";
   const since =
-    working && task.workingSince ? Date.parse(task.workingSince) : NaN;
+    state === "working" && task.workingSince
+      ? Date.parse(task.workingSince)
+      : NaN;
+  if (!Number.isFinite(since)) return null;
+  return (
+    <span data-slot="task-elapsed">
+      {" · "}
+      <time className="tabular-nums" dateTime={task.workingSince ?? undefined}>
+        {elapsed(Math.max(0, Math.floor((now - since) / 1000)))}
+      </time>
+    </span>
+  );
+}
+
+function TaskSince({
+  task,
+  state,
+  now,
+}: {
+  task: BotTask;
+  state: CardState;
+  now: number;
+}) {
   const at = task.lastActivityAt;
   const lead = state === "done" ? "Finished" : "Last activity";
   const retryAt = tryingAgainAt(task, state, now);
-  return (
-    <>
-      {Number.isFinite(since) ? (
-        <span data-slot="task-elapsed">
-          {" · "}
-          <time
-            className="tabular-nums"
-            dateTime={task.workingSince ?? undefined}
-          >
-            {elapsed(Math.max(0, Math.floor((now - since) / 1000)))}
-          </time>
-        </span>
-      ) : null}
-      {retryAt !== undefined ? (
-        <span
-          className="block font-normal text-muted-foreground"
-          data-slot="task-trying-again"
-        >
-          {tryingAgain(retryAt, now)}
-        </span>
-      ) : at ? (
-        <span
-          className="block font-normal text-muted-foreground"
-          data-slot="task-last-activity"
-        >
-          {lead}{" "}
-          <time dateTime={at} title={new Date(at).toLocaleString()}>
-            {relativeTime(at)}
-          </time>
-        </span>
-      ) : null}
-    </>
-  );
+  return retryAt !== undefined ? (
+    <span className="block" data-slot="task-trying-again">
+      {tryingAgain(retryAt, now)}
+    </span>
+  ) : at ? (
+    <span className="block" data-slot="task-last-activity">
+      {lead}{" "}
+      <time dateTime={at} title={new Date(at).toLocaleString()}>
+        {relativeTime(at)}
+      </time>
+    </span>
+  ) : null;
 }
 
 /** The way into a task's thread. */
@@ -218,8 +236,8 @@ function OpenThread({
   return (
     <Button
       render={<Link params={{ channelId }} to="/channel/$channelId" />}
-      size="sm"
-      variant={primary ? "default" : "outline"}
+      size="lg"
+      variant={primary ? "default" : "secondary"}
     >
       {children}
       <IconArrowUpRight data-icon="inline-end" />
@@ -249,7 +267,7 @@ function StopTask({
     <Button
       disabled={stop.isPending}
       onClick={() => stop.mutate(taskId)}
-      size="sm"
+      size="lg"
       variant="ghost"
     >
       <IconPlayerStop data-icon="inline-start" />
@@ -258,19 +276,18 @@ function StopTask({
   );
 }
 
-/** A task's icon, with the dot that says it is moving, waiting or done. */
+/** A task's icon, on a tile tinted as its state's badge is. */
 function StateIcon({ state }: { state: CardState }) {
-  const { icon: Icon, dot } = STATE[state];
+  const { icon: Icon, tile } = STATE[state];
   return (
-    <span className="relative flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground/80">
-      <Icon className="size-4" />
-      <span
-        aria-hidden="true"
-        className={cn(
-          "absolute -top-0.5 -right-0.5 size-2 rounded-full ring-2 ring-card",
-          dot,
-        )}
-      />
+    <span
+      aria-hidden="true"
+      className={cn(
+        "flex size-11 shrink-0 items-center justify-center rounded-lg",
+        tile,
+      )}
+    >
+      <Icon className="size-5" />
     </span>
   );
 }
@@ -348,9 +365,14 @@ export function TaskCard({
   return (
     <TaskFrame
       below={children}
-      times={
+      elapsed={
         task.data ? (
-          <TaskTimes now={now} state={state} task={task.data} />
+          <TaskElapsed now={now} state={state} task={task.data} />
+        ) : null
+      }
+      since={
+        task.data ? (
+          <TaskSince now={now} state={state} task={task.data} />
         ) : null
       }
       waiting={
@@ -389,7 +411,7 @@ export function TaskCard({
         </p>
       ) : null}
       {brief && state === "working" ? (
-        <p className="line-clamp-2 text-muted-foreground text-xs">{brief}</p>
+        <p className="line-clamp-2 text-muted-foreground text-sm">{brief}</p>
       ) : null}
       {stopError ? (
         <p className="text-destructive text-xs" role="alert">
@@ -401,11 +423,17 @@ export function TaskCard({
 }
 
 /** The frame every task card shares: icon and title, its state, what it says, and the way in. */
+/**
+ * The frame every task card shares, the design's horizontal card: the state's tile, the title with
+ * when it last did something under it, its state as a badge at the right, what it says, and the
+ * way in under the words.
+ */
 function TaskFrame({
   state,
   title,
   action,
-  times,
+  elapsed: worked,
+  since,
   waiting,
   below,
   children,
@@ -415,42 +443,47 @@ function TaskFrame({
   action?: ReactNode;
   /** Set while a working task waits to try again, so the card can be found as waiting. */
   waiting?: "retry";
-  /** How long it has worked and when it last did something, after and under its state. */
-  times?: ReactNode;
+  /** How long it has worked, after its state in the badge. */
+  elapsed?: ReactNode;
+  /** When it last did something, or when it tries again, under the title. */
+  since?: ReactNode;
   /** What sits directly under the card, in the card's own column. */
   below?: ReactNode;
   children?: ReactNode;
 }) {
-  const { label, text } = STATE[state];
+  const { label, badge } = STATE[state];
   return (
-    <div className="my-2 w-full max-w-md space-y-1.5" data-slot="task">
+    <div className="my-2 w-full max-w-2xl space-y-1.5" data-slot="task">
       <section
         aria-label={`Task: ${title}`}
-        className="w-full rounded-xl border border-border bg-card p-3"
+        className="w-full rounded-lg border border-border bg-card p-5"
         data-slot="task-card"
         data-state={state}
         data-waiting={waiting}
       >
         <div className="flex items-start gap-3">
           <StateIcon state={state} />
-          <div className="min-w-0 flex-1 space-y-1">
-            <p className="font-medium text-sm leading-snug">{title}</p>
-            <p className={cn("font-medium text-xs", text)}>
-              <span
-                className={
-                  state === "working" ? "tool-line-running" : undefined
-                }
-              >
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
+            <div className="flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-sm">{title}</p>
+                {since ? (
+                  <p className="mt-0.5 text-muted-foreground text-xs">
+                    {since}
+                  </p>
+                ) : null}
+              </div>
+              <Badge variant={badge}>
                 {label}
-              </span>
-              {times}
-            </p>
+                {worked}
+              </Badge>
+            </div>
             {children}
+            {action ? (
+              <div className="flex flex-wrap gap-2">{action}</div>
+            ) : null}
           </div>
         </div>
-        {action ? (
-          <div className="mt-3 flex flex-wrap justify-end gap-2">{action}</div>
-        ) : null}
       </section>
       {below}
     </div>

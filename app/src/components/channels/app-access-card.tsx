@@ -10,6 +10,7 @@ import {
 } from "@/components/plugins/app-access-action";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { type AppAccess, botAppQueryOptions } from "@/lib/app-access/queries";
 import { SHARED_BOT_APPS } from "@/lib/app-access/restriction";
@@ -20,6 +21,7 @@ import { type CardPlace, useCarryOn } from "@/lib/copilot/carry-on";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { type AdminName, withAdmins } from "@/lib/organizations/admin-names";
 import { useOrganizationAdmins } from "@/lib/organizations/queries";
+import { cn } from "@/lib/utils";
 import { ConnectAppCard } from "./connect-app-card";
 
 /**
@@ -169,9 +171,13 @@ function LiveAppAccessCard({
    * browse to its website"), and reads as an instruction to the wrong reader. Otherwise the state,
    * which is the server's.
    */
+  // 12px under the app's name in the card, as the design's card draws its line; a line of its own inline.
+  const said = inline
+    ? "text-muted-foreground text-sm"
+    : "text-muted-foreground text-xs";
   const sentence =
     live.isPending || knownOwnerless === undefined ? null : access ? (
-      <p className="text-muted-foreground text-sm">
+      <p className={said}>
         {access.state !== "ready"
           ? refusedSentence(
               access,
@@ -199,54 +205,63 @@ function LiveAppAccessCard({
                 )}
       </p>
     ) : (
-      <p className="text-muted-foreground text-sm" role="alert">
+      <p className={said} role="alert">
         {name}'s status couldn't be loaded. Try again in a moment.
       </p>
     );
+  /* An app nobody can connect here has no button, so no row for one either. */
+  const action =
+    access && access.state !== "ready" ? (
+      access.cannotConnect ? null : (
+        <AppAccessAction access={access} actions={actions} agentId={agentId} />
+      )
+    ) : offer ? (
+      <Button onClick={offer} size="sm">
+        Continue
+      </Button>
+    ) : null;
+  if (inline)
+    return (
+      <div
+        className="flex w-full flex-col gap-3"
+        data-app-access={prompt.serverId}
+        // No mark beside the sentence: what opens under it starts where the sentence does.
+        data-inline-card=""
+        data-state={access?.state}
+      >
+        {sentence}
+        {action ? <div className="flex justify-end">{action}</div> : null}
+      </div>
+    );
+  /*
+   * The design's horizontal card: the app's mark on a 44px tile, green once the app is ready, its
+   * name and the sentence beside it, and the button at the row's end. A request to the admin opens
+   * on a line of its own, in from the edge by the tile and its gap, as on a Bot's Apps row.
+   */
   return (
-    <div
-      className={
-        inline
-          ? "flex w-full flex-col gap-3"
-          : "my-2 flex w-full max-w-2xl flex-col gap-3 rounded-xl border border-border p-4"
-      }
+    <Card
+      className="my-2 flex w-full max-w-2xl flex-wrap items-center gap-3 p-5 [&_[data-slot=request-note]]:pl-14"
       data-app-access={prompt.serverId}
-      // No mark beside the sentence: what opens under it starts where the sentence does.
-      data-inline-card={inline ? "" : undefined}
       data-state={access?.state}
     >
-      {inline ? (
-        sentence
-      ) : (
-        <div className="flex items-start gap-3">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border">
-            <PluginLogo logo={access?.logo} />
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <p className="font-medium text-sm">{name}</p>
-            {sentence}
-          </div>
-        </div>
-      )}
-      {/* An app nobody can connect here has no button, so no row for one either. */}
-      {access && access.state !== "ready" ? (
-        access.cannotConnect ? null : (
-          <div className="flex justify-end">
-            <AppAccessAction
-              access={access}
-              actions={actions}
-              agentId={agentId}
-            />
-          </div>
-        )
-      ) : offer ? (
-        <div className="flex justify-end">
-          <Button onClick={offer} size="sm">
-            Continue
-          </Button>
+      <div
+        className={cn(
+          "flex size-11 shrink-0 items-center justify-center rounded-lg",
+          access?.state === "ready" ? "bg-success/10" : "bg-muted",
+        )}
+      >
+        <PluginLogo logo={access?.logo} />
+      </div>
+      <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
+        <p className="font-semibold text-sm">{name}</p>
+        {sentence}
+      </div>
+      {action ? (
+        <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2 has-data-[slot=request-note]:ml-0 has-data-[slot=request-note]:basis-full">
+          {action}
         </div>
       ) : null}
-    </div>
+    </Card>
   );
 }
 

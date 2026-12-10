@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Checkbox } from "@/components/ui/checkbox";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
 import { Badge, FigureLink, GalleryFrame, type Tone } from "./frame";
 import { GalleryMarkdown } from "./markdown";
@@ -44,7 +45,7 @@ export function RecordCard({
       caption={subtitle}
       title={title}
     >
-      <dl className="grid grid-cols-[minmax(0,10rem)_1fr] gap-x-4 gap-y-2 text-sm">
+      <dl className="grid grid-cols-2 gap-x-2 gap-y-3 text-sm">
         {byPosition(fields).map(({ item: field, key }) => (
           // Keyed by position: a label is still being typed while the card draws.
           <div className="contents" key={key}>
@@ -95,21 +96,21 @@ export function MetricsCard({
   const metrics = given ?? [];
   return (
     <GalleryFrame caption={caption} title={title}>
-      <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3">
         {byPosition(metrics).map(({ item: metric, key }) => (
           <FigureLink
             href={metric.link}
             key={key}
             name={`${metric.label}: ${metric.value}`}
           >
-            <p className="truncate text-xs text-muted-foreground">
+            <p className="truncate font-medium text-muted-foreground text-xs">
               {metric.label}
             </p>
-            <p className="mt-0.5 text-xl font-semibold tabular-nums">
+            <p className="mt-2 font-semibold text-2xl tabular-nums leading-8">
               {metric.value}
             </p>
             {metric.change ? (
-              <p className="mt-0.5">
+              <p className="mt-3">
                 <Badge tone={metric.changeTone as Tone}>{metric.change}</Badge>
               </p>
             ) : null}
@@ -162,19 +163,20 @@ export function ChecklistCard({
       caption={caption}
       title={title}
     >
-      <ul className="space-y-2">
+      <ul className="space-y-4">
         {byPosition(items).map(({ item, key }) => (
-          <li className="flex items-start gap-2.5 text-sm" key={key}>
-            <span
-              aria-hidden="true"
-              className={`mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[5px] border text-[10px] ${
-                item.done
-                  ? "border-transparent bg-success text-background"
-                  : "border-border"
-              }`}
-            >
-              {item.done ? "✓" : ""}
-            </span>
+          <li className="flex items-start gap-2 text-sm" key={key}>
+            {/*
+             * The app's checkbox, ticked or not. Read-only and out of reach: the person can't tick
+             * these here, and the words beside it say done or to do to a screen reader.
+             */}
+            <Checkbox
+              aria-hidden
+              checked={item.done}
+              className="pointer-events-none mt-0.5"
+              readOnly
+              tabIndex={-1}
+            />
             {/*
              * Done is the tick and a muted line, never a line through it. A strike reads as deleted,
              * and a list whose every item is finished was drawn as an answer crossed out.
@@ -187,7 +189,7 @@ export function ChecklistCard({
                 <GalleryMarkdown>{item.text}</GalleryMarkdown>
               </div>
               {/* Inline code in a reply is a fixed text-sm, which stood taller than this smaller line. */}
-              <GalleryMarkdown className="text-xs text-muted-foreground [&_code]:text-xs">
+              <GalleryMarkdown className="font-medium text-xs text-muted-foreground [&_code]:text-xs">
                 {item.note}
               </GalleryMarkdown>
             </div>

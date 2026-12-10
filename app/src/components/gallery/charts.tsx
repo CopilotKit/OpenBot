@@ -107,7 +107,7 @@ function Sources({ basis, sources, asOf: when }: Provenance) {
   const asOf = typeof when === "string" ? when.trim() : "";
   if (!unchecked && named.length === 0 && !asOf) return null;
   return (
-    <p className="mt-3 text-xs text-muted-foreground">
+    <p className="mt-4 text-xs text-muted-foreground">
       {unchecked ? (
         <span className="text-warning">
           From the Bot's own knowledge. Not checked against a source.
@@ -323,13 +323,14 @@ function Empty({ shape = "line" }: { shape?: "line" | "donut" | "progress" }) {
   );
 }
 
+/** The series' names, above the plot at its right, each beside its colour's round mark. */
 function Legend({ items }: { items: { label: string; colour: string }[] }) {
   return (
-    <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
+    <ul className="flex flex-wrap justify-end gap-x-4 gap-y-1">
       {byPosition(items).map(({ item, key }) => (
         <li className="flex items-center gap-1.5 text-xs" key={key}>
           <span
-            className="size-2 shrink-0 rounded-[3px]"
+            className="size-2 shrink-0 rounded-full"
             style={{ background: item.colour }}
           />
           <span className="text-muted-foreground">{item.label}</span>
@@ -394,7 +395,7 @@ function RankedBars({ points, max }: { points: BarPoint[]; max: number }) {
                 style={{ paddingRight: `calc(${widest}ch + 0.375rem)` }}
               >
                 <span
-                  className={`h-3 shrink-0 rounded-r-[4px] transition-[width] motion-reduce:transition-none ${isValue(entry.value) ? "" : "bg-muted"}`}
+                  className={`h-3 shrink-0 rounded-r-full transition-[width] motion-reduce:transition-none ${isValue(entry.value) ? "" : "bg-muted"}`}
                   data-bar=""
                   style={{
                     // A bar whose number has not arrived holds a sliver in a muted tone.
@@ -550,6 +551,9 @@ export const PieChartProps = z.object({
     .describe("One slice per point. Values are summed to make the whole"),
 });
 
+/** The space between two slices of a donut, in its drawing's units. */
+const SLICE_GAP = 2;
+
 export function PieChartCard({
   title,
   caption,
@@ -605,7 +609,11 @@ export function PieChartCard({
                 key={key}
                 r={radius}
                 stroke={slice.colour}
-                strokeDasharray={`${slice.arc} ${circumference - slice.arc}`}
+                /*
+                 * A slice ends a hair short of the next, so neighbours read apart as the design's
+                 * donut draws them; a slice alone is the whole ring.
+                 */
+                strokeDasharray={`${slices.length > 1 ? Math.max(slice.arc - SLICE_GAP, 0) : slice.arc} ${circumference - (slices.length > 1 ? Math.max(slice.arc - SLICE_GAP, 0) : slice.arc)}`}
                 strokeDashoffset={slice.offset}
                 strokeWidth={stroke}
               />
@@ -621,7 +629,7 @@ export function PieChartCard({
                   wrap={false}
                 >
                   <span
-                    className="size-2.5 shrink-0 rounded-[3px]"
+                    className="size-2 shrink-0 rounded-full"
                     style={{ background: slice.colour }}
                   />
                   <span className="min-w-0 flex-1 truncate">{slice.label}</span>
@@ -682,6 +690,14 @@ function Plot({
 
   return (
     <>
+      {series.length > 1 ? (
+        <Legend
+          items={series.map((line, index) => ({
+            label: line.name,
+            colour: seriesColour(index),
+          }))}
+        />
+      ) : null}
       <div className="relative mt-4 ml-10">
         <ChartGuides scale={scale} />
         <svg
@@ -725,14 +741,6 @@ function Plot({
           </span>
         ))}
       </div>
-      {series.length > 1 ? (
-        <Legend
-          items={series.map((line, index) => ({
-            label: line.name,
-            colour: seriesColour(index),
-          }))}
-        />
-      ) : null}
     </>
   );
 }
@@ -816,7 +824,7 @@ export function ProgressChartCard({
       {points.length === 0 ? (
         <Empty shape="progress" />
       ) : (
-        <ul className="space-y-3">
+        <ul className="space-y-4">
           {byPosition(points).map(({ item: entry, key }, index) => {
             const share =
               isValue(entry.value) && isValue(entry.target) && entry.target > 0
@@ -830,13 +838,13 @@ export function ProgressChartCard({
                   name={`${entry.label}: ${formatNumber(entry.value)} of ${formatNumber(entry.target)}`}
                   wrap={false}
                 >
-                  <div className="flex items-baseline justify-between gap-4 text-sm">
+                  <div className="flex items-baseline justify-between gap-4 text-xs">
                     <span className="min-w-0 truncate">{entry.label}</span>
-                    <span className="tabular-nums text-muted-foreground">
+                    <span className="tabular-nums">
                       {formatNumber(entry.value)} / {formatNumber(entry.target)}
                     </span>
                   </div>
-                  <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-foreground/5">
+                  <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-muted">
                     <div
                       className="h-full rounded-full"
                       style={{

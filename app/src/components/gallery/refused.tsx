@@ -14,12 +14,14 @@ export function RefusedCard({
   return (
     <div
       data-slot="gallery-frame"
-      className={`my-2 w-full max-w-2xl rounded-xl border border-destructive/30 px-4 py-3 ${statusWash.destructive}`}
+      className={`my-2 w-full max-w-2xl rounded-lg border border-destructive/30 p-5 ${statusWash.destructive}`}
       data-testid="component-refused"
       role="status"
     >
-      <p className="text-sm font-medium text-destructive">Not shown: {title}</p>
-      <p className="mt-1 text-sm text-foreground/80">{reason}</p>
+      <p className="font-semibold text-destructive text-sm">
+        Not shown: {title}
+      </p>
+      <p className="mt-0.5 text-foreground/80 text-xs">{reason}</p>
     </div>
   );
 }

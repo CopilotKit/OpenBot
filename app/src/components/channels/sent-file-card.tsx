@@ -2,6 +2,7 @@ import { IconAlertTriangle, IconDownload, IconEye } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -166,7 +167,7 @@ export function SentFileCard({
   if (failedToLoad || gone) {
     return (
       <div
-        className={`${compact ? "" : "my-2 "}flex w-full max-w-sm items-center gap-3 rounded-xl border border-destructive border-dashed p-3 text-destructive`}
+        className={`${compact ? "" : "my-2 "}flex w-full max-w-sm items-center gap-3 rounded-lg border border-destructive border-dashed p-5 text-destructive`}
         role="note"
       >
         <IconAlertTriangle aria-hidden className="size-5 shrink-0" />
@@ -176,87 +177,91 @@ export function SentFileCard({
   }
 
   return (
-    <figure
-      aria-label={`File from the Bot: ${file.name}`}
+    <Card
       /*
        * A diff takes the column's width, as a code block does: its lines are code, and at a reading
        * width they would scroll sideways sooner than they need to.
        */
-      className={`${compact ? "" : "my-2 "}flex w-full ${shown ? "" : "max-w-sm "}flex-col overflow-hidden rounded-xl border border-border bg-muted/40`}
+      className={`${compact ? "" : "my-2 "}w-full ${shown ? "" : "max-w-sm "}overflow-hidden`}
     >
-      {picture && !compact ? (
-        <AttachmentLightbox filename={file.name} url={address}>
-          <img
-            alt={file.name}
-            className="max-h-64 w-full bg-muted object-contain"
-            decoding="async"
-            onError={() => setFailedToLoad(true)}
-            src={address}
-          />
-        </AttachmentLightbox>
-      ) : null}
-      {shown ? (
-        <div className="min-w-0 border-border border-b bg-background">
-          <DiffBody diff={shown.diff} />
-        </div>
-      ) : null}
-      <figcaption
-        className={`flex items-center gap-3 p-3 ${picture && !compact ? "border-border border-t" : ""}`}
+      <figure
+        aria-label={`File from the Bot: ${file.name}`}
+        className="flex flex-col"
       >
-        {picture && compact ? (
+        {picture && !compact ? (
           <AttachmentLightbox filename={file.name} url={address}>
             <img
               alt={file.name}
-              className="size-10 shrink-0 rounded-lg border border-border bg-muted object-cover"
+              className="max-h-64 w-full bg-muted object-contain"
               decoding="async"
               onError={() => setFailedToLoad(true)}
               src={address}
             />
           </AttachmentLightbox>
-        ) : (
-          <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-border bg-background text-muted-foreground">
-            <FileTypeIcon
-              className="size-5"
-              mimeType={shown ? "text/x-diff" : file.mimeType}
-            />
-          </span>
-        )}
-        <span className="min-w-0 flex-1">
-          {/* `title` because a long name is cut, not wrapped, in the narrow column. */}
-          <span
-            className="block truncate font-medium text-sm"
-            title={file.name}
-          >
-            {file.name}
-          </span>
-          <span className="flex flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs">
-            <span>
-              {shown ? "Diff" : kindLabel(file.mimeType, file.name)} ·{" "}
-              {fileSize(file.sizeBytes)}
-            </span>
-            {shown ? (
-              <DiffCounts
-                added={shown.diff.added}
-                removed={shown.diff.removed}
-              />
-            ) : null}
-          </span>
-        </span>
-        {shown ? <CopyDiffButton outlined text={shown.text} /> : null}
-        <Button
-          aria-label={`Download ${file.name}`}
-          nativeButton={false}
-          render={<a download={file.name} href={address} />}
-          size="sm"
-          variant="outline"
+        ) : null}
+        {shown ? (
+          <div className="min-w-0 border-border border-b bg-background">
+            <DiffBody diff={shown.diff} />
+          </div>
+        ) : null}
+        <figcaption
+          className={`flex items-center gap-3 ${compact ? "p-3" : "p-5"} ${picture && !compact ? "border-border border-t" : ""}`}
         >
-          <IconDownload data-icon="inline-start" />
-          {/* In a list on a phone the button is its icon, so the file's name and size keep the room. */}
-          <span className={compact ? "max-sm:sr-only" : undefined}>
-            Download
+          {picture && compact ? (
+            <AttachmentLightbox filename={file.name} url={address}>
+              <img
+                alt={file.name}
+                className="size-11 shrink-0 rounded-lg bg-muted object-cover"
+                decoding="async"
+                onError={() => setFailedToLoad(true)}
+                src={address}
+              />
+            </AttachmentLightbox>
+          ) : (
+            <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+              <FileTypeIcon
+                className="size-5"
+                mimeType={shown ? "text/x-diff" : file.mimeType}
+              />
+            </span>
+          )}
+          <span className="min-w-0 flex-1">
+            {/* `title` because a long name is cut, not wrapped, in the narrow column. */}
+            <span
+              className="block truncate font-semibold text-sm"
+              title={file.name}
+            >
+              {file.name}
+            </span>
+            <span className="flex flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs">
+              <span>
+                {shown ? "Diff" : kindLabel(file.mimeType, file.name)} ·{" "}
+                {fileSize(file.sizeBytes)}
+              </span>
+              {shown ? (
+                <DiffCounts
+                  added={shown.diff.added}
+                  removed={shown.diff.removed}
+                />
+              ) : null}
+            </span>
           </span>
-        </Button>
-      </figcaption>
-    </figure>
+          {shown ? <CopyDiffButton outlined text={shown.text} /> : null}
+          <Button
+            aria-label={`Download ${file.name}`}
+            nativeButton={false}
+            render={<a download={file.name} href={address} />}
+            size="sm"
+            variant="outline"
+          >
+            <IconDownload data-icon="inline-start" />
+            {/* In a list on a phone the button is its icon, so the file's name and size keep the room. */}
+            <span className={compact ? "max-sm:sr-only" : undefined}>
+              Download
+            </span>
+          </Button>
+        </figcaption>
+      </figure>
+    </Card>
   );
 }

@@ -14,6 +14,7 @@ import {
   IconSparkles,
 } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { attachmentAddress } from "@/lib/channels/attachments";
 import { fileSize, kindLabel, type SentFile } from "@/lib/computers/sent-file";
 import { appPagePath } from "@/lib/markdown";
@@ -213,10 +214,10 @@ function IconTile({
   return (
     <span
       className={cn(
-        "grid size-10 shrink-0 place-items-center rounded-lg border transition-colors duration-200",
+        "grid size-11 shrink-0 place-items-center rounded-lg border transition-colors duration-200",
         phase === "outline"
           ? "border-border border-dashed bg-transparent"
-          : "border-border bg-background",
+          : "border-transparent bg-muted",
         tone === "destructive" ? "text-destructive" : "text-muted-foreground",
       )}
     >
@@ -396,7 +397,7 @@ function Picture({
   if (image && failedToLoad)
     return (
       <div
-        className="my-2 flex w-full max-w-sm items-center gap-3 rounded-xl border border-destructive border-dashed p-3 text-destructive"
+        className="my-2 flex w-full max-w-sm items-center gap-3 rounded-lg border border-destructive border-dashed p-5 text-destructive"
         role="note"
       >
         <IconAlertTriangle aria-hidden className="size-5 shrink-0" />
@@ -414,10 +415,10 @@ function Picture({
         image ? `Picture from the Bot: ${image.name}` : "Making the image"
       }
       className={cn(
-        "@container my-2 flex w-full flex-col overflow-hidden rounded-xl border transition-colors duration-200",
+        "@container my-2 flex w-full flex-col overflow-hidden rounded-lg border transition-colors duration-200",
         frame === "outline"
           ? "border-border border-dashed bg-transparent"
-          : "border-border bg-muted/40",
+          : "border-border bg-card",
       )}
       data-generated-image={making ? "making" : "made"}
       style={cardWidth(ratio)}
@@ -480,7 +481,7 @@ function Picture({
             <>
               <PaintedText phase={words}>
                 <span
-                  className="tool-line-running font-medium text-sm"
+                  className="tool-line-running font-semibold text-sm"
                   role="status"
                 >
                   Making the image
@@ -499,7 +500,7 @@ function Picture({
             <>
               {/* `title` because a long prompt is cut, not wrapped, in the narrow column. */}
               <span
-                className="block truncate font-medium text-sm"
+                className="block truncate font-semibold text-sm"
                 title={askedFor || image?.name}
               >
                 {askedFor || image?.name}
@@ -573,9 +574,9 @@ function NotMade({
   tone: "muted" | "destructive";
 }) {
   return (
-    <div
+    <Card
       aria-label={heading}
-      className="my-2 flex w-full max-w-sm flex-col gap-3 rounded-xl border border-border bg-muted/40 p-3"
+      className="my-2 flex w-full max-w-sm flex-col gap-4 p-5"
       data-generated-image="not-made"
       role="note"
     >
@@ -584,8 +585,8 @@ function NotMade({
           <IconPhotoOff aria-hidden className="size-5" />
         </IconTile>
         <span className="min-w-0 flex-1">
-          <span className="block font-medium text-sm">{heading}</span>
-          <span className="mt-0.5 block text-muted-foreground text-sm">
+          <span className="block font-semibold text-sm">{heading}</span>
+          <span className="mt-0.5 block text-muted-foreground text-xs">
             {message}
           </span>
           {resets ? (
@@ -608,7 +609,7 @@ function NotMade({
           <FixLink label={fixLabel} url={fixUrl} />
         </div>
       ) : null}
-    </div>
+    </Card>
   );
 }
 

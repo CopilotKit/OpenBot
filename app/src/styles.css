@@ -187,6 +187,11 @@
   padding: 0;
 }
 
+/* A diff drawn as a code block is a `Card` around one: the card gives up its inset there too. */
+[data-reply-prose] [data-slot="card"]:has(> [data-streamdown="code-block"]) {
+  padding: 0;
+}
+
 [data-reply-prose] [data-streamdown="code-block-header"],
 [data-reply-prose]
   [data-streamdown="code-block"]

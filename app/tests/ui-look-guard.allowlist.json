@@ -74,16 +74,6 @@
   "components/decisions/decision-card.tsx": {
     "card": 1
   },
-  "components/gallery/activity.tsx": {
-    "cornerStep": 2
-  },
-  "components/gallery/cards.tsx": {
-    "corner": 1,
-    "text": 1
-  },
-  "components/gallery/charts.tsx": {
-    "corner": 3
-  },
   "components/gallery/frame.tsx": {
     "card": 1
   },

@@ -25,10 +25,10 @@ export function FailedCard({
   return (
     <GalleryFrame>
       <div data-testid="component-failed" role="status">
-        <p className="text-sm font-medium">
+        <p className="font-semibold text-sm">
           Couldn't show the {title.toLowerCase()}.
         </p>
-        <p className="mt-1 text-sm text-muted-foreground">{reason}</p>
+        <p className="mt-0.5 text-muted-foreground text-xs">{reason}</p>
       </div>
     </GalleryFrame>
   );
