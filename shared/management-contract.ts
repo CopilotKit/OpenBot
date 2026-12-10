@@ -857,9 +857,12 @@ const certificates = z
   );
 
 /**
- * How an enrollment is approved. `approval`: an admin approves the code on the enrollment page (the
- * admin screen's Connect). `licence`: the licence approves it at once, when it is a valid team licence
- * and its organization isn't blocked, so a team install connects by default with no step.
+ * How an enrollment was started. `approval`: an admin pressed Connect on the admin screen.
+ * `licence`: the server asked by itself, where its chart installs the agent, on start and every hour.
+ * Either way an admin of the licence's organization approves it on the enrollment page, by its code
+ * or from the page's list of the organization's waiting installs: a licence alone approves nothing.
+ * A `licence` request waits longer for that (`expiresIn`), and a newer one from the same `instanceId`
+ * replaces its own older one that nobody approved.
  */
 export const ENROLLMENT_MODES = ["approval", "licence"] as const;
 export type EnrollmentMode = (typeof ENROLLMENT_MODES)[number];
@@ -868,8 +871,8 @@ export type EnrollmentMode = (typeof ENROLLMENT_MODES)[number];
  * The `code` an enrollment refusal (EnrollmentProblem) carries, for the server to report:
  * invalid-licence (401), not-team (403: not a team licence, or a demo licence), blocked (403: CopilotKit
  * turned managed updates off for the organization), not-entitled (403: the same, on the approval page),
- * already-enrolled (409, with `installId`: a live install already exists for this licence's organization
- * and server address).
+ * already-enrolled (409: a live install already exists for this licence's organization and server;
+ * the answer doesn't name it).
  */
 export const ENROLLMENT_REFUSAL_CODES = [
   "invalid-licence",

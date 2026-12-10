@@ -727,7 +727,8 @@ describe("enrollment contract", () => {
       EnrollmentStart.safeParse({ ...start, serverUrl: "file:///etc/passwd" })
         .success,
     ).toBe(false);
-    // The licence approves a start in licence mode; approval is the default.
+    // Who started it: the server by itself (licence) or Connect (approval, the default). An admin
+    // approves either.
     for (const mode of ["approval", "licence"] as const)
       expect(EnrollmentStart.parse({ ...start, mode })).toEqual({
         ...start,

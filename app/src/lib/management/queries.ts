@@ -10,8 +10,8 @@ import { currentOrganizationId } from "@/lib/organizations/current";
  * `not-connected`, `waiting-for-approval` (a code waits for somebody signed in to CopilotKit to
  * approve it), `waiting-for-agent` (approved; the admin runs the Helm command and the agent picks
  * up its one-time token from OpenBot itself), `connected` (the agent reports in), `connecting`
- * (OpenBot connects by itself, by its licence, and the agent its chart installed is collecting its
- * token) and `opted-out` (an admin turned managed updates off, so OpenBot doesn't connect by
+ * (where OpenBot's chart installs the agent: the code OpenBot asked for by itself is approved, and
+ * that agent is collecting its token) and `opted-out` (an admin turned managed updates off, so OpenBot doesn't connect by
  * itself). The server's list is open: a state this app doesn't know reads as not connected, so a
  * newer server never breaks the screen.
  */
@@ -25,7 +25,10 @@ export type ManagementState =
 
 export type ManagementStatus = {
   state: ManagementState;
-  /** OpenBot's chart installs the agent: it connects by itself, and Disconnect needs no Helm. */
+  /**
+   * OpenBot's chart installs the agent: OpenBot asks to connect by itself (an admin still approves
+   * the code), there is no Helm command, and Disconnect needs no Helm.
+   */
   agentInstalledByChart?: boolean;
   /**
    * Connected through the agent the chart installed, after management was turned off with Helm:

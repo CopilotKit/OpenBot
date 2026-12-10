@@ -230,8 +230,9 @@ OpenBot alone pointed at an Intelligence that already runs. The `openbot` chart'
 (`helm show readme`) covers EKS, GKE, AKS and a plain self-hosted cluster from the same templates.
 
 **CopilotKit management, on by default on Kubernetes.** From the release after v1.1.2, both charts
-install a management agent into `openbot-system`, and a team-licensed install connects to
-CopilotKit's management service by itself. It sends a heartbeat every minute (versions, digests,
+install a management agent into `openbot-system`, and a team-licensed install asks to connect to
+CopilotKit's management service by itself, once an admin of the licence's organization approves it
+at CopilotKit's approval page. It sends a heartbeat every minute (versions, digests,
 the last migration, pod readiness, upgrade state) and upgrades nothing until you set managed
 upgrades up. `management.enabled=false` (`openbot.management.enabled=false` on the bundle) turns it
 off, and so does Disconnect on Admin → Managed updates. A single container run as above has no
