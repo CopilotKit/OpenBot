@@ -86,7 +86,7 @@ description and a name other than a placeholder such as "New Bot".
 A Team Bot uses **each person's own account** at a Personal app, whoever gave it the app: its owner
 or an administrator. It never reaches its owner's account for anybody else, triggers included. The
 first time a person's turn needs their account, the Bot asks them on a card in the conversation
-(**Allow once**, **Always allow for this Bot**, **Always allow for all Team Bots**, **Skip**), and a
+(**Allow once**, **Always allow for this Bot**, **Always allow for all shared Bots**, **Skip**), and a
 person who hasn't connected the app is asked to connect it. They can also allow it ahead of time with
 **Allow** on that app's row on the Bot's **Apps** page, which is the same standing answer as
 **Always allow for this Bot**; Settings → Approvals → Shared Bots forgets every such answer. A Bot on

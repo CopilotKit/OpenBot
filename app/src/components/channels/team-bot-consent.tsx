@@ -42,7 +42,7 @@ export function TeamBotConsentCard({
             : chosen === "allow_once"
               ? "Allowed once. Ask the Bot to try again."
               : chosen === "allow_all_team_bots"
-                ? "Always allowed for every Team Bot. Ask it to try again."
+                ? "Always allowed for every shared Bot. Ask it to try again."
                 : "Always allowed for this Bot. Ask it to try again."}
         </p>
       ) : (
@@ -68,7 +68,7 @@ export function TeamBotConsentCard({
             size="sm"
             variant="outline"
           >
-            Always allow for all Team Bots
+            Always allow for all shared Bots
           </Button>
           <Button
             disabled={answer.isPending}
