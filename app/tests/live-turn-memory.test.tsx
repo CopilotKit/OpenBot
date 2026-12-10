@@ -15,8 +15,7 @@ import { test } from "./renderer-crash";
  * A TAB FOLLOWING A VERY LONG TURN, CARRIED ON AFTER AN APPROVAL RUN AFTER RUN, HOLDS NO MORE THAN A
  * TAB THAT OPENS THE SAME CONVERSATION FRESH.
  *
- * Seen in the nightly soak (backend's soak.yml, its long turns; runs 48036930219, 48278657426 and
- * 48435909539): the tab following the conversation whose thirty DMs were each allowed once crashed
+ * Seen in the nightly soak of long turns, on 8, 9 and 10 December: the tab following the conversation whose thirty DMs were each allowed once crashed
  * part way through it (Chromium's "Page crashed", no error in the page), after "Data cannot be
  * cloned, out of memory" from the SDK's copy of the conversation. The turn was 1,712 steps in 31
  * runs, each carried on by the server after the person allowed a DM on another device, about 30 MB
@@ -85,11 +84,11 @@ const STEP_BYTES = 64 * 1024 ** 2;
 /** The renderer's peak, from the operating system: under the roughly 4 GiB a Chromium tab may take. */
 const PEAK_BYTES = 3 * 1024 ** 3;
 /**
- * How long following the turn may take: 12 minutes for the soak's 31 runs, which take about 4 when
- * the page keeps up. A page whose every event costs more as the turn grows falls further and further
- * behind it, and is said to here rather than left to the file's timeout.
+ * How long following the turn may take: 8 minutes for the soak's 31 runs, which took 3.6 on CI's
+ * runners with the page keeping up. A page whose every event costs more as the turn grows falls
+ * further and further behind it, and is said to here rather than left to the file's timeout.
  */
-const FOLLOW_MS = 12 * 60_000;
+const FOLLOW_MS = 8 * 60_000;
 
 const ORGANIZATION = "/api/v2/organizations/default";
 const THREAD = "carried-turn-thread";
@@ -886,6 +885,16 @@ async function answerShown(page: Page, words: string, timeout: number) {
   );
 }
 
+/** Until no older page has been read for three seconds, or a minute has gone by. */
+async function historySettled() {
+  const until = Date.now() + 60_000;
+  let reads = -1;
+  while (Date.now() < until && reads !== thread.olderReads) {
+    reads = thread.olderReads;
+    await Bun.sleep(3_000);
+  }
+}
+
 /** A heap snapshot of the page, for `OPENBOT_LIVE_TURN_SNAPSHOT`. */
 async function snapshot(devtools: CDPSession, name: string) {
   if (!snapshots) return;
@@ -983,16 +992,24 @@ describe.skipIf(!asked)(
         const runs = thread.runs.length;
         const started = Date.now();
         for (let index = 1; index < runs; index += 1) {
-          // The page joins the run the server carries on as it starts: wait for it to.
-          await carryOn(index);
+          // The page joins the run the server carries on as it starts, and reads it as it goes: a
+          // page that can't keep up holds the gateway back, and is said to before the file's limit.
+          const behind = `The page had not followed ${index} of ${runs - 1} runs after ${FOLLOW_MS / 60_000} minutes: it can't keep up with the turn.`;
+          let late: ReturnType<typeof setTimeout> | undefined;
+          await Promise.race([
+            carryOn(index),
+            new Promise<never>((_, reject) => {
+              late = setTimeout(
+                () => reject(new Error(behind)),
+                Math.max(0, started + FOLLOW_MS - Date.now()),
+              );
+            }),
+          ]).finally(() => clearTimeout(late));
           if (crashed) break;
-          if (Date.now() - started > FOLLOW_MS)
-            throw new Error(
-              `The page had followed ${index} of ${runs - 1} runs after ${FOLLOW_MS / 60_000} minutes: it can't keep up with the turn.`,
-            );
           // A beat between runs, as the server takes the next approval and starts again.
           await Bun.sleep(600);
-          if (index % 5 === 0 || index === runs - 1)
+          // While the turn goes on: once it has answered, the page reads its history back.
+          if (index < runs - 1 && (index % 5 === 0 || index === runs - 2))
             held.push({
               run: index,
               bytes: await liveHeap(devtools),
@@ -1011,6 +1028,10 @@ describe.skipIf(!asked)(
         const steps = thread.messages.filter(
           (message) => message.role === "tool",
         ).length;
+        const during = held.at(-1)?.bytes ?? 0;
+        // Its turn answered, it reads its history back as the person is at its top, as a page
+        // opened fresh does: measured once that has settled.
+        await historySettled();
         const following = await liveHeap(devtools);
         await snapshot(devtools, "following");
         const followingJoins = thread.joins.slice();
@@ -1021,13 +1042,13 @@ describe.skipIf(!asked)(
         });
         await fresh.goto(`${origin()}/channel/${CONVERSATION}`);
         await answerShown(fresh, ANSWER, 60_000);
-        await Bun.sleep(3_000);
+        await historySettled();
         const freshTools = await fresh.context().newCDPSession(fresh);
         const opened = await liveHeap(freshTools);
         await snapshot(freshTools, "fresh");
         await freshTools.detach();
         console.log(
-          `followed ${runs} runs, ${steps} steps, ${followingJoins.length} joins and ${olderReads} older pages read in ${Math.round((Date.now() - started) / 1000)} s: allocated ${mib(allocated)} (${mib(allocated / Math.max(steps, 1))} a step); JavaScript held ${held.map((each) => `after run ${each.run} ${mib(each.bytes)}`).join(", ")}; at the end ${mib(following)}, fresh ${mib(opened)}; renderer peak ${mib(peak)}`,
+          `followed ${runs} runs, ${steps} steps, ${followingJoins.length} joins and ${olderReads} older pages read in ${Math.round((Date.now() - started) / 1000)} s: allocated ${mib(allocated)} (${mib(allocated / Math.max(steps, 1))} a step); JavaScript held ${held.map((each) => `after run ${each.run} ${mib(each.bytes)}`).join(", ")}; at rest after its answer ${mib(following)}, opened fresh ${mib(opened)}; renderer peak ${mib(peak)}`,
         );
         // What following a step costs does not grow with the turn.
         expect(allocated / Math.max(steps, 1)).toBeLessThan(STEP_BYTES);
@@ -1040,10 +1061,11 @@ describe.skipIf(!asked)(
         ).toEqual([]);
         expect(following).toBeLessThan(LIVE_HEAP_BYTES);
         expect(following - opened).toBeLessThan(OVER_FRESH_BYTES);
+        // What it held stopped growing with the turn while the turn went on.
         const third = held.find(
           (each) => each.run >= Math.floor(((runs - 1) * 2) / 3),
         );
-        if (third) expect(following - third.bytes).toBeLessThan(GROWTH_BYTES);
+        if (third) expect(during - third.bytes).toBeLessThan(GROWTH_BYTES);
       } finally {
         clearInterval(watch);
         await devtools.detach().catch(() => {});
