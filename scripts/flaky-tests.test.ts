@@ -373,10 +373,14 @@ describe("the token stays out of the test steps", () => {
     );
     expect(reads.map(([id]) => id)).toEqual(["changes"]);
     expect(jobs.map(([id]) => id).sort()).toEqual([
+      "api",
       "app-browser",
       "app-browser-desktop",
       "app-browser-webkit",
       "changed-tests",
+      "python-harness",
+      "python-harness-compose",
+      "startup",
       "test",
     ]);
     for (const [id, job] of jobs) {
