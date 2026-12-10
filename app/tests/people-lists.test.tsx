@@ -627,7 +627,7 @@ const LOOKS: {
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
     act: async (page) => {
       await page
-        .getByRole("textbox", { name: "Search people in this team" })
+        .getByRole("searchbox", { name: "Search people in this team" })
         .fill("zzz");
       await page.getByText("No matches", { exact: true }).waitFor();
     },
