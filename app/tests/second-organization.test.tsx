@@ -405,6 +405,32 @@ test("a browser that came in through that OpenBot's entry address asks with its 
   }
 });
 
+test("with that cookie left over, a person signed in outside `default` is told not found once, then asked as nobody", async () => {
+  // The cookie outlived the install, or another OpenBot on this host set it (cookies are by host, not port): asked
+  // with Ines's session, `default` says "not found"; asked as nobody, it answers. One 404, and nothing else refused.
+  setCurrentOrganization(undefined);
+  // biome-ignore lint/suspicious/noDocumentCookie: the cookie the entry address sets, as the browser holds it.
+  document.cookie = "openbot_install_entered=1; path=/";
+  try {
+    answer = (path, asNobody) =>
+      path === "/api/v2/organizations/default/deployment" && asNobody
+        ? Response.json(FACTS)
+        : problem(NOT_FOUND);
+    const capabilities = await freshClient().fetchQuery(
+      deploymentCapabilitiesQueryOptions(),
+    );
+    expect(capabilities).toMatchObject({ generativeUi: true });
+    expect(sent.map((request) => request.path)).toEqual([
+      "/api/v2/organizations/default/deployment",
+      "/api/v2/organizations/default/deployment",
+    ]);
+    expect(refused).toEqual(["404 /api/v2/organizations/default/deployment"]);
+  } finally {
+    // biome-ignore lint/suspicious/noDocumentCookie: as above.
+    document.cookie = "openbot_install_entered=; path=/; max-age=0";
+  }
+});
+
 test("once the organization is known, what OpenBot offers is asked there, and nobody signed in asks at `default`", async () => {
   setCurrentOrganization(HARBOR.id);
   answer = (path) =>

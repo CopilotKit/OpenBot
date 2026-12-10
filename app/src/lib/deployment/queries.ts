@@ -262,7 +262,8 @@ function showsOpenBotOnThisComputer(): Promise<boolean> {
  * ({@link INSTALL_ENTERED_COOKIE}), saying only that it came in there. Seen in the owner
  * click-through of 10 Dec 2026: the first ask, without cookies, was refused on every load, two red
  * 403s in the console each time. Told "not found" with them (the cookie outlived the install, and
- * the person is signed in elsewhere), it is asked as nobody, as on any other OpenBot.
+ * the person is signed in elsewhere, or another OpenBot on this host set it: a browser keeps cookies
+ * by host, not port), it is asked as nobody, as on any other OpenBot.
  */
 async function asNobody(options: {
   signal?: AbortSignal;
