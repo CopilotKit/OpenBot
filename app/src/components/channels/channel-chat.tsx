@@ -2663,6 +2663,23 @@ export function ChannelChat({
    */
   const quietReplay = useRef(false);
 
+  /**
+   * How the last run that replay brought ended, when it failed: the words its RUN_ERROR kept, as
+   * `fail` would have said them. Null when that run did not fail, or no replay brought one.
+   *
+   * THE SERVER'S WORDS, NOT A RUN WHOSE END NOBODY KEPT. Found through a wedged port forward: the
+   * model provider refused a run while its socket passed nothing, the turn was read back from the
+   * thread, and it ended "The Bot stopped before it finished" with Carry on, though the thread kept the
+   * run's RUN_ERROR in the provider's words and a reload showed them. The replay that judges the turn
+   * brings that RUN_ERROR; it is not said as it comes (`quietReplay`), but kept here, and said as the
+   * turn's last word when the server says the run it judged by stopped.
+   */
+  const replayedFailure = useRef<{
+    message: string;
+    code?: string;
+    refused: boolean;
+  } | null>(null);
+
   /** Join the thread on this agent, as a turn of its own: see `carried-turn.ts`. */
   const joinThread = (target: typeof agent) => () =>
     whileObserved(target, () => joinKept(copilotkit, target));
@@ -2991,6 +3008,7 @@ export function ChannelChat({
              */
             if (carried !== null || silent || ending !== "finished") {
               await detached;
+              replayedFailure.current = null;
               quietReplay.current = true;
               let last: string | null = null;
               try {
@@ -3116,6 +3134,25 @@ export function ChannelChat({
            * the conversation follows its next run as it appears (`carriedByServer`).
            */
           if (carriedByServerRef.current) break;
+          /*
+           * A RUN THE SERVER SAYS STOPPED, WHOSE RUN_ERROR THE REPLAY BROUGHT, ENDS IN ITS OWN WORDS
+           * (`replayedFailure`), as it would have had this browser heard it. A turn the server keeps
+           * as refused is drawn under its message from that record, so its words are not said again.
+           */
+          const failure = replayedFailure.current;
+          replayedFailure.current = null;
+          if (ended !== "unreachable" && !lostTouch && failure !== null) {
+            if (failure.refused)
+              void queryClient.invalidateQueries({
+                queryKey: channelKeys.refusedTurns(channel.id),
+              });
+            else
+              setRunError({
+                message: failure.message,
+                ...(failure.code ? { code: failure.code } : {}),
+              });
+            break;
+          }
           /*
            * A run this browser lost touch with is not said to have stopped unless the server says it
            * did: OpenBot lost touch with it, which is what happened.
@@ -3569,7 +3606,20 @@ export function ChannelChat({
       onRunInitialized: () => {
         runErrorSaid.current = false;
       },
+      // A run the replay brought after a failure supersedes it, whatever comes of it.
+      onRunStartedEvent: () => {
+        if (quietReplay.current) replayedFailure.current = null;
+      },
       onRunErrorEvent: ({ event }) => {
+        // Brought by the replay that judges a turn this browser stopped hearing: kept, not said.
+        if (quietReplay.current) {
+          const code = runErrorCode(event);
+          replayedFailure.current = {
+            message: stoppedReason(event?.message),
+            ...(code ? { code } : {}),
+            refused: refusedForPerson(event?.message) || refusedRun(event),
+          };
+        }
         // Seen failing here is read, though the roster never hears of it (mark-read.ts).
         runEndedIn(channel.id);
         runErrorSaid.current = true;
@@ -3651,6 +3701,8 @@ export function ChannelChat({
         );
       },
       onRunFinishedEvent: ({ event }) => {
+        // A run the replay brought that finished: its failure, if one came before it, is old news.
+        if (quietReplay.current) replayedFailure.current = null;
         // However it finished, seen finishing here is read (mark-read.ts).
         runEndedIn(channel.id);
         /*
