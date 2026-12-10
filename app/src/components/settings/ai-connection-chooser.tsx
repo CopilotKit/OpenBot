@@ -22,6 +22,7 @@ import {
 } from "@/components/icons";
 import {
   CHATGPT_DEAD_PAGE,
+  ChatGptCodeRefused,
   ChatGptCodeSteps,
   ChatGptPaste,
   ChatGptSettingsLink,
@@ -1696,32 +1697,14 @@ function SignInFields({
             </p>
           )}
           {/*
-           * With the setting off, OpenAI takes the code and says so only on its own page, and the
-           * code can't be used after. Turned on, a new code is one press away.
+           * With the setting off, OpenAI takes the code and says so only on its own page, in Codex's
+           * words, and the code can't be used after. Said here first, with a new code one press away.
            */}
-          {chatGptCode ? (
-            <p className="text-muted-foreground text-sm">
-              Does OpenAI say device code sign-in is off? Turn it on in{" "}
-              <ChatGptSettingsLink>
-                ChatGPT's security settings
-              </ChatGptSettingsLink>
-              , then get a new code.
-            </p>
-          ) : null}
+          {chatGptCode ? <ChatGptCodeRefused onNewCode={onSignIn} /> : null}
           <div className="flex flex-wrap items-center gap-2">
-            {chatGptCode ? (
-              <Button
-                onClick={onSignIn}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                Get a new code
-              </Button>
-            ) : null}
             {/* Its words line up with the lines above; the ghost button's padding hangs outside. */}
             <Button
-              className={chatGptCode ? undefined : "-ml-2.5"}
+              className="-ml-2.5"
               onClick={onCancel}
               size="sm"
               type="button"
@@ -1762,7 +1745,12 @@ function SignInFields({
                 name={provider.name}
               />
             ) : null}
-            {busy ? "Starting…" : `Sign in with ${signInName}`}
+            {busy
+              ? "Starting…"
+              : // A code that didn't work: what the sentence above says to press.
+                chatGptCode && failure
+                ? "Get a new code"
+                : `Sign in with ${signInName}`}
           </Button>
         </div>
       )}
