@@ -24,7 +24,7 @@
  *
  * The identifier itself stays what is stored and what a Bot's tools take.
  */
-import { appName } from "./app-name";
+import { vendorName } from "./app-name";
 
 /** OpenBot's own senders, by the names a person knows them by. */
 const SOURCES: Readonly<Record<string, string>> = {
@@ -164,7 +164,7 @@ function appOf(from: string | null | undefined, slug: string) {
       }
   const key =
     from && !/[A-Z\s]/.test(from) ? from : (words[0] ?? "").toLowerCase();
-  const name = from && /[A-Z\s]/.test(from) ? from : appName(from ?? key);
+  const name = from && /[A-Z\s]/.test(from) ? from : vendorName(from ?? key);
   return { name, rest: words.slice(taken) };
 }
 
@@ -293,7 +293,7 @@ export function eventName(
       ? "Any event from a connected app"
       : "An event from a connected app";
   const source = squashed(origin);
-  const name = SOURCES[source] ?? appName(origin);
+  const name = SOURCES[source] ?? vendorName(origin);
   if (!type || type === "*") return `Any ${name} event arrives`;
   const own = OWN_EVENTS[source]?.[type];
   if (own) return own;

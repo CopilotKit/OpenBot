@@ -104,12 +104,12 @@ test("only this Bot's own rules can be changed, and the team rules that reach it
     }),
   ).toBeTruthy();
   expect(
-    view.queryByRole("combobox", { name: "Behaviour for Any action on Drive" }),
+    view.queryByRole("combobox", { name: "Behaviour for Any action on drive" }),
   ).toBeNull();
   expect(
     view.queryByRole("combobox", { name: "Behaviour for Any action on Slack" }),
   ).toBeNull();
-  expect(view.getByText("Share on Drive")).toBeTruthy();
+  expect(view.getByText("Share on drive")).toBeTruthy();
   expect(view.getByText("Click")).toBeTruthy();
   expect(view.queryByText("Any action in your folders")).toBeNull();
 });

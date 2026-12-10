@@ -108,7 +108,7 @@ describe("naming a tool call", () => {
     // The capital that starts the next word ends the initialism, so HTML and Content stay apart.
     expect(readToolName("mcp__web__getHTMLContent")).toEqual({
       label: "Get HTML content",
-      detail: "Web",
+      detail: "web",
     });
     expect(readToolName("mcp__github__getPRDiff")).toEqual({
       label: "Get PR diff",
@@ -123,11 +123,11 @@ describe("naming a tool call", () => {
     // The s after an initialism makes it plural, it does not start a word: APIs, not AP and Is.
     expect(readToolName("mcp__catalog__listAPIs")).toEqual({
       label: "List APIs",
-      detail: "Catalog",
+      detail: "catalog",
     });
     expect(readToolName("mcp__web__getURLs")).toEqual({
       label: "Get URLs",
-      detail: "Web",
+      detail: "web",
     });
     expect(readToolName("mcp__github__listPRs")).toEqual({
       label: "List PRs",
@@ -135,11 +135,11 @@ describe("naming a tool call", () => {
     });
     expect(readToolName("mcp__docs__createPDFs")).toEqual({
       label: "Create PDFs",
-      detail: "Docs",
+      detail: "docs",
     });
     expect(readToolName("mcp__users__getIDs")).toEqual({
       label: "Get IDs",
-      detail: "Users",
+      detail: "users",
     });
     // A plural initialism in the middle of a name is still one word, and the next word still splits.
     expect(readToolName("mcp__github__listPRsForRepo")).toEqual({
@@ -247,7 +247,7 @@ describe("naming a tool call", () => {
     // "posts" still belongs on screen.
     expect(readToolName("mcp__posts__post_message")).toEqual({
       label: "Post message",
-      detail: "Posts",
+      detail: "posts",
     });
   });
 
@@ -256,7 +256,7 @@ describe("naming a tool call", () => {
     // verb in "List files" rather than naming the server as the thing acted upon.
     expect(readToolName("mcp__lists__list_files")).toEqual({
       label: "List files",
-      detail: "Lists",
+      detail: "lists",
     });
   });
 });
@@ -292,7 +292,7 @@ describe("naming what an approval asks to do", () => {
   test("an app's tool reads as the action in words, on the app by its name", () => {
     expect(
       approvalWords({ toolRef: "requests/get_request", scope: "requests" }),
-    ).toEqual({ action: "get request", place: "Requests" });
+    ).toEqual({ action: "get request", place: "requests" });
     expect(
       approvalWords({
         toolRef: "google-drive/createFile",

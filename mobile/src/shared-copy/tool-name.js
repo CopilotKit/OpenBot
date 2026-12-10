@@ -17,7 +17,7 @@ var __export = (target, all) => {
     });
 };
 
-// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/iso.js
+// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/iso.js
 var exports_iso = {};
 __export(exports_iso, {
   ZodISODate: () => ZodISODate,
@@ -84,7 +84,15 @@ var RESEARCH_APP_NAMES = Object.freeze([
 ]);
 var OWN_APPS = {
   "openbot-settings": "OpenBot settings",
-  routines: "Routines"
+  routines: "Routines",
+  notion: "Notion",
+  "google-drive": "Google Drive",
+  parallel: "Parallel Search",
+  "parallel-authenticated": "Parallel Search (API key)",
+  exa: "Exa Search",
+  "exa-authenticated": "Exa Search (API key)",
+  firecrawl: "Firecrawl",
+  "firecrawl-authenticated": "Firecrawl (API key)"
 };
 var BROKER_PREFIXES = ["composio-", "arcade-"];
 var BROKER_IN_TITLE = /^(composio|arcade)\b[\s:_-]*/i;
@@ -125,6 +133,45 @@ var BRANDS = {
   whatsapp: "WhatsApp",
   youtube: "YouTube"
 };
+var VENDORS = new Set([
+  "airtable",
+  "asana",
+  "attio",
+  "bitbucket",
+  "box",
+  "calendly",
+  "confluence",
+  "discord",
+  "dropbox",
+  "figma",
+  "fireflies",
+  "freshdesk",
+  "gong",
+  "granola",
+  "intercom",
+  "jira",
+  "klaviyo",
+  "linear",
+  "miro",
+  "notion",
+  "outlook",
+  "pipedrive",
+  "quickbooks",
+  "salesforce",
+  "sentry",
+  "shopify",
+  "slack",
+  "stripe",
+  "todoist",
+  "trello",
+  "twilio",
+  "typeform",
+  "vercel",
+  "webflow",
+  "xero",
+  "zendesk",
+  "zoom"
+]);
 function brokeredApp(key) {
   for (const prefix of BROKER_PREFIXES) {
     if (!key.startsWith(prefix))
@@ -141,26 +188,33 @@ function appName(key, title) {
   const own = OWN_APPS[key];
   if (own)
     return own;
-  const slug = brokeredApp(key) ?? key;
+  const brokered = brokeredApp(key);
+  const slug = brokered ?? key;
   const given = (title ?? (/\s/.test(key) ? key : "")).trim().replace(BROKER_IN_TITLE, "").trim();
-  if (given && (/\s/.test(given) || given !== key && given !== slug)) {
-    const brand = OWN_APPS[given] ?? BRANDS[given.toLowerCase()];
-    if (brand)
-      return brand;
-    if (given !== given.toLowerCase() || given.includes("."))
-      return given;
-    return given.charAt(0).toUpperCase() + given.slice(1);
-  }
-  const brand = BRANDS[slug.toLowerCase()];
+  if (given && (/\s/.test(given) || given !== key && given !== slug))
+    return given;
+  if (brokered)
+    return vendorName(brokered);
+  if (BRANDS[slug.toLowerCase()] || VENDORS.has(slug.toLowerCase()))
+    return vendorName(slug);
+  const words = slug.replace(/[_-]+/g, " ").trim();
+  return words || key;
+}
+function vendorName(slug) {
+  const key = brokeredApp(slug) ?? slug;
+  const own = OWN_APPS[key];
+  if (own)
+    return own;
+  const brand = BRANDS[key.toLowerCase()];
   if (brand)
     return brand;
-  if (slug.includes("."))
-    return slug;
-  if (slug === key && !/[-_]/.test(slug) && slug !== slug.toLowerCase())
-    return slug;
-  const words = wordsOf(slug);
-  if (words.length === 0)
+  if (key.includes(".") || /\s/.test(key))
     return key;
+  if (key === slug && !/[-_]/.test(key) && key !== key.toLowerCase())
+    return key;
+  const words = wordsOf(key);
+  if (words.length === 0)
+    return slug;
   return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 }
 
@@ -186,7 +240,7 @@ var ARTIFACT_COMMENT_TOOL_DESCRIPTIONS = {
   ].join(" ")
 };
 
-// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/core.js
+// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/core.js
 var _a;
 function $constructor(name, initializer, params) {
   function init(inst, def) {
@@ -261,7 +315,7 @@ function config(newConfig) {
     Object.assign(globalConfig, newConfig);
   return globalConfig;
 }
-// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/util.js
+// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
   const numericValues = Object.values(entries).filter((v) => typeof v === "number");
   const values = Object.entries(entries).filter(([k, _]) => numericValues.indexOf(+k) === -1).map(([_, v]) => v);
@@ -693,7 +747,7 @@ function issue(...args) {
   return { ...iss };
 }
 
-// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/errors.js
+// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/errors.js
 var initializer = (inst, def) => {
   inst.name = "$ZodError";
   Object.defineProperty(inst, "_zod", {
@@ -762,7 +816,7 @@ function formatError(error, mapper = (issue) => issue.message) {
   return fieldErrors;
 }
 
-// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/parse.js
+// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/parse.js
 var _parse = (_Err) => (schema, value, _ctx, _params) => {
   const ctx = _ctx ? { ..._ctx, async: false } : { async: false };
   const result = schema._zod.run({ value, issues: [] }, ctx);
@@ -839,7 +893,7 @@ var _safeEncodeAsync = (_Err) => async (schema, value, _ctx) => {
 var _safeDecodeAsync = (_Err) => async (schema, value, _ctx) => {
   return _safeParseAsync(_Err)(schema, value, _ctx);
 };
-// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/regexes.js
+// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/regexes.js
 var cuid = /^[cC][0-9a-z]{6,}$/;
 var cuid2 = /^[0-9a-z]+$/;
 var ulid = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
@@ -896,7 +950,7 @@ var boolean = /^(?:true|false)$/i;
 var lowercase = /^[^A-Z]*$/;
 var uppercase = /^[^a-z]*$/;
 
-// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/checks.js
+// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/checks.js
 var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
   var _a;
   inst._zod ?? (inst._zod = {});
@@ -1285,7 +1339,7 @@ var $ZodCheckOverwrite = /* @__PURE__ */ $constructor("$ZodCheckOverwrite", (ins
   };
 });
 
-// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/doc.js
+// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/doc.js
 class Doc {
   constructor(args = []) {
     this.content = [];
@@ -1323,14 +1377,14 @@ class Doc {
   }
 }
 
-// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/versions.js
+// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/versions.js
 var version = {
   major: 4,
   minor: 4,
   patch: 3
 };
 
-// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/schemas.js
+// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/schemas.js
 var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
   var _a;
   inst ?? (inst = {});
@@ -2716,7 +2770,7 @@ function handleRefineResult(result, payload, input, inst) {
     payload.issues.push(issue(_iss));
   }
 }
-// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/locales/en.js
+// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/locales/en.js
 var error = () => {
   const Sizable = {
     string: { unit: "characters", verb: "to have" },
@@ -2826,7 +2880,7 @@ function en_default() {
     localeError: error()
   };
 }
-// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/registries.js
+// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/registries.js
 var _a2;
 var $output = Symbol("ZodOutput");
 var $input = Symbol("ZodInput");
@@ -2876,7 +2930,7 @@ function registry() {
 }
 (_a2 = globalThis).__zod_globalRegistry ?? (_a2.__zod_globalRegistry = registry());
 var globalRegistry = globalThis.__zod_globalRegistry;
-// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/api.js
+// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/api.js
 function _string(Class, params) {
   return new Class({
     type: "string",
@@ -3325,7 +3379,7 @@ function _check(fn, params) {
   ch._zod.check = fn;
   return ch;
 }
-// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/to-json-schema.js
+// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/to-json-schema.js
 function initializeContext(params) {
   let target = params?.target ?? "draft-2020-12";
   if (target === "draft-4")
@@ -3677,7 +3731,7 @@ var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) =
   extractDefs(ctx, schema);
   return finalize(ctx, schema);
 };
-// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/json-schema-processors.js
+// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/json-schema-processors.js
 var formatMap = {
   guid: "uuid",
   url: "uri",
@@ -3996,7 +4050,7 @@ var optionalProcessor = (schema, ctx, _json, params) => {
   const seen = ctx.seen.get(schema);
   seen.ref = def.innerType;
 };
-// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/iso.js
+// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/iso.js
 var ZodISODateTime = /* @__PURE__ */ $constructor("ZodISODateTime", (inst, def) => {
   $ZodISODateTime.init(inst, def);
   ZodStringFormat.init(inst, def);
@@ -4026,7 +4080,7 @@ function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
 
-// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/errors.js
+// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/errors.js
 var initializer2 = (inst, issues) => {
   $ZodError.init(inst, issues);
   inst.name = "ZodError";
@@ -4060,7 +4114,7 @@ var ZodRealError = /* @__PURE__ */ $constructor("ZodError", initializer2, {
   Parent: Error
 });
 
-// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/parse.js
+// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/parse.js
 var parse3 = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync2 = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse2 = /* @__PURE__ */ _safeParse(ZodRealError);
@@ -4074,7 +4128,7 @@ var safeDecode = /* @__PURE__ */ _safeDecode(ZodRealError);
 var safeEncodeAsync = /* @__PURE__ */ _safeEncodeAsync(ZodRealError);
 var safeDecodeAsync = /* @__PURE__ */ _safeDecodeAsync(ZodRealError);
 
-// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/schemas.js
+// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/schemas.js
 var _installedGroups = /* @__PURE__ */ new WeakMap;
 function _installLazyMethods(inst, group, methods) {
   const proto = Object.getPrototypeOf(inst);
@@ -4872,7 +4926,7 @@ function refine(fn, _params = {}) {
 function superRefine(fn, params) {
   return _superRefine(fn, params);
 }
-// ../wt/p2-s1-activity-public/node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/external.js
+// node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/external.js
 config(en_default());
 var ARTIFACT_EXPORT_FORMATS = [
   "pdf",
@@ -6391,7 +6445,7 @@ function appOf(from, slug) {
       }
   }
   const key = from && !/[A-Z\s]/.test(from) ? from : (words[0] ?? "").toLowerCase();
-  const name = from && /[A-Z\s]/.test(from) ? from : appName(from ?? key);
+  const name = from && /[A-Z\s]/.test(from) ? from : vendorName(from ?? key);
   return { name, rest: words.slice(taken) };
 }
 var keepsCase = (word) => /[A-Z].*[A-Z]/.test(word) || /\d/.test(word) || word.includes("/");
@@ -6462,7 +6516,7 @@ function eventName(from, eventType, published) {
   if (!origin)
     return !type || type === "*" ? "Any event from a connected app" : "An event from a connected app";
   const source = squashed(origin);
-  const name = SOURCES[source] ?? appName(origin);
+  const name = SOURCES[source] ?? vendorName(origin);
   if (!type || type === "*")
     return `Any ${name} event arrives`;
   const own = OWN_EVENTS[source]?.[type];
