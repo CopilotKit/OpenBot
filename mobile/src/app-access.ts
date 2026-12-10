@@ -135,6 +135,8 @@ export type AppAccess = {
   granted: boolean;
   ownerGrants: BotApp["ownerGrants"];
   givenByOwner: boolean;
+  /** The web app's `teammatesUse`: whose account people it's shared with use. Undefined from an older OpenBot. */
+  teammatesUse?: string | null;
   needsConnect: boolean;
   connectedAt: string | null;
   requestKind: BotApp["requestKind"];
@@ -160,6 +162,9 @@ export function appAccessOf(app: BotApp): AppAccess {
     granted: app.granted,
     ownerGrants: app.ownerGrants,
     givenByOwner: app.givenByOwner,
+    ...(app.teammatesUse !== undefined
+      ? { teammatesUse: app.teammatesUse }
+      : {}),
     needsConnect: app.needsConnect,
     connectedAt: app.connectedAt,
     requestKind: app.requestKind,
@@ -256,6 +261,24 @@ export function namesAnAdmin(
     access.state === "shared_not_connected" ||
     access.state === "shared_not_approved"
   );
+}
+
+/**
+ * The web app's `ownAccountsWords` (app/src/components/bot-profile/own-accounts-notice.tsx): the apps a Bot uses on
+ * each person's own account, said on the Sharing screen. Null where it holds none, or the server doesn't say.
+ */
+export function ownAccountsWords(
+  apps: readonly Pick<AppAccess, "displayName" | "teammatesUse">[],
+): string | null {
+  const own = apps.filter((app) => app.teammatesUse === "own");
+  if (own.length === 0) return null;
+  const titles = own.map((app) => app.displayName);
+  const listed =
+    titles.length < 2
+      ? titles.join("")
+      : `${titles.slice(0, -1).join(", ")} and ${titles.at(-1)}`;
+  const accounts = own.length === 1 ? "account" : "accounts";
+  return `People who use this Bot use their own ${listed} ${accounts}. It asks each of them first.`;
 }
 
 /** The web app's `appAccessSentence`. */

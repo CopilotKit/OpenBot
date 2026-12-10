@@ -816,6 +816,7 @@ jobs:
             app/tests/boot-screen.test.ts
             app/tests/bot-browser-sign-ins-layout.test.tsx
             app/tests/bot-file-links-browser.test.tsx
+            app/tests/bot-link-organization-browser.test.tsx
             app/tests/bot-long-instructions-layout.test.tsx
             app/tests/bot-not-synced-browser.test.tsx
             app/tests/bot-owner-lists-layout.test.tsx
@@ -960,6 +961,7 @@ jobs:
             app/tests/settings-tool-cards-proactivity-layout.test.tsx
             app/tests/settings-tool-cards-skills-layout.test.tsx
             app/tests/settings-tool-cards-usage-layout.test.tsx
+            app/tests/shared-bot-whose-account-layout.test.tsx
             app/tests/sidebar-current-row.test.tsx
             app/tests/sidebar-long-roster.test.tsx
             app/tests/sidebar-window-buttons.test.tsx
