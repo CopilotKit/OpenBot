@@ -6005,6 +6005,14 @@ var OWN_TOOLS = {
     running: "Clearing a next step",
     done: "Cleared a next step"
   },
+  openbot_post_morning_brief: {
+    running: "Writing the morning brief",
+    done: "Wrote the morning brief"
+  },
+  openbot_morning_brief: {
+    running: "Posting the morning brief",
+    done: "Morning brief"
+  },
   ...goalTools({
     create: "create_goal",
     list: "list_goals",
