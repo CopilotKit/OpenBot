@@ -76,6 +76,8 @@ type Check = {
   focus: string;
   enabled: boolean;
   intervalMinutes: number;
+  /** How its last look ended, as the server answers it; none before its first. */
+  lastRun?: Record<string, unknown> | null;
 };
 
 const shaped = (check: Check) => ({
@@ -360,6 +362,50 @@ test("a Bot with no proactive check is made proactive from its tab with one swit
     ).toBe("false"),
   );
   expect(checks).toHaveLength(1);
+});
+
+/*
+ * FOUND IN CI ON THE PROACTIVITY 2 MERGE (10 Dec 2026, backend run-guard journey): main's fix that a
+ * check-in OpenBot stopped reads stopped, with why, on the Bot's Proactivity (OpenBot #3346) lived on
+ * the old panel; the new tab's focus row said only "Its last look failed". A stop and a failure each
+ * say what happened and why on the row, with `data-last-check` saying which.
+ */
+test("a focus whose last look OpenBot stopped says stopped, with why, on its row", async () => {
+  const why =
+    "It kept reading the same Confluence pages without getting further, so OpenBot stopped it.";
+  checks = [
+    {
+      id: "check-1",
+      botId: BOT,
+      conversationId: `own-${BOT}`,
+      subject: "Confluence",
+      focus: "pages that changed",
+      enabled: true,
+      intervalMinutes: 1440,
+      lastRun: {
+        outcome: "failed",
+        stopReason: "repeating",
+        why,
+        itemsRaised: 0,
+        startedAt: now,
+        finishedAt: now,
+      },
+    },
+  ];
+  serving();
+  const { view } = await draw(<ProactivityTab agent={AGENT} />);
+  const row = (await view.findByText(/Looks for: pages that changed/)).closest(
+    "a",
+  ) as HTMLElement;
+  const line = await waitFor(() => {
+    const found = row.querySelector("[data-last-check]");
+    if (!found) throw new Error("no last-check line yet");
+    return found;
+  });
+  expect(line.getAttribute("data-last-check")).toBe("stopped");
+  expect(line.textContent).toMatch(/^Stopped /);
+  expect(line.textContent).toContain(why);
+  expect(row.textContent).not.toContain("Nothing needed you");
 });
 
 test("a paused Bot's tab says so, and Turn back on turns it back on", async () => {

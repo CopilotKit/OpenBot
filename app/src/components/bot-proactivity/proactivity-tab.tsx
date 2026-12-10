@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
 import { connectorNames } from "@/components/bot-profile/access";
 import { useBotPlugins } from "@/components/bot-profile/use-bot-reads";
+import { HeldWhy } from "@/components/chief-of-staff/held-why";
 import {
   IconBulb,
   IconChevronRight,
@@ -17,10 +18,12 @@ import {
   WHOLE_ROWS,
 } from "@/components/layout/page-shell";
 import {
+  lastCheckInLine,
+  lastCheckInState,
+  lastCheckInTone,
   type ProactivityOff,
   useProactivityOff,
 } from "@/components/suggestions/proactive-panel";
-import { HeldWhy } from "@/components/chief-of-staff/held-why";
 import { PausedNotice } from "@/components/suggestions/proactivity-page";
 import { SuggestionRow } from "@/components/suggestions/suggestion-row";
 import {
@@ -368,7 +371,13 @@ function WatchesSection({
   );
 }
 
-/** One focus: what it watches and what it looks for there, opening its own page. */
+/**
+ * One focus: what it watches and what it looks for there, opening its own page.
+ *
+ * A last look that was skipped, couldn't finish, or that OpenBot stopped says so on a line of its own,
+ * with the server's why (`lastCheckInLine`), as the check's own page does: a stop is something to act
+ * on, never only "failed". `data-last-check` carries where it stands ("stopped" for a stop).
+ */
 function FocusRow({
   agent,
   check,
@@ -378,6 +387,10 @@ function FocusRow({
 }) {
   const subject = watchedSubject(check.subject, agent.name);
   const last = check.lastRun;
+  const lastLine =
+    last?.outcome === "failed" || last?.outcome === "skipped"
+      ? lastCheckInLine(last)
+      : null;
   return (
     <Item
       render={
@@ -395,11 +408,18 @@ function FocusRow({
           {[
             check.focus ? `Looks for: ${check.focus}` : null,
             check.enabled ? null : "Off",
-            last?.outcome === "failed" ? "Its last look failed" : null,
           ]
             .filter(Boolean)
             .join(" · ") || "Anything that needs you"}
         </ItemDescription>
+        {lastLine ? (
+          <ItemDescription
+            className={lastCheckInTone(last)}
+            data-last-check={lastCheckInState(last)}
+          >
+            {lastLine}
+          </ItemDescription>
+        ) : null}
       </ItemContent>
       <ItemActions>
         <IconChevronRight className="size-4 text-muted-foreground" />
