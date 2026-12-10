@@ -75,7 +75,13 @@ test("a list of rows sits in a card with a lit top edge, in light and in dark", 
     </PageRows>,
   );
   const classes = classesOf(view.container.firstElementChild);
-  for (const card of ["border", "border-border", "border-t-border-lit", "bg-card", "rounded-lg"])
+  for (const card of [
+    "border",
+    "border-border",
+    "border-t-border-lit",
+    "bg-card",
+    "rounded-lg",
+  ])
     expect(classes).toContain(card);
   expect(classes.filter((name) => name.startsWith("dark:"))).toEqual([]);
 });

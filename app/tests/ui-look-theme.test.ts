@@ -58,16 +58,19 @@ describe("the look's theme values", () => {
   test.each([
     [":root", "oklch(0.179 0.0108 272 / 10%)"],
     [".dark", "oklch(0.962 0.002 286 / 12%)"],
-  ])("%s draws every line in one color, the text seen through: %s", (selector, gray) => {
-    const block =
-      new RegExp(
-        `(?:^|[};])\\s*${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`,
-      ).exec(withoutComments)?.[1] ?? "";
-    const value = (name: string) =>
-      new RegExp(`--${name}:\\s*([^;]+);`).exec(block)?.[1].trim();
-    for (const name of ["border", "input", "sidebar-border"])
-      expect({ name, value: value(name) }).toEqual({ name, value: gray });
-  });
+  ])(
+    "%s draws every line in one color, the text seen through: %s",
+    (selector, gray) => {
+      const block =
+        new RegExp(
+          `(?:^|[};])\\s*${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`,
+        ).exec(withoutComments)?.[1] ?? "";
+      const value = (name: string) =>
+        new RegExp(`--${name}:\\s*([^;]+);`).exec(block)?.[1].trim();
+      for (const name of ["border", "input", "sidebar-border"])
+        expect({ name, value: value(name) }).toEqual({ name, value: gray });
+    },
+  );
 
   /*
    * A line is too faint for a mark someone has to find: the thumb that shows a list scrolls, and the

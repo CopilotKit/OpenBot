@@ -38,7 +38,8 @@ export const MEANING = {
     "What is under way and has no outcome yet: a run, a task or a step that hasn't finished.",
   border: "Lines between things.",
   input: "A field's border.",
-  "border-lit": "The top edge of a raised surface (a card, a menu, a dialog, the message box), lit from above.",
+  "border-lit":
+    "The top edge of a raised surface (a card, a menu, a dialog, the message box), lit from above.",
   ring: "Focus.",
   "chart-1": "A chart's first series.",
   "chart-2": "A chart's second series.",

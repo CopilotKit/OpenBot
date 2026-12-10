@@ -281,6 +281,12 @@ export const WHOLE_ROWS = cn(
 );
 
 /**
+ * The page's one card, for a list of rows (`PageRows`) and a form (`PageCard`): a hairline border
+ * with a lit top edge, as `Card` draws one, on `card`.
+ */
+const PAGE_CARD = "rounded-lg border border-border border-t-border-lit bg-card";
+
+/**
  * The rows of a list, in a card, split by hairline dividers.
  *
  * Rows are `<Item size="sm">` with a `<Separator />` between them. The card is drawn as Linear draws
@@ -311,7 +317,8 @@ export function PageRows({
          * list of short rows keeps an even rhythm, and a description that wraps grows the row.
          * `Item` itself keeps its sizes for rows outside a list.
          */
-        "mt-2 overflow-hidden rounded-lg border border-border border-t-border-lit bg-card",
+        "mt-2 overflow-hidden",
+        PAGE_CARD,
         "[&_[data-slot=item]]:rounded-none [&_[data-slot=item]]:px-4 [&_[data-slot=item]]:py-3 [&_[data-slot=item]]:min-h-15 [&_[data-slot=item]:focus-visible]:ring-inset",
         // A row's words keep at least 128px, so on a phone the actions wrap onto a line of their own.
         "[&_[data-slot=item-content]]:min-w-32",
@@ -346,9 +353,7 @@ export function PageCard({
   footer?: React.ReactNode;
 }) {
   return (
-    <div
-      className={cn("rounded-lg border border-border bg-card p-4", className)}
-    >
+    <div className={cn(PAGE_CARD, "p-4", className)}>
       {children}
       {footer ? (
         <div className="mt-6 flex flex-wrap justify-end gap-2">{footer}</div>
