@@ -890,6 +890,7 @@ jobs:
             app/tests/memory-imported-origin-browser.test.tsx
             app/tests/memory-show-more-browser.test.tsx
             app/tests/memory-sources-picker-browser.test.tsx
+            app/tests/model-fallback-layout.test.tsx
             app/tests/model-picker-touch.test.tsx
             app/tests/move-conversation-layout.test.tsx
             app/tests/move-to-cloud-settings.test.tsx

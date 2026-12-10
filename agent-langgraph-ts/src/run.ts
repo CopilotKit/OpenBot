@@ -112,6 +112,7 @@ import {
   withRecall,
 } from "./context-room.ts";
 import {
+  declinedByGateway,
   droppedConnection,
   MessageTooLongError,
   MODEL_REFUSED,
@@ -340,25 +341,73 @@ type Slot = {
   signature?: string;
 };
 
-/** Whether the model declined to answer, in its provider's way of saying so. */
-function declined(message: AIMessageChunk): string | undefined {
+/**
+ * Whether the model declined to answer, in its provider's way of saying so, with what it said about
+ * why. Undefined for an answer it gave.
+ *
+ * - Anthropic: `stop_reason: "refusal"` with `stop_details` (`category`, `explanation`), on the
+ *   response on a whole answer and on the `message_delta` on a streamed one, which LangChain keeps
+ *   in `additional_kwargs` (https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/handle-streaming-refusals).
+ *   A refusal can come after part of an answer, which Anthropic says to discard: the words are
+ *   never the message, the decline is.
+ * - OpenAI: `finish_reason: "content_filter"` (Chat Completions) or an answer left incomplete for
+ *   `content_filter` (Responses), its filter stopping the answer; or `refusal` content, the model's
+ *   own words declining.
+ * - Gemini: a safety stop (`SAFETY`, `PROHIBITED_CONTENT`, `BLOCKLIST`, `SPII`).
+ */
+function declined(
+  message: AIMessageChunk,
+  model: string | undefined,
+): ModelDeclinedError | undefined {
   const metadata = (message.response_metadata ?? {}) as Record<string, unknown>;
   const kwargs = (message.additional_kwargs ?? {}) as Record<string, unknown>;
-  const said = message.text;
-  // Anthropic's stop reason: in the response metadata on a whole answer, in additional_kwargs on a
-  // streamed one.
-  if (metadata.stop_reason === "refusal" || kwargs.stop_reason === "refusal")
-    return said || "Claude declined to answer this request.";
+  const named = (metadata.model ?? metadata.model_name ?? model) as unknown;
+  const which = typeof named === "string" && named ? { model: named } : {};
+  if (metadata.stop_reason === "refusal" || kwargs.stop_reason === "refusal") {
+    const details = (kwargs.stop_details ?? metadata.stop_details) as
+      | { category?: unknown; explanation?: unknown }
+      | null
+      | undefined;
+    const category =
+      typeof details?.category === "string" ? details.category : undefined;
+    const explanation =
+      typeof details?.explanation === "string"
+        ? details.explanation
+        : undefined;
+    return new ModelDeclinedError(
+      explanation
+        ? `Claude declined to answer this request. ${explanation}`
+        : "Claude declined to answer this request.",
+      { ...which, category, explanation },
+    );
+  }
+  const finish = metadata.finishReason ?? metadata.finish_reason;
+  // Chat Completions' finish reason, or the Responses API's answer left incomplete by the filter.
+  const incomplete = (
+    metadata.incomplete_details as { reason?: unknown } | null | undefined
+  )?.reason;
+  if (finish === "content_filter" || incomplete === "content_filter")
+    return new ModelDeclinedError(
+      "The model's content filter stopped this answer.",
+      { ...which, category: "content_filter" },
+    );
   const refusal = (
     message.additional_kwargs as { refusal?: unknown } | undefined
   )?.refusal;
-  if (typeof refusal === "string" && refusal.trim()) return refusal.trim();
-  const finish = metadata.finishReason ?? metadata.finish_reason;
+  if (typeof refusal === "string" && refusal.trim())
+    return new ModelDeclinedError(refusal.trim(), {
+      ...which,
+      category: "refusal",
+      explanation: refusal.trim(),
+    });
   if (
     typeof finish === "string" &&
     /^(SAFETY|PROHIBITED_CONTENT|BLOCKLIST|SPII)$/.test(finish)
   )
-    return said || "Gemini declined to answer this request.";
+    return new ModelDeclinedError("Gemini declined to answer this request.", {
+      ...which,
+      category: "safety",
+    });
   return undefined;
 }
 
@@ -449,7 +498,8 @@ async function streamStep(
     carry.unfinished = [...slots.values()]
       .filter((slot) => slot.started && slot.id)
       .map((slot) => slot.id as string);
-    throw error;
+    // OpenBot's model gateway saying the model declined: a refusal, never a failure to ask again.
+    throw declinedByGateway(error) ?? error;
   }
   answering();
   if (whole) counted(run, whole);
@@ -503,8 +553,8 @@ async function streamStep(
 
   /** The step as the thread keeps it, once its answer is whole. */
   function answered(whole: AIMessageChunk): AIMessage {
-    const refusal = declined(whole);
-    if (refusal) throw new ModelDeclinedError(refusal);
+    const refusal = declined(whole, modelName(run.model));
+    if (refusal) throw refusal;
 
     const ordered = [...slots.values()].sort((a, b) => a.index - b.index);
     const parsed = whole.tool_calls ?? [];
@@ -580,6 +630,14 @@ async function streamStep(
       ...(whole.usage_metadata ? { usage_metadata: whole.usage_metadata } : {}),
     });
   }
+}
+
+/** The model a chat model was built for, by its provider's name, where it has one. */
+function modelName(model: BaseChatModel): string | undefined {
+  const named =
+    (model as { model?: unknown }).model ??
+    (model as { modelName?: unknown }).modelName;
+  return typeof named === "string" && named ? named : undefined;
 }
 
 /**
@@ -1367,8 +1425,13 @@ export async function runAgent(
       type: "RUN_ERROR",
       message: failure.message,
       ...(failure.code ? { code: failure.code } : {}),
-      ...(failure.category
-        ? { metadata: { errorCategory: failure.category } }
+      ...(failure.category || failure.metadata
+        ? {
+            metadata: {
+              ...(failure.category ? { errorCategory: failure.category } : {}),
+              ...failure.metadata,
+            },
+          }
         : {}),
       // What the calls before the failure used, counted the same way.
       ...runUsage(usage),
