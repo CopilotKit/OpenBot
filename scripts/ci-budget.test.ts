@@ -204,6 +204,24 @@ describe("what a push to a pull request costs, priced from its files", () => {
     }
   });
 
+  test("the cost check runs on every push, and verify, the required check, needs it", () => {
+    const ci = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ) as {
+      jobs: Record<
+        string,
+        { if?: string; needs?: string[]; steps?: { run?: string }[] }
+      >;
+    };
+    const budget = ci.jobs.budget;
+    expect(budget?.if).toBeUndefined();
+    expect(budget?.needs).toBeUndefined();
+    expect(
+      budget?.steps?.some((s) => s.run === "bun scripts/ci-budget.ts"),
+    ).toBe(true);
+    expect(ci.jobs.verify?.needs).toContain("budget");
+  });
+
   test("the ratchet only comes down", () => {
     const file = readBudgets(ROOT);
     const ratchet = file.limits.ratchet;
