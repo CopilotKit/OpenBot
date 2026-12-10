@@ -296,7 +296,7 @@ components:
           description: The app it came from, by the name the person knows it by ("Gmail").
         name:
           type: string
-          description: The event in plain words ("A new email").
+          description: The event in plain words, which name its app ("A new email arrives in Gmail"). Never its identifier; a client that receives one (an older server sent `issue_comment.created`) puts it in words with shared/event-name.ts.
         condition:
           type:
             - string
@@ -693,7 +693,7 @@ components:
               source: event
               event:
                 app: Gmail
-                name: A new email
+                name: A new email arrives in Gmail
                 condition: Only if it's a customer complaint
                 summary: 'From Acme: Our holiday hours'
             round: null
