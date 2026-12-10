@@ -18,11 +18,8 @@ import { ShellAccountMenu } from "@/components/layout/native-shell-account";
 import { ShellChats } from "@/components/layout/native-shell-panels";
 import { PageEmpty, PageRows, PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   channelListQueryOptions,
   isChannelSearchable,
@@ -113,20 +110,20 @@ function ConversationsPage() {
       {/* Nothing to search before there is a list: the box comes with it. */}
       {channels.data && channels.data.length > 0 ? (
         <div className="flex flex-col gap-1.5">
-          <InputGroup className="h-9 border-transparent bg-muted/60 shadow-none">
+          <SearchInput
+            aria-describedby={
+              searching ? "conversations-search-scope" : undefined
+            }
+            aria-label="Search conversations"
+            className="h-9 border-transparent bg-muted/60 shadow-none"
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search conversations"
+            value={search}
+          >
             <InputGroupAddon>
               <IconSearch aria-hidden="true" className="size-4" />
             </InputGroupAddon>
-            <InputGroupInput
-              aria-describedby={
-                searching ? "conversations-search-scope" : undefined
-              }
-              aria-label="Search conversations"
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search conversations"
-              value={search}
-            />
-          </InputGroup>
+          </SearchInput>
           {searching ? (
             <p
               className="text-xs text-muted-foreground"
