@@ -382,8 +382,10 @@ function workspaces(root: string): string[] {
 const BUILTIN = new Set(
   (require("node:module") as { builtinModules: string[] }).builtinModules,
 );
+// A static import or export starts its line: one written inside a string (a test's fixture source) is
+// not this file's.
 const SPECIFIER =
-  /(?:import|export)\s[^'"]*?from\s*["']([^"']+)["']|import\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)|require\(\s*["']([^"']+)["']\s*\)/g;
+  /^\s*(?:import|export)\s[^'"]*?from\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)|\brequire\(\s*["']([^"']+)["']\s*\)/gm;
 
 /** The package a bare specifier names, or undefined for a relative, built-in or aliased one. */
 function packageName(spec: string): string | undefined {

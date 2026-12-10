@@ -217,4 +217,19 @@ describe("`run` checks the format, lint and types of what changed", () => {
     expect(results.map((c) => c.name)).toContain("typecheck (e2e)");
     expect(failed(results)).toEqual([]);
   });
+
+  // scripts/downloads-rollout.test.ts writes a pretend `cloudfront` module's import into a string.
+  test("an import written inside a string is not the file's own", () => {
+    const root = change(
+      {
+        ".gitignore": "node_modules\n",
+        "package.json": JSON.stringify({ name: "repo" }),
+      },
+      {
+        "scripts/fixture.test.ts":
+          "export const source = 'import cf from \"cloudfront\";';\n",
+      },
+    );
+    expect(failed(checks(root, "base"))).toEqual([]);
+  });
 });
