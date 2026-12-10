@@ -223,6 +223,8 @@ function serving() {
 }
 
 beforeEach(() => {
+  // The app's one client is shared by every file in the run: start from nothing another left.
+  queryClient.clear();
   checks = [];
   note = "";
   paused = false;

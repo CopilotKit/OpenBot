@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
+import { useBotLooking } from "@/components/bot-proactivity/use-bot-looking";
 import { IconRadar } from "@/components/icons";
 import {
   PageRows,
@@ -40,6 +41,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
+import { stoppedLabel } from "@/lib/bot-proactivity/looking";
 import { failureSaid } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
@@ -164,7 +166,9 @@ export function CheckInPage({
     changeProactiveSettingMutationOptions(queryClient),
   );
   const [confirming, setConfirming] = useState(false);
-  const blocked = blockedLabel(off);
+  // It doesn't look while its Bot doesn't: off for all, or paused (`useBotLooking`).
+  const looking = useBotLooking(setting.botId);
+  const blocked = looking ? stoppedLabel(looking) : blockedLabel(off);
   /*
    * The admin's choice is theirs: the switch shows off and can't be pressed, as the person's own
    * switch in Notifications does, and the person's choice is kept for when it is back on.

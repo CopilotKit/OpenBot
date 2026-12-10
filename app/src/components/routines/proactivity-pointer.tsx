@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
+import { useBotLooking } from "@/components/bot-proactivity/use-bot-looking";
 import { IconChevronRight, IconRadar } from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
 import {
@@ -14,10 +15,11 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
-  botChecks,
-  isProactive,
-  scheduleLine,
-} from "@/lib/bot-proactivity/queries";
+  type BotLooking,
+  OFF_FOR_ALL_LABEL,
+  PAUSED_LABEL,
+} from "@/lib/bot-proactivity/looking";
+import { botChecks, scheduleLine } from "@/lib/bot-proactivity/queries";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 
 /**
@@ -40,46 +42,74 @@ export function ProactivityPointer({ agentId }: { agentId?: string }) {
   if (botIds.length === 0) return null;
   return (
     <PageRows>
-      {botIds.map((botId, index) => {
-        const checks = botChecks(settings.data, botId);
-        const name = agentId
-          ? null
-          : (bots.data?.find((bot) => bot.id === botId)?.name ?? "A Bot");
-        return (
-          <Fragment key={botId}>
-            {index > 0 ? <Separator /> : null}
-            <Item
-              data-row="proactivity-pointer"
-              render={
-                <Link
-                  params={{ agentId: botId }}
-                  to="/bots/$agentId/proactivity"
-                />
-              }
-              size="sm"
-            >
-              <ItemMedia variant="icon">
-                <IconRadar />
-              </ItemMedia>
-              <ItemContent>
-                <ItemTitle>
-                  {name ? `${name}'s proactivity` : "Proactivity"}
-                </ItemTitle>
-                <ItemDescription>
-                  {checks.length === 0
-                    ? "To have it tell you when something needs you, turn it on from its Proactivity tab."
-                    : isProactive(checks)
-                      ? `Proactive. ${scheduleLine(checks)}. Its checks are on its Proactivity tab.`
-                      : "Off. Its checks are on its Proactivity tab."}
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <IconChevronRight className="size-4 text-muted-foreground" />
-              </ItemActions>
-            </Item>
-          </Fragment>
-        );
-      })}
+      {botIds.map((botId, index) => (
+        <Fragment key={botId}>
+          {index > 0 ? <Separator /> : null}
+          <PointerRow
+            botId={botId}
+            hasChecks={botChecks(settings.data, botId).length > 0}
+            name={
+              agentId
+                ? null
+                : (bots.data?.find((bot) => bot.id === botId)?.name ?? "A Bot")
+            }
+          />
+        </Fragment>
+      ))}
     </PageRows>
   );
+}
+
+/** One Bot's row: whether it looks now, from the one answer its tab says too (`useBotLooking`). */
+function PointerRow({
+  botId,
+  hasChecks,
+  name,
+}: {
+  botId: string;
+  hasChecks: boolean;
+  name: string | null;
+}) {
+  const looking = useBotLooking(botId);
+  return (
+    <Item
+      data-row="proactivity-pointer"
+      render={
+        <Link params={{ agentId: botId }} to="/bots/$agentId/proactivity" />
+      }
+      size="sm"
+    >
+      <ItemMedia variant="icon">
+        <IconRadar />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>{name ? `${name}'s proactivity` : "Proactivity"}</ItemTitle>
+        <ItemDescription data-looking={looking?.state}>
+          {hasChecks
+            ? looking
+              ? pointerLine(looking)
+              : ""
+            : "To have it tell you when something needs you, turn it on from its Proactivity tab."}
+        </ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <IconChevronRight className="size-4 text-muted-foreground" />
+      </ItemActions>
+    </Item>
+  );
+}
+
+const ON_ITS_TAB = "Its checks are on its Proactivity tab.";
+
+function pointerLine(looking: BotLooking): string {
+  switch (looking.state) {
+    case "off":
+      return `Off. ${ON_ITS_TAB}`;
+    case "off-for-all":
+      return `${OFF_FOR_ALL_LABEL[looking.by]}. ${ON_ITS_TAB}`;
+    case "paused":
+      return `${PAUSED_LABEL}. Turn it back on from its Proactivity tab.`;
+    case "on":
+      return `Proactive. ${scheduleLine(looking.checks)}. ${ON_ITS_TAB}`;
+  }
 }

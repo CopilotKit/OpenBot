@@ -16,7 +16,6 @@ import {
   PageSection,
 } from "@/components/layout/page-shell";
 import {
-  blockedLabel,
   type ProactivityOff,
   useProactivityOff,
 } from "@/components/suggestions/proactive-panel";
@@ -40,12 +39,12 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { countLabel } from "@/lib/agents/bot-summaries";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { type BotLooking, lookingLine } from "@/lib/bot-proactivity/looking";
 import { setProactiveMutationOptions } from "@/lib/bot-proactivity/mutations";
 import {
   botChecks,
   isProactive,
   learnedLines,
-  proactiveLine,
   scheduleLine,
 } from "@/lib/bot-proactivity/queries";
 import {
@@ -65,6 +64,7 @@ import {
 import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
 import { RecentLooks } from "./recent-looks";
+import { useBotLooking } from "./use-bot-looking";
 import { WakesWhenRows } from "./wakes-when";
 
 /**
@@ -80,17 +80,24 @@ import { WakesWhenRows } from "./wakes-when";
 export function ProactivityTab({ agent }: { agent: AgentProfile }) {
   const settings = useQuery(proactiveSettingsQueryOptions());
   const off = useProactivityOff();
+  const looking = useBotLooking(agent.id);
   const checks = botChecks(settings.data, agent.id);
   const on = isProactive(checks);
   return (
     <>
       {/*
+       * The notice and the Status row read the one answer (`useBotLooking`), so they never disagree.
        * Off for all the person's Bots says so first and alone: a pause for this Bot means nothing
        * until proactivity is back on, and Turn back on couldn't turn it on.
        */}
-      {off === null ? <PausedNotice agentId={agent.id} /> : null}
+      {looking?.state === "paused" ? <PausedNotice agentId={agent.id} /> : null}
       <OffNotice off={off} />
-      <StatusSection agent={agent} checks={checks} read={settings} />
+      <StatusSection
+        agent={agent}
+        checks={checks}
+        looking={looking}
+        read={settings}
+      />
       {settings.isSuccess && !on ? null : settings.isSuccess ? (
         <>
           <ReportsToSection agent={agent} />
@@ -150,16 +157,18 @@ function OffNotice({ off }: { off: ProactivityOff }) {
 function StatusSection({
   agent,
   checks,
+  looking,
   read,
 }: {
   agent: AgentProfile;
   checks: ProactiveSetting[];
+  /** Whether it looks now, and if not why: the sentence under the switch. */
+  looking: BotLooking | null;
   read: { isPending: boolean; error: Error | null };
 }) {
   const off = useProactivityOff();
   const toggle = useMutation(setProactiveMutationOptions(queryClient));
   const on = isProactive(checks);
-  const blocked = blockedLabel(off);
   const turnOn = () => toggle.mutate({ botId: agent.id, on: true, checks });
   return (
     <PageSection title="Status">
@@ -173,10 +182,11 @@ function StatusSection({
             <Item data-proactivity-setting="proactive" size="sm">
               <ItemContent>
                 <ItemTitle>Proactive</ItemTitle>
-                <ItemDescription className="line-clamp-none">
-                  {blocked && on
-                    ? `${blocked}. It looks again once proactivity is back on.`
-                    : proactiveLine(checks)}
+                <ItemDescription
+                  className="line-clamp-none"
+                  data-looking={looking?.state}
+                >
+                  {looking ? lookingLine(looking) : ""}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>

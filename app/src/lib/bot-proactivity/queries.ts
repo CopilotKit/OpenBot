@@ -144,17 +144,6 @@ export function scheduleLine(checks: readonly ProactiveSetting[]): string {
   return intervalLabel(ownInterval(checks));
 }
 
-/**
- * The Status row's sentence, in the present tense: how often it looks and that it tells you, or
- * that it doesn't look on its own.
- */
-export function proactiveLine(checks: readonly ProactiveSetting[]): string {
-  if (!isProactive(checks)) return "Off. It doesn't look on its own.";
-  if (followsChiefOfStaff(checks))
-    return "Looks on your Chief of Staff's schedule and tells you when something needs you.";
-  return `Looks ${intervalLabel(ownInterval(checks)).toLowerCase()} and tells you when something needs you.`;
-}
-
 /** The lines of what a Bot has learned, as the person reads them: one point a line. */
 export const learnedLines = (content: string) =>
   content.split("\n").filter((line) => line.trim());

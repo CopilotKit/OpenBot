@@ -409,7 +409,7 @@ function TestResults({ result }: { result: EventWakeUpTest }) {
               </ItemContent>
               <ItemActions>
                 <Badge variant={event.wouldWake ? "secondary" : "muted"}>
-                  {event.wouldWake ? "Would wake it" : "Wouldn't"}
+                  {event.wouldWake ? "Would wake it" : "Wouldn't wake it"}
                 </Badge>
               </ItemActions>
             </Item>

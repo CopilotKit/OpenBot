@@ -442,7 +442,8 @@ test("a Bot's Routines leave its proactive checks to its Proactivity tab, and po
     "a",
   ) as HTMLElement;
   expect(pointer.getAttribute("href")).toBe("/bots/inbox/proactivity");
-  expect(within(pointer).getByText(/^Proactive\./)).toBeTruthy();
+  // Said once its pause is read too: a paused Bot never reads "Proactive" first.
+  expect(await within(pointer).findByText(/^Proactive\./)).toBeTruthy();
   // The check itself is not a routine any more.
   expect(view.queryByText("Your inbox")).toBeNull();
   expectNoCheckIn();
