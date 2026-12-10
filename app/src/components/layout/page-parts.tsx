@@ -7,14 +7,14 @@ import {
   CollapsibleTrigger,
 } from "../ui/collapsible";
 import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "../ui/empty";
-import { ItemListVariant } from "../ui/item";
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemListVariant,
+  ItemMedia,
+  ItemTitle,
+} from "../ui/item";
 
 /**
  * `prose` is the default because configuration is mostly reading, and every screen uses it so none is
@@ -341,14 +341,18 @@ export function PageCard({
 }
 
 /**
- * What a section says when it has nothing to list, drawn as shadcn's empty state.
+ * What a section says when it has nothing to list: a card the shape of the row that will be there,
+ * as the design draws an empty list (its "Horizontal Card", Empty).
  *
- * The dashed outline marks the space where rows will appear. The icon says what kind of
- * thing would be here, the title says that there is none, the description says how one arrives, and
- * `action` is the button that adds the first one when the page has one to offer.
+ * It is the row's card with its fill left out: the hairline marks the place where rows will
+ * appear, and the page shows through, so it never reads as a row someone can open. The icon, on
+ * the row's 44px tile, says what kind of thing would be here, the title says that there is none,
+ * the description says how one arrives, and `action` is the button that adds the first one, at
+ * the row's end where a row keeps its control.
  *
  * Only the description is required. A section that is empty for a reason rather than because
- * nothing was added yet (a feature turned off, a search with no match) can say just that.
+ * nothing was added yet (a feature turned off, a search with no match) can say just that. Its
+ * words are never cut short: unlike a row's line, the description runs as long as it needs.
  */
 export function PageEmpty({
   action,
@@ -362,20 +366,33 @@ export function PageEmpty({
   title?: string;
 }) {
   return (
-    // `isolate` gives the pattern its own stacking context, so it sits behind the text, not on it.
-    <Empty className="relative isolate mt-3 overflow-hidden rounded-lg border border-border">
-      {/* The pattern is decoration: see `.empty-pattern` in styles.css and its tokens in theme.css. */}
-      <div aria-hidden className="empty-pattern" />
-      <EmptyHeader className={title || Icon ? undefined : "max-w-prose"}>
-        {Icon ? (
-          <EmptyMedia variant="icon">
-            <Icon />
-          </EmptyMedia>
+    <Item
+      className={cn(
+        "mt-3 bg-transparent",
+        /*
+         * Its words keep at least 192px, so on a phone the button goes under them, at the card's
+         * left, rather than leaving them a column a few words wide.
+         */
+        "[&>[data-slot=item-content]]:min-w-48",
+      )}
+      data-page-empty=""
+      size="sm"
+      variant="card"
+    >
+      {Icon ? (
+        <ItemMedia variant="icon">
+          <Icon />
+        </ItemMedia>
+      ) : null}
+      <ItemContent>
+        {title ? <ItemTitle>{title}</ItemTitle> : null}
+        {children ? (
+          <ItemDescription className="line-clamp-none text-pretty">
+            {children}
+          </ItemDescription>
         ) : null}
-        {title ? <EmptyTitle>{title}</EmptyTitle> : null}
-        {children ? <EmptyDescription>{children}</EmptyDescription> : null}
-      </EmptyHeader>
-      {action ? <EmptyContent>{action}</EmptyContent> : null}
-    </Empty>
+      </ItemContent>
+      {action ? <ItemActions>{action}</ItemActions> : null}
+    </Item>
   );
 }
