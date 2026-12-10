@@ -162,3 +162,4 @@ jobs:
       # request), and failure() counts that: no failure of this head's.
       - if: failure() && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure')
         uses: $/.github/actions/stop-on-failure
+# THROWAWAY: starts this workflow for the stop's live proof.

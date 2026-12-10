@@ -305,3 +305,8 @@ describe("a run that starts after the head failed elsewhere cancels itself", () 
     expect(action.inputs?.at?.default).toBe("failure");
   });
 });
+
+// THROWAWAY: fails on purpose, to prove the stop live. Never merge.
+test("a deliberate failure for the stop's live proof", () => {
+  expect("this fails on purpose").toBe("so the stop is seen live");
+});
