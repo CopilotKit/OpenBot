@@ -173,11 +173,9 @@ test("the Bots page's strip says how many things need you, the first by name, an
   // The Now count says what can't wait, in the scheme's color for what needs the person.
   expect(within(strip).getByText("1 now").className).toContain("bg-warning/10");
   // The first two by name, ranked as the list ranks them, then how many more.
-  expect(
-    within(strip).getByText(
-      "Send the Acme renewal · Pick a venue · and 1 more",
-    ),
-  ).toBeTruthy();
+  expect(strip.querySelector("[data-slot=item-description]")?.textContent).toBe(
+    "Send the Acme renewal · Pick a venue · and 1 more",
+  );
 });
 
 test("the strip draws nothing while nothing needs you", async () => {

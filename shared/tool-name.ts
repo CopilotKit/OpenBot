@@ -1887,11 +1887,11 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Cleared a next step",
   },
   // The morning brief: the Chief of Staff writing it, and its card, which OpenBot says.
-  post_morning_brief: {
+  openbot_post_morning_brief: {
     running: "Writing the morning brief",
     done: "Wrote the morning brief",
   },
-  morning_brief: {
+  openbot_morning_brief: {
     running: "Posting the morning brief",
     done: "Morning brief",
   },

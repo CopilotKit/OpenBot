@@ -24,8 +24,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { ComponentType, ReactNode } from "react";
-import { BotRoster } from "@/components/bots/bot-roster";
-import { BotNeedsYou } from "@/components/needs-you/board";
+import { BotNeedsYou, NeedsYouBoard } from "@/components/needs-you/board";
 import { RoutinesList } from "@/components/routines/routines-list";
 import { CheckInRoutePage } from "@/components/suggestions/check-in-page";
 import { ProactiveResearchSettings } from "@/components/suggestions/proactive-panel";
@@ -449,11 +448,12 @@ test("a Bot's Routines leave its proactive checks to its Proactivity tab, and po
   expectNoCheckIn();
 });
 
-test("Needs you: what proactivity found, on the Bots page and the Bot's own", async () => {
+test("Needs you: what proactivity found, on the board for every Bot and the Bot's own", async () => {
   serving({ checkIns: [checkIn()], items: [item] });
+  // The board for every Bot: the Bots page draws a short strip in its place (decision 11).
   const view = await screen(
     <>
-      <BotRoster />
+      <NeedsYouBoard />
       <BotNeedsYou agentId="inbox" />
     </>,
   );

@@ -38,6 +38,7 @@ export function NeedsYouStrip() {
       <StripRow
         bots={[]}
         description={failureSaid(list.error)}
+        more={0}
         now={0}
         title="Needs you"
       />
@@ -55,11 +56,8 @@ export function NeedsYouStrip() {
   return (
     <StripRow
       bots={[...bots.values()]}
-      description={
-        more > 0
-          ? `${titles.join(" · ")} · and ${more} more`
-          : titles.join(" · ")
-      }
+      description={titles.join(" · ")}
+      more={more}
       now={data.counts.now}
       title={
         data.counts.needsYou === 1
@@ -73,11 +71,14 @@ export function NeedsYouStrip() {
 function StripRow({
   title,
   description,
+  more,
   now,
   bots,
 }: {
   title: string;
   description: ReactNode;
+  /** How many more need the person than the line names: said whole, never cut with the names. */
+  more: number;
   now: number;
   bots: TaskListBot[];
 }) {
@@ -108,7 +109,21 @@ function StripRow({
           {title}
           {now > 0 ? <Badge variant="warning">{now} now</Badge> : null}
         </ItemTitle>
-        <ItemDescription className="truncate">{description}</ItemDescription>
+        {/*
+         * One line: the names give way to the window, "and N more" never does. Two clamped lines
+         * cut the count of the rest off at a desktop's width.
+         */}
+        <ItemDescription className="line-clamp-none">
+          <span className="flex min-w-0">
+            <span className="truncate">{description}</span>
+            {more > 0 ? (
+              <span className="shrink-0 whitespace-pre">
+                {" "}
+                · and {more} more
+              </span>
+            ) : null}
+          </span>
+        </ItemDescription>
       </ItemContent>
       <ItemActions className="text-muted-foreground">
         <span className="hidden text-sm sm:inline">Open Tasks</span>
