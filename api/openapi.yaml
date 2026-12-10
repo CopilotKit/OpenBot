@@ -155,6 +155,8 @@ tags:
     description: How many tokens the organization's model calls used, by person, team, Bot or model, over days, weeks or months, and the same as a CSV file. Counts only, never what was written or answered. An administrator reads everybody's; anybody else reads their own.
   - name: Imports
     description: 'Bringing a person''s history in from another assistant, such as ChatGPT, Claude or Grok: uploading what they exported there, importing it, and reading what came in. Importing again later adds what is new and updates what changed, and nothing is ever made twice. No sign-in, key or password ever comes across.'
+  - name: Event wake-ups
+    description: 'Events from an app that wake a Bot''s check-in, not only its clock: an email, a Slack message, a pull request. Each may carry a condition in plain words, checked by a small model call on the one event before any look, so an event that doesn''t match costs no look. Events close together wake one look, and each person is held to 30 events an hour and 720 a day.'
   - name: Enterprise history sync
     description: An organization's Claude Enterprise or ChatGPT Enterprise conversations brought into OpenBot and kept in step every hour, read with an admin's compliance key. Each member's history goes to the person with the same verified email; projects become Bots. Only an admin connects, pauses or disconnects one, and the key never comes back out.
 paths:
@@ -32892,6 +32894,366 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/check-ins/{checkInId}/event-wake-ups:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/WakeCheckInId'
+    get:
+      tags:
+        - Event wake-ups
+      operationId: listEventWakeUps
+      summary: List a check-in's event wake-ups
+      description: Return the events that wake one of the caller's check-ins, oldest first, each with its condition, where its sender sends to, and when an event last arrived and last woke the Bot. A check-in has at most 20, so one page holds them all unless `limit` is smaller.
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: The check-in's event wake-ups.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventWakeUpList'
+              examples:
+                answer:
+                  $ref: '#/components/examples/EventWakeUpListExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/EventWakeUpNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    post:
+      tags:
+        - Event wake-ups
+      operationId: createEventWakeUp
+      summary: Wake a check-in on an event
+      description: 'Have an event from an app wake one of the caller''s check-ins, with an optional condition in plain words. For an app connected through Composio (`source` app), the event is listened for on the caller''s own connected account. For GitHub, a generic webhook, Linear, Sentry or PagerDuty, the answer gives the address to paste into the sender, and for GitHub and a generic webhook the signing secret, once. Linear, Sentry and PagerDuty make their own secret: paste it here as `secret`, now or later with updateEventWakeUp. Refused for a source listEventWakeUpSources says is not available, and past 20 on one check-in. A repeated request with the same Idempotency-Key and body returns the first result.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEventWakeUpRequest'
+            examples:
+              gmail:
+                value:
+                  source: app
+                  app: gmail
+                  eventType: GMAIL_NEW_GMAIL_MESSAGE
+                  condition: Only if it's a customer complaint.
+              github:
+                value:
+                  source: github
+                  eventType: pull_request.opened
+                  settings:
+                    repository: acme/website
+      responses:
+        '201':
+          description: The event wake-up, on.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventWakeUpResponse'
+              examples:
+                answer:
+                  $ref: '#/components/examples/EventWakeUpResponseExample'
+        '400':
+          $ref: '#/components/responses/InvalidEventWakeUp'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/EventWakeUpNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/check-ins/{checkInId}/event-wake-ups/{eventWakeUpId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/WakeCheckInId'
+      - $ref: '#/components/parameters/EventWakeUpId'
+    patch:
+      tags:
+        - Event wake-ups
+      operationId: updateEventWakeUp
+      summary: Change an event wake-up
+      description: 'Change one of the caller''s event wake-ups: its condition (null for none, so every event of its type wakes the Bot), whether it is on, or the signing secret Linear, Sentry or PagerDuty made for it. Only the fields sent change.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateEventWakeUpRequest'
+            examples:
+              request:
+                value:
+                  condition: Only if a customer is upset or asks for a refund.
+      responses:
+        '200':
+          description: The event wake-up, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventWakeUpResponse'
+              examples:
+                answer:
+                  $ref: '#/components/examples/EventWakeUpResponseExample'
+        '400':
+          $ref: '#/components/responses/InvalidEventWakeUp'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/EventWakeUpNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    delete:
+      tags:
+        - Event wake-ups
+      operationId: deleteEventWakeUp
+      summary: Remove an event wake-up
+      description: Stop an event waking the check-in. Its sender's address stops answering, and for an app connected through Composio OpenBot stops listening on the caller's account unless something else of theirs still waits on that event. What it already woke stays in the check-in's history.
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The event wake-up was removed.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/EventWakeUpNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/check-ins/{checkInId}/event-wake-up-test:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/WakeCheckInId'
+    post:
+      tags:
+        - Event wake-ups
+      operationId: testEventWakeUp
+      summary: Test an event wake-up before saving it
+      description: Try a draft event and condition against the last few real events of that kind that reached OpenBot for the caller, up to five, newest first, and say which of them would have woken the Bot and why. The same check runs as for a saved wake-up, so each event with a condition costs one small model call and no look. With no condition, every event of the type would wake it. Saves nothing. When none has arrived yet, `events` is empty and `note` says so.
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestEventWakeUpRequest'
+            examples:
+              request:
+                value:
+                  source: app
+                  app: gmail
+                  eventType: GMAIL_NEW_GMAIL_MESSAGE
+                  condition: Only if it's a customer complaint.
+      responses:
+        '200':
+          description: Which recent events would have woken it.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventWakeUpTest'
+              examples:
+                answer:
+                  $ref: '#/components/examples/EventWakeUpTestExample'
+        '400':
+          $ref: '#/components/responses/InvalidEventWakeUp'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/EventWakeUpNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/event-wake-up-sources:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Event wake-ups
+      operationId: listEventWakeUpSources
+      summary: List what can wake a check-in
+      description: 'Return every source the caller can pick an event from, and only those: each of OpenBot''s own senders, with whether it works here and why not, and each app the caller connected through Composio that sends events, with its events and whether they arrive in real time or are polled. A screen offers only what this lists, so it never offers a source nothing sends.'
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      responses:
+        '200':
+          description: What can wake a check-in.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventWakeUpSources'
+              examples:
+                answer:
+                  $ref: '#/components/examples/EventWakeUpSourcesExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/event-wake-up-checks:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Event wake-ups
+      operationId: listEventWakeUpChecks
+      summary: List the events checked for the caller's check-ins
+      description: 'Return one page of the events that reached the caller''s check-ins, newest first, each with what was decided: it woke the Bot, it joined a look another event had already woken, it didn''t match the condition, the hourly or daily event limit was reached, the check-in was off, or the check failed. Each says what it cost in looks: one for an event that started a look, none for the rest. The activity log reads these to show an event checked and not woken.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      parameters:
+        - name: checkInId
+          in: query
+          description: Only this check-in's events.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of checked events.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventWakeUpCheckPage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/EventWakeUpCheckPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
 components:
   securitySchemes:
     webSession:
@@ -34315,6 +34677,24 @@ components:
       description: 'Which history: claude-enterprise (Claude Enterprise''s Compliance API) or chatgpt-enterprise (ChatGPT Enterprise and Edu Compliance Logs).'
       schema:
         $ref: '#/components/schemas/ImportSyncSource'
+    WakeCheckInId:
+      name: checkInId
+      in: path
+      required: true
+      description: The check-in's id.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    EventWakeUpId:
+      name: eventWakeUpId
+      in: path
+      required: true
+      description: The event wake-up's id.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
   headers:
     PrivateNoStore:
       description: A Bot is private to the caller.
@@ -35838,6 +36218,9 @@ components:
         midTurnMessages:
           type: boolean
           description: Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then.
+        eventWakeUps:
+          type: boolean
+          description: Whether an event from an app can wake a Bot's check-in (createEventWakeUp and the rest of the Event wake-ups tag). Absent from a server older than it, where a check-in only looks on its schedule and an app offers no event wake-ups.
         auditSearch:
           type: boolean
           description: 'Whether listAuditEvents and exportAuditEvents take search, so text typed to search the audit trail is matched over the whole trail and the export holds the same events as the list. Absent from a server older than it, which ignores search: an app there searches only the events it has loaded, and its export is not searched.'
@@ -58074,6 +58457,475 @@ components:
           type: string
           format: date-time
           description: When it was posted.
+    EventWakeUpSourceAnswer:
+      type: string
+      x-extensible-enum:
+        - app
+        - github
+        - webhook
+        - linear
+        - sentry
+        - pagerduty
+        - email
+        - slack
+      description: Where the event comes from, as `EventWakeUpSource` names it. Read a value you don't know as another source.
+    EventWakeUpDelivery:
+      type: string
+      x-extensible-enum:
+        - realtime
+        - polled
+        - webhook
+        - email
+        - slack
+      description: 'How events reach OpenBot: pushed by the app as they happen (`realtime`), read by Composio every few minutes (`polled`), posted by the sender to an address OpenBot gives (`webhook`), mailed to an address OpenBot gives (`email`), or heard by the Slack pairing (`slack`).'
+    EventWakeUpSettings:
+      type: object
+      additionalProperties: false
+      description: What narrows a sender's events, by source. Each field applies only to the sources it names; the rest are ignored.
+      properties:
+        repository:
+          type: string
+          maxLength: 256
+          pattern: ^[\w.-]+/[\w.-]+$
+          description: GitHub only. The repository, owner/name; events from any other are refused.
+        slackTeamId:
+          type: string
+          pattern: ^[A-Z0-9]{2,32}$
+          description: Slack only. The Slack workspace (T…).
+        slackMode:
+          type: string
+          enum:
+            - mention
+            - phrase
+            - reaction
+            - message
+          description: Slack only. What it listens for. Mention unless sent.
+        slackChannels:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            pattern: ^[CDG][A-Z0-9]{2,32}$
+          description: Slack only. Channel ids; none means every channel the person is in.
+        slackPhrases:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+          description: Slack only, with slackMode phrase. Words to listen for.
+        slackReactions:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            pattern: ^[a-z0-9_+'-]{1,100}$
+          description: Slack only, with slackMode reaction. Emoji names, none for any.
+        allowedSenders:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            minLength: 1
+            maxLength: 254
+          description: Email only. Addresses or domains that may wake it; none for anyone.
+    EventWakeUp:
+      type: object
+      description: One kind of event that wakes a check-in, and the words it must match.
+      required:
+        - id
+        - checkInId
+        - botId
+        - source
+        - app
+        - eventType
+        - eventName
+        - condition
+        - enabled
+        - delivery
+        - address
+        - waitingForSecret
+        - settings
+        - lastEventAt
+        - lastWokeAt
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: The event wake-up's id.
+        checkInId:
+          type: string
+          description: The check-in it wakes.
+        botId:
+          type: string
+          description: The Bot whose check-in it is.
+        source:
+          $ref: '#/components/schemas/EventWakeUpSourceAnswer'
+        app:
+          type:
+            - string
+            - 'null'
+          description: For source app, the connected app's id, such as gmail. Null for the others.
+        eventType:
+          type: string
+          description: 'Which event: for source app, the app''s event, such as GMAIL_NEW_GMAIL_MESSAGE; for the others, the event type, matched as it is or as the start of a longer one (issues matches issues.opened), or * for any.'
+        eventName:
+          type: string
+          description: The event in plain words, such as "A new email arrives in Gmail".
+        condition:
+          type:
+            - string
+            - 'null'
+          description: The person's words an event must match before it wakes the Bot, or null when every event of the type wakes it.
+        enabled:
+          type: boolean
+          description: False while it is switched off.
+        delivery:
+          $ref: '#/components/schemas/EventWakeUpDelivery'
+        address:
+          type:
+            - string
+            - 'null'
+          description: 'Where the sender sends events: the webhook address for GitHub, a generic webhook, Linear, Sentry and PagerDuty, the email address for email. Null for an app and for Slack.'
+        waitingForSecret:
+          type: boolean
+          description: 'True for Linear, Sentry or PagerDuty until their signing secret is pasted: events are refused until then.'
+        settings:
+          $ref: '#/components/schemas/EventWakeUpSettings'
+        lastEventAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When an event last arrived for it, or null.
+        lastWokeAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When an event last woke the Bot through it, or null.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    EventWakeUpList:
+      type: object
+      required:
+        - eventWakeUps
+        - nextCursor
+      properties:
+        eventWakeUps:
+          type: array
+          description: Oldest first.
+          items:
+            $ref: '#/components/schemas/EventWakeUp'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
+    EventWakeUpSource:
+      type: string
+      enum:
+        - app
+        - github
+        - webhook
+        - linear
+        - sentry
+        - pagerduty
+        - email
+        - slack
+      description: 'Where the event comes from. `app` is an app the person connected through Composio, named by `app`. The others are OpenBot''s own senders: GitHub, a generic webhook, Linear, Sentry, PagerDuty, an email to an address OpenBot gives, and Slack through the Slack pairing.'
+    CreateEventWakeUpRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - source
+      properties:
+        source:
+          $ref: '#/components/schemas/EventWakeUpSource'
+        app:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: For source app, the connected app's id, as listEventWakeUpSources gives it. Required there.
+        eventType:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Which event. Required for source app, as listEventWakeUpSources gives it. For the others, an event type or the start of one, and any event when left out.
+        condition:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Words an event must match before it wakes the Bot. Every event of the type wakes it when left out.
+        settings:
+          $ref: '#/components/schemas/EventWakeUpSettings'
+        secret:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: Linear, Sentry or PagerDuty only. The signing secret the sender made.
+    EventWakeUpResponse:
+      type: object
+      required:
+        - eventWakeUp
+      properties:
+        eventWakeUp:
+          $ref: '#/components/schemas/EventWakeUp'
+        secret:
+          type:
+            - string
+            - 'null'
+          description: For GitHub and a generic webhook, the signing secret OpenBot made, in the answer that made it and never again. Null or absent otherwise.
+    UpdateEventWakeUpRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        condition:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 500
+          description: New words to match, or null for none.
+        enabled:
+          type: boolean
+          description: False switches it off; true switches it back on.
+        secret:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: Linear, Sentry or PagerDuty only. The signing secret the sender made, pasted or replaced.
+    TestEventWakeUpRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - source
+      properties:
+        source:
+          $ref: '#/components/schemas/EventWakeUpSource'
+        app:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: For source app, the connected app's id.
+        eventType:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Which event, as for createEventWakeUp.
+        condition:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: The words to try. Every event of the type would wake it when left out.
+    EventWakeUpTestResult:
+      type: object
+      required:
+        - summary
+        - receivedAt
+        - wouldWake
+        - reason
+      properties:
+        summary:
+          type: string
+          description: The event in a line, such as the email's sender and subject.
+        receivedAt:
+          type: string
+          format: date-time
+          description: When it reached OpenBot.
+        wouldWake:
+          type: boolean
+          description: Whether it would have woken the Bot.
+        reason:
+          type:
+            - string
+            - 'null'
+          description: The check's one line on why, or null with no condition.
+    EventWakeUpTest:
+      type: object
+      required:
+        - events
+        - note
+      properties:
+        events:
+          type: array
+          maxItems: 5
+          description: The last few real events of the kind, newest first.
+          items:
+            $ref: '#/components/schemas/EventWakeUpTestResult'
+        note:
+          type:
+            - string
+            - 'null'
+          description: One sentence when there is nothing to test against yet, or null.
+    EventWakeUpEventOption:
+      type: object
+      required:
+        - eventType
+        - eventName
+        - description
+      properties:
+        eventType:
+          type: string
+          description: The event, as createEventWakeUp takes it.
+        eventName:
+          type: string
+          description: The event in plain words.
+        description:
+          type: string
+          description: What it is, in a sentence. May be empty.
+    EventWakeUpSourceOption:
+      type: object
+      required:
+        - source
+        - app
+        - name
+        - available
+        - unavailableReason
+        - delivery
+        - events
+      properties:
+        source:
+          $ref: '#/components/schemas/EventWakeUpSourceAnswer'
+        app:
+          type:
+            - string
+            - 'null'
+          description: For source app, the connected app's id. Null for the others.
+        name:
+          type: string
+          description: The source by the name a person knows it by, such as Gmail or GitHub.
+        available:
+          type: boolean
+          description: Whether an event wake-up can be made from it here.
+        unavailableReason:
+          type:
+            - string
+            - 'null'
+          description: One sentence on why not, written for the person, or null.
+        delivery:
+          $ref: '#/components/schemas/EventWakeUpDelivery'
+        events:
+          type: array
+          description: The events it sends, for an app. Empty for OpenBot's own senders, which take any event type.
+          items:
+            $ref: '#/components/schemas/EventWakeUpEventOption'
+    EventWakeUpSources:
+      type: object
+      required:
+        - sources
+        - limits
+      properties:
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventWakeUpSourceOption'
+        limits:
+          type: object
+          required:
+            - eventsPerHour
+            - eventsPerDay
+          description: How many events each person's check-ins may take, across all their Bots.
+          properties:
+            eventsPerHour:
+              type: integer
+              minimum: 0
+            eventsPerDay:
+              type: integer
+              minimum: 0
+    EventWakeUpCheckOutcome:
+      type: string
+      x-extensible-enum:
+        - woken
+        - joined
+        - not_woken
+        - capped
+        - 'off'
+        - failed
+      description: 'What was decided about one event: it woke the Bot (`woken`); it arrived while a look was already waiting to start and joined it (`joined`); it didn''t match the condition (`not_woken`); the person''s hourly or daily event limit was reached (`capped`); the check-in or the wake-up was switched off, paused, or proactivity is off (`off`); or the condition couldn''t be checked (`failed`), and the Bot was not woken.'
+    EventWakeUpCheck:
+      type: object
+      description: One event that reached a check-in, and what was decided.
+      required:
+        - id
+        - checkInId
+        - botId
+        - eventWakeUpId
+        - source
+        - app
+        - eventType
+        - summary
+        - outcome
+        - reason
+        - runId
+        - looks
+        - receivedAt
+      properties:
+        id:
+          type: string
+        checkInId:
+          type: string
+        botId:
+          type: string
+        eventWakeUpId:
+          type:
+            - string
+            - 'null'
+          description: The wake-up it came through, or null once that was removed.
+        source:
+          $ref: '#/components/schemas/EventWakeUpSourceAnswer'
+        app:
+          type:
+            - string
+            - 'null'
+        eventType:
+          type: string
+        summary:
+          type: string
+          description: The event in a line.
+        outcome:
+          $ref: '#/components/schemas/EventWakeUpCheckOutcome'
+        reason:
+          type:
+            - string
+            - 'null'
+          description: The condition check's one line on why, or why it was skipped, or null.
+        runId:
+          type:
+            - string
+            - 'null'
+          description: The look it woke or joined, its id in the check-in's history, or null.
+        looks:
+          type: integer
+          minimum: 0
+          maximum: 1
+          description: What it cost in looks. One for an event that started a look, none otherwise.
+        receivedAt:
+          type: string
+          format: date-time
+    EventWakeUpCheckPage:
+      type: object
+      required:
+        - checks
+        - nextCursor
+      properties:
+        checks:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/EventWakeUpCheck'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
   responses:
     InvalidRequest:
       description: A parameter is malformed.
@@ -67331,6 +68183,48 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    EventWakeUpNotFound:
+      description: The check-in or the event wake-up does not exist or is somebody else's, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/event-wake-up-not-found
+                title: Event wake-up not found.
+                status: 404
+                detail: That event wake-up does not exist.
+                code: EVENT_WAKE_UP_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    InvalidEventWakeUp:
+      description: A field is missing or out of bounds, the source is not available here, the app is not one the caller connected or does not send that event, or the check-in already has 20 event wake-ups.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            invalid:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: Connect Gmail first, on its page under Apps.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
   examples:
     ReactionPageLast:
       summary: Every reaction in a conversation, on one page.
@@ -74190,3 +75084,140 @@ components:
             current: null
         beingHandled: []
         createdAt: '2026-12-09T08:00:41Z'
+    EventWakeUpListExample:
+      summary: A check-in woken by Gmail and by GitHub.
+      value:
+        eventWakeUps:
+          - id: 6a1f0c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b
+            checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+            botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            source: app
+            app: gmail
+            eventType: GMAIL_NEW_GMAIL_MESSAGE
+            eventName: A new email arrives in Gmail
+            condition: Only if it's a customer complaint.
+            enabled: true
+            delivery: realtime
+            address: null
+            waitingForSecret: false
+            settings: {}
+            lastEventAt: '2026-12-09T16:12:00Z'
+            lastWokeAt: '2026-12-09T16:12:04Z'
+            createdAt: '2026-12-09T15:00:00Z'
+            updatedAt: '2026-12-09T15:00:00Z'
+          - id: 7b2a1d3f-4c5e-4f60-9b0c-1d2e3f4a5b6c
+            checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+            botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            source: github
+            app: null
+            eventType: pull_request.opened
+            eventName: A pull request is opened on GitHub
+            condition: null
+            enabled: true
+            delivery: webhook
+            address: https://openbot.example.com/api/events/triggers/7b2a1d3f-4c5e-4f60-9b0c-1d2e3f4a5b6c
+            waitingForSecret: false
+            settings:
+              repository: acme/website
+            lastEventAt: null
+            lastWokeAt: null
+            createdAt: '2026-12-09T15:05:00Z'
+            updatedAt: '2026-12-09T15:05:00Z'
+        nextCursor: null
+    EventWakeUpResponseExample:
+      summary: A Gmail event with a condition.
+      value:
+        eventWakeUp:
+          id: 6a1f0c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b
+          checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+          botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          source: app
+          app: gmail
+          eventType: GMAIL_NEW_GMAIL_MESSAGE
+          eventName: A new email arrives in Gmail
+          condition: Only if it's a customer complaint.
+          enabled: true
+          delivery: realtime
+          address: null
+          waitingForSecret: false
+          settings: {}
+          lastEventAt: null
+          lastWokeAt: null
+          createdAt: '2026-12-09T15:00:00Z'
+          updatedAt: '2026-12-09T15:00:00Z'
+        secret: null
+    EventWakeUpTestExample:
+      summary: Two recent emails, one would have woken the Bot.
+      value:
+        events:
+          - summary: 'From Dana Lee: My order arrived broken'
+            receivedAt: '2026-12-09T16:12:00Z'
+            wouldWake: true
+            reason: A customer says their order arrived broken.
+          - summary: 'From Weekly Digest: This week in design'
+            receivedAt: '2026-12-09T15:40:00Z'
+            wouldWake: false
+            reason: A newsletter, not a customer complaint.
+        note: null
+    EventWakeUpSourcesExample:
+      summary: Gmail connected, GitHub and webhooks available, Slack not paired.
+      value:
+        sources:
+          - source: app
+            app: gmail
+            name: Gmail
+            available: true
+            unavailableReason: null
+            delivery: realtime
+            events:
+              - eventType: GMAIL_NEW_GMAIL_MESSAGE
+                eventName: A new email arrives in Gmail
+                description: Fires when a new message lands in the inbox.
+          - source: github
+            app: null
+            name: GitHub
+            available: true
+            unavailableReason: null
+            delivery: webhook
+            events: []
+          - source: slack
+            app: null
+            name: Slack
+            available: false
+            unavailableReason: Slack can't wake a Bot in this OpenBot, because it has no Slack pairing to hear Slack events.
+            delivery: slack
+            events: []
+        limits:
+          eventsPerHour: 30
+          eventsPerDay: 720
+    EventWakeUpCheckPageExample:
+      summary: A complaint that woke the Bot and a newsletter that didn't.
+      value:
+        checks:
+          - id: 0f1e2d3c-4b5a-4968-8776-655443322110
+            checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+            botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            eventWakeUpId: 6a1f0c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b
+            source: app
+            app: gmail
+            eventType: GMAIL_NEW_GMAIL_MESSAGE
+            summary: 'From Dana Lee: My order arrived broken'
+            outcome: woken
+            reason: A customer says their order arrived broken.
+            runId: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f
+            looks: 1
+            receivedAt: '2026-12-09T16:12:00Z'
+          - id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+            checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+            botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            eventWakeUpId: 6a1f0c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b
+            source: app
+            app: gmail
+            eventType: GMAIL_NEW_GMAIL_MESSAGE
+            summary: 'From Weekly Digest: This week in design'
+            outcome: not_woken
+            reason: A newsletter, not a customer complaint.
+            runId: null
+            looks: 0
+            receivedAt: '2026-12-09T15:40:00Z'
+        nextCursor: null

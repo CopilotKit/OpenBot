@@ -97,6 +97,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then.",
       ),
+    eventWakeUps: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an event from an app can wake a Bot's check-in (createEventWakeUp and the rest of the Event wake-ups tag). Absent from a server older than it, where a check-in only looks on its schedule and an app offers no event wake-ups.",
+      ),
     auditSearch: zod
       .boolean()
       .optional()

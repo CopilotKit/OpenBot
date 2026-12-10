@@ -200,6 +200,7 @@ tags:
   - { name: Chief of Staff, description: "A person's Chief of Staff: one Bot of their own that looks across the Bots they use and brings them what matters. Which Bots it covers, whether each reports to it or reaches the person directly, its instructions and their history, and what it closed. Each person's is theirs alone." }
   - { name: Token usage, description: "How many tokens the organization's model calls used, by person, team, Bot or model, over days, weeks or months, and the same as a CSV file. Counts only, never what was written or answered. An administrator reads everybody's; anybody else reads their own." }
   - { name: Imports, description: "Bringing a person's history in from another assistant, such as ChatGPT, Claude or Grok: uploading what they exported there, importing it, and reading what came in. Importing again later adds what is new and updates what changed, and nothing is ever made twice. No sign-in, key or password ever comes across." }
+  - { name: Event wake-ups, description: "Events from an app that wake a Bot's check-in, not only its clock: an email, a Slack message, a pull request. Each may carry a condition in plain words, checked by a small model call on the one event before any look, so an event that doesn't match costs no look. Events close together wake one look, and each person is held to 30 events an hour and 720 a day." }
   - { name: Enterprise history sync, description: "An organization's Claude Enterprise or ChatGPT Enterprise conversations brought into OpenBot and kept in step every hour, read with an admin's compliance key. Each member's history goes to the person with the same verified email; projects become Bots. Only an admin connects, pauses or disconnects one, and the key never comes back out." }
 paths:
   /api/v2/organizations/{organizationId}/reactions: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reactions' }
@@ -706,6 +707,11 @@ paths:
   /api/v2/organizations/{organizationId}/tasks/{taskId}/keep-open: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1tasks~1{taskId}~1keep-open' }
   /api/v2/organizations/{organizationId}/people/{personId}/morning-brief: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1morning-brief' }
   /api/v2/organizations/{organizationId}/people/{personId}/morning-briefs/{morningBriefId}: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1morning-briefs~1{morningBriefId}' }
+  /api/v2/organizations/{organizationId}/check-ins/{checkInId}/event-wake-ups: { $ref: './proactivity-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1check-ins~1{checkInId}~1event-wake-ups' }
+  /api/v2/organizations/{organizationId}/check-ins/{checkInId}/event-wake-ups/{eventWakeUpId}: { $ref: './proactivity-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1check-ins~1{checkInId}~1event-wake-ups~1{eventWakeUpId}' }
+  /api/v2/organizations/{organizationId}/check-ins/{checkInId}/event-wake-up-test: { $ref: './proactivity-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1check-ins~1{checkInId}~1event-wake-up-test' }
+  /api/v2/organizations/{organizationId}/event-wake-up-sources: { $ref: './proactivity-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1event-wake-up-sources' }
+  /api/v2/organizations/{organizationId}/event-wake-up-checks: { $ref: './proactivity-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1event-wake-up-checks' }
 components:
   securitySchemes:
     webSession:
