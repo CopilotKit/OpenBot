@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { managePaths } from "@/lib/manage-paths";
 import type { AppSetup } from "@/lib/api/generated/model";
+import { managePaths } from "@/lib/manage-paths";
 import {
   brokeredConnectionDescription,
   brokeredDisconnectNote,

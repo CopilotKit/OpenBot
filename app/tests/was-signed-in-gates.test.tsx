@@ -20,8 +20,8 @@ import {
 import { cleanup, render } from "@testing-library/react";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { signOutMutationOptions } from "@/lib/auth/mutations";
 import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
+import { signOutMutationOptions } from "@/lib/auth/mutations";
 import {
   forgetSignedIn,
   rememberSignedIn,

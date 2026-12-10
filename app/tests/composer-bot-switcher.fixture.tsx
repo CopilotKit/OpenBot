@@ -1,16 +1,16 @@
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { IconArrowUp, IconPlus } from "@/components/icons";
 import { BotSwitcher } from "@/components/channels/composer/bot-switcher";
 import { MESSAGE_BOX_FRAME } from "@/components/channels/composer/frame";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
+import { IconArrowUp, IconPlus } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { channelKeys } from "@/lib/channels/queries";
 import type { ModelPick } from "@/lib/models/effort";
 import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type { ModelCatalogue } from "@/lib/models/queries";
-import { channelKeys } from "@/lib/channels/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { answerBotsList } from "./bots-api";

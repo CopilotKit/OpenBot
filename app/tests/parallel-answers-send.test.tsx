@@ -18,13 +18,13 @@ import { queryClient } from "@/query-client";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
+import { botComponentsPath, botComponentsResponse } from "./components-api";
 import {
   ANSWERED_EARLY,
   answerOf,
   LOOKUPS,
   lookupsStored,
 } from "./parallel-lookups.fixture";
-import { botComponentsPath, botComponentsResponse } from "./components-api";
 
 /*
  * A message sent from a conversation that missed the end of a step of parallel lookups carries the

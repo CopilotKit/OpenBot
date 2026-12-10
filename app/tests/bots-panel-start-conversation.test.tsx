@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { windowServerKeepsSurfaces } from "../../tests/support/macos-webkit";
 import { personBody } from "./accounts-api";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -211,7 +212,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The app opened on the Bots page, its panel beside it; in a narrow window, the sheet opened. */
 async function open(

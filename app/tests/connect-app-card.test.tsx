@@ -13,11 +13,11 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { ConnectAppCard } from "@/components/channels/connect-app-card";
-import { configureEmbed, resetEmbedForTests } from "@/lib/embed/config";
-import { resetConsentTabsForTests } from "@/lib/plugins/consent-tab";
 import { CAPABILITIES, CLIENT_NAME } from "@/lib/client";
 import { carryOnMessage } from "@/lib/copilot/carry-on";
 import { ConversationProvider } from "@/lib/copilot/conversation";
+import { configureEmbed, resetEmbedForTests } from "@/lib/embed/config";
+import { resetConsentTabsForTests } from "@/lib/plugins/consent-tab";
 import { queryClient as appQueryClient } from "@/query-client";
 import {
   connectionPage,

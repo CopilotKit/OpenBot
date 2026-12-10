@@ -10,9 +10,9 @@ import {
 import { cleanup, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { authKeys } from "@/lib/auth/queries";
+import { EMBED_SIGNED_OUT } from "@/lib/embed/session";
 import { organizationKeys } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
-import { EMBED_SIGNED_OUT } from "@/lib/embed/session";
 import {
   Route as EmbedRefusedRoute,
   embedRefusedDeps,

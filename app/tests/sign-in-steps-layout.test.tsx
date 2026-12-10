@@ -8,6 +8,7 @@ import {
   packageDir,
   stylesheet,
 } from "./artifacts-screens.harness";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -68,7 +69,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function style(page: Page) {
   const classes = await page.evaluate(() =>

@@ -41,6 +41,7 @@ import { refreshTaskCards } from "@/lib/channels/use-channel-events";
 import { applyHint } from "@/lib/live/apply-hints";
 import { inAppPath, markdownComponents } from "@/lib/markdown";
 import { queryClient } from "@/query-client";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -191,7 +192,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function draw(children: ReactNode, client?: QueryClient) {
   const rootRoute = createRootRoute({

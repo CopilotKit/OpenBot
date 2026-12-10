@@ -19,7 +19,7 @@ import {
 } from "@/lib/embed/session";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
-import { authedGuardDeps, Route as AuthedRoute } from "@/routes/_authed";
+import { Route as AuthedRoute, authedGuardDeps } from "@/routes/_authed";
 import { nativeFetch, pageFetch } from "./page-fetch";
 import { settleReactWork } from "./settle-react-work";
 

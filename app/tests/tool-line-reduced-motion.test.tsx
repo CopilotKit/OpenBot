@@ -4,6 +4,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ProgressRow } from "../src/components/channels/progress-row";
 import { ToolLine } from "../src/components/channels/tool-line";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -93,7 +94,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,

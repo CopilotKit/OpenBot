@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BreadthNote } from "@/components/plugins/broker-directory";
-import { consentBreadth } from "@/lib/plugins/enablement-notes";
 import type { DirectoryApp } from "@/lib/apps/queries";
+import { consentBreadth } from "@/lib/plugins/enablement-notes";
 import fixture from "./fixtures/arcade-catalogue.json";
 
 /**

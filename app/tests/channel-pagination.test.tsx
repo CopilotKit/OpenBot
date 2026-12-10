@@ -29,12 +29,12 @@ import { agentKeys } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { browserKeys } from "@/lib/browser/queries";
-import { tasksListKeys } from "@/lib/tasks-list/queries";
 import { type ChannelSummary, channelKeys } from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { organizationKeys } from "@/lib/organizations/queries";
 import { CONVERSATION_VIEW_STORAGE_KEY } from "@/lib/settings/conversation-view";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
+import { tasksListKeys } from "@/lib/tasks-list/queries";
 import {
   CONVERSATIONS_PATH,
   conversationPage,

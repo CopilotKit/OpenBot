@@ -11,9 +11,9 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { Composer } from "@/components/channels/composer/composer";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import type { DesktopSpeechEvent } from "@/lib/desktop/speech";
 import { liveDictationSource, liveProblem } from "@/lib/dictation/live";
 import * as recording from "@/lib/dictation/recording";
-import type { DesktopSpeechEvent } from "@/lib/desktop/speech";
 import { queryClient } from "@/query-client";
 import { installChrome } from "./browser-narration.fixture";
 import {

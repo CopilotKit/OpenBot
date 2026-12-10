@@ -36,6 +36,7 @@ import {
 } from "@/lib/api/generated/people/people.zod";
 import { personBody } from "./accounts-api";
 import { type AppsFixture, answerAppsApi, appBody } from "./apps-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { connectionBody } from "./connections-api";
 import {
   MEMBERS_PATH,
@@ -881,7 +882,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The page at `path`, its server answering from `server`. */
 async function open(

@@ -19,8 +19,8 @@ import {
   within,
 } from "@testing-library/react";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
-import { botPath } from "./bots-api";
 import { Route as BotRoute } from "@/routes/_authed/_app/bot";
+import { botPath } from "./bots-api";
 
 let originalRect: typeof HTMLElement.prototype.getBoundingClientRect;
 beforeAll(() => {

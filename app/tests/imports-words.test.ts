@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { AssistantImport, ImportSummary } from "@/lib/api/generated/model";
 import { reminderSaid } from "@/components/imports/import-reminder";
+import type { AssistantImport, ImportSummary } from "@/lib/api/generated/model";
 import { partsToSend, unfinishedImportOf } from "@/lib/imports/upload";
 import {
   countSaid,

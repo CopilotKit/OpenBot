@@ -18,6 +18,7 @@ import { resetsWhen } from "@/components/channels/generated-image-card";
 import { attachmentAddress } from "@/lib/channels/attachments";
 import { GenerateImageTool } from "@/lib/copilot/generate-image-tool";
 import { readableTurns } from "@/lib/copilot/thread-messages";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -56,7 +57,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 const made = (extra: object = {}) => ({
   ok: true,

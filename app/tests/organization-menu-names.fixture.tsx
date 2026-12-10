@@ -1,4 +1,3 @@
-import { IconLogout, IconSettings } from "@/components/icons";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -14,6 +13,7 @@ import {
   accountMenuItemClassName,
 } from "@/components/app-sidebar/account-label";
 import { HelpMenu } from "@/components/app-sidebar/help-menu";
+import { IconLogout, IconSettings } from "@/components/icons";
 import { Strip } from "@/components/layout/strip";
 import { OrganizationMenuItems } from "@/components/organizations/organization-menu";
 import {

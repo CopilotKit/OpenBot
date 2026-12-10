@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import { EXAMPLE_SHEET } from "@openbot/shared/artifacts/examples";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { EXAMPLE_SHEET } from "@openbot/shared/artifacts/examples";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { SheetView } from "@/components/artifacts/kinds/sheet";
 import { settleReactWork } from "./settle-react-work";

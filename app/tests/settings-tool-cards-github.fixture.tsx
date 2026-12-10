@@ -18,8 +18,8 @@ import { SidebarInset } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
-import { CALLS, type Call } from "./settings-tool-cards-github.calls";
 import { CALLS as AUTHORING } from "./settings-tool-cards-authoring.calls";
+import { CALLS, type Call } from "./settings-tool-cards-github.calls";
 
 /**
  * The GitHub code tools' cards (`get_code_from_github`, `save_code_to_github`) in a real

@@ -13,6 +13,7 @@ import {
   THEMES,
   type Theme,
 } from "./artifacts-screens.harness";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -72,7 +73,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(view: View, theme: Theme, width: number): Promise<Page> {
   if (!browser) throw new Error("no browser");

@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { IconBolt, IconMessages } from "@/components/icons";
 import { cleanup, render, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { IconBolt, IconMessages } from "@/components/icons";
 import { SectionPanel } from "@/components/layout/section-panel";
 import { Strip, StripItem } from "@/components/layout/strip";
 import { SidebarProvider } from "@/components/ui/sidebar";

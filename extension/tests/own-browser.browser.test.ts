@@ -25,6 +25,7 @@ import {
   TakeRecorderBrowserTaskQueryParams,
   TakeRecorderBrowserTaskResponse,
 } from "../../app/src/lib/api/generated/recorder/recorder.zod";
+import { BROWSER_TEARDOWN_MS } from "../../app/tests/browser-teardown";
 import { buildExtension } from "../scripts/build";
 import type {
   RecorderBrowserTask,
@@ -290,7 +291,7 @@ describe.skipIf(!asked)(
       openbot?.server.stop(true);
       site?.server.stop(true);
       if (dist) rmSync(dist, { recursive: true, force: true });
-    });
+    }, BROWSER_TEARDOWN_MS);
 
     test("reads a page only this browser's sign-in can see, after the person allows it, and stops when they press Stop", async () => {
       openbot = fakeOpenBot();

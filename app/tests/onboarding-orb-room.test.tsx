@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { compile } from "tailwindcss";
 import { useNameStep } from "../src/components/onboarding/name-step";
 import { OnboardingWizard } from "../src/components/onboarding/onboarding-wizard";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 
 /**
  * The name step's orb, glow and all, is drawn whole: never cut by the bar of steps above it.
@@ -86,7 +87,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Box = { top: number; right: number; bottom: number; left: number };
 

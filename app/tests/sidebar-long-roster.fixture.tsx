@@ -1,4 +1,3 @@
-import { IconMessages, IconRobot } from "@/components/icons";
 import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
@@ -8,6 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { ConversationsPanel } from "@/components/app-sidebar/conversations-panel";
+import { IconMessages, IconRobot } from "@/components/icons";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { Strip, StripItem } from "@/components/layout/strip";
 import {

@@ -12,6 +12,7 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -1054,7 +1055,7 @@ afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   for (const launched of servers.values()) await launched.close();
   server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /**
  * The resident memory of the largest renderer under a browser, in bytes, read from the operating
