@@ -86,8 +86,13 @@ const INSTALL_STEP =
   "Run this command where kubectl reaches OpenBot's cluster. It holds nothing secret. This page updates itself when the agent reports in.";
 /** Where OpenBot's chart installs the agent and the last try failed: it tries again by itself. */
 const TRIES_AGAIN = "OpenBot tries again every hour. Connect to try now.";
-/** The code is approved, and the agent OpenBot's chart installed is collecting its certificate. */
-const CONNECTING =
+/**
+ * The agent OpenBot's chart installed is collecting its certificate. A server that connects by its
+ * licence alone (before every connection needed an admin's approval) comes here with no code, so
+ * the line says the code is approved only when this page showed one waiting first.
+ */
+const CONNECTING = "OpenBot is connecting. This page updates itself.";
+const CONNECTING_APPROVED =
   "The code is approved, and OpenBot is connecting. This page updates itself.";
 const TURNED_OFF =
   "Managed updates are off, so OpenBot doesn't connect by itself. Connect to turn them back on.";
@@ -121,6 +126,20 @@ export function ManagementPage() {
   const failure = start.error ?? cancel.error;
   // Disconnect, and Stop once the code is approved or while connecting by itself, all ask first.
   const [confirming, setConfirming] = useState<Confirming | null>(null);
+  // Whether this connection went through a code: the page showed one waiting for approval. Only
+  // then does Connecting say the code is approved. Forgotten once nothing is under way, so a later
+  // Connect that goes straight to connecting doesn't claim a code.
+  const state = management.data?.applies
+    ? management.data.status.state
+    : undefined;
+  const [codeShown, setCodeShown] = useState(false);
+  const shown =
+    state === "waiting-for-approval"
+      ? true
+      : state === "connecting" || state === "waiting-for-agent"
+        ? codeShown
+        : false;
+  if (shown !== codeShown) setCodeShown(shown);
 
   // Where the server would answer 404 (the personal edition, OpenBot Cloud, another organization):
   // said without asking it.
@@ -208,7 +227,10 @@ export function ManagementPage() {
           icon={IconCloudCog}
           title="Connecting"
         >
-          {CONSENT} {WINDOW_AGREED} {CONNECTING}
+          {CONSENT} {WINDOW_AGREED}{" "}
+          <span data-management-connecting={codeShown ? "code-approved" : ""}>
+            {codeShown ? CONNECTING_APPROVED : CONNECTING}
+          </span>
         </PageEmpty>
       ) : status.state === "opted-out" ? (
         <PageEmpty
