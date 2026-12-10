@@ -1931,8 +1931,12 @@ export function SubtaskRows({
   );
 }
 
-/** What a line whose steps are all answered says while the Bot works out its next move. */
-export type Waiting = "thinking" | "reconnecting";
+/**
+ * What a line whose steps are all answered says while the Bot works out its next move: "Thinking",
+ * or, while it waits to ask its model again, the retry countdown ("Retrying in 8s · attempt 2/10",
+ * `retryingLine`). The words themselves, so a row redraws only when they change.
+ */
+export type Waiting = string;
 
 /** The same, for a lone call's own line (`ServerToolLine`), which its row draws through a card's path. */
 export const LineWaiting = createContext<Waiting | undefined>(undefined);
@@ -1952,7 +1956,7 @@ export function ToolActivity({
   recovered?: ReadonlySet<string>;
   /**
    * Every step has its answer and the Bot is working out its next move: the line says "Thinking"
-   * (or "Reconnecting…"), shimmering, its icons kept, in place of a line of its own under it.
+   * (or counts down a retry), shimmering, its icons kept, in place of a line of its own under it.
    */
   thinking?: Waiting;
 }) {
@@ -2057,19 +2061,17 @@ export function ToolActivity({
           live.length && !appsOnly ? <WorkingNow steps={live} /> : undefined
         }
         label={
-          thinking === "reconnecting"
-            ? "Reconnecting…"
-            : thinking
-              ? "Thinking"
-              : running && working
-                ? working === 1
-                  ? "Working on a subtask…"
-                  : `Working on ${working} subtasks…`
-                : running && appsOnly
-                  ? using
-                  : running && current
-                    ? `${current.label}…`
-                    : summarise(steps)
+          thinking
+            ? thinking
+            : running && working
+              ? working === 1
+                ? "Working on a subtask…"
+                : `Working on ${working} subtasks…`
+              : running && appsOnly
+                ? using
+                : running && current
+                  ? `${current.label}…`
+                  : summarise(steps)
         }
         detail={asides.length ? asides.join(" · ") : undefined}
         running={running || thinking !== undefined}

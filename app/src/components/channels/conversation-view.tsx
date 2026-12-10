@@ -51,6 +51,7 @@ import {
   onTurnFinishedAway,
   turnsGoingAway,
 } from "@/lib/channels/turns-finished-away";
+import type { Retrying } from "@/lib/copilot/reconnecting";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import type { Failure } from "@/lib/load-failure";
 import { useNotificationPermission } from "@/lib/notifications/permission";
@@ -85,7 +86,7 @@ export function ConversationView({
   stoppedDismissed,
   onDismissStopped,
   working,
-  reconnecting = false,
+  reconnecting = null,
   stoppable,
   queueWhileBusy = false,
   queueKey,
@@ -170,8 +171,8 @@ export function ConversationView({
   onDismissStopped?: () => void;
   /** Work the conversation waits on that is not this tab's run. Drawn at the end of the transcript. */
   working?: ReactNode;
-  /** The Bot is waiting to reconnect to its model; see the transcript's `reconnecting`. */
-  reconnecting?: boolean;
+  /** The Bot is waiting to ask its model again; see the transcript's `reconnecting`. */
+  reconnecting?: Retrying | null;
   /**
    * There is a run for Stop to abort, which is a narrower fact than `pending` and is the honest one
    * to draw a Stop button from. Defaults to `pending` for a caller with no gap between the two.

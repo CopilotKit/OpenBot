@@ -1,37 +1,33 @@
 """A model call that fails for a passing reason is asked again, by itself, and the turn carries on.
 
-The same policy as the TypeScript engine (`agent-langgraph-ts/src/retry.ts`), rule for rule, so a
-Bot behaves the same whichever engine runs it.
+THE POLICY IS SHARED, NOT KEPT HERE. Every number and every rule that sorts a failure (how many
+tries, how long between them, which provider answers are temporary and which need the person) comes
+from `shared/model_retry.py`, which reads `shared/model-retry.json`: the same file the built-in
+Bot, the LangGraph TypeScript engine and the model gateway read through `shared/model-retry.ts`,
+held to the same real provider answers (`shared/fixtures/provider-answers.json`). So a Bot behaves
+the same whichever engine runs it, and a change to the policy is one change to that file. Why each
+rule is what it is, with the leaders' published behaviour it follows, is written in model-retry.ts.
 
-WHAT THE LEADERS DO, AND SO WHAT THIS DOES (each read 2026-12-05):
- - Claude Code retries a dropped connection, a server error, an overloaded answer, a request
-   timeout and a passing 429 up to 10 times with exponential backoff before it shows an error; a
-   connection that drops before any part of the answer is complete is asked again and the turn
-   continues; a stalled stream is aborted and asked again at most once; a gateway's spend-limit 429
-   "isn't a throttle" (https://code.claude.com/docs/en/errors). Ten by default
-   (`CLAUDE_CODE_MAX_RETRIES`, https://code.claude.com/docs/en/env-vars), from 500 ms and at most
-   32 s apart. So `RETRIES`, `STALL_RETRIES`, `FIRST_WAIT_MS`, `LONGEST_WAIT_MS`.
- - Anthropic's and OpenAI's own SDKs retry 408, 409, 429 and every 5xx and nothing else, read the
-   wait the provider asked for from `retry-after-ms` and then `retry-after` (seconds or an HTTP
-   date), and keep to `x-should-retry` when it says false
-   (https://raw.githubusercontent.com/anthropics/anthropic-sdk-python/main/src/anthropic/_base_client.py,
-   https://raw.githubusercontent.com/openai/openai-python/main/src/openai/_base_client.py). Their
-   jitter takes off up to a quarter; this one moves a quarter either way, as the TypeScript engine.
- - Portkey's gateway honours a Retry-After only up to 60 seconds; a longer one fails the request at
-   once (https://portkey.ai/docs/product/ai-gateway/automatic-retries). So a provider asking for
-   longer than `LONGEST_ASKED_WAIT_MS` is told to the person, not waited out.
- - A 429 is retried only when it is a passing throttle (`THROTTLE_RETRIES`). Out of credit, a quota
-   or a spend limit (OpenAI's `insufficient_quota`, a billing or credit message) is said at once, as
-   is a bad key (401, 403) and any other 4xx.
- - Anthropic's recovery for a stream interrupted part way: keep what was received and ask again with
-   a user message that says the response was interrupted and to continue from where it left off.
-   "Tool use and thinking blocks cannot be partially recovered"
-   (https://platform.claude.com/docs/en/build-with-claude/streaming, "Error recovery"). So a step
-   whose answer broke after it began to speak is asked again with its words so far and `CONTINUE`;
-   the words stay on the person's screen, under the same message, and the step's message holds them
-   followed by what the next try said. A call the broken try was still writing is closed on the
-   stream (`ToolAwareAgent`), never run, and the step is asked again for it: a call only runs once
-   its step is whole, so none is ever run twice.
+In short, Claude Code's numbers (https://code.claude.com/docs/en/errors): a dropped connection, a
+server error, an overload and a passing 429 throttle are asked again up to 10 times, from 500 ms
+doubling to 32 s apart with a quarter's jitter either way, or after the wait the provider asked for
+(`retry-after-ms`, `retry-after`, or Google's `retryDelay` and "Please retry in 10.2s" in its body).
+A stalled stream, or a request that got no answer in the client's time, is asked again once; a
+connection that never opened, twice. Out of credit, a spend limit, a daily quota, a bad key and any
+other 4xx are said at once, as is `x-should-retry: false`. A run somebody watches waits out a wait
+the provider asks for of up to a minute; an unattended run (a routine, a task, a check-in: the server
+sends `openbotUnattended`) waits out one of up to five minutes. Longer is told to the person.
+
+THIS MODULE is the engine's part: asking a LangChain model again, telling the person meanwhile, and
+carrying on an answer that broke part way. Anthropic's recovery for a stream interrupted part way:
+keep what was received and ask again with a user message that says the response was interrupted and
+to continue from where it left off. "Tool use and thinking blocks cannot be partially recovered"
+(https://platform.claude.com/docs/en/build-with-claude/streaming, "Error recovery"). So a step whose
+answer broke after it began to speak is asked again with its words so far and `CONTINUE`; the words
+stay on the person's screen, under the same message, and the step's message holds them followed by
+what the next try said. A call the broken try was still writing is closed on the stream
+(`ToolAwareAgent`), never run, and the step is asked again for it: a call only runs once its step is
+whole, so none is ever run twice.
 
 ONE OWNER OF RETRIES. The provider SDKs' own retries are switched off where the client is built
 (`main._retries`), so a failure is asked again here and nowhere else: ten tries, not ten times three.
@@ -46,34 +42,32 @@ when the tries are used up does the run end with its RUN_ERROR, as before.
 from __future__ import annotations
 
 import asyncio
-import errno
 import json
 import logging
-import math
-import random
-import re
-import socket
-import time
-from dataclasses import dataclass
-from email.utils import parsedate_to_datetime
-from typing import Callable
+import sys
+from pathlib import Path
+
+# `shared/` sits beside this engine's directory in the repository, and at /shared in the image.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from model_retry import (  # noqa: E402,F401  (the policy, re-exported for this engine's callers)
+    RETRIES,
+    RETRY_POLICY,
+    Next,
+    Passing,
+    Retries,
+    SortedAnswer,
+    asked_wait_ms,
+    links,
+    passing_failure,
+    quota_of,
+    sort_model_failure,
+    sort_provider_answer,
+    status_of,
+    tries_for,
+    use_retry_timing,
+)
 
 logger = logging.getLogger(__name__)
-
-# How many times a failed call is asked again, at most: Claude Code's ten.
-RETRIES = 10
-# A stream that went silent until OpenBot's gateway gave up on it: asked again once.
-STALL_RETRIES = 1
-# A passing 429: asked again at most this many times, each after the wait the provider asked.
-THROTTLE_RETRIES = 3
-# A connection that never opened (refused, no answer to connect): asked again twice, as the SDKs do.
-UNREACHED_RETRIES = 2
-# The first wait, then doubled each time: Claude Code's 500 ms.
-FIRST_WAIT_MS = 500
-# The longest wait between two tries: Claude Code's 32 s.
-LONGEST_WAIT_MS = 32_000
-# A provider asking for a longer wait than this is told to the person, not waited out.
-LONGEST_ASKED_WAIT_MS = 60_000
 
 # The AG-UI CUSTOM event a run sends while it waits to ask its model again.
 RECONNECTING = "openbot.reconnecting"
@@ -86,291 +80,6 @@ CONTINUE = (
     "Your previous response was interrupted by a dropped connection right after the words above. "
     "Continue from exactly where it left off. Do not repeat anything you already said."
 )
-
-# OpenBot's gateway giving up on a provider that went silent.
-SILENT = re.compile(
-    r"openbot_model_silent|sent nothing for [\d.]+ seconds?, so OpenBot stopped waiting",
-    re.IGNORECASE,
-)
-
-# Words that say the money or the quota ran out: never a passing 429. The same as retry.ts.
-SPENT = re.compile(
-    r"no credits remaining|credit[_ ]balance|insufficient[_ ]quota|used all available credits"
-    r"|spending limit|spend limit|exceeded your current quota|usage limits?"
-    r"|purchase (more )?credits|out of usage|billing",
-    re.IGNORECASE,
-)
-
-# A connection that broke once the answer had begun, by the class httpx, httpcore and the SDKs
-# raise (the same names in `httpx`, `httpx2` and `httpcore`).
-_BROKEN_CLASSES = frozenset(
-    {"ReadError", "WriteError", "RemoteProtocolError", "ReadTimeout", "WriteTimeout", "PoolTimeout"}
-)
-# A connection that never opened.
-_UNREACHED_CLASSES = frozenset({"ConnectError", "ConnectTimeout"})
-# The SDKs' own connection errors (OpenAI's and Anthropic's), which wrap one of the above.
-_SDK_CONNECTION_CLASSES = frozenset({"APIConnectionError", "APITimeoutError"})
-_BROKEN_WORDS = re.compile(
-    r"^connection error\.?$|peer closed connection|reset by peer|incomplete chunked read"
-    r"|server disconnected|^request timed out\.?$",
-    re.IGNORECASE,
-)
-
-
-@dataclass(frozen=True)
-class Passing:
-    """A failure worth asking again for: its kind, and the wait the provider asked for, if any."""
-
-    kind: str  # "dropped" | "unreached" | "stalled" | "server" | "throttled"
-    asked_ms: int | None = None
-
-
-@dataclass(frozen=True)
-class Next:
-    """The wait before the next try, and which try of its kind it is."""
-
-    wait_ms: int
-    attempt: int
-    attempts: int
-
-
-def links(error: BaseException) -> list[BaseException]:
-    """The error and every error it was raised from or while handling."""
-    seen: set[int] = set()
-    out: list[BaseException] = []
-    current: BaseException | None = error
-    while current is not None and id(current) not in seen:
-        seen.add(id(current))
-        out.append(current)
-        cause = current.__cause__
-        if cause is None and not current.__suppress_context__:
-            cause = current.__context__
-        current = cause
-    return out
-
-
-def _attribute(value, name):
-    """An attribute, or None: httpx raises RuntimeError for an error's missing request."""
-    try:
-        return getattr(value, name, None)
-    except RuntimeError:
-        return None
-
-
-def status_of(link: BaseException) -> int | None:
-    """The HTTP error status a provider answered with, as each SDK keeps it."""
-    response = _attribute(link, "response")
-    for value in (
-        _attribute(link, "status_code"),  # OpenAI, Anthropic
-        _attribute(link, "code"),  # Google's `APIError`; OpenAI's `code` is a string
-        _attribute(response, "status_code"),
-    ):
-        if isinstance(value, int) and not isinstance(value, bool) and 400 <= value <= 599:
-            return value
-    return None
-
-
-def _headers(link: BaseException):
-    return _attribute(_attribute(link, "response"), "headers")
-
-
-def _header(headers, name: str) -> str | None:
-    if headers is None:
-        return None
-    try:
-        value = headers.get(name)
-    except (AttributeError, TypeError):
-        return None
-    return value.strip() if isinstance(value, str) and value.strip() else None
-
-
-def asked_wait_ms(error: BaseException, now: Callable[[], float] = time.time) -> int | None:
-    """How long the provider asked to wait (`retry-after-ms`, then `retry-after` as seconds or an
-    HTTP date), on the error or anything it wraps."""
-    for link in links(error):
-        headers = _headers(link)
-        finer = _header(headers, "retry-after-ms")
-        if finer is not None:
-            try:
-                value = float(finer)
-            except ValueError:
-                value = math.nan
-            if math.isfinite(value) and value >= 0:
-                return math.ceil(value)
-        asked = _header(headers, "retry-after")
-        if asked is None:
-            continue
-        if re.fullmatch(r"\d+(?:\.\d+)?", asked):
-            return math.ceil(float(asked) * 1000)
-        try:
-            at = parsedate_to_datetime(asked).timestamp()
-        except (TypeError, ValueError, IndexError):
-            continue
-        return max(0, math.ceil((at - now()) * 1000))
-    return None
-
-
-def _told_not_to(error: BaseException) -> bool:
-    """Whether whoever answered said not to ask again (`x-should-retry: false`)."""
-    return any(_header(_headers(link), "x-should-retry") == "false" for link in links(error))
-
-
-def _said(link: BaseException) -> str:
-    """Everything an error says about itself: its message and its body."""
-    parts = [str(link)]
-    for name in ("body", "details", "message"):
-        value = _attribute(link, name)
-        if isinstance(value, str):
-            parts.append(value)
-        elif isinstance(value, (dict, list)):
-            try:
-                parts.append(json.dumps(value))
-            except (TypeError, ValueError):
-                pass
-    return " ".join(parts)
-
-
-def _kinds(link: BaseException) -> str:
-    """The kinds a provider's error names: Anthropic's `type`, OpenAI's `type` and `code`, Google's
-    `status`."""
-    body = _attribute(link, "body")
-    if not isinstance(body, dict):
-        body = _attribute(link, "details")
-    body = body if isinstance(body, dict) else {}
-    nested = body.get("error") if isinstance(body.get("error"), dict) else {}
-    values = [
-        body.get("type"),
-        body.get("code"),
-        nested.get("type"),
-        nested.get("code"),
-        nested.get("status"),
-        _attribute(link, "type"),
-        _attribute(link, "code"),
-        _attribute(link, "status"),
-    ]
-    return " ".join(value for value in values if isinstance(value, str)).lower()
-
-
-def _class_names(link: BaseException) -> set[str]:
-    return {cls.__name__ for cls in type(link).__mro__}
-
-
-def passing_failure(error: BaseException) -> Passing | None:
-    """The passing failure a model call ended with, or None when asking again would not help: a
-    key, a quota, out of credit, a request the provider could not take, an address that does not
-    exist."""
-    chain = links(error)
-    text = " ".join(_said(link) for link in chain)
-    if SILENT.search(text):
-        return Passing("stalled")
-    for link in chain:
-        status = status_of(link)
-        if status is None:
-            continue
-        if _told_not_to(error):
-            return None
-        if status == 429:
-            if SPENT.search(text) or re.search(r"insufficient_quota|billing", _kinds(link)):
-                return None
-            return Passing("throttled", asked_wait_ms(error))
-        # 408 a request timeout, 409 a lock the provider said to retry, 5xx and 529 overloaded.
-        if status in (408, 409) or status >= 500:
-            return Passing("server", asked_wait_ms(error))
-        return None
-    # A provider's error part way through a stream that began with a 200 has no status: its kind
-    # says (Anthropic's `overloaded_error` event, OpenAI's `server_error`).
-    for link in chain:
-        kind = _kinds(link)
-        if not kind:
-            continue
-        if re.search(r"rate_limit|too_many_requests", kind) and not SPENT.search(text):
-            return Passing("throttled")
-        if re.search(r"overloaded|server_error|api_error|internal|unavailable|timeout", kind):
-            return Passing("server")
-        if "error" in kind:
-            return None
-    # A name that does not resolve is a wrong address, not a passing failure; a resolver that could
-    # not answer for now (EAI_AGAIN) is.
-    for link in chain:
-        if isinstance(link, socket.gaierror):
-            return Passing("unreached") if link.errno == socket.EAI_AGAIN else None
-    for link in chain:
-        names = _class_names(link)
-        if names & _UNREACHED_CLASSES or isinstance(link, ConnectionRefusedError):
-            return Passing("unreached")
-        if names & _BROKEN_CLASSES or isinstance(
-            link, (ConnectionResetError, BrokenPipeError, ConnectionAbortedError, TimeoutError)
-        ):
-            return Passing("dropped")
-        if isinstance(link, OSError) and link.errno in (errno.EHOSTUNREACH, errno.ENETUNREACH):
-            return Passing("unreached")
-    for link in chain:
-        if _class_names(link) & _SDK_CONNECTION_CLASSES:
-            return Passing("dropped")
-        if _BROKEN_WORDS.search(str(link).strip()):
-            return Passing("dropped")
-    return None
-
-
-def tries_for(kind: str) -> int:
-    """How many tries each kind of failure gets, at most."""
-    if kind == "stalled":
-        return STALL_RETRIES
-    if kind == "throttled":
-        return THROTTLE_RETRIES
-    if kind == "unreached":
-        return UNREACHED_RETRIES
-    return RETRIES
-
-
-_timing = {"first_wait_ms": FIRST_WAIT_MS, "longest_wait_ms": LONGEST_WAIT_MS}
-
-
-def use_retry_timing(*, first_wait_ms: int | None = None, longest_wait_ms: int | None = None):
-    """Sets how long a step waits between tries, and returns what puts it back. Tests only, so a
-    test of ten tries does not wait two minutes; the default is Claude Code's."""
-    before = dict(_timing)
-    if first_wait_ms is not None:
-        _timing["first_wait_ms"] = first_wait_ms
-    if longest_wait_ms is not None:
-        _timing["longest_wait_ms"] = longest_wait_ms
-
-    def restore():
-        _timing.clear()
-        _timing.update(before)
-
-    return restore
-
-
-class Retries:
-    """One step's tries: how many it has made, and how long to wait before the next one, if any."""
-
-    def __init__(self, random_number: Callable[[], float] = random.random):
-        self.count = 0
-        self._by_kind: dict[str, int] = {}
-        self._random = random_number
-
-    def next(self, failure: Passing) -> Next | None:
-        """The wait before the next try of a call that failed this way, or None when it has had its
-        tries: the kind's own number of them, and never more than `RETRIES` in all."""
-        of_kind = self._by_kind.get(failure.kind, 0)
-        attempts = tries_for(failure.kind)
-        if of_kind >= attempts or self.count >= RETRIES:
-            return None
-        if failure.asked_ms is not None and failure.asked_ms > LONGEST_ASKED_WAIT_MS:
-            return None
-        self._by_kind[failure.kind] = of_kind + 1
-        self.count += 1
-        backoff = min(
-            _timing["longest_wait_ms"], _timing["first_wait_ms"] * 2 ** (self.count - 1)
-        )
-        # A quarter either way, so a fleet that broke together does not ask again together.
-        jittered = round(backoff * (0.75 + self._random() * 0.5))
-        return Next(
-            wait_ms=failure.asked_ms if failure.asked_ms is not None else jittered,
-            attempt=of_kind + 1,
-            attempts=attempts,
-        )
 
 
 # Blocks a provider puts first in an answer, which a carried-on step's earlier words go after.
@@ -455,15 +164,24 @@ async def _tell(name: str, value: dict) -> None:
         return
 
 
-async def ask(model, messages, *, retries: bool = True):
-    """One step's model call, asked again for a passing failure, as `retry.ts` does.
+def _run_mode() -> str:
+    """Whether somebody watches this run: "unattended" when the server said nobody does
+    (`openbotUnattended`, read into the run's `RunTools`), "attended" otherwise."""
+    from .tool_runtime import current_tools
+
+    return "unattended" if current_tools().unattended else "attended"
+
+
+async def ask(model, messages, *, retries: bool = True, mode: str | None = None):
+    """One step's model call, asked again for a passing failure, by the shared policy.
 
     `retries` is false for a run the server retries itself (`openbotSendOnce`): asked once.
+    `mode` is "attended" or "unattended"; unset, it is this run's, as the server sent it.
     """
     from langchain_core.messages import AIMessage, HumanMessage
     from langchain_core.runnables.config import ensure_config, merge_configs
 
-    tries = Retries()
+    tries = Retries(mode or _run_mode())
     said = ""
     message_id = None
     while True:
@@ -488,6 +206,7 @@ async def ask(model, messages, *, retries: bool = True):
                                 "type": "model-call-retries-used-up",
                                 "kind": passing.kind,
                                 "retries": tries.count,
+                                "mode": tries.mode,
                             }
                         )
                     )

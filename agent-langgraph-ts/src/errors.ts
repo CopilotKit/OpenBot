@@ -12,6 +12,7 @@
  * `@langchain/google`'s `RequestError` / `AuthError` (`statusCode`, `message` = Google's words).
  * Each is read here by what it carries rather than by class, so a wrapped one reads the same.
  */
+import { quotaOf } from "../../shared/model-retry.ts";
 
 import { MODEL_WINDOW_TOO_SMALL as MODEL_WINDOW_TOO_SMALL_CODE } from "../../shared/context-overflow.ts";
 
@@ -287,9 +288,17 @@ export function categoryFor(
   kind: string,
   words: string,
 ): ErrorCategory {
+  /*
+   * A 429 is out of credit only when OpenBot's one reading of provider answers says so
+   * (`shared/model-retry.ts`): Gemini says "check your plan and billing details" for a per-minute
+   * limit too, which is a throttle, and a daily quota is a limit that resets, not credit.
+   */
+  const limited = status === 429 || /rate_limit|resource_exhausted/.test(kind);
   if (
-    BILLING.test(words) ||
-    /insufficient_quota|billing_error|credit/.test(kind)
+    limited
+      ? quotaOf(words, kind) === "spend"
+      : BILLING.test(words) ||
+        /insufficient_quota|billing_error|credit/.test(kind)
   )
     return "billing_error";
   if (OUTDATED.test(words)) return "outdated_client";

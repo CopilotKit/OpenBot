@@ -323,6 +323,66 @@ test("A passing 429 waits the time the provider asked for, then answers", async 
   );
 });
 
+test("A rate limit that lasts past the old three tries is ridden out, as Claude Code rides it out (ten)", async () => {
+  // Before the one policy, a 429 was asked again three times and the run ended on the fourth.
+  const result = await runOn("openai", (_, index) =>
+    index < 6
+      ? {
+          status: 429,
+          body: {
+            error: {
+              message:
+                "Rate limit reached for gpt-4.1 on tokens per min (TPM).",
+              type: "tokens",
+              code: "rate_limit_exceeded",
+            },
+          },
+        }
+      : { text: "Pineapple." },
+  );
+  finished(result.events);
+  assert.equal(result.requests.length, 7);
+  const waits = custom(result.events, "openbot.reconnecting").map(
+    (event) => event.value as { attempt: number; attempts: number },
+  );
+  assert.deepEqual(
+    waits.map((wait) => `${wait.attempt}/${wait.attempts}`),
+    ["1/10", "2/10", "3/10", "4/10", "5/10", "6/10"],
+  );
+});
+
+test("Gemini's per-minute limit, which says 'billing details', waits the time in its body and answers", async () => {
+  /*
+   * FOUND ON OPENBOT CLOUD, 2026-12-09: Google's OpenAI-compatible endpoint answers a per-minute
+   * limit with "You exceeded your current quota, please check your plan and billing details" and
+   * the wait in its body. Read as out of credit, the run ended and the person was told to add credit.
+   */
+  const started = Date.now();
+  const result = await runOn("openai", (_, index) =>
+    index === 0
+      ? {
+          status: 429,
+          body: [
+            {
+              error: {
+                code: 429,
+                message:
+                  "You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_paid_tier_input_token_count, limit: 2000000, model: gemini-3.8-flash, description: Generate content input tokens per minute limit exceeded on Tier 1.\nPlease retry in 0.3s.",
+                status: "RESOURCE_EXHAUSTED",
+              },
+            },
+          ],
+        }
+      : { text: "Pineapple." },
+  );
+  finished(result.events);
+  assert.equal(result.requests.length, 2);
+  assert.ok(
+    Date.now() - started >= 300,
+    "the wait Google asked for was kept to",
+  );
+});
+
 test("A customer's own quota (a 429 that is not a throttle) is said at once, never asked again", async () => {
   const result = await runOn(
     "openai",
