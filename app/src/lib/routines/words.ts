@@ -1,3 +1,4 @@
+import { sayScheduleIn } from "@openbot/shared/scheduled-time";
 import type { RunStopReason } from "@/lib/api/generated/model";
 import { relativeTime } from "@/lib/relative-time";
 import { STOPPED_STATUS, stoppedLabel } from "@/lib/run-stop";
@@ -19,17 +20,19 @@ export function viewerTimeZone(): string {
 }
 
 /**
- * When a routine starts, as its row says it: the schedule, with its time zone only where it isn't
- * the reader's own. "Weekdays at 09:00" in Madrid, read in Madrid, needs no zone; read in New York
- * it does. The details always name the zone.
+ * When a routine starts, as its row says it: the schedule, on its own clock, with its zone named
+ * only where this device keeps another (shared/scheduled-time.ts, the one rule every scheduled time
+ * follows). "Weekdays at 09:00" in Madrid, read in Madrid, needs no zone; read in New York it is
+ * "Weekdays at 09:00 · Central European Time".
  */
 export function scheduleWords(
   routine: Pick<RoutineRecord, "schedule" | "timezone">,
   localZone: string = viewerTimeZone(),
 ): string {
-  return routine.timezone === localZone
-    ? routine.schedule
-    : `${routine.schedule} · ${routine.timezone}`;
+  return sayScheduleIn(routine.schedule, {
+    zone: routine.timezone,
+    device: localZone,
+  });
 }
 
 /**

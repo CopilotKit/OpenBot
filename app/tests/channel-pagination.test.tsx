@@ -29,6 +29,7 @@ import { agentKeys } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { browserKeys } from "@/lib/browser/queries";
+import { tasksListKeys } from "@/lib/tasks-list/queries";
 import { type ChannelSummary, channelKeys } from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { organizationKeys } from "@/lib/organizations/queries";
@@ -228,6 +229,15 @@ function renderSidebar(
   queryClient.setQueryData(botLifecycleKeys.attention, {
     bots: [],
     lastPingId: null,
+  });
+  // The Chief of Staff's count in the menu reads the Tasks list; answered here, nothing waiting.
+  queryClient.setQueryDefaults(tasksListKeys.list, {
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchInterval: false,
+  });
+  queryClient.setQueryData(tasksListKeys.list, {
+    entries: [],
+    counts: { needsYou: 0, beingHandled: 0, done: 0, now: 0 },
   });
   // The Browser button reads whether there is a browser once; answered here so only channel requests are counted.
   queryClient.setQueryData(browserKeys.state, {

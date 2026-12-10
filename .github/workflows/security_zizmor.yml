@@ -41,6 +41,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
+      actions: write
       contents: read
     steps:
       - name: Checkout
@@ -56,3 +58,6 @@ jobs:
           min-severity: low
           advanced-security: false
           config: .github/zizmor.yml
+      # On a failure, stops the pull request's checks at once (.github/actions/stop-on-failure).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure

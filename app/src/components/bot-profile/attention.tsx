@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { type ComponentProps, useEffect, useRef } from "react";
 import {
   type BotAttention,
   botAttentionQueryOptions,
@@ -199,7 +199,7 @@ export function noticePath(bot: BotAttention): string {
  * Bot. Badges show either way; this is the interruption, and it is opt-in.
  *
  * Check-in items are left to the ping: a Bot's items count rising is not news on its own, because
- * the person hears about items at most once an hour, folded across their Bots.
+ * the ping pushes only what can't wait, and the rest waits for the morning brief.
  */
 function useAttentionNotifications(bots: BotAttention[] | undefined) {
   const seen = useRef<Map<string, number> | null>(null);
@@ -295,6 +295,41 @@ function usePingNotifications(
  * `onIcon` draws it to sit on an icon's corner rather than at the end of a row: the count in a
  * 16px circle that a second digit widens, small enough to leave an 18px icon readable under it.
  */
+/**
+ * A count of what needs the person, as every menu entry and tab draws it: the Bots entry, the Chief of
+ * Staff's entry and its Tasks tab. On an icon (the strip) it sits small on the icon's corner; beside a
+ * label it sits at the row's end, or where `className` puts it.
+ */
+export function NeedsYouCount({
+  count,
+  label,
+  onIcon = false,
+  className,
+  ...rest
+}: {
+  count: number;
+  label: string;
+  onIcon?: boolean;
+  className?: string;
+} & Omit<ComponentProps<"span">, "children" | "role">) {
+  return (
+    <span
+      {...rest}
+      aria-label={label}
+      className={cn(
+        "rounded-full bg-primary font-medium text-primary-foreground tabular-nums",
+        onIcon
+          ? "grid h-4 min-w-4 place-items-center px-1 text-[10px] leading-none"
+          : "ml-auto px-1.5 text-[11px]",
+        className,
+      )}
+      role="img"
+    >
+      {count}
+    </span>
+  );
+}
+
 export function BotsNavBadge({ onIcon = false }: { onIcon?: boolean } = {}) {
   const attention = useQuery(botAttentionQueryOptions());
   const lastPing = useQuery(lastPingQueryOptions());
@@ -304,18 +339,11 @@ export function BotsNavBadge({ onIcon = false }: { onIcon?: boolean } = {}) {
   const waiting = waitingAcross(bots);
   if (waiting > 0) {
     return (
-      <span
-        aria-label={`${waiting} ${waiting === 1 ? "thing needs" : "things need"} you`}
-        className={cn(
-          "rounded-full bg-primary font-medium text-primary-foreground tabular-nums",
-          onIcon
-            ? "grid h-4 min-w-4 place-items-center px-1 text-[10px] leading-none"
-            : "ml-auto px-1.5 text-[11px]",
-        )}
-        role="img"
-      >
-        {waiting}
-      </span>
+      <NeedsYouCount
+        count={waiting}
+        label={`${waiting} ${waiting === 1 ? "thing needs" : "things need"} you`}
+        onIcon={onIcon}
+      />
     );
   }
   if (bots.some((bot) => bot.unread > 0 || bot.items > 0)) {

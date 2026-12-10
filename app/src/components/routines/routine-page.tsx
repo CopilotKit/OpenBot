@@ -1,3 +1,4 @@
+import { scheduleZoneNamed } from "@openbot/shared/scheduled-time";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
@@ -284,8 +285,12 @@ export function RoutinePage({
   const does = routineDoes(routine);
   // What the page's heading and the Routines list call it.
   const named = routine.title ?? does;
-  // The zone only where it isn't the reader's own: the schedule's words already say the time.
-  const otherZone = routine.timezone !== viewerTimeZone();
+  // The zone only where this device keeps another clock, as a person reads it: the schedule's words
+  // already say the time (shared/scheduled-time.ts).
+  const otherZone = scheduleZoneNamed({
+    zone: routine.timezone,
+    device: viewerTimeZone(),
+  });
   const facts = [
     {
       key: "schedule",
@@ -298,7 +303,7 @@ export function RoutinePage({
           key: "zone",
           icon: IconWorld,
           label: "Time zone",
-          value: routine.timezone,
+          value: otherZone,
         }
       : null,
     {

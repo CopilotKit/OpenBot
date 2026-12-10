@@ -1,3 +1,4 @@
+import { appName } from "@openbot/shared/app-name";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
@@ -61,17 +62,14 @@ import { skillListQueryOptions } from "@/lib/skills/queries";
 import { queryClient } from "@/query-client";
 
 /**
- * "google-drive" as "Google Drive": the connector key, said the way a person would.
+ * An app's name for a connector key, by the one naming rule (`@openbot/shared/app-name`).
  *
- * ONLY FOR A CONNECTOR THE APP-ACCESS READ DID NOT NAME. Every app it names is drawn by its own
- * display name — "Gmail", where this would have said "Composio Gmail".
+ * ONLY FOR A CONNECTOR THE APP-ACCESS READ DID NOT NAME. Every app that read names is drawn by its
+ * own display name. This used to put the key in words itself, so the Proactivity tab, which reads
+ * only the grants, said "Composio Gmail" and "Openbot Settings" (end-to-end test of Proactivity 2).
  */
 function connectorName(key: string): string {
-  return key
-    .split(/[-_]/)
-    .filter(Boolean)
-    .map((word) => word[0]?.toUpperCase() + word.slice(1))
-    .join(" ");
+  return appName(key);
 }
 
 /**
@@ -103,6 +101,25 @@ function connectorTools(plugins: GrantedPlugins): Map<string, string[]> {
 /** How many apps this Bot holds tools on. For the summary on the Bot's page. */
 export function connectorCount(plugins: GrantedPlugins): number {
   return connectorTools(plugins).size;
+}
+
+/**
+ * The apps this Bot holds tools on, by name, for a summary that names them ("Gmail, Notion"). Each by
+ * the name the app-access read gives it where that read is at hand (`named`), as the Bot's Apps page
+ * draws it, and otherwise by the one naming rule.
+ */
+export function connectorNames(
+  plugins: GrantedPlugins,
+  named?: readonly Pick<AppAccess, "key" | "displayName">[],
+): string[] {
+  const names = new Map(named?.map((app) => [app.key, app.displayName]));
+  return [
+    ...new Set(
+      [...connectorTools(plugins).keys()].map(
+        (key) => names.get(key) ?? connectorName(key),
+      ),
+    ),
+  ];
 }
 
 /**

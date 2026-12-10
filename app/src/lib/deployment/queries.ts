@@ -77,6 +77,12 @@ export type DeploymentCapabilities = {
    */
   midTurnMessages?: boolean;
   /**
+   * Whether an event from an app can wake a Bot's proactive check (the Event wake-ups operations).
+   * Absent from a server older than it, where a check looks only on its schedule, and a Bot's
+   * Proactivity tab offers no Wakes when.
+   */
+  eventWakeUps?: boolean;
+  /**
    * Whether the audit trail's list and export take `search`, so the Activity page's search box asks
    * the server over the whole trail and Export CSV holds what the table shows. Absent from a server
    * older than it, which ignores `search`: there the box narrows only the rows already loaded.
@@ -250,11 +256,26 @@ function showsOpenBotOnThisComputer(): Promise<boolean> {
  * browser it had let in: no deployment facts, so no release check and no attachment limits, and a
  * failed request in the console each time. That refusal is about the browser, not about a person,
  * so the page asks once more with its cookies. Any other OpenBot answers the first ask.
+ *
+ * A BROWSER THAT CAME IN THROUGH THE ENTRY ADDRESS ASKS WITH ITS COOKIES FIRST. The install's own
+ * cookie is one the page cannot read, so beside it the entry address sets one the page can
+ * ({@link INSTALL_ENTERED_COOKIE}), saying only that it came in there. Seen in the owner
+ * click-through of 10 Dec 2026: the first ask, without cookies, was refused on every load, two red
+ * 403s in the console each time. Told "not found" with them (the cookie outlived the install, and
+ * the person is signed in elsewhere, or another OpenBot on this host set it: a browser keeps cookies
+ * by host, not port), it is asked as nobody, as on any other OpenBot.
  */
 async function asNobody(options: {
   signal?: AbortSignal;
   fallback: string;
 }): Promise<Deployment> {
+  if (cameInThroughEntryAddress()) {
+    try {
+      return await getDeployment(DEPLOYMENT_ORGANIZATION, options);
+    } catch (error) {
+      if (!(error instanceof ClientError) || error.status !== 404) throw error;
+    }
+  }
   try {
     return await getDeployment(DEPLOYMENT_ORGANIZATION, {
       ...options,
@@ -264,6 +285,19 @@ async function asNobody(options: {
     if (!(error instanceof ClientError) || error.status !== 403) throw error;
     return getDeployment(DEPLOYMENT_ORGANIZATION, options);
   }
+}
+
+/**
+ * The cookie a single-user OpenBot's entry address (`/api/install/enter`) sets beside the install's
+ * own, which the page can read. It carries no secret: only that this browser came in there.
+ */
+export const INSTALL_ENTERED_COOKIE = "openbot_install_entered";
+
+function cameInThroughEntryAddress(): boolean {
+  if (typeof document === "undefined") return false;
+  return document.cookie
+    .split(";")
+    .some((pair) => pair.trim().startsWith(`${INSTALL_ENTERED_COOKIE}=`));
 }
 
 export async function readDeployment(options: {
@@ -520,6 +554,7 @@ export function deploymentCapabilitiesQueryOptions() {
         windowConnections: body.windowConnections === true,
         hostTokenApps: body.hostTokenApps === true,
         midTurnMessages: body.midTurnMessages === true,
+        eventWakeUps: body.eventWakeUps === true,
         auditSearch: body.auditSearch === true,
         auditFacets: body.auditFacets === true,
         tokenUsage: body.tokenUsage === true,
@@ -670,6 +705,15 @@ export function useConversationSearchWords(): boolean {
 export function useMidTurnMessages(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.midTurnMessages === true;
+}
+
+/**
+ * Whether app events can wake a Bot's proactive check here: true only once the server has said so,
+ * so an older server is never asked for wake-ups it doesn't have.
+ */
+export function useEventWakeUps(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.eventWakeUps === true;
 }
 
 /** {@link offersMemory} for a route guard, which has the query client and no component. */

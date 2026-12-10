@@ -1028,6 +1028,13 @@ listed below.
 
 Then, in order:
 
+- the commit is tagged with its version, and for a stable release from `main` the
+  `main-images/vX.Y.Z` branch is made at it, before anything else (`release refs`). The workflow's
+  token cannot create a ref whose commit's `.github/workflows` differ from `main`'s, and they match
+  only until the next workflow change merges, so the refs are made the moment the release PR
+  merges, and the merge queue holds a pull request that changes a workflow until the release is
+  tagged (`scripts/release-refs.ts`). A publish that fails after this leaves the tag without a
+  release: re-run its failed jobs, or delete the tag to cut that version again from a new commit
 - the version in the tree is checked against the branch that is publishing it, and the changelog is
   checked for a section with that number
 - the commit is checked, as described under [What has to be green](#what-has-to-be-green): the full
@@ -1045,7 +1052,7 @@ Then, in order:
   stops matching the Dockerfiles in the tree
 - a build provenance attestation is signed with the workflow's OIDC identity and pushed alongside
   every one of those
-- the commit is tagged and a GitHub Release is created, carrying the changelog section as its notes
+- a GitHub Release is created on the tag, carrying the changelog section as its notes
   (for a candidate or beta, what is under `## Unreleased`), `container-images.json`, the source
   archive, the `openbot` and `openbot-bundle` chart packages, the release manifest,
   `release-charts.json` (both charts with their addresses and checksums) and the provenance bundle

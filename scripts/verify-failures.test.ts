@@ -91,6 +91,21 @@ describe("verify names what failed", () => {
     );
   });
 
+  // Stop a run (.github/workflows/stop-run.yml) cancels the run once the failed job ended, so that
+  // job is recorded as failed and only the jobs it stopped as cancelled. The same run as above, as
+  // it is recorded now.
+  test("the job that stopped the run, recorded as failed, is named the same way", () => {
+    const run = verify(
+      "success cancelled cancelled cancelled success cancelled cancelled cancelled cancelled failure skipped cancelled cancelled cancelled cancelled cancelled skipped skipped",
+      "lint-failed-the-rest-stopped.json",
+    );
+    expect(run.code).toBe(1);
+    expect(run.errors).toEqual([
+      'Stopped the run: format, lint, types failed at "Run bun run lint". Its log shows why; the jobs it stopped are marked cancelled.',
+      "A required check reported cancelled",
+    ]);
+  });
+
   test("a stop by the last job to run is named the same way", () => {
     const run = verify(
       "success cancelled success success skipped success success success success success skipped success skipped skipped skipped success skipped skipped",
@@ -122,7 +137,7 @@ describe("verify names what failed", () => {
     );
     expect(run.code).toBe(1);
     expect(run.errors).toEqual([
-      "No job failed: the run was cancelled from outside it, by a newer push, the merge queue or a person.",
+      "No job failed: the run was cancelled from outside it, by a failure in another of the pull request's checks, a newer push, the merge queue or a person.",
       "A required check reported cancelled",
     ]);
   });

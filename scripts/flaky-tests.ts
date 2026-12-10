@@ -30,16 +30,26 @@
  * read it (FLAKY_TESTS_QUARANTINE names another file). When the read fails, a rate limit included,
  * the file says why, nothing is set aside, every failure counts, and the step still passes.
  *
- *   bun scripts/flaky-tests.ts run [--root <dir>] -- <command...>
+ *   bun scripts/flaky-tests.ts run [--root <dir>] [--junit <report> | --rerun cargo|go] -- <command...>
  *
  * runs a `bun test` command (directly, or inside `docker run`) under these rules, with the list from
  * that file (scripts/test-ci.ts and scripts/ci-run-tests.ts apply them the same way). `--root` is
  * the folder bun ran in, from the repository's root, when it was not the root itself.
+ *
+ * With `--junit <report>`, it runs a runner that retries a failed test once by itself and writes
+ * JUnit, and judges the report it leaves rather than bun's output (parseJUnit): `pytest --reruns 1`
+ * (pytest-rerunfailures, pytest having no retry of its own).
+ *
+ * With `--rerun cargo` or `--rerun go`, it runs `cargo test` or `go test`, which cannot retry, and
+ * then only the tests that failed once more, by name, in the same harness (runWithRerun): cargo
+ * test's `-- --exact <names>` keeps the suite's in-process locks, which a runner that gives each
+ * test a process of its own (cargo-nextest) does not. The same list, the same notes, the same watch.
  */
 import {
   appendFileSync,
   existsSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -124,6 +134,351 @@ export function parseBunOutput(text: string, root = ""): BunRun {
     }
   }
   return { tests, counts };
+}
+
+// ---------------------------------------------------------------------------------------------
+// What a runner that writes JUnit said: cargo-nextest and pytest.
+
+const ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+};
+
+function decode(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (whole, code: string) => {
+    if (code[0] === "#") {
+      const n =
+        code[1]?.toLowerCase() === "x"
+          ? Number.parseInt(code.slice(2), 16)
+          : Number(code.slice(1));
+      return Number.isFinite(n) ? String.fromCodePoint(n) : whole;
+    }
+    return ENTITIES[code] ?? whole;
+  });
+}
+
+function attributes(text: string): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const match of text.matchAll(/([\w:-]+)="([^"]*)"/g)) {
+    found[match[1] ?? ""] = decode(match[2] ?? "");
+  }
+  return found;
+}
+
+/**
+ * The tests a JUnit report names, as BunRun, so judge() decides them as it does bun's. Read with no
+ * library: this file runs before any install (flaky-tests.yml checks out only these two scripts).
+ *
+ * - cargo-nextest (https://nexte.st/docs/machine-readable/junit/) writes one <testcase> a test. A
+ *   test that failed and then passed on its retry holds a <flakyFailure> for each failed go and no
+ *   <failure>; one that failed every go holds a <failure> and a <rerunFailure> for each earlier go.
+ *   Its name is the test's path (`tests::name`), as cargo prints it.
+ * - pytest with pytest-rerunfailures (`--reruns 1`) writes one <testcase> a go: a test that ran
+ *   again appears twice, and the last says how it ended. With `-o junit_family=xunit1` each names
+ *   its file, and the test is named as pytest names it (`file.py::Class::name`).
+ *
+ * A <failure> or <error> fails the test. `root` stands in for the file of a test that names none.
+ */
+export function parseJUnit(xml: string, root = ""): BunRun {
+  const byName = new Map<string, BunTest>();
+  const cases =
+    /<testcase\b((?:[^>"]|"[^"]*")*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g;
+  for (const match of xml.matchAll(cases)) {
+    const attrs = attributes(match[1] ?? "");
+    const body = match[2] ?? "";
+    const file = attrs.file ?? "";
+    let name = attrs.name ?? "";
+    if (file) {
+      const module = file.replace(/\.py$/, "").replaceAll("/", ".");
+      const classname = attrs.classname ?? "";
+      const inClass = classname.startsWith(`${module}.`)
+        ? classname.slice(module.length + 1).replaceAll(".", "::")
+        : "";
+      name = `${file}::${inClass ? `${inClass}::` : ""}${name}`;
+    }
+    const earlier = (
+      body.match(/<(flakyFailure|flakyError|rerunFailure|rerunError)[\s>/]/g) ??
+      []
+    ).length;
+    const status: BunStatus = /<(failure|error)[\s>/]/.test(body)
+      ? "fail"
+      : /<skipped[\s>/]/.test(body)
+        ? "skip"
+        : "pass";
+    const seen = byName.get(name);
+    byName.set(name, {
+      file: file || root,
+      name,
+      status,
+      attempt: (seen?.attempt ?? 0) + 1 + earlier,
+    });
+  }
+  const tests = [...byName.values()];
+  const counts: BunRun["counts"] = {
+    pass: tests.filter((t) => t.status === "pass").length,
+    fail: tests.filter((t) => t.status === "fail").length,
+    skip: tests.filter((t) => t.status === "skip").length,
+  };
+  return { tests, counts };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Runners with no retry of their own: cargo test (libtest) and go test. Only the tests that failed
+// run once more, by name, in the same harness: cargo test's `-- --exact <names>` runs them in the
+// same test binary, with the same in-process locks as the first go; go test's `-run` likewise.
+
+/** One go's results: each test's name and how it ended, and whether the runner said anything else failed. */
+export type Go = { results: Map<string, BunStatus>; broken: boolean };
+
+/**
+ * libtest's own lines (`test <path> ... ok|FAILED|ignored`), as `cargo test` prints them, and
+ * whether a test binary failed without naming a test (a crash, a build error).
+ */
+export function parseLibtest(text: string): Go {
+  const results = new Map<string, BunStatus>();
+  let failedBinaries = 0;
+  for (const raw of text.split("\n")) {
+    const line = raw
+      .replace(ANSI, "")
+      .replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z\s/, "")
+      .trim();
+    const result = /^test (\S+) \.\.\. (ok|FAILED|ignored)\b/.exec(line);
+    if (result?.[1]) {
+      results.set(
+        result[1],
+        result[2] === "ok" ? "pass" : result[2] === "FAILED" ? "fail" : "skip",
+      );
+    }
+    if (/^test result: FAILED\./.test(line)) failedBinaries += 1;
+  }
+  const named = [...results.values()].some((s) => s === "fail");
+  return { results, broken: failedBinaries > 0 && !named };
+}
+
+/**
+ * `go test -json`'s events (Go's test2json format): each test's last `pass`, `fail` or `skip`, named
+ * `<package> <test>`, and whether a package failed with no failing test (a build error).
+ */
+export function parseGoJson(text: string): Go {
+  const results = new Map<string, BunStatus>();
+  const failedPackages = new Set<string>();
+  const packagesWithFailedTests = new Set<string>();
+  for (const line of text.split("\n")) {
+    if (!line.startsWith("{")) continue;
+    let event: { Action?: string; Package?: string; Test?: string };
+    try {
+      event = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const status =
+      event.Action === "pass"
+        ? "pass"
+        : event.Action === "fail"
+          ? "fail"
+          : event.Action === "skip"
+            ? "skip"
+            : undefined;
+    if (!status || !event.Package) continue;
+    if (event.Test) {
+      results.set(`${event.Package} ${event.Test}`, status);
+      if (status === "fail") packagesWithFailedTests.add(event.Package);
+    } else if (status === "fail") {
+      failedPackages.add(event.Package);
+    }
+  }
+  const broken = [...failedPackages].some(
+    (pkg) => !packagesWithFailedTests.has(pkg),
+  );
+  return { results, broken };
+}
+
+/** cargo test's command with only `names` selected: `-- --exact <names>`, after any libtest args. */
+export function cargoRerun(command: string[], names: string[]): string[] {
+  const split = command.indexOf("--");
+  const before = split >= 0 ? command.slice(0, split) : command;
+  const after = split >= 0 ? command.slice(split + 1) : [];
+  return [
+    ...before,
+    "--",
+    ...after.filter((arg) => arg !== "--exact"),
+    "--exact",
+    ...names,
+  ];
+}
+
+/** Flags of go test that take a value as the next argument. */
+const GO_VALUE_FLAGS = new Set([
+  "-run",
+  "-skip",
+  "-count",
+  "-tags",
+  "-timeout",
+  "-p",
+  "-parallel",
+  "-cpu",
+  "-bench",
+  "-benchtime",
+  "-coverprofile",
+  "-o",
+  "-exec",
+  "-ldflags",
+  "-gcflags",
+  "-covermode",
+  "-coverpkg",
+]);
+
+/**
+ * go test's commands that run only the failed tests once more: one a package, `-run` naming each
+ * failed test's top-level test exactly (a subtest runs again with its parent), with `-json`, and
+ * the first run's other flags.
+ */
+export function goReruns(command: string[], failed: string[]): string[][] {
+  const at = command.indexOf("test");
+  const head = command.slice(0, at + 1);
+  const flags: string[] = [];
+  const rest = command.slice(at + 1);
+  for (let i = 0; i < rest.length; i++) {
+    const arg = rest[i] ?? "";
+    if (!arg.startsWith("-")) continue;
+    const name = arg.split("=")[0] ?? arg;
+    const takesValue = !arg.includes("=") && GO_VALUE_FLAGS.has(name);
+    if (name === "-run" || name === "-skip" || name === "-json") {
+      if (takesValue) i += 1;
+      continue;
+    }
+    flags.push(arg);
+    if (takesValue && rest[i + 1] !== undefined) {
+      flags.push(rest[i + 1] ?? "");
+      i += 1;
+    }
+  }
+  const byPackage = new Map<string, Set<string>>();
+  for (const name of failed) {
+    const [pkg, test] = name.split(" ");
+    if (!pkg || !test) continue;
+    const top = test.split("/")[0] ?? test;
+    const tests = byPackage.get(pkg) ?? new Set<string>();
+    tests.add(top.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    byPackage.set(pkg, tests);
+  }
+  return [...byPackage].map(([pkg, tests]) => [
+    ...head,
+    "-json",
+    ...flags,
+    "-run",
+    `^(${[...tests].join("|")})$`,
+    pkg,
+  ]);
+}
+
+/** The two goes, as judge() reads a run: a test that failed and then passed took two attempts. */
+export function combineGoes(
+  first: Go,
+  second: Go | undefined,
+  root = "",
+): BunRun {
+  const tests: BunTest[] = [];
+  for (const [name, status] of first.results) {
+    if (status === "fail" && second) {
+      // A subtest's parent ran again whole: its own result, else the subtest's.
+      const again = second.results.get(name) ?? "fail";
+      tests.push({ file: root, name, status: again, attempt: 2 });
+    } else {
+      tests.push({ file: root, name, status, attempt: 1 });
+    }
+  }
+  const failed = tests.filter((t) => t.status === "fail").length;
+  return {
+    tests,
+    counts: {
+      pass: tests.filter((t) => t.status === "pass").length,
+      fail: failed,
+      ...(first.broken || second?.broken ? { error: 1 } : {}),
+    },
+  };
+}
+
+/** Runs `command`, passing its output through, and returns its exit code and its stdout. */
+async function runCapturingStdout(
+  command: string[],
+): Promise<{ exitCode: number; stdout: string }> {
+  const proc = Bun.spawn(command, {
+    env: process.env,
+    stdin: "inherit",
+    stdout: "pipe",
+    stderr: "inherit",
+  });
+  const chunks: string[] = [];
+  const decoder = new TextDecoder();
+  for await (const chunk of proc.stdout) {
+    process.stdout.write(chunk);
+    chunks.push(decoder.decode(chunk, { stream: true }));
+  }
+  chunks.push(decoder.decode());
+  return { exitCode: await proc.exited, stdout: chunks.join("") };
+}
+
+/**
+ * Runs cargo test or go test (`kind`), then only its failed tests once more, and judges both goes
+ * as one run. A go test command is run with `-json` (added here when it is missing), whose events
+ * are what is read.
+ */
+export async function runWithRerun(
+  kind: "cargo" | "go",
+  command: string[],
+  quarantine: Map<string, unknown>,
+  root = "",
+): Promise<{ verdict: Verdict; exitCode: number }> {
+  const parse = kind === "cargo" ? parseLibtest : parseGoJson;
+  const firstCommand =
+    kind === "go" && !command.includes("-json")
+      ? [
+          ...command.slice(0, command.indexOf("test") + 1),
+          "-json",
+          ...command.slice(command.indexOf("test") + 1),
+        ]
+      : command;
+  const firstRun = await runCapturingStdout(firstCommand);
+  const first = parse(firstRun.stdout);
+  const failed = [...first.results]
+    .filter(([, status]) => status === "fail")
+    .map(([name]) => name);
+  let second: Go | undefined;
+  let exitCode = firstRun.exitCode;
+  if (failed.length && !first.broken) {
+    process.stdout.write(
+      `\nFlaky tests: ${failed.length} test(s) failed; running them once more.\n`,
+    );
+    const reruns =
+      kind === "cargo"
+        ? [cargoRerun(command, failed)]
+        : goReruns(command, failed);
+    const results = new Map<string, BunStatus>();
+    let broken = false;
+    exitCode = 0;
+    for (const rerun of reruns) {
+      const again = await runCapturingStdout(rerun);
+      const parsed = parse(again.stdout);
+      for (const [name, status] of parsed.results) results.set(name, status);
+      broken ||= parsed.broken;
+      if (again.exitCode !== 0) exitCode = again.exitCode;
+    }
+    second = { results, broken };
+    // The step's exit code is the second go's when only the failed tests ran again; a test that
+    // failed again keeps it non-zero, and judge() decides whether that fails the step.
+    if (
+      exitCode === 0 &&
+      failed.some((name) => (results.get(name) ?? "fail") === "fail")
+    ) {
+      exitCode = 1;
+    }
+  }
+  const run = combineGoes(first, second, root);
+  return { verdict: judge(run, exitCode, quarantine), exitCode };
 }
 
 /**
@@ -569,19 +924,67 @@ if (import.meta.main) {
   const command = split >= 0 ? args.slice(split + 1) : [];
   if (own[0] !== "run" || command.length === 0) {
     console.error(
-      "Usage: bun scripts/flaky-tests.ts quarantine <file>\n       bun scripts/flaky-tests.ts run [--root <dir>] -- <command...>",
+      "Usage: bun scripts/flaky-tests.ts quarantine <file>\n       bun scripts/flaky-tests.ts run [--root <dir>] [--junit <report> | --rerun cargo|go] -- <command...>",
     );
     process.exit(2);
   }
   const rootAt = own.indexOf("--root");
   const root = rootAt >= 0 ? (own[rootAt + 1] ?? "") : "";
+  const junitAt = own.indexOf("--junit");
+  const junit = junitAt >= 0 ? own[junitAt + 1] : undefined;
+  const rerunAt = own.indexOf("--rerun");
+  const rerunKind = rerunAt >= 0 ? own[rerunAt + 1] : undefined;
   const quarantine = readQuarantine();
-  const { exitCode, stderr } = await runPassingThrough(command);
-  const verdict = judge(
-    parseBunOutput(stderr, root),
-    exitCode,
-    quarantine.tests,
-  );
+  let verdict: Verdict;
+  let exitCode: number;
+  if (rerunKind === "cargo" || rerunKind === "go") {
+    ({ verdict, exitCode } = await runWithRerun(
+      rerunKind,
+      command,
+      quarantine.tests,
+      root,
+    ));
+  } else if (rerunKind !== undefined) {
+    console.error(`--rerun takes cargo or go, not ${rerunKind}`);
+    process.exit(2);
+  } else if (junit) {
+    // A runner that writes JUnit (pytest --reruns 1): its output passes straight through, and
+    // the report it leaves is what is judged. One left from an earlier run is removed first.
+    rmSync(junit, { force: true });
+    const proc = Bun.spawn(command, {
+      env: process.env,
+      stdin: "inherit",
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+    exitCode = await proc.exited;
+    if (existsSync(junit)) {
+      verdict = judge(
+        parseJUnit(readFileSync(junit, "utf8"), root),
+        exitCode,
+        quarantine.tests,
+      );
+    } else {
+      verdict = {
+        blocking: exitCode !== 0,
+        observations: [],
+        failures: [],
+        ...(exitCode !== 0
+          ? {
+              reason: `it exited with ${exitCode} and wrote no JUnit report at ${junit}`,
+            }
+          : {}),
+      };
+    }
+  } else {
+    const run = await runPassingThrough(command);
+    exitCode = run.exitCode;
+    verdict = judge(
+      parseBunOutput(run.stderr, root),
+      exitCode,
+      quarantine.tests,
+    );
+  }
   process.stdout.write(report(verdict, quarantine));
   process.exit(exitCode !== 0 && !verdict.blocking ? 0 : exitCode);
 }

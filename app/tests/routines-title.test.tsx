@@ -140,10 +140,12 @@ test("a routine with no name is headed by its instruction, with its schedule und
   ).toBeTruthy();
 });
 
-test("a schedule names its time zone only where it isn't the reader's own", () => {
+test("a schedule names its time zone, as a person reads it, only where the reader keeps another clock", () => {
   const madrid = { schedule: "Every day at 08:00", timezone: "Europe/Madrid" };
   expect(scheduleWords(madrid, "Europe/Madrid")).toBe("Every day at 08:00");
-  expect(scheduleWords(madrid, "America/New_York")).toBe(
-    "Every day at 08:00 · Europe/Madrid",
+  // Another name for the same clock is the reader's own clock.
+  expect(scheduleWords(madrid, "Europe/Paris")).toBe("Every day at 08:00");
+  expect(scheduleWords(madrid, "America/New_York")).toMatch(
+    /^Every day at 08:00 · Central European (Standard )?Time$/,
   );
 });

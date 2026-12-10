@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { View } from "react-native";
 import { Uniwind, useUniwind } from "uniwind";
 import type { CheckInItem } from "../src/api";
+import type { ModelChoiceInput } from "../src/api/generated/model";
 import type { AppAccess } from "../src/app-access";
 import {
   approvalCaption,
@@ -11,6 +12,7 @@ import {
   DECISION_WORDS,
   decisionLabel,
 } from "../src/approval-words";
+import { chatModelOptions } from "../src/chat-model";
 import { ItemCard } from "../src/check-ins";
 import {
   BotOrb,
@@ -42,6 +44,7 @@ import {
   Segmented,
   SheetTitle,
   StepsLine,
+  SwipeCard,
   SwipeRow,
   Text,
   Toggle,
@@ -64,8 +67,10 @@ import {
   IconBook,
   IconBrain,
   IconCheck,
+  IconEyeOff,
   IconMessages,
   IconPlayerPause,
+  IconPlayerPlay,
   IconPlug,
   IconRadar,
   IconSettings,
@@ -84,6 +89,20 @@ const BOTS = [
     seed: "general-assistant",
   },
 ];
+
+const GALLERY_MODELS = {
+  source: "openai",
+  default: "sol",
+  models: [
+    {
+      id: "sol",
+      label: "GPT-6.2-Sol",
+      efforts: ["low", "medium", "high", "xhigh"],
+      defaultEffort: "medium",
+    },
+    { id: "luna", label: "GPT-6.2-Luna" },
+  ],
+} satisfies Parameters<typeof chatModelOptions>[0];
 
 /**
  * The Bot cards' samples drawn as a conversation draws them: the activity report reads made-up figures
@@ -227,6 +246,11 @@ export default function Gallery() {
   const [on, setOn] = useState(true);
   const [choice, setChoice] = useState<"allow" | "ask" | "hand_off">("ask");
   const [draft, setDraft] = useState("");
+  const [pinned, setPinned] = useState(false);
+  const [modelChoice, setModelChoice] = useState<ModelChoiceInput>({
+    model: null,
+    effort: null,
+  });
   const [query, setQuery] = useState("");
   if (!__DEV__) return <Redirect href="/" />;
   return (
@@ -430,6 +454,8 @@ export default function Gallery() {
               bots={[BOTS[2]]}
               lastMessage="I just finished up the mobile app, what would you like me to tackle next?"
               when="Nov 23"
+              pinned={pinned}
+              onSetPinned={setPinned}
               onPress={() => {}}
             />
           </View>
@@ -469,6 +495,20 @@ export default function Gallery() {
                 onPress={() => {}}
               />
             </SwipeRow>
+            <SwipeCard
+              accept={{
+                label: "Work on it",
+                icon: IconPlayerPlay,
+                onSwipe: () => {},
+              }}
+              dismiss={{ label: "Hide", icon: IconEyeOff, onSwipe: () => {} }}
+            >
+              <ListRow
+                leading={<RowGlyph icon={IconRadar} />}
+                title="Reply to Acme about the renewal"
+                description="Swipe it right to work on it, left to hide it"
+              />
+            </SwipeCard>
             <ListRow
               leading={<RowGlyph icon={IconBell} />}
               title="Notifications"
@@ -622,7 +662,7 @@ export default function Gallery() {
               "",
               "> Get there before 6, the line is long.",
               "",
-              "Run `pizza --near me` or see https://tonys.com.",
+              "Run `pizza --near me` or see the [restaurant shortlist and booking notes](https://docs.google.com/document/d/gallery/edit).",
               "",
               "```",
               '{ "open": "5pm", "close": "11pm" }',
@@ -655,6 +695,10 @@ export default function Gallery() {
             onChangeText={setDraft}
             onSend={() => setDraft("")}
             onAttach={() => {}}
+            models={{
+              ...chatModelOptions(GALLERY_MODELS, modelChoice),
+              onPick: setModelChoice,
+            }}
             onSpeak={() => {}}
             placeholder="Message Research"
           />

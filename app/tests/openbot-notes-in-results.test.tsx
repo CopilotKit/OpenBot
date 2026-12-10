@@ -47,6 +47,7 @@ import DOCS_ANSWERS from "./settings-tool-cards-docs.answers.json";
 import { CALLS as GOVERNANCE_CALLS } from "./settings-tool-cards-governance.calls";
 import { MINE_CALLS } from "./settings-tool-cards-mine.calls";
 import { ORG_CALLS } from "./settings-tool-cards-organization.calls";
+import { ACTIVITY_CALLS } from "./settings-tool-cards-proactivity-activity.calls";
 import { CALLS as SKILLS_CALLS } from "./settings-tool-cards-skills.calls";
 import { settleReactWork } from "./settle-react-work";
 
@@ -516,6 +517,7 @@ const CARD_ANSWERS: { name: string; result: string }[] = [
       ...call,
       tool: "manage_chief_of_staff",
     })),
+    ...ACTIVITY_CALLS.map((call) => ({ ...call, state: "done" })),
   ].flatMap((call) =>
     call.state === "done" && call.result
       ? [{ tool: call.tool as string, result: call.result }]

@@ -1,0 +1,57 @@
+name: Flaky tests watch
+description: >-
+  Reads the "Flaky tests" notes one finished run's test jobs left (scripts/flaky-tests.ts), and keeps
+  one `flaky-test` issue per flaky test in the repository the workflow runs in
+  (scripts/flaky-tests-watch.ts). Never fails: a rate limit or an API error is a warning. The job
+  needs `checks: read` and `issues: write`.
+
+# The watch's one home. This repository's flaky-tests.yml runs it, and so can any other repository
+# whose test steps leave the same notes: its own workflow (the `workflow_run` trigger, naming its own
+# workflows) has this as its step, pinned to a full commit sha
+# (`<owner>/<repo>/.github/actions/flaky-tests-watch@<sha>`). The runner fetches the whole repository
+# at that commit for an action from another repository, so the script beside it, in scripts/, is the
+# one that runs: the caller keeps no copy of it, and its own checkout is not read.
+# (https://docs.github.com/en/actions/sharing-automations/creating-actions/creating-a-composite-action)
+
+inputs:
+  jobs:
+    description: >-
+      The jobs whose notes are read, as a regular expression on the job's name (the jobs that run
+      tests). Empty, every job.
+    required: false
+    default: ""
+  run:
+    description: The id of a run to read. Empty, the run that woke the workflow (`workflow_run`).
+    required: false
+    default: ""
+  dry-run:
+    description: Say what would change, and change nothing.
+    required: false
+    default: "false"
+  token:
+    description: The token that reads the run and writes the issues.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: 1.4.3
+        no-cache: true
+    - name: Flaky tests
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        JOBS: ${{ inputs.jobs }}
+        RUN_ID: ${{ inputs.run }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        # This action's own copy of the repository, whose root is three folders above it.
+        SCRIPT: ${{ github.action_path }}/../../../scripts/flaky-tests-watch.ts
+      run: |
+        set -uo pipefail
+        args=()
+        if [ -n "$RUN_ID" ]; then args+=(--run "$RUN_ID"); fi
+        if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+        bun "$SCRIPT" "${args[@]}"

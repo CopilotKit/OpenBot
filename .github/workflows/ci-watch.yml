@@ -3,8 +3,10 @@ name: CI watch
 # After every run of CI and Desktop: a job that failed and then passed on the same commit opens or
 # updates a `flaky-test` issue naming each test that failed. After a run on main or in the merge
 # queue, a job or a run whose median over its last runs there is over its budget in
-# .github/ci-budgets.json opens or keeps current a `ci-budget` issue and a warning, and stays green
-# so main is not marked red for Staging; after a run on a pull request, starting more jobs than its
+# .github/ci-budgets.json opens or keeps current a `ci-budget` issue; a whole run over its minutes
+# or its runner minutes (queue time left out) also fails the `ci budget` job below. That check is
+# this workflow_run's, which Staging's pick of green main, the release and pull requests do not
+# read (scripts/ci-watch.ts says why); after a run on a pull request, starting more jobs than its
 # workflow files allow opens one and fails this job (scripts/ci-watch.ts, scripts/ci-budget.ts). A
 # branch cut before the budget's limits is not counted. It reads runs, jobs and logs through the
 # API, and a pull request's own
@@ -37,6 +39,8 @@ jobs:
     name: flakes and budgets
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      over_budget: ${{ steps.watch.outputs.over_budget }}
     permissions:
       contents: read
       # To read the run's jobs and logs.
@@ -44,9 +48,12 @@ jobs:
       # To open and update the flaky-test and ci-budget issues.
       issues: write
     steps:
+      # The default branch's workflows and budgets, which the watch holds runs to. The scripts come
+      # with the action (.github/actions/ci-watch), as another repository's run of it gets them.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout: .github
       # The pull request's own workflow files and budgets, to count the jobs a push to it may start:
       # read as data by main's script above, never run. Not a fork's: its runs are left alone.
       - name: The pull request's workflow files
@@ -59,22 +66,28 @@ jobs:
           path: run-tree
           sparse-checkout: .github
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.3
-          no-cache: true
-      # For GitHub's expression parser (@actions/expressions), which reads the jobs' conditions. Main's
-      # lockfile, and no package's install scripts.
-      - run: bun install --frozen-lockfile --ignore-scripts
       - name: Flakes and budgets
+        id: watch
+        uses: $/.github/actions/ci-watch
+        with:
+          run: ${{ inputs.run }}
+          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          tree: run-tree
+
+  # Red when the watched run's workflow is over its run-level budget by its median over its last
+  # runs on main and in the merge queue: its minutes (queue left out) or its runner minutes. Skipped,
+  # at no cost, when it is within it. Fails on every run until CI is fast again or the budget is
+  # raised in a pull request that says why; the ci-budget issues say which jobs grew.
+  budget:
+    name: ci budget
+    needs: watch
+    if: needs.watch.outputs.over_budget != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Over budget
         env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run }}
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          OVER_BUDGET: ${{ needs.watch.outputs.over_budget }}
         run: |
-          set -euo pipefail
-          args=()
-          if [ -n "$RUN_ID" ]; then args+=(--run "$RUN_ID"); fi
-          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
-          if [ -d run-tree/.github ]; then args+=(--tree run-tree); fi
-          bun scripts/ci-watch.ts "${args[@]}"
+          echo "::error title=CI over budget::$OVER_BUDGET"
+          exit 1
