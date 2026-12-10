@@ -793,6 +793,7 @@ jobs:
             app/tests/approval-left-carry-on-browser.test.tsx
             app/tests/approval-rules-layout.test.tsx
             app/tests/approvals-at-once-browser.test.tsx
+            app/tests/apps-page-cards-browser.test.tsx
             app/tests/artifact-bridge-browser.test.ts
             app/tests/artifact-collab-browser.test.tsx
             app/tests/artifact-error-notice-layout.test.tsx
@@ -834,6 +835,7 @@ jobs:
             app/tests/bug-reports-layout.test.tsx
             app/tests/canvas-colour-read.test.tsx
             app/tests/card-after-steps-layout.test.tsx
+            app/tests/card-rows-browser.test.tsx
             app/tests/carry-on-carried-turn-browser.test.tsx
             app/tests/chief-of-staff-layout.test.tsx
             app/tests/chunk-recovery.test.tsx
@@ -867,6 +869,7 @@ jobs:
             app/tests/desktop-window-sign-in.test.tsx
             app/tests/detail-pane-resize-browser.test.tsx
             app/tests/diff-in-chat-browser.test.ts
+            app/tests/empty-card-browser.test.tsx
             app/tests/failed-send-alone-browser.test.tsx
             app/tests/failed-send-browser.test.tsx
             app/tests/finished-run-no-stopped-notice-browser.test.tsx

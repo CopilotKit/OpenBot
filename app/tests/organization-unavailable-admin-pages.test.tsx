@@ -150,7 +150,7 @@ async function drawn(page: Page) {
       const text = (scope as HTMLElement).innerText;
       return {
         says,
-        empty: [...scope.querySelectorAll("[data-slot=empty]")]
+        empty: [...scope.querySelectorAll("[data-page-empty]")]
           .filter((element) => element.checkVisibility())
           .map((element) => element.textContent?.trim() ?? ""),
         misleading: misleading.filter((line) => text.includes(line)),

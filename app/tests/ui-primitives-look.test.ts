@@ -206,6 +206,29 @@ describe("the primitives keep the look", () => {
   });
 
   /*
+   * A row of a list is a card of its own, as the design draws a list of settings
+   * (components/ui/item.tsx, `card`): the card's fill and hairline, 20px in, a 16px semibold title
+   * over a 12px description, and its icon on a 44px tile of `secondary`. No shadow: it is in the page.
+   */
+  test("a card row is the design's settings row, with no shadow", () => {
+    const text = source("item.tsx");
+    const all = classes(text);
+    expect(/card:\s*"border-border bg-card"/.test(text)).toBe(true);
+    expect(text).toContain('{ variant: "card", className: "gap-3 p-5" }');
+    for (const name of [
+      "group-data-[variant=card]/item:text-base",
+      "group-data-[variant=card]/item:font-semibold",
+      "group-data-[variant=card]/item:text-xs",
+      "group-data-[variant=card]/item:size-11",
+      "group-data-[variant=card]/item:rounded-lg",
+      "group-data-[variant=card]/item:bg-secondary",
+      "group-data-[variant=card]/item:ring-0",
+    ])
+      expect(all).toContain(name);
+    expect(all.filter((name) => /(^|:)shadow/.test(name))).toEqual([]);
+  });
+
+  /*
    * The switch, a chat bubble that is a link or a button, a questionnaire's choice and field, and a
    * toast take the button's solid focus ring; an invalid switch or field keeps its `destructive`
    * edge with no halo laid over the ring.

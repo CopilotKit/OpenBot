@@ -34,8 +34,8 @@ import {
   linkedNotice,
   visibleLinkedNotice,
 } from "@/components/settings/linked-notice";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
@@ -529,6 +529,7 @@ function RouteComponent() {
         />
       )}
       <AppsToolbar
+        narrow
         search={search}
         onSearch={setSearch}
         count={
@@ -696,8 +697,9 @@ function RouteComponent() {
       {!browsing && (
         <PageSection>
           <Item
-            className="flex-nowrap bg-card"
-            variant="outline"
+            className="flex-nowrap"
+            // A card, as the apps above it are.
+            variant="card"
             render={<Link to="/settings/vault" />}
             size="sm"
           >
@@ -723,10 +725,9 @@ function RouteComponent() {
 }
 
 /**
- * Tiles two across, where every other list is one `PageRows` card of divided rows. The accepted
- * exception: connections are apps you pick out by their mark, so they are laid out as tiles rather
- * than read down as a list. In the personal edition, pressing a tile that is not in use connects or
- * adds it.
+ * Cards two across, 8px apart, as the design draws the apps: connections are apps you pick out by
+ * their mark, so they are laid out side by side rather than read down as a list. In the personal
+ * edition, pressing a card that is not in use connects or adds it.
  */
 function ConnectionGrid({
   rows,
@@ -742,7 +743,7 @@ function ConnectionGrid({
    */
   const appPage = useOpenAppPage();
   return (
-    <div className="grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
+    <div className="grid grid-cols-1 gap-2 @min-[36rem]:grid-cols-2">
       {rows.map((row) => {
         // An app of the person's own to reconnect; a linked account (GitHub, Slack) opens its page.
         // A server added by its address that you haven't signed in to yet is the same one press:
@@ -777,30 +778,37 @@ function ConnectionGrid({
 }
 
 /**
- * The page's shape before the apps and your accounts have both answered: a grid
- * of tiles as tall as real ones. No tile says Connect or Connected until both reads are in, so an
- * account you have is never shown as one you don't.
+ * The page's shape before the apps and your accounts have both answered: cards as tall as real
+ * ones. No card says Connect or Connected until both reads are in, so an account you have is never
+ * shown as one you don't.
  */
 function ConnectionsLoading() {
   return (
     <div aria-label="Loading your apps" role="status">
-      <div aria-hidden="true">
-        <div className="grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
-          {["a", "b", "c", "d"].map((key) => (
-            <Card className="flex min-h-14 items-center gap-3 px-3" key={key}>
-              <Skeleton className="size-8 rounded-md motion-reduce:animate-none" />
-              <Skeleton className="h-3.5 w-28 motion-reduce:animate-none" />
-            </Card>
-          ))}
-        </div>
+      <div
+        aria-hidden="true"
+        className="grid grid-cols-1 gap-2 @min-[36rem]:grid-cols-2"
+      >
+        {["a", "b", "c", "d"].map((key) => (
+          <Item key={key} size="sm" variant="card">
+            <Skeleton className="size-11 rounded-lg motion-reduce:animate-none" />
+            <ItemContent>
+              <Skeleton className="h-4 w-28 motion-reduce:animate-none" />
+              <Skeleton className="h-3 w-40 motion-reduce:animate-none" />
+            </ItemContent>
+          </Item>
+        ))}
       </div>
     </div>
   );
 }
 
 /**
- * One connection: its mark, its name, one line, and where it stands. Opens its own page, or, given
- * `onPress`, is the press that connects it (the personal edition's Connect and Add).
+ * One connection, as a card: its mark on a tile, its name, what it is, and on the right where it
+ * stands (On, Connected, Shared account, Requested) or what pressing it does (Connect, Reconnect, Set
+ * up). Opens its own page, or, given `onPress`, is the press that connects it (the personal
+ * edition's Connect and Add, and Reconnect). What it does on the right is drawn as a button but is
+ * part of the card's one press: a button inside a link or a button would be a control in a control.
  */
 function ConnectionItem({
   row,
@@ -813,13 +821,13 @@ function ConnectionItem({
 }) {
   return (
     <Item
-      className="grid min-w-0 grid-cols-[auto_1fr] gap-x-3 gap-y-3 bg-card p-4 text-left"
+      className="min-w-0 flex-nowrap text-left"
       data-testid={
         row.directoryEntryId ? `directory-${row.key}` : `account-${row.key}`
       }
       /*
-       * A tile asked for and waiting draws as a plain tile, like Shared account: nothing to press,
-       * and never a disabled button, which faded the whole tile and its mark.
+       * A card asked for and waiting draws as a plain card, like Shared account: nothing to press,
+       * and never a disabled button, which faded the whole card and its mark.
        */
       render={
         onPress ? (
@@ -829,30 +837,29 @@ function ConnectionItem({
         )
       }
       size="sm"
-      variant="outline"
+      variant="card"
     >
-      <span
-        aria-hidden="true"
-        className="flex size-9 items-center justify-center rounded-md bg-muted/40 [&>img]:size-8 [&>svg]:size-7"
-      >
+      <ItemMedia aria-hidden className="[&_img]:size-5" variant="icon">
         <ConnectionMark mark={row.mark} name={row.title} />
-      </span>
-      <ItemContent className="min-w-0 gap-0.5">
+      </ItemMedia>
+      <ItemContent className="min-w-0">
         <ItemTitle className="block w-auto truncate">{row.title}</ItemTitle>
         {row.summary ? (
-          <ItemDescription className="truncate text-sm" title={row.summary}>
-            {row.summary}
+          <ItemDescription title={row.summary}>{row.summary}</ItemDescription>
+        ) : null}
+        {/* What it needs, under what it is: the card's right side is the press that does it. */}
+        {row.state === "needs_reconnect" ? (
+          <ItemDescription className="text-warning">
+            Needs attention
+          </ItemDescription>
+        ) : row.state === "available" && row.notConnected && !pending ? (
+          <ItemDescription data-testid="tile-not-connected">
+            Not connected
           </ItemDescription>
         ) : null}
       </ItemContent>
-      <ItemActions className="col-span-2 justify-between border-t pt-2">
-        {row.state === "needs_reconnect" && (
-          <span className="text-xs text-warning">Needs attention</span>
-        )}
+      <ItemActions>
         <ConnectionStateLabel pending={pending} row={row} />
-        {!onPress && !row.requested && row.state !== "needs_reconnect" && (
-          <IconChevronRight className="size-4 text-muted-foreground" />
-        )}
       </ItemActions>
     </Item>
   );
@@ -871,7 +878,7 @@ function ConnectionMark({
     const Icon = providerIcon(mark.provider);
     return (
       <PluginLogo
-        fallback={<Icon className="size-4" />}
+        fallback={<Icon className="size-5" />}
         logo={identityVendorLogo(mark.provider)}
         name={name}
       />
@@ -882,7 +889,7 @@ function ConnectionMark({
   const Mark =
     mark.kind === "provider" ? providerIcon(mark.provider) : markFor(mark.key);
   if (!Mark) return <AppInitial name={name} />;
-  return <Mark className="size-4" />;
+  return <Mark className="size-5" />;
 }
 
 /**
@@ -912,23 +919,17 @@ function ConnectionStateLabel({
   const { state } = row;
   if (state === "connected") {
     return (
-      <span className="flex items-center gap-1 text-xs text-muted-foreground">
-        <IconCheck aria-hidden="true" className="size-3.5 text-success" />
+      <Badge variant="success">
+        <IconCheck aria-hidden="true" data-icon="inline-start" />
         {row.noAccount ? "On" : "Connected"}
-      </span>
+      </Badge>
     );
   }
-  if (state === "team") {
-    return (
-      <span className="text-xs text-muted-foreground">Shared account</span>
-    );
-  }
+  if (state === "team") return <Badge variant="muted">Shared account</Badge>;
   // Asked for, and waiting on an admin: said in words, as Shared account is, with nothing to press.
-  if (row.requested) {
-    return <span className="text-xs text-muted-foreground">Requested</span>;
-  }
-  const pill = (
-    <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium">
+  if (row.requested) return <Badge variant="muted">Requested</Badge>;
+  return (
+    <span className={buttonVariants({ size: "sm", variant: "secondary" })}>
       {pending
         ? PENDING_LABEL[row.action ?? "connect"]
         : state === "needs_reconnect"
@@ -938,19 +939,4 @@ function ConnectionStateLabel({
           : ACTION_LABEL[row.action ?? "connect"]}
     </span>
   );
-  // Added and not signed in to: said in words, beside the press that connects it.
-  if (state === "available" && row.notConnected && !pending) {
-    return (
-      <span className="flex items-center gap-2">
-        <span
-          className="text-xs text-muted-foreground"
-          data-testid="tile-not-connected"
-        >
-          Not connected
-        </span>
-        {pill}
-      </span>
-    );
-  }
-  return pill;
 }

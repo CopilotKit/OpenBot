@@ -6,6 +6,7 @@ import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PluginsProvider } from "@/lib/plugins/provider-vocabulary";
+import { cn } from "@/lib/utils";
 
 export function browseAppsLink(provider: PluginsProvider | null) {
   if (!provider)
@@ -99,6 +100,8 @@ export function AppsToolbar({
   count,
   label = "Search apps",
   placeholder = "Search apps",
+  narrow = false,
+  ruled = !narrow,
   children,
 }: {
   search: string;
@@ -109,14 +112,30 @@ export function AppsToolbar({
   /** What the search box is called to a screen reader. */
   label?: string;
   placeholder?: string;
+  /**
+   * The Apps page's look: the search box 240px wide, as the design draws it, and the count at the
+   * row's far end, with no line under the row. A phone's box takes the row.
+   */
+  narrow?: boolean;
+  /**
+   * A line under the row, parting it from the list as the list scrolls under it. Browse apps has
+   * none, as the design draws it: its category chips lead straight into Popular apps.
+   */
+  ruled?: boolean;
   children?: ReactNode;
 }) {
   return (
-    <div ref={ref} className="sticky top-0 z-10 border-b bg-background py-2">
+    <div
+      ref={ref}
+      className={cn(
+        "sticky top-0 z-10 bg-background py-2",
+        ruled && "border-b",
+      )}
+    >
       <div className="flex items-center gap-2">
         <SearchInput
           aria-label={label}
-          className="min-w-0 flex-1"
+          className={cn("min-w-0 flex-1", narrow && "sm:w-60 sm:flex-none")}
           placeholder={placeholder}
           value={search}
           onChange={(event) => onSearch(event.target.value)}
@@ -126,7 +145,12 @@ export function AppsToolbar({
           </InputGroupAddon>
         </SearchInput>
         {count && (
-          <span className="text-muted-foreground text-xs tabular-nums">
+          <span
+            className={cn(
+              "text-muted-foreground text-xs tabular-nums",
+              narrow && "ml-auto shrink-0",
+            )}
+          >
             {count}
           </span>
         )}
