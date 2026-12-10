@@ -1,3 +1,4 @@
+import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
 import {
   approvalDetails,
@@ -278,7 +279,7 @@ function RequestRow({
             }
             size="sm"
           >
-            Allow once
+            {APPROVAL_CHOICES.allow_once.label}
           </Button>
           {offersStandingRule(request.action) ? (
             <>
@@ -293,7 +294,7 @@ function RequestRow({
                 size="sm"
                 variant="outline"
               >
-                Allow for this conversation
+                {APPROVAL_CHOICES.allow_conversation.label}
               </Button>
               <Button
                 disabled={decision.isPending}
@@ -306,7 +307,7 @@ function RequestRow({
                 size="sm"
                 variant="outline"
               >
-                Always allow here
+                {APPROVAL_CHOICES.allow_always.label}
               </Button>
             </>
           ) : null}
@@ -543,7 +544,7 @@ function AnswerDialog({
 
 /**
  * The answers to an action waiting on the person, as a board row offers them: Deny and Allow, with
- * Allow for this conversation and Always allow here in the menu; for a hand-off, Don't do it and I
+ * Allow for this conversation and Always allow for this Bot in the menu; for a hand-off, Don't do it and I
  * did it myself. The action's own row and the row of a task waiting on it both answer with these.
  */
 function RequestAnswers({
@@ -619,13 +620,13 @@ function RequestAnswers({
                   disabled={decision.isPending}
                   onClick={() => decide("allow_conversation")}
                 >
-                  Allow for this conversation
+                  {APPROVAL_CHOICES.allow_conversation.label}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   disabled={decision.isPending}
                   onClick={() => decide("allow_always")}
                 >
-                  Always allow here
+                  {APPROVAL_CHOICES.allow_always.label}
                 </DropdownMenuItem>
                 {more ? (
                   <>
