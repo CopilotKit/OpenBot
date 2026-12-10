@@ -678,17 +678,21 @@ test("a Shared app waiting on an admin's approval offers nothing: the refused ca
   expect(view.queryByRole("button")).toBeNull();
 });
 
-test.each([
-  [{ accountHolder: "owner" }, /owner's Gmail account/],
-  [{ asksFirst: true }, /asked to allow it the first time/],
-] as const)(
-  "ready on somebody else's Team Bot offers nothing to press",
-  async (overrides, sentence) => {
-    const { view } = mounted(appAccess(overrides));
-    await view.findByText(sentence);
-    expect(view.queryByRole("button")).toBeNull();
-  },
-);
+test("ready on somebody else's Team Bot, on its owner's account, offers nothing to press", async () => {
+  const { view } = mounted(appAccess({ accountHolder: "owner" }));
+  await view.findByText(/owner's Gmail account/);
+  expect(view.queryByRole("button")).toBeNull();
+});
+
+test("ready on somebody else's Team Bot, on the person's own account and asking first, offers only Allow", async () => {
+  const { view } = mounted(appAccess({ asksFirst: true }));
+  await view.findByText(/asked to allow it the first time/);
+  expect(
+    view
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label")),
+  ).toEqual(["Let this Bot use your Gmail account"]);
+});
 
 test.each([
   ["disabled", "enable"],

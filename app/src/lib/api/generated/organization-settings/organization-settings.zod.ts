@@ -176,6 +176,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether this OpenBot lists the sites a person signed a Bot's browser in to, and signs it out of one (listBotBrowserSignIns, signOutOfBotBrowserSite). Absent from a server older than it, where neither is offered.",
       ),
+    goalEventSources: zod
+      .array(zod.string())
+      .optional()
+      .describe(
+        'The event sources whose events this OpenBot matches to a goal\'s subscriptions: what a screen may offer under "When something happens". Events from any other source reach a goal only through a trigger registered on it (createGoalTrigger), or not at all, so a subscription to one never wakes the goal. Absent from a server older than it, where only github is matched.',
+      ),
     computerStepsByReference: zod
       .boolean()
       .optional()

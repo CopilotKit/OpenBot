@@ -961,6 +961,7 @@ jobs:
             app/tests/settings-tool-cards-proactivity-layout.test.tsx
             app/tests/settings-tool-cards-skills-layout.test.tsx
             app/tests/settings-tool-cards-usage-layout.test.tsx
+            app/tests/shared-bot-whose-account-layout.test.tsx
             app/tests/sidebar-current-row.test.tsx
             app/tests/sidebar-long-roster.test.tsx
             app/tests/sidebar-window-buttons.test.tsx
@@ -980,6 +981,7 @@ jobs:
             app/tests/stopped-turn-dismiss-browser.test.tsx
             app/tests/stopped-turn-return-browser.test.tsx
             app/tests/strip-version-layout.test.tsx
+            app/tests/subtask-endings-layout.test.tsx
             app/tests/table-export-browser.test.tsx
             app/tests/team-connections-directory-layout.test.tsx
             app/tests/teams-presses-at-once-browser.test.tsx
@@ -991,6 +993,7 @@ jobs:
             app/tests/trusted-types.test.ts
             app/tests/upload-in-parts-browser.test.tsx
             app/tests/vault-delete-at-once-browser.test.tsx
+            app/tests/voice-long-call-browser.test.ts
             app/tests/web-push-browser.test.tsx
             app/tests/what-if-handle-browser.test.tsx
             app/tests/work-folded-layout.test.tsx

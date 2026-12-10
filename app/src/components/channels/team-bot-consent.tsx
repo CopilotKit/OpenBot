@@ -1,11 +1,12 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { failureSaid } from "@/lib/load-failure";
 import {
   type TeamBotConsentDecision,
   teamBotConsentMutationOptions,
 } from "@/lib/team-bots";
-import { failureSaid } from "@/lib/load-failure";
+import { queryClient } from "@/query-client";
 
 /**
  * A Team Bot asking to use this person's own account on one server, where its owner has not
@@ -21,7 +22,7 @@ export function TeamBotConsentCard({
   serverId: string;
   message: string;
 }) {
-  const answer = useMutation(teamBotConsentMutationOptions());
+  const answer = useMutation(teamBotConsentMutationOptions(queryClient));
   const [chosen, setChosen] = useState<TeamBotConsentDecision | null>(null);
   const choose = (decision: TeamBotConsentDecision) =>
     answer.mutate(

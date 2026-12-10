@@ -19,6 +19,10 @@ import {
   type SubagentResult,
 } from "@openbot/shared/subagent";
 import {
+  type SubtaskEndingKind,
+  subtaskEnding,
+} from "@openbot/shared/subtask-ending";
+import {
   answersTheModel,
   connectorName,
   ownToolAttempt,
@@ -496,7 +500,12 @@ export type StepDetails = {
   subtask?: {
     toolCallId: string;
     task?: string;
-    /** Null while it works, after a turn that stopped before it answered, or when it was refused. */
+    /**
+     * How it ended, once its call has an answer (`subtaskEnding`): its row's word. Unset while it
+     * works, and after a turn that stopped with no answer for it at all.
+     */
+    ending?: SubtaskEndingKind;
+    /** The subagent's own result: null while it works, and for any other answer. */
     result: SubagentResult | null;
     /** Another of the person's Bots it was given to, by name, as the call named it. */
     bot?: string;
@@ -600,7 +609,14 @@ function detailsOf(
   live = true,
   appName: AppName = connectorName,
 ): StepDetails {
-  if (cutOffStep(step.result)) {
+  /*
+   * A subtask cut off keeps its own row: it ran, in a thread of its own, and its row still opens to
+   * the steps it took there. It says it was interrupted (`subtaskDetails`).
+   */
+  if (
+    cutOffStep(step.result) &&
+    step.toolCall.function.name !== SUBAGENT_TOOL
+  ) {
     // Read as the step it was while under way, then marked: what the Bot was told is not shown.
     const { result: _told, ...underWay } = step;
     // Nor what a command printed: it has no answer, and its terminal would say it is still running.
@@ -909,33 +925,43 @@ function subtaskDetails(
       ? args.task.trim()
       : undefined;
   const answer = step.result === undefined ? undefined : asText(step.result);
-  const refused = answer?.startsWith(REFUSAL_MARKER) ?? false;
+  /*
+   * HOW IT ENDED, FROM ONE READING OF EVERY ANSWER A CALL CAN GET (`subtaskEnding`). It used to know
+   * only the subagent's own results and a refusal, and drew anything else "Didn't finish": a person's
+   * Stop, answered by the runtime for every call still open, read as eight failures.
+   */
+  const ending = answer === undefined ? undefined : subtaskEnding(answer);
+  const refused = ending?.kind === "refused";
   const result =
     answer === undefined || refused ? null : readSubagentResult(answer);
   const output = refused
-    ? answer?.slice(REFUSAL_MARKER.length).trim()
+    ? (ending?.reason ?? answer?.slice(REFUSAL_MARKER.length).trim())
     : result && "answer" in result
       ? result.answer
       : result && "error" in result
         ? result.error
-        : undefined;
+        : ending?.kind === "failed"
+          ? ending.reason
+          : ending?.kind === "unrecognised"
+            ? answer
+            : undefined;
   return {
     id: step.id,
     kind: "subtask",
     label: "Subtask",
     ...(task ? { detail: task } : {}),
     pending: answer === undefined,
-    failed:
-      !refused &&
-      answer !== undefined &&
-      (result === null || "error" in result),
+    failed: ending?.kind === "failed",
     refused,
+    // Cut off with the server: counted beside what the run did, as every interrupted step is.
+    ...(ending?.kind === "cut-off" ? { interrupted: true } : {}),
     pages: 0,
     inputs: [],
     ...(output ? { output } : {}),
     subtask: {
       toolCallId: step.toolCall.id,
       ...(task ? { task } : {}),
+      ...(ending ? { ending: ending.kind } : {}),
       result,
       ...(typeof args.bot === "string" && args.bot.trim()
         ? { bot: args.bot.trim() }

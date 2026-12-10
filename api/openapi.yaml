@@ -35621,6 +35621,22 @@ components:
         botBrowserSignIns:
           type: boolean
           description: Whether this OpenBot lists the sites a person signed a Bot's browser in to, and signs it out of one (listBotBrowserSignIns, signOutOfBotBrowserSite). Absent from a server older than it, where neither is offered.
+        goalEventSources:
+          type: array
+          description: 'The event sources whose events this OpenBot matches to a goal''s subscriptions: what a screen may offer under "When something happens". Events from any other source reach a goal only through a trigger registered on it (createGoalTrigger), or not at all, so a subscription to one never wakes the goal. Absent from a server older than it, where only github is matched.'
+          items:
+            type: string
+            x-extensible-enum:
+              - manual
+              - slack
+              - github
+              - schedule
+              - connector
+              - webhook
+              - linear
+              - sentry
+              - pagerduty
+              - email
         computerStepsByReference:
           type: boolean
           description: 'Whether a computer step (runComputerStep) may be sent by reference: its run, its call and the call''s arguments, without the conversation, which the server reads from what it kept of the run. Absent or false, send the whole conversation, as an OpenBot from before this answers any other body with VALIDATION_ERROR.'
@@ -41482,7 +41498,7 @@ components:
           x-extensible-enum:
             - owner
             - own
-          description: 'On this Bot shared with teammates, whose account a teammate''s use of the app goes out on: owner, the Bot owner''s own account (an administrator gave this Bot the app and the owner has connected it), or own, each teammate''s own account, asked first. Null where the app doesn''t use a person''s own account. Answered whether or not the Bot is shared yet, so its owner can see it before sharing. Absent from servers before this field: read absent as unknown and say nothing. A later OpenBot may add values; read one you don''t know as unknown.'
+          description: 'On this Bot shared with teammates, whose account a teammate''s use of the app goes out on. own: each teammate''s own account, asked first, which is what servers from 1.2.15 answer for every app on a person''s own account. owner: the Bot owner''s own account, kept for older servers, which answered it where an administrator gave the Bot the app and its owner had connected it; current servers never answer it. Null where the app doesn''t use a person''s own account. Answered whether or not the Bot is shared yet, so its owner can see it before sharing. Absent from servers before this field: read absent as unknown and say nothing. A later OpenBot may add values; read one you don''t know as unknown.'
         needsConnect:
           type: boolean
           description: When state is owner_grantable, giving the app starts with connecting the person's own account. False otherwise.
@@ -44069,7 +44085,7 @@ components:
     GoalSubscription:
       type: object
       additionalProperties: false
-      description: A kind of event that wakes the goal.
+      description: A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.
       required:
         - source
         - eventType
