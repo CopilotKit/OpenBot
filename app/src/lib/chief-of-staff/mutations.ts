@@ -48,12 +48,16 @@ const refresh = (queryClient: QueryClient) =>
     queryClient.invalidateQueries({ queryKey: proactiveKeys.settings }),
   );
 
-/** The Chief of Staff's schedule when nobody chose one: every hour. */
-export const EVERY_HOUR = 60;
+/**
+ * The Chief of Staff's schedule when nobody chose one: every 4 hours, as Claude's Duet looks a few
+ * times a day. A server from before Proactivity 2 makes it every hour when none is sent.
+ */
+export const EVERY_FOUR_HOURS = 240;
 
 /**
- * What Set up sends: the coverage changes, and how often it looks. Every hour is what the server does
- * when none is sent, so only another choice is sent.
+ * What Set up sends: the coverage changes, and how often it looks. Every 4 hours is what the server
+ * does when none is sent, so only another choice is sent, every hour included: hourly stays a choice
+ * the person makes, and the server keeps it as theirs.
  */
 export type SetUpInput = {
   coverage: CoverageChange[];
@@ -78,7 +82,7 @@ export const setUpChiefOfStaffMutationOptions = (queryClient: QueryClient) =>
         once(),
         {
           ...(coverage.length > 0 ? { coverage } : {}),
-          ...(intervalMinutes !== EVERY_HOUR ? { intervalMinutes } : {}),
+          ...(intervalMinutes !== EVERY_FOUR_HOURS ? { intervalMinutes } : {}),
         },
         { fallback: "Couldn't set up your Chief of Staff. Try again." },
       ),

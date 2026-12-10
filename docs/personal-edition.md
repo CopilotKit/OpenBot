@@ -117,7 +117,7 @@ Learning: a Bot those settings left out is taken back in at the next start, or i
 | Slack and Teams, Team Bots, Isolated Bots | Off |
 | Extra vigilant | Off for anybody who has not chosen otherwise. Paying, and deleting, sending, sharing or posting in your apps and on websites, ask anyway, as does every edit or command in a folder on this computer. A Bot's own computer is its scratch space. See [Approvals](approvals.md) |
 | Stop idle computers | Never: there is one |
-| Proactive checks per Bot per day | 24, as in the team edition |
+| Looks per person per day | 24 for each Bot that looks, and 24 more for Run now, as in the team edition. A Chief of Staff's round counts once. |
 | SSO, action recording, model and MCP allowlists, skill sharing | Off |
 
 The password manager uses a saved login only after the person picks it in the private sign-in

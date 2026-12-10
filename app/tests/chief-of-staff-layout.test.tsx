@@ -63,7 +63,7 @@ const SCREENS: Record<string, Screen> = {
         await page
           .getByRole("combobox", { name: "How often it looks" })
           .textContent(),
-      ).toBe("Every hour");
+      ).toBe("Every 4 hours");
     },
   },
   "setup-off": {

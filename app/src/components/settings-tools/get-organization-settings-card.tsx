@@ -101,7 +101,7 @@ export function GetOrganizationSettingsCard({
         </SettingsRow>
         {typeof settings.checkInsPerDay === "number" ? (
           <SettingsRow label="Proactivity daily limit">
-            {`Up to ${settings.checkInsPerDay} a day per Bot for each person`}
+            {`Up to ${settings.checkInsPerDay} looks a day for each person`}
           </SettingsRow>
         ) : null}
         {typeof settings.inactiveComputerDays === "number" ? (

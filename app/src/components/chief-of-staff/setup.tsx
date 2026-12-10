@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/item";
 import {
   type CoverageChange,
-  EVERY_HOUR,
+  EVERY_FOUR_HOURS,
   setUpChiefOfStaffMutationOptions,
 } from "@/lib/chief-of-staff/mutations";
 import {
@@ -38,18 +38,18 @@ import { HowOftenSelect, SCHEDULE_REACHES } from "./schedule";
 
 /** What a Chief of Staff is, said once on the page before there is one and on its page after. */
 export const WHAT_IT_IS =
-  "One Bot that hears from all your Bots and brings you what needs you, every hour or on the schedule you choose.";
+  "One Bot that hears from all your Bots and brings you what needs you, every 4 hours or on the schedule you choose.";
 
 export const WHAT_IT_DOES =
   "On its schedule it has the Bots it covers look, drops what doesn't need you, and raises the rest in one place. The Bots that report to it look on its schedule, not their own. A Bot that reaches you directly keeps its own schedule and still tells you itself. It never acts for you: anything it suggests asks you first.";
 
 /**
- * Setting up the Chief of Staff: how often it looks, every hour unless the person picks another, and
+ * Setting up the Chief of Staff: how often it looks, every 4 hours unless the person picks another, and
  * every Bot the person uses, each switched on and reporting to it, for them to change before they
  * press Set up.
  *
  * The changes stay on the screen until Set up, which sends only what differs from the default, so a
- * Bot the person never touched is covered as every new one is, and every hour is never sent. On
+ * Bot the person never touched is covered as every new one is, and every 4 hours is never sent. On
  * success it opens the Chief of Staff's conversation, where its first look runs live, and the person
  * watches it work.
  *
@@ -63,7 +63,7 @@ export function ChiefOfStaffSetup({ off }: { off: string | null }) {
   const [changes, setChanges] = useState<ReadonlyMap<string, CoverageChange>>(
     new Map(),
   );
-  const [intervalMinutes, setIntervalMinutes] = useState(EVERY_HOUR);
+  const [intervalMinutes, setIntervalMinutes] = useState(EVERY_FOUR_HOURS);
   const locked = off !== null || setUp.isPending;
 
   const pick = (bot: CoveredBot): { enabled: boolean; route: Route } => {

@@ -356,26 +356,27 @@ test("Set up with nothing changed sends no coverage: every Bot as offered", asyn
   // A switch turned off and back on again is no change.
   fireEvent.click(switchFor(view, "Sales"));
   fireEvent.click(switchFor(view, "Sales"));
-  // Every hour, as offered: what the server does when no schedule is sent.
+  // Every 4 hours, as offered: what the server does when no schedule is sent.
   expect(
     view.getByRole("combobox", { name: "How often it looks" }).textContent,
-  ).toBe("Every hour");
+  ).toBe("Every 4 hours");
   fireEvent.click(view.getByRole("button", { name: "Set up" }));
   await waitFor(() => expect(writes).toHaveLength(1));
   expect(writes[0]?.body).toEqual({});
   expect(await view.findByText("Conversation conv_cos")).toBeTruthy();
 });
 
-test("setup sends the schedule the person picked, and the Bots it covers with it", async () => {
+test("setup sends the schedule the person picked, every hour included, and the Bots it covers with it", async () => {
   const writes = serving({ state: { chiefOfStaff: null, off: null } });
   const { view } = drawn("/settings/chief-of-staff");
   await view.findByText("Sales");
   const user = userEvent.setup({ document });
   await user.click(view.getByRole("combobox", { name: "How often it looks" }));
-  await user.click(await view.findByRole("option", { name: "Every 4 hours" }));
+  // Hourly is still a choice: picked, it is sent, or the server would put it on every 4 hours.
+  await user.click(await view.findByRole("option", { name: "Every hour" }));
   expect(
     view.getByRole("combobox", { name: "How often it looks" }).textContent,
-  ).toBe("Every 4 hours");
+  ).toBe("Every hour");
   // Nothing is sent until Set up.
   expect(writes).toHaveLength(0);
   await user.click(view.getByRole("button", { name: "Set up" }));
@@ -383,7 +384,7 @@ test("setup sends the schedule the person picked, and the Bots it covers with it
   expect(writes[0]).toMatchObject({
     method: "POST",
     path: `${BASE}/set-up`,
-    body: { intervalMinutes: 240 },
+    body: { intervalMinutes: 60 },
   });
   expect(await view.findByText("Conversation conv_cos")).toBeTruthy();
 });

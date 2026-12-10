@@ -256,7 +256,7 @@ function CheckInSettings({ data }: { data: EnterpriseOverview }) {
           <ItemContent>
             <ItemTitle>Daily limit</ItemTitle>
             <ItemDescription>
-              {`Up to ${plural(data.settings.proactiveDailyRuns, "check", "checks")} a day per Bot for each person`}
+              {`Up to ${plural(data.settings.proactiveDailyRuns, "look", "looks")} a day for each person. A Chief of Staff's round counts once.`}
             </ItemDescription>
           </ItemContent>
           <ItemActions>
@@ -662,9 +662,7 @@ function DailyLimitDialog({
           <DialogTitle>Daily limit</DialogTitle>
         </DialogHeader>
         <DialogBody className="mt-4 gap-2">
-          <Label htmlFor="check-in-daily-limit">
-            Checks a day per Bot, for each person
-          </Label>
+          <Label htmlFor="check-in-daily-limit">Looks per person per day</Label>
           <Input
             id="check-in-daily-limit"
             inputMode="numeric"
@@ -672,7 +670,9 @@ function DailyLimitDialog({
             value={value}
           />
           <p className="text-muted-foreground text-xs">
-            24 is once an hour. Skipped checks don't count.
+            24 is once an hour. A Chief of Staff's round counts once, with every
+            Bot that looks in it. Run now has the same number again. Skipped
+            looks don't count.
           </p>
         </DialogBody>
         <DialogFooter className="mt-4">

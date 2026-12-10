@@ -6,8 +6,8 @@ its page, on the **Proactivity** tab. Proactivity is what tells you; Routines is
 Routines lists your routines and goals, with a row for each proactive Bot that opens its tab.
 
 A Chief of Staff is one Bot of yours that hears from all your other Bots, reads your apps and keeps
-an eye on what is in flight in OpenBot, and brings you what needs you, on the schedule you choose,
-in one place.
+an eye on what is in flight in OpenBot, and brings you what needs you in one place: a morning brief
+at 8:00 your time on weekdays, then every 4 hours, or on the schedule you choose.
 
 ## Turn proactivity on or off
 
@@ -107,8 +107,8 @@ Where your Chief of Staff's page still offers **Set up**:
 1. Open Settings → Notifications, and turn on **Proactivity from all your Bots**. A Chief of Staff
    can't be set up, or run, while proactivity is off.
 2. Under **Chief of Staff**, press **Set up a Chief of Staff**.
-3. Under **Schedule**, choose **How often it looks**: **Every hour** (the default), **Every 4
-   hours**, **Twice a day** or **Once a day**.
+3. Under **Schedule**, choose **How often it looks**: **Every 4 hours** (the default), **Every
+   hour**, **Twice a day** or **Once a day**.
 4. Under **Bots it covers**, every Bot you use is listed and switched on. Turn off any it shouldn't
    hear from. For each Bot it covers, choose **Reports to Chief of Staff** or **Reaches me
    directly**. A Bot that reaches you directly still tells you itself.
@@ -145,7 +145,7 @@ conversation. Your Chief of Staff is yours alone; nobody else's Bot can read or 
 
 ## What a Chief of Staff does
 
-On its schedule, every hour unless you choose another, it has the Bots it covers look, drops what
+On its schedule, every 4 hours unless you choose another, it has the Bots it covers look, drops what
 doesn't need you, and raises the rest in one place: the Bots page, under **Needs you**. It also looks when a Bot that reports to it raised something, at most once an hour.
 One look asks up to 8 Bots; the rest wait for the next.
 
@@ -186,3 +186,37 @@ Open Settings → Notifications and press your Chief of Staff's row. Its page ha
   connection was cut off says so; reconnect it in Apps for it to be read again.
 - **What it closed**: everything your Bots reported in the last 30 days, each marked **Raised** or
   **Held back**, for every Bot or one.
+
+A Chief of Staff set up before every 4 hours was the default, and still on every hour, moves to every
+4 hours once. One whose schedule you chose stays as you chose it, every hour included.
+
+## What your Bots looked at, and how many looks a day
+
+Every time a Bot looks is kept for 30 days: when, which Bot, what woke it (its schedule, **Run now**,
+something one of your Bots raised, or a change in an app), what it read, what it found, and what it
+cost against the day's looks. A look your Chief of Staff led names the Bots that looked with it, and
+lists what it held back. A change in an app that was checked and wasn't worth waking a Bot for is
+listed too, as checked, not woken.
+
+Ask any of your Bots, in a conversation, built in or connected:
+
+- "What did my Bots look at today?" or "why did my Chief of Staff look at 3pm?" lists your looks,
+  newest first, for every Bot or one, and for one kind of wake-up.
+- "How many looks have I used today?" shows today and this week, by Bot and by what woke them,
+  against the day's limit.
+- "Raise the lunch move anyway" brings a report your Chief of Staff held back to you, under **Needs
+  you**, and teaches the Bot it came from that it was worth raising. It shows you the item on a card
+  and asks first, and does it once: asking again changes nothing.
+
+Each Bot that looks has the day's looks for each person (24 unless an admin set another), counted
+over the last 24 hours, and the same again for **Run now**, so pressing Run now never costs a look
+on the schedule:
+
+- A round your Chief of Staff leads counts once, on the Chief of Staff, with every Bot that looks in
+  it. The Bots that report to it don't each spend their own.
+- A Bot on its own schedule counts its own looks.
+- A look that was skipped costs nothing. A look woken by a change in an app is held to the event
+  limits instead.
+
+Past the limit, a look is skipped and says so, and the next one runs once the oldest look is a day
+old.
