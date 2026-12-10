@@ -67,5 +67,25 @@ request merges, by editing its description before the release is prepared.
   test is not run again; the rest run on only what changed since. You never need to update your branch from `main` for it
   to merge.
 
+## One CI process
+
+Every pull request meets the same gates, in this order:
+
+1. **Only what changed runs** on a pull request (`changes`, `scripts/ci-changes.ts`).
+2. **The first real failure stops the rest** (`.github/actions/stop-on-failure`, Stop a run), and
+   the job that failed stays failed, with its test named.
+3. **A flaky test is set aside**, not retried until green: a test that failed and then passed opens
+   a `flaky-test` issue, and stays set aside while it is open (`scripts/flaky-tests.ts`).
+4. **A run over its time or cost budget fails** (`.github/ci-budgets.json`, `scripts/ci-budget.ts`).
+5. **The merge queue checks it once more** on top of `main` before it merges, `server serves this
+   commit` included.
+
+The CI pieces listed in `.github/shared-ci.json` are kept here once, generic and configured by their
+inputs, so another repository can run the same process from them, pinned to a commit of this one,
+rather than keep a copy that drifts. To share a piece, list it there; `scripts/shared-ci.test.ts`
+then holds it to working from another repository (a workflow callable with its dispatch's inputs and
+checking nothing out, an action that runs only the scripts it brings) and to naming no other
+repository, secret or variable.
+
 Locally, `bun install` and then `bun test` runs the suite, `bun run lint` and `bun run format:check`
 run the linters, and `bun run typecheck` checks the types.

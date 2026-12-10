@@ -418,7 +418,7 @@ test("the watch reads the notes of every job that runs tests, and of no other, a
       watch: {
         if: string;
         concurrency: { group: string; "cancel-in-progress": boolean };
-        steps: { env?: Record<string, string> }[];
+        steps: { uses?: string; with?: Record<string, string> }[];
       };
     };
   };
@@ -435,8 +435,10 @@ test("the watch reads the notes of every job that runs tests, and of no other, a
     group: "flaky-tests",
     "cancel-in-progress": false,
   });
-  const pattern = watch.jobs.watch.steps.find((step) => step.env?.JOBS)?.env
-    ?.JOBS;
+  // The watch is the shared action (.github/actions/flaky-tests-watch), given the jobs to read.
+  const pattern = watch.jobs.watch.steps.find(
+    (step) => step.uses === "$/.github/actions/flaky-tests-watch",
+  )?.with?.jobs;
   expect(pattern).toBeDefined();
   const jobs = new RegExp(pattern ?? "");
   const ci = Bun.YAML.parse(
