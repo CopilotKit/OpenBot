@@ -114,7 +114,7 @@ export function ComputerChatControls({
       aria-expanded={open}
       aria-label={open ? "Close Computer" : "Open Computer"}
       className={cn(
-        "relative pointer-coarse:size-10 max-md:size-10",
+        "relative pointer-coarse:size-10 max-md:size-10 pointer-coarse:[&_svg]:size-5! max-md:[&_svg]:size-5!",
         open && "bg-foreground/5",
       )}
       disabled={!computerId}

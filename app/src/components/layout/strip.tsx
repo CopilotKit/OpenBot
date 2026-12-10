@@ -72,7 +72,7 @@ export function Strip({
 
 /** The look of a square icon button on the strip with no name under it: the account at its foot. */
 export const stripItemClassName = cn(
-  "relative flex size-9 shrink-0 items-center justify-center rounded-md text-sidebar-foreground/75 outline-hidden ring-sidebar-ring transition-colors",
+  "relative flex size-9 pointer-coarse:size-11 max-md:size-11 shrink-0 items-center justify-center rounded-md text-sidebar-foreground/75 outline-hidden ring-sidebar-ring transition-colors",
   "hover:bg-foreground/5 hover:text-sidebar-foreground focus-visible:ring-2 [&_svg]:size-5 [&_svg]:shrink-0",
   "data-active:bg-foreground/[0.07] data-active:text-sidebar-foreground",
   "data-active:before:absolute data-active:before:top-1/2 data-active:before:-left-[6px] data-active:before:h-5 data-active:before:w-[3px] data-active:before:-translate-y-1/2 data-active:before:rounded-full data-active:before:bg-sidebar-foreground",
@@ -148,7 +148,7 @@ export function StripItem({
           <>
             {active ? <OpenBar /> : null}
             <span
-              className="relative flex size-9 items-center justify-center rounded-lg transition-colors group-hover/strip-item:bg-foreground/5 group-data-active/strip-item:bg-foreground/[0.07] [&_svg]:size-5 [&_svg]:shrink-0"
+              className="relative flex size-9 items-center justify-center rounded-lg transition-colors group-hover/strip-item:bg-foreground/5 group-data-active/strip-item:bg-foreground/[0.07] [&_svg]:size-5 pointer-coarse:[&_svg]:size-6 max-md:[&_svg]:size-6 [&_svg]:shrink-0"
               data-slot="strip-icon"
             >
               <ItemIcon aria-hidden="true" />

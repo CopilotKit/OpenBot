@@ -67,7 +67,7 @@ function HomeOrb() {
   return (
     <Link
       aria-label={appConfig.brand.productName}
-      className="flex size-9 items-center justify-center rounded-full outline-hidden ring-sidebar-ring focus-visible:ring-2"
+      className="flex size-9 pointer-coarse:size-11 max-md:size-11 items-center justify-center rounded-full outline-hidden ring-sidebar-ring focus-visible:ring-2"
       to="/"
     >
       <div aria-hidden="true">

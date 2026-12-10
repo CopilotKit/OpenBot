@@ -523,7 +523,7 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
           aria-label="New conversation"
           aria-keyshortcuts="Shift+N"
           title="New conversation (Shift+N)"
-          className="hover:bg-foreground/5 pointer-coarse:size-11 max-md:size-11"
+          className="hover:bg-foreground/5 pointer-coarse:size-11 max-md:size-11 pointer-coarse:[&_svg]:size-5! max-md:[&_svg]:size-5!"
           size="icon"
           variant="ghost"
           render={(props) => (
@@ -549,7 +549,7 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
                 aria-describedby={
                   searching ? "conversation-search-scope" : undefined
                 }
-                className="bg-background text-sm rounded-lg h-9"
+                className="bg-background text-sm rounded-lg h-9 pointer-coarse:h-11 max-md:h-11"
                 onChange={(event) => changeSearch(event.target.value)}
                 placeholder="Search…"
                 value={search}

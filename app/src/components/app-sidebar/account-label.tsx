@@ -133,8 +133,12 @@ export function AccountRow() {
  */
 export const accountMenuClassName =
   "w-max min-w-[min(16rem,var(--available-width))] max-w-[min(24rem,var(--available-width))] p-1.5";
-/** The spacing of each of the account menu's rows. */
-export const accountMenuItemClassName = "gap-2 px-2 py-1.5";
+/**
+ * The spacing of each of the account menu's rows. On a phone or in a narrow window each is 44px, its
+ * words 16px and its icon 20px, as the sidebar's rows are.
+ */
+export const accountMenuItemClassName =
+  "gap-2 px-2 py-1.5 pointer-coarse:min-h-11 max-md:min-h-11 pointer-coarse:text-base max-md:text-base pointer-coarse:[&_svg]:size-5! max-md:[&_svg]:size-5!";
 
 /**
  * The account, as the strip draws it: the person's avatar at the strip's foot, a button that opens

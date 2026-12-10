@@ -75,7 +75,7 @@ const HeldReads = createContext<(botId: string, held: unknown) => void>(
  * a narrow window (`pointer-coarse`, `max-md`), 44px tall and a size up, as a conversation's row is.
  */
 const BOT_LIST_ACTION_ROW =
-  "w-full justify-start px-2.5 font-normal text-muted-foreground text-sm pointer-coarse:h-11 max-md:h-11 pointer-coarse:text-base max-md:text-base";
+  "w-full justify-start px-2.5 font-normal text-muted-foreground text-sm pointer-coarse:h-11 max-md:h-11 pointer-coarse:text-base max-md:text-base pointer-coarse:[&_svg]:size-5! max-md:[&_svg]:size-5!";
 
 /**
  * One Bot's latest conversations, under its row: {@link BOT_CONVERSATIONS_PAGE} at a time, read from
@@ -192,7 +192,7 @@ function BotConversations({ botId }: { botId: string }) {
  * Bot's press, which covers the rest of the row. 44px on a phone or in a narrow window, as the row is.
  */
 const BOT_ROW_SQUARE =
-  "relative flex size-9 pointer-coarse:size-11 max-md:size-11 shrink-0 items-center justify-center rounded-lg bg-transparent text-muted-foreground outline-hidden ring-sidebar-ring transition-colors hover:bg-foreground/5 hover:text-sidebar-foreground focus-visible:ring-2";
+  "relative flex size-9 pointer-coarse:size-11 max-md:size-11 pointer-coarse:[&_svg]:size-5! max-md:[&_svg]:size-5! shrink-0 items-center justify-center rounded-lg bg-transparent text-muted-foreground outline-hidden ring-sidebar-ring transition-colors hover:bg-foreground/5 hover:text-sidebar-foreground focus-visible:ring-2";
 
 /** How the gear and a Bot's conversations come and go: the app's entrance (lib/motion.ts). */
 const BOT_MOTION = { duration: ENTRANCE_SECONDS, ease: EASE_OUT } as const;
@@ -411,7 +411,7 @@ function BotRow({
 function TemplatesRow() {
   return (
     <Link
-      className="mb-px flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-sm outline-hidden ring-sidebar-ring transition-colors hover:bg-foreground/5 focus-visible:ring-2 data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:hover:bg-sidebar-accent"
+      className="mb-px flex h-9 pointer-coarse:h-11 max-md:h-11 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-sm pointer-coarse:text-base max-md:text-base outline-hidden ring-sidebar-ring transition-colors hover:bg-foreground/5 focus-visible:ring-2 data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:hover:bg-sidebar-accent"
       data-slot="bots-templates"
       search={{}}
       to="/bots/templates"
@@ -421,7 +421,7 @@ function TemplatesRow() {
         aria-hidden="true"
         className="flex size-6 shrink-0 items-center justify-center text-muted-foreground"
       >
-        <IconLayoutGrid className="size-4" />
+        <IconLayoutGrid className="size-4 pointer-coarse:size-5 max-md:size-5" />
       </span>
       <span className="min-w-0 flex-1 truncate">Browse templates</span>
     </Link>
@@ -493,7 +493,7 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
       actions={
         <Button
           aria-label="New Bot"
-          className="hover:bg-foreground/5 pointer-coarse:size-11 max-md:size-11"
+          className="hover:bg-foreground/5 pointer-coarse:size-11 max-md:size-11 pointer-coarse:[&_svg]:size-5! max-md:[&_svg]:size-5!"
           render={(props) => (
             <Link {...props} search={{ new: true }} to="/bots" />
           )}
@@ -510,7 +510,7 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
       <SidebarContent className="scroll-fade-b px-2 pb-2">
         <SearchInput
           aria-label="Search Bots"
-          className="bg-background text-sm"
+          className="bg-background text-sm pointer-coarse:h-11 max-md:h-11"
           onChange={(event) => setSearch(event.target.value)}
           placeholder={
             searchesConversations

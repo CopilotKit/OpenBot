@@ -332,7 +332,7 @@ function RouteComponent() {
                     aria-label="Task details"
                     aria-pressed={isShowingDetails}
                     className={cn(
-                      "pointer-coarse:size-10 max-md:size-10",
+                      "pointer-coarse:size-10 max-md:size-10 pointer-coarse:[&_svg]:size-5! max-md:[&_svg]:size-5!",
                       isShowingDetails && "bg-foreground/5",
                     )}
                     onClick={() => show(isShowingDetails ? null : "details")}
@@ -358,7 +358,7 @@ function RouteComponent() {
                   aria-label="This conversation's Bot"
                   aria-pressed={isSettingsOpen}
                   className={cn(
-                    "pointer-coarse:size-10 max-md:size-10",
+                    "pointer-coarse:size-10 max-md:size-10 pointer-coarse:[&_svg]:size-5! max-md:[&_svg]:size-5!",
                     isSettingsOpen && "bg-foreground/5",
                   )}
                   disabled={agentId === undefined}

@@ -2485,7 +2485,7 @@ export function Composer({
       size="icon"
       type="button"
     >
-      <IconWaveform className="size-4" />
+      <IconWaveform className="size-4 pointer-coarse:size-5 max-md:size-5" />
     </Button>
   ) : (
     <Button
@@ -2502,7 +2502,7 @@ export function Composer({
           data-testid="composer-sending"
         />
       ) : (
-        <IconArrowUp className="size-3.5" />
+        <IconArrowUp className="size-3.5 pointer-coarse:size-5 max-md:size-5" />
       )}
     </Button>
   );

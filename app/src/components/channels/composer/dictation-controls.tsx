@@ -58,7 +58,7 @@ export function DictationButton({
       type="button"
       variant="ghost"
     >
-      <IconMicrophone className="size-4" />
+      <IconMicrophone className="size-4 pointer-coarse:size-5 max-md:size-5" />
     </Button>
   );
 }
@@ -98,7 +98,7 @@ function LiveDictationButton({
         type="button"
         variant="ghost"
       >
-        <IconMicrophone className="size-4" />
+        <IconMicrophone className="size-4 pointer-coarse:size-5 max-md:size-5" />
       </Button>
     );
   const stopping = state.phase === "stopping";

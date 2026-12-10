@@ -73,7 +73,8 @@ export function ChannelPagination({ query, scrollRoot, searching }: Props) {
       <Button
         variant="ghost"
         size="sm"
-        className="w-full text-xs"
+        // 44px and a size up on a phone or in a narrow window, as the rows above it are.
+        className="w-full text-xs pointer-coarse:h-11 max-md:h-11 pointer-coarse:text-sm max-md:text-sm"
         disabled={isFetching}
         onClick={() => void fetchNextPage({ cancelRefetch: false })}
       >

@@ -211,7 +211,14 @@ beforeAll(async () => {
     "components/browser/browser-nav-item.tsx",
     "../tests/bots-panel-start-conversation.fixture.tsx",
   ].flatMap((file) =>
-    readFileSync(join(APP, "src", file), "utf8").split(/[\s"'`]+/),
+    /*
+     * Split at single quotes too, for a string in them, and not, for a class that holds them: the
+     * button's own `[&_svg:not([class*='size-'])]:size-4`, which sizes its icon as the app's build
+     * does.
+     */
+    readFileSync(join(APP, "src", file), "utf8")
+      .split(/[\s"`]+/)
+      .flatMap((word) => [word, ...word.split("'")]),
   );
   css = await stylesheet([...new Set(sources)].sort());
   const playwright = await import("playwright-core");
@@ -359,6 +366,16 @@ async function sidebarSizes(page: Page) {
     const conversation = chief?.querySelector(
       '[data-slot="bot-conversation-row"]',
     );
+    const icon = (element: Element | null | undefined) =>
+      element?.querySelector("svg")
+        ? Math.round(
+            element.querySelector("svg")?.getBoundingClientRect().width ?? 0,
+          )
+        : null;
+    // The sheet's strip in the sheet, the sidebar's beside the page.
+    const sidebar =
+      document.querySelector('[data-slot="sidebar"][data-mobile="true"]') ??
+      document;
     return {
       bot: height(bot),
       botName: words(bot),
@@ -370,6 +387,19 @@ async function sidebarSizes(page: Page) {
       conversation: height(conversation),
       conversationTitle: words(conversation?.querySelector("[title]")),
       newBot: box(document.querySelector('[aria-label="New Bot"]')),
+      // The glyphs in those squares, the search field, and the strip's icons.
+      gearIcon: icon(
+        chief?.querySelector('a[aria-label="Chief of Staff settings"]'),
+      ),
+      newBotIcon: icon(document.querySelector('[aria-label="New Bot"]')),
+      search: height(
+        document
+          .querySelector('input[aria-label="Search Bots"]')
+          ?.closest('[data-slot="input-group"]'),
+      ),
+      stripIcon: icon(
+        sidebar.querySelector('[data-slot="strip"] [data-slot="strip-icon"]'),
+      ),
     };
   });
 }
@@ -820,9 +850,10 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
    * conversation 28px, the gear 36px, the words 14px. On a phone or in a narrow window (a finger the
    * pointer, or the sidebar a sheet) each is 44px, the smallest a fingertip lands on surely (Apple's
    * 44pt, WCAG's 44px), the words a size up, a conversation's orb too; the toggle that brings the
-   * sidebar back is 40px, as the buttons in a conversation's top bar are. The sheet is about 320px,
-   * not three quarters of the screen (295px on an iPhone 15), so the larger names fit. In a wide
-   * window with a mouse every one keeps its size.
+   * sidebar back is 40px, as the buttons in a conversation's top bar are. The glyphs in the squares
+   * are 20px, the strip's 24px, and the search field 44px. The sheet is the screen less 48px (up to
+   * 24rem), not three quarters of it (295px on an iPhone 15), so the larger names fit beside the
+   * strip. In a wide window with a mouse every one keeps its size.
    *
    * Bots on the strip, in the sheet, switches it to the Bots list and the sheet stays open over the
    * same page, as Chats does; in a wide window it goes to the Bots page with the list beside it.
@@ -837,6 +868,10 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
       conversation: 44,
       conversationTitle: "16px",
       newBot: "44×44",
+      gearIcon: 20,
+      newBotIcon: 20,
+      search: 44,
+      stripIcon: 24,
     };
     const MOUSE = {
       bot: 36,
@@ -847,6 +882,10 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
       conversation: 32,
       conversationTitle: "14px",
       newBot: "32×32",
+      gearIcon: 16,
+      newBotIcon: 16,
+      search: 36,
+      stripIcon: 20,
     };
     for (const [engine, browser] of engines) {
       for (const device of ["phone", "narrow window", "wide window"] as const) {
@@ -878,8 +917,10 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           }).toEqual({
             engine,
             device,
-            // 20rem, under 85% of either phone's screen and of a 400px window.
-            sheet: sheet ? "320" : null,
+            // The screen less 48px, a fingertip of page beside it, up to 24rem.
+            sheet: sheet
+              ? String(Math.min(384, (page.viewportSize()?.width ?? 0) - 48))
+              : null,
           });
 
           await press(botLink(page, "Chief of Staff"));

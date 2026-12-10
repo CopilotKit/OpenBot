@@ -141,7 +141,7 @@ function estimateFor(
 ) {
   if (!item) return 0;
   if (item.kind === "label") return item.spaced ? 39 : 32;
-  if (item.kind === "more") return 56;
+  if (item.kind === "more") return larger ? 68 : 56;
   return view === "compact" ? (larger ? 44 : 32) : 53;
 }
 
