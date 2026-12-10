@@ -171,6 +171,38 @@ def broken(text=""):
     return ("break", text)
 
 
+def broken_in_a_call():
+    """A Chat Completions stream that resets while it is writing a call's arguments."""
+    return ("break_call", "")
+
+
+def _chat_call_frames(model):
+    chunk = {
+        "id": "chatcmpl-retry",
+        "object": "chat.completion.chunk",
+        "created": 0,
+        "model": model,
+        "choices": [
+            {
+                "index": 0,
+                "delta": {
+                    "role": "assistant",
+                    "tool_calls": [
+                        {
+                            "index": 0,
+                            "id": "call_deck",
+                            "type": "function",
+                            "function": {"name": "make_deck", "arguments": '{"title": "Call'},
+                        }
+                    ],
+                },
+                "finish_reason": None,
+            }
+        ],
+    }
+    return [f"data: {json.dumps(chunk)}\n\n"], []
+
+
 def _chat_frames(text, model):
     chunk = {
         "id": "chatcmpl-retry",
@@ -262,13 +294,17 @@ class Provider:
                     self.wfile.write(data)
                     return
                 _, text = reply
-                head, tail = provider.frames(self.path, text, model)
+                head, tail = (
+                    _chat_call_frames(model)
+                    if reply[0] == "break_call"
+                    else provider.frames(self.path, text, model)
+                )
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.end_headers()
                 for frame in head:
                     self.wfile.write(frame.encode())
-                if reply[0] == "break":
+                if reply[0] in ("break", "break_call"):
                     # A TCP reset part way, as OpenBot Cloud's engines read one (`ECONNRESET`).
                     self.wfile.flush()
                     time.sleep(0.05)
@@ -529,6 +565,22 @@ async def test_a_connection_dropped_before_any_words_is_asked_again(provider, mo
     assert said(events) == "answered"
     # Nothing was said, so the step is asked as it was: no continuation.
     assert provider.requests[1]["body"]["messages"] == provider.requests[0]["body"]["messages"]
+
+
+@pytest.mark.asyncio
+async def test_a_stream_that_breaks_while_writing_a_call_is_not_asked_again_here(provider, monkeypatch):
+    """Claude Code doesn't re-run a request once a tool call has started: the run ends at once, and
+    the server carries it on from where it was (run-carry-on.ts), as for the built-in Bot. Found in
+    the live provider-errors journey, 2026-12-10: ten tries of a call that broke every time ran the
+    person's wait out before that carry-on."""
+    choice = use_openai_chat(monkeypatch, provider.base)
+    provider.script = [broken_in_a_call(), answer("never asked")]
+
+    events = await run(run_body(model=choice))
+
+    assert len(provider.requests) == 1
+    assert custom(events, "openbot.reconnecting") == []
+    assert run_types(events)[-1] == "RUN_ERROR"
 
 
 @pytest.mark.asyncio

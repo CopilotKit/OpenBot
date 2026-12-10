@@ -196,7 +196,10 @@ async def ask(model, messages, *, retries: bool = True, mode: str | None = None)
                 asked, config=merge_configs(ensure_config(), {"callbacks": [heard]})
             )
         except Exception as error:
-            passing = passing_failure(error) if retries else None
+            # Not a try that broke while it was writing a call: Claude Code doesn't re-run a request
+            # once a tool call has started, and keeps what was completed; the run ends here and the
+            # server carries it on from where it was (run-carry-on.ts), as for the built-in Bot.
+            passing = passing_failure(error) if retries and not heard.calling else None
             following = tries.next(passing) if passing else None
             if following is None:
                 if passing and tries.count:

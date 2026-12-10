@@ -15,17 +15,10 @@ import { RETRIES, useRetryTiming } from "../src/retry.ts";
 import {
   always,
   fakeProvider,
-  type Recorded,
   type Responder,
   type Turn,
 } from "./fake-provider.ts";
-import {
-  conversation,
-  type Event,
-  run,
-  threadAfter,
-  withEngine,
-} from "./helpers.ts";
+import { conversation, type Event, run, withEngine } from "./helpers.ts";
 import { modelGateway } from "./model-gateway.ts";
 
 // Ten tries at Claude Code's backoff take two minutes; the rule is the same at a millisecond.
@@ -91,35 +84,26 @@ function finished(events: Event[]): Event {
   return last;
 }
 
-/** The words of every message a request sent the model, in order, by role. */
-function sentText(request: Recorded): string {
-  return JSON.stringify(request.body);
-}
-
-test("A stream that breaks part way through a call on the gateway's /v1/responses is asked again by itself, and the run finishes with the call", async () => {
-  const fake = await fakeProvider((_, index) =>
-    index === 0
-      ? {
-          text: LINE,
-          calls: [
-            {
-              id: "call_slides",
-              name: SLIDES_TOOL.name,
-              args: { title: "Call deck", markdown: DECK },
-            },
-          ],
-          cut: true,
-        }
-      : {
-          calls: [
-            {
-              id: "call_slides_again",
-              name: SLIDES_TOOL.name,
-              args: { title: "Call deck", markdown: "## One slide" },
-            },
-          ],
-        },
-  );
+test("A stream that breaks while a call is being written is not asked again here: the run ends at once with the dropped connection, for the server to carry on from its words", async () => {
+  /*
+   * Claude Code doesn't re-run a request once a tool call has started; it keeps what was completed
+   * and continues the turn (code.claude.com/docs/en/errors, "Automatic retries"), as the built-in
+   * Bot does (server `model-retry.ts`) and the server's carry-on does for every Bot
+   * (`run-carry-on.ts`). FOUND IN THE LIVE PROVIDER-ERRORS JOURNEY, 2026-12-10: a call that broke the
+   * same way every time was asked again ten times, two and a half minutes, before that carry-on, and
+   * the person's wait for the answer ran out.
+   */
+  const fake = await fakeProvider(() => ({
+    text: LINE,
+    calls: [
+      {
+        id: "call_slides",
+        name: SLIDES_TOOL.name,
+        args: { title: "Call deck", markdown: DECK },
+      },
+    ],
+    cut: true,
+  }));
   const gateway = await modelGateway(
     {
       openai: { base: fake.base, key: "sk-upstream" },
@@ -136,6 +120,7 @@ test("A stream that breaks part way through a call on the gateway's /v1/response
         openbotModelRoute: { via: "openai", token: "run-token" },
       },
     });
+    const started = Date.now();
     const result = await withEngine(
       {
         env: {
@@ -146,47 +131,14 @@ test("A stream that breaks part way through a call on the gateway's /v1/response
       },
       (base) => run(base, input),
     );
-    const done = finished(result.events);
-    assert.equal(gateway.requests.length, 2, "asked once more, not more");
-    assert.equal(gateway.requests[1]!.path, "/api/model-provider/v1/responses");
-    // The line the person saw is said once, and the try after the break carried on from it.
+    assert.equal(gateway.requests.length, 1, "asked once, never again here");
+    assert.ok(Date.now() - started < 5_000, "no backoff waited");
+    assert.equal(custom(result.events, "openbot.reconnecting").length, 0);
+    // The line the person saw stays, and the run says the connection dropped, for the carry-on.
     assert.equal(words(result.events), LINE);
-    assert.match(
-      sentText(fake.requests[1]!),
-      /interrupted by a dropped connection/,
-    );
-    assert.ok(sentText(fake.requests[1]!).includes(LINE));
-    // Reconnecting while it waited, and back once the answer came.
-    const reconnecting = custom(result.events, "openbot.reconnecting");
-    assert.equal(reconnecting.length, 1);
-    const value = reconnecting[0]!.value as Record<string, number>;
-    assert.equal(value.attempt, 1);
-    assert.equal(value.attempts, RETRIES);
-    assert.equal(typeof value.retryInMs, "number");
-    assert.equal(custom(result.events, "openbot.reconnected").length, 1);
-    // The step's one message, under one id: the line, and the call the answered try made.
-    const starts = result.events.filter(
-      (event) => event.type === "TEXT_MESSAGE_START",
-    );
-    assert.equal(starts.length, 1);
-    assert.deepEqual(
-      (done.outcome as { pendingToolCallIds?: string[] }).pendingToolCallIds,
-      ["call_slides_again"],
-    );
-    // What the caller holds after applying the events, as the server and the browser apply them.
-    const thread = await threadAfter(input, result.events);
-    const reply = thread.at(-1) as {
-      role: string;
-      content?: string;
-      toolCalls?: { id: string }[];
-    };
-    assert.equal(reply.role, "assistant");
-    assert.equal(reply.content, LINE);
-    assert.deepEqual(
-      reply.toolCalls?.map((call) => call.id),
-      ["call_slides_again"],
-      "the broken try's half-written call is not kept",
-    );
+    const last = result.events.at(-1)!;
+    assert.equal(last.type, "RUN_ERROR");
+    assert.match(String(last.message), /^Connection dropped \(/);
   } finally {
     await gateway.close();
     await fake.close();
