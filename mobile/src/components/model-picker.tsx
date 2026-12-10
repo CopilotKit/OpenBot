@@ -1,6 +1,6 @@
 import { Popover } from "heroui-native/popover";
 import { Slider } from "heroui-native/slider";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Keyboard,
   Pressable,
@@ -29,6 +29,10 @@ export type ComposerModels = {
   disabled?: boolean;
   saving?: boolean;
   error?: string;
+  /** The chat's choice couldn't be read, so nothing can be picked yet: said inside the picker. */
+  readError?: string;
+  /** The picker opened: a chance to clear an old notice, or read a failed choice again. */
+  onOpen?: () => void;
   onPick: (input: ModelChoiceInput) => void;
 };
 
@@ -38,7 +42,11 @@ export function ModelPicker({ models }: { models: ComposerModels }) {
   const [allModels, setAllModels] = useState(false);
   const [moving, setMoving] = useState<number | null>(null);
   const { width, height } = useWindowDimensions();
-  const { modelLabel, effortLabel, thinking, disabled, saving } = models;
+  const { modelLabel, effortLabel, thinking, disabled, saving, readError } =
+    models;
+  // Made anew with each render of the conversation: read when the picker opens, not a reason to make changeOpen again.
+  const onOpen = useRef(models.onOpen);
+  onOpen.current = models.onOpen;
   const selected = Math.max(
     0,
     thinking.findIndex((option) => option.chosen),
@@ -49,11 +57,19 @@ export function ModelPicker({ models }: { models: ComposerModels }) {
 
   const changeOpen = useCallback((next: boolean) => {
     setOpen(next);
-    if (!next) {
+    if (next) onOpen.current?.();
+    else {
       setAllModels(false);
       setMoving(null);
     }
   }, []);
+
+  // A level let go of stays where it was let go until its save ends, saved or refused, so the thumb doesn't jump back.
+  const wasSaving = useRef(saving);
+  useEffect(() => {
+    if (wasSaving.current && !saving) setMoving(null);
+    wasSaving.current = saving;
+  }, [saving]);
 
   useEffect(() => {
     if (!open) return;
@@ -65,9 +81,13 @@ export function ModelPicker({ models }: { models: ComposerModels }) {
   }, [open, changeOpen]);
 
   function chooseEffort(index: number) {
-    setMoving(null);
     const option = thinking[index];
-    if (!disabled && option && !option.chosen) models.onPick(option.input);
+    if (disabled || !option || option.chosen) {
+      setMoving(null);
+      return;
+    }
+    setMoving(index);
+    models.onPick(option.input);
   }
 
   return (
@@ -98,6 +118,11 @@ export function ModelPicker({ models }: { models: ComposerModels }) {
           className="rounded-xl border border-border bg-overlay p-2 shadow-lg"
           background={null}
         >
+          {readError ? (
+            <Text tone="muted" className="px-2.5 pt-1 pb-2 text-sm">
+              {readError}
+            </Text>
+          ) : null}
           {showModels ? (
             <>
               <View className="flex-row items-center gap-1 px-1">
@@ -119,7 +144,7 @@ export function ModelPicker({ models }: { models: ComposerModels }) {
               >
                 {models.modelOptions.map((option) => (
                   <Pressable
-                    key={option.label}
+                    key={`${option.input.connection ?? ""}/${option.value ?? ""}`}
                     accessibilityRole="radio"
                     accessibilityState={{ checked: option.chosen, disabled }}
                     disabled={disabled}

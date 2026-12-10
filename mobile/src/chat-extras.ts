@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { ME, ORGANIZATION_ID } from "./api";
 import {
   deleteAttachment,
@@ -148,6 +148,14 @@ export function useChatFiles(channelId: string) {
   return { files, attach, remove, sent, error };
 }
 
+/** The message box's model picker, and what the conversation needs around it. */
+export type ChatModel = ComposerModels & {
+  /** Waits for a choice still saving; throws when it failed, and the message should not go. */
+  settled: () => Promise<void>;
+  /** The failed save's notice goes: the person has moved on. */
+  clearError: () => void;
+};
+
 /**
  * The model a chat's replies run on, and the choice of another, as the web app's message box offers
  * it: shown only when the catalogue has something to pick. The choice is the person's, for this
@@ -156,7 +164,7 @@ export function useChatFiles(channelId: string) {
 export function useChatModel(
   channelId: string,
   enabled: boolean,
-): ComposerModels | undefined {
+): ChatModel | undefined {
   const client = useQueryClient();
   const catalogue = useLoad(queries.modelCatalogue(), enabled);
   const choosable = Boolean(catalogue.data?.choosable);
@@ -180,6 +188,8 @@ export function useChatModel(
       client.setQueryData(queryKey, saved);
     },
   });
+  // The save on its way, so a message sent meanwhile waits for it and runs on what was picked.
+  const pending = useRef<Promise<unknown> | null>(null);
   if (!catalogue.data || !choosable) return undefined;
   return {
     ...chatModelOptions(
@@ -188,10 +198,26 @@ export function useChatModel(
     ),
     disabled: !choice.data || save.isPending,
     saving: save.isPending,
-    error: save.error?.message ?? choice.error,
+    // A save that failed is the conversation's news until the person picks again, opens the picker or sends.
+    error: save.error?.message,
+    // A choice that couldn't be read is the picker's own: it says so there, and opening it reads again.
+    readError: choice.data ? undefined : choice.error,
+    onOpen: () => {
+      save.reset();
+      if (!choice.data) void choice.refresh();
+    },
     onPick: (input) => {
       if (!choice.data || save.isPending) return;
-      save.mutate(input);
+      const saving = save.mutateAsync(input);
+      pending.current = saving;
+      const done = () => {
+        if (pending.current === saving) pending.current = null;
+      };
+      void saving.then(done, done);
     },
+    settled: async () => {
+      await pending.current;
+    },
+    clearError: () => save.reset(),
   };
 }

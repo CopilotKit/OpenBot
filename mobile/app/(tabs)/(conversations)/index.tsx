@@ -45,7 +45,11 @@ import { shownConversation } from "../../../src/on-screen";
 import { openInPane } from "../../../src/open-conversation";
 import { onOrganizationGone } from "../../../src/organization-gone";
 import { KINDS, queries } from "../../../src/queries";
-import { readAgain, readAllAgain } from "../../../src/query-client";
+import {
+  readAgain,
+  readAllAgain,
+  writePinned,
+} from "../../../src/query-client";
 import {
   onRenewalNeedsClick,
   onRenewed,
@@ -370,25 +374,37 @@ export default function Conversations() {
             selected={wide && item.id === open}
             pinned={item.pinned}
             onSetPinned={(pinned) => {
-              if (busy) return;
-              void act(async () => {
-                const saved = await updateConversation(
-                  ORGANIZATION_ID,
-                  item.id,
-                  { pinned },
-                );
-                conversations.patch((items) =>
-                  items.map((chat) =>
-                    chat.id === item.id
-                      ? { ...chat, pinned: saved.pinned ?? pinned }
-                      : chat,
-                  ),
-                );
-                readAgain(
-                  [...KINDS.conversations, "list"],
-                  [...KINDS.conversations, "search"],
-                );
-              });
+              // A pin is its own small change: it goes even while another action runs, and doesn't hold that one's buttons.
+              setError("");
+              void (async () => {
+                try {
+                  const saved = await updateConversation(
+                    ORGANIZATION_ID,
+                    item.id,
+                    { pinned },
+                  );
+                  const now = saved.pinned ?? pinned;
+                  conversations.patch((items) =>
+                    items.map((chat) =>
+                      chat.id === item.id ? { ...chat, pinned: now } : chat,
+                    ),
+                  );
+                  // A search's matches show it at once too, ahead of their read again.
+                  writePinned([...KINDS.conversations, "search"], item.id, now);
+                  readAgain(
+                    [...KINDS.conversations, "list"],
+                    [...KINDS.conversations, "search"],
+                  );
+                } catch (failure) {
+                  setError(
+                    failure instanceof Error
+                      ? failure.message
+                      : pinned
+                        ? "Couldn't pin that chat. Try again."
+                        : "Couldn't unpin that chat. Try again.",
+                  );
+                }
+              })();
             }}
             onPress={() =>
               wide
