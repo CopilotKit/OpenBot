@@ -97,6 +97,7 @@ import {
   clearsOnServer,
   conversationTokens,
   earlierSaid,
+  estimateTokens,
   harderTrigger,
   LAST_STAGE,
   needsEarlierMade,
@@ -854,7 +855,15 @@ async function answer(state: StateType, config: RunnableConfig) {
       // What every request carries, as the provider counted it against our count: past the limit,
       // no room made can fit it, and the run says so now instead of clearing harder three times.
       const sentCount = conversationTokens(room, toolChars);
-      const after = roomAfter(overflow, sentCount, toolChars / CHARS_PER_TOKEN);
+      // Our count of the whole request, to read the provider's against; not where Anthropic
+      // cleared the request on its side before it counted.
+      const clearedThere = run.room.stage === 0 && clearsOnServer(run.model);
+      const after = roomAfter(
+        overflow,
+        sentCount,
+        toolChars / CHARS_PER_TOKEN,
+        clearedThere ? undefined : estimateTokens(room, toolChars),
+      );
       if (after && !after.fits) {
         run.log.warn(
           JSON.stringify({

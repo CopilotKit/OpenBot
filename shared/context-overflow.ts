@@ -385,6 +385,12 @@ export type Room = {
  * room made can take out (those tools). The room that comes back is in the same count, so it is the
  * engine's trigger from here on.
  *
+ * `whole` is the engine's own count of the whole request, instructions included, where it can
+ * count them. Every engine counts by characters, which over-counts prose and under-counts dense
+ * text, so the provider's count of the request, against `whole`, says how many of the provider's
+ * tokens one of ours is, and the room is worked out in the provider's tokens and given back in
+ * ours. Without it the two are taken to be the same.
+ *
  * Undefined where the provider named no limit: then nothing is known, and the engine makes room
  * harder as it did.
  */
@@ -392,6 +398,7 @@ export function roomAfter(
   overflow: Overflow,
   counted: number,
   unclearable = 0,
+  whole?: number,
 ): Room | undefined {
   const window = overflow.limit;
   if (window === undefined || overflow.part === "output") return undefined;
@@ -407,13 +414,18 @@ export function roomAfter(
       : 0;
   if (prompt === undefined)
     return { window, fits: true, conversation: window * UNDER_LIMIT_SHARE };
-  const fixed = Math.max(0, Math.round(prompt - counted));
-  const room = Math.floor((window - fixed - reserve) * UNDER_LIMIT_SHARE);
+  // The provider's tokens to one of ours, over this very request.
+  const ratio =
+    whole !== undefined && whole > 0 && prompt > 0 ? prompt / whole : 1;
+  // What every request carries besides what the engine counts, in the provider's tokens.
+  const fixed = Math.max(0, prompt - ratio * counted);
+  const room = Math.floor(
+    ((window - fixed - reserve) * UNDER_LIMIT_SHARE) / ratio,
+  );
   return {
     window,
-    // What every request carries: what the provider counted beyond the engine's own count, and
-    // what of that count can't be cleared.
-    fixed: fixed + Math.round(unclearable),
+    // What every request carries: the rest of the request, and what of the count can't be cleared.
+    fixed: Math.round(fixed + ratio * unclearable),
     conversation: Math.max(0, room),
     fits: room >= unclearable + LEAST_CONVERSATION_TOKENS,
   };
