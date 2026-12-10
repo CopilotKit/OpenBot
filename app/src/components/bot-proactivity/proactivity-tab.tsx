@@ -14,6 +14,7 @@ import {
   PageEmpty,
   PageRows,
   PageSection,
+  WHOLE_ROWS,
 } from "@/components/layout/page-shell";
 import {
   type ProactivityOff,
@@ -62,6 +63,7 @@ import {
   watchedSubject,
 } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
+import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import { RecentLooks } from "./recent-looks";
 import { useBotLooking } from "./use-bot-looking";
@@ -84,7 +86,8 @@ export function ProactivityTab({ agent }: { agent: AgentProfile }) {
   const checks = botChecks(settings.data, agent.id);
   const on = isProactive(checks);
   return (
-    <>
+    // Inside the Bot page's frame, which its other tabs share: the rows say all they hold here.
+    <div className={cn("contents", WHOLE_ROWS)}>
       {/*
        * The notice and the Status row read the one answer (`useBotLooking`), so they never disagree.
        * Off for all the person's Bots says so first and alone: a pause for this Bot means nothing
@@ -110,7 +113,7 @@ export function ProactivityTab({ agent }: { agent: AgentProfile }) {
       {settings.isSuccess && checks.length > 0 ? (
         <RecentLooks agent={agent} checks={checks} />
       ) : null}
-    </>
+    </div>
   );
 }
 

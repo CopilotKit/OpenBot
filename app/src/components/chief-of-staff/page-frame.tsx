@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import { NeedsYouCount } from "@/components/bot-profile/attention";
 import { IconEye, IconSettings } from "@/components/icons";
-import { PageHeader } from "@/components/layout/page-parts";
+import { PageHeader, WHOLE_ROWS } from "@/components/layout/page-parts";
 import { PageShell } from "@/components/layout/page-shell";
 import {
   SidebarToggle,
@@ -314,6 +314,7 @@ export function ChiefOfStaffFrame({
   const page = useChiefOfStaff();
   return (
     <PageShell
+      className={WHOLE_ROWS}
       action={<HeaderActions chief={page.chiefOfStaff} />}
       description={description(page.chiefOfStaff)}
       title="Chief of Staff"

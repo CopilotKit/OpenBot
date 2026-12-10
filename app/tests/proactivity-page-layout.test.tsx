@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { ownBrowsersAsked, selectedEngines } from "./browser-engines";
 import { test } from "./renderer-crash";
+import { cutRowWords } from "./row-words";
 
 /**
  * A Bot's Proactivity tab, and the screens it opens, hold their layout from a phone to a desktop
@@ -356,6 +357,13 @@ describe.skipIf(!asked)("a Bot's Proactivity tab", () => {
               view,
               off: lefts.filter((left) => Math.abs(left - start) > 1),
             }).toEqual({ browser: name, view, off: [] });
+            // On the proactivity screens every row says all of itself: nothing clamped or cut with "…".
+            if (view !== "settings")
+              expect({
+                browser: name,
+                view,
+                cut: await cutRowWords(page),
+              }).toEqual({ browser: name, view, cut: [] });
             if (view !== "tab") continue;
 
             const drawn = await rows(page);

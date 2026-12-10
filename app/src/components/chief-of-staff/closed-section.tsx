@@ -134,10 +134,9 @@ function ClosedRow({
         <AbstractAvatar name={name} seed={seed} size={28} />
       </ItemMedia>
       <ItemContent>
-        <ItemTitle>
-          <span className="truncate">{entry.item.title}</span>
-        </ItemTitle>
-        <ItemDescription className="line-clamp-1">
+        {/* What was reported, whole: a sentence cut at a phone's width hides what it was. */}
+        <ItemTitle>{entry.item.title}</ItemTitle>
+        <ItemDescription>
           {name} · {relativeTime(entry.closedAt)}
         </ItemDescription>
       </ItemContent>
