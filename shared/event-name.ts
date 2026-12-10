@@ -119,7 +119,7 @@ const APP_EVENTS: Readonly<Record<string, string>> = {
   GOOGLEDRIVE_FILE_UPDATED_TRIGGER: "A file changes in Google Drive",
   GOOGLEDRIVE_COMMENT_ADDED_TRIGGER:
     "Someone comments on a file in Google Drive",
-  GOOGLESHEETS_NEW_ROWS_TRIGGER: "New rows are added to a Google Sheet",
+  GOOGLESHEETS_NEW_ROWS_TRIGGER: "New rows are added in Google Sheets",
   GITHUB_ISSUE_COMMENT_CREATED_TRIGGER: "Someone comments on a GitHub issue",
   GITHUB_ISSUE_CREATED_TRIGGER: "A GitHub issue opens",
   GITHUB_ISSUE_ASSIGNED_TO_ME_TRIGGER: "A GitHub issue is assigned to you",
