@@ -1,0 +1,53 @@
+{
+  "$comment": "OpenBot's one retry policy for a model call, read by every engine: shared/model-retry.ts (the built-in Bot on the server, the LangGraph TypeScript engine, the model gateway) and shared/model_retry.py (the LangGraph Python engine). The numbers are Claude Code's (code.claude.com/docs/en/errors, 'Automatic retries' and 'Tune retry behavior'). The patterns sort a provider's answer into temporary (asked again) or needs the person (never asked again). Every pattern is plain enough to mean the same in JavaScript and Python, and is matched case-insensitively. shared/fixtures/provider-answers.json holds real answers each reader is tested on.",
+  "retries": 10,
+  "triesByKind": {
+    "throttled": 10,
+    "server": 10,
+    "dropped": 10,
+    "stalled": 1,
+    "unreached": 2
+  },
+  "firstWaitMs": 500,
+  "longestWaitMs": 32000,
+  "jitter": 0.25,
+  "longestAskedWaitMs": {
+    "attended": 60000,
+    "unattended": 300000
+  },
+  "patterns": {
+    "silent": "openbot_model_silent|sent nothing for [0-9.]+ seconds?, so OpenBot stopped waiting",
+    "spent": "no credits remaining|credit[_ ]balance|insufficient[_ ]quota|insufficient credits|insufficient[_ ]balance|used all available credits|spending limit|spend limit|spend cap|enforced_spend_limit_reached|purchase (more )?credits|out of usage|usage credits|prepaid credit|no available balance|suspended for billing|(run|ran) out of credits|reached its token limit|billing details|billing_error|token quota is locked|quota to pre-consume|usage limit (has been |was )?reached|usage limits? reached|you've (hit|reached) your [^.]{0,40}limit|free usage limit|\\(actual/limit\\): [0-9]+/0\\b",
+    "notSpent": "not your usage limit",
+    "wrongKey": "api_key_invalid|api key not valid|pass a valid api key|incorrect api key|invalid api key|invalid x-api-key|invalid_api_key|authentication_error|authentication fails|api key was reported as leaked",
+    "tooLarge": "request too large|request_too_large|context_length_exceeded|maximum context length|prompt is too long|too many tokens",
+    "daily": "per[ _-]?day|perday|daily limit|daily quota|requests per day|tokens per day|\\(RPD\\)|\\(TPD\\)",
+    "throttleKinds": "rate_limit|too_many_requests|resource_exhausted",
+    "serverKinds": "overloaded|server_error|api_error|internal|unavailable|timeout",
+    "googleQuota": "QuotaFailure|quotaId|generativelanguage\\.googleapis\\.com/|aistudio\\.google\\.com/docs/rate-limits",
+    "googlePerMinute": "PerMinute|per minute",
+    "googleNoQuota": "limit: 0\\b",
+    "brokenWords": "^terminated$|other side closed|socket hang up|socket connection was closed unexpectedly|premature close|^fetch failed$|^network error$|^connection error\\.?$"
+  },
+  "brokenCodes": [
+    "ECONNRESET",
+    "EPIPE",
+    "ECONNABORTED",
+    "UND_ERR_SOCKET",
+    "UND_ERR_CLOSED",
+    "UND_ERR_BODY_TIMEOUT",
+    "UND_ERR_HEADERS_TIMEOUT",
+    "ConnectionClosed",
+    "ERR_STREAM_PREMATURE_CLOSE"
+  ],
+  "unreachedCodes": [
+    "ECONNREFUSED",
+    "ConnectionRefused",
+    "FailedToOpenSocket",
+    "ETIMEDOUT",
+    "UND_ERR_CONNECT_TIMEOUT",
+    "EHOSTUNREACH",
+    "ENETUNREACH",
+    "EAI_AGAIN"
+  ]
+}

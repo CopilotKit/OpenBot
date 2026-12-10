@@ -247,7 +247,9 @@ export default function Connections() {
           `Remove ${app.title}?`,
           data.personal
             ? `Your Bots stop using ${app.title}.`
-            : `It's removed for everyone in your organization, along with every Bot's access to its tools.`,
+            : data.justMine.has(app.id)
+              ? "It's just yours, so only you and your Bots lose it."
+              : `It's removed for everyone in your organization, along with every Bot's access to its tools.`,
           [
             { text: "Cancel", style: "cancel" },
             {

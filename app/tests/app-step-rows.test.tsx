@@ -249,7 +249,9 @@ test("answered, the line says what the run did, and its steps stop running and n
   // Every step answered and the Bot speaking: the same line reads its words, and opened, its steps
   // have stopped running.
   view.rerender(transcript([...turn(true), SAID], true));
-  expect(await view.findByText(SAID.content as string)).toBeTruthy();
+  expect(
+    (await view.findAllByText(SAID.content as string)).length,
+  ).toBeGreaterThan(0);
   const after = view.getByRole("list", { name: "Tool steps" });
   expect(after.querySelector(".tool-line-running")).toBeNull();
   const last = after.querySelector(

@@ -108,7 +108,7 @@ export const getListAppsUrl = (
 };
 
 /**
- * Return one page of the apps the organization has added for its Bots: the ones from OpenBot's catalogue, the ones added from the app directory, and servers added by their address. Each organization has its own apps, and an app added in one is not in another. Each app comes with the actions it offers and the Bots that may use each one. Any member of the organization may read them. Ordered by title, ignoring case, then by id. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the apps the organization has added for its Bots: the ones from OpenBot's catalogue, the ones added from the app directory, and servers added by their address. Each organization has its own apps, and an app added in one is not in another. Each app comes with the actions it offers and the Bots that may use each one. Any member of the organization may read them. A server added just for the person who added it (visibility private) is listed to that person alone, and to nobody else, admins included. Ordered by title, ignoring case, then by id. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the apps added here
  */
 export const listApps = async (
@@ -310,7 +310,7 @@ export const getCreateAppUrl = (organizationId: string) => {
 };
 
 /**
- * Add an app in one of two ways. With from=directory, add an entry of listAppDirectory: a catalogue entry, with the instance host or vault credential it needs, or an app from the wider directory. With from=address, add a server by its HTTPS address. The app is added for everyone in the organization. While the organization's apps are open (getAppsSetting), any member may add one, in the same press that connects it; where they're locked down only an administrator may, and anybody else is answered 403 PERMISSION_DENIED. Either way only an administrator gives a server a key that everyone's Bots use (token), or adds an app that needs what only an administrator can enter. OpenBot asks a server added by its address how it is reached first. It refuses an address the MCP allowlist doesn't approve, a server that needs a key nobody gave, and an address already added, naming that app in the problem's appId. A server that signs each person in answers with signIn true, and each person then connects their own account. Answers 201 with the app. Adding a directory entry that is already added updates that app with what the request names, and answers it the same way. An entry listAppDirectory offers as a sign-in in place of its key (keyVersion) is added as that sign-in; with connectsWith key it is added with its key instead, as its own app, and each person then connects it with their key. A repeated request with the same Idempotency-Key and body returns the first result.
+ * Add an app in one of two ways. With from=directory, add an entry of listAppDirectory: a catalogue entry, with the instance host or vault credential it needs, or an app from the wider directory. With from=address, add a server by its HTTPS address. An app from the directory is added for everyone in the organization. A server added by its address is added for whoever its visibility names: just the person adding it and their Bots (private), or everyone in the organization (public). Only an administrator may add one for everyone; anybody else asking for public is answered 403 PERMISSION_DENIED. Left out, visibility is public for an administrator and private for anybody else. While the organization's apps are open (getAppsSetting), any member may add one, in the same press that connects it; where they're locked down only an administrator may, and anybody else is answered 403 PERMISSION_DENIED. Either way only an administrator gives a server a key that everyone's Bots use (token), or adds an app that needs what only an administrator can enter. OpenBot asks a server added by its address how it is reached first. It refuses an address the MCP allowlist doesn't approve, a server that needs a key nobody gave, and an address already added for everyone or by the caller, naming that app in the problem's appId. Another person's private server at the same address is never named, and doesn't stop the add. A server that signs each person in answers with signIn true, and each person then connects their own account. Answers 201 with the app. Adding a directory entry that is already added updates that app with what the request names, and answers it the same way. An entry listAppDirectory offers as a sign-in in place of its key (keyVersion) is added as that sign-in; with connectsWith key it is added with its key instead, as its own app, and each person then connects it with their key. A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Add an app
  */
 export const createApp = async (
@@ -810,8 +810,8 @@ export const getUpdateAppUrl = (organizationId: string, appId: string) => {
 };
 
 /**
- * Change who may give the app to a Bot: any Bot's owner, for their own Bot (any), only an administrator (admin), or null for the default (AppOwnerGrants). Recorded on the audit trail. When owners stop deciding, the approvals to use the app's shared account that their gifts made are withdrawn. What they gave stays, for an administrator to keep or take back. everyBot gives the app to every Bot in the organization, Bots made later included, or takes back what giving it to every Bot gave, with one row on the audit trail for the change. Only an administrator may.
- * @summary Change who may give an app to a Bot, or give it to every Bot
+ * visibility changes who a server added by its address is for. private makes it just the caller's: every other person's connection to it is ended, and it is taken from every Bot the caller doesn't own. The person who added it may, and an administrator may for a server added for everyone; while the organization's apps are locked down, only an administrator. public adds it for everyone in the organization, and only an administrator may. Changing who it's for never removes it. Refused for any other app. Recorded on the audit trail. Change who may give the app to a Bot: any Bot's owner, for their own Bot (any), only an administrator (admin), or null for the default (AppOwnerGrants). Recorded on the audit trail. When owners stop deciding, the approvals to use the app's shared account that their gifts made are withdrawn. What they gave stays, for an administrator to keep or take back. everyBot gives the app to every Bot in the organization, Bots made later included, or takes back what giving it to every Bot gave, with one row on the audit trail for the change. Only an administrator may change ownerGrants or everyBot.
+ * @summary Change who may give an app to a Bot, give it to every Bot, or change who it's for
  */
 export const updateApp = async (
   organizationId: string,
@@ -922,7 +922,7 @@ export type UpdateAppMutationVariables = {
 };
 
 /**
- * @summary Change who may give an app to a Bot, or give it to every Bot
+ * @summary Change who may give an app to a Bot, give it to every Bot, or change who it's for
  */
 export const useUpdateApp = <
   TError =
@@ -959,7 +959,7 @@ export const getDeleteAppUrl = (organizationId: string, appId: string) => {
 };
 
 /**
- * Remove an app for everybody in the organization. Every member's connection to it is ended, at the app's own service too, every Bot stops being able to use its actions, and a server's key is retired. Recorded on the audit trail. Removing can stop partway when the service behind the app doesn't answer. The app then stays, and removing it again is safe and finishes the job. Routines can't be removed. An administrator of the organization may. While the organization's apps are open, so may the member who added the app, as addedBy records them. Nobody else may.
+ * Remove an app for everybody in the organization. Every member's connection to it is ended, at the app's own service too, every Bot stops being able to use its actions, and a server's key is retired. Recorded on the audit trail. Removing can stop partway when the service behind the app doesn't answer. The app then stays, and removing it again is safe and finishes the job. Routines can't be removed. An administrator of the organization may. While the organization's apps are open, so may the member who added the app, as addedBy records them. Nobody else may. A private server is removed only for the one person it is for, and only they may remove it, whether or not apps are locked down: it is not found for anybody else.
  * @summary Remove an app
  */
 export const deleteApp = async (

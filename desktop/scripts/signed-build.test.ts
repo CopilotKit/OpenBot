@@ -520,10 +520,12 @@ test("Desktop macOS signing builds both Macs on the Apple silicon runner and che
   expect(sign.env.BUNDLE).toBe(
     `desktop/src-tauri/target/${rustTargetExpression}/release/bundle`,
   );
+  // The runner's rustup installs the standard library for the matrix's own target.
   const toolchain = sign.steps.find((step) =>
-    step.uses?.startsWith("dtolnay/rust-toolchain@"),
+    step.run?.includes("rustup toolchain install"),
   );
-  expect(toolchain?.with?.targets).toBe(rustTargetExpression);
+  expect(toolchain?.env?.RUST_TARGET).toBe(rustTargetExpression);
+  expect(toolchain?.run).toContain('--target "$RUST_TARGET"');
   // Every path into the bundle goes through BUNDLE; the untargeted one is empty now.
   for (const step of sign.steps) {
     expect(step.run ?? "").not.toContain("target/release/bundle");

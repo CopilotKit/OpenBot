@@ -44,12 +44,32 @@ const SURFACES = ["transcript", "ours", "streamdown"] as const;
 /** Every surface that draws a Bot's markdown with the reply's renderer. */
 const RENDERERS = ["transcript", "gallery", "a2ui"] as const;
 type Surface = (typeof SURFACES)[number] | (typeof RENDERERS)[number];
-type Reply = "links" | "wrapping";
+type Reply = "links" | "wrapping" | "app-links";
 /** The words of each reply's last cell, there once the whole reply is drawn. */
 const LAST: Record<Reply, string> = {
   links: "no link here",
   wrapping: "Linus Pauling",
+  "app-links": "no link here",
 };
+/** Where OpenBot Desktop serves its window from: this computer, a port of Desktop's own. */
+const DESKTOP_ORIGIN = "http://127.0.0.1:62378";
+const CLOUD = "https://my.open.bot";
+
+/**
+ * OpenBot Desktop's window as the page sees it, connected to OpenBot Cloud: Tauri's
+ * `__TAURI_INTERNALS__`, whose `connection` command answers as desktop_page.rs does (`Connection`,
+ * in camelCase). Every other command answers nothing, as one the page does not wait on.
+ */
+const DESKTOP_CONNECTED_TO_CLOUD = `
+  window.__TAURI_INTERNALS__ = {
+    transformCallback: (() => { let id = 0; return () => ++id; })(),
+    unregisterCallback: () => {},
+    invoke: async (command) =>
+      command === "plugin:openbot-desktop|connection"
+        ? { mode: "connected", address: ${JSON.stringify(CLOUD)}, organizationId: "org_1", moveToCloud: false }
+        : null,
+  };
+`;
 /** A phone's width, and a computer's. */
 const WIDTHS = [390, 900] as const;
 
@@ -141,7 +161,14 @@ async function open(
     styled = true,
     reply = "links",
     width = 900,
-  }: { styled?: boolean; reply?: Reply; width?: number } = {},
+    desktop = false,
+  }: {
+    styled?: boolean;
+    reply?: Reply;
+    width?: number;
+    /** Served as OpenBot Desktop serves its window, connected to OpenBot Cloud. */
+    desktop?: boolean;
+  } = {},
 ): Promise<Page> {
   const browser = await browserFor(engine);
   const page = await browser.newPage({
@@ -150,7 +177,9 @@ async function open(
     acceptDownloads: true,
   });
   page.on("pageerror", (error) => console.error(error));
-  await page.route(`${ORIGIN}/**`, (route) => {
+  const origin = desktop ? DESKTOP_ORIGIN : ORIGIN;
+  if (desktop) await page.addInitScript(DESKTOP_CONNECTED_TO_CLOUD);
+  await page.route(`${origin}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")
       return route.fulfill({
@@ -167,7 +196,7 @@ async function open(
     return route.fulfill({ status: 404, body: "" });
   });
   await page.goto(
-    `${ORIGIN}/?surface=${surface}&theme=${theme}&reply=${reply}`,
+    `${origin}/?surface=${surface}&theme=${theme}&reply=${reply}`,
   );
   // The reply is revealed at a reading pace in a conversation; its table's last row ends it.
   await page.getByText(LAST[reply]).first().waitFor({ timeout: 20_000 });
@@ -303,6 +332,35 @@ async function download(page: Page, format: "Markdown" | "CSV") {
   return { name: saved.suggestedFilename(), text: readFileSync(path, "utf8") };
 }
 
+/**
+ * Presses Copy, then a format, and reads what the page handed the clipboard: its plain and its rich
+ * form. The browser's own clipboard is kept out of it, as a headless one may refuse a page.
+ */
+async function copy(page: Page, format: "Markdown" | "CSV") {
+  await page.evaluate(() => {
+    const kept = window as unknown as { copied?: Record<string, string> };
+    kept.copied = undefined;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        write: async (items: ClipboardItem[]) => {
+          const read: Record<string, string> = {};
+          for (const type of items[0].types)
+            read[type] = await (await items[0].getType(type)).text();
+          kept.copied = read;
+        },
+      },
+    });
+  });
+  await page.getByTitle("Copy table").first().click();
+  await page.getByRole("button", { name: format, exact: true }).click();
+  const copied = await page.waitForFunction(
+    () => (window as unknown as { copied?: Record<string, string> }).copied,
+  );
+  const read = (await copied.jsonValue()) as Record<string, string>;
+  return { text: read["text/plain"] ?? "", html: read["text/html"] ?? "" };
+}
+
 describe.skipIf(!asked)("a table of links a Bot writes", () => {
   for (const engine of engines) {
     for (const theme of THEMES) {
@@ -333,6 +391,52 @@ describe.skipIf(!asked)("a table of links a Bot writes", () => {
               "Plain,no link here",
             ].join("\n"),
           );
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      /*
+       * Seen on 2026-12-09 (OpenBot Desktop 1.2.14, connected to OpenBot Cloud): Download as CSV
+       * and as Markdown wrote `/routines` as `http://127.0.0.1:62378/routines`, the address Desktop
+       * serves its window from, which opens nothing on a colleague's computer.
+       */
+      test(`${engine}, ${theme}: in OpenBot Desktop, Download and Copy write the app's links on my.open.bot`, async () => {
+        const page = await open(engine, theme, "transcript", {
+          reply: "app-links",
+          desktop: true,
+        });
+        try {
+          await shoot(page, `table-${engine}-${theme}-desktop-rest`);
+          const markdown = await download(page, "Markdown");
+          expect(markdown.text).toBe(
+            [
+              "| Where | Link |",
+              "| --- | --- |",
+              `| In the app | [Routines](${CLOUD}/routines) |`,
+              `| On the web | [Routines on the web](${CLOUD}/routines) |`,
+              "| Plain | no link here |",
+            ].join("\n"),
+          );
+          const csv = await download(page, "CSV");
+          expect(csv.text).toBe(
+            [
+              "﻿Where,Link",
+              `In the app,Routines (${CLOUD}/routines)`,
+              `On the web,Routines on the web (${CLOUD}/routines)`,
+              "Plain,no link here",
+            ].join("\n"),
+          );
+          const copied = await copy(page, "Markdown");
+          expect(copied.text).toBe(markdown.text);
+          expect(copied.html).toContain(`href="${CLOUD}/routines"`);
+          expect(copied.html).not.toContain("127.0.0.1");
+          // On screen the link stays the app's own path, opened in the window.
+          expect(
+            await page
+              .getByRole("link", { name: "Routines", exact: true })
+              .getAttribute("href"),
+          ).toBe("/routines");
         } finally {
           await page.close();
         }

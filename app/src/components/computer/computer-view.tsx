@@ -24,6 +24,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { statusFill } from "@/components/ui/status-tint";
 import {
   botBrowserKeys,
   botBrowserStateQueryOptions,
@@ -1437,7 +1438,9 @@ export function ComputerView({
 
         {/* The request reason appears above the always-available ownership controls. */}
         {!driving && !settled && control?.requested ? (
-          <div className="flex items-start justify-between gap-3 border-t bg-warning/10 px-3 py-2 text-sm">
+          <div
+            className={`flex items-start justify-between gap-3 border-t px-3 py-2 text-sm ${statusFill.warning}`}
+          >
             <span>
               <strong className="font-medium">The Bot needs you.</strong>{" "}
               {reason}
@@ -1554,7 +1557,9 @@ export function ComputerView({
           quietly waiting on them.
         */}
         {!settled && driving && !control?.transitioning ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-warning/10 px-3 py-2">
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 ${statusFill.warning}`}
+          >
             <span className="text-sm">
               <strong className="font-medium">You have control.</strong>{" "}
               {passkey

@@ -14,6 +14,7 @@ import type {
   SetUpChiefOfStaffRequest,
   UpdateChiefOfStaffCoverageRequest,
   UpdateChiefOfStaffInstructionsRequest,
+  UpdateChiefOfStaffScheduleRequest,
 } from "../model";
 
 export const getGetChiefOfStaffResponseMock = (): ChiefOfStaffState => ({
@@ -32,7 +33,8 @@ export const getGetChiefOfStaffResponseMock = (): ChiefOfStaffState => ({
       startedAt: "2026-12-08T08:00:02Z",
       finishedAt: "2026-12-08T08:01:40Z",
     },
-    nextSweepAt: "2026-12-09T08:00:00Z",
+    nextSweepAt: "2026-12-08T09:00:00Z",
+    intervalMinutes: 60,
     covered: 3,
   },
   off: null,
@@ -54,7 +56,8 @@ export const getSetUpChiefOfStaffResponseMock = (): ChiefOfStaffState => ({
       startedAt: "2026-12-08T08:00:02Z",
       finishedAt: "2026-12-08T08:01:40Z",
     },
-    nextSweepAt: "2026-12-09T08:00:00Z",
+    nextSweepAt: "2026-12-08T09:00:00Z",
+    intervalMinutes: 60,
     covered: 3,
   },
   off: null,
@@ -98,6 +101,30 @@ export const getUpdateChiefOfStaffCoverageResponseMock =
         proactive: true,
       },
     ],
+  });
+
+export const getUpdateChiefOfStaffScheduleResponseMock =
+  (): ChiefOfStaffState => ({
+    chiefOfStaff: {
+      botId: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
+      name: "Chief of Staff",
+      conversationId: "5a1e9c3b-7d2f-4e8a-b6c0-2f9d1a4e8c73",
+      checkInId: "0b6f4e2a-9c1d-4a7e-8f3b-5d2c1e0a9b87",
+      createdAt: "2026-12-07T09:00:00Z",
+      lastRun: {
+        outcome: "raised",
+        trigger: "schedule",
+        skipReason: null,
+        why: null,
+        itemsRaised: 1,
+        startedAt: "2026-12-08T08:00:02Z",
+        finishedAt: "2026-12-08T08:01:40Z",
+      },
+      nextSweepAt: "2026-12-08T09:00:00Z",
+      intervalMinutes: 60,
+      covered: 3,
+    },
+    off: null,
   });
 
 export const getGetChiefOfStaffInstructionsResponseMock =
@@ -311,6 +338,45 @@ export const getUpdateChiefOfStaffCoverageMockHandler = (
   );
 };
 
+export const getUpdateChiefOfStaffScheduleMockHandler = (
+  overrideResponse?:
+    | ChiefOfStaffState
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; personId: string },
+            UpdateChiefOfStaffScheduleRequest
+          >
+        >[0],
+      ) => Promise<ChiefOfStaffState> | ChiefOfStaffState),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { organizationId: string; personId: string },
+    UpdateChiefOfStaffScheduleRequest
+  >(
+    "*/api/v2/organizations/:organizationId/people/:personId/chief-of-staff/schedule",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; personId: string },
+          UpdateChiefOfStaffScheduleRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateChiefOfStaffScheduleResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGetChiefOfStaffInstructionsMockHandler = (
   overrideResponse?:
     | ChiefOfStaffInstructions
@@ -476,6 +542,7 @@ export const getChiefOfStaffMock = () => [
   getSetUpChiefOfStaffMockHandler(),
   getListChiefOfStaffCoverageMockHandler(),
   getUpdateChiefOfStaffCoverageMockHandler(),
+  getUpdateChiefOfStaffScheduleMockHandler(),
   getGetChiefOfStaffInstructionsMockHandler(),
   getUpdateChiefOfStaffInstructionsMockHandler(),
   getListChiefOfStaffInstructionVersionsMockHandler(),

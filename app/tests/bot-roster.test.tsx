@@ -29,7 +29,12 @@ import {
   attentionOf,
   BOT_ATTENTION_PATH,
 } from "./bots-api";
-import { CONVERSATIONS_PATH, TASKS_PATH, taskOf } from "./conversations-api";
+import {
+  CONVERSATIONS_PATH,
+  conversationPage,
+  TASKS_PATH,
+  taskOf,
+} from "./conversations-api";
 import { CHECK_IN_ITEMS_PATH, pathOf } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
@@ -82,8 +87,11 @@ const requests: string[] = [];
 
 /** The person's tasks, as the task list answers them. None unless a test sets some. */
 let tasks: unknown[] = [];
+/** How the server answers a conversation search (`q`), or none: an empty page. */
+let conversationSearch: ((url: URL) => Response) | null = null;
 afterEach(() => {
   tasks = [];
+  conversationSearch = null;
 });
 
 /**
@@ -111,8 +119,12 @@ function serving(
       return Response.json({ checkInItems: [], nextCursor: null });
     if (url.split("?")[0] === TASKS_PATH)
       return Response.json({ tasks, nextCursor: null });
-    if (url.split("?")[0] === CONVERSATIONS_PATH)
+    if (url.split("?")[0] === CONVERSATIONS_PATH) {
+      const asked = new URL(url, "http://x");
+      if (asked.searchParams.has("q") && conversationSearch)
+        return conversationSearch(asked);
       return Response.json({ conversations: [], nextCursor: null });
+    }
     return (
       answerBotsList(input, init, {
         visible,
@@ -146,17 +158,30 @@ function draw() {
       path: "/bots/$agentId",
       component: () => null,
     }),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/channel/$channelId",
+      component: () => null,
+    }),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/group/$channelId",
+      component: () => null,
+    }),
   ]);
   const router = createRouter({
     routeTree,
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
+  lastRouter = router;
   return render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
 }
+
+let lastRouter: { state: { location: { pathname: string } } } | undefined;
 
 test("sections read Pinned, Yours, Shared with you, and each Bot appears once", async () => {
   serving(
@@ -569,7 +594,7 @@ test("a search asks the server and finds a Bot past the first page", async () =>
   const person = userEvent.setup({ document });
   await view.findByText("Shared 029");
   expect(view.queryByText("Needle")).toBeNull();
-  const box = () => view.getByRole("textbox", { name: "Search Bots" });
+  const box = () => view.getByRole("searchbox", { name: "Search Bots" });
   // The design's search field: the magnifier before the words, as every search with one draws it.
   expect(
     box()
@@ -650,8 +675,14 @@ function namesIn(view: ReturnType<typeof draw>, title: string): string[] {
   );
   const section = heading?.closest("section");
   // Each Bot is a card, a link to its page, in the section's order; its name is the card's title.
-  return [...(section?.querySelectorAll('a[href^="/bots/"]') ?? [])].map(
-    (card) => card.querySelector("[title]")?.getAttribute("title") ?? "",
+  const cards = [...(section?.querySelectorAll('a[href^="/bots/"]') ?? [])];
+  if (cards.length > 0)
+    return cards.map(
+      (card) => card.querySelector("[title]")?.getAttribute("title") ?? "",
+    );
+  // A section of rows (the conversations a search found): each row's title.
+  return [...(section?.querySelectorAll('[data-slot="item-title"]') ?? [])].map(
+    (each) => each.textContent ?? "",
   );
 }
 
@@ -739,4 +770,174 @@ test("a Bot just made is at the top of Yours at once, past a long first page, an
   expect(yours[0]).toBe("Made just now");
   expect(yours.filter((name) => name === "Made just now")).toHaveLength(1);
   expect(yours).toHaveLength(10);
+});
+
+/*
+ * THE BOTS SEARCH FINDS CONVERSATIONS TOO (Atai, in dogfooding): where the server offers it
+ * (`conversationSearchWords`), the Bots that match come first and then a Conversations section,
+ * each conversation found by its own words and named with its Bot, opening it. Bots alone where the
+ * server doesn't offer it.
+ */
+const QUOTE =
+  "Northwind is cheapest on paper, but once freight is added the Acme invoice for the Q3 hardware refresh comes in lower overall.";
+
+/** A conversation as the search answers it, in the app's names. */
+function found(
+  id: string,
+  agentIds: string[],
+  summary: string | null,
+  lastMessage: string | null,
+) {
+  return {
+    id,
+    name: "",
+    agentIds,
+    threadId: id,
+    active: true,
+    summary,
+    opening: "Compare the supplier quotes",
+    lastMessage,
+    lastMessageAt: "2026-12-01T10:00:00.000Z",
+    lastMessageAgentId: agentIds[0] ?? null,
+    createdAt: "2026-12-01T09:00:00.000Z",
+    pinned: false,
+    lastReadAt: "2026-12-01T10:00:00.000Z",
+  };
+}
+
+/** Every conversation search the page sent, by its query. */
+const conversationSearches = () =>
+  requests
+    .map((request) => new URL(request.split(" ")[1] ?? "", "http://x"))
+    .filter(
+      (url) => url.pathname === CONVERSATIONS_PATH && url.searchParams.has("q"),
+    )
+    .map((url) => url.searchParams);
+
+function offerConversationSearch() {
+  queryClient.setQueryData(deploymentKeys.capabilities(), {
+    edition: "team",
+    conversationSearchWords: true,
+  });
+}
+
+test("the search lists the Bots that match, then the conversations that match with their Bot, each opening the conversation", async () => {
+  offerConversationSearch();
+  serving(
+    [
+      bot({ id: "finance", name: "Finance Ops" }),
+      bot({ id: "research", name: "Research" }),
+    ],
+    [],
+  );
+  conversationSearch = (url) =>
+    Response.json(
+      conversationPage(
+        url.searchParams.get("q") === "finance"
+          ? [
+              found("f1", ["finance"], "Hardware budget", QUOTE),
+              found("g1", ["finance", "research"], "Vendor shortlist", QUOTE),
+            ]
+          : [],
+        "page/2",
+      ),
+    );
+  const view = draw();
+  const person = userEvent.setup({ document });
+  await view.findByText("Research");
+  const box = () => view.getByRole("searchbox", { name: "Search Bots" });
+  expect(box().getAttribute("placeholder")).toBe(
+    "Search Bots and conversations",
+  );
+  await person.type(box(), "finance");
+
+  // The Bot first, then the conversations under their own heading.
+  expect(
+    await view.findByRole("heading", { name: "Conversations" }),
+  ).toBeTruthy();
+  expect(namesIn(view, "Conversations")).toEqual([
+    "Hardware budget",
+    "Vendor shortlist",
+  ]);
+  const one = view.getByRole("link", { name: /Hardware budget/ });
+  expect(one.textContent).toContain("Finance Ops");
+  expect(one.getAttribute("href")).toBe("/channel/f1");
+  const group = view.getByRole("link", { name: /Vendor shortlist/ });
+  expect(group.textContent).toContain("Finance Ops, Research");
+  expect(group.getAttribute("href")).toBe("/group/g1");
+  const theBot = view.container.querySelector('a[href="/bots/finance"]');
+  expect(
+    (theBot?.compareDocumentPosition(one) ?? 0) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  // By their own words, so a Bot's name never brings every conversation with it.
+  expect(conversationSearches().at(-1)?.get("match")).toBe("words");
+
+  // The next page when asked.
+  conversationSearch = () =>
+    Response.json(
+      conversationPage([found("f2", ["finance"], "Freight costs", null)]),
+    );
+  await person.click(
+    view.getByRole("button", { name: "Show more conversations that match" }),
+  );
+  expect(await view.findByText("Freight costs")).toBeTruthy();
+  expect(conversationSearches().at(-1)?.get("cursor")).toBe("page/2");
+
+  await person.click(one);
+  await waitFor(() =>
+    expect(lastRouter?.state.location.pathname).toBe("/channel/f1"),
+  );
+});
+
+test("a conversation that matches when no Bot does is listed, and No matches is said only when neither does", async () => {
+  offerConversationSearch();
+  serving([bot({ id: "finance", name: "Finance Ops" })], []);
+  conversationSearch = (url) =>
+    Response.json(
+      conversationPage(
+        url.searchParams.get("q") === "acme"
+          ? [found("f1", ["finance"], "Hardware budget", QUOTE)]
+          : [],
+      ),
+    );
+  const view = draw();
+  const person = userEvent.setup({ document });
+  await view.findByText("Finance Ops");
+  const box = () => view.getByRole("searchbox", { name: "Search Bots" });
+  await person.type(box(), "acme");
+  const row = await view.findByRole("link", { name: /Hardware budget/ });
+  // Its Bot, and where the search was found in it.
+  expect(row.textContent).toContain("Finance Ops · ");
+  expect(row.textContent).toContain("Acme invoice");
+  expect(view.queryByText("No matches")).toBeNull();
+
+  await person.clear(box());
+  await person.type(box(), "nothing like it");
+  expect(await view.findByText("No matches")).toBeTruthy();
+  expect(view.getAllByText("No matches")).toHaveLength(1);
+  expect(view.queryByRole("heading", { name: "Conversations" })).toBeNull();
+});
+
+test("where the server doesn't offer it, the search finds Bots alone and asks for no conversations", async () => {
+  serving([bot({ id: "finance", name: "Finance Ops" })], []);
+  conversationSearch = () =>
+    Response.json(
+      conversationPage([found("f1", ["finance"], "Hardware budget", QUOTE)]),
+    );
+  const view = draw();
+  const person = userEvent.setup({ document });
+  await view.findByText("Finance Ops");
+  const box = () => view.getByRole("searchbox", { name: "Search Bots" });
+  expect(box().getAttribute("placeholder")).toBe("Search by name");
+  await person.type(box(), "finance");
+  await waitFor(() =>
+    expect(
+      listQueries().some((query) => query.get("search") === "finance"),
+    ).toBe(true),
+  );
+  expect(await view.findByText("Finance Ops")).toBeTruthy();
+  expect(view.queryByRole("heading", { name: "Conversations" })).toBeNull();
+  expect(view.queryByText("Hardware budget")).toBeNull();
+  expect(conversationSearches()).toEqual([]);
 });

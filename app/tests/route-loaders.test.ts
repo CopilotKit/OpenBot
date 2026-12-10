@@ -358,6 +358,24 @@ test("Admin under hosted sign-in leaves managed updates out", async () => {
   );
 });
 
+/**
+ * Regression: the personal edition has no company sign-in, and its server has no such route, so
+ * asking failed on every visit to Settings.
+ */
+test("Settings in the personal edition asks for no company sign-in", async () => {
+  queryClient.setQueryData(currentUserQueryOptions().queryKey, {
+    role: "admin",
+  } as never);
+  seedEdition("personal");
+  expect(await keysAfterLoading(SettingsRoute)).toEqual(
+    keysOf(
+      currentUserQueryOptions(),
+      deploymentCapabilitiesQueryOptions(),
+      instructionsQueryOptions(),
+    ),
+  );
+});
+
 /** No organization has a company sign-in of its own under hosted sign-in. */
 test("Settings under hosted sign-in asks for no company sign-in", async () => {
   queryClient.setQueryData(currentUserQueryOptions().queryKey, {

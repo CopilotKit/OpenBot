@@ -31,6 +31,9 @@ export const GetChiefOfStaffParams = zod.object({
 
 export const getChiefOfStaffResponseChiefOfStaffOneLastRunOneItemsRaisedMin = 0;
 
+export const getChiefOfStaffResponseChiefOfStaffOneIntervalMinutesMin = 60;
+export const getChiefOfStaffResponseChiefOfStaffOneIntervalMinutesMax = 1440;
+
 export const getChiefOfStaffResponseChiefOfStaffOneCoveredMin = 0;
 
 export const GetChiefOfStaffResponse = zod
@@ -111,7 +114,15 @@ export const GetChiefOfStaffResponse = zod
             .datetime({ offset: true })
             .nullable()
             .describe(
-              "When it next asks every covered Bot to look: each morning in the person's time zone. Null while Proactivity is off.",
+              "When it next runs on its schedule and has the Bots it covers look. Null while Proactivity is off.",
+            ),
+          intervalMinutes: zod
+            .int()
+            .min(getChiefOfStaffResponseChiefOfStaffOneIntervalMinutesMin)
+            .max(getChiefOfStaffResponseChiefOfStaffOneIntervalMinutesMax)
+            .optional()
+            .describe(
+              "Its schedule: how often it runs, in minutes, as a check-in's `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every hour unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.",
             ),
           covered: zod
             .int()
@@ -135,7 +146,7 @@ export const GetChiefOfStaffResponse = zod
   );
 
 /**
- * Make the person's Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` applied. Refused while Proactivity is off for them.
+ * Make the person's Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every hour unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied. Refused while Proactivity is off for them.
  * @summary Set up a Chief of Staff
  */
 
@@ -172,12 +183,23 @@ export const SetUpChiefOfStaffHeader = zod.object({
     ),
 });
 
+export const setUpChiefOfStaffBodyIntervalMinutesMin = 60;
+export const setUpChiefOfStaffBodyIntervalMinutesMax = 1440;
+
 export const setUpChiefOfStaffBodyCoverageItemBotIdMax = 128;
 
 export const setUpChiefOfStaffBodyCoverageItemBotIdRegExp = new RegExp("\\S");
 export const setUpChiefOfStaffBodyCoverageMax = 500;
 
 export const SetUpChiefOfStaffBody = zod.object({
+  intervalMinutes: zod
+    .int()
+    .min(setUpChiefOfStaffBodyIntervalMinutesMin)
+    .max(setUpChiefOfStaffBodyIntervalMinutesMax)
+    .optional()
+    .describe(
+      "How often it runs, in minutes. Left out, every hour. For a person who has one already, left out keeps its schedule.",
+    ),
   coverage: zod
     .array(
       zod.object({
@@ -207,6 +229,9 @@ export const SetUpChiefOfStaffBody = zod.object({
 });
 
 export const setUpChiefOfStaffResponseChiefOfStaffOneLastRunOneItemsRaisedMin = 0;
+
+export const setUpChiefOfStaffResponseChiefOfStaffOneIntervalMinutesMin = 60;
+export const setUpChiefOfStaffResponseChiefOfStaffOneIntervalMinutesMax = 1440;
 
 export const setUpChiefOfStaffResponseChiefOfStaffOneCoveredMin = 0;
 
@@ -288,7 +313,15 @@ export const SetUpChiefOfStaffResponse = zod
             .datetime({ offset: true })
             .nullable()
             .describe(
-              "When it next asks every covered Bot to look: each morning in the person's time zone. Null while Proactivity is off.",
+              "When it next runs on its schedule and has the Bots it covers look. Null while Proactivity is off.",
+            ),
+          intervalMinutes: zod
+            .int()
+            .min(setUpChiefOfStaffResponseChiefOfStaffOneIntervalMinutesMin)
+            .max(setUpChiefOfStaffResponseChiefOfStaffOneIntervalMinutesMax)
+            .optional()
+            .describe(
+              "Its schedule: how often it runs, in minutes, as a check-in's `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every hour unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.",
             ),
           covered: zod
             .int()
@@ -518,6 +551,177 @@ export const UpdateChiefOfStaffCoverageResponse = zod.object({
       "Every Bot the person uses, as saved. Owned Bots first, then by name.",
     ),
 });
+
+/**
+ * Set the Chief of Staff's schedule: how often it runs and has the Bots that report to it look. Those Bots look on this schedule, not their own, so this one change sets it for every one of them. A shorter schedule brings the next run forward; a longer one never pushes a run already due further out than the new schedule would.
+ * @summary Change how often the Chief of Staff runs
+ */
+
+export const updateChiefOfStaffSchedulePathPersonIdMax = 200;
+
+export const updateChiefOfStaffSchedulePathPersonIdRegExp = new RegExp("\\S");
+
+export const UpdateChiefOfStaffScheduleParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(updateChiefOfStaffSchedulePathPersonIdMax)
+    .regex(updateChiefOfStaffSchedulePathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const updateChiefOfStaffScheduleHeaderIdempotencyKeyMax = 128;
+
+export const UpdateChiefOfStaffScheduleHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(updateChiefOfStaffScheduleHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const updateChiefOfStaffScheduleBodyIntervalMinutesMin = 60;
+export const updateChiefOfStaffScheduleBodyIntervalMinutesMax = 1440;
+
+export const UpdateChiefOfStaffScheduleBody = zod.object({
+  intervalMinutes: zod
+    .int()
+    .min(updateChiefOfStaffScheduleBodyIntervalMinutesMin)
+    .max(updateChiefOfStaffScheduleBodyIntervalMinutesMax)
+    .describe(
+      "How often it runs, in minutes: 60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day.",
+    ),
+});
+
+export const updateChiefOfStaffScheduleResponseChiefOfStaffOneLastRunOneItemsRaisedMin = 0;
+
+export const updateChiefOfStaffScheduleResponseChiefOfStaffOneIntervalMinutesMin = 60;
+export const updateChiefOfStaffScheduleResponseChiefOfStaffOneIntervalMinutesMax = 1440;
+
+export const updateChiefOfStaffScheduleResponseChiefOfStaffOneCoveredMin = 0;
+
+export const UpdateChiefOfStaffScheduleResponse = zod
+  .object({
+    chiefOfStaff: zod.union([
+      zod
+        .object({
+          botId: zod
+            .string()
+            .describe("The Chief of Staff's own Bot, private to the person."),
+          name: zod.string().describe("Its name."),
+          conversationId: zod
+            .string()
+            .describe(
+              "The person's conversation with it. Its first run after setup runs there, live, so the person can open it and watch; later runs are quiet.",
+            ),
+          checkInId: zod
+            .string()
+            .describe("The check-in it runs as, whose runs are its own."),
+          createdAt: zod.iso
+            .datetime({ offset: true })
+            .describe("When the person set it up."),
+          lastRun: zod
+            .union([
+              zod
+                .object({
+                  outcome: zod
+                    .enum(["running", "quiet", "raised", "failed", "skipped"])
+                    .describe(
+                      "quiet found nothing; raised opened at least one item; skipped never looked.",
+                    ),
+                  trigger: zod
+                    .enum(["schedule", "run_now"])
+                    .describe("What started it."),
+                  skipReason: zod.union([
+                    zod
+                      .enum([
+                        "off_admin",
+                        "off_person",
+                        "paused",
+                        "capped",
+                        "unreachable",
+                        "no_sources",
+                        "busy",
+                      ])
+                      .describe(
+                        "Why a check-in was skipped before the Bot looked: an administrator or the person turned check-ins off, the Bot is paused, it used its check-ins for the day, the Bot or its conversation is no longer reachable, there is nothing connected for it to read, or another check-in was still running.",
+                      ),
+                    zod.null(),
+                  ]),
+                  why: zod
+                    .string()
+                    .nullable()
+                    .describe(
+                      "One sentence on why it was skipped or could not finish, or null.",
+                    ),
+                  itemsRaised: zod
+                    .int()
+                    .min(
+                      updateChiefOfStaffScheduleResponseChiefOfStaffOneLastRunOneItemsRaisedMin,
+                    )
+                    .describe("How many items it raised."),
+                  startedAt: zod.iso
+                    .datetime({ offset: true })
+                    .describe("When it started."),
+                  finishedAt: zod.iso
+                    .datetime({ offset: true })
+                    .nullable()
+                    .describe("When it ended, or null while it runs."),
+                })
+                .describe(
+                  "A check-in's newest run: how it ended and, for one that was skipped or could not finish, why, in one sentence written for the person.",
+                ),
+              zod.null(),
+            ])
+            .describe("Its newest run, or null before the first."),
+          nextSweepAt: zod.iso
+            .datetime({ offset: true })
+            .nullable()
+            .describe(
+              "When it next runs on its schedule and has the Bots it covers look. Null while Proactivity is off.",
+            ),
+          intervalMinutes: zod
+            .int()
+            .min(
+              updateChiefOfStaffScheduleResponseChiefOfStaffOneIntervalMinutesMin,
+            )
+            .max(
+              updateChiefOfStaffScheduleResponseChiefOfStaffOneIntervalMinutesMax,
+            )
+            .optional()
+            .describe(
+              "Its schedule: how often it runs, in minutes, as a check-in's `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every hour unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.",
+            ),
+          covered: zod
+            .int()
+            .min(updateChiefOfStaffScheduleResponseChiefOfStaffOneCoveredMin)
+            .describe("How many Bots it covers now."),
+        })
+        .describe("A person's Chief of Staff and when it runs."),
+      zod.null(),
+    ]),
+    off: zod
+      .union([
+        zod.string().describe("Who turned Proactivity off for the person."),
+        zod.null(),
+      ])
+      .describe(
+        "Null while Proactivity is on for the person. Otherwise who turned it off: an administrator, or the person themselves. While it is off, the Chief of Staff does not run and can't be set up.",
+      ),
+  })
+  .describe(
+    "A person's Chief of Staff, or null before they set one up, and whether Proactivity is off for them.",
+  );
 
 /**
  * Return the instructions the person's Chief of Staff works to now, which version they are, and whether they are OpenBot's current default.

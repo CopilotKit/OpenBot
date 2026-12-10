@@ -13,7 +13,9 @@ import {
 } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { forgetOpenedLines } from "@/components/channels/tool-line";
+import { ActiveBotProvider, useActiveBot } from "@/lib/copilot/active-bot";
 import { CodingTools } from "@/lib/copilot/coding-tools";
+import { onComputerActivity } from "@/lib/copilot/computer-activity";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
@@ -403,4 +405,59 @@ test("a file the Bot sent the person stays in view beside its folded work", asyn
     name: "File from the Bot: articles.csv",
   });
   expect(file.closest("details")).toBeNull();
+});
+
+/** Declares the conversation's Bot, as a conversation's screen does (`useActiveBot`). */
+function DeclaresBot({ botId }: { botId: string }) {
+  useActiveBot(botId);
+  return null;
+}
+
+/*
+ * SEEN IN THE NIGHTLY SOAK, 6 to 9 December: a tab following a turn of 1,700 steps crashed part way
+ * through it. While the turn ran, its folded line drew every step beneath it, out of sight. A running
+ * turn now draws its steps once its line is opened, as a finished one does; the one thing its rows
+ * did while folded, opening the Computer on a step under way on the person's Windows computer, the
+ * line does for them.
+ */
+test("a running turn draws none of its steps until its line is opened, and a Windows computer step under way still opens the Computer", async () => {
+  const heard: string[] = [];
+  const stop = onComputerActivity((activity) => heard.push(activity.botId));
+  try {
+    const reads = Array.from(
+      { length: 40 },
+      (_, at): Call => ({
+        id: `read-${at}`,
+        name: "mcp__notion__notion_get_page",
+        args: { page: at },
+        result: JSON.stringify({ title: `Page ${at}` }),
+      }),
+    );
+    const view = render(
+      <ActiveBotProvider>
+        <DeclaresBot botId="desk-bot" />
+        {transcript(
+          conversation([
+            ...reads,
+            { id: "desk-1", name: "desktop_click", args: { x: 10, y: 20 } },
+          ]),
+          true,
+        )}
+      </ActiveBotProvider>,
+    );
+    await waitFor(() => expect(heard).toContain("desk-bot"));
+    const work = view.container.querySelector('[data-slot="worked-for"]');
+    expect(work?.getAttribute("data-running")).toBe("true");
+    const line = work?.querySelector("details");
+    expect(line?.open).toBe(false);
+    // Folded while it runs: none of its 41 steps is on the page.
+    expect(work?.querySelectorAll("li")).toHaveLength(0);
+    // Opened, every one of them.
+    fireEvent.click(line?.querySelector("summary") as HTMLElement);
+    await waitFor(() =>
+      expect(work?.querySelectorAll("li").length).toBeGreaterThanOrEqual(41),
+    );
+  } finally {
+    stop();
+  }
 });

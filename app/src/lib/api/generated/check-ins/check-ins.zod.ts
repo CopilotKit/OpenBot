@@ -80,7 +80,15 @@ export const ListCheckInsResponse = zod.object({
             .int()
             .min(listCheckInsResponseCheckInsItemIntervalMinutesMin)
             .max(listCheckInsResponseCheckInsItemIntervalMinutesMax)
-            .describe("How often it runs, in minutes."),
+            .describe(
+              "How often it runs, in minutes. While `followsChiefOfStaff` is true, it runs on the Chief of Staff's schedule instead, and this is kept for when it no longer does.",
+            ),
+          followsChiefOfStaff: zod
+            .boolean()
+            .optional()
+            .describe(
+              "True while its Bot reports to the person's Chief of Staff: it runs when the Chief of Staff runs, on the Chief of Staff's schedule, not every `intervalMinutes`, and `nextRunAt` is the Chief of Staff's next run. False, or absent from a server that predates it, when it keeps its own schedule.",
+            ),
           nextRunAt: zod.iso
             .datetime({ offset: true })
             .describe("When it runs next, if it is on."),
@@ -298,7 +306,15 @@ export const CreateCheckInResponse = zod.object({
         .int()
         .min(createCheckInResponseCheckInIntervalMinutesMin)
         .max(createCheckInResponseCheckInIntervalMinutesMax)
-        .describe("How often it runs, in minutes."),
+        .describe(
+          "How often it runs, in minutes. While `followsChiefOfStaff` is true, it runs on the Chief of Staff's schedule instead, and this is kept for when it no longer does.",
+        ),
+      followsChiefOfStaff: zod
+        .boolean()
+        .optional()
+        .describe(
+          "True while its Bot reports to the person's Chief of Staff: it runs when the Chief of Staff runs, on the Chief of Staff's schedule, not every `intervalMinutes`, and `nextRunAt` is the Chief of Staff's next run. False, or absent from a server that predates it, when it keeps its own schedule.",
+        ),
       nextRunAt: zod.iso
         .datetime({ offset: true })
         .describe("When it runs next, if it is on."),
@@ -462,7 +478,15 @@ export const UpdateCheckInResponse = zod.object({
         .int()
         .min(updateCheckInResponseCheckInIntervalMinutesMin)
         .max(updateCheckInResponseCheckInIntervalMinutesMax)
-        .describe("How often it runs, in minutes."),
+        .describe(
+          "How often it runs, in minutes. While `followsChiefOfStaff` is true, it runs on the Chief of Staff's schedule instead, and this is kept for when it no longer does.",
+        ),
+      followsChiefOfStaff: zod
+        .boolean()
+        .optional()
+        .describe(
+          "True while its Bot reports to the person's Chief of Staff: it runs when the Chief of Staff runs, on the Chief of Staff's schedule, not every `intervalMinutes`, and `nextRunAt` is the Chief of Staff's next run. False, or absent from a server that predates it, when it keeps its own schedule.",
+        ),
       nextRunAt: zod.iso
         .datetime({ offset: true })
         .describe("When it runs next, if it is on."),

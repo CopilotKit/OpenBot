@@ -12,16 +12,14 @@ import {
   useStoppedTasks,
   waitingOnYou,
 } from "@/components/bot-profile/attention";
+import { ConversationMatches } from "@/components/bots/conversation-matches";
 import { IconBolt, IconPlus, IconSearch } from "@/components/icons";
 import { PageEmpty, PageSection } from "@/components/layout/page-shell";
 import { NeedsYouBoard } from "@/components/needs-you/board";
 import { DoneTasks, useNeedsYou } from "@/components/needs-you/needs-you";
 import { Button } from "@/components/ui/button";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { SearchInput } from "@/components/ui/search-input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   type AgentProfile,
@@ -36,7 +34,14 @@ import {
   type BotAttention,
   botAttentionQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  type BotsConversationSearch,
+  useBotsConversationSearch,
+} from "@/lib/bots/conversation-search";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useConversationSearchWords,
+} from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
 
@@ -91,6 +96,9 @@ export function BotRoster() {
     ...botPagesQueryOptions({ hidden: true, search: search.query }),
     enabled: searching,
   });
+  // And the conversations it finds by their own words, where OpenBot offers it.
+  const conversations = useBotsConversationSearch(search.typed);
+  const searchesConversations = useConversationSearchWords();
   const attention = useQuery(botAttentionQueryOptions());
   const list = useNeedsYou();
   const byId = new Map((attention.data ?? []).map((bot) => [bot.botId, bot]));
@@ -151,18 +159,22 @@ export function BotRoster() {
    */
   const searchBox =
     search.typed || available > 0 || hiddenCount > 0 ? (
-      <InputGroup className="mt-6">
+      <SearchInput
+        aria-label="Search Bots"
+        className="mt-6"
+        maxLength={BOT_SEARCH_MAX}
+        onChange={(event) => search.setTyped(event.target.value)}
+        placeholder={
+          searchesConversations
+            ? "Search Bots and conversations"
+            : "Search by name"
+        }
+        value={search.typed}
+      >
         <InputGroupAddon>
           <IconSearch />
         </InputGroupAddon>
-        <InputGroupInput
-          aria-label="Search Bots"
-          maxLength={BOT_SEARCH_MAX}
-          onChange={(event) => search.setTyped(event.target.value)}
-          placeholder="Search by name"
-          value={search.typed}
-        />
-      </InputGroup>
+      </SearchInput>
     ) : null;
 
   if (searching)
@@ -171,6 +183,7 @@ export function BotRoster() {
         {searchBox}
         <SearchResults
           byId={byId}
+          conversations={conversations}
           found={found}
           foundHidden={foundHidden}
           query={search.query}
@@ -318,34 +331,63 @@ function ShowMore({ pages, section }: { pages: BotPages[]; section: string }) {
 
 /**
  * What a search found, the server's answer across every section: one list in the roster's own
- * order, and the hidden Bots it found under it, where a person who hid one looks for it.
+ * order, and the hidden Bots it found under it, where a person who hid one looks for it. Where
+ * OpenBot offers it, the conversations the search found by their own words follow in a section of
+ * their own (`ConversationMatches`), and "No matches" is said only when neither found anything.
  */
 function SearchResults({
   found,
   foundHidden,
   byId,
   query,
+  conversations,
 }: {
   found: BotPages;
   foundHidden: BotPages;
   byId: Map<string, BotAttention>;
   query: string;
+  conversations: BotsConversationSearch;
 }) {
   if (found.isPending || foundHidden.isPending) return null;
+  const conversationMatches = conversations.searching ? (
+    <ConversationMatches search={conversations} />
+  ) : null;
   if (found.error && found.data === undefined)
     return (
-      <p className="mt-4 text-destructive text-sm" role="alert">
-        {loadFailure(found.error, "Couldn't search your Bots. Try again.")}
-      </p>
+      <>
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {loadFailure(found.error, "Couldn't search your Bots. Try again.")}
+        </p>
+        {conversationMatches}
+      </>
     );
   const shown = botsOf(found);
   const hiddenOnes = botsOf(foundHidden);
-  if (shown.length === 0 && hiddenOnes.length === 0)
-    return (
+  if (shown.length === 0 && hiddenOnes.length === 0) {
+    const noBots = (
       <PageEmpty icon={IconSearch} title="No matches">
         {`No Bot matches "${query}". Clear the search to see them all.`}
       </PageEmpty>
     );
+    if (!conversations.searching) return noBots;
+    const { results, settled } = conversations;
+    // Neither found anything: one empty state for both.
+    if (settled && results.data?.length === 0)
+      return (
+        <PageEmpty icon={IconSearch} title="No matches">
+          {`No Bot or conversation matches "${query}". Clear the search to see all your Bots.`}
+        </PageEmpty>
+      );
+    // A conversation search that failed says so itself; the Bots' answer is still no.
+    return (
+      <>
+        {settled && results.data === undefined && !results.isPending
+          ? noBots
+          : null}
+        {conversationMatches}
+      </>
+    );
+  }
   return (
     <>
       {/*
@@ -364,6 +406,7 @@ function SearchResults({
           <ShowMore pages={[foundHidden]} section="hidden Bots that match" />
         </PageSection>
       ) : null}
+      {conversationMatches}
     </>
   );
 }

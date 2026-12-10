@@ -35,6 +35,11 @@ export interface BotApp {
   state: BotAppState;
   /** Why the app is turned off, when state is disabled: nobody turned it on, the directory isn't set up here, OpenBot can't read how it connects, or it is missing the OAuth client or the key an administrator adds. Null otherwise. */
   unavailable: BotAppUnavailable;
+  /**
+   * Why nobody can connect the app on this OpenBot, in words to show the person, or null where it can be connected. Set for an app the directory lists that this OpenBot can't connect, such as one that signs in only once OpenBot is registered with it. state is then disabled, and there is no step anybody can take: requestKind and restrictedBy are null. A client shows this sentence and offers no button. Absent from servers before this field: read absent as null.
+   * @nullable
+   */
+  cannotConnect?: string | null;
   /** Whose own account the actions use for this person: theirs, or on somebody else's shared Bot the owner's, which only the owner can reconnect. Null where no person's own account is used. */
   accountHolder: BotAppAccountHolder;
   /** The first use on the person's own account through somebody else's shared Bot asks them first. state is still ready. */
@@ -45,6 +50,11 @@ export interface BotApp {
   ownerGrants: BotAppOwnerGrants;
   /** Everything the Bot has of the app was given by its owner, who may take it back. */
   givenByOwner: boolean;
+  /**
+   * On this Bot shared with teammates, whose account a teammate's use of the app goes out on: owner, the Bot owner's own account (an administrator gave this Bot the app and the owner has connected it), or own, each teammate's own account, asked first. Null where the app doesn't use a person's own account. Answered whether or not the Bot is shared yet, so its owner can see it before sharing. Absent from servers before this field: read absent as unknown and say nothing. A later OpenBot may add values; read one you don't know as unknown.
+   * @nullable
+   */
+  teammatesUse?: string | null;
   /** When state is owner_grantable, giving the app starts with connecting the person's own account. False otherwise. */
   needsConnect: boolean;
   /**

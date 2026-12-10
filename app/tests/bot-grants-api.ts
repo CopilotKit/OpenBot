@@ -29,6 +29,36 @@ export function botGrantsPath(botId: string): string {
   return `${ORGANIZATION}/bots/${encodeURIComponent(botId)}/grants`;
 }
 
+/** Several Bots' grants read together (readBotGrants): a POST naming the Bots in its body. */
+export const BOT_GRANTS_READ_PATH = `${ORGANIZATION}/bot-grants/read`;
+
+/**
+ * readBotGrants's answer: each Bot named that `heldBy` knows, with the grants of `kind` it holds on
+ * one page; a Bot `heldBy` answers undefined for is one the person can't use, and is left out.
+ */
+export async function botGrantsReadResponse(
+  request: Request,
+  heldBy: (botId: string) => HeldToday | undefined,
+): Promise<Response> {
+  const body = (await request.json()) as { botIds: string[]; kind?: string };
+  return NativeResponse.json({
+    bots: [...new Set(body.botIds)].flatMap((botId) => {
+      const held = heldBy(botId);
+      if (!held) return [];
+      const { grants } = botGrantsBody(held);
+      return [
+        {
+          botId,
+          grants: body.kind
+            ? grants.filter((grant) => grant.kind === body.kind)
+            : grants,
+          nextCursor: null,
+        },
+      ];
+    }),
+  });
+}
+
 /** One grant's address: `action:<app id>:<action name>`, `skill:<slug>` or `bot:<Bot id>`. */
 export function botGrantPath(botId: string, grantId: string): string {
   return `${botGrantsPath(botId)}/${encodeURIComponent(grantId)}`;
@@ -120,6 +150,10 @@ export function botAppBody(access: AppAccess) {
     connect: access.connect,
     state: access.state,
     unavailable: access.unavailable,
+    // Sent only where set, as an OpenBot from before the field answers without it.
+    ...(access.cannotConnect !== null
+      ? { cannotConnect: access.cannotConnect }
+      : {}),
     accountHolder: access.accountHolder,
     asksFirst: access.asksFirst,
     granted: access.granted,

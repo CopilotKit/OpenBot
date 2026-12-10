@@ -449,7 +449,8 @@ test("what would happen reads as the screen does: the outcome, the action, each 
   expect(view.getByText("It asks first: Approvals decides.")).toBeTruthy();
   expect(view.getByText("Scout")).toBeTruthy();
   expect(view.getByText("A routine")).toBeTruthy();
-  expect(view.getByText("Gmail send email")).toBeTruthy();
+  // The tool in words, without the app the chip before it names: not "Gmail send email".
+  expect(view.getByText("Send email")).toBeTruthy();
   const layers = [
     ...view.container.querySelectorAll<HTMLElement>("[data-layer]"),
   ];

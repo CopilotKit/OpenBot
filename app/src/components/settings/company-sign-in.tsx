@@ -10,7 +10,10 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import type { CompanySignIn } from "@/lib/api/generated/model";
-import { companySignInQueryOptions } from "@/lib/auth/company-sign-in";
+import {
+  asksCompanySignIn,
+  companySignInQueryOptions,
+} from "@/lib/auth/company-sign-in";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 
 /** The row's second line: whether the person's company account is linked, and whether this organization requires it. */
@@ -29,16 +32,18 @@ export function companySignInLine(
  * so. Not linked, it offers Link your company account under the row: one button for one provider, a button each for
  * several. Nothing where the organization has none, or where the server has no answer for it. Nothing on OpenBot by
  * CopilotKit (`hostedSignIn`), where people sign in with their CopilotKit account and no organization has a company
- * sign-in of its own.
+ * sign-in of its own, and nothing in the personal edition, which has none: neither of those is asked
+ * (`asksCompanySignIn`).
  */
 export function CompanySignInSection() {
-  const hosted =
-    useQuery(deploymentCapabilitiesQueryOptions()).data?.hostedSignIn === true;
+  const asks = asksCompanySignIn(
+    useQuery(deploymentCapabilitiesQueryOptions()).data,
+  );
   const signIn = useQuery({
     ...companySignInQueryOptions(),
-    enabled: !hosted,
+    enabled: asks,
   }).data;
-  if (hosted || !signIn || signIn.providers.length === 0) return null;
+  if (!asks || !signIn || signIn.providers.length === 0) return null;
   return (
     <PageSection title="Company sign-in">
       <PageRows>

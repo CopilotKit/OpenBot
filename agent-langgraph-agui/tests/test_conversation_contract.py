@@ -51,7 +51,7 @@ def _no_pooled_provider_connections():
     from langchain_openai.chat_models import _client_utils
 
     def clear():
-        _client_utils._cached_async_httpx_client.cache_clear()
+        # The sync client only: each model builds its own async one since langchain-openai 1.8.2.
         _client_utils._cached_sync_httpx_client.cache_clear()
 
     clear()

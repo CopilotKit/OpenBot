@@ -346,7 +346,9 @@ for (const engine of engines)
         await style(page);
 
         // The search narrows the cards by every word, and says so when nothing matches.
-        const search = page.getByRole("textbox", { name: "Search templates" });
+        const search = page.getByRole("searchbox", {
+          name: "Search templates",
+        });
         for (const words of ["focus", "meeting", "sales quarter"]) {
           await search.fill(words);
           const expected = ids(matchingTemplates(BOT_TEMPLATES, words, null));

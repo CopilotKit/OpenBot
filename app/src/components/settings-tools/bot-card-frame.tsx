@@ -52,6 +52,7 @@ export function useAskedBot(args: Record<string, unknown>): BotRef | null {
 export function BotCardFrame({
   bot,
   fallbackTitle,
+  heading,
   icon: Icon,
   caption,
   state,
@@ -65,6 +66,11 @@ export function BotCardFrame({
   bot: BotRef | null;
   /** The title before the Bot is known. */
   fallbackTitle: string;
+  /**
+   * A title that is more than words, in place of `fallbackTitle` while no Bot is known: a link to
+   * what the card is about elsewhere (a repository on GitHub).
+   */
+  heading?: ReactNode;
   /** The action's mark, beside the Bot's name. */
   icon: ComponentType<{ className?: string }>;
   caption?: string;
@@ -118,7 +124,7 @@ export function BotCardFrame({
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <p className="truncate font-medium text-sm">
-                {bot?.name ?? fallbackTitle}
+                {bot?.name ?? heading ?? fallbackTitle}
               </p>
               <Badge tone={tone}>{label}</Badge>
             </div>

@@ -1249,9 +1249,9 @@ schedule or by hand on `main`, never on a pull request.
 
 Each provider needs its key as a repository secret: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
 `GEMINI_API_KEY` (Google, also used for Antigravity) and `XAI_API_KEY`. A provider without one is
-reported as skipped, not failed, and the summary names the missing secrets. TrustedRouter, a
-gateway in front of many providers, is excluded from this check. So is Privatemode AI, whose model
-list needs a key.
+reported as skipped, not failed, and the summary names the missing secrets. OpenRouter and
+TrustedRouter, gateways in front of many providers, are excluded from this check. So is
+Privatemode AI, whose model list needs a key, and LiteLLM, a proxy at the person's own address.
 
 **When it fails**, read the provider's words in the table:
 
