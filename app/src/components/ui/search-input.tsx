@@ -72,12 +72,18 @@ function clearSearch(input: HTMLInputElement) {
  * Escape empties a search box that has something in it, and goes no further: the screen's own
  * Escape, and a dialog, menu or picker around the box, wait for the next one. In an empty box Escape
  * does what it did before, such as closing what holds it. One layer at a time, as a search field
- * in macOS, Chrome and Safari, Raycast and the WAI-ARIA combobox pattern take it. True when it
- * emptied the box.
+ * in macOS, Chrome and Safari, Raycast and the WAI-ARIA combobox pattern take it. While a word is
+ * being composed (Japanese, Chinese, Korean input), Escape cancels the composition, not the box.
+ * True when it emptied the box.
  */
 function clearOnEscape(event: React.KeyboardEvent<HTMLInputElement>): boolean {
   const input = event.currentTarget;
-  if (event.key !== "Escape" || event.defaultPrevented || input.value === "")
+  if (
+    event.key !== "Escape" ||
+    event.defaultPrevented ||
+    event.nativeEvent.isComposing ||
+    input.value === ""
+  )
     return false;
   event.preventDefault();
   event.stopPropagation();
