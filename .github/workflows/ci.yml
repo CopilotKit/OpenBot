@@ -1658,9 +1658,13 @@ jobs:
   # ahead of what the server serves.
   #
   # Only in the merge queue and on pull requests from this repository: a fork's run gets no secrets,
-  # and the queue checks it there. It runs once SERVER_CHECK_APP_CLIENT_ID is set; until then it says
-  # so and passes. A few API requests a run: one to start the server's check, and one each 20 seconds
-  # while it runs.
+  # and the queue checks it there. A few API requests a run: one to start the server's check, and one
+  # each 20 seconds while it runs.
+  #
+  # Off by decision: no GitHub App is set up for it, so SERVER_CHECK_APP_CLIENT_ID stays unset and this
+  # job says so and passes. The same ground is covered from the server's side instead: the server's
+  # checks run against OpenBot main every four hours, and on each of the server's own pull requests.
+  # A break shows up there, not in this queue. Setting the variable and its key switches this back on.
   server:
     name: server serves this commit
     if: >-
@@ -1686,7 +1690,7 @@ jobs:
         id: on
         run: |
           if [ -z "$CLIENT_ID" ]; then
-            echo "::warning title=Server check off::SERVER_CHECK_APP_CLIENT_ID is not set, so nothing checks that the server serves this commit."
+            echo "::notice title=Server check off by decision::No GitHub App is set up for this check. The server's checks run against OpenBot main every four hours and on each of the server's pull requests instead, so a break shows up there."
             echo "on=false" >> "$GITHUB_OUTPUT"
           else
             echo "on=true" >> "$GITHUB_OUTPUT"
