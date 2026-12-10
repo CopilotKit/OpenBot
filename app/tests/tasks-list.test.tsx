@@ -1,0 +1,463 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { CHIEF_OF_STAFF_DEFAULT } from "@openbot/shared/chief-of-staff-schedule";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import type { ReactNode } from "react";
+import { MorningBriefRow } from "@/components/chief-of-staff/morning-brief-row";
+import { NeedsYouStrip } from "@/components/needs-you/strip";
+import { MorningBriefCard } from "@/components/tasks-list/morning-brief-card";
+import type {
+  MorningBrief,
+  MorningBriefSettings,
+  TaskListEntry,
+  TaskListPage,
+} from "@/lib/api/generated/model";
+import { groupTasksList } from "@/lib/tasks-list/groups";
+import { queryClient } from "@/query-client";
+import { problemResponse, type SentRequest, sentRequest } from "./bots-api";
+import { ORGANIZATION_PATH } from "./schedules-api";
+import { settleReactWork } from "./settle-react-work";
+
+/*
+ * The Tasks list where a person meets it outside the Chief of Staff's own Tasks tab (Proactivity 2,
+ * slice S4): the Bots page's Needs you strip, which says how many things need the person and opens
+ * the Tasks tab; the morning brief's card in the Chief of Staff's conversation, read by its id as it
+ * stands now, so a reload shows what was done since; and the morning brief's row, on or off and when.
+ * The server is faked at the HTTP edge with the answers api/openapi/tasks.yaml gives.
+ */
+
+beforeAll(() => GlobalRegistrator.register());
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+});
+afterAll(async () => {
+  await settleReactWork();
+  GlobalRegistrator.unregister();
+});
+const originalFetch = global.fetch;
+afterEach(() => {
+  global.fetch = originalFetch;
+});
+
+const PEOPLE = `${ORGANIZATION_PATH}/people/me`;
+
+const SALES = { id: "sales", name: "Sales", avatarSeed: null, role: "holder" };
+const SUPPORT = {
+  id: "support",
+  name: "Support",
+  avatarSeed: null,
+  role: "holder",
+};
+const CHIEF = { id: "cos", name: "Chief of Staff", avatarSeed: null };
+
+function entry(given: Partial<TaskListEntry> & { id: string }): TaskListEntry {
+  return {
+    kind: "item",
+    sourceId: given.id,
+    state: "needs_you",
+    speed: "today",
+    rank: 1,
+    title: given.id,
+    detail: null,
+    ask: "Decision",
+    bots: [SALES],
+    taskId: null,
+    conversationId: null,
+    link: null,
+    sourceApp: null,
+    waitingOn: null,
+    looksDone: null,
+    returnedAt: null,
+    raisedAt: "2026-12-09T07:00:00Z",
+    updatedAt: "2026-12-09T07:00:00Z",
+    doneAt: null,
+    ...given,
+  };
+}
+
+/** The server: answers what the contract answers, and records every request. */
+function serving(answers: {
+  list?: TaskListPage;
+  brief?: MorningBrief | null;
+  settings?: MorningBriefSettings;
+}) {
+  const sent: SentRequest[] = [];
+  let settings = answers.settings;
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = sentRequest(input, init);
+    sent.push(request);
+    const path = request.path.split("?")[0];
+    if (path === `${PEOPLE}/task-list` && answers.list)
+      return Response.json(answers.list);
+    if (path?.startsWith(`${PEOPLE}/morning-briefs/`)) {
+      if (!answers.brief)
+        return Response.json(
+          {
+            type: "about:blank",
+            title: "Not found",
+            status: 404,
+            code: "NOT_FOUND",
+          },
+          {
+            status: 404,
+            headers: { "content-type": "application/problem+json" },
+          },
+        );
+      return Response.json(answers.brief);
+    }
+    if (path === `${PEOPLE}/morning-brief` && settings) {
+      if (request.method === "PATCH") {
+        settings = {
+          ...settings,
+          ...(request.body as Partial<MorningBriefSettings>),
+        };
+        return Response.json(settings);
+      }
+      return Response.json(settings);
+    }
+    return problemResponse(404, "not served");
+  }) as typeof fetch;
+  return sent;
+}
+
+/** One component in the app's router and query client, as a screen draws it. */
+async function draw(children: ReactNode) {
+  const rootRoute = createRootRoute({ component: () => children });
+  const router = createRouter({
+    routeTree: rootRoute,
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  await router.load();
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+}
+
+test("the Bots page's strip says how many things need you, the first by name, and opens the Tasks tab", async () => {
+  serving({
+    list: {
+      entries: [
+        entry({
+          id: "approval:1",
+          title: "Send the Acme renewal",
+          speed: "now",
+          bots: [SUPPORT],
+        }),
+        entry({ id: "item:2", title: "Pick a venue", rank: 2 }),
+        entry({ id: "item:3", title: "Read the Q4 numbers", rank: 3 }),
+        entry({ id: "task:4", state: "being_handled", rank: 4 }),
+      ],
+      counts: { needsYou: 3, beingHandled: 1, done: 0, now: 1 },
+      nextCursor: null,
+    },
+  });
+  const view = await draw(<NeedsYouStrip />);
+  const strip = await view.findByRole("link", {
+    name: "3 things need you. Open Tasks",
+  });
+  expect(strip.getAttribute("href")).toBe("/chief-of-staff/tasks");
+  // The Now count says what can't wait, in the scheme's color for what needs the person.
+  expect(within(strip).getByText("1 now").className).toContain("bg-warning/10");
+  // The first by name, as the list ranks them, then how many more: one plus two is the three above.
+  expect(strip.querySelector("[data-slot=item-description]")?.textContent).toBe(
+    "Send the Acme renewal · and 2 more",
+  );
+});
+
+test("the strip draws nothing while nothing needs you", async () => {
+  const sent = serving({
+    list: {
+      entries: [entry({ id: "task:4", state: "being_handled" })],
+      counts: { needsYou: 0, beingHandled: 1, done: 0, now: 0 },
+      nextCursor: null,
+    },
+  });
+  const view = await draw(<NeedsYouStrip />);
+  await waitFor(() =>
+    expect(sent.some((one) => one.path.includes("/task-list"))).toBe(true),
+  );
+  await settleReactWork();
+  expect(view.queryByRole("link")).toBeNull();
+});
+
+const BRIEF: MorningBrief = {
+  id: "brief_1",
+  botId: "cos",
+  conversationId: "conv_cos",
+  localDate: "2026-12-09",
+  summary:
+    "A quiet morning: one decision on Acme, and Support is on the refunds.",
+  counts: { needsYou: 2, beingHandled: 1, done: 0, now: 1 },
+  needsYou: [
+    {
+      entryId: "approval:1",
+      title: "Send the Acme renewal",
+      speed: "now",
+      bots: [
+        { ...CHIEF, role: "holder" },
+        { ...SALES, role: "origin" },
+      ],
+      firstStep: "Hi Dana, the renewal is attached. Can you sign by Friday?",
+      current: entry({
+        id: "approval:1",
+        title: "Send the Acme renewal",
+        speed: "now",
+        conversationId: "conv_sales",
+        bots: [
+          { ...CHIEF, role: "holder" },
+          { ...SALES, role: "origin" },
+        ],
+      }),
+    },
+    {
+      entryId: "item:2",
+      title: "Pick a venue",
+      speed: "today",
+      bots: [SALES],
+      firstStep:
+        "Two venues fit: the Hall on the 14th or the Loft on the 15th.",
+      // Done since the brief: it reads Done, and its drafted step is put away.
+      current: entry({
+        id: "item:2",
+        title: "Pick a venue",
+        state: "done",
+        doneAt: "2026-12-09T09:00:00Z",
+      }),
+    },
+  ],
+  beingHandled: [
+    {
+      entryId: "task:3",
+      title: "Refund the three duplicate charges",
+      speed: "today",
+      bots: [SUPPORT],
+      firstStep: null,
+      current: entry({
+        id: "task:3",
+        title: "Refund the three duplicate charges",
+        state: "being_handled",
+        bots: [SUPPORT],
+      }),
+    },
+    {
+      entryId: "task:5",
+      title: "Chase the late invoice",
+      speed: "today",
+      bots: [SUPPORT],
+      firstStep: null,
+      // No longer on the list: it doesn't wait on anyone, so it is Done.
+      current: null,
+    },
+  ],
+  createdAt: "2026-12-09T08:01:00Z",
+};
+
+test("the morning brief's card says the day, what needs you with the step drafted for you, and what is being handled", async () => {
+  serving({ brief: BRIEF });
+  const view = await draw(<MorningBriefCard briefId="brief_1" />);
+  const card = (await view.findByText(BRIEF.summary)).closest(
+    "[data-slot=morning-brief-card]",
+  ) as HTMLElement;
+  expect(card.getAttribute("data-state")).toBe("posted");
+  const parts = within(card);
+  expect(parts.getByText("Morning brief")).toBeTruthy();
+  const needsYou = within(parts.getByRole("region", { name: "Needs you" }));
+  // Now first, with its badge, the Bots it came from, the step drafted for review, and Open.
+  const acme = card.querySelector("[data-entry='approval:1']") as HTMLElement;
+  expect(within(acme).getByText("Now")).toBeTruthy();
+  expect(within(acme).getByText("Chief of Staff, from Sales")).toBeTruthy();
+  expect(
+    within(acme).getByText(BRIEF.needsYou[0]?.firstStep ?? ""),
+  ).toBeTruthy();
+  expect(
+    within(acme).getByRole("button", { name: "Open" }).getAttribute("href"),
+  ).toBe("/channel/conv_sales");
+  // Done since: it is under Done, not Needs you, says so, offers nothing, and its draft is put away.
+  const done = parts.getByRole("region", { name: "Done" });
+  const venue = done.querySelector("[data-entry='item:2']") as HTMLElement;
+  expect(venue.getAttribute("data-state")).toBe("done");
+  expect(within(venue).getByRole("status").textContent).toBe("Done");
+  expect(within(venue).queryByRole("button")).toBeNull();
+  expect(card.textContent).not.toContain(BRIEF.needsYou[1]?.firstStep ?? "");
+  expect(needsYou.queryByText("Pick a venue")).toBeNull();
+  // One gone from the list is Done too.
+  const gone = done.querySelector("[data-entry='task:5']") as HTMLElement;
+  expect(gone.getAttribute("data-state")).toBe("cleared");
+  // Being handled, by which Bot; and the way to the whole list.
+  const handled = within(parts.getByRole("region", { name: "Being handled" }));
+  expect(handled.getByText("Refund the three duplicate charges")).toBeTruthy();
+  expect(
+    parts.getByRole("button", { name: "Open Tasks" }).getAttribute("href"),
+  ).toBe("/chief-of-staff/tasks");
+});
+
+test("the strip, the brief's card and the Tasks list count the same things as needing you, never a done one", async () => {
+  // One list: three that need the person (one can't wait, one with a title too long for a line),
+  // one a Bot is on, and one the person finished, which waits on nobody. More than the strip names.
+  const LONG =
+    "Send the Acme renewal to Dana before her Friday board meeting, with the revised seat count";
+  const list = [
+    entry({ id: "approval:1", title: LONG, speed: "now", rank: 1 }),
+    entry({ id: "item:2", title: "Pick a venue", rank: 2 }),
+    entry({ id: "question:3", title: "Which plan for Fernhill?", rank: 3 }),
+    entry({ id: "task:4", title: "Refunds", state: "being_handled", rank: 4 }),
+    entry({
+      id: "item:5",
+      title: "Read the Q4 numbers",
+      state: "done",
+      doneAt: "2026-12-09T09:00:00Z",
+      rank: 5,
+    }),
+  ];
+  const named = (id: string) => {
+    const one = list.find((each) => each.id === id) as TaskListEntry;
+    return {
+      entryId: id,
+      title: one.title,
+      speed: one.speed,
+      bots: one.bots,
+      firstStep: null,
+      current: one,
+    };
+  };
+  serving({
+    list: {
+      entries: list,
+      counts: { needsYou: 3, beingHandled: 1, done: 1, now: 1 },
+      nextCursor: null,
+    },
+    // The brief named the Q4 numbers under Needs you this morning; the person has read them since.
+    brief: {
+      ...BRIEF,
+      needsYou: ["approval:1", "item:2", "question:3", "item:5"].map(named),
+      beingHandled: [named("task:4")],
+    },
+  });
+
+  const tasks = groupTasksList(list);
+  expect(tasks.needsYou.map((one) => one.id)).toEqual([
+    "approval:1",
+    "item:2",
+    "question:3",
+  ]);
+  expect(tasks.now).toBe(1);
+
+  const view = await draw(
+    <>
+      <NeedsYouStrip />
+      <MorningBriefCard briefId="brief_1" />
+    </>,
+  );
+
+  // The strip: its headline is the Tasks list's count, and the name it shows plus "and N more" is too.
+  const strip = await view.findByRole("link", {
+    name: `${tasks.needsYou.length} things need you. Open Tasks`,
+  });
+  expect(within(strip).getByText(`${tasks.now} now`)).toBeTruthy();
+  expect(strip.querySelector("[data-slot=item-description]")?.textContent).toBe(
+    `${LONG} · and ${tasks.needsYou.length - 1} more`,
+  );
+
+  // The card: Needs you counts and lists the same three; the finished one is under Done.
+  const card = (await view.findByText(BRIEF.summary)).closest(
+    "[data-slot=morning-brief-card]",
+  ) as HTMLElement;
+  const part = (name: string) => {
+    const region = within(card).getByRole("region", { name });
+    return {
+      count: Number(region.querySelector("h3 span")?.textContent),
+      ids: [...region.querySelectorAll("[data-entry]")].map((one) =>
+        one.getAttribute("data-entry"),
+      ),
+    };
+  };
+  expect(part("Needs you")).toEqual({
+    count: tasks.needsYou.length,
+    ids: tasks.needsYou.map((one) => one.id),
+  });
+  expect(part("Being handled")).toEqual({
+    count: tasks.beingHandled.length,
+    ids: tasks.beingHandled.map((one) => one.id),
+  });
+  expect(part("Done")).toEqual({
+    count: tasks.done.length,
+    ids: tasks.done.map((one) => one.id),
+  });
+});
+
+test("a brief this OpenBot doesn't have draws nothing, and is asked for once", async () => {
+  const sent = serving({ brief: null });
+  const view = await draw(<MorningBriefCard briefId="brief_elsewhere" />);
+  await waitFor(() =>
+    expect(
+      sent.filter((one) => one.path.includes("/morning-briefs/")),
+    ).toHaveLength(1),
+  );
+  await settleReactWork();
+  expect(
+    view.container.querySelector("[data-slot=morning-brief-card]"),
+  ).toBeNull();
+});
+
+const SETTINGS: MorningBriefSettings = {
+  enabled: true,
+  time: CHIEF_OF_STAFF_DEFAULT.briefTime,
+  timeZone: "Europe/London",
+  weekdays: [...CHIEF_OF_STAFF_DEFAULT.briefWeekdays],
+  nextAt: "2026-12-10T08:00:00Z",
+  lastAt: null,
+  lastBriefId: null,
+};
+
+test("the morning brief's row turns it off and on, each saved at once with its own key", async () => {
+  const sent = serving({ settings: SETTINGS });
+  const view = await draw(<MorningBriefRow />);
+  const toggle = await view.findByRole("switch", { name: "Morning brief" });
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  expect(
+    view.getByRole("combobox", { name: "Morning brief time" }),
+  ).toBeTruthy();
+  fireEvent.click(toggle);
+  await waitFor(() =>
+    expect(
+      view
+        .getByRole("switch", { name: "Morning brief" })
+        .getAttribute("aria-checked"),
+    ).toBe("false"),
+  );
+  // Off, there is no time to pick.
+  expect(
+    view.queryByRole("combobox", { name: "Morning brief time" }),
+  ).toBeNull();
+  fireEvent.click(view.getByRole("switch", { name: "Morning brief" }));
+  await waitFor(() =>
+    expect(
+      view
+        .getByRole("switch", { name: "Morning brief" })
+        .getAttribute("aria-checked"),
+    ).toBe("true"),
+  );
+  const writes = sent.filter((one) => one.method === "PATCH");
+  expect(writes.map((one) => [one.path, one.body])).toEqual([
+    [`${PEOPLE}/morning-brief`, { enabled: false }],
+    [`${PEOPLE}/morning-brief`, { enabled: true }],
+  ]);
+  expect(new Set(writes.map((one) => one.key)).size).toBe(2);
+  expect(writes.every((one) => Boolean(one.key))).toBe(true);
+});

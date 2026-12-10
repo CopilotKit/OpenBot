@@ -54,6 +54,7 @@ import {
   useBotNames,
   useBotSeeds,
 } from "./coverage-rows";
+import { MorningBriefRow } from "./morning-brief-row";
 import { ProactivityOffNotice } from "./off-notice";
 import { HowOftenSelect, SCHEDULE_REACHES } from "./schedule";
 import {
@@ -198,6 +199,9 @@ function ScheduleSection({
             <Separator />
           </>
         )}
+        {/* The workday's first look, on or off and when: its own row, saved at once. */}
+        <MorningBriefRow disabled={off === "admin"} />
+        <Separator />
         <Fact
           title="Last look"
           value={

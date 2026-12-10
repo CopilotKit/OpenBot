@@ -557,6 +557,15 @@ function settingsAsk(
           reset_instructions: "reset your Chief of Staff's instructions",
         }[String(asked)] ?? "change your Chief of Staff"
       );
+    case "manage_tasks_list":
+      return (
+        {
+          mark_done: "mark a task done",
+          keep_open: "keep a task open",
+        }[String(asked)] ?? "change your Tasks list"
+      );
+    case "manage_morning_brief":
+      return "change your morning brief";
     case "manage_enterprise_history":
       return (
         {
@@ -1876,6 +1885,15 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   clear_next_step: {
     running: "Clearing a next step",
     done: "Cleared a next step",
+  },
+  // The morning brief: the Chief of Staff writing it, and its card, which OpenBot says.
+  openbot_post_morning_brief: {
+    running: "Writing the morning brief",
+    done: "Wrote the morning brief",
+  },
+  openbot_morning_brief: {
+    running: "Posting the morning brief",
+    done: "Morning brief",
   },
 
   // Goals. The `*_responsibility` names are what a goal's tools were called before they said goal,

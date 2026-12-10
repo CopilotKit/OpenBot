@@ -1,0 +1,96 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createBrowserHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
+import { BotRoster } from "@/components/bots/bot-roster";
+import { ChiefOfStaffOverview } from "@/components/chief-of-staff/overview";
+import { PageShell } from "@/components/layout/page-shell";
+import { SidebarShell } from "@/components/layout/sidebar-shell";
+import { MorningBriefCard } from "@/components/tasks-list/morning-brief-card";
+import { SidebarInset } from "@/components/ui/sidebar";
+import { setCurrentOrganization } from "@/lib/organizations/current";
+import { queryClient } from "@/query-client";
+
+/**
+ * The Tasks list's screens, as pages of their own for tasks-list-layout.test.tsx to bundle and load
+ * in a browser: the Bots page with its Needs you strip, the Chief of Staff's page with its Morning
+ * brief row, and the morning brief's card in a conversation's column. The real components in the
+ * app's real frame (its sidebar and inset panel, as `routes/_authed/_app.tsx` draws them); what the
+ * server answers comes from the test's routes.
+ */
+setCurrentOrganization("default");
+
+const rootRoute = createRootRoute({ component: () => <Outlet /> });
+const appRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: "app-frame",
+  component: () => (
+    <SidebarShell className="h-svh overflow-hidden">
+      <AppSidebar />
+      <SidebarInset className="min-h-0 overflow-auto">
+        <Outlet />
+      </SidebarInset>
+    </SidebarShell>
+  ),
+});
+const app = (path: string, page: () => ReactNode) =>
+  createRoute({ getParentRoute: () => appRoute, path, component: page });
+
+const router = createRouter({
+  history: createBrowserHistory(),
+  routeTree: rootRoute.addChildren([
+    appRoute.addChildren([
+      app("/bots", () => (
+        <PageShell description="Your Bots for everyday work." title="Bots">
+          <BotRoster />
+        </PageShell>
+      )),
+      app("/settings/chief-of-staff", () => (
+        <ChiefOfStaffOverview
+          chiefOfStaff={{
+            botId: "cos",
+            name: "Chief of Staff",
+            conversationId: "conv_cos",
+            checkInId: "chk_cos",
+            createdAt: "2026-12-01T09:00:00Z",
+            lastRun: null,
+            nextSweepAt: new Date(Date.now() + 3_600_000).toISOString(),
+            intervalMinutes: 240,
+            covered: 3,
+          }}
+          off={null}
+        />
+      )),
+      // The conversation's column: as wide as its messages, the card under the Bot's line.
+      app("/channel/conv_cos", () => (
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 py-8">
+          <p className="text-sm">Good morning. Here is your brief for today.</p>
+          <MorningBriefCard briefId="brief_1" />
+        </div>
+      )),
+      app("/bots/$agentId", () => null),
+      app("/channel/$channelId", () => null),
+    ]),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/",
+      component: () => null,
+    }),
+  ]),
+});
+
+const root = document.getElementById("root");
+if (root)
+  createRoot(root).render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );

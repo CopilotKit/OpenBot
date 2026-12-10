@@ -48,6 +48,12 @@ const parameters = z.object({
   sourceLink: z.string().optional(),
   fromBots: z.array(z.string()).optional(),
   fromItems: z.array(z.string()).optional(),
+  /**
+   * How soon it needs the person (OpenBot PR 3288): `now` pushes within a minute and is listed first,
+   * `today` (or none) waits for the next ping and the morning brief. A newer server may send a speed
+   * this app doesn't know, which reads as today.
+   */
+  speed: z.string().optional(),
 });
 
 /** The server's answer, decoded however many times it was encoded: a JSON string of `{suggested}`. */
@@ -120,6 +126,7 @@ export function NextStepTool() {
     render: ({ parameters: given, result, status, toolCallId }) => (
       <NextStepCard
         detail={given?.detail}
+        now={given?.speed === "now"}
         result={result}
         running={status !== "complete" && result === undefined}
         sourceLink={given?.sourceLink}
@@ -148,6 +155,7 @@ export function NextStepCard({
   title: calledTitle,
   detail: calledDetail,
   sourceLink: calledLink,
+  now = false,
   result,
   running,
   toolCallId,
@@ -155,6 +163,8 @@ export function NextStepCard({
   title?: string;
   detail?: string;
   sourceLink?: string;
+  /** Raised as Now: it needs the person soon, and was pushed to them at once. */
+  now?: boolean;
   result: unknown;
   running: boolean;
   toolCallId: string;
@@ -278,6 +288,7 @@ export function NextStepCard({
             <IconRadar aria-hidden />
           </span>
           {kind ? <Badge variant={KIND_LOOK[kind]}>{kind}</Badge> : null}
+          {now ? <Badge variant="warning">Now</Badge> : null}
         </div>
         <CardTitle className="[overflow-wrap:anywhere]">{title}</CardTitle>
         {rest.trim() ? (
