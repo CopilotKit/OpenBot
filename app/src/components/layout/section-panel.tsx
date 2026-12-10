@@ -12,6 +12,15 @@ import { cn } from "@/lib/utils";
  * the window's edge, where the primitive would leave 16px. So the strip is centred in its band
  * whether the panel shows or not, and the card's edge stays put.
  */
+/**
+ * The left half of the page's card, for what sits beside the page in a sidebar: a section's panel,
+ * and Settings' and Admin's lists. From 768px it is white in the page's border, open on its right,
+ * and reaches over the sidebar's 8px right padding to meet the page, whose left border divides them.
+ * In a narrow window it is in the sidebar's sheet, on the sheet's tint.
+ */
+export const CARD_BESIDE_PAGE =
+  "md:-mr-2 md:rounded-l-lg md:border md:border-sidebar-border md:border-r-0 md:bg-background";
+
 export const INSET_BESIDE_PANEL =
   "md:peer-data-[variant=inset]:peer-data-[state=expanded]:rounded-l-none md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-0";
 
@@ -51,7 +60,8 @@ export function SectionPanel({
       data-desktop-drag=""
       className={cn(
         "w-auto min-w-0 flex-1 bg-transparent in-data-[desktop-titlebar=overlay]:pt-8",
-        "md:-mr-2 md:ml-2 md:rounded-l-lg md:border md:border-sidebar-border md:border-r-0 md:bg-background",
+        CARD_BESIDE_PAGE,
+        "md:ml-2",
         /*
          * Folding the sidebar narrows it to nothing, its title, search and rows cut short as they go,
          * so it shrinks into the strip rather than vanishing or being slid over. It goes invisible

@@ -993,6 +993,8 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
     // 15/16 type scale the heading's line is shorter, centred in the same row, so its top is 1px lower.
     // Then the panel moved into the page's card: 8px clear of the strip and inside the card's 1px
     // border, so its heading is 9px further right and 1px lower.
+    // Then Admin's and Settings' lists moved into the card too, so Back to app is 1px further in each
+    // way, inside the card's border.
     const before: Record<string, Awaited<ReturnType<typeof corner>>> = {
       "app-conversations": {
         orb: { x: 23, y: 23 },
@@ -1004,7 +1006,7 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
         orb: null,
         firstSection: null,
         heading: null,
-        back: { x: 16, y: 16 },
+        back: { x: 17, y: 17 },
       },
     };
     for (const [engine, browser] of engines) {
